@@ -148,7 +148,6 @@ def requests_paired(log: Any) -> bool:
 def engine_idle(engine: Any) -> bool:
     return (
         engine.orchestrator.list_active_conversations() == []
-        and engine.classifier.list_active_conversations() == []
         and dict(engine.orchestrator.fsm_manager.instances) == {}
         and not engine._solve_lock.locked()
     )
@@ -496,33 +495,23 @@ def _solve_record(
     *,
     stream: bool = False,
     max_steps: int | None = None,
-    classifier_budget: bool = False,
+    classifier_steps: int | None = None,
 ) -> dict[str, Any]:
-    from fsm_llm import RunBudgetExceededError
     from fsm_llm.reasoning import ReasoningEngine
-    from fsm_llm.reasoning.constants import ContextKeys
     from tests.test_fsm_llm_reasoning.test_engine_scripted import _PROBLEM, _ScriptedLLM
 
     def body(log: Any) -> dict[str, Any]:
         llm = _ScriptedLLM(script)
         out: dict[str, Any] = {}
         try:
-            with ReasoningEngine(
-                model="mock", llm_interface=llm, event_log=log
-            ) as engine:
+            with (
+                classifier_budget(classifier_steps),
+                ReasoningEngine(
+                    model="mock", llm_interface=llm, event_log=log
+                ) as engine,
+            ):
                 out["default_steps"] = engine._solve_steps
-                if classifier_budget:
-                    engine.classifier.run_until_terminal = _spent_classifier(
-                        RunBudgetExceededError
-                    )
-                    engine._classify_problem(
-                        {
-                            ContextKeys.PROBLEM_STATEMENT: _PROBLEM,
-                            ContextKeys.PROBLEM_TYPE: "logic",
-                            ContextKeys.PROBLEM_COMPONENTS: ["a"],
-                        }
-                    )
-                elif stream:
+                if stream:
                     chunks = engine.solve_problem_stream(_PROBLEM, max_steps=max_steps)
                     out["chunks"] = list(chunks)
                     solution, info = chunks.result()
@@ -548,11 +537,21 @@ def _solve_record(
     return record_case(work_dir, name, body)
 
 
-def _spent_classifier(error_type: Any) -> Callable[..., Any]:
-    def spent(conversation_id: str, **kwargs: Any) -> Any:
-        raise error_type("steps", 10, 10)
+@contextmanager
+def classifier_budget(steps: int | None) -> Iterator[None]:
+    """Build engines inside this with a classifier call of *steps* steps (``None``: the file)."""
+    from fsm_llm.reasoning import solving
 
-    return spent
+    original = solving.load_fsm
+
+    def patched(name: str) -> dict[str, Any]:
+        definition = original(name)
+        if steps is not None and name == "orchestrator":
+            definition["states"]["classify"]["call"]["max_steps"] = steps
+        return definition
+
+    with mock.patch.object(solving, "load_fsm", patched):
+        yield
 
 
 def _solve_outcome(solution: str, info: dict[str, Any]) -> dict[str, Any]:
@@ -560,7 +559,7 @@ def _solve_outcome(solution: str, info: dict[str, Any]) -> dict[str, Any]:
     return {
         "solution": solution,
         "types": trace["reasoning_types_used"],
-        "visited": [step["to"] for step in trace["steps"]],
+        "visited": list(trace["steps"]),
         "responses": info["all_responses"],
         "summary": info["summary"],
         "final_keys": sorted(info["final_context"]),
@@ -594,7 +593,7 @@ def reasoning_section(work_dir: Path) -> dict[str, Any]:
             work_dir,
             "classifier_budget",
             sc._VALID_SCRIPT,
-            classifier_budget=True,
+            classifier_steps=1,
         ),
     }
 

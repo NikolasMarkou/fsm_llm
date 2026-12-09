@@ -14,11 +14,16 @@ import json
 import pytest
 
 from fsm_llm.reasoning.constants import ContextKeys, ReasoningType
-from fsm_llm.reasoning.handlers import OutputFormatter
-from fsm_llm.reasoning.strategy_files import FSM_NAMES, STRATEGY_ORDER, strategy_facts
+from fsm_llm.reasoning.solving import final_solution
+from fsm_llm.reasoning.strategy_files import (
+    FSM_NAMES,
+    STRATEGY_ORDER,
+    load_fsm,
+    solution_keys,
+    strategy_facts,
+)
 from fsm_llm.reasoning.utilities import (
     get_available_reasoning_types,
-    get_reasoning_fsm,
     map_reasoning_type,
 )
 
@@ -44,7 +49,9 @@ _GOLDEN_FSMS = {
     # state with `choose`, `reasoning_push_pending` left `handler_only_keys`; the 51fde95b D-052
     # re-baseline (calculator keys in `handler_only_keys`) is inside it. Re-baselined again on
     # purpose (D-043 of plan baa37f40, step 27.1): `preferred_reasoning_type` is handler-only.
-    "orchestrator": "9329529bbde6025b0e1273fa303e6a12f69713cbe31053c71c437cb3ddae030f",
+    # Re-baselined on purpose (D-017 of plan e2f26d0e, step 6.4): the classifier, the choice
+    # and the validator are `call` states and the arrival fields replace the engine's handlers.
+    "orchestrator": "4816b3cfd43cc7167d5547ed4557ebd91fd90f7b3837bea1e3ee6fb2165abce7",
     # Re-baselined on purpose (D-019 of plan baa37f40, step 5b): `recommend_strategy` classifies
     # through the nine closed intents; `test_classifier_intents` pins the file to its derivation.
     "classifier": "fe187a5446ca7564f7de07a9335169ff24c3de91b2f2ceee94818cff69bc29a5",
@@ -95,7 +102,14 @@ def _solution_order() -> list[str]:
     }
     order = []
     for _ in range(len(context)):
-        answer = OutputFormatter.extract_final_solution(context)
+        answer = final_solution(
+            context,
+            (
+                ContextKeys.FINAL_SOLUTION,
+                ContextKeys.PROPOSED_SOLUTION,
+                *solution_keys(),
+            ),
+        )
         if not answer.startswith("answer:"):
             break
         key = answer.removeprefix("answer:")
@@ -117,7 +131,7 @@ def _tables() -> dict[str, object]:
 
 @pytest.mark.parametrize("name", sorted(_GOLDEN_FSMS))
 def test_fsm_definition_is_byte_identical(name):
-    assert _hash(get_reasoning_fsm(name)) == _GOLDEN_FSMS[name]
+    assert _hash(load_fsm(name)) == _GOLDEN_FSMS[name]
 
 
 @pytest.mark.parametrize("name", sorted(_GOLDEN_TABLES))
@@ -150,12 +164,12 @@ class TestOneStrategyTable:
 
     def test_every_state_id_is_its_key(self):
         for name in FSM_NAMES:
-            fsm = get_reasoning_fsm(name)
+            fsm = load_fsm(name)
             assert all(s["id"] == key for key, s in fsm["states"].items())
 
-    def test_get_reasoning_fsm_returns_a_copy_and_names_the_missing(self):
-        copy = get_reasoning_fsm("orchestrator")
+    def test_load_fsm_returns_a_copy_and_names_the_missing(self):
+        copy = load_fsm("orchestrator")
         copy["states"].clear()
-        assert get_reasoning_fsm("orchestrator")["states"]
-        with pytest.raises(KeyError, match="FSM definition not found: nope"):
-            get_reasoning_fsm("nope")
+        assert load_fsm("orchestrator")["states"]
+        with pytest.raises(KeyError, match="nope"):
+            load_fsm("nope")

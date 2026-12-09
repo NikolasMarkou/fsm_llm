@@ -486,10 +486,9 @@ def _builder_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
 
 
 def _reasoning_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
-    from fsm_llm.reasoning.strategy_files import FSM_NAMES
-    from fsm_llm.reasoning.utilities import get_reasoning_fsm
+    from fsm_llm.reasoning.strategy_files import FSM_NAMES, load_fsm
 
-    return {f"reasoning/{name}": (get_reasoning_fsm(name), {}) for name in FSM_NAMES}
+    return {f"reasoning/{name}": (load_fsm(name), {}) for name in FSM_NAMES}
 
 
 def _bench_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:

@@ -29,13 +29,8 @@ from fsm_llm.engine.executables.namespaces import EXECUTABLE_SOURCES
 
 from .__version__ import __version__
 from .constants import ReasoningType
-from .definitions import (
-    ReasoningClassificationResult,
-    ReasoningTrace,
-)
 from .engine import ReasoningEngine
 from .exceptions import (
-    ReasoningClassificationError,
     ReasoningError,
     ReasoningExecutionError,
     ReasoningRegistryError,
@@ -64,13 +59,9 @@ __all__ = [
     "ReasoningEngine",
     "ReasoningType",
     "SolveStream",
-    # Models
-    "ReasoningTrace",
-    "ReasoningClassificationResult",
     # Exceptions
     "ReasoningError",
     "ReasoningExecutionError",
-    "ReasoningClassificationError",
     "ReasoningRegistryError",
     # Utilities
     "get_available_reasoning_types",

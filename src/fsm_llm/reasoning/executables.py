@@ -11,7 +11,7 @@ registers this function as the ``reasoning`` source of the ``executable_sources`
 Interface contract:
 
 - ``reasoning.<name>`` (kind ``strategy``, capability ``strategy``, lifecycle ``builtin``): the body
-  is ``body.fsm`` of the file, the very FSM the engine pushes (``get_reasoning_fsm(name)``); the
+  is ``body.fsm`` of the file, the very FSM a solve pushes (``strategy_files.load_fsm(name)``); the
   declaration is its ``body.strategy`` (aliases, results, solution key). The contract is ONE
   input, ``problem_statement`` (the problem arrives through context, never definition text, so
   the template AND the instance identity do not depend on it), and NO declared output (plan
@@ -20,7 +20,7 @@ Interface contract:
   no ``constraints`` runs. The orchestrator hands a pushed strategy its own ``call`` inputs (the
   four problem keys); the contract's inputs do not limit them. All nine run standalone and none
   needs a handler: ``simple_calculator`` carries the private primitive its ``call`` state applies
-  (``handlers.private_primitives``, named in ``requires.tools``). The result carries both
+  (``primitives.private_primitives``, named in ``requires.tools``). The result carries both
   identities.
 - ``reasoning.solve`` (kind ``pattern``): inputs ``problem`` (a ``str``, required), ``context`` (a
   mapping, optional) and ``preferred_reasoning_type`` (a ``str``, optional). One ``ReasoningEngine``
@@ -63,7 +63,7 @@ from fsm_llm.llm.failures import reason_of_llm_error
 from .constants import ContextKeys
 from .engine import ReasoningEngine
 from .exceptions import ReasoningExecutionError
-from .handlers import private_primitives
+from .primitives import private_primitives
 from .strategy_files import STRATEGY_ORDER, load_document, strategy_id
 
 __all__ = [

@@ -220,9 +220,9 @@
     "sha256": "55202c340bb82bccadd650a3433137104c9d144866a04c79cfc4dc105a0fb982"
   },
   "reasoning/orchestrator": {
-    "digest64": "742efb4cb8ba55cc281e332ae644e8163188aed0b52d56024f110c19ce876c54",
-    "fsm_id": "fsm_reasoning_orchestrator_742efb4c",
-    "sha256": "9329529bbde6025b0e1273fa303e6a12f69713cbe31053c71c437cb3ddae030f"
+    "digest64": "7044293756370fbda64748248fb75a8cf8880e4b41d5d1d18a933f62f74cfe2a",
+    "fsm_id": "fsm_reasoning_orchestrator_70442937",
+    "sha256": "4816b3cfd43cc7167d5547ed4557ebd91fd90f7b3837bea1e3ee6fb2165abce7"
   },
   "reasoning/simple_calculator": {
     "digest64": "e334953ec902ea308ee24e9198a4a29836adef8070f0c588b8ef899003c7dcf9",

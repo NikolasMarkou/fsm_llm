@@ -16,7 +16,8 @@ import pytest
 
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.reasoning.constants import ContextKeys, ReasoningType
-from fsm_llm.reasoning.handlers import OutputFormatter
+from fsm_llm.reasoning.solving import final_solution
+from fsm_llm.reasoning.strategy_files import solution_keys
 from fsm_llm.reasoning.utilities import map_reasoning_type
 from fsm_llm.workflows.dsl import (
     auto_step,
@@ -83,46 +84,33 @@ class TestReasoningEngineIntegration:
         assert initial_context == {"domain": "math", "difficulty": "easy"}
         assert llm.requests
 
-    def test_classification_guard_prevents_reclassification(self):
-        """Classification should skip if already classified."""
+    def test_a_callers_classification_does_not_skip_the_classifier(self):
+        """The choice is the solve's own: a seeded one is dropped and the classifier runs."""
         from fsm_llm.reasoning import ReasoningEngine
-        from fsm_llm.reasoning.constants import ContextKeys
 
         llm = _ScriptedLLM(_VALID_SCRIPT)
         engine = ReasoningEngine(model="mock", llm_interface=llm)
+        _solution, trace_info = engine.solve_problem(
+            _PROBLEM, {ContextKeys.CLASSIFIED_PROBLEM_TYPE: "reasoning.creative"}
+        )
 
-        # If already classified, _classify_problem should return empty dict
-        context_with_classification = {
-            ContextKeys.CLASSIFIED_PROBLEM_TYPE: "analytical",
-            ContextKeys.PROBLEM_STATEMENT: "test",
-            ContextKeys.PROBLEM_TYPE: "test",
-        }
-        result = engine._classify_problem(context_with_classification)
-        assert result == {}
-        assert llm.requests == []
-
-        # Without classification, the classifier FSM runs and recommends.
-        context_without_classification = {
-            ContextKeys.PROBLEM_STATEMENT: _PROBLEM,
-            ContextKeys.PROBLEM_TYPE: "logic puzzle",
-        }
-        result = engine._classify_problem(context_without_classification)
-        # the classified strategy as the target id the call state reads (D-031)
-        assert result[ContextKeys.CLASSIFIED_PROBLEM_TYPE] == "reasoning.deductive"
+        context = trace_info["final_context"]
+        assert context[ContextKeys.CLASSIFIED_PROBLEM_TYPE] == "reasoning.deductive"
         assert [r.call_type for r in llm.completions] == ["classification"]
         assert not llm.field_requests(ContextKeys.RECOMMENDED_REASONING_TYPE)
 
     def test_fsm_definitions_have_extraction_instructions(self):
         """All reasoning FSM states must have extraction_instructions populated."""
-        from fsm_llm.reasoning.strategy_files import FSM_NAMES
-        from fsm_llm.reasoning.utilities import get_reasoning_fsm
+        from fsm_llm.reasoning.strategy_files import FSM_NAMES, load_fsm
 
         for fsm_name in FSM_NAMES:
-            fsm_dict = get_reasoning_fsm(fsm_name)
+            fsm_dict = load_fsm(fsm_name)
             fsm_def = FSMDefinition(**fsm_dict)
             for state_id, state in fsm_def.states.items():
-                if (fsm_name, state_id) == ("simple_calculator", "record_calculation"):
+                if state.set is not None and not state.response_instructions:
                     continue  # its `set` writes the keys: nothing to extract
+                if state.result is not None:
+                    continue  # the failed end of the orchestrator says nothing
                 if state.call is not None:
                     continue  # a call state declares no extraction (D-031)
                 assert state.extraction_instructions is not None, (
@@ -134,11 +122,10 @@ class TestReasoningEngineIntegration:
 
     def test_fsm_definitions_have_response_instructions(self):
         """All reasoning FSM states must have response_instructions populated."""
-        from fsm_llm.reasoning.strategy_files import FSM_NAMES
-        from fsm_llm.reasoning.utilities import get_reasoning_fsm
+        from fsm_llm.reasoning.strategy_files import FSM_NAMES, load_fsm
 
         for fsm_name in FSM_NAMES:
-            fsm_dict = get_reasoning_fsm(fsm_name)
+            fsm_dict = load_fsm(fsm_name)
             fsm_def = FSMDefinition(**fsm_dict)
             for state_id, state in fsm_def.states.items():
                 assert state.response_instructions is not None, (
@@ -147,11 +134,10 @@ class TestReasoningEngineIntegration:
 
     def test_no_bare_instructions_field(self):
         """No reasoning FSM should use the bare 'instructions' field (silently ignored)."""
-        from fsm_llm.reasoning.strategy_files import FSM_NAMES
-        from fsm_llm.reasoning.utilities import get_reasoning_fsm
+        from fsm_llm.reasoning.strategy_files import FSM_NAMES, load_fsm
 
         for fsm_name in FSM_NAMES:
-            fsm_dict = get_reasoning_fsm(fsm_name)
+            fsm_dict = load_fsm(fsm_name)
             for state_id, state_dict in fsm_dict.get("states", {}).items():
                 assert "instructions" not in state_dict, (
                     f"FSM '{fsm_name}' state '{state_id}' uses bare 'instructions' field "
@@ -475,31 +461,31 @@ class TestFalsySolutionExtraction:
     def test_calculation_result_zero_is_returned(self):
         """CALCULATION_RESULT=0 must be returned, not dropped."""
         context = {ContextKeys.CALCULATION_RESULT: 0}
-        result = OutputFormatter.extract_final_solution(context)
+        result = _answer(context)
         assert result == "0"
 
     def test_calculation_result_false_is_returned(self):
         """CALCULATION_RESULT=False must be returned as 'False'."""
         context = {ContextKeys.CALCULATION_RESULT: False}
-        result = OutputFormatter.extract_final_solution(context)
+        result = _answer(context)
         assert result == "False"
 
     def test_proposed_solution_zero_is_returned(self):
         """PROPOSED_SOLUTION=0 must be returned."""
         context = {ContextKeys.PROPOSED_SOLUTION: 0}
-        result = OutputFormatter.extract_final_solution(context)
+        result = _answer(context)
         assert result == "0"
 
     def test_empty_string_still_falls_through(self):
         """Empty string is a genuinely absent solution — should fall through."""
         context = {ContextKeys.FINAL_SOLUTION: ""}
-        result = OutputFormatter.extract_final_solution(context)
+        result = _answer(context)
         assert "Solution process completed" in result
 
     def test_none_still_falls_through(self):
         """None is a genuinely absent solution — should fall through."""
         context = {ContextKeys.FINAL_SOLUTION: None}
-        result = OutputFormatter.extract_final_solution(context)
+        result = _answer(context)
         assert "Solution process completed" in result
 
     def test_priority_order_respected_with_zero(self):
@@ -508,7 +494,7 @@ class TestFalsySolutionExtraction:
             ContextKeys.FINAL_SOLUTION: 0,
             ContextKeys.PROPOSED_SOLUTION: "real answer",
         }
-        result = OutputFormatter.extract_final_solution(context)
+        result = _answer(context)
         assert result == "0"
 
     def test_fallback_chain_skips_none_finds_zero(self):
@@ -518,8 +504,17 @@ class TestFalsySolutionExtraction:
             ContextKeys.PROPOSED_SOLUTION: None,
             ContextKeys.CALCULATION_RESULT: 0,
         }
-        result = OutputFormatter.extract_final_solution(context)
+        result = _answer(context)
         assert result == "0"
+
+
+def _answer(context):
+    keys = (
+        ContextKeys.FINAL_SOLUTION,
+        ContextKeys.PROPOSED_SOLUTION,
+        *solution_keys(),
+    )
+    return final_solution(context, keys)
 
 
 class TestEventAutoRegistration:
@@ -745,34 +740,6 @@ class TestWaitEventStepValidation:
             import pytest
 
             pytest.skip("fsm_llm.workflows not installed")
-
-
-class TestContextPruningLog:
-    """C2: prune_context should compute actual new size."""
-
-    def test_prune_reports_different_sizes(self):
-        from fsm_llm.reasoning.constants import ContextKeys, Defaults
-        from fsm_llm.reasoning.handlers import ReasoningHandlers
-
-        # Create context large enough to trigger pruning
-        large_list = [f"item_{i}" for i in range(50)]
-        context = {
-            ContextKeys.PROBLEM_STATEMENT: "test",
-            ContextKeys.REASONING_TRACE: large_list,
-            ContextKeys.LOGICAL_STEPS: large_list.copy(),
-            ContextKeys.OBSERVATIONS: large_list.copy(),
-        }
-        # Pad to exceed threshold
-        context["_padding"] = "x" * (Defaults.CONTEXT_PRUNE_THRESHOLD + 1000)
-
-        result = ReasoningHandlers.prune_context(context)
-
-        # Should have pruned something
-        assert len(result) > 0
-        # At least one list should be truncated to 10
-        for key in result:
-            if isinstance(result[key], list):
-                assert len(result[key]) <= 10
 
 
 class TestNoMergeStrategyAlias:

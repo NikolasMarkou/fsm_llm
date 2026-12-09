@@ -10,6 +10,7 @@ from fsm_llm import API, LiteLLMInterface
 from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry, tool
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.reasoning import ReasoningEngine
+from fsm_llm.reasoning.strategy_files import load_fsm
 from fsm_llm.testing import MockLLM2Interface, ScriptedLLM
 
 
@@ -154,4 +155,6 @@ class TestInjectedInterfaceOwnsItsSettings:
         engine = ReasoningEngine(model="gpt-4o", llm_interface=injected)
         assert engine.orchestrator.llm_interface is injected
         with pytest.raises(ValueError, match="model"):
-            API.from_definition(engine.main_fsm, model="gpt-4o", llm_interface=injected)
+            API.from_definition(
+                load_fsm("classifier"), model="gpt-4o", llm_interface=injected
+            )

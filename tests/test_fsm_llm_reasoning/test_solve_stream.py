@@ -30,9 +30,9 @@ from fsm_llm.reasoning import (
     ReasoningEngine,
     ReasoningExecutionError,
     SolveStream,
+    primitives,
 )
 from fsm_llm.reasoning import engine as engine_module
-from fsm_llm.reasoning.handlers import ReasoningHandlers
 
 from .test_engine_scripted import (
     _NEVER_ENDING_SCRIPT,
@@ -63,17 +63,18 @@ def _nothing_open(engine: ReasoningEngine) -> None:
     assert dict(engine.orchestrator.fsm_manager.instances) == {}
 
 
-class _HandlerCrash(Exception):
-    """What a critical handler of the solve raises."""
+class _PrimitiveCrash(Exception):
+    """What a broken primitive of the solve raises."""
 
 
 def _crash_the_validator(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the critical validator handler raise: a solve that fails in its step."""
+    """Make the validator primitive raise: a solve that fails in its step (call this before
+    the engine is built)."""
 
     def crash(context: dict[str, Any]) -> dict[str, Any]:
-        raise _HandlerCrash("validate_solution crashed")
+        raise _PrimitiveCrash("validate_solution crashed")
 
-    monkeypatch.setattr(ReasoningHandlers, "validate_solution", staticmethod(crash))
+    monkeypatch.setattr(primitives, "validate_solution", crash)
 
 
 class _FailingAtField(_ScriptedLLM):
@@ -255,7 +256,7 @@ class TestTheResultOnlyAfterExhaustion:
         engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
         stream = engine.solve_problem_stream(_PROBLEM)
 
-        with pytest.raises(ReasoningExecutionError, match="crashed") as failed:
+        with pytest.raises(ReasoningExecutionError, match="state 'validate'") as failed:
             list(stream)
         with pytest.raises(ReasoningExecutionError, match="failed") as result:
             stream.result()
@@ -411,11 +412,10 @@ class TestTheLockAndTheConversationAreReleasedEveryWay:
         _crash_the_validator(monkeypatch)
         engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
 
-        with pytest.raises(ReasoningExecutionError, match="crashed"):
+        with pytest.raises(ReasoningExecutionError, match="state 'validate'"):
             list(engine.solve_problem_stream(_PROBLEM))
 
         _nothing_open(engine)
-        assert engine.classifier.list_active_conversations() == []
 
     def test_a_spent_step_budget_is_the_error_of_the_tuple_solve(self) -> None:
         engine = _engine(_ScriptedLLM(_NEVER_ENDING_SCRIPT))

@@ -308,10 +308,7 @@ def _format_detailed_output(solution: str, trace_info: dict[str, Any]) -> str:
 
     # Show trace steps (limited to avoid overwhelming output)
     for i, step in enumerate(steps[: CLIDefaults.MAX_TRACE_STEPS_DISPLAY], 1):
-        step_desc = f"{step.get('from', '?')} → {step.get('to', '?')}"
-        if "action" in step:
-            step_desc += f" ({step['action']})"
-        lines.append(f"  {i:2d}. {step_desc}")
+        lines.append(f"  {i:2d}. {step}")
 
     # Show truncation notice if needed
     remaining_steps = len(steps) - CLIDefaults.MAX_TRACE_STEPS_DISPLAY

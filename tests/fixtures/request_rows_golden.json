@@ -148,6 +148,26 @@
     "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
    },
    {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c30102915c4edf2c546fc8ca6dfc24c592101f0e2e85cb67e5aa3f337e866329"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "65e4d6424ae9510caaf2b171dcc9fdaf2d1665496c82de143724efe5de3bbb45"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "b6270040b20b9a4057ee2086357a74ffd63a6621155fcd2bb422dd786852b67e"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "c1060ecfb7cc440a1a1db22aaf20acff6dfa5a611044dd744b27cdc9bbfdd41a"
+   },
+   {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
     "sha256": "787bfe99c7e7481a300888f47b09e6ea1569abfbbc04d3d0f558fb0ec0955cf6"
@@ -221,26 +241,6 @@
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
     "sha256": "923bfcda82676dc6de2a9106b67577f4aceff12df7fb862d65a24e267a2367a6"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "3fbfc279061498bc6c816e9ffacc43934b4257b69cdade6fc9068880a40fe44d"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "ef2a916fd92b67a5f4fbd5198d5a430f690ded275a3a3611f72a2bf0b752ca0b"
-   },
-   {
-    "call": "ResponseGenerationRequest",
-    "label": "ResponseGenerationRequest",
-    "sha256": "0ed2f5d34513e9c29d7c888e9f6dcda433609b7d755092dadca2847487385c19"
-   },
-   {
-    "call": "BulkExtractionRequest",
-    "label": "BulkExtractionRequest",
-    "sha256": "a5e5f05412fbc45af9d4b3608700a775572334880a7e5e383c090c9fde424873"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -330,42 +330,42 @@
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "7b891d621eb26655da9b6689a735d4490e06e6a4198ffc2a690cd340523ba70d"
+    "sha256": "7e8f2e11f42a0f19754bed41d1fd4a8fe582fff3cfc7f502f1d84328e6ece1f3"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "e8526f5b48dc9d1a300f14f1e2be74d1be9fe91ac06491be2722027079a10e0f"
+    "sha256": "21cb1910e4130865a62958fc940ea1479527d5c756d8a28f8437e8f03a6ffe61"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "504989235b0b8ff098c324e9dba90ce548455a56a5f454a1223400fd98628825"
+    "sha256": "6638369ce63cf42861e54222528143ea7d32f7dc1c1d8a3776653198e1d1891d"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "f572283897db538da291ea1a330a2e8b4717ea987b639bc4f09d54db1be28202"
+    "sha256": "a86628e0a81e3a61cc952326c9989c918d3ca51f95d65541e7211f2a05551b5d"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "076e496f9863a324420ebeae416e8d9301cd351867f8f698e92da148c010f6be"
+    "sha256": "09c4895ed29a557c0a2c74f4b03b0fa847982b85a69db3d7b245b8d7ffaa10e7"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "0d6c6202e1bade060a3e5d86f35b81ef31acff6d7de14f215e26b767f8b84700"
+    "sha256": "21552f6cc271e4c1e416fb6c10bfdbf4631c113773699590a57baf4f23dfd13c"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "ed2404e5ab9044d1ad2f88ebb13d055e197dff791531628c3874c84edb433a2b"
+    "sha256": "a950da06e7c4cb929637a7cb9092a072631b5ae00444fc8229eb7df26a65b9aa"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "9ef20ad359cc6c5c553669708a4a0833d327cc60359c5501c4d59f90a3f56848"
+    "sha256": "b4009843579ed78fbebe0de9db2e2a47de86f992d068f0b506832284a1e24d6d"
    }
   ],
   "result": {
@@ -393,9 +393,14 @@
     "solution_confidence",
     "strategy_rationale",
     "validation_checks",
+    "validation_record",
     "validation_result"
    ],
    "responses": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
     "ok",
     "ok",
     "ok",
@@ -448,6 +453,26 @@
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
     "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c30102915c4edf2c546fc8ca6dfc24c592101f0e2e85cb67e5aa3f337e866329"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "7ac02da8575c12fa1e82c6a09ab8ea1e10f53190fae591920ccd2f247b805bf4"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "fba7107dedcb2d81d85f17793b6bb69e0f8661d3553d527a23fb1df7bb4cd4ed"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "938878c849d8ab4b4448857a3bde0f8873d16dbf3f561f9524c4ea79968d103b"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -523,26 +548,6 @@
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
     "sha256": "93b74344d9e7e6c22e58c81e54759388331928e04a55c4720563dbca40a11606"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "ba4d6ffc8b374e8ee447ef9b2c8acb12b066d52878fea8eb50d556ec9bfad224"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "5bb86c941d239fd96c518428b7041c544afa02221484f5076395a83f195b7030"
-   },
-   {
-    "call": "ResponseGenerationRequest",
-    "label": "ResponseGenerationRequest",
-    "sha256": "cc8e5d69e556621e019c6e87cf293504b66cc3610d2e520d102ffbd7842092df"
-   },
-   {
-    "call": "BulkExtractionRequest",
-    "label": "BulkExtractionRequest",
-    "sha256": "72996ff54bb58cb9c378aa44af8584c864733d69ce20a712a0fa1c0daf2a5937"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -667,42 +672,42 @@
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "c2bfacfbbf525c2a40842e990a2250477a82513458d63d44a353d78180397ac1"
+    "sha256": "f25f396b00006fd09b4260d4c6bf34b7ae8765b7dfd1c9bb9314fbc7de6e04f9"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "eabe24757b71883ca21518493a946238409d538902d27ec2d0c99b7a0c806914"
+    "sha256": "59abf8a317f4be07495cf38cf6d6eb197d4a09b6a201e2a9d1462e78a6576418"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "46dc0b3db4fb343a85c5c4e1d44685e8036c848ed3c095cdc312caed599fb18d"
+    "sha256": "08004da1c1833fd43f0e36339488fbd6f5a779ec6bb302f4b9dadf1058b229d0"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "a507a0708dc67c3b0d4c2c2f56f75c5be6dd77526cb9c884f52d2e1482fd13b5"
+    "sha256": "66dd199cfe0a1d287e5a0a238136b1a212128858bd752b5d563a8678a2d718fa"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "0b42ead96ce3919be228ce48ce1cd164d5968dd681d5eee8a39e188754690158"
+    "sha256": "a17c3057f8eb94294bd89b77746d49d6951aaa4320bd9772a087fd7224cf773c"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "b1ba80d9306527e308761804e409283ac2f1356ab6a0676c332c90955b72538c"
+    "sha256": "e55330ec78bd9af0c64d6e2a676ca5815b2856cb7fd1a9e6772d1ef165529acf"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "1dfa6b21e3ac4c9d98203b44055f5b667fd18c6731335ee4d118518ff6f92209"
+    "sha256": "ae4a336805d0a48cc2309f79b73f3d5112d3874b908d147ce3d8dfc05116b140"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "cb77f64e66f7f7090cfe57e1753ce775dfd33321365059c1e0a143a97a6643a5"
+    "sha256": "1c14fa337ddb653c362ad899c54eed8a0e50f2a20ecd3fe9b7dccc7f08481a3f"
    }
   ],
   "result": {
@@ -730,9 +735,14 @@
     "solution_confidence",
     "strategy_rationale",
     "validation_checks",
+    "validation_record",
     "validation_result"
    ],
    "responses": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
     "ok",
     "ok",
     "ok",
@@ -786,6 +796,26 @@
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
     "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c30102915c4edf2c546fc8ca6dfc24c592101f0e2e85cb67e5aa3f337e866329"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "ce60246060f0a5ac810050500c11264783c9614c9c2791152a26f4e82324ba87"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "8dadc758057aff03b1bda96ff315632ef647cc8d6ec0c93c9d525f57af2250d0"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "5e23659db8419b24b78e454f3b8dc8307bf9f85ddc7f4d90e2e8a9625295d39c"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -861,26 +891,6 @@
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
     "sha256": "1a5ab3dc8c17b545f60857518e97687dba0b32a095987ce3d72cf23b2157ebf5"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "245f584c182d05da76d8dd9a14fa6ab0e7d97e1ee2091370eecd59e2e1088f3b"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "27c388eb4ff0e9af02e44b86c8e821ae63b18a7252e16f497f05f3bb69d920fd"
-   },
-   {
-    "call": "ResponseGenerationRequest",
-    "label": "ResponseGenerationRequest",
-    "sha256": "5012dbd6d1ee419553ce212f1468a0c04850db7b99366e1da3a9b1a548978a38"
-   },
-   {
-    "call": "BulkExtractionRequest",
-    "label": "BulkExtractionRequest",
-    "sha256": "6cda03db52a0d5abea537c01a2736cb5a0cde62e6c09d379c417e5a894bd37fb"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -960,42 +970,42 @@
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "077e436fea19f1557c297dc0f2ec18d2fa78a1698e36e9103cbeb0d66142feaf"
+    "sha256": "9fdcca003edb83009d564f2b05a4097631b5ad91d632005cd96a4b1b7a9858f8"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "e98142b84895d777f4d9ba3807ede7f4ac0ee2a24835b5a2ac321aed69a53733"
+    "sha256": "970cd7b89729691c08b378737140f2f8f3aaf4788a8930ded95db6643f70cafc"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "9cdc4ab7d3dbe4a4689fe6cbc97f91626fb9d7d701dd99adb12f3b7b28a661a1"
+    "sha256": "2688ee9ddfd9f7eced46d5aac8dd9902bfb4f3b9a73ffb3959c229c22d42efd9"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "6f993ac3694c5094af94c6934038040793fe5859e9322f9510fa0521aa8fcd2f"
+    "sha256": "530b322ec925c898b3266a3de616f10b3d410e6b0a8f6d3b4630e65615119b87"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "3ba830cdb4509f07771d0cb2505f6e3377c8b5b0baf5a350090bfc38c883496b"
+    "sha256": "d1fc4afa377d43f9be4f666bebeaa43cd076e166984bd60f89805f3db95970bb"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "bb153f408cb4e0d0e67ff7692152cc06c9b7a092bc8db467a68770cfd0e61180"
+    "sha256": "5fe557471170e2755e3c884458c0c1d6ad7bc31c39eaac13fb3213c084efe12e"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "733c685ec1f0bec4a620193c6a888c8e4c094337057739406afb88a9c122cb39"
+    "sha256": "fe88458e64ce0e1a41a028332c30c34a6849c0ce77e66fb160f82b82cd32ff37"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "0fa2d5624ab040468e1d1399af4fc08145c417357d2e19a149a30406495cffc3"
+    "sha256": "71ffbc0c042012ef97a99de20b7261671938b4c00724b6f6a3afc83d7e5203fe"
    }
   ],
   "result": {
@@ -1023,9 +1033,14 @@
     "solution_confidence",
     "strategy_rationale",
     "validation_checks",
+    "validation_record",
     "validation_result"
    ],
    "responses": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
     "ok",
     "ok",
     "ok",
@@ -1078,6 +1093,26 @@
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
     "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c30102915c4edf2c546fc8ca6dfc24c592101f0e2e85cb67e5aa3f337e866329"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "837572a1dd48b5a2503e1a978622bb82310a0c67905946758bf3ef9ff86a282f"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "b6b4180ba5686dcc5a8bae5ae1d53f9f8417d1e2583b9435ed58fd1477d00831"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "89c33f16f8549cedae046eb34d0d8acd1e6909ac32f02b61234bd2d4b538129c"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -1153,26 +1188,6 @@
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
     "sha256": "061077cf6743db5fea9e936a8a5a78faa68b789d3b4db85dba297a976872f39e"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "22a639f042a174f171fdbeb55686f722068abd50ef5fa0e82f315ac4b4eee00d"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "471fd2b55133b2f253ec3381f6aedf97a80fd05bc148df008b004390990403f4"
-   },
-   {
-    "call": "ResponseGenerationRequest",
-    "label": "ResponseGenerationRequest",
-    "sha256": "71ded98ddbd1c7451af4f82afb96eea2abcc190c3354e2e7aab9a26fe3fd222f"
-   },
-   {
-    "call": "BulkExtractionRequest",
-    "label": "BulkExtractionRequest",
-    "sha256": "bf3d7cc42bf4262d3183a1ef85385489fb2a4439045a312a658e5c1326325296"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -1277,42 +1292,42 @@
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "663a712c2d682c349804a0a747b41cfd946bae4ee21d01e37bb721ef49188c48"
+    "sha256": "345980913493111c0f88fee93258791bc91cb5562ccab7d7c90fac6eb9ef7515"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "f5481bc664ba75719c70fda969ebd9b773dfbdc48f7d4124795bfe3bba26a3d7"
+    "sha256": "9160777238acba060e61db85633e7de7dad89e6081558a1a4eaa371e65f88ec3"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "5a069384cbed8ee2d2e65e7fc6fdad153de12a7384c887d33feb92a13c2e1fae"
+    "sha256": "e0c8973f4212932a3f5db42849777778392b5e092c813c0d1e44d6c68de76a39"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "283c0af3a4d4cc2b02bd5427dabc99e39ccfa23e0f8e3ef38ffcb08910c2cf72"
+    "sha256": "6f2fc77ed1c2ca143497c36f8b55b054522bbfac1538405980a81cb32cee3c31"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "2a348fb63286555289506e78ad929c6f3bb98683f2abfe62c8fc5824333af10f"
+    "sha256": "2d688c99076b9f539544272f38ca83be2a7cd03cfb467cf57b2417023b0469c8"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "ecedb7aa77fa018e4e9ae985342ba8b0d1af22284fa0115989272fe4d200e73d"
+    "sha256": "68107c2504c5ed6f1dbaa8b240f606886bf5fe5c90a7be52af3410e0f038f836"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "e1484c46b789da58534783d94d784207429eb6898469cf3428576798ec99cf95"
+    "sha256": "b076a611ecca3f62f2e1f92e431b7851496373a28aabe2fedcadcdf915dcbf36"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "58df988f2cb6712e856709472e07eeecc7e8e3a2b0cb55c871de3c0ed9be635d"
+    "sha256": "40287218a299917e753dc95722cc2e0cf1b1a57778f642f65a2e7155175b9490"
    }
   ],
   "result": {
@@ -1340,9 +1355,14 @@
     "solution_confidence",
     "strategy_rationale",
     "validation_checks",
+    "validation_record",
     "validation_result"
    ],
    "responses": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
     "ok",
     "ok",
     "ok",
@@ -1396,6 +1416,26 @@
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
     "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c30102915c4edf2c546fc8ca6dfc24c592101f0e2e85cb67e5aa3f337e866329"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "411cc88208edaba937cadc6b57852aa9d0472cd33566285dd3563779c4961915"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "288021e3d174b5106bb0b736677a8cb27e2ae8d189c1277990d1fa5f1343551f"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "6b9a44bf7be0d09b7e722387629d5b34c1626ad1f656379997a27ca73f9d2575"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -1471,26 +1511,6 @@
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
     "sha256": "91c6d02b0157e26b9d01f62546d7bcc52fa78790b9d1bbd87459a128a4f0bcad"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "e4752a8c413c192af3dc5cdd84c0390d7cb156f0c94e30e82cde29805e89a397"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "ac2c95dd0e608f7aab910d812d915b527051c66d63581e1ddfdea50b9cbbb16c"
-   },
-   {
-    "call": "ResponseGenerationRequest",
-    "label": "ResponseGenerationRequest",
-    "sha256": "fdae11fbeb2da7114912a599a65a7d190ae3c75feb95546d6a47d9baf7d40bec"
-   },
-   {
-    "call": "BulkExtractionRequest",
-    "label": "BulkExtractionRequest",
-    "sha256": "871349e0ae24101445968e40efdcc212f9f8fef50a1065184808398eb8cb65b9"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -1625,42 +1645,42 @@
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "43ed3f4c5766d0be1fbbb9780cbfd58722ba2f55af2dccef533684b811837103"
+    "sha256": "5642c4bf056265d784bf779b04e9807e6515b751739ae4d6578824107f9a8f5a"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "5ad65638ee1489a4b2c398b4dfd3abde18094a29fe2e9eff671ec7301f0f45a6"
+    "sha256": "f2bf9a04e83e5dffe4853c6eaca416b938653b6219d4d55c8c082bf6a722c2a5"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "3dc7de3da4f07f9384a92ec258982c1f419df22b459e333d04d7679e3f1e314a"
+    "sha256": "e2f0b33e0bcfe89b03272f55c1dc2118298ce91b274ae9f2f5467014f9f8adbf"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "4c1e490d9b05abc2799e5c60fd94512d8cb2d2ccc9d84701bc30d106a8c8858b"
+    "sha256": "b6c44e57cd323aac26fcfa9a06ba3efab0e8d2bcace9d5964bfa316582f80c8f"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "3231b2d55c54ddb8ec82c90cfe894adebce435c5b042403183d587d3700c377a"
+    "sha256": "f047282953f498099f4c1ecf4251c9cae2d769e8ea5fc77b4bb53dd54e6e63fa"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "3c0f04a680b76bc66466848c80031bfe6d74009a0ba8761390ce8901c4042b10"
+    "sha256": "d8cd9af9e03afd895a635f1cffa5e623e1767b9bfd661025e34638d14e419a2c"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "c52c0982f052e249f13e1ede0bcb9314feffc7cc976855c31119da7963c4c463"
+    "sha256": "9b59c1dddf642300e6c971c56a20362379144bd7918d48fbd16299b5c92ffcad"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "5471206ef6ad7e5242c64fa96db1d0b4e503d725f0327a18fa9ded226c3d232e"
+    "sha256": "35211a1cee55dba9729623891cfaf010b357d494b4f703f45cf0cccc58f40308"
    }
   ],
   "result": {
@@ -1688,9 +1708,14 @@
     "solution_confidence",
     "strategy_rationale",
     "validation_checks",
+    "validation_record",
     "validation_result"
    ],
    "responses": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
     "ok",
     "ok",
     "ok",
@@ -1746,6 +1771,26 @@
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
     "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c30102915c4edf2c546fc8ca6dfc24c592101f0e2e85cb67e5aa3f337e866329"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "b26b16720ce725c7028314ff657c72e3bf8c87b79a92ab82d209a0b4ad099ec7"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "a9bc0aa100c711f0a0ae5ff2a69853aa93bf0868ffd0a3e107008cc1664506ea"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "555fe52d98edfd3e9ad52519ada6aa49d9ceb73d52f439fa63d2298a07303849"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -1821,26 +1866,6 @@
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
     "sha256": "5f5d2b5c0a6c1eae10d012d586dc53d4bc1c1f95c4757d50a1e450fcd7bb7a55"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "e73711f6eafa6d3a46d72d25b79f4cf4f8ca51dc3ae769e73c97eaaf294d9229"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "0d302fba028fb91341841b6a9f5f9519cacb8772a7da8e1296bd2de7efc8e925"
-   },
-   {
-    "call": "ResponseGenerationRequest",
-    "label": "ResponseGenerationRequest",
-    "sha256": "0deefa4a746ac44cc752b9a37ce7da02e02eada079db2b1804d82d521685f57b"
-   },
-   {
-    "call": "BulkExtractionRequest",
-    "label": "BulkExtractionRequest",
-    "sha256": "2d9070ecee5bf59786e33330aec7438ea8467e02975e7cc839e0187c259679d8"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -1925,42 +1950,42 @@
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "32f5257f01cc7b92d8ee4c8e3f8e176b978028aa478ffa9bef9e293e7caac610"
+    "sha256": "7d9d203d094f13456a8708872b539fc4a40792a557b9ce9bde5d357f1e9bc1f3"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "d41c90c65ee8ea4b30dbebcf0935400c236119f99e90e85153d78c2e3559a4da"
+    "sha256": "4bbf99acdb96af1f831c3a6c37185830152ff4fa083f2865045a57fdcb4682d8"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "709c00b009a9d19c86c46cd53b10107246114d019585ff6c2f9b6328a54f4961"
+    "sha256": "75db73afd3ddcce8e0464da05fe99a9878579fc99f9e6d8816213e4400f3f0f5"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "ea1b5c1637c8ad96d323e8bbd4d183b56322fcf8ecdde649efc40cdda6b84d7b"
+    "sha256": "c4c7bbbd4092ec37e658e50d766c6761f54e12dc713cfb75492d824fef0f13fa"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "f7f001fd8a9cf995440b587d1c166241decdfc2f82494560e4adc6488b61135d"
+    "sha256": "b848a726c7c794746b21a69ea320d1ab55fd4d9f97989ffcbda49143e0ff0431"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "4f8c615dbce63ca71adf536078f30899295bccd5652fab7095cdd0fffe244386"
+    "sha256": "5a5a6c0528b26a08c7277096c36c44238b3d317f19fbca3a2eb44cce3a034491"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "ae959f58733d512ad0aac015500c379241677f99013d9b45f5ffe6737bc7b88e"
+    "sha256": "73ad7e4ac2b6ab8420c6f96aba15f0aa4634657a92b5b20fa497d17e621e9087"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "39e1aab96896fab0fc505823490e1475aaf67e50f56769e0ab669a9c56bf0957"
+    "sha256": "cf065ba9e9cd106be87e6a14cd3f0018684ccb53f69d93793564fa186cb56f6e"
    }
   ],
   "result": {
@@ -1988,9 +2013,14 @@
     "solution_confidence",
     "strategy_rationale",
     "validation_checks",
+    "validation_record",
     "validation_result"
    ],
    "responses": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
     "ok",
     "ok",
     "ok",
@@ -2043,6 +2073,26 @@
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
     "sha256": "2b6f0b97008ea838004df8ee47edc40095096695256c052f75b555add2161b5e"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "c30102915c4edf2c546fc8ca6dfc24c592101f0e2e85cb67e5aa3f337e866329"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "477f56e173a7e8573490daac3be946e37176683ee97f90537af162440acce1c8"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "e63e58e9efe96372b6a79f813dfa9ce46241bdd1d0709a40e3b87b5031b13540"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "71007eed3331f7b3a71404ca5c5dd8ca1e5ca20efbea2f585ca2b3a853a7f4c0"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -2118,26 +2168,6 @@
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
     "sha256": "ba042c809ed562926fced9147b86baf247ce00ab90a12135b585862df73dd149"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "e9182afb82e4bdda8428d3efd86c58c34976214f2774fd95111968cf49e55bd2"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "4fe82c187d9588d8ec153f5b87cf5b3458fe65249dcae8d138b2b4ba2f17d84a"
-   },
-   {
-    "call": "ResponseGenerationRequest",
-    "label": "ResponseGenerationRequest",
-    "sha256": "0a94b4e7de42a0ca8164fd8b9cb4b1499c119ef0fd5ec4b23e17b4d119da04fc"
-   },
-   {
-    "call": "BulkExtractionRequest",
-    "label": "BulkExtractionRequest",
-    "sha256": "74bb1327b9287c5f4f773767e812a71528c201866954d92d6152593c4d6573b6"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -2197,42 +2227,42 @@
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "a64f6547304209b00c77457e7a0fc0c25411f62bd3910e2f76437c7e91663bde"
+    "sha256": "5e409f1d654374cd63baba3af331670c386b67bf3d4f7af5cea4f56e8af1c886"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "31ba9754d3e550f2ae1039ffd1793289d3d696bf2a7d65a98b5ef24f79b0cc99"
+    "sha256": "7441ed34d378e8ab845c142e642ea74a34c6d2967bb46be8880b3a9790574188"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "9cb46b7fd1956742b4966177be423ef438448cd44c81b81ffa7d13982fabcce1"
+    "sha256": "1eff2a38e28c926420f77eab7cd99906c31a252b265fb4751deec14c33b60a9b"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "72d912a9acbead7a22d64a5ab6f12a483bfa3fbf39b46113fb02ca7c108c7ab3"
+    "sha256": "a76ff1ea8faa441aecb1186cb0adb3268ed31c4c930556e16ffc4b837dc07cbf"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "4f90eeefad2ef8b74f539e8d3540242f76e23f3299018319b25594b443c9e7b5"
+    "sha256": "200a11fc0b618cdfc1d9fdb99d401a1c2af7e929c7af7329aa0b012922599c5d"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "4295b36654224109e0661f9a389f38a17cf2a107586449d921fddbe8265cc92f"
+    "sha256": "7bb7599389df48c469287583c11e96aa6ad5a8a86a76c25b2b6bc93078294fb2"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "619d770aca6fe630509a8bf116072d34584ce6f596d414d0c184756e959bb778"
+    "sha256": "8fa222802595e2c6b15735ddebc425404e5bd0c1989529a6460889b21da49e19"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "e5e32b0b0af4afcd5e25a837564631c381c5d7329836a0afb67418256cea167c"
+    "sha256": "b517689814c0f01bf135c1d54e0e915cc445cfbc0e5c7aa3723d9b4dd30c6bd3"
    }
   ],
   "result": {
@@ -2240,74 +2270,18 @@
    "detail": {
     "kind": "pattern",
     "reasoning_trace": {
-     "context_evolution": [],
-     "decision_points": [],
      "final_confidence": 1.0,
-     "reasoning_complexity": "moderate",
      "reasoning_types_used": [
       "deductive"
      ],
      "steps": [
-      {
-       "context_snapshot": {
-        "problem_type": "logic puzzle",
-        "retry_count": 0
-       },
-       "from": "problem_analysis",
-       "to": "strategy_selection"
-      },
-      {
-       "context_snapshot": {
-        "problem_type": "logic puzzle",
-        "reasoning_strategy": "deductive",
-        "reasoning_type_selected": "deductive",
-        "retry_count": 0
-       },
-       "from": "strategy_selection",
-       "to": "execute_reasoning"
-      },
-      {
-       "context_snapshot": {
-        "problem_type": "logic puzzle",
-        "reasoning_strategy": "deductive",
-        "reasoning_type_selected": "deductive",
-        "retry_count": 0
-       },
-       "from": "execute_reasoning",
-       "to": "synthesize_solution"
-      },
-      {
-       "context_snapshot": {
-        "problem_type": "logic puzzle",
-        "reasoning_strategy": "deductive",
-        "reasoning_type_selected": "deductive",
-        "retry_count": 0,
-        "validation_result": true
-       },
-       "from": "synthesize_solution",
-       "to": "validate_refine"
-      },
-      {
-       "context_snapshot": {
-        "problem_type": "logic puzzle",
-        "reasoning_strategy": "deductive",
-        "reasoning_type_selected": "deductive",
-        "retry_count": 0,
-        "validation_result": true
-       },
-       "from": "validate_refine",
-       "to": "final_answer"
-      }
-     ],
-     "total_steps": 5,
-     "unique_states_visited": [
-      "execute_reasoning",
-      "final_answer",
-      "problem_analysis",
       "strategy_selection",
+      "execute_reasoning",
       "synthesize_solution",
-      "validate_refine"
-     ]
+      "validate_refine",
+      "final_answer"
+     ],
+     "total_steps": 5
     },
     "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: deductive\n- Confidence: 100.00%"
    },
@@ -2350,6 +2324,26 @@
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
     "sha256": "50797813cc8234dc68192f2a658522f993bac46af6af00678dd7dd0184a40f16"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "8d7bb14d8b01c2c87cf1bc3ec2ffa9b4b613af86c6987b4ccf1fb6bc7c4cd8c7"
+   },
+   {
+    "call": "FieldExtractionRequest",
+    "label": "FieldExtractionRequest",
+    "sha256": "1bc63a2ac44deef2ecd3d64e997cc484c2c26c1bc333e1431c7c7eed62ecdbb9"
+   },
+   {
+    "call": "ResponseGenerationRequest",
+    "label": "ResponseGenerationRequest",
+    "sha256": "4be4cdece8eb41ef7d3cdf0897ee19aa5237e68ef117e79ccbc0250b308f27c9"
+   },
+   {
+    "call": "BulkExtractionRequest",
+    "label": "BulkExtractionRequest",
+    "sha256": "b9f8226bf87a1d58db289f1a1363b5608cb3aef18b4be62bc5f456bdf9b226aa"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -2425,26 +2419,6 @@
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
     "sha256": "ba042c809ed562926fced9147b86baf247ce00ab90a12135b585862df73dd149"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "5695d2599a71399ac4d100cb6a2c1a38897f50ed59124afe821a542c7f1b9423"
-   },
-   {
-    "call": "FieldExtractionRequest",
-    "label": "FieldExtractionRequest",
-    "sha256": "46dee7ee5eb275456710f55d2e52fcb8379223ab429d2b8849c47b5ed9b53fb0"
-   },
-   {
-    "call": "ResponseGenerationRequest",
-    "label": "ResponseGenerationRequest",
-    "sha256": "cd3067f8b71d728d356093bc2241a3941ffd5f1db465823e8c6a2da273429609"
-   },
-   {
-    "call": "BulkExtractionRequest",
-    "label": "BulkExtractionRequest",
-    "sha256": "2435a11fc62f67d3a932ca40a53d7ba657f69b2fef0306652e823e3583bd3b1c"
    },
    {
     "call": "ResponseGenerationRequest",
@@ -2549,42 +2523,42 @@
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "1f08083d001e2b3c1d1e2d9bb1ae282464797cbbb4f5083cd6d1be2efc36bd94"
+    "sha256": "884c275fbb8f92b204b710a24207a5f58d9fecf4d03b5fb2d2c3e707a3caa17c"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "a79df9f8d41766442d20af6550dac3d8c63df17543157321716b1b22fb82bbfb"
+    "sha256": "2e64d9031e30d167eee3681a71244f78b0cefef0f8c76bedab3249f98a6d68b3"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "120ca94688feffdce73f5dc0191baa18b06f6f1b8a81e78c716ab0b308160028"
+    "sha256": "af3208307168d644b8af5a83c5b5453d9961b570798447799496e7b9eba2353c"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "d994ed1f8faf5bd6dd5340c7fa9ebaedaaaedf3d2697762aac22631598576cf5"
+    "sha256": "ae5209d8262a3e41d0e28f8808649dfb6451e82c809b786ed166b2773fcac654"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "dd7a5f65f92457c6e6f5fc3884d8f2baf2646bb2b1f64b5887a027a073b2ddc2"
+    "sha256": "77373ac69c7cf9075910a6f1a7fc44f6479ca27a3ba03591c7474b9d96f7eac7"
    },
    {
     "call": "BulkExtractionRequest",
     "label": "BulkExtractionRequest",
-    "sha256": "a1879cee1673ccbf092dee5cf61eab71d3198f0783fb483cf00da5e67b968011"
+    "sha256": "5d7cc1a1c7a5f605b71674dea82e6661b1a792d609c72765d4ed9c002825f075"
    },
    {
     "call": "FieldExtractionRequest",
     "label": "FieldExtractionRequest",
-    "sha256": "e5c761accee01240e6d158f2af802503626ce248cbbc90442d402d3e11bcdf06"
+    "sha256": "ec4557a00bd3f141952a35da12bf8e287ddbfc01c92a2c2259cee9b4f2e5ffec"
    },
    {
     "call": "ResponseGenerationRequest",
     "label": "ResponseGenerationRequest",
-    "sha256": "4b95d61925bb901b784d371213cbcffcedb215b32b8eeb87c6ec0a96279dbb43"
+    "sha256": "4d4a6eacbcf6a773f8189543a1fa7eb98f84206f8acfb9bf1569d321e44a854c"
    }
   ],
   "result": {
@@ -2592,74 +2566,18 @@
    "detail": {
     "kind": "pattern",
     "reasoning_trace": {
-     "context_evolution": [],
-     "decision_points": [],
      "final_confidence": 1.0,
-     "reasoning_complexity": "moderate",
      "reasoning_types_used": [
       "critical"
      ],
      "steps": [
-      {
-       "context_snapshot": {
-        "problem_type": "logic puzzle",
-        "retry_count": 0
-       },
-       "from": "problem_analysis",
-       "to": "strategy_selection"
-      },
-      {
-       "context_snapshot": {
-        "problem_type": "logic puzzle",
-        "reasoning_strategy": "deductive",
-        "reasoning_type_selected": "critical",
-        "retry_count": 0
-       },
-       "from": "strategy_selection",
-       "to": "execute_reasoning"
-      },
-      {
-       "context_snapshot": {
-        "problem_type": "logic puzzle",
-        "reasoning_strategy": "deductive",
-        "reasoning_type_selected": "critical",
-        "retry_count": 0
-       },
-       "from": "execute_reasoning",
-       "to": "synthesize_solution"
-      },
-      {
-       "context_snapshot": {
-        "problem_type": "logic puzzle",
-        "reasoning_strategy": "deductive",
-        "reasoning_type_selected": "critical",
-        "retry_count": 0,
-        "validation_result": true
-       },
-       "from": "synthesize_solution",
-       "to": "validate_refine"
-      },
-      {
-       "context_snapshot": {
-        "problem_type": "logic puzzle",
-        "reasoning_strategy": "deductive",
-        "reasoning_type_selected": "critical",
-        "retry_count": 0,
-        "validation_result": true
-       },
-       "from": "validate_refine",
-       "to": "final_answer"
-      }
-     ],
-     "total_steps": 5,
-     "unique_states_visited": [
-      "execute_reasoning",
-      "final_answer",
-      "problem_analysis",
       "strategy_selection",
+      "execute_reasoning",
       "synthesize_solution",
-      "validate_refine"
-     ]
+      "validate_refine",
+      "final_answer"
+     ],
+     "total_steps": 5
     },
     "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: critical\n- Confidence: 100.00%"
    },

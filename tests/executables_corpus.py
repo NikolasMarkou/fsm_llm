@@ -34,8 +34,12 @@ from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.agents.fsm_definitions import _common
 from fsm_llm.core.definitions import FSMDefinition, definition_digest, fsm_id_of
-from fsm_llm.reasoning.strategy_files import FSM_NAMES, STRATEGY_ORDER, strategy_facts
-from fsm_llm.reasoning.utilities import get_reasoning_fsm
+from fsm_llm.reasoning.strategy_files import (
+    FSM_NAMES,
+    STRATEGY_ORDER,
+    load_fsm,
+    strategy_facts,
+)
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_fsms as pf
 
@@ -227,11 +231,11 @@ def fsm_cases() -> dict[str, dict[str, Any]]:
     """Every full FSM of the corpus, ``"agents/<case>"`` then ``"reasoning/<name>"``.
 
     Takes nothing, builds each dict fresh (a reasoning FSM through the deep copy
-    of ``get_reasoning_fsm``), so the caller may mutate a result.
+    of ``load_fsm``), so the caller may mutate a result.
     """
     cases = {f"agents/{name}": build() for name, (build, full) in CASES.items() if full}
     for name in FSM_NAMES:
-        cases[f"reasoning/{name}"] = get_reasoning_fsm(name)
+        cases[f"reasoning/{name}"] = load_fsm(name)
     return cases
 
 

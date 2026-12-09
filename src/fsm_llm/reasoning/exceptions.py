@@ -19,12 +19,6 @@ class ReasoningExecutionError(ReasoningError):
         self.reasoning_type = reasoning_type
 
 
-class ReasoningClassificationError(ReasoningError):
-    """Error during problem classification."""
-
-    pass
-
-
 class ReasoningRegistryError(ReasoningError, ValueError):
     """The registry given to ``ReasoningEngine(registry=)`` cannot serve a solve.
 

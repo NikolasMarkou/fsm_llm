@@ -1940,20 +1940,7 @@ fsm_llm.monitor.app FastAPI
 fsm_llm.monitor.configure def(*, manager: InstanceManager | None = None, cors_origins: list[str] | None = None, api_key: str | None = None, trusted_hosts: list[str] | None = None) -> None
 fsm_llm.monitor.model_to_dict def(obj: Any) -> dict[str, Any] | None
 # fsm_llm.reasoning
-fsm_llm.reasoning.ReasoningClassificationError class(ReasoningError)
-fsm_llm.reasoning.ReasoningClassificationResult class(TimestampedModel)
-  field timestamp: datetime = factory
-  field recommended_type: str required
-  field justification: str required
-  field domain: ProblemDomain | str = ProblemDomain.GENERAL
-  field alternatives: list[str] = factory
-  field confidence: ConfidenceLevel = ConfidenceLevel.MEDIUM
-  field complexity_assessment: Literal['low', 'medium', 'high', 'very_high'] = 'medium'
-  field domain_indicators: list[str] = factory
-  property classification_summary
-  property has_alternatives
-  classmethod def validate_alternatives_unique(cls, v: list[str]) -> list[str]
-fsm_llm.reasoning.ReasoningEngine class(EngineHandlers)
+fsm_llm.reasoning.ReasoningEngine class
   def __init__(self, model: str | None = None, *, registry: ExecutableRegistry | None = None, context: RunContext | None = None, **kwargs)
   def close(self) -> None
   def solve_problem(self, problem: str, initial_context: dict[str, Any] | None = None, *, max_steps: int | None = None, max_seconds: float | None = None) -> tuple[str, dict[str, Any]]
@@ -1962,18 +1949,6 @@ fsm_llm.reasoning.ReasoningError class(FSMError)
 fsm_llm.reasoning.ReasoningExecutionError class(ReasoningError)
   def __init__(self, message: str, reasoning_type: str | None = None, **kwargs)
 fsm_llm.reasoning.ReasoningRegistryError class(ReasoningError, ValueError)
-fsm_llm.reasoning.ReasoningTrace class(TimestampedModel)
-  field timestamp: datetime = factory
-  field steps: list[dict[str, Any]] = factory
-  field reasoning_types_used: set[str] = factory
-  field final_confidence: float = 0.0
-  field execution_time_seconds: float | None = None
-  field context_evolution: list[dict[str, Any]] = factory
-  field decision_points: list[dict[str, Any]] = factory
-  property average_step_time
-  property reasoning_complexity
-  property total_steps
-  property unique_states_visited
 fsm_llm.reasoning.ReasoningType class(str, Enum)
   ReasoningType.SIMPLE_CALCULATOR = 'simple_calculator'
   ReasoningType.ANALYTICAL = 'analytical'

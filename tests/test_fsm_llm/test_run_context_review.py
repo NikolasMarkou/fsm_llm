@@ -181,9 +181,9 @@ class TestALedgerStopIsDecidedByIdentity:
 
 @pytest.mark.usefixtures("no_model")
 class TestTheReasoningRunnersReadTheLedgerByIdentity:
-    """17.1 for the reasoning engine, its classifier, its executable and the reason tool."""
+    """17.1 for the reasoning engine, its executable and the reason tool."""
 
-    def test_the_orchestrators_own_170_steps_beside_a_spent_ledger_keep_their_text(
+    def test_the_orchestrators_own_180_steps_beside_a_spent_ledger_keep_their_text(
         self, solve_rig: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Kills M37: the message of an unfinished solve says `shared run budget` for the
@@ -195,32 +195,13 @@ class TestTheReasoningRunnersReadTheLedgerByIdentity:
         def own(conversation_id: str, **kwargs: Any) -> Any:
             while r.ctx.budget_spent() is None:
                 r.ctx.budget.charge()  # type: ignore[union-attr]
-            raise RunBudgetExceededError("steps", 170, 170)
+            raise RunBudgetExceededError("steps", 180, 180)
 
         monkeypatch.setattr(r.engine.orchestrator, "run_until_terminal", own)
         with pytest.raises(ReasoningExecutionError) as caught:
             r.solve()
-        assert "within 170 steps" in str(caught.value)
+        assert "within 180 steps" in str(caught.value)
         assert "shared run budget" not in str(caught.value)
-
-    def test_the_classifiers_own_ten_steps_beside_a_spent_ledger_keep_their_text(
-        self, solve_rig: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Kills M38: the classifier re-raises its OWN budget error as the ledger's."""
-        from fsm_llm.reasoning.constants import ContextKeys
-        from fsm_llm.reasoning.exceptions import ReasoningClassificationError
-        from tests.test_fsm_llm_reasoning import test_engine_scripted as sc
-
-        r = solve_rig(budget=RunBudget(max_steps=3))
-
-        def own(conversation_id: str, **kwargs: Any) -> Any:
-            while r.ctx.budget_spent() is None:
-                r.ctx.budget.charge()  # type: ignore[union-attr]
-            raise RunBudgetExceededError("steps", 10, 10)
-
-        monkeypatch.setattr(r.engine.classifier, "run_until_terminal", own)
-        with pytest.raises(ReasoningClassificationError, match="10 steps"):
-            r.engine._classify_problem({ContextKeys.PROBLEM_STATEMENT: sc._PROBLEM})
 
     def test_the_solve_executable_adds_the_ledger_only_for_its_refusal(
         self, solve_rig: Any, monkeypatch: pytest.MonkeyPatch

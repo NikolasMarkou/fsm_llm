@@ -46,7 +46,7 @@ from fsm_llm.reasoning import executables as module
 from fsm_llm.reasoning.constants import ContextKeys
 from fsm_llm.reasoning.executables import SOLVE_ID, builtin_executables, strategy_id
 from fsm_llm.reasoning.strategy_files import STRATEGY_ORDER, strategy_facts
-from fsm_llm.reasoning.utilities import get_reasoning_fsm
+from fsm_llm.reasoning.strategy_files import load_fsm as get_reasoning_fsm
 from fsm_llm.testing import ScriptedLLM
 
 from .test_engine_scripted import _PROBLEM, _VALID_SCRIPT, _ScriptedLLM

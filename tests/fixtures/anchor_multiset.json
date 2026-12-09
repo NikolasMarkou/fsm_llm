@@ -2249,6 +2249,41 @@
       "delta": 1,
       "reason": "plan e2f26d0e D-012 (step 8): new anchor of filter_caller_inputs, the one caller-input filter; the 06a5ec0a/D-002 anchor moved with the rule from agents/base/helpers.py into it",
       "token": "plan-2026-12-08T223831-e2f26d0e/D-012"
+    },
+    {
+      "delta": -1,
+      "reason": "D-017 of plan e2f26d0e (step 6.4): the orchestrator handlers and the ReasoningTrace model are deleted; the choice (baa37f40 D-031), the retry clear (944e2692 D-053), the handler-only verdict (D-054) and the stop on a failed step (D-058) are rules of the graph restated by the D-017 anchor; 944e2692 D-060 (normalised classifier values) and 0051e159 D-002 (sorted set dump) have no code left",
+      "token": "plan-2026-09-29T091843-0051e159/D-002"
+    },
+    {
+      "delta": -1,
+      "reason": "D-017 of plan e2f26d0e (step 6.4): the orchestrator handlers and the ReasoningTrace model are deleted; the choice (baa37f40 D-031), the retry clear (944e2692 D-053), the handler-only verdict (D-054) and the stop on a failed step (D-058) are rules of the graph restated by the D-017 anchor; 944e2692 D-060 (normalised classifier values) and 0051e159 D-002 (sorted set dump) have no code left",
+      "token": "plan-2026-10-01T093600-944e2692/D-053"
+    },
+    {
+      "delta": -1,
+      "reason": "D-017 of plan e2f26d0e (step 6.4): the orchestrator handlers and the ReasoningTrace model are deleted; the choice (baa37f40 D-031), the retry clear (944e2692 D-053), the handler-only verdict (D-054) and the stop on a failed step (D-058) are rules of the graph restated by the D-017 anchor; 944e2692 D-060 (normalised classifier values) and 0051e159 D-002 (sorted set dump) have no code left",
+      "token": "plan-2026-10-01T093600-944e2692/D-054"
+    },
+    {
+      "delta": -1,
+      "reason": "D-017 of plan e2f26d0e (step 6.4): the orchestrator handlers and the ReasoningTrace model are deleted; the choice (baa37f40 D-031), the retry clear (944e2692 D-053), the handler-only verdict (D-054) and the stop on a failed step (D-058) are rules of the graph restated by the D-017 anchor; 944e2692 D-060 (normalised classifier values) and 0051e159 D-002 (sorted set dump) have no code left",
+      "token": "plan-2026-10-01T093600-944e2692/D-058"
+    },
+    {
+      "delta": -1,
+      "reason": "D-017 of plan e2f26d0e (step 6.4): the orchestrator handlers and the ReasoningTrace model are deleted; the choice (baa37f40 D-031), the retry clear (944e2692 D-053), the handler-only verdict (D-054) and the stop on a failed step (D-058) are rules of the graph restated by the D-017 anchor; 944e2692 D-060 (normalised classifier values) and 0051e159 D-002 (sorted set dump) have no code left",
+      "token": "plan-2026-10-01T093600-944e2692/D-060"
+    },
+    {
+      "delta": -2,
+      "reason": "D-017 of plan e2f26d0e (step 6.4): the orchestrator handlers and the ReasoningTrace model are deleted; the choice (baa37f40 D-031), the retry clear (944e2692 D-053), the handler-only verdict (D-054) and the stop on a failed step (D-058) are rules of the graph restated by the D-017 anchor; 944e2692 D-060 (normalised classifier values) and 0051e159 D-002 (sorted set dump) have no code left",
+      "token": "plan-2026-11-23T122249-baa37f40/D-031"
+    },
+    {
+      "delta": 1,
+      "reason": "D-017 of plan e2f26d0e (step 6.4): the orchestrator handlers and the ReasoningTrace model are deleted; the choice (baa37f40 D-031), the retry clear (944e2692 D-053), the handler-only verdict (D-054) and the stop on a failed step (D-058) are rules of the graph restated by the D-017 anchor; 944e2692 D-060 (normalised classifier values) and 0051e159 D-002 (sorted set dump) have no code left",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-017"
     }
   ]
 }

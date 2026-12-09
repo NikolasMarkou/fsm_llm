@@ -49,6 +49,7 @@ from fsm_llm.logging import logger
 from fsm_llm.text import capped_line
 
 from .constants import ContextKeys, Defaults, ReasoningType
+from .exceptions import ReasoningRegistryError
 from .strategy_files import STRATEGY_ORDER, strategy_id
 
 if TYPE_CHECKING:
@@ -197,6 +198,30 @@ def find_choice(choices: list[StrategyChoice], text: str) -> StrategyChoice | No
         if key in choice.aliases:
             return choice
     return None
+
+
+def eligible_choices(
+    registry: ExecutableRegistry,
+) -> tuple[list[StrategyChoice], StrategyChoice]:
+    """The strategies of *registry* a solve may choose and the one it falls back to.
+
+    Contract: ``strategy_choices`` decides (skipped ones are warned there); raises
+    ``ReasoningRegistryError`` when no eligible strategy is named ``analytical`` (the
+    fallback) or fewer than two are eligible (a closed classification needs two intents).
+    """
+    choices = strategy_choices(registry)
+    analytical = find_choice(choices, ANALYTICAL)
+    if analytical is None or analytical.name != ANALYTICAL:
+        raise ReasoningRegistryError(
+            f"the registry has no eligible strategy named {ANALYTICAL!r} (the fallback of "
+            f"every solve); eligible: {[choice.name for choice in choices]}"
+        )
+    if len(choices) < 2:
+        raise ReasoningRegistryError(
+            "the registry has fewer than two eligible strategies: the choice is a closed "
+            f"classification of at least two; eligible: {[c.name for c in choices]}"
+        )
+    return choices, analytical
 
 
 def classification_intents(choices: list[StrategyChoice]) -> list[dict[str, str]]:

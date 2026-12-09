@@ -41,7 +41,11 @@
             }
           ]
         }
-      ]
+      ],
+      "set": {
+        "reasoning_trace": [],
+        "retry_count": 0
+      }
     },
     "strategy_selection": {
       "id": "strategy_selection",
@@ -55,8 +59,207 @@
       "response_instructions": "Present your findings clearly and concisely. Do not ask questions or request additional input from the user.",
       "transitions": [
         {
-          "target_state": "execute_reasoning",
+          "target_state": "classify",
           "description": "Strategy selected"
+        }
+      ],
+      "set": {
+        "reasoning_trace": {
+          "merge": [
+            {
+              "var": "reasoning_trace"
+            },
+            [
+              "strategy_selection"
+            ]
+          ]
+        }
+      }
+    },
+    "classify": {
+      "id": "classify",
+      "description": "Classify the problem",
+      "purpose": "Run the classifier over the analysed problem",
+      "response_instructions": "",
+      "set": {
+        "recommended_reasoning_type": null,
+        "classification_justification": null,
+        "problem_domain": null,
+        "alternative_approaches": null
+      },
+      "call": {
+        "target": "reasoning.classifier",
+        "inputs": [
+          "problem_statement",
+          "problem_type",
+          "problem_components"
+        ],
+        "on_failure": "solve_failed",
+        "max_steps": 10
+      },
+      "transitions": [
+        {
+          "target_state": "select",
+          "description": "The classifier finished",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call has a result",
+              "requires_context_keys": [
+                "call_result"
+              ],
+              "logic": {
+                "==": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  "ok"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "solve_failed",
+          "description": "The classifier did not run",
+          "priority": 2,
+          "conditions": [
+            {
+              "description": "The call has a result",
+              "requires_context_keys": [
+                "call_result"
+              ],
+              "logic": {
+                "in": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "select": {
+      "id": "select",
+      "description": "Choose the strategy",
+      "purpose": "Choose the strategy from the classification and the caller's preference",
+      "response_instructions": "",
+      "call": {
+        "target": "reasoning_select",
+        "inputs": {
+          "state": {
+            "obj": [
+              "recommended_reasoning_type",
+              {
+                "var": "recommended_reasoning_type"
+              },
+              "preferred_reasoning_type",
+              {
+                "var": "preferred_reasoning_type"
+              }
+            ]
+          }
+        },
+        "on_failure": "solve_failed"
+      },
+      "transitions": [
+        {
+          "target_state": "record_selection",
+          "description": "The choice finished",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call has a result",
+              "requires_context_keys": [
+                "call_result"
+              ],
+              "logic": {
+                "==": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  "ok"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "solve_failed",
+          "description": "The choice did not run",
+          "priority": 2,
+          "conditions": [
+            {
+              "description": "The call has a result",
+              "requires_context_keys": [
+                "call_result"
+              ],
+              "logic": {
+                "in": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "record_selection": {
+      "id": "record_selection",
+      "description": "Record the choice",
+      "purpose": "Write the chosen strategy from the record of the choice",
+      "response_instructions": "",
+      "clear": [
+        "recommended_reasoning_type"
+      ],
+      "set": {
+        "classified_problem_type": {
+          "var": "call_result.value.target"
+        },
+        "reasoning_type_selected": {
+          "var": "call_result.value.name"
+        },
+        "classification_justification": {
+          "var": [
+            "classification_justification",
+            ""
+          ]
+        },
+        "problem_domain": {
+          "var": [
+            "problem_domain",
+            ""
+          ]
+        },
+        "alternative_approaches": {
+          "var": [
+            "alternative_approaches",
+            []
+          ]
+        },
+        "constraints": {
+          "var": [
+            "constraints",
+            []
+          ]
+        }
+      },
+      "transitions": [
+        {
+          "target_state": "execute_reasoning",
+          "description": "Choice recorded"
         }
       ]
     },
@@ -118,7 +321,26 @@
             }
           ]
         }
-      ]
+      ],
+      "clear": [
+        "proposed_solution",
+        "key_insights",
+        "validation_result"
+      ],
+      "set": {
+        "calculation_result": null,
+        "calculation_error_details": null,
+        "reasoning_trace": {
+          "merge": [
+            {
+              "var": "reasoning_trace"
+            },
+            [
+              "execute_reasoning"
+            ]
+          ]
+        }
+      }
     },
     "synthesize_solution": {
       "id": "synthesize_solution",
@@ -132,8 +354,116 @@
       "response_instructions": "Present your findings clearly and concisely. Do not ask questions or request additional input from the user.",
       "transitions": [
         {
-          "target_state": "validate_refine",
+          "target_state": "validate",
           "description": "Solution synthesized"
+        }
+      ],
+      "set": {
+        "reasoning_trace": {
+          "merge": [
+            {
+              "var": "reasoning_trace"
+            },
+            [
+              "synthesize_solution"
+            ]
+          ]
+        }
+      }
+    },
+    "validate": {
+      "id": "validate",
+      "description": "Judge the proposed solution",
+      "purpose": "Judge the proposed solution and count a failed attempt",
+      "response_instructions": "",
+      "call": {
+        "target": "reasoning_validate",
+        "inputs": {
+          "state": {
+            "obj": [
+              "problem_statement",
+              {
+                "var": "problem_statement"
+              },
+              "problem_type",
+              {
+                "var": "problem_type"
+              },
+              "reasoning_strategy",
+              {
+                "var": "reasoning_strategy"
+              },
+              "reasoning_type_selected",
+              {
+                "var": "reasoning_type_selected"
+              },
+              "proposed_solution",
+              {
+                "var": "proposed_solution"
+              },
+              "key_insights",
+              {
+                "var": "key_insights"
+              },
+              "calculation_error_details",
+              {
+                "var": "calculation_error_details"
+              },
+              "retry_count",
+              {
+                "var": "retry_count"
+              }
+            ]
+          }
+        },
+        "on_failure": "solve_failed",
+        "result_key": "validation_record"
+      },
+      "transitions": [
+        {
+          "target_state": "validate_refine",
+          "description": "The validation finished",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call has a result",
+              "requires_context_keys": [
+                "validation_record"
+              ],
+              "logic": {
+                "==": [
+                  {
+                    "var": "validation_record.status"
+                  },
+                  "ok"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "solve_failed",
+          "description": "The validation did not run",
+          "priority": 2,
+          "conditions": [
+            {
+              "description": "The call has a result",
+              "requires_context_keys": [
+                "validation_record"
+              ],
+              "logic": {
+                "in": [
+                  {
+                    "var": "validation_record.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -204,7 +534,34 @@
             }
           ]
         }
-      ]
+      ],
+      "set": {
+        "retry_count": {
+          "var": "validation_record.value.retry_count"
+        },
+        "validation_checks": {
+          "var": "validation_record.value.validation_checks"
+        },
+        "validation_result": {
+          "var": "validation_record.value.validation_result"
+        },
+        "solution_confidence": {
+          "var": "validation_record.value.solution_confidence"
+        },
+        "max_retries_reached": {
+          "var": "validation_record.value.max_retries_reached"
+        },
+        "reasoning_trace": {
+          "merge": [
+            {
+              "var": "reasoning_trace"
+            },
+            [
+              "validate_refine"
+            ]
+          ]
+        }
+      }
     },
     "final_answer": {
       "id": "final_answer",
@@ -256,16 +613,31 @@
                     }
                   ]
                 },
-                {
-                  "var": "final_solution"
-                }
+                null
               ]
             },
+            null
+          ]
+        },
+        "reasoning_trace": {
+          "merge": [
             {
-              "var": "final_solution"
-            }
+              "var": "reasoning_trace"
+            },
+            [
+              "final_answer"
+            ]
           ]
         }
+      }
+    },
+    "solve_failed": {
+      "id": "solve_failed",
+      "description": "A step of the solve did not run",
+      "purpose": "End a solve that cannot answer",
+      "response_instructions": "",
+      "result": {
+        "status": "failed"
       }
     }
   }

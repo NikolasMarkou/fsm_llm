@@ -115,6 +115,16 @@ def load_document(name: str) -> dict[str, Any]:
 # gate the edge on the expression (a model that leaves it out spends every sub-step), and do NOT
 # bring the handlers back: a strategy runs wherever its primitive is served. See decisions.md D-015.
 #
+# DECISION plan-2026-12-08T223831-e2f26d0e/D-017
+# The orchestrator is a graph with no handler. ``classified_problem_type`` is set only from the
+# record of the ``select`` primitive and the verdict only from ``validation_record``, the record of
+# ``validate``; ``execute_reasoning`` clears the rejected solution on EVERY entry; a failed
+# ``classify``, ``select`` or ``validate`` ends in ``solve_failed``; a caller's call records are
+# dropped (``SOLVE_DRIVER_KEYS``). Do NOT let a model key (``reasoning_strategy``) reach the
+# choice, do NOT clear on entry to ``synthesize_solution`` (a retry would judge the old answer),
+# do NOT route a failed ``validate`` to ``validate_refine`` (no verdict would loop or pass), and
+# do NOT register a handler to patch a step. See decisions.md D-017.
+#
 # DECISION plan-2026-11-19T025425-51fde95b/D-052
 # A refused calculation (``calculation_error_details``) is NO solution: ``final_answer`` of the
 # orchestrator sets the fixed refusal over whatever the model wrote, and a numeric result over

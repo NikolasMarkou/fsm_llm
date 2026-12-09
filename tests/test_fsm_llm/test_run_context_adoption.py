@@ -38,6 +38,8 @@ A seventh deliberate delta (plan e2f26d0e step 4, D-009 of that plan): the shipp
 
 An eighth deliberate delta (plan e2f26d0e step 6.3, D-015 of that plan): the reasoning strategy handlers are gone. Six cases were rewritten in place from the tree, and only these leaves: the `events` of `PG-adapters` `solve_ok` and of `PG-reasoning` `analytical_ok`, `deductive_ok`, `retry_loop` and `stream_ok` lost the one `handler` record of the calculator finalizer; `PG-reasoning` `calculator_ok` `events` holds the primitive call (`executable/resolve`, `tool/call`, `tool/result`, two `context/record`) and one more child turn instead of the executor handler record, and its `requests[34]` to `requests[39]` moved with the identity of the calculator file alone (the prompts are equal once digests are masked).
 
+A ninth deliberate delta (plan e2f26d0e step 6.4, D-017 of that plan): the classifier is a frame of the solve's own run, and the choice and the validator are private primitives. Nine cases were rewritten in place from the tree, and only those: `PG-adapters` `solve_ok` and `solve_budget` and every case of `PG-reasoning`. A solve is one run loop (there was a second one for the classifier) over one conversation tree, its default budget is 180 (170), the log holds the classifier push and the primitive calls and no `handler` record, `reasoning_trace.steps` is a list of state names, the classifier replies are replies of the solve, and a spent classifier budget is a failed step of the solve.
+
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
 acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
 ``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a
@@ -144,11 +146,13 @@ class TestTheGoldenIsNotVacuous:
             "partial_context",
             "responses_so_far",
         ]
-        assert "10 steps" in reasoning["classifier_budget"]["error"]["message"]
+        assert reasoning["classifier_budget"]["error"]["message"] == (
+            "Reasoning execution failed in state 'classify': aborted/budget_spent"
+        )
 
     def test_the_solve_loop_has_no_hook_and_its_stream_has_one(self) -> None:
         reasoning = GOLDEN["PG-reasoning"]
-        assert [r["hook"] for r in reasoning["deductive_ok"]["runs"]] == [False, False]
+        assert [r["hook"] for r in reasoning["deductive_ok"]["runs"]] == [False]
         assert reasoning["stream_ok"]["runs"][0]["hook"] is True
         assert reasoning["stream_ok"]["runs"][0]["steps"]
 
@@ -828,41 +832,33 @@ def _solve_chain(error: BaseException) -> list[type[BaseException]]:
 class TestReasoningUnderContext:
     """ONE log, ONE cancel, ONE budget for ``ReasoningEngine(context=)`` (D-009)."""
 
-    def test_one_log_holds_both_conversations_and_the_double_of_the_context(
+    def test_one_log_holds_the_solve_and_the_double_of_the_context(
         self, solve_rig: Any
     ) -> None:
         """Kills: the context ignored (no model resolves, the log is not shared)."""
         r = solve_rig()
         solution, info = r.solve()
         assert solution == sc._VALID_SCRIPT["final_solution"] and r.llm.requests
-        assert len(r.log.conversation_ids()) == 2  # the orchestrator and the classifier
+        assert len(r.log.conversation_ids()) == 1  # one tree: the frames are in it
         assert "llm/request" in r.types() and r.paired()
         assert info["reasoning_trace"]["steps"] and r.idle()
 
     @pytest.mark.parametrize("how", ["solve", "stream"])
     @pytest.mark.parametrize(
-        ("script", "orchestrator", "classifier"),
-        [(sc._VALID_SCRIPT, 7, 3), (sc._CALC_SCRIPT, 7, 3)],
-        ids=["deductive", "calculator"],
+        "script", [sc._VALID_SCRIPT, sc._CALC_SCRIPT], ids=["deductive", "calculator"]
     )
-    def test_both_run_loops_are_hooked_and_the_ledger_counts_every_step(
-        self,
-        how: str,
-        script: dict[str, Any],
-        orchestrator: int,
-        classifier: int,
-        solve_rig: Any,
+    def test_the_run_loop_is_hooked_and_the_ledger_counts_every_step(
+        self, how: str, script: dict[str, Any], solve_rig: Any
     ) -> None:
-        """Kills: the classifier loop unhooked (3 steps uncounted), the stream unhooked, a charge
-        per call. The total is the engine's own steps_done: orchestrator plus classifier."""
+        """Kills: the stream unhooked, a charge per call. One loop runs the orchestrator and
+        the frames it pushes."""
         r = solve_rig(script, budget=RunBudget())
         with rig.HookSpy() as spy:
             r.solve(how)
         assert [(run["hook"], run["steps"]) for run in spy.runs] == [
-            (True, list(range(1, orchestrator + 1))),
-            (True, list(range(1, classifier + 1))),
+            (True, list(range(1, 15)))
         ]
-        assert r.taken == orchestrator + classifier
+        assert r.taken == 14
 
     @pytest.mark.parametrize("how", ["solve", "stream"])
     def test_a_set_token_ends_the_solve_before_any_model_call(
@@ -879,11 +875,11 @@ class TestReasoningUnderContext:
 
     @pytest.mark.parametrize("how", ["solve", "stream"])
     @pytest.mark.parametrize(
-        ("field", "taken", "calls", "through"),
+        ("field", "taken", "calls"),
         [
-            ("problem_type", 1, 5, "HandlerExecutionError"),
-            ("problem_domain", 2, 11, "HandlerExecutionError"),
-            ("conclusion", 7, 35, None),
+            ("problem_type", 1, 7),
+            ("problem_domain", 3, 15),
+            ("conclusion", 10, 35),
         ],
         ids=["before_the_classifier", "inside_the_classifier", "inside_a_strategy"],
     )
@@ -893,10 +889,9 @@ class TestReasoningUnderContext:
         field: str,
         taken: int,
         calls: int,
-        through: str | None,
         solve_rig: Any,
     ) -> None:
-        """Kills: the hook not passed (to the classifier loop, to the stream), the cancel
+        """Kills: the hook not passed (to the run loop, to the stream), the cancel
         swallowed (a tuple returned), `_end_quietly` skipped (a conversation or a strategy frame
         left active). The step in flight ends, then no model call; the NEXT solve on the dead
         context ends at its first check and the engine stays closable."""
@@ -905,7 +900,6 @@ class TestReasoningUnderContext:
             r.solve(how)
         chain = _solve_chain(caught.value)
         assert RunCancelledError in chain
-        assert (through in [c.__name__ for c in chain]) is (through is not None)
         assert (r.taken, r.calls) == (taken, calls)
         assert r.idle() and r.paired()
         with pytest.raises(ReasoningExecutionError, match="cancelled before"):
@@ -913,17 +907,16 @@ class TestReasoningUnderContext:
         assert (r.taken, r.calls) == (taken, calls)
         r.close()
 
-    @pytest.mark.parametrize(
-        ("limit", "stops_in"),
-        [(3, "classifier"), (6, "orchestrator")],
-    )
+    @pytest.mark.parametrize("limit", [3, 9], ids=["in_the_classifier", "later"])
     def test_a_ledger_smaller_than_the_solve_reads_as_the_shared_budget(
-        self, limit: int, stops_in: str, solve_rig: Any
+        self, limit: int, solve_rig: Any
     ) -> None:
-        """Kills: the ledger error mislabelled as the 170-step ceiling or as the classifier's own
-        10 steps; the classifier loop unhooked. The count is exact and unchanged by the refusal."""
+        """Kills: the ledger error mislabelled as the 180-step ceiling or as the classifier's own
+        10 steps. The count is exact and unchanged by the refusal."""
         r = solve_rig(budget=RunBudget(max_steps=limit))
-        with pytest.raises(ReasoningExecutionError) as caught:
+        with pytest.raises(
+            ReasoningExecutionError, match="shared run budget"
+        ) as caught:
             r.solve()
         spent = next(
             c
@@ -932,9 +925,7 @@ class TestReasoningUnderContext:
         )
         assert (spent.budget, spent.limit) == ("steps", limit)
         assert r.taken == limit and r.ctx.budget_spent() == "steps"
-        text = " | ".join(str(c) for c in cause_chain(caught.value))
-        assert "170" not in text and "did not converge" not in text
-        assert ("shared run budget" in text) is (stops_in == "orchestrator")
+        assert "180" not in str(caught.value)
         assert caught.value.details["partial_context"] is not None
         assert r.idle() and r.paired()
 
@@ -957,22 +948,20 @@ class TestReasoningUnderContext:
         assert (spent.budget, spent.limit) == ("seconds", 5.0)
         assert r.ctx.budget_spent() == "seconds" and r.idle()
 
-    def test_the_classifiers_own_ten_steps_keep_their_text(
-        self, solve_rig: Any, monkeypatch: pytest.MonkeyPatch
+    def test_the_classifiers_own_budget_is_not_the_ledgers(
+        self, tmp_path: Path
     ) -> None:
-        """Parity: an unspent ledger changes nothing about the classifier's own budget error."""
-        from fsm_llm.reasoning.constants import ContextKeys
-        from fsm_llm.reasoning.exceptions import ReasoningClassificationError
-
-        r = solve_rig(budget=RunBudget(max_steps=1000))
-
-        def spent(conversation_id: str, **kwargs: Any) -> Any:
-            raise RunBudgetExceededError("steps", 10, 10)
-
-        monkeypatch.setattr(r.engine.classifier, "run_until_terminal", spent)
-        with pytest.raises(ReasoningClassificationError, match="10 steps"):
-            r.engine._classify_problem({ContextKeys.PROBLEM_STATEMENT: sc._PROBLEM})
-        assert r.ctx.budget_spent() is None
+        """An unspent ledger changes nothing about the classifier call's own spent budget."""
+        with rig.classifier_budget(1):
+            r = _Solve(tmp_path / "own", None, budget=RunBudget(max_steps=1000))
+        try:
+            with pytest.raises(
+                ReasoningExecutionError, match="'classify': aborted/budget_spent"
+            ):
+                r.solve()
+            assert r.ctx.budget_spent() is None and r.idle()
+        finally:
+            r.close()
 
     def test_a_cancel_reaches_the_solve_of_a_reasoning_executable(
         self, solve_rig: Any
@@ -987,10 +976,10 @@ class TestReasoningUnderContext:
         registry.load_sources()
         result = registry.get(SOLVE_ID).run({"problem": sc._PROBLEM}, context=r.ctx)
         assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert (r.taken, r.calls) == (2, 11) and r.paired()
+        assert (r.taken, r.calls) == (3, 15) and r.paired()
         again = registry.get(SOLVE_ID).run({"problem": sc._PROBLEM}, context=r.ctx)
         assert (again.status, again.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert r.calls == 11
+        assert r.calls == 15
 
     def test_a_ledger_reaches_the_solve_of_a_reasoning_executable(
         self, solve_rig: Any
@@ -1023,7 +1012,7 @@ class TestReasoningUnderContext:
         finally:
             log.close()
         assert mine.requests and r.calls == 0
-        assert len(log.conversation_ids()) == 2 and r.log.conversation_ids() == []
+        assert len(log.conversation_ids()) == 1 and r.log.conversation_ids() == []
 
     def test_a_factory_is_called_once_per_engine_and_serves_both_apis(
         self, tmp_path: Path
@@ -1133,14 +1122,13 @@ class TestReasoningReactUnderContext:
         runs = [(run["max_steps"], run["steps"]) for run in spy.runs]
         assert [len(steps) for _limit, steps in runs] == [
             9,
-            17,
-            3,
-        ]  # agent (the graph react), solve, classifier
-        assert ctx.budget is not None and ctx.budget.steps_taken == 29
+            26,
+        ]  # agent (the graph react), solve (its classifier is a frame)
+        assert ctx.budget is not None and ctx.budget.steps_taken == 35
 
     @pytest.mark.parametrize(
         ("field", "inner_calls", "taken"),
-        [("problem_domain", 6, 6), ("conclusion", 19, 11)],
+        [("problem_domain", 8, 7), ("conclusion", 19, 14)],
     )
     def test_one_cancel_stops_the_inner_solve_and_the_outer_agent(
         self, field: str, inner_calls: int, taken: int
@@ -1157,7 +1145,6 @@ class TestReasoningReactUnderContext:
             agent.run(pr._TASK)
         engine = agent._reasoning_engine
         assert engine.orchestrator.list_active_conversations() == []
-        assert engine.classifier.list_active_conversations() == []
         # the inner solve stopped where the token was set (a full solve asks the double 38 times)
         assert (model.inner_calls, ctx.budget.steps_taken) == (inner_calls, taken)  # type: ignore[union-attr]
         frozen = (len(model.log), model.inner_calls)
@@ -1276,9 +1263,8 @@ class TestEveryRunLoopPassesTheHook:
         assert sorted(found) == [
             "agents/base/runs.py",
             "reasoning/engine.py",
-            "reasoning/engine_handlers.py",
         ]
-        assert [len(found[k]) for k in sorted(found)] == [2, 2, 1]
+        assert [len(found[k]) for k in sorted(found)] == [2, 2]
 
     def test_the_walk_sees_both_forms_and_flags_the_missing_keyword(self) -> None:
         """Negative control: a planted module with each form, once without the hook."""
@@ -1311,11 +1297,11 @@ class TestEveryRunLoopPassesTheHook:
 import asyncio
 import threading
 
-#: the steps of each runner under the rig below (agent: react; solve: deductive orchestrator and the
-#: classifier loop; workflow: prep and call, then the child FSM `a -> b -> c`)
+#: the steps of each runner under the rig below (agent: react; solve: the deductive solve, its
+#: classifier frame included; workflow: prep and call, then the child FSM `a -> b -> c`)
 # the agent is the graph react (nine steps: start, think, select, the call state twice, tool_ran, recorded,
 # think, conclude); the handler loop it replaced took three
-_AGENT_STEPS, _SOLVE_STEPS, _FLOW_STEPS = 9, 10, 4
+_AGENT_STEPS, _SOLVE_STEPS, _FLOW_STEPS = 9, 14, 4
 _TOTAL = _AGENT_STEPS + _SOLVE_STEPS + _FLOW_STEPS
 
 
@@ -1559,11 +1545,11 @@ class TestOneLog:
         assert solved[0] == sc._VALID_SCRIPT["final_solution"]
         assert flow.outputs == {"final": "text"}
         roots = _roots(t)
-        # the agent root, the orchestrator and the classifier roots, the child tree of the workflow
+        # the agent root, the solve root, the child tree of the workflow
         # (the graph react starts in ``start``, where the handler loop it replaced started in ``think``)
-        assert sorted(roots) == ["a", "analyze_domain", "problem_analysis", "start"]
+        assert sorted(roots) == ["a", "problem_analysis", "start"]
         assert all("llm/request" in types for types in roots.values())
-        assert t.paired() and len(t.log.conversation_ids()) == 4
+        assert t.paired() and len(t.log.conversation_ids()) == 3
         assert t.idle()
 
     @HOW
@@ -1571,13 +1557,13 @@ class TestOneLog:
         self, how: str, three: Any
     ) -> None:
         """The runners say it: a PATH is not an object, so each runner opens its own ``EventLog``
-        on it (the recommended form is an object, row above). Four trees, four files."""
+        on it (the recommended form is an object, row above). Three trees, three files."""
         t = three(budget=RunBudget(), path_log=True)
         for run in (t.agent_run, t.solve, t.flow):
             _result, error = await t.attempt(run, how)
             assert error is None
         logs = sorted((t.path / "logs").glob("*.jsonl"))
-        assert len(logs) == 4
+        assert len(logs) == 3
 
 
 class TestOneCancel:
@@ -1625,8 +1611,8 @@ class TestOneCancel:
         ("who", "trigger", "taken", "calls"),
         [
             ("agent_run", None, 4, None),
-            ("solve", "problem_domain", 2, 11),
-            ("solve", "conclusion", 7, 35),
+            ("solve", "problem_domain", 3, 15),
+            ("solve", "conclusion", 10, 35),
             ("flow", "result", 3, None),
         ],
         ids=["agent_tool", "solve_classifier", "solve_strategy", "workflow_child"],
@@ -1666,14 +1652,14 @@ class TestOneCancel:
 
 class TestOneBudget:
     """Row 3: ONE ledger. ``budget.steps_taken`` is the sum of the exact counts of the runners
-    (the engine loop steps of the agent, of the solve and its classifier, of the child FSM, and
+    (the engine loop steps of the agent, of the solve, of the child FSM, and
     the steps of the workflow itself); a spent ledger refuses the next run at its first step."""
 
     @HOW
     async def test_the_ledger_equals_the_sum_of_the_three_exact_counts(
         self, how: str, three: Any
     ) -> None:
-        """Kills: a runner outside the ledger (M25, M20: the classifier's 3 steps), a ledger
+        """Kills: a runner outside the ledger (M25), a ledger
         copied by ``derive`` (M4, M26: the child FSM's 2 steps are lost) or lost by the second
         ``replace`` (M3), a charge per call (M1)."""
         t = three(budget=RunBudget())
@@ -1686,11 +1672,11 @@ class TestOneBudget:
         flow = result
         assert counts == [_AGENT_STEPS, _AGENT_STEPS + _SOLVE_STEPS, _TOTAL]
         loops = [run["steps"] for run in spy.runs]
-        # agent, orchestrator (7), classifier (3), the child FSM (2): every loop hooked, once a step
-        assert [len(s) for s in loops] == [9, 7, 3, 2]
+        # agent, solve (14, the classifier frame included), the child FSM (2): every loop hooked
+        assert [len(s) for s in loops] == [9, 14, 2]
         assert all(s == list(range(1, len(s) + 1)) for s in loops)
         assert flow.detail["steps"] == 2  # the workflow's own steps, no loop under them
-        assert t.taken == sum(len(s) for s in loops) + flow.detail["steps"] == 23
+        assert t.taken == sum(len(s) for s in loops) + flow.detail["steps"] == 27
 
     def test_a_derived_context_shares_the_same_ledger_by_identity(
         self, three: Any
@@ -1972,8 +1958,8 @@ def _on_three_threads(t: _Three) -> dict[str, tuple[Any, BaseException | None]]:
 
 
 #: the steps the ledger holds when each runner first asks for its step 2: the agent's step 1, the
-#: solve's (orchestrator step 1 and the classifier's first step), the workflow's `prep`
-_GATE_PREFIX = 4
+#: solve's step 1, the workflow's `prep`
+_GATE_PREFIX = 3
 
 
 class TestThreeThreadsOneLedger:
@@ -1997,7 +1983,7 @@ class TestThreeThreadsOneLedger:
             "flow": None,
         }
         assert t.taken == _TOTAL and t.paired() and t.idle()
-        assert len(t.log.conversation_ids()) == 4
+        assert len(t.log.conversation_ids()) == 3
 
     @pytest.mark.parametrize("repeat", range(8))
     def test_released_together_onto_one_free_step_exactly_one_is_accepted(

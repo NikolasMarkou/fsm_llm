@@ -1,12 +1,11 @@
-"""The orchestrator pushes its strategy through a ``call`` state (plan baa37f40, step 15, D-031).
+"""The orchestrator is the graph of a solve (plan baa37f40 step 15, D-031; plan e2f26d0e D-017).
 
-``execute_reasoning`` of ``strategies/orchestrator.json`` is a ``call`` state with ``choose``: the
-strategy FSM is a frame the engine pushes and pops (``settle``), not a hook of the solve
-(``_StrategyStack`` is gone). Rows hold: the file, the LLM call sequence of a solve (the one of
-step 5b minus the calls that went with the push), the retry clear, the choice (classified, then
-preferred, never a model reply), absent ``constraints``, the reply order, an interrupt inside the
-pushed frame, the event log of a call frame, and the census rows D1 and D3 over the reasoning
-flow. Offline: a scripted model, no network.
+``classify`` pushes the classifier, ``select`` and ``validate`` apply private primitives and
+``execute_reasoning`` pushes the chosen strategy, all through ``call`` states. Rows hold: the
+file, the LLM call sequence of a solve, the retry, the choice (classified, then preferred, never
+a model reply), absent ``constraints``, the reply order, an interrupt inside the pushed frame,
+the event log of the call frames, and the census rows D1 and D3 over the reasoning flow. Offline:
+a scripted model, no network.
 """
 
 from __future__ import annotations
@@ -27,14 +26,13 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.core.verify import FSMValidator
+from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.logging import logger
 from fsm_llm.reasoning import engine as engine_module
 from fsm_llm.reasoning.constants import (
     ORCHESTRATOR_HANDLER_ONLY_KEYS,
-    RETRY_CLEARED_KEYS,
     ContextKeys,
     Defaults,
-    HandlerNames,
     OrchestratorStates,
     solve_step_budget,
 )
@@ -128,14 +126,33 @@ class TestTheOrchestratorFile:
         assert "reasoning_push_pending" not in listed
         assert listed == list(ORCHESTRATOR_HANDLER_ONLY_KEYS)
 
-    def test_the_call_record_joins_the_retry_clear(self) -> None:
-        assert ContextKeys.CALL_RESULT in RETRY_CLEARED_KEYS
+    def test_the_rejected_solution_is_cleared_when_the_strategy_runs_again(
+        self,
+    ) -> None:
+        state = load_fsm("orchestrator")["states"][CALL_STATE]
+        assert state["clear"] == [
+            ContextKeys.PROPOSED_SOLUTION,
+            ContextKeys.KEY_INSIGHTS,
+            ContextKeys.VALIDATION_RESULT,
+        ]
 
     def test_the_budget_of_a_solve_is_derived_from_the_file(self) -> None:
-        max_steps = load_fsm("orchestrator")["states"][CALL_STATE]["call"]["max_steps"]
-        assert solve_step_budget(max_steps) == (
-            Defaults.MAX_TOTAL_STEPS + (Defaults.MAX_RETRIES + 1) * max_steps
+        states = load_fsm("orchestrator")["states"]
+        strategy = states[CALL_STATE]["call"]["max_steps"]
+        classifier = states[OrchestratorStates.CLASSIFY]["call"]["max_steps"]
+        assert solve_step_budget(strategy, classifier) == (
+            Defaults.MAX_TOTAL_STEPS
+            + classifier
+            + (Defaults.MAX_RETRIES + 1) * strategy
         )
+
+    def test_the_shipped_document_passes_the_strict_check(self) -> None:
+        report = check_fsm(
+            load_fsm("orchestrator"),
+            inputs=("problem_statement", "preferred_reasoning_type", "constraints"),
+        )
+        assert report.is_valid, report.errors
+        assert not report.errors
 
 
 class TestTheDeletedNamesStayDeleted:
@@ -157,22 +174,17 @@ class TestTheDeletedNamesStayDeleted:
     def test_an_engine_keeps_no_table_of_strategy_definitions(self) -> None:
         engine = _engine(_ScriptedLLM({}))
         assert not hasattr(engine, "reasoning_fsms")
-        assert engine._call_config.choose is not None
 
-    def test_the_context_manager_and_the_defaults_lost_their_names(self) -> None:
-        from fsm_llm.reasoning.handlers import ContextManager
-
-        assert not hasattr(ContextManager, "merge_reasoning_results")
-        assert not hasattr(Defaults, "MAX_SUB_FSM_STEPS")
-
-    def test_the_orchestrator_registers_only_its_own_handlers(self) -> None:
+    def test_a_solve_registers_no_handler(self) -> None:
         engine = _engine(_ScriptedLLM({}))
-        names = [h.name for h in engine.orchestrator.handler_system.handlers]
-        assert sorted(names) == sorted(
-            value for key, value in vars(HandlerNames).items() if key.isupper()
-        )
-        # the primitive a strategy frame applies is served by the API that pushes the frame
-        assert "reasoning_calculate" in engine.orchestrator._tools
+        assert not engine.orchestrator.handler_system.handlers
+        # the primitives are served by the one API of the solve
+        for name in ("reasoning_calculate", "reasoning_select", "reasoning_validate"):
+            assert name in engine.orchestrator._tools
+        source = Path(engine_module.__file__).parent
+        for module in source.glob("*.py"):
+            text = module.read_text(encoding="utf-8")
+            assert "register_handler" not in text and "HANDLERS" not in text, module
 
 
 # ---- the model calls of a solve ----------------------------------------------------------------
@@ -189,17 +201,17 @@ def _label(request: Any) -> str:
     return "bulk"
 
 
-# The sequence of the scripted deductive solve on the parent commit (step 14, 44 calls) minus the
-# two calls that went with the push: the Pass-2 acknowledgement of `execute_reasoning` and the
-# bulk extraction of that state on the turn that left it. Everything else is in its place, the
-# classification stays ONE `complete` request, and the child's greeting is `reply:identify_premises`.
+# The calls of the scripted deductive solve. They are those of the parent commit (step 14 of
+# plan baa37f40) with one move: the classifier frame (analyze_domain to recommend_strategy)
+# runs after `strategy_selection`, where it ran before it. The classification stays ONE
+# `complete` request and each child's greeting is the reply of its first state.
 _SEQUENCE = """
 reply:problem_analysis field:problem_type field:problem_components bulk
+field:reasoning_strategy field:strategy_rationale reply:strategy_selection bulk
 reply:analyze_domain field:problem_domain field:domain_indicators bulk
 field:problem_structure field:structural_elements reply:analyze_structure bulk
 field:reasoning_requirements field:key_challenges reply:identify_reasoning_needs bulk
 field:strategy_justification field:alternative_approaches reply:recommend_strategy
-field:reasoning_strategy field:strategy_rationale reply:strategy_selection bulk
 reply:identify_premises field:premises field:assumptions bulk
 field:logical_steps field:intermediate_conclusions reply:apply_logic bulk
 field:conclusion field:logical_validity reply:derive_conclusion
@@ -209,19 +221,20 @@ reply:validate_refine bulk field:final_solution reply:final_answer
 
 
 class TestTheModelCallsOfASolve:
-    def test_the_sequence_is_the_one_of_the_push_minus_the_dropped_calls(self) -> None:
+    def test_the_sequence_of_a_solve(self) -> None:
         llm = _ScriptedLLM(_VALID_SCRIPT)
         _engine(llm).solve_problem(_PROBLEM)
 
         assert [_label(r) for r in llm.requests] == _SEQUENCE
         assert [r.call_type for r in llm.completions] == ["classification"]
 
-    def test_the_call_state_itself_makes_no_model_call(self) -> None:
+    def test_a_call_state_itself_makes_no_model_call(self) -> None:
         llm = _ScriptedLLM(_VALID_SCRIPT)
         _engine(llm).solve_problem(_PROBLEM)
 
         labels = [_label(r) for r in llm.requests]
-        assert f"reply:{CALL_STATE}" not in labels
+        for state in ("classify", "select", "record_selection", "validate", CALL_STATE):
+            assert f"reply:{state}" not in labels
         assert not [r for r in llm.requests if "WAIT-MARKER" in str(r)]
 
 
@@ -320,11 +333,8 @@ class TestTheChoice:
         assert _the_call(context)["target"] == "reasoning.hybrid"
         assert context[ContextKeys.REASONING_TYPE_SELECTED] == "hybrid"
 
-    def test_a_callers_problem_type_does_not_cancel_the_preferred_type(self) -> None:
-        """A `problem_type` in the starting context keeps the classifier from running (it fires
-        on an UPDATE); the entry handler still writes the choice, so `--type` and a caller's
-        `preferred_reasoning_type` are honoured, as at the parent (review iter1, concern 1).
-        Kills: the entry handler no longer writing the choice when it is unset."""
+    def test_a_callers_problem_type_changes_nothing_in_the_choice(self) -> None:
+        """The classifier runs once whatever the caller seeded, and ``--type`` still wins."""
         llm = _ScriptedLLM(_HYBRID_SCRIPT)
         _solution, trace_info = _engine(llm).solve_problem(
             _PROBLEM,
@@ -335,35 +345,10 @@ class TestTheChoice:
         )
         context = trace_info["final_context"]
 
-        assert [
-            r.call_type for r in llm.completions
-        ] == []  # the classifier did not run
+        assert [r.call_type for r in llm.completions] == ["classification"]
         assert context[ContextKeys.CLASSIFIED_PROBLEM_TYPE] == "reasoning.hybrid"
         assert _the_call(context)["target"] == "reasoning.hybrid"
         assert context[ContextKeys.REASONING_TYPE_SELECTED] == "hybrid"
-
-    def test_an_unknown_preferred_type_with_a_problem_type_runs_the_fallback(
-        self,
-    ) -> None:
-        llm = _ScriptedLLM({**_VALID_SCRIPT, **_script("analytical")})
-        engine = _engine(llm)
-        result: list[Any] = []
-
-        warned = _warnings(
-            lambda: result.append(
-                engine.solve_problem(
-                    _PROBLEM,
-                    {
-                        ContextKeys.PREFERRED_REASONING_TYPE: "no such type",
-                        ContextKeys.PROBLEM_TYPE: "logic puzzle",
-                    },
-                )
-            )
-        )
-        context = result[0][1]["final_context"]
-
-        assert "names no known strategy" in warned
-        assert _the_call(context)["target"] == "reasoning.analytical"
 
     def test_an_unknown_preferred_type_warns_and_the_classified_one_runs(self) -> None:
         llm = _ScriptedLLM(_VALID_SCRIPT)
@@ -382,28 +367,22 @@ class TestTheChoice:
         assert "names no known strategy" in warned
         assert _the_call(context)["target"] == "reasoning.deductive"
 
-    def test_a_value_outside_the_list_takes_the_fallback(self) -> None:
-        """A context that carries `problem_type` skips the classifier (a known limit), so the
-        value of the choice key is whatever the caller seeded on the orchestrator itself."""
-        script = {**_VALID_SCRIPT, **_script("analytical")}
-        llm = _ScriptedLLM(script)
-        engine = _engine(llm)
+    def test_a_choice_seeded_on_the_orchestrator_is_written_over(self) -> None:
+        """``record_selection`` writes the choice from the record of ``select``, so a value
+        put in the starting context never picks the strategy."""
+        engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
         cid, _ = engine.orchestrator.start_conversation(
             {
                 ContextKeys.PROBLEM_STATEMENT: _PROBLEM,
-                ContextKeys.PROBLEM_TYPE: "logic puzzle",
-                ContextKeys.PROBLEM_COMPONENTS: ["a", "b"],
-                ContextKeys.CLASSIFIED_PROBLEM_TYPE: "reasoning.no_such_strategy",
-                ContextKeys.REASONING_TRACE: [],
-                ContextKeys.RETRY_COUNT: 0,
+                ContextKeys.CLASSIFIED_PROBLEM_TYPE: "reasoning.creative",
+                ContextKeys.RECOMMENDED_REASONING_TYPE: "creative",
             }
         )
         engine.orchestrator.run_until_terminal(cid, max_steps=engine._solve_steps)
         context = engine.orchestrator.get_data(cid)
 
-        assert _the_call(context)["target"] == "reasoning.analytical"
-        assert context[ContextKeys.REASONING_TYPE_SELECTED] == "analytical"
-        assert context[ContextKeys.INTEGRATED_ANALYSIS]
+        assert _the_call(context)["target"] == "reasoning.deductive"
+        assert context[ContextKeys.REASONING_TYPE_SELECTED] == "deductive"
 
     def test_a_model_reply_cannot_choose_the_strategy(self) -> None:
         """D-054: the choice key is handler-only, so a bulk reply that claims it (and the
@@ -491,16 +470,19 @@ class _NamingLLM(_ScriptedLLM):
 
 class TestTheReplyOrder:
     def test_all_responses_are_in_the_order_they_were_produced(self) -> None:
-        """The start greeting, then each step's reply; the greeting of the pushed strategy
-        FSM rides on the step that pushed it. `execute_reasoning` says nothing."""
+        """The start greeting, then each step's reply; the greeting of a pushed frame rides on
+        the step that pushed it. The call states say nothing."""
         llm = _NamingLLM(_VALID_SCRIPT)
         _solution, trace_info = _engine(llm).solve_problem(_PROBLEM)
 
-        # the classifier runs on its own API: its replies are not the solve's
         assert trace_info["all_responses"] == [
             "problem_analysis",  # the start greeting
             "strategy_selection",
-            "identify_premises",  # the greeting of the strategy FSM
+            "analyze_domain",  # the greeting of the classifier frame
+            "analyze_structure",
+            "identify_reasoning_needs",
+            "recommend_strategy",
+            "identify_premises",  # the greeting of the strategy frame
             "apply_logic",
             "derive_conclusion",
             "synthesize_solution",
@@ -551,7 +533,9 @@ class _Recording(EventLog):
 
 
 class TestTheEventLogOfACallFrame:
-    def test_one_push_and_one_pop_and_the_fold_sees_the_frame(self, tmp_path) -> None:
+    def test_two_frames_are_pushed_and_popped_and_the_fold_sees_each(
+        self, tmp_path
+    ) -> None:
         log = _Recording(tmp_path / "log")
         engine = fsm_llm.reasoning.ReasoningEngine(
             model="mock", llm_interface=_ScriptedLLM(_VALID_SCRIPT), event_log=log
@@ -560,10 +544,9 @@ class TestTheEventLogOfACallFrame:
         engine.close()
         log.close()
 
-        assert log.types.count("stack/push") == 1
-        assert log.types.count("stack/pop") == 1
-        assert log.types.index("stack/push") < log.types.index("stack/pop")
-        assert log.depths == [2]  # the fold rebuilt the strategy frame above the root
+        stack = [t for t in log.types if t.startswith("stack/")]
+        assert stack == ["stack/push", "stack/pop"] * 2  # classifier, then strategy
+        assert log.depths == [2, 2]  # the fold rebuilt the frame above the root
 
 
 # ---- census D1 over the reasoning flow ---------------------------------------------------------
@@ -602,3 +585,29 @@ class TestTheStrategyReceivesOnlyTheDeclaredInputs:
             "problem_type",
             "premises",
         } | set(_script("deductive"))
+
+    def test_the_classifier_frame_receives_only_its_inputs(self) -> None:
+        seen: list[dict[str, Any]] = []
+        llm = _Spy(_VALID_SCRIPT, lambda name: None)
+        engine = _engine(llm)
+
+        def watch(name: str) -> None:
+            if name == "problem_domain" and not seen:
+                (root,) = engine.orchestrator.list_active_conversations()
+                top = engine.orchestrator.conversation_stacks[root][-1].conversation_id
+                seen.append(engine.orchestrator.fsm_manager.copy_raw_context_data(top))
+
+        llm.on_field = watch
+        engine.solve_problem(
+            _PROBLEM,
+            {"_approval_granted": {"tool": "x"}, "api_key": "sk-secret-value"},
+        )
+
+        (child,) = seen
+        assert "_approval_granted" not in child
+        assert "api_key" not in child and "sk-secret-value" not in repr(child)
+        assert {k for k in child if not k.startswith("_")} <= {
+            "problem_statement",
+            "problem_components",
+            "problem_type",
+        }

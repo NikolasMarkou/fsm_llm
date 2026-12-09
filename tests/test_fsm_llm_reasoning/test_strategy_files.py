@@ -163,10 +163,6 @@ class TestTheLoader:
             with pytest.raises(KeyError):
                 strategy_facts(name)
 
-    def test_get_reasoning_fsm_names_the_missing_one(self) -> None:
-        with pytest.raises(KeyError, match="FSM definition not found: nope"):
-            utilities.get_reasoning_fsm("nope")
-
     def test_every_read_names_its_encoding(self) -> None:
         tree = ast.parse(Path(strategy_files.__file__).read_text(encoding="utf-8"))
         reads = [

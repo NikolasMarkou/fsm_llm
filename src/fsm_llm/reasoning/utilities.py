@@ -4,36 +4,15 @@ Utility functions for the reasoning engine.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from fsm_llm.logging import logger
 
-from .constants import ErrorMessages, ReasoningType
+from .constants import ReasoningType
 from .selection import choices_for, find_choice
-from .strategy_files import FSM_NAMES, load_fsm
 
 if TYPE_CHECKING:
     from fsm_llm.engine.executables import ExecutableRegistry
-
-
-def get_reasoning_fsm(fsm_name: str) -> dict[str, Any]:
-    """
-    Load a reasoning FSM definition from the package data files.
-
-    Not ``fsm_llm.load_fsm_definition`` (an id or path, returning an
-    ``FSMDefinition``): this returns a deep copy of the dict in
-    ``reasoning/strategies/<name>.json`` (``strategy_files.FSM_NAMES`` lists the names).
-
-    :param fsm_name: Name of the FSM
-    :return: FSM definition dictionary
-    :raises KeyError: if the fsm_name is not found
-    """
-    if fsm_name not in FSM_NAMES:
-        raise KeyError(ErrorMessages.FSM_NOT_FOUND.format(name=fsm_name))
-    fsm_dict = load_fsm(fsm_name)
-
-    logger.debug(f"Loaded FSM definition: {fsm_name}")
-    return fsm_dict
 
 
 def lookup_reasoning_type(

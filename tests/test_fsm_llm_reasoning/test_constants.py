@@ -9,18 +9,15 @@ import pytest
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.reasoning.constants import (
     ORCHESTRATOR_HANDLER_ONLY_KEYS,
-    ClassifierStates,
     ContextKeys,
     Defaults,
     ErrorMessages,
-    HandlerNames,
-    LogMessages,
     OrchestratorStates,
     ReasoningType,
     solve_step_budget,
 )
-from fsm_llm.reasoning.handlers import ReasoningHandlers
-from fsm_llm.reasoning.utilities import get_reasoning_fsm
+from fsm_llm.reasoning.primitives import validate_solution
+from fsm_llm.reasoning.strategy_files import load_fsm
 
 
 class TestReasoningType:
@@ -66,16 +63,9 @@ class TestOrchestratorStates:
         assert OrchestratorStates.SYNTHESIZE_SOLUTION == "synthesize_solution"
         assert OrchestratorStates.VALIDATE_REFINE == "validate_refine"
         assert OrchestratorStates.FINAL_ANSWER == "final_answer"
-
-
-class TestClassifierStates:
-    """Test ClassifierStates constants."""
-
-    def test_all_states_defined(self):
-        assert ClassifierStates.ANALYZE_DOMAIN == "analyze_domain"
-        assert ClassifierStates.ANALYZE_STRUCTURE == "analyze_structure"
-        assert ClassifierStates.IDENTIFY_REASONING_NEEDS == "identify_reasoning_needs"
-        assert ClassifierStates.RECOMMEND_STRATEGY == "recommend_strategy"
+        states = load_fsm("orchestrator")["states"]
+        for name in ("CLASSIFY", "SOLVE_FAILED"):
+            assert getattr(OrchestratorStates, name) in states
 
 
 class TestContextKeys:
@@ -120,42 +110,27 @@ class TestContextKeys:
         assert ContextKeys.ANALOGICAL_SOLUTION == "analogical_solution"
 
 
-class TestHandlerNames:
-    """Test HandlerNames constants."""
-
-    def test_all_names(self):
-        assert HandlerNames.ORCHESTRATOR_CLASSIFIER == "OrchestratorProblemClassifier"
-        assert HandlerNames.ORCHESTRATOR_SELECTOR == "OrchestratorStrategySelector"
-        assert not hasattr(HandlerNames, "ORCHESTRATOR_EXECUTOR")
-        assert HandlerNames.ORCHESTRATOR_VALIDATOR == "OrchestratorSolutionValidator"
-        assert HandlerNames.REASONING_TRACER == "ReasoningTracer"
-        assert HandlerNames.CONTEXT_PRUNER == "ContextPruner"
-        assert HandlerNames.RETRY_LIMITER == "RetryLimiter"
-        assert HandlerNames.RETRY_KEY_CLEARER == "RetryKeyClearer"
-
-
 class TestDefaults:
     """Test Defaults configuration values."""
 
     def test_values(self):
-        assert Defaults.TEMPERATURE == 0.7
-        assert Defaults.MAX_TOKENS == 2000
         assert Defaults.MAX_RETRIES == 3
-        assert Defaults.MAX_TRACE_STEPS == 50
-        assert Defaults.CONTEXT_PRUNE_THRESHOLD == 8000
+        assert Defaults.MIN_SOLUTION_LENGTH == 20
 
     def test_solve_steps_budget_is_cumulative(self):
-        """D-013: orchestrator steps plus one full strategy run per attempt. The strategy
-        budget is ``call.max_steps`` of ``execute_reasoning`` in the orchestrator file
-        (``MAX_SUB_FSM_STEPS`` is gone, D-031) and ``solve_step_budget`` derives the
-        total (plan baa37f40 step 16, D-032: the literal ``MAX_SOLVE_STEPS`` is gone)."""
-        call = get_reasoning_fsm("orchestrator")["states"]["execute_reasoning"]["call"]
-        assert not hasattr(Defaults, "MAX_SUB_FSM_STEPS")
+        """D-013: orchestrator steps, one classifier run and one full strategy run per
+        attempt. The two budgets are the ``call.max_steps`` of the orchestrator file and
+        ``solve_step_budget`` derives the total (plan baa37f40 D-032)."""
+        states = load_fsm("orchestrator")["states"]
+        strategy = states["execute_reasoning"]["call"]["max_steps"]
+        classifier = states["classify"]["call"]["max_steps"]
         assert not hasattr(Defaults, "MAX_SOLVE_STEPS")
-        assert solve_step_budget(call["max_steps"]) == (
-            Defaults.MAX_TOTAL_STEPS + (Defaults.MAX_RETRIES + 1) * call["max_steps"]
+        assert solve_step_budget(strategy, classifier) == (
+            Defaults.MAX_TOTAL_STEPS
+            + classifier
+            + (Defaults.MAX_RETRIES + 1) * strategy
         )
-        assert solve_step_budget(call["max_steps"]) == 170
+        assert solve_step_budget(strategy, classifier) == 180
 
 
 class TestHandlerOnlyKeys:
@@ -179,18 +154,18 @@ class TestHandlerOnlyKeys:
         )
 
     def test_the_fsm_definitions_carry_them(self):
-        assert get_reasoning_fsm("orchestrator")["handler_only_keys"] == list(
+        assert load_fsm("orchestrator")["handler_only_keys"] == list(
             ORCHESTRATOR_HANDLER_ONLY_KEYS
         )
-        assert "handler_only_keys" not in get_reasoning_fsm("hybrid")
-        assert get_reasoning_fsm("simple_calculator")["handler_only_keys"] == [
+        assert "handler_only_keys" not in load_fsm("hybrid")
+        assert load_fsm("simple_calculator")["handler_only_keys"] == [
             ContextKeys.CALCULATION_RESULT,
             ContextKeys.CALCULATION_ERROR,
         ]
 
     def test_the_calculator_fsm_validates_clean(self):
         """No D-054 warning: the handler-written keys are not ``required_context_keys``."""
-        result = FSMValidator(get_reasoning_fsm("simple_calculator")).validate()
+        result = FSMValidator(load_fsm("simple_calculator")).validate()
         assert result.is_valid
         assert not result.warnings
 
@@ -202,7 +177,6 @@ class TestErrorMessages:
         assert not hasattr(
             ErrorMessages, "INVALID_REASONING_TYPE"
         )  # the dead branch is gone
-        assert "{name}" in ErrorMessages.FSM_NOT_FOUND
 
     def test_plain_messages(self):
         assert ErrorMessages.MAX_RETRIES_EXCEEDED
@@ -215,28 +189,15 @@ class TestRemovedLegacyConstants:
     def test_context_key_is_gone(self, name):
         assert not hasattr(ContextKeys, name)
 
-    @pytest.mark.parametrize("name", ["MAX_CONTEXT_SIZE"])
+    @pytest.mark.parametrize("name", ["MAX_CONTEXT_SIZE", "CONTEXT_PRUNE_THRESHOLD"])
     def test_defaults_name_is_gone(self, name):
         assert not hasattr(Defaults, name)
-        # The threshold the context pruner reads stays.
-        assert Defaults.CONTEXT_PRUNE_THRESHOLD == 8000
 
     @pytest.mark.parametrize(
         "name", ["CONTEXT_TOO_LARGE", "VALIDATION_FAILED", "CALCULATION_ERROR"]
     )
     def test_error_message_name_is_gone(self, name):
         assert not hasattr(ErrorMessages, name)
-
-
-class TestLogMessages:
-    """Test log message templates."""
-
-    def test_format_strings(self):
-        assert "{model}" in LogMessages.ENGINE_INITIALIZED
-        assert "{context}" in LogMessages.CLASSIFICATION_STARTED
-        assert "{type}" in LogMessages.CLASSIFICATION_COMPLETE
-        assert not hasattr(LogMessages, "FSM_PUSHED")  # the call state pushes (D-031)
-        assert "{steps}" in LogMessages.PROBLEM_SOLVED
 
 
 if __name__ == "__main__":
@@ -250,30 +211,6 @@ class TestMagicNumberConstants:
         assert hasattr(Defaults, "MIN_SOLUTION_LENGTH")
         assert Defaults.MIN_SOLUTION_LENGTH == 20
 
-    def test_prune_list_max_length_constant_exists(self):
-        assert hasattr(Defaults, "PRUNE_LIST_MAX_LENGTH")
-        assert Defaults.PRUNE_LIST_MAX_LENGTH == 10
-
-    def test_prune_string_max_length_constant_exists(self):
-        assert hasattr(Defaults, "PRUNE_STRING_MAX_LENGTH")
-        assert Defaults.PRUNE_STRING_MAX_LENGTH == 1000
-
-    def test_prune_context_uses_list_constant(self):
-        """Verify prune_context respects PRUNE_LIST_MAX_LENGTH."""
-        context = {
-            ContextKeys.REASONING_TRACE: list(range(50)),
-            ContextKeys.PROBLEM_STATEMENT: "test problem",
-        }
-        # Trigger pruning by making context large enough
-        big_padding = {"_padding": "x" * (Defaults.CONTEXT_PRUNE_THRESHOLD + 1)}
-        full_context = {**context, **big_padding}
-        result = ReasoningHandlers.prune_context(full_context)
-        if ContextKeys.REASONING_TRACE in result:
-            assert (
-                len(result[ContextKeys.REASONING_TRACE])
-                <= Defaults.PRUNE_LIST_MAX_LENGTH
-            )
-
     def test_validate_solution_uses_min_solution_length(self):
         """Verify validate_solution uses MIN_SOLUTION_LENGTH constant."""
         context = {
@@ -281,28 +218,5 @@ class TestMagicNumberConstants:
             ContextKeys.KEY_INSIGHTS: "some insight",
             ContextKeys.RETRY_COUNT: 0,
         }
-        result = ReasoningHandlers.validate_solution(context)
+        result = validate_solution(context)
         assert result[ContextKeys.VALIDATION_RESULT] is False
-
-
-class TestNoHardcodedKeys:
-    """_classify_problem return dict must use ContextKeys constants,
-    not raw strings."""
-
-    def test_no_problem_domain_classified_string_in_source(self):
-        import inspect
-
-        from fsm_llm.reasoning.engine import ReasoningEngine
-
-        source = inspect.getsource(ReasoningEngine._classify_problem)
-        assert "problem_domain_classified" not in source
-
-    def test_classify_return_uses_context_keys(self):
-        """The return dict keys should match ContextKeys constants."""
-        import inspect
-
-        from fsm_llm.reasoning.engine import ReasoningEngine
-
-        source = inspect.getsource(ReasoningEngine._classify_problem)
-        assert "ContextKeys.PROBLEM_DOMAIN" in source
-        assert "ContextKeys.ALTERNATIVE_APPROACHES" in source

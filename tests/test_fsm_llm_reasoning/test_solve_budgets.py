@@ -27,6 +27,7 @@ from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.reasoning import ReasoningEngine, ReasoningExecutionError
 from fsm_llm.reasoning import constants as constants_module
 from fsm_llm.reasoning import engine as engine_module
+from fsm_llm.reasoning import solving as solve_module
 from fsm_llm.reasoning.constants import ContextKeys, Defaults
 from fsm_llm.reasoning.executables import SOLVE_ID
 from fsm_llm.reasoning.strategy_files import load_fsm
@@ -62,30 +63,30 @@ class _TickingClock:
         return getattr(time, name)
 
 
-def _with_call_steps(monkeypatch: pytest.MonkeyPatch, steps: int | None) -> None:
-    """Make the engine read an orchestrator file whose call state has ``max_steps = steps``."""
-    original = engine_module.get_reasoning_fsm
+def _with_call_steps(monkeypatch: pytest.MonkeyPatch, steps: int) -> None:
+    """Make a solve read an orchestrator file whose strategy call has ``max_steps = steps``."""
+    original = solve_module.load_fsm
 
     def patched(name: str) -> dict[str, Any]:
         fsm = copy.deepcopy(original(name))
         if name == "orchestrator":
-            call = fsm["states"][CALL_STATE]["call"]
-            if steps is None:
-                call.pop("max_steps", None)
-            else:
-                call["max_steps"] = steps
+            fsm["states"][CALL_STATE]["call"]["max_steps"] = steps
         return fsm
 
-    monkeypatch.setattr(engine_module, "get_reasoning_fsm", patched)
+    monkeypatch.setattr(solve_module, "load_fsm", patched)
 
 
 class TestTheDerivedDefault:
-    def test_the_formula_gives_the_former_170_from_the_file(self) -> None:
-        file_steps = load_fsm("orchestrator")["states"][CALL_STATE]["call"]["max_steps"]
-        assert file_steps == 30
-        assert constants_module.solve_step_budget(file_steps) == 170
-        assert constants_module.solve_step_budget(file_steps) == (
-            Defaults.MAX_TOTAL_STEPS + (Defaults.MAX_RETRIES + 1) * file_steps
+    def test_the_formula_gives_180_from_the_file(self) -> None:
+        states = load_fsm("orchestrator")["states"]
+        strategy = states[CALL_STATE]["call"]["max_steps"]
+        classifier = states["classify"]["call"]["max_steps"]
+        assert (strategy, classifier) == (30, 10)
+        assert constants_module.solve_step_budget(strategy, classifier) == 180
+        assert constants_module.solve_step_budget(strategy, classifier) == (
+            Defaults.MAX_TOTAL_STEPS
+            + classifier
+            + (Defaults.MAX_RETRIES + 1) * strategy
         )
 
     def test_the_literal_is_gone(self) -> None:
@@ -94,25 +95,18 @@ class TestTheDerivedDefault:
 
     def test_the_engine_default_is_the_derivation_over_its_file(self) -> None:
         engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
-        assert engine._solve_steps == 170
+        assert engine._solve_steps == 180
 
     def test_a_file_with_another_call_budget_moves_the_default(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _with_call_steps(monkeypatch, 10)
         engine = _engine(_ScriptedLLM(_NEVER_ENDING_SCRIPT))
-        assert engine._solve_steps == Defaults.MAX_TOTAL_STEPS + 4 * 10 == 90
+        assert engine._solve_steps == Defaults.MAX_TOTAL_STEPS + 10 + 4 * 10 == 100
         with pytest.raises(ReasoningExecutionError) as info:
             engine.solve_problem(_PROBLEM)
         assert isinstance(info.value.__cause__, RunBudgetExceededError)
-        assert info.value.__cause__.steps_done == 90
-
-    def test_a_call_without_a_step_budget_is_a_packaging_bug_at_construction(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _with_call_steps(monkeypatch, None)
-        with pytest.raises(ReasoningExecutionError, match="max_steps"):
-            _engine(_ScriptedLLM(_VALID_SCRIPT))
+        assert info.value.__cause__.steps_done == 100
 
     def test_an_unbounded_solve_stops_at_the_derived_default(self) -> None:
         engine = _engine(_ScriptedLLM(_NEVER_ENDING_SCRIPT))
@@ -120,7 +114,7 @@ class TestTheDerivedDefault:
             engine.solve_problem(_PROBLEM)
         cause = info.value.__cause__
         assert isinstance(cause, RunBudgetExceededError)
-        assert (cause.budget, cause.limit, cause.steps_done) == ("steps", 170, 170)
+        assert (cause.budget, cause.limit, cause.steps_done) == ("steps", 180, 180)
 
 
 class TestExplicitBudgets:
@@ -151,14 +145,14 @@ class TestExplicitBudgets:
         cause = info.value.__cause__
         assert isinstance(cause, RunBudgetExceededError)
         assert (cause.budget, cause.limit) == ("seconds", 3.5)
-        assert cause.steps_done < 170
+        assert cause.steps_done < 180
         assert engine.orchestrator.list_active_conversations() == []
 
     def test_generous_limits_change_nothing_about_a_finished_solve(self) -> None:
         plain = _engine(_ScriptedLLM(_VALID_SCRIPT)).solve_problem(_PROBLEM)
         bounded_llm = _ScriptedLLM(_VALID_SCRIPT)
         bounded = _engine(bounded_llm).solve_problem(
-            _PROBLEM, max_steps=170, max_seconds=600.0
+            _PROBLEM, max_steps=180, max_seconds=600.0
         )
         assert bounded[0] == plain[0] == _VALID_SCRIPT["final_solution"]
         assert bounded[1]["all_responses"] == plain[1]["all_responses"]
@@ -329,7 +323,7 @@ class TestLimitsUnderAContext:
         _llm, engine = _context_engine(max_steps=500)
         with pytest.raises(ReasoningExecutionError) as info:
             engine.solve_problem(_PROBLEM)
-        assert info.value.__cause__.limit == engine._solve_steps == 170
+        assert info.value.__cause__.limit == engine._solve_steps == 180
 
     def test_an_explicit_limit_below_the_contexts_is_kept(self) -> None:
         _llm, engine = _context_engine(max_steps=7)

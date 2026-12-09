@@ -8,46 +8,30 @@ Enhanced with loop prevention, context management, and standardized handling.
 from __future__ import annotations
 
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import closing
-from typing import Any
+from typing import Any, cast
 
-from fsm_llm import API, FSMDefinition, FSMError, RunBudgetExceededError
+from fsm_llm import API, FSMError, RunBudgetExceededError
 from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.engine.context import RunCancelledError, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.fsm.budget import check_turn_limits
 from fsm_llm.engine.kinds.primitives import check_tools, with_private_tools
-from fsm_llm.llm import interface_model, resolve_model
+from fsm_llm.llm import implements_complete, interface_model, resolve_model
 from fsm_llm.logging import logger
 
-from .choice import _eligible_choices
-from .constants import (
-    SOLVE_DRIVER_KEYS,
-    ClassifierStates,
-    ContextKeys,
-    LogMessages,
-    OrchestratorStates,
-    solve_step_budget,
-)
-from .definitions import ReasoningTrace
-from .engine_handlers import EngineHandlers, _end_quietly, _solve_log
+from .constants import SOLVE_DRIVER_KEYS, ContextKeys, OrchestratorStates
 from .exceptions import ReasoningExecutionError
-from .handlers import (
-    ContextManager,
-    OutputFormatter,
-    ReasoningHandlers,
-    private_primitives,
-)
-from .selection import classification_intents
+from .primitives import private_primitives
+from .solving import failed_step, final_solution, reasoning_summary, solve_graph
 from .stream import SolveLock, SolveStream
-from .utilities import get_reasoning_fsm
 
 #: What ``ReasoningEngine.model`` shows when an injected interface states no model.
 _INJECTED_MODEL_LABEL = "injected-llm-interface"
 
 
-class ReasoningEngine(EngineHandlers):
+class ReasoningEngine:
     """
     Main reasoning engine with enhanced error handling and flow control.
     """
@@ -105,9 +89,8 @@ class ReasoningEngine(EngineHandlers):
         # A context supplies interface, log, cancel, shared ledger and limits ONLY (`adopt_into`
         # BEFORE the model is resolved): never its `callables`, and no grant exists here. Do NOT
         # swallow `RunCancelledError` in `_solve` (it is wrapped and chained by `_failed_solve`
-        # like any failure), run the classifier loop without the hook (its steps are charged and
-        # a cancel would wait for the next orchestrator step) or build the hook once per engine
-        # (one closure per run keeps the last-step state of a run apart).
+        # like any failure) or build the step hook once per engine (one closure per run keeps
+        # the last-step state of a run apart).
         if context is not None and not isinstance(context, RunContext):
             raise TypeError(
                 f"context must be a RunContext, got {type(context).__name__}"
@@ -136,98 +119,38 @@ class ReasoningEngine(EngineHandlers):
 
             registry = strategy_registry()
         self.registry: ExecutableRegistry = registry
-        self._choices, self._analytical = _eligible_choices(registry)
-        self._names = {choice.target_id: choice.name for choice in self._choices}
+        graph = solve_graph(registry)
+        self._solve_steps = graph.max_steps
         self._solution_keys = (
             ContextKeys.FINAL_SOLUTION,
             ContextKeys.PROPOSED_SOLUTION,
-            *(choice.solution_key for choice in self._choices),
+            *(choice.solution_key for choice in graph.choices),
         )
-
-        # Load FSM definitions
-        self._load_fsm_definitions()
-
-        # Initialize components
-        self.handlers = ReasoningHandlers()
-        self.context_manager = ContextManager()
-        self.output_formatter = OutputFormatter()
-
-        # Initialize APIs
-        self._initialize_apis()
-
-        logger.info(LogMessages.ENGINE_INITIALIZED.format(model=model))
-
-    def _load_fsm_definitions(self):
-        """Load every FSM definition (all are in the package, so a miss raises)."""
-        self.main_fsm = get_reasoning_fsm("orchestrator")
-        self.classifier_fsm = get_reasoning_fsm("classifier")
-        # The closed list of the call is every eligible strategy of the registry, the fallback
-        # the one named `analytical` (plan baa37f40 D-033): with the built-in registry this
-        # writes the values the file holds, so no byte of the shipped definition moves.
-        choose = self.main_fsm["states"][OrchestratorStates.EXECUTE_REASONING]["call"][
-            "choose"
-        ]
-        choose["targets"] = [choice.target_id for choice in self._choices]
-        choose["fallback"] = self._analytical.target_id
-        # DECISION plan-2026-11-23T122249-baa37f40/D-034
-        # The classifier's closed intents are derived from the SAME list as `choose.targets`
-        # just above (`classification_intents(self._choices)`, at most 15, `analytical` kept):
-        # with the built-in registry they equal the file, so no byte moves. Do NOT build the
-        # intents from another list or filter them on this path (the model could pick a
-        # strategy the call refuses, or miss one it lists), and do NOT type the strategy names
-        # into `extraction_instructions` or `purpose` again.
-        (entry,) = self.classifier_fsm["states"][ClassifierStates.RECOMMEND_STRATEGY][
-            "classification_extractions"
-        ]
-        entry["intents"] = classification_intents(self._choices)
-        entry["fallback_intent"] = self._analytical.name
-        call = (
-            FSMDefinition(**self.main_fsm)
-            .states[OrchestratorStates.EXECUTE_REASONING]
-            .call
-        )
-        if call is None:  # a packaging bug: the file of the orchestrator changed shape
-            raise ReasoningExecutionError(
-                f"state {OrchestratorStates.EXECUTE_REASONING!r} of the orchestrator "
-                "file is not a call state"
-            )
-        if call.max_steps is None:  # a packaging bug too: the budget lives in the file
-            raise ReasoningExecutionError(
-                f"state {OrchestratorStates.EXECUTE_REASONING!r} of the orchestrator "
-                "file declares no call max_steps"
-            )
-        self._call_config = call
-        # the default step budget of a solve, derived from the file (plan baa37f40 D-032)
-        self._solve_steps = solve_step_budget(call.max_steps)
-
-    def _initialize_apis(self):
-        """Initialize APIs with all necessary handlers."""
         # An injected `llm_interface` owns its model: core refuses another
         # one beside it, so `model` goes only to an interface core builds.
         settings = llm_settings_for(self.api_kwargs, model=self.model)
-        # Main orchestrator API: the call state of `execute_reasoning` pushes a strategy FSM as
-        # a frame of this API (plan baa37f40 D-031) and resolves its target in the registry. A
-        # strategy frame applies its primitives through this API, so it holds the private ones.
+        # One API runs the whole solve: its call states push the classifier and a strategy as
+        # frames and apply the private primitives (plan baa37f40 D-031, e2f26d0e D-017).
         kwargs = dict(self.api_kwargs)
         kwargs["tools"] = with_private_tools(
-            private_primitives(), self.registry, check_tools(kwargs.get("tools"))
+            private_primitives(graph.choices),
+            registry,
+            check_tools(kwargs.get("tools")),
         )
         self.orchestrator = API.from_definition(
-            self.main_fsm, **settings, targets=self.registry, **kwargs
+            graph.definition, **settings, targets=graph.targets, **kwargs
         )
-
-        # Classification API
-        self.classifier = API.from_definition(
-            self.classifier_fsm, **settings, **self.api_kwargs
-        )
-
-        # Register handlers
-        self._register_handlers()
+        # the classifier is pushed in the middle of a run: refuse a useless interface now
+        if not implements_complete(self.orchestrator.llm_interface):
+            raise ValueError(
+                "State 'recommend_strategy' of the classifier needs an interface that "
+                "implements complete (LLMInterface.complete)"
+            )
+        logger.info(f"Reasoning engine initialized with model: {self.model}")
 
     def close(self) -> None:
-        """End every open conversation of both APIs; safe to call twice."""
-        for api in (self.orchestrator, self.classifier):
-            api.close()
+        """End every open conversation; safe to call twice."""
+        self.orchestrator.close()
 
     def __enter__(self) -> ReasoningEngine:
         return self
@@ -253,7 +176,7 @@ class ReasoningEngine(EngineHandlers):
         :param initial_context: Optional initial context
         :param max_steps: Ceiling on the steps of the one orchestrator run (strategy
             frames included); ``None`` derives it from the orchestrator file
-            (``solve_step_budget(call.max_steps)``, 170 for the shipped file)
+            (``solve_step_budget``, 180 for the shipped file)
         :param max_seconds: Wall-clock ceiling of that run; ``None`` is no limit
         :return: Tuple of (solution, trace_info)
         :raises ValueError: If a limit is not a valid run limit (before any model call)
@@ -302,6 +225,10 @@ class ReasoningEngine(EngineHandlers):
         return SolveStream(
             self._solve(problem, initial_context, max_steps, max_seconds, stream=True)
         )
+
+    def _run_hook(self) -> Callable[[int], None] | None:
+        """ONE fresh ``before_step`` for one run loop (the context's), or ``None``."""
+        return self._context.step_hook() if self._context is not None else None
 
     def _run_limits(
         self, max_steps: int | None, max_seconds: float | None
@@ -360,7 +287,7 @@ class ReasoningEngine(EngineHandlers):
                 ) from RunCancelledError()
             # Initialize context (copy to avoid mutating caller's dict)
             context = dict(initial_context) if initial_context else {}
-            # The strategy keys are the engine's own (D-058, D-060).
+            # The strategy keys and the call record are the solve's own (D-058, D-060).
             dropped = [
                 key for key in SOLVE_DRIVER_KEYS if context.pop(key, None) is not None
             ]
@@ -369,15 +296,13 @@ class ReasoningEngine(EngineHandlers):
                     f"initial_context keys set by the engine only, ignored: {dropped}"
                 )
             context[ContextKeys.PROBLEM_STATEMENT] = problem
-            context[ContextKeys.REASONING_TRACE] = []
-            context[ContextKeys.RETRY_COUNT] = 0
 
             started = time.monotonic()
             # Start orchestrator
             conversation_id, initial_response = self.orchestrator.start_conversation(
                 context
             )
-            log = _solve_log(conversation_id)
+            log = logger.bind(conversation_id=conversation_id, package="reasoning")
             log.info(f"Started reasoning process: {conversation_id}")
 
             try:
@@ -386,8 +311,8 @@ class ReasoningEngine(EngineHandlers):
                         conversation_id, initial_response, steps, max_seconds
                     )
                 else:
-                    # One message-free run drives the orchestrator, every strategy FSM its
-                    # `execute_reasoning` call pushes (and pops) and every retry.
+                    # One message-free run drives the orchestrator, every frame its calls
+                    # push (and pop) and every retry.
                     results = self.orchestrator.run_until_terminal(
                         conversation_id,
                         max_steps=steps,
@@ -418,48 +343,42 @@ class ReasoningEngine(EngineHandlers):
             except BaseException:
                 # An interrupt, a cancel and the close of a stream reach the caller
                 # unwrapped, but end what the solve opened.
-                _end_quietly(self.orchestrator, conversation_id)
+                self._end_quietly(conversation_id)
                 raise
+
+            state = self.orchestrator.get_current_state(conversation_id)
+            if state == OrchestratorStates.SOLVE_FAILED:
+                context = self.orchestrator.get_data(conversation_id)
+                raise self._failed_solve(conversation_id, failed_step(context))
 
             # Get final context BEFORE ending the conversation (end_conversation
             # removes the instance, making get_data fail).
             try:
                 final_context = self.orchestrator.get_data(conversation_id)
-                solution = self.output_formatter.extract_final_solution(
-                    final_context, self._solution_keys
-                )
-
-                # Build trace info
-                trace_steps = final_context.get(ContextKeys.REASONING_TRACE, [])
-                reasoning_types = self._extract_reasoning_types(
-                    final_context, trace_steps
-                )
-
-                trace_info = ReasoningTrace(
-                    steps=trace_steps,
-                    reasoning_types_used=set(reasoning_types),
-                    final_confidence=final_context.get(
+                solution = final_solution(final_context, self._solution_keys)
+                steps = final_context.get(ContextKeys.REASONING_TRACE, [])
+                trace = {
+                    "steps": steps,
+                    "total_steps": len(steps),
+                    "reasoning_types_used": [
+                        final_context.get(ContextKeys.REASONING_TYPE_SELECTED)
+                        or "unknown"
+                    ],
+                    "final_confidence": final_context.get(
                         ContextKeys.SOLUTION_CONFIDENCE, 0.0
                     ),
-                    execution_time_seconds=time.monotonic() - started,
-                )
-
-                log.info(
-                    LogMessages.PROBLEM_SOLVED.format(steps=trace_info.total_steps)
-                )
-
-                trace_dump = trace_info.model_dump()
+                    "execution_time_seconds": time.monotonic() - started,
+                }
+                log.info(f"Problem solved in {len(steps)} steps")
                 return solution, {
-                    "reasoning_trace": trace_dump,
-                    "summary": self.output_formatter.format_reasoning_summary(
-                        trace_dump
-                    ),
+                    "reasoning_trace": trace,
+                    "summary": reasoning_summary(trace),
                     "final_context": final_context,
                     "all_responses": responses,
                 }
             finally:
                 # Always clean up the conversation, even if post-processing raises
-                _end_quietly(self.orchestrator, conversation_id)
+                self._end_quietly(conversation_id)
 
     def _run_streaming(
         self,
@@ -490,14 +409,13 @@ class ReasoningEngine(EngineHandlers):
 
         if initial_response:
             yield initial_response
-        with closing(
-            self.orchestrator.run_until_terminal_stream(
-                conversation_id,
-                max_steps=max_steps,
-                max_seconds=max_seconds,
-                before_step=begin_step,
-            )
-        ) as chunks:
+        run = self.orchestrator.run_until_terminal_stream(
+            conversation_id,
+            max_steps=max_steps,
+            max_seconds=max_seconds,
+            before_step=begin_step,
+        )
+        with closing(cast("Generator[str, None, None]", run)) as chunks:
             for chunk in chunks:
                 current.append(chunk)
                 yield chunk
@@ -526,7 +444,7 @@ class ReasoningEngine(EngineHandlers):
         # ended-conversation cache, which may already have evicted it.
         partial_context = self._read_partial_context(conversation_id)
         replies = self._replies_so_far(conversation_id)
-        _end_quietly(self.orchestrator, conversation_id)
+        self._end_quietly(conversation_id)
         return ReasoningExecutionError(
             message,
             details={
@@ -556,25 +474,14 @@ class ReasoningEngine(EngineHandlers):
         except (FSMError, ValueError) as read_err:
             # get_data raises FSMError, or ValueError for a conversation
             # whose stack is gone (core's `api.handle_conversation_errors`).
-            _solve_log(conversation_id).warning(
+            logger.warning(
                 f"Could not read the partial context of {conversation_id}: {read_err}"
             )
             return None
 
-    def _extract_reasoning_types(
-        self, final_context: dict[str, Any], trace_steps: list[dict[str, Any]]
-    ) -> list[str]:
-        """Extract unique reasoning types used."""
-        types = set()
-
-        # From final context
-        if ContextKeys.REASONING_TYPE_SELECTED in final_context:
-            types.add(final_context[ContextKeys.REASONING_TYPE_SELECTED])
-
-        # From trace steps
-        for step in trace_steps:
-            snapshot = step.get("context_snapshot", {})
-            if ContextKeys.REASONING_TYPE_SELECTED in snapshot:
-                types.add(snapshot[ContextKeys.REASONING_TYPE_SELECTED])
-
-        return list(types) if types else ["unknown"]
+    def _end_quietly(self, conversation_id: str) -> None:
+        """End the conversation of a solve; a failure to end is a WARNING."""
+        try:
+            self.orchestrator.end_conversation(conversation_id)
+        except Exception as error:
+            logger.warning(f"Could not end conversation {conversation_id}: {error}")

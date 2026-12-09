@@ -20,8 +20,9 @@ from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.logging import logger
 from fsm_llm.reasoning import ReasoningEngine
-from fsm_llm.reasoning.choice import _classification_from
 from fsm_llm.reasoning.constants import ContextKeys, ReasoningType
+from fsm_llm.reasoning.primitives import strategy_for
+from fsm_llm.reasoning.selection import builtin_choices
 from fsm_llm.reasoning.strategy_files import (
     STRATEGY_ORDER,
     load_document,
@@ -246,17 +247,21 @@ class TestEveryUnusableChoiceEndsOnAnalytical:
             "Post-transition extraction failed (non-fatal): 'host bug'"
         ]
         assert len([m for m in messages if m.startswith(_NO_VALUE)]) == 1
-        assert engine_.classifier.list_active_conversations() == []
+        assert engine_.orchestrator.list_active_conversations() == []
 
     def test_the_warning_is_one_line_per_missing_value(self) -> None:
-        result = {ContextKeys.STRATEGY_JUSTIFICATION: "j"}
-        messages = _warnings(lambda: _classification_from(result))
+        messages = _warnings(lambda: _choose(None))
         assert len(messages) == 1
         assert messages[0].startswith(_NO_VALUE)
 
     def test_a_present_value_logs_nothing(self) -> None:
-        result = {ContextKeys.RECOMMENDED_REASONING_TYPE: "deductive"}
-        assert _warnings(lambda: _classification_from(result)) == []
+        assert _warnings(lambda: _choose("deductive")) == []
+
+
+def _choose(recommended: object) -> str:
+    choices = builtin_choices()
+    analytical = next(c for c in choices if c.name == "analytical")
+    return strategy_for(recommended, None, choices, analytical).name
 
 
 class TestTheInterfaceRule:
@@ -280,10 +285,10 @@ class TestTheInterfaceRule:
 
     def test_the_public_prompt_grounded_double_is_accepted(self) -> None:
         built = ReasoningEngine(model="mock", llm_interface=PromptGroundedLLM())
-        assert built.classifier is not None
+        assert built.orchestrator is not None
 
     def test_a_scripted_interface_with_complete_is_accepted(self) -> None:
-        assert _engine(_ScriptedLLM({})).classifier is not None
+        assert _engine(_ScriptedLLM({})).orchestrator is not None
 
 
 def test_the_derivation_does_not_alias_the_loaded_document() -> None:

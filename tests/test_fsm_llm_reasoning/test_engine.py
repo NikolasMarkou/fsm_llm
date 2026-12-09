@@ -4,87 +4,23 @@ Unit tests for the reasoning engine components.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from typing import Any
 
 import pytest
 
-from fsm_llm.constants import MESSAGE_TRUNCATION_SUFFIX
 from fsm_llm.logging import logger
 from fsm_llm.reasoning import __main__ as cli
-from fsm_llm.reasoning.choice import _strategy_for as _choose_strategy
-from fsm_llm.reasoning.constants import ContextKeys, Defaults, ReasoningType
-from fsm_llm.reasoning.definitions import ReasoningClassificationResult
-from fsm_llm.reasoning.engine import ReasoningEngine
-from fsm_llm.reasoning.exceptions import (
-    ReasoningClassificationError,
-)
-from fsm_llm.reasoning.handlers import OutputFormatter, ReasoningHandlers
+from fsm_llm.reasoning.constants import ContextKeys, ReasoningType
+from fsm_llm.reasoning.primitives import private_primitives, validate_solution
+from fsm_llm.reasoning.primitives import strategy_for as _choose_strategy
 from fsm_llm.reasoning.selection import builtin_choices
+from fsm_llm.reasoning.solving import final_solution
+from fsm_llm.reasoning.strategy_files import load_fsm, solution_keys
 from fsm_llm.reasoning.utilities import map_reasoning_type
 
 from .test_engine_scripted import _PROBLEM, _VALID_SCRIPT, _engine, _ScriptedLLM
-
-
-class TestReasoningModels:
-    """Test Pydantic models."""
-
-    def test_classification_result(self):
-        """Test ReasoningClassificationResult model."""
-        result = ReasoningClassificationResult(
-            recommended_type="analytical",
-            justification="Problem requires systematic analysis",
-            domain="technical",
-            alternatives=["deductive"],
-            confidence="high",
-        )
-
-        assert result.recommended_type == "analytical"
-        assert result.justification == "Problem requires systematic analysis"
-
-
-class TestReasoningHandlers:
-    """Test handler implementations."""
-
-    def test_validate_solution(self):
-        """Test solution validation handler."""
-        handlers = ReasoningHandlers()
-
-        # Valid solution
-        context = {
-            ContextKeys.PROPOSED_SOLUTION: "This is a detailed solution with multiple steps addressing the core problem",
-            ContextKeys.KEY_INSIGHTS: ["insight1", "insight2"],
-        }
-
-        result = handlers.validate_solution(context)
-
-        assert result[ContextKeys.VALIDATION_RESULT] is True
-        assert result[ContextKeys.SOLUTION_CONFIDENCE] == 1.0
-        assert result[ContextKeys.VALIDATION_CHECKS]["has_solution"] is True
-        assert result[ContextKeys.VALIDATION_CHECKS]["has_insights"] is True
-        assert result[ContextKeys.VALIDATION_CHECKS]["sufficient_detail"] is True
-
-    def test_update_reasoning_trace(self):
-        """Test reasoning trace update."""
-        handlers = ReasoningHandlers()
-
-        context = {
-            "_current_state": "analyze",
-            "_previous_state": "start",
-            ContextKeys.REASONING_TRACE: [],
-            ContextKeys.PROBLEM_TYPE: "technical",
-        }
-
-        result = handlers.update_reasoning_trace(context)
-
-        assert len(result[ContextKeys.REASONING_TRACE]) == 1
-        trace_step = result[ContextKeys.REASONING_TRACE][0]
-        assert trace_step["from"] == "start"
-        assert trace_step["to"] == "analyze"
-        # Only specific ContextKeys are snapshotted
-        assert ContextKeys.PROBLEM_TYPE in trace_step["context_snapshot"]
-        assert "_current_state" not in trace_step["context_snapshot"]
-        assert "_previous_state" not in trace_step["context_snapshot"]
 
 
 class TestReasoningUtils:
@@ -177,41 +113,41 @@ class TestTheStrategyIsChosenByTheClassifiedTypeThenThePreferredOne:
         assert _strategy_for("deductive", ["creative"]) == "deductive"
 
 
-class TestTheEntryHandlerNamesTheStrategyTheCallRuns:
-    """``_select_reasoning_type`` reads the target by the call executor's own rule
-    (``chosen_target``) and never a model value (``reasoning_strategy``)."""
+class TestTheChoicePrimitive:
+    """``reasoning_select`` names the target and the name the call runs, from the classified
+    type and the caller's preference; a model's ``reasoning_strategy`` is no input of it."""
 
     @staticmethod
-    def _delta(**context: Any) -> dict[str, Any]:
-        engine = ReasoningEngine(model="mock", llm_interface=_ScriptedLLM({}))
-        return engine._select_reasoning_type(context)
+    def _select(**state: Any) -> dict[str, Any]:
+        tool = private_primitives(builtin_choices()).get("reasoning_select")
+        return tool.execute_fn(state=state)
 
-    def test_the_name_is_the_one_of_the_target_id(self):
-        delta = self._delta(classified_problem_type="reasoning.deductive")
-        assert delta[ContextKeys.REASONING_TYPE_SELECTED] == "deductive"
-
-    def test_a_model_strategy_never_beats_the_classified_target(self):
-        """The old F-RE-06 row: no spelling of ``reasoning_strategy`` is read at all."""
-        chosen = {
-            self._delta(
-                reasoning_strategy=spelling,
-                classified_problem_type="reasoning.deductive",
-            )[ContextKeys.REASONING_TYPE_SELECTED]
-            for spelling in ("direct computation", "simple_calculator", "arithmetic")
+    def test_the_target_and_the_name_are_one_choice(self):
+        assert self._select(recommended_reasoning_type="deductive") == {
+            "target": "reasoning.deductive",
+            "name": "deductive",
         }
-        assert chosen == {ReasoningType.DEDUCTIVE.value}
 
-    @pytest.mark.parametrize("value", [None, "", "deductive", "reasoning.nope", 3])
-    def test_a_value_outside_the_closed_list_is_the_fallback(self, value):
-        """The call falls back for a value that is not one of its targets, and the name
-        follows the same rule: never another loaded strategy (D-009 by construction)."""
-        delta = self._delta(classified_problem_type=value)
-        assert delta[ContextKeys.REASONING_TYPE_SELECTED] == "analytical"
+    @pytest.mark.parametrize("value", [None, "", "reasoning.nope", 3, ["x"]])
+    def test_anything_else_is_the_fallback(self, value):
+        assert self._select(recommended_reasoning_type=value)["name"] == "analytical"
+
+    def test_the_orchestrator_hands_it_no_model_strategy(self):
+        inputs = load_fsm("orchestrator")["states"]["select"]["call"]["inputs"]
+        assert inputs == {
+            "state": {
+                "obj": [
+                    "recommended_reasoning_type",
+                    {"var": "recommended_reasoning_type"},
+                    "preferred_reasoning_type",
+                    {"var": "preferred_reasoning_type"},
+                ]
+            }
+        }
 
     def test_constraints_default_to_an_empty_list_and_a_callers_value_is_kept(self):
-        assert self._delta()[ContextKeys.CONSTRAINTS] == []
-        kept = self._delta(constraints=["no loops"])
-        assert ContextKeys.CONSTRAINTS not in kept
+        recorded = load_fsm("orchestrator")["states"]["record_selection"]["set"]
+        assert recorded[ContextKeys.CONSTRAINTS] == {"var": ["constraints", []]}
 
 
 class TestExecutionTime:
@@ -245,63 +181,14 @@ class TestDirectComputationIsNotASpecialCase:
             ContextKeys.PROPOSED_SOLUTION: "4",
             ContextKeys.PROBLEM_STATEMENT: "What is 2 plus 2?",
         }
-        simple = ReasoningHandlers.validate_solution(
+        simple = validate_solution(
             {**base, ContextKeys.REASONING_STRATEGY: "simple_calculator"}
         )
-        other = ReasoningHandlers.validate_solution(
+        other = validate_solution(
             {**base, ContextKeys.REASONING_STRATEGY: "direct computation"}
         )
         assert simple[ContextKeys.VALIDATION_RESULT] is True
         assert other[ContextKeys.VALIDATION_RESULT] is False
-
-
-class TestOnlyTheOrchestratorTraces:
-    """F-RE-05: the tracer runs on the orchestrator API only."""
-
-    def test_classifier_has_no_tracer(self):
-        engine = ReasoningEngine(model="mock", llm_interface=_ScriptedLLM({}))
-        names = lambda api: {  # noqa: E731
-            h.name for h in api.handler_system.handlers if hasattr(h, "name")
-        }
-        assert "ReasoningTracer" in names(engine.orchestrator)
-        assert "ReasoningTracer" not in names(engine.classifier)
-
-
-class TestPrunedStringMarker:
-    """F-RE-10: the truncation marker is core's one spelling."""
-
-    def test_long_string_ends_in_the_core_suffix(self):
-        long = "x" * (Defaults.PRUNE_STRING_MAX_LENGTH + 10)
-        context = {
-            ContextKeys.OBSERVATIONS: long,
-            "padding": "y" * Defaults.CONTEXT_PRUNE_THRESHOLD,
-        }
-        pruned = ReasoningHandlers.prune_context(context)
-        assert pruned[ContextKeys.OBSERVATIONS].endswith(MESSAGE_TRUNCATION_SUFFIX)
-
-
-class TestClassifierCleanup:
-    """F-RE-10: both conversations are ended through one helper, which warns."""
-
-    def test_a_failed_classifier_cleanup_is_a_warning(self, monkeypatch):
-        engine = ReasoningEngine(model="mock", llm_interface=_ScriptedLLM({}))
-
-        def boom(*_args, **_kwargs):
-            raise RuntimeError("cannot end")
-
-        monkeypatch.setattr(engine.classifier, "run_until_terminal", boom)
-        monkeypatch.setattr(engine.classifier, "end_conversation", boom)
-        records = []
-        logger.enable("fsm_llm")
-        sink = logger.add(lambda message: records.append(message.record), level="DEBUG")
-        try:
-            with pytest.raises(ReasoningClassificationError):
-                engine._classify_problem({ContextKeys.PROBLEM_STATEMENT: "p"})
-        finally:
-            logger.remove(sink)
-            logger.disable("fsm_llm")
-        cleanup = [r for r in records if "clean up conversation" in r["message"]]
-        assert [r["level"].name for r in cleanup] == ["WARNING"]
 
 
 class TestMalformedUserMessage:
@@ -324,6 +211,15 @@ class TestMalformedUserMessage:
         assert "Continue:" not in source
 
 
+def _answer(context):
+    keys = (
+        ContextKeys.FINAL_SOLUTION,
+        ContextKeys.PROPOSED_SOLUTION,
+        *solution_keys(),
+    )
+    return final_solution(context, keys)
+
+
 class TestExtractFinalSolutionKeys:
     """extract_final_solution must find results from every reasoning type
     after the call state merged them under their orchestrator-level keys."""
@@ -331,28 +227,23 @@ class TestExtractFinalSolutionKeys:
     def test_deductive_conclusion_found(self):
         """Deductive merge writes DEDUCTIVE_CONCLUSION, not CONCLUSION."""
         ctx = {ContextKeys.DEDUCTIVE_CONCLUSION: "Therefore X follows."}
-        assert OutputFormatter.extract_final_solution(ctx) == "Therefore X follows."
+        assert _answer(ctx) == "Therefore X follows."
 
     def test_inductive_hypothesis_found(self):
         ctx = {ContextKeys.INDUCTIVE_HYPOTHESIS: "Pattern suggests Y."}
-        assert OutputFormatter.extract_final_solution(ctx) == "Pattern suggests Y."
+        assert _answer(ctx) == "Pattern suggests Y."
 
     def test_critical_assessment_found(self):
         ctx = {ContextKeys.CRITICAL_ASSESSMENT: "The argument is flawed."}
-        assert OutputFormatter.extract_final_solution(ctx) == "The argument is flawed."
+        assert _answer(ctx) == "The argument is flawed."
 
     def test_best_explanation_found(self):
         ctx = {ContextKeys.BEST_EXPLANATION: "The best explanation is Z."}
-        assert (
-            OutputFormatter.extract_final_solution(ctx) == "The best explanation is Z."
-        )
+        assert _answer(ctx) == "The best explanation is Z."
 
     def test_analogical_solution_found(self):
         ctx = {ContextKeys.ANALOGICAL_SOLUTION: "By analogy, the answer is W."}
-        assert (
-            OutputFormatter.extract_final_solution(ctx)
-            == "By analogy, the answer is W."
-        )
+        assert _answer(ctx) == "By analogy, the answer is W."
 
     def test_priority_order_final_solution_first(self):
         """FINAL_SOLUTION takes precedence over type-specific keys."""
@@ -361,7 +252,7 @@ class TestExtractFinalSolutionKeys:
             ContextKeys.DEDUCTIVE_CONCLUSION: "deductive",
             ContextKeys.BEST_CREATIVE_SOLUTION: "creative",
         }
-        assert OutputFormatter.extract_final_solution(ctx) == "final"
+        assert _answer(ctx) == "final"
 
     def test_all_merge_keys_covered(self):
         """Every key a strategy returns (its ``results`` map) should be in the
@@ -382,42 +273,17 @@ class TestExtractFinalSolutionKeys:
         # Get the actual priority list by calling extract with each key
         for key in merge_primary_keys:
             ctx = {key: "test_value"}
-            result = OutputFormatter.extract_final_solution(ctx)
+            result = _answer(ctx)
             assert result == "test_value", (
                 f"extract_final_solution does not check {key}"
             )
 
 
-class TestClassificationExceptionHandling:
-    """_classify_problem maps a spent classifier budget to
-    ReasoningClassificationError once, before the generic wrap."""
-
-    def test_budget_error_is_mapped_before_the_generic_wrap(self):
-        """The RunBudgetExceededError branch precedes ``except Exception``."""
-        import inspect
-
-        from fsm_llm.reasoning.engine import ReasoningEngine
-
-        source = inspect.getsource(ReasoningEngine._classify_problem)
-        budget_pos = source.index("except RunBudgetExceededError as e:")
-        generic_pos = source.index("except Exception as e:")
-        assert budget_pos < generic_pos
-
-
 class TestDeadCodeRemoved:
-    """Unused utility functions of the FSM store (``strategy_files``) should not exist."""
+    """The engine's former helpers stay deleted."""
 
-    def test_no_get_fsm_by_name(self):
-        from fsm_llm.reasoning import strategy_files
-
-        assert not hasattr(strategy_files, "get_fsm_by_name")
-
-    def test_no_list_available_fsms(self):
-        from fsm_llm.reasoning import strategy_files
-
-        assert not hasattr(strategy_files, "list_available_fsms")
-
-    def test_no_get_reasoning_fsms_only(self):
-        from fsm_llm.reasoning import strategy_files
-
-        assert not hasattr(strategy_files, "get_reasoning_fsms_only")
+    @pytest.mark.parametrize(
+        "name", ["handlers", "engine_handlers", "choice", "definitions"]
+    )
+    def test_the_module_is_gone(self, name):
+        assert importlib.util.find_spec(f"fsm_llm.reasoning.{name}") is None

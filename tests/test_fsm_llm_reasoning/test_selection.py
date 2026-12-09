@@ -11,12 +11,14 @@ from __future__ import annotations
 import ast
 import copy
 import dataclasses
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 import fsm_llm
+from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.executable import Capability, Contract
 from fsm_llm.engine.executables import CodeBackedExecutable, ExecutableRegistry
 from fsm_llm.logging import logger
@@ -24,11 +26,11 @@ from fsm_llm.reasoning import (
     ReasoningEngine,
     ReasoningRegistryError,
     get_available_reasoning_types,
+    primitives,
 )
 from fsm_llm.reasoning import selection as selection_module
 from fsm_llm.reasoning.constants import ContextKeys, OrchestratorStates
 from fsm_llm.reasoning.executables import strategy_registry
-from fsm_llm.reasoning.handlers import OutputFormatter
 from fsm_llm.reasoning.selection import (
     StrategyChoice,
     builtin_choices,
@@ -36,15 +38,17 @@ from fsm_llm.reasoning.selection import (
     find_choice,
     strategy_choices,
 )
+from fsm_llm.reasoning.solving import final_solution, solve_graph
 from fsm_llm.reasoning.strategy_files import (
     STRATEGY_ORDER,
     load_document,
     load_fsm,
+    solution_keys,
     strategy_id,
 )
 from fsm_llm.reasoning.utilities import lookup_reasoning_type, map_reasoning_type
 
-from .test_engine_scripted import _PROBLEM, _VALID_SCRIPT, _engine, _ScriptedLLM
+from .test_engine_scripted import _PROBLEM, _VALID_SCRIPT, _ScriptedLLM
 from .test_executables import _script
 
 REPO = Path(__file__).resolve().parents[2]
@@ -351,26 +355,28 @@ class TestTheUtilitiesReadTheRegistry:
 
 class TestTheEngineTakesARegistry:
     def test_with_the_builtin_registry_the_orchestrator_file_is_unchanged(self) -> None:
-        engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
-        assert engine.main_fsm == load_fsm("orchestrator")
-        choose = engine.main_fsm["states"][CALL_STATE]["call"]["choose"]
+        graph = solve_graph(strategy_registry())
+        assert graph.definition == load_fsm("orchestrator")
+        choose = graph.definition["states"][CALL_STATE]["call"]["choose"]
         assert choose["fallback"] == "reasoning.analytical"
-        assert engine.classifier_fsm == load_fsm("classifier")
+        classifier = graph.targets.resolve_target("reasoning.classifier")
+        assert classifier.definition == FSMDefinition(**load_fsm("classifier"))
 
     def test_the_closed_list_is_every_eligible_target_and_the_fallback_stays(
         self,
     ) -> None:
         registry = _registry(_document(), _document("old", lifecycle="deprecated"))
-        engine = ReasoningEngine(
-            model="mock", llm_interface=_ScriptedLLM(_VALID_SCRIPT), registry=registry
-        )
-        choose = engine.main_fsm["states"][CALL_STATE]["call"]["choose"]
+        graph = solve_graph(registry)
+        choose = graph.definition["states"][CALL_STATE]["call"]["choose"]
         assert choose["targets"] == [
             *(strategy_id(n) for n in STRATEGY_ORDER),
             "user.pirate",
         ]
         assert choose["fallback"] == "reasoning.analytical"
         assert choose["targets_from"] == {"capability": "strategy"}
+        engine = ReasoningEngine(
+            model="mock", llm_interface=_ScriptedLLM(_VALID_SCRIPT), registry=registry
+        )
         assert engine.registry is registry
 
     def test_registry_is_an_explicit_parameter_never_swallowed_into_the_api(
@@ -462,20 +468,16 @@ class TestAUserStrategyIsChosenAndKeepsItsAnswer:
         # no orchestrator level answer exists: the one returned is the strategy's own
         assert solution == _PIRATE_ANSWER
 
-    def test_the_cached_builtin_keys_would_lose_the_answer(self) -> None:
-        """Mutant row: ``extract_final_solution`` with no keys given reads the nine built-in
-        solution keys only (the defect of the cached table, D-033 (5)), so it misses the answer."""
+    def test_the_builtin_keys_would_lose_the_answer(self) -> None:
+        """Mutant row: the nine built-in solution keys miss a registered strategy's answer, so
+        a solve reads the keys of its own eligible strategies (D-033 (5))."""
         _e, _l, (_solution, trace) = self._solve(
             _registry(_document()), {"preferred_reasoning_type": "pirate"}
         )
         final = trace["final_context"]
-        assert OutputFormatter.extract_final_solution(final) != _PIRATE_ANSWER
-        keys = (
-            ContextKeys.FINAL_SOLUTION,
-            ContextKeys.PROPOSED_SOLUTION,
-            "pirate_answer",
-        )
-        assert OutputFormatter.extract_final_solution(final, keys) == _PIRATE_ANSWER
+        base = (ContextKeys.FINAL_SOLUTION, ContextKeys.PROPOSED_SOLUTION)
+        assert final_solution(final, (*base, *solution_keys())) != _PIRATE_ANSWER
+        assert final_solution(final, (*base, "pirate_answer")) == _PIRATE_ANSWER
 
     def test_an_ineligible_strategy_is_never_called_even_when_named(self) -> None:
         registry = _registry(_document("old", lifecycle="deprecated"))
@@ -493,29 +495,23 @@ class TestAUserStrategyIsChosenAndKeepsItsAnswer:
         assert any("names no known strategy" in m for m in warned)
 
     def test_a_forged_choice_key_outside_the_closed_list_takes_the_fallback(
-        self,
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """D-054: the engine's own list is closed; a value outside it never reaches the registry."""
+        """D-054: the list of the call is closed. Even a choice that names a target outside it
+        takes the fallback, and a caller's own ``classified_problem_type`` is written over."""
+        chosen = replace(builtin_choices()[0], target_id="user.not_listed")
+        monkeypatch.setattr(primitives, "strategy_for", lambda *_: chosen)
         engine = ReasoningEngine(
             model="mock",
             llm_interface=_ScriptedLLM(_script_for_user_strategy()),
             registry=_registry(_document()),
         )
-        conversation_id, _ = engine.orchestrator.start_conversation(
-            {
-                ContextKeys.PROBLEM_STATEMENT: _PROBLEM,
-                ContextKeys.PROBLEM_TYPE: "logic puzzle",
-                ContextKeys.PROBLEM_COMPONENTS: ["a", "b"],
-                ContextKeys.CLASSIFIED_PROBLEM_TYPE: "user.not_listed",
-                ContextKeys.REASONING_TRACE: [],
-                ContextKeys.RETRY_COUNT: 0,
-            }
+        _solution, trace = engine.solve_problem(
+            _PROBLEM, {ContextKeys.CLASSIFIED_PROBLEM_TYPE: "user.pirate"}
         )
-        engine.orchestrator.run_until_terminal(
-            conversation_id, max_steps=engine._solve_steps
-        )
-        record = engine.orchestrator.get_data(conversation_id)[ContextKeys.CALL_RESULT]
-        assert record["target"] == "reasoning.analytical"
+        context = trace["final_context"]
+        assert context[ContextKeys.CLASSIFIED_PROBLEM_TYPE] == "user.not_listed"
+        assert context[ContextKeys.CALL_RESULT]["target"] == "reasoning.analytical"
 
 
 class TestAStrategyMapCannotWriteAnOrchestratorKey:
