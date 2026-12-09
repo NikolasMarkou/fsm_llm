@@ -1,8 +1,7 @@
-"""SwarmAgent and AgentGraph: hand-offs, shared memory, iteration counts, edge conditions.
+"""SwarmAgent: hand-offs, shared memory, iteration counts, cancel and the ``_register_handlers`` signature.
 
-``TestSwarmAgent`` and ``TestAgentGraph`` are the base coverage of both patterns; the other classes
-pin review findings (F-AI-01 empty caller containers, F-AI-07 iteration counts, memory sharing,
-edge-condition safety, the ``_register_handlers`` signature).
+``TestSwarmAgent`` is the base coverage; the other classes pin review findings (F-AI-01 empty caller
+containers, F-AI-07 iteration counts, memory sharing, the ``_register_handlers`` signature).
 """
 
 from __future__ import annotations
@@ -67,8 +66,8 @@ class TestEmptyCallerContainerIsKept:
         assert len(registry) == 1
 
 
-class TestSwarmIterationsAgreeWithGraph:
-    """F-AI-07: Swarm summed agents run, AgentGraph sums member iterations."""
+class TestSwarmIterations:
+    """F-AI-07: a swarm sums the iterations of its members, not the agents run."""
 
     def test_total_iterations_sums_member_iterations(self):
         a = _agent("one", iterations=5, context={"next_agent": "b"})
@@ -141,7 +140,7 @@ class TestSwarmMemorySharing:
 
 class TestCancelledMemberAbortsTheRun:
     """A member whose RunContext was cancelled raises RunCancelledError: it ends
-    the swarm or graph like a spent budget, it is not one more failed node."""
+    the swarm like a spent budget, it is not one more failed member."""
 
     @staticmethod
     def _cancelled() -> Mock:
@@ -154,64 +153,12 @@ class TestCancelledMemberAbortsTheRun:
         with pytest.raises(RunCancelledError):
             swarm.run("task")
 
-    def test_graph_propagates_a_cancelled_node(self):
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        graph = (
-            AgentGraphBuilder()
-            .add_node("a", self._cancelled())
-            .add_node("b", _agent("B"))
-            .add_edge("a", "b")
-            .set_entry("a")
-            .build()
-        )
-        with pytest.raises(RunCancelledError):
-            graph.run("task")
-
     def test_add_agent_does_not_mutate_the_callers_dict(self):
         mine = {"a": _agent()}
         swarm = SwarmAgent(agents=mine, entry_agent="a")
         swarm.add_agent("b", _agent())
         assert list(mine) == ["a"]
         assert sorted(swarm.agents) == ["a", "b"]
-
-
-class TestAgentGraphEdgeConditionSafety:
-    """Verify edge condition exceptions don't crash the graph."""
-
-    def test_failing_condition_skips_edge(self):
-        """Edge with failing condition is skipped, not crashing."""
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        def _make_agent(answer):
-            agent = Mock()
-            agent.run = Mock(
-                return_value=AgentResult(
-                    answer=answer,
-                    status=Status.OK,
-                    trace=AgentTrace(total_iterations=1),
-                    final_context={"result": answer},
-                )
-            )
-            return agent
-
-        def bad_condition(ctx):
-            raise RuntimeError("Condition crashed")
-
-        graph = (
-            AgentGraphBuilder()
-            .add_node("a", _make_agent("A"))
-            .add_node("b", _make_agent("B"))
-            .add_edge("a", "b", condition=bad_condition)
-            .set_entry("a")
-            .build()
-        )
-
-        result = graph.run("test")
-        assert result.success is True
-        # Node B should NOT have been reached since condition raised
-        assert "_graph_execution_order" in result.final_context
-        assert "b" not in result.final_context["_graph_execution_order"]
 
 
 class TestSwarmRegisterHandlersSignature:
@@ -384,172 +331,6 @@ class TestSwarmAgent:
         )
         with pytest.raises(AgentTimeoutError):
             swarm.run("loop forever")
-
-
-class TestAgentGraph:
-    """Tests for AgentGraphBuilder and AgentGraph."""
-
-    def test_linear_graph(self):
-        """Linear graph: A -> B -> C."""
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        a = _make_mock_agent("A done", {"step": "a"})
-        b = _make_mock_agent("B done", {"step": "b"})
-        c = _make_mock_agent("C done", {"step": "c"})
-
-        graph = (
-            AgentGraphBuilder()
-            .add_node("a", a)
-            .add_node("b", b)
-            .add_node("c", c)
-            .add_edge("a", "b")
-            .add_edge("b", "c")
-            .set_entry("a")
-            .build()
-        )
-        result = graph.run("test")
-        assert result.success
-        assert result.final_context["_graph_execution_order"] == ["a", "b", "c"]
-
-    def test_branching_graph(self):
-        """Branching graph with conditions."""
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        classifier = _make_mock_agent("classified", {"intent": "billing"})
-        billing = _make_mock_agent("billing handled", {})
-        support = _make_mock_agent("support handled", {})
-
-        graph = (
-            AgentGraphBuilder()
-            .add_node("classifier", classifier)
-            .add_node("billing", billing)
-            .add_node("support", support)
-            .add_edge(
-                "classifier",
-                "billing",
-                condition=lambda ctx: ctx.get("intent") == "billing",
-            )
-            .add_edge(
-                "classifier",
-                "support",
-                condition=lambda ctx: ctx.get("intent") == "support",
-            )
-            .set_entry("classifier")
-            .build()
-        )
-        result = graph.run("invoice help")
-        assert result.success
-        order = result.final_context["_graph_execution_order"]
-        assert "classifier" in order
-        assert "billing" in order
-        assert "support" not in order
-
-    def test_cycle_detection(self):
-        """Cycles are detected and rejected."""
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        a = _make_mock_agent("A", {})
-        b = _make_mock_agent("B", {})
-
-        with pytest.raises(ValueError, match="cycle"):
-            (
-                AgentGraphBuilder()
-                .add_node("a", a)
-                .add_node("b", b)
-                .add_edge("a", "b")
-                .add_edge("b", "a")
-                .set_entry("a")
-                .build()
-            )
-
-    def test_cycle_is_build_error(self):
-        from fsm_llm import BuildError
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        a = _make_mock_agent("A", {})
-        b = _make_mock_agent("B", {})
-        with pytest.raises(BuildError, match="cycle") as exc:
-            (
-                AgentGraphBuilder()
-                .add_node("a", a)
-                .add_node("b", b)
-                .add_edge("a", "b")
-                .add_edge("b", "a")
-                .set_entry("a")
-                .build()
-            )
-        assert isinstance(exc.value, ValueError)
-
-    def test_duplicate_node_reported_at_build(self):
-        from fsm_llm import BuildError
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        a = _make_mock_agent("A", {})
-        builder = AgentGraphBuilder().add_node("a", a).add_node("a", a)
-        builder.set_entry("a")
-        with pytest.raises(BuildError, match="Duplicate node name 'a'") as exc:
-            builder.build()
-        assert isinstance(exc.value, ValueError)
-
-    def test_graph_errors_are_build_errors(self):
-        from fsm_llm import BuildError
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        a = _make_mock_agent("A", {})
-        with pytest.raises(BuildError, match="Entry node must be set"):
-            AgentGraphBuilder().add_node("a", a).build()
-        with pytest.raises(BuildError, match="Edge target 'z' not in nodes"):
-            AgentGraphBuilder().add_node("a", a).add_edge("a", "z").set_entry(
-                "a"
-            ).build()
-
-    def test_missing_entry(self):
-        """Missing entry node raises ValueError."""
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        with pytest.raises(ValueError, match="Entry node must be set"):
-            AgentGraphBuilder().add_node("a", Mock()).build()
-
-    def test_invalid_edge_source(self):
-        """Edge referencing non-existent source raises ValueError."""
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        with pytest.raises(ValueError, match="not in nodes"):
-            (
-                AgentGraphBuilder()
-                .add_node("a", Mock())
-                .add_edge("nonexistent", "a")
-                .set_entry("a")
-                .build()
-            )
-
-    def test_terminal_nodes(self):
-        """get_terminal_nodes returns nodes with no outgoing edges."""
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        a = _make_mock_agent("A", {})
-        b = _make_mock_agent("B", {})
-
-        graph = (
-            AgentGraphBuilder()
-            .add_node("a", a)
-            .add_node("b", b)
-            .add_edge("a", "b")
-            .set_entry("a")
-            .build()
-        )
-        assert graph.get_terminal_nodes() == ["b"]
-
-    def test_node_failure_propagation(self):
-        """Failed node still produces result."""
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        a = Mock()
-        a.run = Mock(side_effect=RuntimeError("boom"))
-
-        graph = AgentGraphBuilder().add_node("a", a).set_entry("a").build()
-        result = graph.run("test")
-        assert not result.success
 
 
 class TestSwarmNeedsNoModel:

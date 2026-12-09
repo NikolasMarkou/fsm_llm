@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import ast
 import inspect
-import itertools
 import json
 import socket
 import sys
@@ -20,10 +19,10 @@ from types import SimpleNamespace
 import pytest
 
 from fsm_llm import typed_field_extraction
-from fsm_llm.agents.constants import ContextKeys, StopReason
+from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.debate import DebateAgent
 from fsm_llm.agents.fsm_definitions import loop_field_context_keys
-from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
     CompletionResponse,
@@ -2646,7 +2645,7 @@ class TestGeneratedFieldsAreComposed:
 
 
 class _RecordingNode:
-    """A graph or swarm member that records each call and echoes its context.
+    """A swarm member that records each call and echoes its context.
 
     Real agents return their initial context inside ``final_context``; this
     one does too, plus ``outputs``. ``calls`` holds ``(task, initial_context)``.
@@ -2667,148 +2666,6 @@ class _RecordingNode:
             stop_reason="answered",
             final_context={**context, f"from_{self.name}": True, **self.outputs},
         )
-
-
-def _graph(nodes: dict, edges: list[tuple[str, str]], entry: str = "a"):
-    from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-    builder = AgentGraphBuilder()
-    for name, node in nodes.items():
-        builder.add_node(name, node)
-    for source, target in edges:
-        builder.add_edge(source, target)
-    return builder.set_entry(entry).build()
-
-
-class TestAgentGraphOrder:
-    """Step 22 (PAT-07): nodes run in topological order, a convergence node
-    runs once after all its predecessors on their merged contexts, and the
-    answer comes from the last executed sink."""
-
-    def test_diamond_runs_the_join_once_on_both_contexts(self):
-        nodes = {n: _RecordingNode(n) for n in "abcd"}
-        graph = _graph(nodes, [("a", "b"), ("a", "c"), ("b", "d"), ("c", "d")])
-
-        result = graph.run("task")
-
-        assert result.final_context["_graph_execution_order"] == ["a", "b", "c", "d"]
-        assert len(nodes["d"].calls) == 1
-        _, d_context = nodes["d"].calls[0]
-        assert d_context["from_b"] is True
-        assert d_context["from_c"] is True
-        assert result.answer == "d answer"
-
-    def test_join_waits_for_the_longer_branch(self):
-        # BFS ran d straight after a (shortcut edge), before b and c, and
-        # answered from c.
-        nodes = {n: _RecordingNode(n) for n in "adbc"}
-        graph = _graph(nodes, [("a", "d"), ("a", "b"), ("b", "c"), ("c", "d")])
-
-        result = graph.run("task")
-
-        assert result.final_context["_graph_execution_order"] == ["a", "b", "c", "d"]
-        assert result.answer == "d answer"
-        assert nodes["d"].calls[0][1]["from_c"] is True
-
-    def test_later_predecessor_wins_a_shared_key(self):
-        nodes = {
-            "a": _RecordingNode("a"),
-            "b": _RecordingNode("b", {"shared": "from b"}),
-            "c": _RecordingNode("c", {"shared": "from c"}),
-            "d": _RecordingNode("d"),
-        }
-        graph = _graph(nodes, [("a", "b"), ("a", "c"), ("b", "d"), ("c", "d")])
-
-        graph.run("task")
-
-        assert nodes["d"].calls[0][1]["shared"] == "from c"
-
-    def test_join_runs_on_the_satisfied_edge_only(self):
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        nodes = {n: _RecordingNode(n) for n in "abcd"}
-        graph = (
-            AgentGraphBuilder()
-            .add_node("a", nodes["a"])
-            .add_node("b", nodes["b"])
-            .add_node("c", nodes["c"])
-            .add_node("d", nodes["d"])
-            .add_edge("a", "b")
-            .add_edge("a", "c")
-            .add_edge("b", "d", condition=lambda ctx: False)
-            .add_edge("c", "d")
-            .set_entry("a")
-            .build()
-        )
-
-        result = graph.run("task")
-
-        assert result.final_context["_graph_execution_order"] == ["a", "b", "c", "d"]
-        d_context = nodes["d"].calls[0][1]
-        assert d_context.get("from_c") is True
-        assert "from_b" not in d_context
-
-    def test_unreachable_and_untaken_nodes_do_not_run(self):
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        nodes = {n: _RecordingNode(n) for n in "xab"}
-        graph = (
-            AgentGraphBuilder()
-            .add_node("x", nodes["x"])  # upstream of the entry: never runs
-            .add_node("a", nodes["a"])
-            .add_node("b", nodes["b"])
-            .add_edge("x", "a")
-            .add_edge("a", "b", condition=lambda ctx: False)
-            .set_entry("a")
-            .build()
-        )
-
-        result = graph.run("task")
-
-        assert result.final_context["_graph_execution_order"] == ["a"]
-        assert result.answer == "a answer"
-        assert nodes["x"].calls == [] and nodes["b"].calls == []
-
-    def test_direct_construction_rejects_a_cycle(self):
-        from fsm_llm.agents.agent_graph import AgentGraph
-
-        with pytest.raises(ValueError, match="cycle"):
-            AgentGraph(
-                nodes={"a": _RecordingNode("a"), "b": _RecordingNode("b")},  # type: ignore[dict-item]
-                adjacency={"a": [("b", None)], "b": [("a", None)]},
-                entry="a",
-            )
-
-    def test_long_chain_builds_and_runs(self):
-        # AG-001: the cycle check must stay iterative.
-        names = [f"n{i}" for i in range(1500)]
-        nodes = {n: _RecordingNode(n) for n in names}
-        graph = _graph(nodes, list(itertools.pairwise(names)), entry="n0")
-
-        assert graph.run("task").answer == "n1499 answer"
-
-    def test_downstream_react_does_not_conclude_from_leaked_keys(self):
-        # The upstream ReAct concludes with should_terminate, observation_count
-        # and final_answer in its final_context; the downstream one must run
-        # its own tool before it may conclude.
-        from fsm_llm.agents import AgentConfig, ReactAgent
-
-        runs: list[str] = []
-
-        def react() -> ReactAgent:
-            return ReactAgent(
-                tools=_lookup_registry(runs),
-                config=AgentConfig(max_iterations=6),
-                llm_interface=PromptGroundedLLM(facts=_REACT_FACTS),
-            )
-
-        graph = _graph({"a": react(), "b": react()}, [("a", "b")])
-        result = graph.run("What is the capital of France?")
-
-        assert runs == ["capital of France", "capital of France"]
-        assert len(result.trace.tool_calls) == 2
-        assert result.final_context[ContextKeys.OBSERVATION_COUNT] == 1
-        assert (result.success, result.stop_reason) == (True, "answered")
 
 
 class TestSwarmHandoff:
@@ -3040,18 +2897,6 @@ class _PlantingLLM(PromptGroundedLLM):
         return response
 
 
-class _FailingNode(_RecordingNode):
-    def run(self, task: str, initial_context: dict | None = None):
-        result = super().run(task, initial_context)
-        return result.model_copy(
-            update={
-                "status": Status.ABORTED,
-                "reason": Reason.BUDGET_SPENT,
-                "stop_reason": StopReason.MAX_ITERATIONS,
-            }
-        )
-
-
 class TestSuccessReflectsWhoConcluded:
     """A forced reason is reported only when the framework, not the model or
     judge, decided the outcome; a genuine pass on the budget's last round is a
@@ -3231,15 +3076,7 @@ class TestSuccessReflectsWhoConcluded:
         assert result.final_context[ContextKeys.PROPOSITION] == _P1
         assert (result.success, result.stop_reason) == (True, "answered")
 
-    # -- AgentGraph / Swarm --
-
-    def test_graph_failed_node_takes_no_outgoing_edge(self):
-        nodes = {"a": _FailingNode("a"), "b": _RecordingNode("b")}
-        result = _graph(nodes, [("a", "b")]).run("task")
-
-        assert nodes["b"].calls == []
-        assert result.final_context["_graph_execution_order"] == ["a"]
-        assert (result.success, result.stop_reason) == (False, "max_iterations")
+    # -- Swarm --
 
     def test_swarm_handoff_to_unknown_agent_fails(self):
         from fsm_llm.agents.swarm import SwarmAgent

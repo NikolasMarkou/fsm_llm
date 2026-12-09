@@ -147,7 +147,7 @@ The library is organized into these groups of features.
   (`react`, `rewoo`, `reflexion`, `plan_execute`,
   `prompt_chain`, `self_consistency`, `debate`, `orchestrator`, `adapt`, `evaluator_optimizer`,
   `maker_checker`, `reasoning_react`, `parallel_react`, `verified_react`, `auto_memory`,
-  `native_fc`, `swarm`, `meta_builder`) plus `AgentGraph`.
+  `native_fc`, `swarm`, `meta_builder`).
 * **Tools done properly**: the `@tool` decorator, annotations, enforced timeouts, MCP and A2A
   support, tools loaded from folders of Python files, and presets (a task template and options
   over an existing pattern: `code-review`, `summarize`, `data-extraction`).

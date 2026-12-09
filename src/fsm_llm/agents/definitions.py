@@ -182,7 +182,7 @@ class AgentConfig(BaseModel):
     FSM patterns prefix them to every non-empty prompt instruction of their
     FSM (Pass 2 replies and the per-field extractions where tools and answers
     are chosen); ``NativeFunctionCallingReactAgent`` uses them as its default
-    ``system_policy``. ``SwarmAgent`` and ``AgentGraph`` hand work to member
+    ``system_policy``. ``SwarmAgent`` hands work to member
     agents, so set it on the members; ``MetaBuilderAgent`` ignores it.
     ``None`` (default) changes no prompt.
     The text shares each slot's 5000-char core budget: long instructions with

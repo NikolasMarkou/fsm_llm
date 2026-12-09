@@ -43,7 +43,6 @@ from fsm_llm import API, Classifier, FSMManager, ModelNotConfiguredError
 from fsm_llm.agents import (
     AgentConfig,
     AgentError,
-    AgentGraphBuilder,
     ChainStep,
     EvaluationResult,
     MetaBuilderAgent,
@@ -379,15 +378,6 @@ def _core_api_context_with_a_double(tmp_path: Path) -> None:
     api.close()
 
 
-def _agents_graph(tmp_path: Path) -> None:
-    (
-        AgentGraphBuilder()
-        .add_node("a", create_agent("debate", llm_interface=_double()))
-        .set_entry("a")
-        .build()
-    )
-
-
 def _agents_semantic_registry(tmp_path: Path) -> None:
     SemanticToolRegistry(embed_fn=lambda texts: [[0.0, 1.0] for _ in texts])
 
@@ -433,7 +423,6 @@ _NO_MODEL_NEEDED: dict[str, Any] = {
         _reasoning_context_with_a_double
     ),
     "agents: run() of react and debate on a double": _agents_run_with_a_double,
-    "agents: AgentGraphBuilder with an injected-interface node": _agents_graph,
     "agents: create_agent(context=) and a preset on a context's double": (
         _agents_context_with_a_double
     ),

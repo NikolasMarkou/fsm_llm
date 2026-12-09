@@ -204,7 +204,7 @@ api = API.from_file(
 )
 ```
 
-What is assembled out of many parts has a builder: `HandlerBuilder` (core), `AgentGraphBuilder` (agents), `WorkflowBuilder` (workflows). Their setters only record and `build()` is the only check; it raises `BuildError` (a `FSMError` and a `ValueError`, with `.errors` listing the problems). The meta-builder's `FSMArtifactBuilder`, `WorkflowArtifactBuilder` and `AgentArtifactBuilder` are the one exception: they refuse a bad call immediately.
+What is assembled out of many parts has a builder: `HandlerBuilder` (core), `WorkflowBuilder` (workflows). Their setters only record and `build()` is the only check; it raises `BuildError` (a `FSMError` and a `ValueError`, with `.errors` listing the problems). The meta-builder's `FSMArtifactBuilder`, `WorkflowArtifactBuilder` and `AgentArtifactBuilder` are the one exception: they refuse a bad call immediately.
 
 The subpackages have their own commands:
 

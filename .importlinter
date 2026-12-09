@@ -441,7 +441,6 @@ source_modules =
     fsm_llm.agents.base
 forbidden_modules =
     fsm_llm.agents.adapt
-    fsm_llm.agents.agent_graph
     fsm_llm.agents.agent_skills
     fsm_llm.agents.auto_memory
     fsm_llm.agents.debate
@@ -500,7 +499,6 @@ source_modules =
     fsm_llm.agents.meta_builders
 forbidden_modules =
     fsm_llm.agents.adapt
-    fsm_llm.agents.agent_graph
     fsm_llm.agents.agent_skills
     fsm_llm.agents.auto_memory
     fsm_llm.agents.base
@@ -563,7 +561,6 @@ source_modules =
     fsm_llm.agents.meta_builder
 forbidden_modules =
     fsm_llm.agents.adapt
-    fsm_llm.agents.agent_graph
     fsm_llm.agents.agent_skills
     fsm_llm.agents.auto_memory
     fsm_llm.agents.debate
@@ -622,7 +619,6 @@ source_modules =
     fsm_llm.agents.meta_design
 forbidden_modules =
     fsm_llm.agents.adapt
-    fsm_llm.agents.agent_graph
     fsm_llm.agents.agent_skills
     fsm_llm.agents.auto_memory
     fsm_llm.agents.debate

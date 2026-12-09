@@ -214,7 +214,6 @@ class TestTheReadmeNamesAreTrue:
 
         line = next(x for x in readme.splitlines() if "agent patterns (`react`" in x)
         named = set(re.findall(r"`([a-z_]+)`", line.split("agent patterns", 1)[1]))
-        named -= {"AgentGraph"}
         assert named == set(PATTERN_AGENTS.list())
 
     def test_the_readme_names_the_reasoning_solve(self, readme):

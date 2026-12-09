@@ -493,7 +493,6 @@ class TestAgentUnderContext:
         self, tmp_path: Path
     ) -> None:
         from fsm_llm import agents as A
-        from fsm_llm.agents.agent_graph import AgentGraph
         from fsm_llm.engine.context import RunBudget, RunContext
 
         r = _Rig(tmp_path)
@@ -518,8 +517,6 @@ class TestAgentUnderContext:
         ):
             with pytest.raises(TypeError, match="context"):
                 cls(*args, context=r.ctx)
-        with pytest.raises(TypeError, match="context"):
-            AgentGraph({}, {}, "a", context=r.ctx)  # type: ignore[call-arg]
         # a ledger alone is fine: it carries no step limit of the agent
         assert r.agent() is not None and RunBudget(max_steps=1)
 
@@ -1860,21 +1857,24 @@ class TestNoGrant:
             assert not any(v is t.ctx or v is hitl for v in data.values())
         # nothing in the context or its children is a data member: the declared fields only
         fields = {f.name for f in dataclasses.fields(RunContext)}
-        assert fields == {
-            "llm_interface",
-            "llm_factory",
-            "event_log",
-            "max_steps",
-            "max_seconds",
-            "cancel",
-            "callables",
-            "parent",
-            "registry",
-            "budget",
-            "instructions",
-            "tools",
-            "api_settings",  # plan f2de25c6 step 1.1: the two API settings of an agent run
-        }
+        assert (
+            fields
+            == {
+                "llm_interface",
+                "llm_factory",
+                "event_log",
+                "max_steps",
+                "max_seconds",
+                "cancel",
+                "callables",
+                "parent",
+                "registry",
+                "budget",
+                "instructions",
+                "tools",
+                "api_settings",  # plan f2de25c6 step 1.1: the two API settings of an agent run
+            }
+        )
         assert {f.name for f in dataclasses.fields(t.ctx.derive(parent="w"))} == fields
 
 

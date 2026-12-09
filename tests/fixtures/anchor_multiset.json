@@ -2449,6 +2449,26 @@
       "delta": 1,
       "reason": "plan f2de25c6 step 1.2: the D-007 forced-stop-flag comment of plan c1d5bfbc moved with the seed into agents/agent.py (one token added; the base.py one stays until the old class is deleted)",
       "token": "plan-2026-09-24T091842-c1d5bfbc/D-007"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f2de25c6 step 2: AgentGraph deleted (D-013), its four anchor tokens (0068b055/D-012, 06a5ec0a/D-044, D-051, D-052) leave src with agents/agent_graph.py; swarm keeps its own tokens",
+      "token": "plan-2026-09-29T103145-06a5ec0a/D-044"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f2de25c6 step 2: AgentGraph deleted (D-013), its four anchor tokens (0068b055/D-012, 06a5ec0a/D-044, D-051, D-052) leave src with agents/agent_graph.py; swarm keeps its own tokens",
+      "token": "plan-2026-09-29T103145-06a5ec0a/D-051"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f2de25c6 step 2: AgentGraph deleted (D-013), its four anchor tokens (0068b055/D-012, 06a5ec0a/D-044, D-051, D-052) leave src with agents/agent_graph.py; swarm keeps its own tokens",
+      "token": "plan-2026-09-29T103145-06a5ec0a/D-052"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f2de25c6 step 2: AgentGraph deleted (D-013), its four anchor tokens (0068b055/D-012, 06a5ec0a/D-044, D-051, D-052) leave src with agents/agent_graph.py; swarm keeps its own tokens",
+      "token": "plan-2026-11-06T093029-0068b055/D-012"
     }
   ]
 }

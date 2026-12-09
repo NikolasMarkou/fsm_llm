@@ -349,59 +349,14 @@ class TestCoreOwnsTypedFieldsAndKeyClearing:
             assert "clear_keys_delta(" in (src / path).read_text(encoding="utf-8"), path
 
 
-class TestAgentGraphBuilderIsolation:
-    def test_agent_graph_builder_second_build_independent_and_isolated(self):
-        from types import SimpleNamespace
-
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        a1, a2, a3 = (SimpleNamespace(name=n) for n in ("a1", "a2", "a3"))
-        builder = (
-            AgentGraphBuilder()
-            .add_node("one", a1)
-            .add_node("two", a2)
-            .add_edge("one", "two")
-            .set_entry("one")
-        )
-        graph_a = builder.build()
-        builder.add_node("three", a3).add_edge("two", "three")
-        graph_b = builder.build()
-
-        assert graph_a.nodes == ["one", "two"]
-        assert graph_b.nodes == ["one", "two", "three"]
-        assert graph_a._nodes is not graph_b._nodes
-        assert graph_a._adjacency is not graph_b._adjacency
-        assert "two" not in graph_a._adjacency
-        assert [t for t, _ in graph_b._adjacency["two"]] == ["three"]
-
-        graph_a._nodes["extra"] = a3
-        graph_a._adjacency["one"].append(("extra", None))
-        assert "extra" not in graph_b._nodes
-        assert [t for t, _ in graph_b._adjacency["one"]] == ["two"]
-
-        assert graph_a._nodes["one"] is a1 and graph_b._nodes["one"] is a1
-        assert graph_b._nodes["two"] is a2
-
-
 class TestInertParametersRemoved:
-    """F-XC-01 / F-AI-06 (D-012): ``AgentGraph.run(config=)`` and
-    ``SwarmAgent(**api_kwargs)`` were accepted and ignored."""
+    """F-XC-01 / F-AI-06 (D-012): ``SwarmAgent(**api_kwargs)`` was accepted and ignored."""
 
     @staticmethod
     def _agent():
         from types import SimpleNamespace
 
         return SimpleNamespace(name="a")
-
-    def test_agent_graph_run_takes_no_config(self):
-        from fsm_llm.agents.agent_graph import AgentGraphBuilder
-
-        graph = (
-            AgentGraphBuilder().add_node("one", self._agent()).set_entry("one").build()
-        )
-
-        with pytest.raises(TypeError, match="config"):
-            graph.run("task", config=AgentConfig(max_iterations=1))
 
     @pytest.mark.parametrize(
         "kwargs", [{"bogus": 1}, {"llm_interface": object()}, {"seed": 3}]
@@ -439,8 +394,8 @@ class TestPhase2Exports:
         import fsm_llm.agents as m
 
         assert hasattr(m, "SwarmAgent")
-        assert hasattr(m, "AgentGraph")
-        assert hasattr(m, "AgentGraphBuilder")
+        assert not hasattr(m, "AgentGraph")
+        assert not hasattr(m, "AgentGraphBuilder")
         assert hasattr(m, "MCPToolProvider")
         for removed in ("SOPDefinition", "SOPRegistry", "load_builtin_sops"):
             assert not hasattr(

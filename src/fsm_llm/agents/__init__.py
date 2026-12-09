@@ -64,7 +64,6 @@ from fsm_llm.tools import (
 from .__version__ import __version__
 from .adapt import ADaPTAgent
 from .agent import Agent
-from .agent_graph import AgentGraph, AgentGraphBuilder
 from .agent_skills import create_skill_tools
 from .auto_memory import (
     AutoMemoryReactAgent,
@@ -148,9 +147,7 @@ from .tool_registries import CachingToolRegistry, RetryingToolRegistry
 from .verified_react import VerifiedReactAgent
 
 # Pattern name -> agent class for create_agent: the one class table is the `pattern_agents`
-# namespace (plan a555dcfe D-030), filled here in this order. AgentGraph is intentionally absent:
-# it is built only via AgentGraphBuilder (a node/edge graph, not the flat tools/config/**kwargs
-# shape create_agent forwards).
+# namespace (plan a555dcfe D-030), filled here in this order.
 for _name, _class in (
     ("react", ReactAgent),
     ("rewoo", REWOOAgent),
@@ -385,9 +382,7 @@ __all__ = [
     "CachingToolRegistry",
     "RetryingToolRegistry",
     "HumanInTheLoop",
-    # Phase 2: Graph, MCP, Remote
-    "AgentGraph",
-    "AgentGraphBuilder",
+    # Phase 2: MCP, Remote
     "MCPToolProvider",
     "AgentServer",
     "RemoteAgentTool",

@@ -178,7 +178,7 @@ def pattern_run_output_keys(agent: Any) -> frozenset[str]:
     """The run outputs *agent*'s pattern writes for itself, beyond ``RUN_OUTPUT_KEYS``.
 
     Interface contract (callers: ``BaseAgent._init_context``,
-    ``SelfConsistencyAgent.run``, ``AgentGraph.run`` and ``SwarmAgent.run``
+    ``SelfConsistencyAgent.run`` and ``SwarmAgent.run``
     for the node or agent they hand context to):
 
     Args:

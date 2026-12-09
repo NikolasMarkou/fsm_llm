@@ -1166,19 +1166,6 @@ fsm_llm.agents.AgentConfig class(BaseModel)
   classmethod def validate_temperature(cls, v: float) -> float
   classmethod def validate_timeout_seconds(cls, v: float) -> float
 fsm_llm.agents.AgentError class(FSMError)
-fsm_llm.agents.AgentGraph class
-  def __init__(self, nodes: dict[str, BaseAgent], adjacency: dict[str, list[tuple[str, Callable | None]]], entry: str) -> None
-  property entry
-  def get_edges(self, node: str) -> list[str]
-  def get_terminal_nodes(self) -> list[str]
-  property nodes
-  def run(self, task: str, initial_context: dict[str, Any] | None = None) -> AgentResult
-fsm_llm.agents.AgentGraphBuilder class
-  def __init__(self) -> None
-  def add_edge(self, source: str, target: str, condition: Callable[[dict[str, Any]], bool] | None = None) -> AgentGraphBuilder
-  def add_node(self, name: str, agent: BaseAgent) -> AgentGraphBuilder
-  def build(self) -> AgentGraph
-  def set_entry(self, name: str) -> AgentGraphBuilder
 fsm_llm.agents.AgentResult class(BaseModel)
   field answer: str required
   field status: Status = factory

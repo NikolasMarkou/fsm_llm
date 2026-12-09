@@ -275,7 +275,7 @@ class SwarmAgent(BaseAgent):
             )
 
         # Merge traces from all agents in the handoff chain (iterations are
-        # summed as AgentGraph does, not counted as agents run).
+        # summed, not counted as agents run).
         combined_trace = AgentTrace(
             tool_calls=all_tool_calls, total_iterations=iterations
         )
