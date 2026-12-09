@@ -7,8 +7,6 @@ commit. No frame is pushed and nothing is popped.
 
 Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id):
 
-- ``is_parallel_running(record, state_id)``: whether a value at a parallel state's result key is
-  a ``running`` record of ``mode: parallel`` of that state.
 - ``settle_parallel(api, root_id, frames, state, config, data) -> bool``: applies such a record
   at the top frame. ``True`` when it wrote a FINAL record; ``False`` when the frame was no
   longer the top of the stack or the state when the branches ended (nothing written). In this
@@ -38,11 +36,13 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
   8. ONE ``update_context`` writes the final record and the declared ``returns``. The record
      holds ``value``, one entry ``{status, reason, value}`` per branch in order (``bounded_value``
      cuts the whole list: prompts show it), ``status`` ``ok`` only when every entry is ``ok``,
-     else ``failed`` with reason ``branch_failed``. ``returns`` maps a parent key to the output
-     ``value``, the WHOLE list of entries (up to ``MAX_PRIMITIVE_RETURN_CHARS`` of JSON, else
-     the state ends ``failed/return_keys_missing`` and merges nothing), and it is merged even
-     when a branch failed, so the next state decides what a partial result is worth. The
-     exception text of a tool never reaches the record.
+     else ``failed`` with reason ``branch_failed``. The value of each entry is bounded BEFORE the
+     join (``fitted_value``): each branch has an equal share of ``MAX_PRIMITIVE_RETURN_CHARS`` of
+     JSON (``branch_value_limit``), a text over its share is cut in the middle with a marker, so
+     the list always fits the cap and is always merged (D-049). ``returns`` maps a parent key to
+     the output ``value``, the WHOLE list of entries, and it is merged even when a branch failed,
+     so the next state decides what a partial result is worth. The exception text of a tool
+     never reaches the record.
 - A ``CancelledError`` (or any ``BaseException``) while the branches run propagates and leaves
   the record ``running`` with the marker: the next entry ends it ``failed/run_lost``, running
   branches finish on their threads and a late result is dropped. A branch that raises a
@@ -53,21 +53,27 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from functools import partial
-from typing import TYPE_CHECKING, Any, TypeGuard
+from typing import TYPE_CHECKING, Any
 
 from fsm_llm.aio import NOT_RUN, aoffload_all
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import ParallelStateConfig, State
 from fsm_llm.core.definitions.results import form_record
-from fsm_llm.engine.kinds.call_records import bounded_value, record_belongs
+from fsm_llm.engine.kinds.call_records import (
+    bounded_value,
+    branch_value_limit,
+    fitted_value,
+    is_running_in_mode,
+    record_belongs,
+)
 from fsm_llm.engine.kinds.parallel import (
     PARALLEL_MODE,
     Branch,
     Plan,
     branch_plan,
 )
+from fsm_llm.engine.kinds.primitives import needs_approval
 from fsm_llm.logging import logger
-from fsm_llm.runtime import to_jsonable
 
 from .events import event_scope
 from .primitive_approval import cancelled
@@ -77,31 +83,18 @@ if TYPE_CHECKING:
     from .stack import FSMStackFrame
     from .surface import _ApiSurface
 
-__all__ = ["is_parallel_running", "settle_parallel"]
+__all__ = ["settle_parallel"]
 
 
-def is_parallel_running(record: Any, state_id: str) -> TypeGuard[dict[str, Any]]:
-    """Whether *record* is a ``running`` record of ``mode: parallel`` of the state ``state_id``.
-
-    Contract: ``True`` for a dict that belongs to the state (``record_belongs``), whose ``status``
-    is ``running`` and whose ``mode`` is ``parallel``; ``False`` for anything else. Never raises.
-    """
-    return (
-        record_belongs(record, state_id)
-        and record.get("status") == Status.RUNNING.value
-        and record.get("mode") == PARALLEL_MODE
-    )
-
-
-def _entry(branch: Branch, outcome: Any) -> dict[str, Any]:
+def _entry(branch: Branch, outcome: Any, limit: int) -> dict[str, Any]:
     """The ``{status, reason, value}`` entry of a branch; *outcome* is ``NOT_RUN`` for a branch
-    that never started."""
+    that never started; its value fits *limit* characters of JSON (``fitted_value``)."""
     if branch.reason is not None:
         status, reason, value = Status.FAILED, branch.reason, None
     elif outcome is NOT_RUN:
         status, reason, value = Status.FAILED, Reason.CANCELLED, None
     elif outcome.success:
-        status, reason, value = Status.OK, None, to_jsonable(outcome.result)
+        status, reason, value = Status.OK, None, fitted_value(outcome.result, limit)
     else:
         status, reason, value = Status.FAILED, failure_reason(outcome), None
     return {
@@ -140,7 +133,7 @@ async def settle_parallel(
         api.update_context(root_id, {key: form_record(state.id, Status.FAILED, reason)})
         return True
 
-    if not is_parallel_running(record, state.id):
+    if not is_running_in_mode(record, state.id, PARALLEL_MODE):
         if record_belongs(record, state.id) and record.get("status") == "running":
             return end(Reason.UNKNOWN_TARGET)  # a mode no one serves: fail, never wait
         return False
@@ -182,8 +175,9 @@ async def settle_parallel(
         )
         return False
 
+    limit = branch_value_limit(len(plan.branches))
     entries = [
-        _entry(branch, NOT_RUN if branch.reason is not None else next(outcomes))
+        _entry(branch, NOT_RUN if branch.reason is not None else next(outcomes), limit)
         for branch in plan.branches
     ]
     for branch, entry in zip(plan.branches, entries, strict=True):
@@ -212,5 +206,8 @@ def _needs_approval(api: _ApiSurface, plan: Plan) -> bool:
     if approver is not None and approver.has_approval_policy:
         return True
     return any(
-        b.primitive is not None and b.primitive.requires_approval for b in plan.branches
+        b.target is not None
+        and b.primitive is not None
+        and needs_approval(plan.source, b.target, b.primitive)
+        for b in plan.branches
     )

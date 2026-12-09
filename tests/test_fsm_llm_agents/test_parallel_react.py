@@ -666,3 +666,29 @@ class TestConcurrency:
         )
         obs = result.final_context[ContextKeys.OBSERVATIONS]
         assert len(obs) == 2 and all("[TOOL FAILED]" in o for o in obs)
+
+
+class TestABatchOfLargeResults:
+    """Plan e2f26d0e completion fix 9.4a: the joined results of a batch used to pass the cap of a
+    merged return (1,000,000 characters) and the whole batch was lost, with every tool run again."""
+
+    def test_three_results_of_400000_characters_are_all_observed(self):
+        runs: list[str] = []
+
+        def fetch(url: str) -> str:
+            runs.append(url)
+            return "p" * 400_000
+
+        reg = ToolRegistry()
+        reg.register_function(fetch, name="fetch", description="fetch")
+        batch = [
+            {"tool_name": "fetch", "tool_input": {"url": f"u{i}"}} for i in range(3)
+        ]
+
+        result, _ = _run([(batch, False), ([], True)], registry=reg)
+
+        observations = result.final_context[ContextKeys.OBSERVATIONS]
+        assert len(observations) == 3
+        assert all("p" * 100 in o for o in observations)
+        assert sorted(runs) == ["u0", "u1", "u2"]  # each tool ran once
+        assert result.success

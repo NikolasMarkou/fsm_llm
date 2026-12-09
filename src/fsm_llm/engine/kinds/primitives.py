@@ -51,6 +51,13 @@ Interface contract:
   such tool; ``NameCollisionError`` (namespace ``executables``) when the source's tool name is
   also a target the resolver resolves. A mounted ``ExecutableRegistry`` additionally refuses an
   id that differs only in case.
+- ``primitive_or_none(resolver, tools, name, *, conversation_id=None)``: ``resolve_primitive``
+  with a ``NameCollisionError`` read as no primitive (the one fail-closed reading of a name that
+  is both a tool and an executable, shared by the ``call`` and ``parallel`` kinds).
+- ``needs_approval(source, name, primitive)``: whether the tool *name* is flagged
+  (``requires_approval``) on the tool *source* it will RUN on or on the resolved *primitive*:
+  either one says so (fail closed). A resolver's mount and ``tools=`` can hold two different
+  tools of one name, and the flag of the one that does not run must never clear the one that does.
 - ``tool_source(resolver, tools)``: the source a primitive is RUN on: *tools*, else the tools a
   mounted ``ExecutableRegistry`` resolver holds (``mounted_tools``), else ``None``.
 - ``primitive_input_problem(tools, name, values) -> str | None``: ``None`` when the input
@@ -91,8 +98,10 @@ __all__ = [
     "check_tools",
     "describe_tool",
     "mount_problems",
+    "needs_approval",
     "primitive_input_problem",
     "primitive_of",
+    "primitive_or_none",
     "resolve_primitive",
     "targets_with_tools",
     "tool_id_problem",
@@ -337,6 +346,36 @@ def resolve_primitive(
             name=name,
         )
     return found
+
+
+def primitive_or_none(
+    resolver: TargetResolver | None,
+    tools: ToolSource | None,
+    name: str,
+    *,
+    conversation_id: str | None = None,
+) -> ResolvedPrimitive | None:
+    """``resolve_primitive``, with a name that is both a tool and an executable read as none."""
+    try:
+        return resolve_primitive(resolver, tools, name, conversation_id=conversation_id)
+    except NameCollisionError:  # fail closed: one name, one thing
+        return None
+
+
+# DECISION plan-2026-12-08T223831-e2f26d0e/D-050
+# The approval flag is judged on the source a tool RUNS on as well as on the resolved primitive.
+# Do NOT read it from the resolver's answer alone (a mount of `targets=` and `tools=` can hold two
+# tools of one name, and the unflagged one cleared the flagged one that ran), do NOT let a flag on
+# either side be cleared by the other, and do NOT refuse the two-registry configuration at
+# construction (hosts mount the registry they also pass). See decisions.md D-050.
+def needs_approval(source: ToolSource, name: str, primitive: ResolvedPrimitive) -> bool:
+    """Whether the tool *name* is flagged on *source* (what runs) or on *primitive* (what resolved)."""
+    if primitive.requires_approval:
+        return True
+    try:
+        return bool(getattr(source.get(name), "requires_approval", False))
+    except Exception:  # not a tool of this source: the run fails closed by itself
+        return False
 
 
 def tool_source(

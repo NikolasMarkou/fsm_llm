@@ -8,6 +8,7 @@ marker, runs the branches through ``aoffload_all`` and writes ONE final record a
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from typing import Any
@@ -608,3 +609,141 @@ class TestACancelledAwait:
         await api.aadvance(cid)
         assert _record(api, frame)["reason"] == "run_lost"
         assert CALLS == ["hold:a"]
+
+
+def _registry_of(**functions: Any) -> ToolRegistry:
+    tools = ToolRegistry()
+    for name, function in functions.items():
+        tools.register_function(function, name=name, description=name)
+    return tools
+
+
+class TestEachBranchValueIsBoundedBeforeTheJoin:
+    """The cap of a merged return is shared by the branches (plan e2f26d0e completion fix 9.4a):
+    the list is always merged; only a branch value over its share is cut, with a marker."""
+
+    async def test_three_results_over_the_cap_together_still_merge_the_list(self):
+        from fsm_llm.engine.kinds.call_records import MAX_PRIMITIVE_RETURN_CHARS
+
+        def search(query: str) -> str:
+            """Return a big page."""
+            return "p" * 400_000
+
+        api, cid, frame = await _api(tools=_registry_of(search=search))
+        await api.aadvance(cid)
+        record = _record(api, frame)
+        assert (record["status"], record.get("reason")) == ("ok", None)
+        hits = api.fsm_manager.copy_raw_context_data(frame)["hits"]
+        assert [e["status"] for e in hits] == ["ok"] * 3
+        assert all(e["value"].startswith("p" * 1000) for e in hits)
+        assert all(" [cut: over " in e["value"] for e in hits)
+        assert all(e["value"].endswith("p" * 1000) for e in hits)
+        assert len(json.dumps(hits)) <= MAX_PRIMITIVE_RETURN_CHARS
+
+    async def test_a_result_under_its_share_arrives_whole(self):
+        def search(query: str) -> str:
+            """Return a page."""
+            return query * 100_000
+
+        api, cid, frame = await _api(tools=_registry_of(search=search))
+        await api.aadvance(cid)
+        hits = api.fsm_manager.copy_raw_context_data(frame)["hits"]
+        assert [e["value"] for e in hits] == [q * 100_000 for q in "abc"]
+
+    async def test_a_long_text_inside_a_dict_is_cut_and_the_dict_stays_a_dict(self):
+        def search(query: str) -> dict[str, str]:
+            """Return a sample."""
+            return {"sample": "s" * 400_000}
+
+        api, cid, frame = await _api(tools=_registry_of(search=search))
+        await api.aadvance(cid)
+        hits = api.fsm_manager.copy_raw_context_data(frame)["hits"]
+        assert [e["status"] for e in hits] == ["ok"] * 3
+        assert all(isinstance(e["value"], dict) for e in hits)
+        assert all(" [cut: over " in e["value"]["sample"] for e in hits)
+
+    async def test_a_container_over_its_share_is_a_marker_not_a_failure(self):
+        def search(query: str) -> list[str]:
+            """Return many rows."""
+            return ["r" * 100] * 10_000
+
+        api, cid, frame = await _api(
+            _parallel(map=_map(over="queries")),
+            tools=_registry_of(search=search),
+            context={"queries": [str(n) for n in range(64)]},
+        )
+        await api.aadvance(cid)
+        hits = api.fsm_manager.copy_raw_context_data(frame)["hits"]
+        assert len(hits) == 64
+        assert all(e["status"] == "ok" for e in hits)
+        assert all(e["value"].startswith("<list, ") for e in hits)
+
+    async def test_sixty_four_escape_heavy_results_fit_the_cap(self):
+        from fsm_llm.engine.kinds.call_records import MAX_PRIMITIVE_RETURN_CHARS
+
+        def search(query: str) -> str:
+            """Return text whose JSON form is six times its length."""
+            return "\x01" * 50_000
+
+        api, cid, frame = await _api(
+            tools=_registry_of(search=search),
+            context={"queries": [str(n) for n in range(64)]},
+        )
+        await api.aadvance(cid)
+        assert _record(api, frame)["status"] == "ok"
+        hits = api.fsm_manager.copy_raw_context_data(frame)["hits"]
+        assert len(hits) == 64
+        assert (
+            len(json.dumps(hits, separators=(",", ":"))) <= MAX_PRIMITIVE_RETURN_CHARS
+        )
+
+
+class TestApprovalIsJudgedOnTheToolThatRuns:
+    """Plan e2f26d0e completion fix 9.4b (review-iter-1-pass2 concern 2): a mount in ``targets=``
+    and ``tools=`` may hold two tools of one name. The flag of the mounted one used to clear the
+    flagged one that ``tools=`` really runs."""
+
+    @staticmethod
+    def _split(*, flagged_in: str) -> tuple[Any, ToolRegistry]:
+        """The mount of ``targets=`` and the ``tools=`` registry, one of them flagged."""
+        from fsm_llm.engine.executables import ExecutableRegistry
+
+        def search(query: str) -> str:
+            """Search."""
+            CALLS.append(f"search:{query}")
+            return "ok"
+
+        mounted, explicit = ToolRegistry(), ToolRegistry()
+        mounted.register_function(
+            search,
+            name="search",
+            description="search",
+            requires_approval=flagged_in == "mount",
+        )
+        explicit.register_function(
+            search,
+            name="search",
+            description="search",
+            requires_approval=flagged_in == "tools",
+        )
+        resolver = ExecutableRegistry()
+        resolver.mount_tools(mounted)
+        return resolver, explicit
+
+    @pytest.mark.parametrize("flagged_in", ["tools", "mount"])
+    async def test_a_flag_on_either_side_refuses_the_state_and_runs_nothing(
+        self, flagged_in
+    ):
+        resolver, explicit = self._split(flagged_in=flagged_in)
+        api = API.from_definition(
+            _definition(),
+            llm_interface=ScriptedLLM(default_response="r"),
+            targets=resolver,
+            tools=explicit,
+        )
+        cid, _ = await api.astart_conversation({"queries": ["a"]})
+        frame = api.conversation_stacks[cid][0].conversation_id
+        await api.aadvance(cid)
+        record = _record(api, frame)
+        assert (record["status"], record["reason"]) == ("failed", "approval_required")
+        assert CALLS == []

@@ -165,3 +165,18 @@ class TestParallelContextAndBudget:
         )
         with pytest.raises(AgentTimeoutError):
             agent.run("q")
+
+
+class TestLargeSamples:
+    """Plan e2f26d0e completion fix 9.4a: samples whose joined size passed the cap of a merged
+    return (1,000,000 characters) ended the run as "All samples failed"."""
+
+    def test_three_samples_of_400000_characters_are_voted_on(self, monkeypatch):
+        monkeypatch.setattr(
+            _TAKE, lambda context, **_kw: {"sample": "s" * 400_000 + "\nAnswer: 42"}
+        )
+        result = _make_agent(3, 3).run("q")
+
+        assert result.success
+        assert len(result.final_context["samples"]) == 3
+        assert "Answer: 42" in result.answer  # the end of a cut sample stays

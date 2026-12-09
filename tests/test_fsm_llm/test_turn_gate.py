@@ -517,6 +517,107 @@ class TestAReaderQueuedBehindATurnMeetsAnEndedConversation:
         assert str(error) == f"Conversation {cid} not found"
 
 
+class TestAFanOutIsOneDriver:
+    """A ``parallel`` state's branches run in ``settle``, after the turn released the gate. A second
+    turn on that conversation is refused at once (never waits) by the settle mark of the root, from
+    a branch, from another task and from another thread, and the refusal names the fan-out (plan
+    e2f26d0e completion fix 9.4c; ``api/calls.py``, D-023 of plan baa37f40, D-031 of this plan)."""
+
+    @staticmethod
+    def _api(search: Callable[[str], str], *, concurrency: int = 1):
+        from fsm_llm import API
+        from fsm_llm.tools import ToolRegistry
+        from tests.test_fsm_llm.test_one_graph_parallel_form import (
+            _definition,
+            _parallel,
+        )
+
+        tools = ToolRegistry()
+        tools.register_function(search, name="search", description="search")
+        return API.from_definition(
+            _definition(_parallel(max_concurrency=concurrency)),
+            llm_interface=ScriptedLLM(default_response="r"),
+            tools=tools,
+        )
+
+    @staticmethod
+    def _record(api: Any, cid: str) -> Any:
+        frame = api.conversation_stacks[cid][0].conversation_id
+        return api.fsm_manager.copy_raw_context_data(frame).get("parallel_result")
+
+    @staticmethod
+    def _refused(error: BaseException | None) -> None:
+        assert isinstance(error, FSMError), error
+        assert "a parallel state's branches are running" in str(error)
+
+    async def test_a_branch_that_advances_its_own_conversation_is_refused_at_once(self):
+        seen: dict[str, Any] = {}
+
+        def search(query: str) -> str:
+            """Advance the conversation that runs this branch."""
+            try:
+                seen["api"].advance(seen["cid"])
+            except BaseException as error:
+                seen["error"] = error
+            return query
+
+        api = self._api(search)
+        cid, _ = await api.astart_conversation({"queries": ["a"]})
+        seen.update(api=api, cid=cid)
+        await api.aadvance(cid)
+        self._refused(seen.get("error"))
+        assert self._record(api, cid)["status"] == "ok"  # the fan-out was not disturbed
+
+    async def test_a_second_task_is_refused_at_once_and_the_first_turn_completes(self):
+        started, release = threading.Event(), threading.Event()
+
+        def search(query: str) -> str:
+            """Hold the fan-out open."""
+            started.set()
+            release.wait(BOUND_SECONDS)
+            return query
+
+        api = self._api(search)
+        cid, _ = await api.astart_conversation({"queries": ["a"]})
+        first = asyncio.ensure_future(api.aadvance(cid))
+        try:
+            await asyncio.to_thread(started.wait, BOUND_SECONDS)
+            with pytest.raises(FSMError) as caught:
+                await asyncio.wait_for(api.aadvance(cid), BOUND_SECONDS)
+            self._refused(caught.value)
+        finally:
+            release.set()
+        await first
+        assert self._record(api, cid)["status"] == "ok"
+
+    def test_a_second_thread_is_refused_at_once_and_the_first_turn_completes(self):
+        started, release = threading.Event(), threading.Event()
+
+        def search(query: str) -> str:
+            """Hold the fan-out open."""
+            started.set()
+            release.wait(BOUND_SECONDS)
+            return query
+
+        api = self._api(search, concurrency=2)
+        cid, _ = api.start_conversation({"queries": ["a", "b"]})
+        first = threading.Thread(target=api.advance, args=(cid,), daemon=True)
+        first.start()
+        try:
+            assert started.wait(BOUND_SECONDS)
+            error = None
+            try:
+                _in_thread(api.advance, cid)
+            except FSMError as caught:
+                error = caught
+            self._refused(error)
+        finally:
+            release.set()
+        first.join(BOUND_SECONDS)
+        assert not first.is_alive()
+        assert self._record(api, cid)["status"] == "ok"
+
+
 class TestKnownLimits:
     """Behaviour the docs name as a limit (plan f150ec28 D-020). A row that fails here means
     the limit was fixed: remove its doc sentence and this row together."""

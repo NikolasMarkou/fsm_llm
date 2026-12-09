@@ -7,8 +7,6 @@ to this module after the commit. No frame is pushed and nothing is popped.
 
 Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id):
 
-- ``is_primitive_running(record, state_id)``: whether a value at a call state's result key is a
-  ``running`` primitive record of that state.
 - ``settle_primitive(api, root_id, frames, state, config, data, refuse) -> bool``: applies such
   a record at the top frame. ``True`` when it ended the call with a FINAL record; ``False``
   when the conversation moved on during an approval ask (nothing written, nothing run). In this
@@ -54,30 +52,26 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Any, TypeGuard
+from typing import TYPE_CHECKING, Any
 
 from fsm_llm.aio import aoffload
 from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import CallStateConfig, State
-from fsm_llm.core.names import NameCollisionError
 from fsm_llm.engine.kinds.call_inputs import call_inputs
 from fsm_llm.engine.kinds.call_records import (
     MAX_PRIMITIVE_RETURN_CHARS,
     bounded_value,
     chosen_target,
     final_record,
-    record_belongs,
 )
 from fsm_llm.engine.kinds.primitives import (
+    needs_approval,
     primitive_input_problem,
-    resolve_primitive,
+    primitive_or_none,
     tool_source,
 )
-from fsm_llm.engine.kinds.targets import (
-    TARGET_MODE_PRIMITIVE,
-    ResolvedPrimitive,
-)
+from fsm_llm.engine.kinds.targets import ResolvedPrimitive
 from fsm_llm.logging import logger
 from fsm_llm.runtime import to_jsonable
 
@@ -93,7 +87,6 @@ __all__ = [
     "STARTED",
     "failure_reason",
     "frame_is_top",
-    "is_primitive_running",
     "returned",
     "settle_primitive",
 ]
@@ -126,19 +119,6 @@ def frame_is_top(
         return bool(frames) and frames[-1].conversation_id == top.conversation_id
 
 
-def is_primitive_running(record: Any, state_id: str) -> TypeGuard[dict[str, Any]]:
-    """Whether *record* is a ``running`` record of ``mode: primitive`` of the state ``state_id``.
-
-    Contract: ``True`` for a dict that belongs to the state (``record_belongs``), whose ``status``
-    is ``running`` and whose ``mode`` is ``primitive``; ``False`` for anything else. Never raises.
-    """
-    return (
-        record_belongs(record, state_id)
-        and record.get("status") == Status.RUNNING.value
-        and record.get("mode") == TARGET_MODE_PRIMITIVE
-    )
-
-
 # Plan 31d45e86 D-019 (prose, no anchor token: the plan's anchors are not in the manifest yet).
 # A tool of a `call` state runs in `settle`, AFTER the turn committed, once, behind a durable
 # `started` marker. Do NOT run it in Pass 1 (a turn that rolls back, or is cancelled, would keep
@@ -165,18 +145,13 @@ async def settle_primitive(
     key = config.result_key
     record = data[key]
     target = chosen_target(config, data)
-    primitive: ResolvedPrimitive | None = None
-    collided = False
-    if target is not None:
-        try:
-            primitive = resolve_primitive(
-                api._targets,
-                api._tools,
-                target,
-                conversation_id=top.conversation_id,
-            )
-        except NameCollisionError:  # a tool and an executable of one name: fail closed
-            collided = True
+    primitive: ResolvedPrimitive | None = (
+        None
+        if target is None
+        else primitive_or_none(
+            api._targets, api._tools, target, conversation_id=top.conversation_id
+        )
+    )
 
     async def end(reason: Reason) -> bool:
         await refuse(api, root_id, state.id, config, reason, target, primitive)
@@ -188,7 +163,7 @@ async def settle_primitive(
         return await end(
             Reason.PUSH_FAILED
         )  # a role is served by no call target (no role frames yet)
-    if target is None or primitive is None or collided:
+    if target is None or primitive is None:
         return await end(Reason.UNKNOWN_TARGET)
     source = tool_source(api._targets, api._tools)
     if source is None:
@@ -200,7 +175,7 @@ async def settle_primitive(
     # approval is decided here and nowhere else (primitive_approval.py): after it, no await
     verdict = await review(
         api, root_id, top, state, config, record, data, target,
-        primitive.requires_approval, inputs,
+        needs_approval(source, target, primitive), inputs,
     )  # fmt: skip
     if verdict.stale:
         return False  # the world moved on during an ask: write nothing, run nothing

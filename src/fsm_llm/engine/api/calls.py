@@ -54,7 +54,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, TypeGuard
+from typing import TYPE_CHECKING, Any
 
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
 from fsm_llm.core.codes import Reason, Status
@@ -74,6 +74,7 @@ from fsm_llm.engine.kinds.call_inputs import (
 from fsm_llm.engine.kinds.call_records import (
     chosen_target,
     final_record,
+    is_running_in_mode,
     record_belongs,
 )
 from fsm_llm.engine.kinds.requests import (
@@ -94,7 +95,7 @@ from fsm_llm.runtime.usage import watch_frame_signals, watch_provider_errors
 
 from .parallel_run import settle_parallel
 from .pop_outcome import _child_view, _outcome, _pushed_target
-from .primitive_run import is_primitive_running, settle_primitive
+from .primitive_run import settle_primitive
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -171,12 +172,14 @@ async def settle(api: _ApiSurface, root_id: str) -> Settled:
         return settled
     marks = api._call_marks
     with api._stack_lock:
-        if root_id in marks.settling:
-            raise FSMError(
-                f"Conversation {root_id} is being settled by another turn entry (a call "
-                "state's child is being pushed or popped); retry after it finishes"
-            )
-        marks.settling.add(root_id)
+        busy = root_id in marks.settling
+        if not busy:
+            marks.settling.add(root_id)
+    if busy:  # named outside the lock: `_busy_with` reads through the manager
+        raise FSMError(
+            f"Conversation {root_id} is being settled by another turn entry "
+            f"({_busy_with(api, frames)}); retry after it finishes"
+        )
     try:
         for _ in range(_MAX_ROUNDS):
             if not await _round(api, root_id, settled):
@@ -186,6 +189,15 @@ async def settle(api: _ApiSurface, root_id: str) -> Settled:
     finally:
         with api._stack_lock:
             marks.settling.discard(root_id)
+
+
+def _busy_with(api: _ApiSurface, frames: list[FSMStackFrame]) -> str:
+    """What the entry that holds the settle mark is doing, named by the kind of the top state."""
+    peek = api.fsm_manager.peek_turn(frames[-1].conversation_id) if frames else None
+    state = _settled_state(frames[-1], peek[0]) if peek else None
+    if state is not None and kind_of(state).name == "parallel":
+        return "a parallel state's branches are running"
+    return "a call state's child is being pushed or popped"
 
 
 def _call_states(frame: FSMStackFrame) -> list[State]:
@@ -202,17 +214,6 @@ def _settled_state(frame: FSMStackFrame, state_id: str) -> State | None:
     if state is not None and kind_of(state).name in _SETTLED_KINDS:
         return state
     return None
-
-
-def _is_request(record: Any, state_id: str) -> TypeGuard[dict[str, Any]]:
-    """A ``running`` record of frame mode that belongs to the state ``state_id``: the only record
-    settle pushes for. A record another state wrote is never applied.
-    """
-    return (
-        record_belongs(record, state_id)
-        and record.get("status") == Status.RUNNING.value
-        and record.get("mode") == TARGET_MODE_FRAME
-    )
 
 
 def _is_unknown_mode(record: Any, state_id: str, *, primitive_ok: bool = True) -> bool:
@@ -268,7 +269,7 @@ def _pop_request(
     record = parent_data.get(result_key)
     with api._stack_lock:
         retry = top.conversation_id in api._call_marks.ending
-    if retry or _is_request(record, state.id):
+    if retry or is_running_in_mode(record, state.id, TARGET_MODE_FRAME):
         return state, result_key, executor, parent_data, record, retry
     return None
 
@@ -358,7 +359,7 @@ async def _try_pop(
             if (
                 on_stack
                 and isinstance(landed, dict)
-                and not _is_request(landed, state.id)
+                and not is_running_in_mode(landed, state.id, TARGET_MODE_FRAME)
             ):
                 api._call_marks.ending.add(top.conversation_id)
         if not on_stack and not api.fsm_manager.has_instance(top.conversation_id):
@@ -404,8 +405,8 @@ async def _try_push(
         return False
     data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
     record = data.get(config.result_key)
-    if not _is_request(record, state_id):
-        if is_primitive_running(record, state_id):
+    if not is_running_in_mode(record, state_id, TARGET_MODE_FRAME):
+        if is_running_in_mode(record, state_id, TARGET_MODE_PRIMITIVE):
             # a tool: applied in place after the commit, once, never pushed (plan 31d45e86)
             return await settle_primitive(
                 api, root_id, frames, state, config, data, _refuse
@@ -479,9 +480,9 @@ async def _try_push_requested(
     data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
     record = data.get(result_key)
     unknown_mode = _is_unknown_mode(record, state.id, primitive_ok=False)
-    if not (unknown_mode or _is_request(record, state.id)) or not isinstance(
-        record, dict
-    ):
+    if not (
+        unknown_mode or is_running_in_mode(record, state.id, TARGET_MODE_FRAME)
+    ) or not isinstance(record, dict):
         return False
     ctx = PushContext(
         root_id, top.conversation_id, state, top.fsm_definition, data, record

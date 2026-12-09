@@ -97,8 +97,9 @@ async def _settle_after(api: _ApiSurface, conversation_id: str) -> Settled:
         settled = await settle(api, conversation_id)
     except Exception as error:
         logger.warning(
-            f"Post-turn settle of conversation {conversation_id} failed, the next entry "
-            f"retries it: {type(error).__name__}: {error}"
+            f"Post-turn settle of conversation {conversation_id} failed; the next entry "
+            "re-requests a call that never started and ends one that did (run_lost): "
+            f"{type(error).__name__}: {error}"
         )
         return Settled()
     if settled.changed:

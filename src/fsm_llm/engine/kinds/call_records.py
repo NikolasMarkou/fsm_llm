@@ -8,8 +8,15 @@ Interface contract:
 - ``bounded_value(value)``: a JSON-safe copy of a value a primitive (a tool) returns, capped at
   ``MAX_RETURN_VALUE_CHARS``. It is what the RECORD of a primitive call holds (prompts show
   it); the declared ``returns`` take the whole value, up to ``MAX_PRIMITIVE_RETURN_CHARS``.
+- ``branch_value_limit(count)`` and ``fitted_value(value, limit)``: the share of
+  ``MAX_PRIMITIVE_RETURN_CHARS`` of one of ``count`` branches of a ``parallel`` state, and a
+  JSON-safe copy of a branch value that fits it (a text is cut with a marker, also inside a
+  dict or list; a container still over it is a one-line marker), so the joined list always
+  fits the cap of a merged return.
 - ``record_belongs(record, state_id)``: whether a value at a call state's result key is a
   record of ``state_id``, the one ownership rule of the executor and of ``settle``.
+- ``is_running_in_mode(record, state_id, mode)``: whether it is a ``running`` record of that
+  ``mode`` that belongs to ``state_id``: the one test of the three modes ``settle`` applies.
 - ``is_own_record(record, state_id)``: whether it is a record the state ITSELF stamped (an
   unstamped record is nobody's). A transition that enters the state again sets such a record to
   ``None`` in place.
@@ -24,7 +31,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypeGuard
 
 from fsm_llm.context import commit_with_key_rollback
 from fsm_llm.core.codes import Reason, Status
@@ -49,14 +56,21 @@ MAX_RETURN_VALUE_CHARS = 8_000
 #: Over it nothing is merged and the call fails: a returned value is whole or absent, never cut.
 MAX_PRIMITIVE_RETURN_CHARS = 1_000_000
 
+#: What the JSON of one entry of a ``parallel`` record takes besides its value: an over-estimate
+#: of ``{"status":..,"reason":..,"value":},``.
+_ENTRY_OVERHEAD_CHARS = 128
+
 __all__ = [
     "MAX_PRIMITIVE_RETURN_CHARS",
     "MAX_RETURN_VALUE_CHARS",
     "bounded_value",
+    "branch_value_limit",
     "chosen_target",
     "commit_arrival",
     "final_record",
+    "fitted_value",
     "is_own_record",
+    "is_running_in_mode",
     "record_belongs",
     "record_response",
     "refuse",
@@ -79,6 +93,71 @@ def bounded_value(value: Any) -> Any:
     size = len(json.dumps(safe, ensure_ascii=False, separators=(",", ":")))
     if size <= MAX_RETURN_VALUE_CHARS:
         return safe
+    return f"<{type(value).__name__}, {size} characters of JSON, not returned>"
+
+
+def _json_size(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+
+
+def _cut_text(text: str, limit: int) -> str:
+    """*text* cut in the middle so that it and its marker are at most *limit* characters of JSON.
+
+    The end is kept: the last line of a reply is often its answer."""
+    marker = f" [cut: over {limit} characters] "
+    keep = max(limit - len(marker) - 2, 0)
+    while True:
+        tail = text[len(text) - keep // 2 :] if keep // 2 else ""
+        cut = text[: keep - keep // 2] + marker + tail
+        if keep == 0 or _json_size(cut) <= limit:
+            return cut
+        keep = keep * 3 // 4  # escapes (a control character is six) took room
+
+
+def _cut_texts(node: Any, limit: int) -> Any:
+    """*node* with every text longer than *limit* cut (the depth is bounded by ``to_jsonable``)."""
+    if isinstance(node, str):
+        return node if _json_size(node) <= limit else _cut_text(node, limit)
+    if isinstance(node, dict):
+        return {key: _cut_texts(value, limit) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_cut_texts(value, limit) for value in node]
+    return node
+
+
+# DECISION plan-2026-12-08T223831-e2f26d0e/D-049
+# The cap of a merged return is SHARED by the branches of a `parallel` state and each branch value is
+# bounded BEFORE the join. Do NOT apply `MAX_PRIMITIVE_RETURN_CHARS` to the joined list (three results
+# of 400,000 characters made parallel_react and self_consistency lose the whole batch and run the
+# tools again), do NOT cut a dict or list as text (its readers expect the shape: cut the texts in it,
+# else a one-line marker), do NOT measure a text by its length (escapes count in the JSON), and do NOT
+# keep only the head of a text (the last line of a sample is its answer). See decisions.md D-049.
+def branch_value_limit(count: int) -> int:
+    """The most characters of JSON one of *count* branch values may take: an equal share of
+    ``MAX_PRIMITIVE_RETURN_CHARS``, less the room of the entry around it. Never negative."""
+    share = MAX_PRIMITIVE_RETURN_CHARS // max(count, 1)
+    return max(share - _ENTRY_OVERHEAD_CHARS, 0)
+
+
+def fitted_value(value: Any, limit: int) -> Any:
+    """A JSON-safe copy of *value* of at most *limit* characters of JSON.
+
+    Contract: a value that fits is returned whole. A text over *limit* is cut in the middle (its
+    head and its end stay, a marker between); a dict or list has each text in it cut to *limit*
+    less a little room and, when it is still over, becomes a one-line marker naming its type and
+    size (a cut would leave a shape no reader expects). Escapes count (a control character is six
+    characters of JSON). Never raises for a value ``to_jsonable`` accepts.
+    """
+    safe = to_jsonable(value)
+    size = _json_size(safe)
+    if size <= limit:
+        return safe
+    if isinstance(safe, str):
+        return _cut_text(safe, limit)
+    if isinstance(safe, dict | list):
+        cut = _cut_texts(safe, max(limit - 64, 0))
+        if _json_size(cut) <= limit:
+            return cut
     return f"<{type(value).__name__}, {size} characters of JSON, not returned>"
 
 
@@ -107,6 +186,22 @@ def record_belongs(record: Any, state_id: str) -> bool:
         return False
     stamp = record.get("state")
     return stamp is None or stamp == state_id
+
+
+def is_running_in_mode(
+    record: Any, state_id: str, mode: str
+) -> TypeGuard[dict[str, Any]]:
+    """Whether *record* is a ``running`` record of ``mode`` *mode* of the state ``state_id``.
+
+    Contract: ``True`` for a dict that belongs to the state (``record_belongs``), whose ``status``
+    is ``running`` and whose ``mode`` is *mode* (``frame``, ``primitive`` or ``parallel``);
+    ``False`` for anything else. Never raises.
+    """
+    return (
+        record_belongs(record, state_id)
+        and record.get("status") == Status.RUNNING.value
+        and record.get("mode") == mode
+    )
 
 
 def is_own_record(record: Any, state_id: str) -> bool:

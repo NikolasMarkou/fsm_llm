@@ -2424,6 +2424,16 @@
       "delta": -1,
       "reason": "plan e2f26d0e step 10.3: build_conclude_response_instructions and build_think_terminate_instructions (agents/prompts.py) were deleted with nothing reaching them; the react graph file carries the conclude text, so their D-031 (plan 07ad3f8c) and D-003 (plan 5598b755) anchors left with the code",
       "token": "plan_2026-05-30_5598b755/D-003"
+    },
+    {
+      "delta": 1,
+      "reason": "plan e2f26d0e completion fix 9.4: D-049 (per-branch cap of a parallel merge) and D-050 (approval flag judged on the tool that runs) added",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-049"
+    },
+    {
+      "delta": 1,
+      "reason": "plan e2f26d0e completion fix 9.4: D-049 (per-branch cap of a parallel merge) and D-050 (approval flag judged on the tool that runs) added",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-050"
     }
   ]
 }

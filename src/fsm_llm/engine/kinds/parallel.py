@@ -44,7 +44,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.definitions.limits import PARALLEL_ITEM_NAME, PARALLEL_MAX_BRANCHES
 from fsm_llm.core.definitions.results import form_record
-from fsm_llm.core.names import NameCollisionError
 
 from .base import AsyncExecutor
 from .call_inputs import call_inputs
@@ -52,7 +51,7 @@ from .call_records import chosen_target, commit_arrival, record_belongs, record_
 from .primitives import (
     ToolSource,
     primitive_input_problem,
-    resolve_primitive,
+    primitive_or_none,
     tool_source,
 )
 from .services import _PipelineServices
@@ -136,16 +135,13 @@ def branch_plan(
     branches = []
     for application, view, chooser in _applications(config, data):
         target = chosen_target(application, chooser)
-        primitive: ResolvedPrimitive | None = None
-        if target is not None:
-            try:
-                primitive = resolve_primitive(
-                    resolver, tools, target, conversation_id=conversation_id
-                )
-            except (
-                NameCollisionError
-            ):  # a tool and an executable of one name: fail closed
-                primitive = None
+        primitive = (
+            None
+            if target is None
+            else primitive_or_none(
+                resolver, tools, target, conversation_id=conversation_id
+            )
+        )
         if primitive is None or target is None:
             branches.append(Branch(target, None, None, Reason.UNKNOWN_TARGET))
             continue
