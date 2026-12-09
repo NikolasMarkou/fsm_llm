@@ -3,6 +3,14 @@
   "description": "ADaPT agent with recursive decomposition",
   "initial_state": "attempt",
   "persona": "You are an adaptive AI agent that attempts tasks directly first. If the direct attempt is insufficient, you decompose the task into simpler subtasks and solve them recursively. Always try the direct approach before decomposing.",
+  "handler_only_keys": [
+    "max_iterations_reached",
+    "forced_stop_reason",
+    "iteration_count",
+    "observation_count",
+    "refused_actions"
+  ],
+  "version": "5.0",
   "states": {
     "attempt": {
       "id": "attempt",
@@ -27,29 +35,15 @@
       "response_instructions": "",
       "transitions": [
         {
-          "target_state": "combine",
-          "description": "Iteration limit reached, produce best-effort answer",
-          "priority": 1,
-          "conditions": [
-            {
-              "description": "Should terminate due to iteration limit",
-              "logic": {
-                "==": [
-                  {
-                    "var": "should_terminate"
-                  },
-                  true
-                ]
-              }
-            }
-          ]
-        },
-        {
           "target_state": "assess",
           "description": "Evaluate the attempt quality",
           "priority": 100
         }
-      ]
+      ],
+      "set": {
+        "current_depth": 0
+      },
+      "origin": "adapt_graph"
     },
     "assess": {
       "id": "assess",
@@ -74,24 +68,6 @@
       ],
       "response_instructions": "",
       "transitions": [
-        {
-          "target_state": "combine",
-          "description": "Iteration limit reached, produce best-effort answer",
-          "priority": 1,
-          "conditions": [
-            {
-              "description": "Should terminate due to iteration limit",
-              "logic": {
-                "==": [
-                  {
-                    "var": "should_terminate"
-                  },
-                  true
-                ]
-              }
-            }
-          ]
-        },
         {
           "target_state": "combine",
           "description": "Attempt succeeded, produce final answer",
@@ -163,7 +139,8 @@
           "description": "Fallback: use best effort if the assessment is unclear",
           "priority": 900
         }
-      ]
+      ],
+      "origin": "adapt_graph"
     },
     "decompose": {
       "id": "decompose",
@@ -199,28 +176,31 @@
         }
       ],
       "response_instructions": "",
-      "transitions": [
-        {
-          "target_state": "combine",
-          "description": "Iteration limit reached, produce best-effort answer",
-          "priority": 1,
-          "conditions": [
+      "set": {
+        "agent_trace": {
+          "merge": [
             {
-              "description": "Should terminate due to iteration limit",
-              "logic": {
-                "==": [
-                  {
-                    "var": "should_terminate"
-                  },
-                  true
-                ]
-              }
+              "var": "agent_trace"
+            },
+            {
+              "obj": [
+                "event",
+                "decompose",
+                "depth",
+                {
+                  "var": "current_depth"
+                },
+                "max_depth",
+                3
+              ]
             }
           ]
-        },
+        }
+      },
+      "transitions": [
         {
-          "target_state": "combine",
-          "description": "Subtasks defined, combine after recursive solving",
+          "target_state": "run_subtasks",
+          "description": "Subtasks defined, solve them by recursive runs",
           "priority": 100,
           "conditions": [
             {
@@ -236,21 +216,125 @@
           "description": "Fallback: combine without subtasks if none were produced",
           "priority": 900
         }
-      ]
+      ],
+      "origin": "adapt_graph"
+    },
+    "run_subtasks": {
+      "id": "run_subtasks",
+      "description": "Solve the subtasks by recursive runs",
+      "purpose": "Run each subtask through this agent one level down",
+      "response_instructions": "",
+      "call": {
+        "target": "adapt_subtasks",
+        "inputs": {
+          "subtasks": {
+            "obj": [
+              "v",
+              {
+                "var": [
+                  "subtasks",
+                  null
+                ]
+              }
+            ]
+          },
+          "operator": {
+            "obj": [
+              "v",
+              {
+                "var": [
+                  "operator",
+                  null
+                ]
+              }
+            ]
+          },
+          "current_depth": {
+            "obj": [
+              "v",
+              {
+                "var": [
+                  "current_depth",
+                  null
+                ]
+              }
+            ]
+          }
+        },
+        "returns": {
+          "subtask_results": "value.subtask_results"
+        },
+        "on_failure": "combine"
+      },
+      "transitions": [
+        {
+          "target_state": "combine",
+          "description": "The subtasks have been run, or the run did not reach its end",
+          "priority": 100,
+          "conditions": [
+            {
+              "description": "The call is over",
+              "logic": {
+                "in": [
+                  {
+                    "var": "call_result.status"
+                  },
+                  [
+                    "ok",
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "origin": "adapt_graph"
     },
     "combine": {
       "id": "combine",
       "description": "Combine all results into the final answer",
       "purpose": "Synthesize attempt results and subtask results",
       "response_instructions": "Present your final answer clearly and completely, integrating all available results and evidence.",
-      "transitions": []
+      "transitions": [],
+      "clear": [
+        "subtasks"
+      ],
+      "set": {
+        "iteration_count": {
+          "if": [
+            {
+              "var": "visits.decompose"
+            },
+            3,
+            2
+          ]
+        },
+        "forced_stop_reason": {
+          "if": [
+            {
+              "in": [
+                {
+                  "var": [
+                    "call_result.status",
+                    null
+                  ]
+                },
+                [
+                  "failed",
+                  "aborted"
+                ]
+              ]
+            },
+            "no_result",
+            {
+              "var": "forced_stop_reason"
+            }
+          ]
+        }
+      },
+      "origin": "adapt_graph"
     }
-  },
-  "handler_only_keys": [
-    "max_iterations_reached",
-    "forced_stop_reason",
-    "iteration_count",
-    "observation_count",
-    "refused_actions"
-  ]
+  }
 }

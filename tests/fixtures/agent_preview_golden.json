@@ -6,11 +6,6 @@
           [
             "assess",
             "combine",
-            1
-          ],
-          [
-            "assess",
-            "combine",
             10
           ],
           [
@@ -34,24 +29,19 @@
             100
           ],
           [
-            "attempt",
-            "combine",
-            1
-          ],
-          [
-            "decompose",
-            "combine",
-            1
-          ],
-          [
-            "decompose",
-            "combine",
-            100
-          ],
-          [
             "decompose",
             "combine",
             900
+          ],
+          [
+            "decompose",
+            "run_subtasks",
+            100
+          ],
+          [
+            "run_subtasks",
+            "combine",
+            100
           ]
         ],
         "nodes": [
@@ -74,18 +64,20 @@
             "decompose",
             false,
             false
+          ],
+          [
+            "run_subtasks",
+            false,
+            false
           ]
         ]
       },
-      "placeholders": [],
+      "placeholders": [
+        "context_names"
+      ],
       "real": {
         "graph": {
           "edges": [
-            [
-              "assess",
-              "combine",
-              1
-            ],
             [
               "assess",
               "combine",
@@ -112,24 +104,19 @@
               100
             ],
             [
-              "attempt",
-              "combine",
-              1
-            ],
-            [
-              "decompose",
-              "combine",
-              1
-            ],
-            [
-              "decompose",
-              "combine",
-              100
-            ],
-            [
               "decompose",
               "combine",
               900
+            ],
+            [
+              "decompose",
+              "run_subtasks",
+              100
+            ],
+            [
+              "run_subtasks",
+              "combine",
+              100
             ]
           ],
           "nodes": [
@@ -152,12 +139,17 @@
               "decompose",
               false,
               false
+            ],
+            [
+              "run_subtasks",
+              false,
+              false
             ]
           ]
         },
-        "states": 4
+        "states": 5
       },
-      "route": "builder"
+      "route": "file"
     },
     "auto_memory": {
       "graph": {
@@ -4924,7 +4916,7 @@
   "g2": {
     "ADaPTAgent": {
       "class": "fsm_llm.agents.adapt.ADaPTAgent",
-      "fsm_digest": "63b05f8048f8238f053d66f4ee93e1301f7fab8990627a9fa7ab18c32b1cb61f",
+      "fsm_digest": "e67c0807ffdfea999c3cdabcde487ec58eb5e6f7565cabdfb039604403e25bad",
       "id": "adapt"
     },
     "DebateAgent": {

@@ -49,6 +49,7 @@ PATTERN_ORDER: tuple[str, ...] = (
     "prompt_chain",
     "native_fc",
     "orchestrator",
+    "adapt",
     "rewoo",
     "plan_execute",
     "maker_checker",

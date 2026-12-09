@@ -3,22 +3,19 @@ from __future__ import annotations
 """Tests for fsm_llm.agents.adapt module."""
 
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
 from fsm_llm.agents.adapt import ADaPTAgent
 from fsm_llm.agents.base import BaseAgent
 from fsm_llm.agents.constants import (
-    ADaPTStates,
     ContextKeys,
     Defaults,
-    HandlerNames,
     StopReason,
 )
 from fsm_llm.agents.definitions import AgentConfig, DecompositionResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
-from fsm_llm.agents.fsm_definitions import build_adapt_fsm
 from fsm_llm.core.definitions import (
     AgentError,
     DataExtractionResponse,
@@ -31,7 +28,8 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolRegistry
-from tests.test_fsm_llm_agents.support import SequenceMockLLM, _Out
+from tests.pattern_fsms import build_adapt_fsm
+from tests.test_fsm_llm_agents.support import _Out
 
 
 def _dummy_tool(params):
@@ -76,12 +74,15 @@ class TestADaPTCreation:
         agent = ADaPTAgent()
         assert callable(getattr(agent, "run", None))
 
-    def test_run_accepts_depth_parameter(self):
-        """run() accepts _depth for recursive tracking."""
+    def test_run_takes_no_depth_or_clock_parameter(self):
+        """The depth and the clock of a sub-run ride the attempt's options and scope, not run()."""
         import inspect
 
-        sig = inspect.signature(ADaPTAgent.run)
-        assert "_depth" in sig.parameters
+        assert list(inspect.signature(ADaPTAgent.run).parameters) == [
+            "self",
+            "task",
+            "initial_context",
+        ]
 
     def test_create_with_tools_and_max_depth(self):
         registry = _make_registry()
@@ -91,23 +92,20 @@ class TestADaPTCreation:
 
 
 class TestADaPTFSM:
-    """Tests for build_adapt_fsm function."""
+    """The FSM the file ``patterns/adapt.json`` makes."""
 
     def test_basic_fsm_structure(self):
         fsm = build_adapt_fsm()
         assert fsm["name"] == "adapt_agent"
         assert fsm["initial_state"] == "attempt"
-        assert len(fsm["states"]) == 4
+        assert len(fsm["states"]) == 5
 
-    def test_fsm_has_all_four_states(self):
-        fsm = build_adapt_fsm()
-        expected = {"attempt", "assess", "decompose", "combine"}
-        assert set(fsm["states"].keys()) == expected
+    def test_fsm_has_all_five_states(self):
+        expected = {"attempt", "assess", "decompose", "run_subtasks", "combine"}
+        assert set(build_adapt_fsm()["states"]) == expected
 
     def test_fsm_is_valid_definition(self):
-        """The generated FSM should be parseable as an FSMDefinition."""
-        fsm = build_adapt_fsm()
-        fsm_def = FSMDefinition(**fsm)
+        fsm_def = FSMDefinition(**build_adapt_fsm())
         assert fsm_def.name == "adapt_agent"
 
     def test_attempt_transitions_to_assess(self):
@@ -121,20 +119,32 @@ class TestADaPTFSM:
         assert "combine" in targets
         assert "decompose" in targets
 
-    def test_decompose_transitions_to_combine(self):
-        fsm = build_adapt_fsm()
-        targets = {t["target_state"] for t in fsm["states"]["decompose"]["transitions"]}
-        assert "combine" in targets
+    def test_decompose_runs_the_subtasks_then_combines(self):
+        states = build_adapt_fsm()["states"]
+        targets = {t["target_state"] for t in states["decompose"]["transitions"]}
+        assert targets == {"run_subtasks", "combine"}
+        assert {t["target_state"] for t in states["run_subtasks"]["transitions"]} == {
+            "combine"
+        }
+
+    def test_run_subtasks_applies_the_private_primitive_only(self):
+        call = build_adapt_fsm()["states"]["run_subtasks"]["call"]
+        assert call["target"] == "adapt_subtasks"
+        assert call["on_failure"] == "combine"
+        assert call["returns"] == {"subtask_results": "value.subtask_results"}
 
     def test_combine_is_terminal(self):
         fsm = build_adapt_fsm()
         assert fsm["states"]["combine"]["transitions"] == []
 
-    def test_builder_takes_no_task(self):
-        import inspect
+    def test_the_file_binds_one_hook_and_no_handler(self):
+        from fsm_llm.agents.pattern_files import load_envelope
 
-        # The task never enters definition text (D-002 of plan a555dcfe).
-        assert "task_description" not in inspect.signature(build_adapt_fsm).parameters
+        envelope = load_envelope("adapt")
+        assert [(h.hook, h.at) for h in envelope.body.run.hooks] == [
+            ("agents.raise_run_ending_error", "after_run")
+        ]
+        assert envelope.requires.tools == "none"
 
     def test_default_task_description(self):
         fsm = build_adapt_fsm()
@@ -143,10 +153,6 @@ class TestADaPTFSM:
     def test_persona_mentions_adaptive(self):
         fsm = build_adapt_fsm()
         assert "adaptive" in fsm["persona"].lower()
-
-    def test_fsm_loads_as_a_definition(self):
-        fsm_def = FSMDefinition(**build_adapt_fsm())
-        assert fsm_def.name == "adapt_agent"
 
     def test_assess_success_priority_higher_than_decompose(self):
         """Lower priority number = higher confidence in TransitionEvaluator."""
@@ -164,19 +170,17 @@ class TestADaPTFSM:
         assert combine_success_priority < decompose_priority
 
     def test_max_depth_embedded_in_fsm(self):
-        """The max_depth parameter should be referenced in the FSM conditions."""
+        """The max_depth option is the bound of the depth check of assess -> decompose."""
         fsm = build_adapt_fsm(max_depth=7)
-        # The assess->decompose transition should reference max_depth in its logic
-        assess_transitions = fsm["states"]["assess"]["transitions"]
-        decompose_transition = None
-        for t in assess_transitions:
-            if t["target_state"] == "decompose":
-                decompose_transition = t
-                break
-        assert decompose_transition is not None
-        # The condition logic should include the depth check with value 7
-        conditions = decompose_transition.get("conditions", [])
-        assert len(conditions) > 0
+        decompose = [
+            t
+            for t in fsm["states"]["assess"]["transitions"]
+            if t["target_state"] == "decompose"
+        ]
+        assert len(decompose) == 1
+        assert {"<": [{"var": "current_depth"}, 7]} in decompose[0]["conditions"][0][
+            "logic"
+        ]["and"]
 
 
 class TestDecompositionResultModel:
@@ -234,12 +238,6 @@ class TestDecompositionResultModel:
 class TestADaPTConstants:
     """Tests for ADaPT-related constants."""
 
-    def test_adapt_states_decompose(self):
-        assert ADaPTStates.DECOMPOSE == "decompose"
-
-    def test_adapt_states_combine(self):
-        assert ADaPTStates.COMBINE == "combine"
-
     def test_context_keys_attempt_result(self):
         assert ContextKeys.ATTEMPT_RESULT == "attempt_result"
 
@@ -254,9 +252,6 @@ class TestADaPTConstants:
 
     def test_defaults_max_decomposition_depth(self):
         assert Defaults.MAX_DECOMPOSITION_DEPTH == 3
-
-    def test_handler_name_adapt_decompose_tracker(self):
-        assert HandlerNames.ADAPT_DECOMPOSE_TRACKER == "ADaPTAssessor"
 
 
 class TestADaPTJSONLeakFix:
@@ -415,7 +410,7 @@ class TestADaPTLoopStatesNeverBlock:
         transitions = build_adapt_fsm()["states"][state]["transitions"]
         fallbacks = [t for t in transitions if not t.get("conditions")]
         assert len(fallbacks) == 1
-        assert fallbacks[0]["target_state"] == ADaPTStates.COMBINE
+        assert fallbacks[0]["target_state"] == "combine"
         assert fallbacks[0]["priority"] > max(
             t["priority"] for t in transitions if t.get("conditions")
         )
@@ -778,18 +773,11 @@ def _instruction_strings(node: Any) -> list[str]:
 
 
 class TestADaPTRunsNoTool:
-    def test_adapt_prompts_name_no_tool_even_with_a_registry(self, monkeypatch):
-        from fsm_llm.agents import adapt as adapt_module
-
-        built: list[tuple[tuple, dict, dict]] = []
-        real = adapt_module.build_adapt_fsm
-
-        def spy(*args, **kwargs):
-            fsm = real(*args, **kwargs)
-            built.append((args, kwargs, fsm))
-            return fsm
-
-        monkeypatch.setattr(adapt_module, "build_adapt_fsm", spy)
+    def test_adapt_prompts_name_no_tool_even_with_a_registry(self):
+        fsm = build_adapt_fsm()
+        text = "\n".join(_instruction_strings(fsm))
+        assert "zzz_marker_tool" not in text
+        assert "Available tools" not in text
         llm = _SilentKeysLLM(
             silent=set(),
             values={
@@ -797,13 +785,10 @@ class TestADaPTRunsNoTool:
                 ContextKeys.ATTEMPT_SUCCEEDED: True,
             },
         )
-        ADaPTAgent(tools=_marker_registry([]), llm_interface=llm).run("some task")
-        assert built
-        args, kwargs, fsm = built[0]
-        assert not args and "registry" not in kwargs
-        text = "\n".join(_instruction_strings(fsm))
-        assert "zzz_marker_tool" not in text
-        assert "Available tools" not in text
+        agent = ADaPTAgent(tools=_marker_registry([]), llm_interface=llm)
+        assert "zzz_marker_tool" not in "\n".join(
+            _instruction_strings(agent._fsm_for_run("some task", None))
+        )
 
     def test_build_adapt_fsm_has_no_registry_parameter(self):
         import inspect
@@ -815,6 +800,11 @@ class TestADaPTRunsNoTool:
             "max_depth",
             "context_keys",
         ]
+
+    def test_the_private_primitive_runs_no_tool_of_the_agent(self):
+        from fsm_llm.agents.pattern_primitives import ADAPT_TOOL, runs_tools
+
+        assert runs_tools((ADAPT_TOOL,)) is False
 
     def test_adapt_logs_llm_only_with_tools_given(self):
         from fsm_llm.logging import enable_library_logging, logger
@@ -866,136 +856,86 @@ def _make_mock_classifier(schema, **kwargs):
 
 
 class TestADaPTSubtaskExecution:
-    """
-    Verify that _execute_subtasks is actually called when the assessment
-    says failure and decomposition produces subtasks.
+    """The ``run_subtasks`` state applies the private primitive ``adapt_subtasks``: once when the
+    attempt failed and decomposed, never when it succeeded."""
 
-    Previously the DECOMPOSE->COMBINE transition fired inside converse(),
-    making COMBINE terminal before the run-loop could check for subtasks.
-    The fix adds a PRE_TRANSITION handler that executes subtasks when
-    leaving the DECOMPOSE state.
-    """
+    @staticmethod
+    def _spy(monkeypatch) -> list[dict[str, Any]]:
+        import fsm_llm.agents.pattern_primitives as primitives
 
-    def test_execute_subtasks_is_called(self):
-        """When attempt fails and subtasks are produced, _execute_subtasks
-        must be called during the DECOMPOSE->COMBINE transition."""
-        from fsm_llm.agents.adapt import ADaPTAgent
+        seen: list[dict[str, Any]] = []
+        real = primitives.adapt_subtasks
 
-        # Extraction sequence for ADaPT FSM:
-        #   attempt -> extract attempt_result
-        #   assess  -> extract attempt_succeeded=False
-        #   decompose -> extract subtasks
-        #   combine -> extract final_answer
-        extraction_sequence = [
-            # 1. attempt: produce an attempt result
-            {"attempt_result": "Partial answer, need more detail."},
-            # 2. assess: attempt failed
-            {"attempt_succeeded": False, "assessment": "needs decomposition"},
-            # 3. decompose: produce subtasks
-            {
-                "subtasks": ["Define neural networks", "Explain backpropagation"],
-                "operator": "AND",
+        def spy(context, run_subtask, max_depth, holder):
+            seen.append({"context": dict(context), "max_depth": max_depth})
+            return real(context, run_subtask, max_depth, holder)
+
+        monkeypatch.setattr(primitives, "adapt_subtasks", spy)
+        return seen
+
+    def test_subtasks_are_run_by_the_primitive(self, monkeypatch):
+        seen = self._spy(monkeypatch)
+        llm = _DecomposeScriptLLM(["Define neural networks", "Explain backprop"])
+        agent = ADaPTAgent(
+            config=AgentConfig(max_iterations=15, timeout_seconds=30.0),
+            max_depth=2,
+            llm_interface=llm,
+        )
+
+        result = agent.run("Explain how neural networks learn")
+
+        (call,) = seen
+        assert call["context"]["subtasks"] == [
+            "Define neural networks",
+            "Explain backprop",
+        ]
+        assert call["context"]["operator"] == "AND"
+        assert call["context"]["current_depth"] == 0
+        assert call["max_depth"] == 2
+        assert [e["depth"] for e in result.final_context["subtask_results"]] == [1, 1]
+        assert result.success is True
+
+    def test_subtasks_not_executed_when_attempt_succeeds(self, monkeypatch):
+        seen = self._spy(monkeypatch)
+        llm = _SilentKeysLLM(
+            silent=set(),
+            values={
+                ContextKeys.ATTEMPT_RESULT: "Complete answer here.",
+                ContextKeys.ATTEMPT_SUCCEEDED: True,
             },
-            # 4. combine: final answer
-            {"final_answer": "Neural networks learn through backpropagation."},
-        ]
-
-        mock_llm = SequenceMockLLM(extraction_sequence)
-        config = AgentConfig(max_iterations=15, timeout_seconds=30.0)
-
+        )
         agent = ADaPTAgent(
-            config=config,
+            config=AgentConfig(max_iterations=15, timeout_seconds=30.0),
             max_depth=2,
-            llm_interface=mock_llm,
+            llm_interface=llm,
         )
 
-        # Patch _execute_subtasks to track if it's called and return mock results
-        execute_called = {"count": 0, "args": None}
+        result = agent.run("Simple question")
 
-        def mock_execute_subtasks(
-            subtasks, operator, depth, initial_context, start_time=None, *, holder
-        ):
-            execute_called["count"] += 1
-            execute_called["args"] = {
-                "subtasks": subtasks,
-                "operator": operator,
-                "depth": depth,
-            }
-            # Return mock subtask results
-            return [
-                {
-                    "subtask": str(s),
-                    "answer": f"Answer for: {s}",
-                    "success": True,
-                    "depth": depth,
-                }
-                for s in subtasks
-            ]
-
-        agent._execute_subtasks = mock_execute_subtasks
-
-        # Patch Classifier to avoid real LLM calls for ambiguous transitions.
-        # The mock picks the first intent from the schema (like old decide_transition).
-        with patch(
-            "fsm_llm.engine.turn.transitions.Classifier",
-            side_effect=_make_mock_classifier,
-        ):
-            result = agent.run("Explain how neural networks learn")
-
-        # The critical assertion: _execute_subtasks was called
-        assert execute_called["count"] >= 1, (
-            "_execute_subtasks was never called — the bug is back "
-            "(subtask execution timing is wrong)"
-        )
-
-        # Verify it was called with the correct subtasks
-        assert execute_called["args"] is not None
-        assert len(execute_called["args"]["subtasks"]) == 2
-        assert execute_called["args"]["operator"] == "AND"
+        assert seen == []
         assert result.success is True
 
-    def test_subtasks_not_executed_when_attempt_succeeds(self):
-        """When the attempt succeeds, _execute_subtasks should NOT be called."""
-        from fsm_llm.agents.adapt import ADaPTAgent
+    def test_a_sub_run_is_one_level_down_and_cannot_decompose_past_max_depth(self):
+        llm = _DecomposeScriptLLM(["sub a", "sub b"])
+        result = _adapt(llm, max_depth=1).run("root task")
+        assert [e["depth"] for e in result.final_context["subtask_results"]] == [1, 1]
+        # the sub-runs of depth 1 attempt only: no entry of depth 2 exists
+        assert llm.sub_tasks_seen == ["sub a", "sub b"]
 
-        extraction_sequence = [
-            # 1. attempt: produce attempt result
-            {"attempt_result": "Complete answer here."},
-            # 2. assess: attempt succeeded
-            {"attempt_succeeded": True, "assessment": "looks good"},
-            # 3. combine: final answer (direct from success path)
-            {"final_answer": "Complete answer here."},
-        ]
+    def test_the_parents_initial_context_reaches_the_sub_runs(self):
+        llm = _DecomposeScriptLLM(["sub a"])
+        keys: list[set[str]] = []
+        real = llm.extract_field
 
-        mock_llm = SequenceMockLLM(extraction_sequence)
-        config = AgentConfig(max_iterations=15, timeout_seconds=30.0)
+        def recording(request):
+            if str((request.context or {}).get("task")) == "sub a":
+                keys.append(set(request.context))
+            return real(request)
 
-        agent = ADaPTAgent(
-            config=config,
-            max_depth=2,
-            llm_interface=mock_llm,
-        )
-
-        execute_called = {"count": 0}
-
-        def mock_execute_subtasks(
-            subtasks, operator, depth, initial_context, start_time=None, *, holder
-        ):
-            execute_called["count"] += 1
-            return []
-
-        agent._execute_subtasks = mock_execute_subtasks
-
-        # Patch Classifier to avoid real LLM calls for ambiguous transitions.
-        with patch(
-            "fsm_llm.engine.turn.transitions.Classifier",
-            side_effect=_make_mock_classifier,
-        ):
-            result = agent.run("Simple question")
-
-        # _execute_subtasks should NOT have been called
-        assert execute_called["count"] == 0
-        assert result.success is True
+        llm.extract_field = recording  # type: ignore[method-assign]
+        _adapt(llm).run("root task", initial_context={"city": "Paris"})
+        assert keys
+        assert all("city" in k for k in keys)
 
 
 class TestADaPTStructuredOutputAndLifecycle:
@@ -1032,6 +972,11 @@ class TestADaPTStructuredOutputAndLifecycle:
     def test_lifecycle_handlers_are_registered(self, monkeypatch):
         _, calls = self._run(monkeypatch)
         assert calls == ["adapt"]
+
+    def test_a_sub_run_does_not_fill_the_schema(self, monkeypatch):
+        agent = ADaPTAgent(max_depth=1, llm_interface=object())
+        agent._options = {**agent._options, "depth": 1}
+        assert agent._try_parse_structured_output('{"answer": "x"}') is None
 
 
 class _AdaptLLM(LLMInterface):
@@ -1095,3 +1040,68 @@ class TestAdaptOperatorIsARunOutput:
 
     def test_operator_is_in_the_patterns_run_outputs(self):
         assert ContextKeys.OPERATOR in ADaPTAgent._run_output_keys
+
+
+class TestADaPTRequestDifferences:
+    """Plan e2f26d0e D-021: the requests of the pattern file against the handler pattern differ in three
+    named ways and no other; what the handlers wrote is still written."""
+
+    @staticmethod
+    def _run(initial_context: dict[str, Any] | None = None) -> tuple[Any, Any]:
+        from tests.pattern_runs import ScriptedModel
+
+        model = ScriptedModel()
+        agent = ADaPTAgent(
+            config=AgentConfig(model="mock-model", max_iterations=5),
+            max_depth=1,
+            llm_interface=model,
+        )
+        return agent.run("Plan a trip", initial_context), model
+
+    def test_field_prompts_list_the_callers_keys_before_the_key_of_the_state(self):
+        _, model = self._run({"city": "Paris"})
+        judged = [
+            r["system_prompt"]
+            for call, r in model.log
+            if call == "extract_field" and r["field_name"] == "attempt_succeeded"
+        ]
+        assert judged
+        assert all(
+            "'task', 'observations', 'city', 'attempt_result' values" in p
+            for p in judged
+        )
+
+    def test_the_combine_reply_of_a_decomposed_run_has_no_extraction_block(self):
+        result, model = self._run()
+        reply = [r for call, r in model.log if call == "generate_response"][-1]
+        assert "<extracted_data>" not in reply["system_prompt"]
+        assert '"call_result"' in reply["system_prompt"]
+        assert result.final_context["call_result"]["target"] == "adapt_subtasks"
+        assert result.final_context["call_result"]["status"] == "ok"
+
+    def test_the_decomposition_is_traced_and_counted_as_before(self):
+        result, _ = self._run()
+        assert result.final_context["agent_trace"] == [
+            {"event": "decompose", "depth": 0, "max_depth": 1}
+        ]
+        assert result.trace.total_iterations == 3
+        assert result.final_context.get(ContextKeys.SUBTASKS) is None
+
+    def test_a_direct_answer_counts_two_iterations_and_has_no_call_record(self):
+        from tests.pattern_runs import ScriptedModel
+
+        class _Passing(ScriptedModel):
+            def extract_field(self, request):
+                out = super().extract_field(request)
+                if request.field_name == "attempt_succeeded":
+                    return out.model_copy(update={"value": True})
+                return out
+
+        agent = ADaPTAgent(
+            config=AgentConfig(model="mock-model", max_iterations=5),
+            max_depth=1,
+            llm_interface=_Passing(),
+        )
+        result = agent.run("Plan a trip")
+        assert result.trace.total_iterations == 2
+        assert "call_result" not in result.final_context

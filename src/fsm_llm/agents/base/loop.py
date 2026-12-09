@@ -1,7 +1,7 @@
 """The bookkeeping of the agent loops that run on handlers or in a private step: the forced-stop
 vocabulary (``forced_stop_skip``, ``recorded_forced_reason``, ``concluded_on_evidence``), loop freshness
-(``make_fresh_keys_handler``) and the two iteration limiters (``ThinkTurnLimiter``, which counts think turns
-on the instance, for ParallelReact; ``make_iteration_limiter``, which counts in context, for ADaPT)."""
+(``make_fresh_keys_handler``) and the iteration limiter ``ThinkTurnLimiter``, which counts think turns on the instance, for
+ParallelReact."""
 
 from __future__ import annotations
 
@@ -148,9 +148,8 @@ class ThinkTurnLimiter:
         own conclusion reports ``success=True``. Never raises.
         """
         # DECISION plan-2026-09-29T103145-06a5ec0a/D-028
-        # LOOP-04: count think exits here, on the instance. Do NOT move this
-        # into make_iteration_limiter or give that factory a state filter
-        # (3e4eb3e5 D-003, c1d5bfbc D-007: the other patterns count every turn).
+        # LOOP-04: count think exits here, on the instance (3e4eb3e5 D-003, c1d5bfbc D-007:
+        # the other patterns counted every turn).
         # Do NOT force the stop on the think exit itself: the think -> act
         # decision is already made, so the cycle's tool would be skipped and
         # max_iterations=1 would run no tool at all. Keep the `- 1` early rule:
@@ -201,50 +200,3 @@ class ThinkTurnLimiter:
             }
 
         return {ContextKeys.ITERATION_COUNT: self._current_iteration}
-
-
-# DECISION plan-2026-09-24T045559-3e4eb3e5/D-003: a context-counting pattern
-# builds its limiter here; do NOT hand-roll a per-pattern copy (the copies
-# drifted: 7 of 8 triggered at `>= max`, not `>= max - 1`), and do NOT fold
-# this into ThinkTurnLimiter.check_iteration_limit (it counts on the instance,
-# this counts in context; merging changes ReAct semantics).
-def make_iteration_limiter(
-    max_iterations: int,
-    forced: dict[str, Any],
-    *,
-    context_max_key: str,
-) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """
-    Build a PRE_TRANSITION iteration limiter that counts in context.
-
-    Args:
-        max_iterations: The fallback limit when ``context_max_key`` is absent
-            from the context.
-        forced: Context updates returned verbatim (copied once) when the limit
-            is hit, e.g. ``{SHOULD_TERMINATE: True}``.
-        context_max_key: Context key whose value overrides ``max_iterations``
-            at call time.
-
-    Returns:
-        A handler returning ``{ITERATION_COUNT: count}``, plus ``forced`` once
-        ``count >= limit - 1``. It never raises.
-
-    The transition decision is already made before a PRE_TRANSITION handler
-    fires, so the limiter triggers one iteration early (``>= max - 1``) and the
-    forced transition fires on the next iteration rather than overshooting by
-    1. The forced keys only change routing where a transition reads them.
-    PRE_TRANSITION handlers do not run on a BLOCKED turn, so the run's step
-    ceiling (core ``max_steps``, set by ``BaseAgent._run_budgets``) is the
-    backstop bound.
-    """
-    forced_updates = dict(forced)
-
-    def check_iteration_limit(context: dict[str, Any]) -> dict[str, Any]:
-        count = context.get(ContextKeys.ITERATION_COUNT, 0) + 1
-        limit = context.get(context_max_key, max_iterations)
-        logger.debug(LogMessages.ITERATION.format(current=count, max=limit))
-        if count >= limit - 1:
-            return {ContextKeys.ITERATION_COUNT: count, **forced_updates}
-        return {ContextKeys.ITERATION_COUNT: count}
-
-    return check_iteration_limit

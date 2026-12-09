@@ -1,4 +1,15 @@
 {
+ "adapt": {
+  "default": {
+   "error undeclared-input": "combine:call_result combine:forced_stop_reason",
+   "warning hollow-state": "attempt",
+   "warning silent-state": "assess attempt decompose"
+  },
+  "document": {
+   "warning body": "attempt",
+   "warning contract/undeclared-input": "combine:call_result combine:forced_stop_reason decompose:agent_trace"
+  }
+ },
  "auto_memory": {
   "approval": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak",

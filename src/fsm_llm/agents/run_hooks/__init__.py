@@ -13,6 +13,22 @@
 from __future__ import annotations
 
 from . import hooks  # noqa: F401  (registers the hooks in the HANDLERS namespace)
-from .seam import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, HookContext, Retry
+from .seam import (
+    RUN_ATTEMPT,
+    RUN_DEADLINE,
+    RUN_RESULT,
+    RUN_SEED,
+    RUN_TASK,
+    HookContext,
+    Retry,
+)
 
-__all__ = ["RUN_ATTEMPT", "RUN_RESULT", "RUN_TASK", "HookContext", "Retry"]
+__all__ = [
+    "RUN_ATTEMPT",
+    "RUN_DEADLINE",
+    "RUN_RESULT",
+    "RUN_SEED",
+    "RUN_TASK",
+    "HookContext",
+    "Retry",
+]

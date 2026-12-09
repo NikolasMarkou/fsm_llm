@@ -120,8 +120,6 @@ def builder_definition(pattern: str) -> dict[str, Any] | None:
     """The dict builder of a code-backed id (no arguments; a one-name stub tool where it needs one)."""
     from fsm_llm.agents import fsm_definitions as fsmd
 
-    if pattern == "adapt":
-        return fsmd.build_adapt_fsm()
     if pattern == "self_consistency":
         return fsmd.build_self_consistency_fsm()
     if pattern == "meta_builder":

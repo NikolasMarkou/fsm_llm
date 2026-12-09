@@ -2,8 +2,8 @@
 
 A graph document holds no code. The private primitives are ``rewoo_execute`` (``rewoo_plan``),
 ``plan_execute_describe`` and ``plan_execute_check`` (``plan_execute_steps``), ``orchestrator_delegate``
-(``orchestrator_workers``) and ``native_fc_turn``, ``native_fc_forced`` and ``native_fc_repair``
-(``native_fc_turns``). What a pattern did in a handler (read context keys, compute, write
+(``orchestrator_workers``), ``adapt_subtasks`` (``adapt_subtasks``) and ``native_fc_turn``,
+``native_fc_forced`` and ``native_fc_repair`` (``native_fc_turns``). What a pattern did in a handler (read context keys, compute, write
 context keys) it does as a TOOL that one ``call`` state applies after the turn committed
 (``engine/api/primitive_run.py``). Such a tool is private: it lives in a registry of the run's own
 ``API`` and nowhere a model picks tools from. ``fsm_llm.tools.models.handler_tool`` builds each one.
@@ -39,6 +39,7 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from fsm_llm.agents.adapt_subtasks import adapt_subtasks, sub_run
 from fsm_llm.agents.constants import ContextKeys, Defaults, NativeFCContextKeys
 from fsm_llm.agents.native_fc_turns import check_repair, run_forced, run_turn
 from fsm_llm.agents.orchestrator_workers import delegate_to_workers
@@ -67,6 +68,7 @@ if TYPE_CHECKING:
     from .pattern_agent import PatternAgent
 
 __all__ = [
+    "ADAPT_TOOL",
     "CHECK_TOOL",
     "DELEGATE_TOOL",
     "DESCRIBE_TOOL",
@@ -91,6 +93,8 @@ DESCRIBE_TOOL = "plan_execute_describe"
 CHECK_TOOL = "plan_execute_check"
 #: The primitive of ``patterns/orchestrator.json``: every subtask of a round, through the host's workers.
 DELEGATE_TOOL = "orchestrator_delegate"
+#: The primitive of ``patterns/adapt.json``: every subtask of a decomposition, each a recursive run.
+ADAPT_TOOL = "adapt_subtasks"
 #: The primitives of ``patterns/native_fc.json``: apply the reply of each of its three model turns.
 NATIVE_TURN_TOOL = "native_fc_turn"
 NATIVE_FORCED_TOOL = "native_fc_forced"
@@ -149,6 +153,15 @@ def _bind_delegate(agent: PatternAgent) -> _Body:
             agent._options.get("max_workers", Defaults.MAX_WORKERS),
             minimum=1,
         ),
+        holder=run_holder({} if agent._scope is None else agent._scope),
+    )
+
+
+def _bind_adapt(agent: PatternAgent) -> _Body:
+    return partial(
+        adapt_subtasks,
+        run_subtask=partial(sub_run, agent),
+        max_depth=agent._options["max_depth"],
         holder=run_holder({} if agent._scope is None else agent._scope),
     )
 
@@ -284,6 +297,20 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         description="Run the subtasks through the workers.",
         runs_tools=False,
         callables=("worker_factory",),
+    ),
+    # DECISION plan-2026-12-08T223831-e2f26d0e/D-020
+    # The whole decomposition is ONE tool call, as the delegation above (D-007 of plan 86494fb1): the
+    # recursion over the subtasks stays in Python, one `handler_timeout` bounds the round and a
+    # run-ending error of a subtask stops the next one. Do NOT make it a graph recursion (a `pattern` is
+    # never a frame, and JsonLogic cannot index a list by a context value), do NOT mark it as running the
+    # agent's tools (ADaPT runs none) and do NOT read the sub-run's seed or clock from `self` (a shared
+    # agent would race): both come from the attempt's scope (`RUN_SEED`, `RUN_DEADLINE`). See decisions.md D-020.
+    ADAPT_TOOL: _Primitive(
+        reads=(ContextKeys.SUBTASKS, ContextKeys.OPERATOR, ContextKeys.CURRENT_DEPTH),
+        writes=(ContextKeys.SUBTASK_RESULTS,),
+        bind=_bind_adapt,
+        description="Run the subtasks of a decomposition, each one level down.",
+        runs_tools=False,
     ),
 }
 

@@ -26,7 +26,5 @@ class HandlerNames:
     ERROR = "AgentError"
 
     # Pattern-specific handlers
-    ADAPT_DECOMPOSE_TRACKER = "ADaPTAssessor"
-    ADAPT_SUBTASK_EXECUTOR = "subtask_executor"
     CONTEXT_COMPACTOR = "AgentContextCompactor"
     OBSERVATION_SUMMARIZER = "AgentObservationSummarizer"

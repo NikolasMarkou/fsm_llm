@@ -328,6 +328,11 @@ class TestIdentity:
 # Plan e2f26d0e step 4 re-took the TEMPLATE identity of `react` and `reflexion`: their shared loop
 # edges are written once through `$each`. Both instance identities did not move.
 _BUILTIN_DIGESTS = {
+    # plan e2f26d0e step 7: a graph template (new identities)
+    "adapt": (
+        "9a0e2b21f0216c6113a2503fb8203c281db91550c8b61cf6fbaa7049df230eee",
+        "a449e117668cb55f9ee5dd2275701b6b1b0f4c9b5b41d389b783a42ad3bdb488",
+    ),
     "auto_memory": (
         "f546b58ccd6ce8439e6aa5c718ef6600b0b1a9e1e532dda3b740bd20a543fc8d",
         None,
@@ -435,6 +440,7 @@ class TestNoTemplateKeepsEveryDigest:
             "rewoo",
             "plan_execute",
             "orchestrator",
+            "adapt",
         }
 
     def test_an_option_with_a_marker_still_fills_a_plain_hole_as_before(self):

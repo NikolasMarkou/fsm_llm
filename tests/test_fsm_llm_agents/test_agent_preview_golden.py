@@ -51,6 +51,7 @@ CREATE_AGENT_IDS = [
 ]
 PRESET_IDS = ["code-review", "data-extraction", "summarize"]
 FILE_IDS = {
+    "adapt",
     "auto_memory",
     "debate",
     "evaluator_optimizer",
@@ -66,7 +67,6 @@ FILE_IDS = {
     *PRESET_IDS,
 }
 BUILDER_IDS = {
-    "adapt",
     "meta_builder",
     "parallel_react",
     "reasoning_react",
@@ -137,7 +137,7 @@ class TestTheGoldenFile:
             )
         assert (
             compared == 16
-        )  # 12 file ids and 4 builder ids; swarm, meta_builder, presets have none
+        )  # 13 file ids and 3 builder ids; swarm, meta_builder, presets have none
 
     def test_the_seven_old_types_are_recorded(self, golden):
         assert sorted(golden["g2"]) == sorted(cells.OLD_TYPES)

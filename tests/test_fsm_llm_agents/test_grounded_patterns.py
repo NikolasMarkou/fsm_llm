@@ -2589,12 +2589,11 @@ class TestNarrowedPlannerFields:
     def test_builders_declare_typed_narrowed_configs(
         self, builder, state, field, field_type
     ):
-        from fsm_llm.agents import fsm_definitions as defs
         from tests import pattern_fsms as pf
 
         fsm = {
             "orchestrator": lambda: pf.build_orchestrator_fsm(),
-            "adapt": lambda: defs.build_adapt_fsm(),
+            "adapt": lambda: pf.build_adapt_fsm(),
             "rewoo": lambda: pf.build_rewoo_fsm(_rewoo_registry([]), "t"),
             "debate": lambda: pf.build_debate_fsm(),
         }[builder]()
@@ -3267,7 +3266,7 @@ class TestSuccessReflectsWhoConcluded:
         registry = _lookup_registry([])
         defs = [
             pf.build_orchestrator_fsm(),
-            fd.build_adapt_fsm(),
+            pf.build_adapt_fsm(),
             pf.build_reflexion_fsm(registry, "t"),
             pf.build_plan_execute_fsm(registry, "t"),
             ReactAgent(registry, llm_interface=object())._fsm_for_run("t", None),

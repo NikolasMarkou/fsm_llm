@@ -3,7 +3,6 @@ from __future__ import annotations
 """The loop helpers of the agents package: ``agents.base.loop`` (limiters, forced stop, freshness),
 ``agents.base.recording`` and the step executor of Plan-and-Execute (``plan_execute_steps.StepTools``)."""
 
-from typing import ClassVar
 
 import pytest
 
@@ -12,7 +11,6 @@ from fsm_llm.agents.base.loop import (
     concluded_on_evidence,
     forced_stop_skip,
     make_fresh_keys_handler,
-    make_iteration_limiter,
 )
 from fsm_llm.agents.constants import ContextKeys, Defaults, StopReason
 from fsm_llm.agents.plan_execute_steps import StepTools
@@ -288,64 +286,6 @@ class TestStepToolsAndTheThinkTurnLimiter:
         )
         assert delta[ContextKeys.OBSERVATIONS][-1].startswith("[Step 26]")
         assert delta[ContextKeys.AGENT_TRACE][-1]["iteration"] == 26
-
-
-class TestMakeIterationLimiter:
-    """Tests for the shared context-counting limiter factory (D-003)."""
-
-    _FORCED: ClassVar[dict[str, bool]] = {
-        ContextKeys.SHOULD_TERMINATE: True,
-        ContextKeys.CHECKER_PASSED: True,
-    }
-
-    def test_count_increments_below_threshold(self):
-        limiter = make_iteration_limiter(10, self._FORCED, context_max_key="_max")
-        assert limiter({}) == {ContextKeys.ITERATION_COUNT: 1}
-        assert limiter({ContextKeys.ITERATION_COUNT: 3}) == {
-            ContextKeys.ITERATION_COUNT: 4
-        }
-
-    def test_triggers_at_max_minus_one(self):
-        limiter = make_iteration_limiter(5, self._FORCED, context_max_key="_max")
-        assert limiter({ContextKeys.ITERATION_COUNT: 2}) == {
-            ContextKeys.ITERATION_COUNT: 3
-        }
-        assert limiter({ContextKeys.ITERATION_COUNT: 3}) == {
-            ContextKeys.ITERATION_COUNT: 4,
-            **self._FORCED,
-        }
-
-    def test_max_iterations_one_triggers_on_first_call(self):
-        limiter = make_iteration_limiter(1, self._FORCED, context_max_key="_max")
-        assert limiter({})[ContextKeys.SHOULD_TERMINATE] is True
-
-    def test_max_iterations_two_triggers_on_first_call(self):
-        limiter = make_iteration_limiter(2, self._FORCED, context_max_key="_max")
-        result = limiter({})
-        assert result[ContextKeys.ITERATION_COUNT] == 1
-        assert result[ContextKeys.CHECKER_PASSED] is True
-
-    def test_context_key_overrides_limit(self):
-        limiter = make_iteration_limiter(100, self._FORCED, context_max_key="_max")
-        assert ContextKeys.SHOULD_TERMINATE in limiter(
-            {"_max": 3, ContextKeys.ITERATION_COUNT: 1}
-        )
-
-    def test_context_key_absent_falls_back_to_max_iterations(self):
-        limiter = make_iteration_limiter(3, self._FORCED, context_max_key="_max")
-        assert ContextKeys.SHOULD_TERMINATE not in limiter({})
-        assert ContextKeys.SHOULD_TERMINATE in limiter({ContextKeys.ITERATION_COUNT: 1})
-
-    def test_forced_keys_returned_verbatim_and_copied(self):
-        forced = {ContextKeys.ALL_COLLECTED: True, ContextKeys.SHOULD_TERMINATE: True}
-        limiter = make_iteration_limiter(1, forced, context_max_key="_max")
-        forced[ContextKeys.ALL_COLLECTED] = False
-        result = limiter({})
-        assert result == {
-            ContextKeys.ITERATION_COUNT: 1,
-            ContextKeys.ALL_COLLECTED: True,
-            ContextKeys.SHOULD_TERMINATE: True,
-        }
 
 
 class TestEmptyToolInputRecovery:

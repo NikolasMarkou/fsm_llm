@@ -310,11 +310,11 @@ class TestTheGraphGolden:
     @pytest.mark.parametrize("name", runs.CONVERTED_ROWS)
     def test_a_converted_pattern_run_equals_its_golden(self, name):
         run, want = runs.run_case(name), _GOLDEN[name]
-        # the run's own two handlers only: no pattern handler
-        assert [h[0] for h in run["handlers"]] == [
-            "AgentError",
-            "AgentContextCompactor",
-        ]
+        # the run's own two handlers only: no pattern handler (a run that starts sub-runs, ``adapt``,
+        # builds one ``API`` per run: one handler list each)
+        handlers = run["handlers"]
+        for each in handlers if isinstance(handlers[0][0], list) else [handlers]:
+            assert [h[0] for h in each] == ["AgentError", "AgentContextCompactor"]
         assert run["requests"] == want["requests"], (
             f"{name}: {_first_difference(run['requests'], want['requests'])}"
         )

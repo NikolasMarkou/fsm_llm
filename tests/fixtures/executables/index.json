@@ -1,13 +1,13 @@
 {
   "agents/adapt": {
-    "digest64": "df1964ddd806381b752d6a2efbc379da16c47f945e126cf43d354a9e6dfe096c",
-    "fsm_id": "fsm_adapt_agent_df1964dd",
-    "sha256": "63b05f8048f8238f053d66f4ee93e1301f7fab8990627a9fa7ab18c32b1cb61f"
+    "digest64": "f5810993aa466d4b83dfe3a31c12e0f9e6e2ee668c939a5c7f3425497246ee7e",
+    "fsm_id": "fsm_adapt_agent_f5810993",
+    "sha256": "e67c0807ffdfea999c3cdabcde487ec58eb5e6f7565cabdfb039604403e25bad"
   },
   "agents/adapt_depth": {
-    "digest64": "2e615993748abc4d4ceabb7bc60e94ed4337091ecf67fd1c11f8907bbd8ef0f0",
-    "fsm_id": "fsm_adapt_agent_2e615993",
-    "sha256": "c08b304e2723ebdf2b0e76b13e542000a9b21bd3f38d014adbc7c79495fa3166"
+    "digest64": "5d4ce8933107b504970be68653aa0e0f92756bf75eabf0ccff1085a1763f7dba",
+    "fsm_id": "fsm_adapt_agent_5d4ce893",
+    "sha256": "f781d8b9757286fb470236379a9efc0814d2857f9794e1e943733a3a4467f866"
   },
   "agents/debate": {
     "digest64": "f52aab48d57bfb1ed7adba852e299768cf9e1e3b83d31124d8e37720e4ae973e",

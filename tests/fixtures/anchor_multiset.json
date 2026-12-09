@@ -2299,6 +2299,26 @@
       "delta": 1,
       "reason": "plan e2f26d0e step 6.5: engine.py and stream.py deleted; their anchors moved to solving.py, the lock and stream anchors (D-036, D-046 of baa37f40) went with the code; D-018 of e2f26d0e added",
       "token": "plan-2026-12-08T223831-e2f26d0e/D-018"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 7 (D-020): adapt is a pattern file; fsm_definitions/adapt.py and the handler code of adapt.py are deleted, the anchors of the rules that live on moved to adapt.py and adapt_subtasks.py (3e4eb3e5/D-002 two edge anchors of the builder are one block above the class, 06a5ec0a/D-014 two mentions are one anchor); 3e4eb3e5/D-003 went with make_iteration_limiter, which only ADaPT used; D-020 of e2f26d0e added",
+      "token": "plan-2026-09-24T045559-3e4eb3e5/D-002"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 7 (D-020): adapt is a pattern file; fsm_definitions/adapt.py and the handler code of adapt.py are deleted, the anchors of the rules that live on moved to adapt.py and adapt_subtasks.py (3e4eb3e5/D-002 two edge anchors of the builder are one block above the class, 06a5ec0a/D-014 two mentions are one anchor); 3e4eb3e5/D-003 went with make_iteration_limiter, which only ADaPT used; D-020 of e2f26d0e added",
+      "token": "plan-2026-09-24T045559-3e4eb3e5/D-003"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 7 (D-020): adapt is a pattern file; fsm_definitions/adapt.py and the handler code of adapt.py are deleted, the anchors of the rules that live on moved to adapt.py and adapt_subtasks.py (3e4eb3e5/D-002 two edge anchors of the builder are one block above the class, 06a5ec0a/D-014 two mentions are one anchor); 3e4eb3e5/D-003 went with make_iteration_limiter, which only ADaPT used; D-020 of e2f26d0e added",
+      "token": "plan-2026-09-29T103145-06a5ec0a/D-014"
+    },
+    {
+      "delta": 1,
+      "reason": "plan e2f26d0e step 7 (D-020): adapt is a pattern file; fsm_definitions/adapt.py and the handler code of adapt.py are deleted, the anchors of the rules that live on moved to adapt.py and adapt_subtasks.py (3e4eb3e5/D-002 two edge anchors of the builder are one block above the class, 06a5ec0a/D-014 two mentions are one anchor); 3e4eb3e5/D-003 went with make_iteration_limiter, which only ADaPT used; D-020 of e2f26d0e added",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-020"
     }
   ]
 }

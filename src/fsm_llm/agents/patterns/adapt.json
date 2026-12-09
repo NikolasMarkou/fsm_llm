@@ -1,0 +1,438 @@
+{
+  "schema": "fsm-llm/executable",
+  "kind": "pattern",
+  "id": "adapt",
+  "name": "adapt",
+  "description": "ADaPT agent: attempts the task directly and, only when the attempt falls short, decomposes it into subtasks that it solves by recursive runs",
+  "contract": {
+    "inputs": [
+      "task"
+    ],
+    "outputs": []
+  },
+  "requires": {
+    "tools": "none",
+    "handlers": [
+      "agents.raise_run_ending_error"
+    ],
+    "callables": []
+  },
+  "capabilities": [],
+  "lifecycle": "builtin",
+  "variables": [
+    "context_names"
+  ],
+  "body": {
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "context_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Context keys every field prompt lists (filled by the agent)"
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Levels of decomposition; at this depth a failed attempt is combined as it stands"
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The level this run starts at (a subtask run is one level down)"
+        }
+      }
+    },
+    "options": {
+      "context_keys": [
+        "task",
+        "observations"
+      ],
+      "max_depth": 3,
+      "depth": 0
+    },
+    "run": {
+      "agent_type": "adapt",
+      "answer_keys": [
+        "attempt_result"
+      ],
+      "context_seed": {
+        "current_depth": 0,
+        "subtask_results": []
+      },
+      "hooks": [
+        {
+          "hook": "agents.raise_run_ending_error",
+          "at": "after_run"
+        }
+      ]
+    },
+    "fsm": {
+      "template": {
+        "id": "adapt_graph"
+      },
+      "name": "adapt_agent",
+      "description": "ADaPT agent with recursive decomposition",
+      "initial_state": "attempt",
+      "persona": "You are an adaptive AI agent that attempts tasks directly first. If the direct attempt is insufficient, you decompose the task into simpler subtasks and solve them recursively. Always try the direct approach before decomposing.",
+      "handler_only_keys": [
+        "max_iterations_reached",
+        "forced_stop_reason",
+        "iteration_count",
+        "observation_count",
+        "refused_actions"
+      ],
+      "version": "5.0",
+      "states": {
+        "attempt": {
+          "id": "attempt",
+          "description": "Attempt to solve the task directly",
+          "purpose": "Give a direct attempt at solving the task",
+          "required_context_keys": [
+            "attempt_result"
+          ],
+          "extraction_instructions": "",
+          "field_extractions": [
+            {
+              "field_name": "attempt_result",
+              "field_type": "str",
+              "extraction_instructions": "Extract the 'attempt_result' field (str) from the task and the {{context_names}} values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Your direct attempt at the task: a complete answer written from your own knowledge.",
+              "context_keys": {
+                "$hole": "context_keys"
+              },
+              "required": true
+            }
+          ],
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "assess",
+              "description": "Evaluate the attempt quality",
+              "priority": 100
+            }
+          ],
+          "set": {
+            "current_depth": {
+              "$": {
+                "var": "options.depth"
+              }
+            }
+          }
+        },
+        "assess": {
+          "id": "assess",
+          "description": "Assess whether the attempt succeeded",
+          "purpose": "Determine if the attempt is satisfactory or needs decomposition",
+          "required_context_keys": [
+            "attempt_succeeded"
+          ],
+          "extraction_instructions": "",
+          "field_extractions": [
+            {
+              "field_name": "attempt_succeeded",
+              "field_type": "bool",
+              "extraction_instructions": "Extract the 'attempt_succeeded' field (bool) from the task and the {{context_names}}, 'attempt_result' values in the 'Already extracted:' context. Weigh the attempt_result value against the task. true when it answers the task usefully and completely enough to hand over, even if it could be polished; false only when it is missing, off-task, or leaves a clearly required part of the task unanswered.",
+              "context_keys": {
+                "$": {
+                  "merge": [
+                    {
+                      "var": "options.context_keys"
+                    },
+                    [
+                      "attempt_result"
+                    ]
+                  ]
+                }
+              },
+              "required": true
+            }
+          ],
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "combine",
+              "description": "Attempt succeeded, produce final answer",
+              "priority": 10,
+              "conditions": [
+                {
+                  "description": "The attempt was successful",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "attempt_succeeded"
+                      },
+                      true
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "decompose",
+              "description": "Attempt failed, decompose into subtasks",
+              "priority": 150,
+              "conditions": [
+                {
+                  "description": "Attempt failed and depth allows decomposition",
+                  "logic": {
+                    "and": [
+                      {
+                        "==": [
+                          {
+                            "var": "attempt_succeeded"
+                          },
+                          false
+                        ]
+                      },
+                      {
+                        "<": [
+                          {
+                            "var": "current_depth"
+                          },
+                          {
+                            "$": {
+                              "var": "options.max_depth"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "combine",
+              "description": "Attempt failed but depth limit reached, use best effort",
+              "priority": 200,
+              "conditions": [
+                {
+                  "description": "Depth limit reached, force best effort",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "attempt_succeeded"
+                      },
+                      false
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "combine",
+              "description": "Fallback: use best effort if the assessment is unclear",
+              "priority": 900
+            }
+          ]
+        },
+        "decompose": {
+          "id": "decompose",
+          "description": "Decompose the task into simpler subtasks",
+          "purpose": "Break the task down for recursive solving",
+          "required_context_keys": [
+            "subtasks"
+          ],
+          "extraction_instructions": "",
+          "field_extractions": [
+            {
+              "field_name": "subtasks",
+              "field_type": "list",
+              "extraction_instructions": "Extract the 'subtasks' field (list) from the task and the {{context_names}}, 'attempt_result' values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. The attempt_result value was judged insufficient. Your decomposition of the task: a JSON list of short subtask description strings, each simpler than the task and solvable on its own, together covering what the attempt missed.",
+              "context_keys": {
+                "$": {
+                  "merge": [
+                    {
+                      "var": "options.context_keys"
+                    },
+                    [
+                      "attempt_result"
+                    ]
+                  ]
+                }
+              },
+              "required": true
+            },
+            {
+              "field_name": "operator",
+              "field_type": "str",
+              "extraction_instructions": "Extract the 'operator' field (str) from the task and the {{context_names}}, 'attempt_result', 'subtasks' values in the 'Already extracted:' context. How the subtasks of your decomposition combine. 'AND' when every subtask is needed to answer the task (their results are combined); 'OR' when any single subtask would answer the task on its own (the first one that succeeds is enough). Answer with exactly AND or OR.",
+              "context_keys": {
+                "$": {
+                  "merge": [
+                    {
+                      "var": "options.context_keys"
+                    },
+                    [
+                      "attempt_result",
+                      "subtasks"
+                    ]
+                  ]
+                }
+              },
+              "required": false
+            }
+          ],
+          "response_instructions": "",
+          "set": {
+            "agent_trace": {
+              "merge": [
+                {
+                  "var": "agent_trace"
+                },
+                {
+                  "obj": [
+                    "event",
+                    "decompose",
+                    "depth",
+                    {
+                      "var": "current_depth"
+                    },
+                    "max_depth",
+                    {
+                      "$": {
+                        "var": "options.max_depth"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "transitions": [
+            {
+              "target_state": "run_subtasks",
+              "description": "Subtasks defined, solve them by recursive runs",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "Subtasks have been generated",
+                  "logic": {
+                    "has_context": "subtasks"
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "combine",
+              "description": "Fallback: combine without subtasks if none were produced",
+              "priority": 900
+            }
+          ]
+        },
+        "run_subtasks": {
+          "id": "run_subtasks",
+          "description": "Solve the subtasks by recursive runs",
+          "purpose": "Run each subtask through this agent one level down",
+          "response_instructions": "",
+          "call": {
+            "target": "adapt_subtasks",
+            "inputs": {
+              "$each": {
+                "over": [
+                  "subtasks",
+                  "operator",
+                  "current_depth"
+                ],
+                "as": "key",
+                "do": {
+                  "$key": {
+                    "var": "key"
+                  },
+                  "$value": {
+                    "obj": [
+                      "v",
+                      {
+                        "var": [
+                          {
+                            "$": {
+                              "var": "key"
+                            }
+                          },
+                          null
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "returns": {
+              "subtask_results": "value.subtask_results"
+            },
+            "on_failure": "combine"
+          },
+          "transitions": [
+            {
+              "target_state": "combine",
+              "description": "The subtasks have been run, or the run did not reach its end",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The call is over",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "call_result.status"
+                      },
+                      [
+                        "ok",
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "combine": {
+          "id": "combine",
+          "description": "Combine all results into the final answer",
+          "purpose": "Synthesize attempt results and subtask results",
+          "response_instructions": "Present your final answer clearly and completely, integrating all available results and evidence.",
+          "transitions": [],
+          "clear": [
+            "subtasks"
+          ],
+          "set": {
+            "iteration_count": {
+              "if": [
+                {
+                  "var": "visits.decompose"
+                },
+                3,
+                2
+              ]
+            },
+            "forced_stop_reason": {
+              "if": [
+                {
+                  "in": [
+                    {
+                      "var": [
+                        "call_result.status",
+                        null
+                      ]
+                    },
+                    [
+                      "failed",
+                      "aborted"
+                    ]
+                  ]
+                },
+                "no_result",
+                {
+                  "var": "forced_stop_reason"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

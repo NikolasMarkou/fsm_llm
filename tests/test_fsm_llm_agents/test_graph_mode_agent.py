@@ -162,6 +162,7 @@ GRAPH_PATTERNS = (
     "rewoo",
     "plan_execute",
     "orchestrator",
+    "adapt",
     "native_fc",
 )
 

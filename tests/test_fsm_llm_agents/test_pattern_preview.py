@@ -177,7 +177,7 @@ class TestNothingIsExecuted:
         ):
             assert all(e.preview_definition() for e in files)
 
-        assert len(files) == 15
+        assert len(files) == 16
         assert reads == []
 
     @pytest.mark.parametrize("name", ["parallel_react", "reasoning_react"])

@@ -8,6 +8,10 @@ Interface contract:
   ``run`` returns.
 - ``RUN_TASK`` and ``RUN_ATTEMPT``: the ``scope`` keys the run sets before each attempt, the
   caller's own task (before any ``before_run`` rewrite) and the attempt number from 0.
+- ``RUN_SEED`` and ``RUN_DEADLINE``: the ``scope`` keys the run sets with them: the caller's
+  ``initial_context`` (``None`` when none was given) and the ``time.monotonic()`` reading at which the
+  attempt's wall clock (``config.timeout_seconds``) is spent. A private primitive that runs the
+  agent again (``adapt_subtasks``) reads both.
 - ``Retry(note)``: the verdict of an ``after_run`` hook that rejects the attempt; the run goes again
   on the base task followed by ``note``. A hook that accepts returns ``None`` and owns its own bound.
 - ``HookContext(config=None, options={}, callables={}, scope={})``: what a hook factory reads. A
@@ -23,7 +27,15 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
-__all__ = ["RUN_ATTEMPT", "RUN_RESULT", "RUN_TASK", "HookContext", "Retry"]
+__all__ = [
+    "RUN_ATTEMPT",
+    "RUN_DEADLINE",
+    "RUN_RESULT",
+    "RUN_SEED",
+    "RUN_TASK",
+    "HookContext",
+    "Retry",
+]
 
 #: The ``scope`` key under which ``PatternAgent`` puts the ``AgentResult`` of a finished run for the
 #: ``after_run`` hooks: a hook may replace it, and the value left there is what ``run`` returns.
@@ -33,6 +45,8 @@ RUN_RESULT = "run_result"
 #: ``before_run`` rewrite) and the attempt number from 0 (D-032).
 RUN_TASK = "run_task"
 RUN_ATTEMPT = "run_attempt"
+RUN_SEED = "run_seed"
+RUN_DEADLINE = "run_deadline"
 
 
 @dataclass(frozen=True)

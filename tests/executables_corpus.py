@@ -109,8 +109,8 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
     # orchestrator and ADaPT
     "orchestrator": (lambda: pf.build_orchestrator_fsm(), True),
     "orchestrator_keys": (lambda: pf.build_orchestrator_fsm(_KEYS), True),
-    "adapt": (lambda: fd.build_adapt_fsm(), True),
-    "adapt_depth": (lambda: fd.build_adapt_fsm(max_depth=5), True),
+    "adapt": (lambda: pf.build_adapt_fsm(), True),
+    "adapt_depth": (lambda: pf.build_adapt_fsm(5), True),
     # plan-execute
     "plan_execute": (lambda: pf.build_plan_execute_fsm(), True),
     "plan_execute_empty": (lambda: pf.build_plan_execute_fsm(ToolRegistry()), True),

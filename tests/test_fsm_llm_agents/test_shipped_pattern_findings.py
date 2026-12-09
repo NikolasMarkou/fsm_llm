@@ -72,6 +72,7 @@ GRAPHS = (
     "rewoo",
     "plan_execute",
     "orchestrator",
+    "adapt",
 )
 
 
@@ -154,7 +155,7 @@ def _instances(name: str) -> dict[str, dict[str, Any]]:
         return {"default": {"tools": None, "variables": debate_texts("a", "b", "c", 3)}}
     if name == "native_fc":
         return {"default": {"tools": _tools(), "variables": {"system_message": "s"}}}
-    if name == "orchestrator":
+    if name in ("orchestrator", "adapt"):
         return {"default": {"tools": None}}
     if name == "plan_execute":
         return {"default": {"tools": _tools()}, "without_tools": {"tools": None}}

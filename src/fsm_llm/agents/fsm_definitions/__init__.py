@@ -9,14 +9,12 @@ patterns); import a private helper from its defining module, never from here.
 """
 
 from ._loop import conclude_on_evidence_logic, loop_field_context_keys
-from .adapt import build_adapt_fsm
 from .meta_builder import build_meta_builder_fsm
 from .native_fc import build_native_fc_fsm
 from .parallel_react import build_parallel_react_fsm
 from .self_consistency import build_self_consistency_fsm
 
 __all__ = [
-    "build_adapt_fsm",
     "build_meta_builder_fsm",
     "build_native_fc_fsm",
     "build_parallel_react_fsm",

@@ -47,7 +47,6 @@
       "reject_misplaced_kwargs": "fsm_llm.agents.base.helpers"
     },
     "fsm_llm.agents.constants": {
-      "ADaPTStates": "fsm_llm.agents.constants.states",
       "AgentStates": "fsm_llm.agents.constants.states",
       "CONFIG_OWNED_KWARGS": "fsm_llm.agents.constants.keys",
       "ContextKeys": "fsm_llm.agents.constants.core",
@@ -131,7 +130,6 @@
       "_state": "fsm_llm.agents.fsm_definitions._common",
       "_think_transitions": "fsm_llm.agents.fsm_definitions._loop",
       "_when": "fsm_llm.agents.fsm_definitions._common",
-      "build_adapt_fsm": "fsm_llm.agents.fsm_definitions.adapt",
       "build_meta_builder_fsm": "fsm_llm.agents.fsm_definitions.meta_builder",
       "build_native_fc_fsm": "fsm_llm.agents.fsm_definitions.native_fc",
       "build_parallel_react_fsm": "fsm_llm.agents.fsm_definitions.parallel_react",
@@ -147,7 +145,6 @@
       "concluded_on_evidence": "fsm_llm.agents.base.loop",
       "forced_stop_skip": "fsm_llm.agents.base.loop",
       "make_fresh_keys_handler": "fsm_llm.agents.base.loop",
-      "make_iteration_limiter": "fsm_llm.agents.base.loop",
       "next_step_number": "fsm_llm.agents.base.recording",
       "record_tool_step": "fsm_llm.agents.base.recording",
       "recorded_forced_reason": "fsm_llm.agents.base.loop",
@@ -975,6 +972,7 @@
     "fsm_llm.agents.__main__",
     "fsm_llm.agents.__version__",
     "fsm_llm.agents.adapt",
+    "fsm_llm.agents.adapt_subtasks",
     "fsm_llm.agents.agent_graph",
     "fsm_llm.agents.agent_skills",
     "fsm_llm.agents.auto_memory",

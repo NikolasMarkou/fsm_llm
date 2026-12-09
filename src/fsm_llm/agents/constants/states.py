@@ -90,15 +90,6 @@ class DebateStates:
     CONCLUDE = "conclude"
 
 
-class ADaPTStates:
-    """States in the ADaPT agent FSM."""
-
-    ATTEMPT = "attempt"
-    ASSESS = "assess"
-    DECOMPOSE = "decompose"
-    COMBINE = "combine"
-
-
 class NativeFCStates:
     """States in the native function-calling FSM (``build_native_fc_fsm``)."""
 

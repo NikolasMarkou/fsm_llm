@@ -63,7 +63,6 @@ from fsm_llm.agents.constants import (
 from fsm_llm.agents.definitions import AgentResult, EvaluationResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
 from fsm_llm.agents.fsm_definitions import (
-    build_adapt_fsm,
     build_parallel_react_fsm,
     build_self_consistency_fsm,
 )
@@ -82,6 +81,7 @@ from fsm_llm.policy import ApprovalRequest
 from fsm_llm.testing import PromptGroundedLLM, state_in_prompt
 from tests.conftest import bind_api_clock
 from tests.pattern_fsms import (
+    build_adapt_fsm,
     build_debate_fsm,
     build_evalopt_fsm,
     build_maker_checker_fsm,
@@ -1441,11 +1441,13 @@ class _Run:
         self.started: dict[str, Any] = {}
         self.final: dict[str, Any] = {}
         self.history: list[dict[str, str]] = []
-        create_api = agent._create_api
-        hook = agent._on_loop_iteration
+        cls = type(agent)
 
-        def _create(fsm_def: dict[str, Any]) -> API:
-            api = create_api(fsm_def)
+        # The two seams are patched on a subclass, not on the instance: a pattern that runs a copy
+        # of itself (the attempt, a sub-run of ADaPT) copies the instance dict, and a bound method
+        # kept there would still act on the original agent.
+        def _create(this: BaseAgent, fsm_def: dict[str, Any]) -> API:
+            api = cls._create_api(this, fsm_def)
             start, end = api.start_conversation, api.end_conversation
 
             def _start(context: dict[str, Any] | None = None) -> Any:
@@ -1461,12 +1463,17 @@ class _Run:
             api.end_conversation = _end  # type: ignore[method-assign]
             return api
 
-        def _hook(api: API, conversation_id: str, iteration: int) -> None:
+        def _hook(
+            this: BaseAgent, api: API, conversation_id: str, iteration: int
+        ) -> None:
             events.append(("step", api.get_current_state(conversation_id)))
-            hook(api, conversation_id, iteration)
+            cls._on_loop_iteration(this, api, conversation_id, iteration)
 
-        agent._create_api = _create  # type: ignore[method-assign]
-        agent._on_loop_iteration = _hook  # type: ignore[method-assign]
+        agent.__class__ = type(
+            cls.__name__,
+            (cls,),
+            {"_create_api": _create, "_on_loop_iteration": _hook},
+        )
 
     def steps(self) -> list[str]:
         """The state each core step started in, in order."""
@@ -2859,7 +2866,6 @@ class TestStateClassesNameEveryState:
             ("PlanExecuteStates", "plan_execute"),
             ("REWOOStates", "rewoo"),
             ("OrchestratorStates", "orchestrator"),
-            ("ADaPTStates", "adapt"),
             ("DebateStates", "debate"),
             ("MakerCheckerStates", "maker_checker"),
             ("SelfConsistencyStates", "self_consistency"),

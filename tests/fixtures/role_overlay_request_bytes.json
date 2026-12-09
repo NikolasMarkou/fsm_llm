@@ -33,7 +33,7 @@
 "bench/host/y2": {"stream":{"error":"MissingExecutorError","requests":[]},"turns":{"error":"MissingExecutorError","requests":[]}},
 "bench/host/y3": {"stream":{"error":"MissingExecutorError","requests":[]},"turns":{"error":"MissingExecutorError","requests":[]}},
 "bench/host/y4": {"stream":{"error":"MissingExecutorError","requests":[]},"turns":{"error":"MissingExecutorError","requests":[]}},
-"builder/agents/adapt": {"stream":{"error":null,"requests":["extract_field:6ab7adce8688825fec58bc1a","extract_field:4548b3a1585cf13fb6a2ad0e"]},"turns":{"error":null,"requests":["extract_field:6ab7adce8688825fec58bc1a","extract_field:4548b3a1585cf13fb6a2ad0e","generate_response:7e2810aee74272f27babe5e0"]}},
+"builder/agents/adapt": {"stream":{"error":"MissingExecutorError","requests":[]},"turns":{"error":"MissingExecutorError","requests":[]}},
 "builder/agents/debate": {"stream":{"error":"MissingExecutorError","requests":[]},"turns":{"error":"MissingExecutorError","requests":[]}},
 "builder/agents/evalopt": {"stream":{"error":"MissingExecutorError","requests":[]},"turns":{"error":"MissingExecutorError","requests":[]}},
 "builder/agents/maker-checker": {"stream":{"error":null,"requests":["extract_field:5d58ce5d5f05a0ffe65c3706","extract_field:c39cbc840a887d0d8d9557e8","extract_field:1d9dc14bdb99f9a7f3129989","extract_field:13e0544b7e317fb441057006"]},"turns":{"error":null,"requests":["extract_field:5d58ce5d5f05a0ffe65c3706","extract_field:c39cbc840a887d0d8d9557e8","extract_field:1d9dc14bdb99f9a7f3129989","extract_field:13e0544b7e317fb441057006","generate_response:e9356d10400be505e0d27011"]}},

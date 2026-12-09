@@ -228,7 +228,6 @@ class PatternExecutable(CodeBackedExecutable):
             lambda: "", name="lookup", description="A stub tool."
         )
         build = {
-            "adapt": fsm_definitions.build_adapt_fsm,
             "self_consistency": fsm_definitions.build_self_consistency_fsm,
             "meta_builder": fsm_definitions.build_meta_builder_fsm,
             "parallel_react": lambda: fsm_definitions.build_parallel_react_fsm(stub),

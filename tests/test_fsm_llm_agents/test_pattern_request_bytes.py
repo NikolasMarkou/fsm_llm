@@ -139,6 +139,7 @@ _STREAMS_WITHOUT_A_PARENT = [
     "evaluator_optimizer",
     "prompt_chain",
     "orchestrator",
+    "adapt",
 ]
 
 

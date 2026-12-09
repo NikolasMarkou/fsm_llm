@@ -447,7 +447,7 @@ def _builder_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
     ]
     built: dict[str, dict[str, Any]] = {
         "agents/orchestrator": pf.build_orchestrator_fsm(["city"]),
-        "agents/adapt": fd.build_adapt_fsm(3, ["city"]),
+        "agents/adapt": pf.build_adapt_fsm(3, ["city"]),
         "agents/reflexion": pf.build_reflexion_fsm(registry, "Fix the bug"),
         "agents/reflexion-approval": pf.build_reflexion_fsm(
             registry, "Fix the bug", include_approval_state=True

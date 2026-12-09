@@ -40,6 +40,7 @@ Interface contract:
 from __future__ import annotations
 
 import copy
+import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from functools import partial
 from typing import Any
@@ -77,7 +78,9 @@ from fsm_llm.agents.pattern_primitives import (
 from fsm_llm.agents.pattern_tools import records_results
 from fsm_llm.agents.run_hooks import (
     RUN_ATTEMPT,
+    RUN_DEADLINE,
     RUN_RESULT,
+    RUN_SEED,
     RUN_TASK,
     HookContext,
     Retry,
@@ -458,6 +461,24 @@ class PatternAgent(BaseAgent):
         attempt._scope = hooks.scope
         return attempt
 
+    def _open_scope(
+        self,
+        hooks: HookContext,
+        task: str,
+        attempt: int,
+        initial_context: dict[str, Any] | None,
+    ) -> None:
+        """Put what the hooks and a private primitive read of an attempt into its scope: the task, the
+        attempt number, the caller's ``initial_context`` and the instant its wall clock runs out."""
+        hooks.scope.update(
+            {
+                RUN_TASK: task,
+                RUN_ATTEMPT: attempt,
+                RUN_SEED: initial_context,
+                RUN_DEADLINE: time.monotonic() + self.config.timeout_seconds,
+            }
+        )
+
     # DECISION plan-2026-11-24T043150-a555dcfe/D-032
     # `run` is the ONE seam of the run hooks: `before_run` once, then attempts, each with its own
     # context (`RUN_TASK`, `RUN_ATTEMPT`, `RUN_RESULT` in its scope) and its `after_run` hooks in a
@@ -475,7 +496,7 @@ class PatternAgent(BaseAgent):
         attempt = 0
         while True:
             hooks = self._hook_context()
-            hooks.scope.update({RUN_TASK: task, RUN_ATTEMPT: attempt})
+            self._open_scope(hooks, task, attempt, initial_context)
             try:
                 hooks.scope[RUN_RESULT] = self._run_loop(
                     base if note is None else f"{base}\n\n{note}",
@@ -508,7 +529,7 @@ class PatternAgent(BaseAgent):
         # memories as if the user had said them. Do NOT store `base` in the scope.
         base = self._before_run(task)
         fsm_def, context, hooks = self._run_inputs(base, initial_context)
-        hooks.scope.update({RUN_TASK: task, RUN_ATTEMPT: 0})
+        self._open_scope(hooks, task, 0, initial_context)
         try:
             yield from self._for_attempt(hooks)._standard_run_stream(
                 base,

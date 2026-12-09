@@ -393,54 +393,6 @@ def build_maker_checker_field_instructions(
 
 
 # ---------------------------------------------------------------------------
-# ADaPT prompts
-# ---------------------------------------------------------------------------
-
-
-def build_adapt_field_instructions() -> dict[str, str]:
-    """Per-field instructions for the ADaPT states' typed fields.
-
-    Returns ``{field_name: instructions}`` for ``attempt_result`` (attempt), ``attempt_succeeded``
-    (assess), ``subtasks`` and ``operator`` (decompose). The generated values open with
-    :data:`_COMPOSE`; the ``attempt_succeeded`` wording is permissive (a false costs a whole
-    decomposition). ADaPT runs no tool, so no instruction may name one.
-    """
-    return {
-        ContextKeys.ATTEMPT_RESULT: (
-            f"{_COMPOSE}Your direct attempt at the task: a complete answer "
-            "written from your own knowledge."
-        ),
-        ContextKeys.ATTEMPT_SUCCEEDED: (
-            "Weigh the attempt_result value against the task. true when it "
-            "answers the task usefully and completely enough to hand over, "
-            "even if it could be polished; false only when it is missing, "
-            "off-task, or leaves a clearly required part of the task "
-            "unanswered."
-        ),
-        ContextKeys.SUBTASKS: (
-            f"{_COMPOSE}The attempt_result value was judged insufficient. Your "
-            "decomposition of the task: a JSON list of short subtask "
-            "description strings, each simpler than the task and solvable on "
-            "its own, together covering what the attempt missed."
-        ),
-        ContextKeys.OPERATOR: (
-            "How the subtasks of your decomposition combine. 'AND' when every "
-            "subtask is needed to answer the task (their results are combined); "
-            "'OR' when any single subtask would answer the task on its own (the "
-            "first one that succeeds is enough). Answer with exactly AND or OR."
-        ),
-    }
-
-
-def build_combine_response_instructions() -> str:
-    """Build response instructions for the ADaPT combine state."""
-    return (
-        "Present your final answer clearly and completely, integrating "
-        "all available results and evidence."
-    )
-
-
-# ---------------------------------------------------------------------------
 # Prompt Chain prompts
 # ---------------------------------------------------------------------------
 

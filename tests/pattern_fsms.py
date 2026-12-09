@@ -1,4 +1,4 @@
-"""The FSM dict of seven shipped pattern files, instantiated the way ``PatternAgent`` does (``reflexion``: the graph).
+"""The FSM dict of eight shipped pattern files, instantiated the way ``PatternAgent`` does (``reflexion``: the graph).
 
 ``fsm_llm.agents.fsm_definitions`` held a ``build_<x>_fsm`` wrapper for each of these patterns
 that no source module read (plan 32019baf step 41); the tests still read the dict a pattern
@@ -31,6 +31,17 @@ def build_prompt_chain_fsm(chain: Sequence[ChainStep]) -> dict[str, Any]:
     """The FSM of a chain: the graph template ``patterns/prompt_chain.json`` instantiated for it."""
     return pattern_fsm(
         load_envelope("prompt_chain"), tools=None, options=chain_options(chain)
+    )
+
+
+def build_adapt_fsm(
+    max_depth: int = 3, context_keys: Sequence[str] = ()
+) -> dict[str, Any]:
+    return pattern_fsm(
+        load_envelope("adapt"),
+        tools=None,
+        options={"max_depth": max_depth},
+        context_keys=context_keys,
     )
 
 

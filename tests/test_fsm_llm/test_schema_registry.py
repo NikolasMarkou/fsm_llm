@@ -792,7 +792,7 @@ def _agent_definition_bodies() -> list[tuple[str, dict[str, Any]]]:
     ]
     return [
         ("orchestrator", pf.build_orchestrator_fsm()),
-        ("adapt", fd.build_adapt_fsm()),
+        ("adapt", pf.build_adapt_fsm()),
         ("reflexion", pf.build_reflexion_fsm(registry)),
         ("plan_execute", pf.build_plan_execute_fsm(registry)),
         ("react", pf.build_react_fsm(registry)),
@@ -829,7 +829,7 @@ class TestShippedDefinitionsUseNoNewerField:
         for label, body in _agent_definition_bodies():
             # `State.llm` is the 5.0 name of the 4.1 field `completion` (plan 31d45e86 D-021):
             # a builder that wears it is not using a newer FIELD, only its new name.
-            # The `react`, `reflexion`, `maker_checker`, `evalopt`, `debate`, `rewoo`, `plan_execute` and `orchestrator` builders instantiate a graph template (plans
+            # The `react`, `reflexion`, `maker_checker`, `evalopt`, `debate`, `rewoo`, `plan_execute`, `orchestrator` and `adapt` builders instantiate a graph template (plans
             # b6b24aef and 791517ca), a 5.0 document by design (the `call` state and the arrival fields `set` and
             # `clear` are what makes it a graph of pure states); it never declares 4.1, so those fields
             # are expected. `native_fc` is a graph too (plan 86494fb1), though no template.
@@ -840,6 +840,7 @@ class TestShippedDefinitionsUseNoNewerField:
                 and not (
                     label
                     in {
+                        "adapt",
                         "native_fc",
                         "orchestrator",
                         "react",
