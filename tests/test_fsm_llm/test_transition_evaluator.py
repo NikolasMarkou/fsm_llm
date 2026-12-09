@@ -396,6 +396,31 @@ class TestEdgeCases:
 
         assert result.result_type == TransitionEvaluationResult.DETERMINISTIC
 
+    def test_detailed_logging_never_logs_a_raw_gate_result(self):
+        """A bare ``var`` gate returns the context value: only the verdict is logged."""
+        from loguru import logger
+
+        lines: list[str] = []
+        logger.enable("fsm_llm")
+        sink = logger.add(lines.append, level="DEBUG", format="{level} {message}")
+        try:
+            evaluator = TransitionEvaluator(
+                TransitionEvaluatorConfig(detailed_logging=True)
+            )
+            gate = _make_condition("has token", logic={"var": "api_token"})
+            state = _make_state("start", [_make_transition("next", conditions=[gate])])
+            result = evaluator.evaluate_transitions(
+                state, _make_context({"api_token": "tok-LEAK-GATE"})
+            )
+        finally:
+            logger.remove(sink)
+            logger.disable("fsm_llm")
+
+        log = "".join(lines)
+        assert result.result_type == TransitionEvaluationResult.DETERMINISTIC
+        assert "JsonLogic evaluation: True for has token" in log
+        assert "tok-LEAK-GATE" not in log
+
     def test_wide_priority_gap_is_deterministic(self):
         """A2 (D-003): the unique lowest priority wins, whatever the gap."""
         evaluator = TransitionEvaluator(TransitionEvaluatorConfig())

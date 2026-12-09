@@ -408,6 +408,7 @@ def setup_logging(
                 retention=retention,
                 compression=compression,
                 level=resolved_level,
+                diagnose=False,
                 filter=prepare_log_record,
             )
         else:
@@ -418,6 +419,7 @@ def setup_logging(
                 retention=retention,
                 compression=compression,
                 level=resolved_level,
+                diagnose=False,
                 filter=prepare_log_record,
             )
         # Set only once logger.add succeeded: a failed add (bad level, bad
@@ -444,6 +446,7 @@ def setup_logging(
             handler_id = logger.add(
                 json_sink,
                 level=resolved_level,
+                diagnose=False,
                 filter=prepare_log_record,
                 colorize=False,
             )
@@ -453,6 +456,7 @@ def setup_logging(
                 output,
                 format=fmt,
                 level=resolved_level,
+                diagnose=False,
                 filter=prepare_log_record if sink == LOG_SINK_STDOUT else library_only,
                 colorize=True,
             )

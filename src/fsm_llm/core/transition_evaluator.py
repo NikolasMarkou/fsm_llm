@@ -352,12 +352,14 @@ class TransitionEvaluator:
         # Evaluate JsonLogic if present
         if condition.logic:
             try:
-                result = evaluate_logic(condition.logic, context)
+                passed = bool(evaluate_logic(condition.logic, context))
                 if self.config.detailed_logging:
+                    # The raw result may be a context value (a bare ``var`` gate):
+                    # log the verdict only.
                     logger.debug(
-                        f"JsonLogic evaluation: {result} for {condition.description}"
+                        f"JsonLogic evaluation: {passed} for {condition.description}"
                     )
-                return bool(result)
+                return passed
             except Exception as e:
                 logger.warning(
                     f"JsonLogic evaluation failed for condition '{condition.description}': {e}"

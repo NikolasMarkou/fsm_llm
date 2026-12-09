@@ -429,7 +429,7 @@ class Classifier:
         if data is not None:
             return data
         raise ClassificationResponseError(
-            f"Failed to parse LLM JSON{cut}.\nResponse: {text[:200]}"
+            f"Failed to parse LLM JSON{cut}. Reply not shown ({len(text)} chars)"
         )
 
     # ----------------------------------------------------------

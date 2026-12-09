@@ -346,6 +346,57 @@ def _clean_logging():
     log_module._file_handler_initialized = before_flag
 
 
+# A function whose module name is ``fsm_llm.leaky``: only a record of the library
+# passes the library sinks. loguru's diagnose prints the names on the failing line.
+_LEAKY_SOURCE = """
+def leak(logger):
+    api_token = "tok-LEAK-DIAGNOSE"
+    try:
+        raise RuntimeError("boom") if api_token else ValueError()
+    except RuntimeError:
+        logger.exception("failed")
+"""
+
+
+class TestSinksNeverShowVariableValues:
+    """Review e2f26d0e concern 2: loguru's ``diagnose`` prints variable values."""
+
+    @pytest.mark.parametrize("fmt", ["human", "json"])
+    def test_a_logged_traceback_holds_no_local_value(
+        self, fmt, capfd, tmp_path, _clean_logging
+    ):
+        from loguru import logger
+
+        from fsm_llm.logging import setup_logging
+
+        log_dir = tmp_path / "logs"
+        _clean_logging.append(setup_logging(sink="stderr", format=fmt, level="DEBUG"))
+        _clean_logging.append(
+            setup_logging(sink="file", format=fmt, level="DEBUG", log_dir=str(log_dir))
+        )
+
+        import importlib.util
+
+        source = tmp_path / "leaky_source" / "leaky.py"
+        source.parent.mkdir()
+        source.write_text(_LEAKY_SOURCE, encoding="utf-8")
+        spec = importlib.util.spec_from_file_location("fsm_llm.leaky", source)
+        leaky = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(leaky)
+        logger.enable("fsm_llm")
+        try:
+            leaky.leak(logger)
+            logger.complete()
+        finally:
+            logger.disable("fsm_llm")
+
+        shown = capfd.readouterr().err + "".join(
+            f.read_text(encoding="utf-8") for f in log_dir.iterdir()
+        )
+        assert "RuntimeError" in shown
+        assert "tok-LEAK-DIAGNOSE" not in shown
+
+
 class TestJsonFileSink:
     """F-HM-02: the JSON file sink writes one valid JSON object per line."""
 

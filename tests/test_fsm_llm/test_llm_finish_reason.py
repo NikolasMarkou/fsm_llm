@@ -265,11 +265,11 @@ class TestStructuredParseNamesTheCut:
             Classifier._extract_response(cut, max_tokens=256)
         assert "cut off at max_tokens=256" in str(exc.value)
 
-    def test_classification_with_stop_keeps_the_old_message(self):
+    def test_classification_with_stop_says_the_size_not_the_reply(self):
         whole = CompletionResponse(kind="final", text="no json", finish_reason="stop")
         with pytest.raises(ClassificationResponseError) as exc:
             Classifier._extract_response(whole, max_tokens=256)
-        assert str(exc.value) == "Failed to parse LLM JSON.\nResponse: no json"
+        assert str(exc.value) == "Failed to parse LLM JSON. Reply not shown (7 chars)"
 
     def test_note_names_the_limit_or_just_the_setting(self):
         assert "max_tokens=77" in cut_off_note(77)

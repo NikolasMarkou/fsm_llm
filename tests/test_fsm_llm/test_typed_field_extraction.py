@@ -554,6 +554,49 @@ class TestSecretValuesStayOutOfTheLog:
         assert "Invalid confidence value" in log
         assert "tok-LEAK" not in log
 
+    def test_a_prose_classifier_reply_is_not_quoted_at_any_catch_site(self):
+        # Plan e2f26d0e review-iter-1 concern 1: the parse error held the first
+        # 200 characters of the reply and both catch sites logged it.
+        class Prose(MockLLM2Interface):
+            def complete(self, request):
+                return CompletionResponse(
+                    kind="final", text="Their password is hunter9-CLS so buy"
+                )
+
+        intent = {
+            "field_name": "user_intent",
+            "intents": [
+                {"name": "buy", "description": "buy"},
+                {"name": "browse", "description": "browse"},
+            ],
+            "fallback_intent": "browse",
+        }
+        fsm = _log_fsm([], targets=("b", "c"))
+        fsm["states"]["a"]["classification_extractions"] = [intent]
+
+        # soft-failing extraction entry, then the tie-break of two transitions
+        api = API.from_definition(fsm, llm_interface=Prose())
+        with _library_log() as lines:
+            conversation_id, _ = api.start_conversation()
+            api.converse("here you go", conversation_id)
+            meta = api.fsm_manager.instances[conversation_id].context.metadata
+        log = "".join(lines)
+        assert "hunter9-CLS" not in log
+        assert "hunter9-CLS" not in json.dumps(meta, default=str)
+        assert "Failed to parse LLM JSON" in log
+
+        # a required entry carries the same message in the raised error
+        intent_required = {**intent}
+        fsm["states"]["a"]["classification_extractions"] = [
+            {**intent_required, "required": True}
+        ]
+        api = API.from_definition(fsm, llm_interface=Prose())
+        with _library_log() as lines:
+            conversation_id, _ = api.start_conversation()
+            with contextlib.suppress(Exception):
+                api.converse("here you go", conversation_id)
+        assert "hunter9-CLS" not in "".join(lines)
+
     def test_classifier_reasoning_is_not_logged(self):
         log, _ = _turn(_Reasoner(), _log_fsm([], targets=("b", "c")))
 
