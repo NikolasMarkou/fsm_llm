@@ -35,6 +35,15 @@ Interface contract:
   ``None`` (a tool is never a frame), ``resolve_primitive`` answers from the LIVE source (a
   tool registered after construction is found), ``subset(names)`` is a new ``ToolTargets``
   over ``tools.subset``.
+- ``with_private_tools(private, resolver, tools) -> ToolSource | None``: the source of a run
+  whose CODE owns private primitives (``FsmBodyExecutable(tools=)``, the reasoning host).
+  ``private`` ``None`` returns *tools* unchanged. Else the shared side is
+  ``tool_source(resolver, tools)``, and the result answers each private name from *private* and
+  every other name from the shared side (``private`` itself when there is none); a call goes to
+  the registry that owns the name, so its own ``execute`` rules apply. ``NameCollisionError``
+  (namespace ``executables``) when a private name is already a shared tool, a mounted tool or a
+  frame target of *resolver*. A tool registered LATER under a private name never takes its
+  place.
 - ``targets_with_tools(targets, tools)``: ``targets`` when set, else ``ToolTargets(tools)``
   when *tools* is set, else ``None``.
 - ``resolve_primitive(resolver, tools, name, *, conversation_id=None)``: the answer of the
@@ -89,6 +98,7 @@ __all__ = [
     "tool_id_problem",
     "tool_source",
     "tools_for",
+    "with_private_tools",
 ]
 
 #: The executable kind of a mounted tool, and its one version.
@@ -394,3 +404,73 @@ def primitive_input_problem(
         if isinstance(options, list | tuple) and value not in options:
             return f"parameter {parameter!r} of tool {name!r} is not one of its options"
     return None
+
+
+# DECISION plan-2026-12-08T223831-e2f26d0e/D-014
+# A private primitive stays in its own registry and the run's source is a union that dispatches by
+# name, private first. Do NOT copy both sides into one new ToolRegistry (the shared side's own
+# `execute` rules, retry, cache and cut, would be lost), do NOT let a shared or mounted tool or an
+# executable of the same name win or merely warn (the body's step would run someone else's code),
+# and do NOT take the private names from the document. See decisions.md D-014.
+class _PrivateTools:
+    """The union ``with_private_tools`` returns: a private name never leaves its own registry."""
+
+    def __init__(self, private: ToolSource, shared: ToolSource) -> None:
+        self._private = private
+        self._shared = shared
+
+    def _owner(self, name: str) -> ToolSource:
+        return self._private if name in self._private else self._shared
+
+    def get(self, name: str) -> Any:
+        return self._owner(name).get(name)
+
+    def list_tools(self) -> list[Any]:
+        shared = self._shared.list_tools()
+        return [
+            *self._private.list_tools(),
+            *(tool for tool in shared if tool.name not in self._private),
+        ]
+
+    def subset(self, names: Iterable[str]) -> _PrivateTools:
+        wanted = list(names)
+        return _PrivateTools(
+            self._private.subset([n for n in wanted if n in self._private]),
+            self._shared.subset([n for n in wanted if n not in self._private]),
+        )
+
+    def execute(self, tool_call: Any, *, gated: bool = False) -> Any:
+        owner = self._owner(tool_call.tool_name)
+        if gated:
+            return owner.execute(tool_call, gated=True)
+        return owner.execute(tool_call)
+
+    def __contains__(self, name: str) -> bool:
+        return name in self._private or name in self._shared
+
+
+def with_private_tools(
+    private: ToolSource | None,
+    resolver: TargetResolver | None,
+    tools: ToolSource | None,
+) -> ToolSource | None:
+    """The tool source of a run with *private* primitives (see the module docstring)."""
+    if private is None:
+        return tools
+    shared = tool_source(resolver, tools)
+    for definition in private.list_tools():
+        name = definition.name
+        taken = shared is not None and name in shared
+        if not taken and resolver is not None:
+            taken = (
+                resolve_primitive(resolver, None, name) is not None
+                or resolver.resolve_target(name) is not None
+            )
+        if taken:
+            raise NameCollisionError(
+                f"{name!r} is a private primitive of this run and also a tool or an "
+                "executable given to it: one name, one thing",
+                namespace="executables",
+                name=name,
+            )
+    return private if shared is None else _PrivateTools(private, shared)

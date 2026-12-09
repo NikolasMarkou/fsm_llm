@@ -865,7 +865,7 @@ fsm_llm.engine.executables.ExecutableRegistry class
   def source_of(self, id: str) -> str | None
   def unpin(self, executable: Executable) -> None
 fsm_llm.engine.executables.FsmBodyExecutable class
-  def __init__(self, envelope: ExecutableEnvelope, *, setup: Callable[[API], None] | None = None, pins: PinSink | None = None, approver: Any = None) -> None
+  def __init__(self, envelope: ExecutableEnvelope, *, setup: Callable[[API], None] | None = None, tools: Any = None, pins: PinSink | None = None, approver: Any = None) -> None
   def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None) -> RunResult
   property capabilities
   property contract

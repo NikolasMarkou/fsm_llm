@@ -6,10 +6,14 @@ whose identity carries both digests.
 
 Interface contract:
 
-- ``FsmBodyExecutable(envelope, *, setup=None, pins=None, approver=None)``: ``envelope`` is a parsed
+- ``FsmBodyExecutable(envelope, *, setup=None, tools=None, pins=None, approver=None)``: ``envelope`` is a parsed
   ``FsmEnvelope``, ``StrategyEnvelope`` or ``ProcedureEnvelope``; ``setup(api)`` is an optional
   seam called once per run on the fresh ``API`` before the conversation starts (the strategy
-  FSMs that need handlers register them there); ``approver`` is the host's ``HumanInTheLoop`` (or an
+  FSMs that need handlers register them there); ``tools`` are the PRIVATE primitives of the
+  executable (a ``ToolRegistry``, checked by ``check_tools``): what a ``call`` state of the body
+  applies and nobody else is offered. Code binds them where it builds the executable, never a
+  document; each run serves them beside the tools of its context (``with_private_tools``: a name
+  on both sides raises ``NameCollisionError`` out of the run). ``approver`` is the host's ``HumanInTheLoop`` (or an
   object shaped like one, ``check_approver``) that decides the flagged tools a ``call`` state of the
   body applies in place: it is host authority bound to the EXECUTABLE, never a field of
   ``RunContext`` (a context carries no approver and no grant) and never read from the document, and
@@ -82,7 +86,11 @@ from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.api import API
 from fsm_llm.engine.context import RunCancelledError, RunContext
 from fsm_llm.engine.kinds.call_inputs import filter_frame_inputs
-from fsm_llm.engine.kinds.primitives import check_approver
+from fsm_llm.engine.kinds.primitives import (
+    check_approver,
+    check_tools,
+    with_private_tools,
+)
 from fsm_llm.llm.failures import reason_of_llm_error
 from fsm_llm.logging import logger
 
@@ -113,11 +121,13 @@ class FsmBodyExecutable:
         envelope: ExecutableEnvelope,
         *,
         setup: Callable[[API], None] | None = None,
+        tools: Any = None,
         pins: PinSink | None = None,
         approver: Any = None,
     ) -> None:
         self.envelope = envelope
         self.setup = setup
+        self.tools = check_tools(tools)
         self.pins = pins
         self.approver = check_approver(approver)
         self.template_identity: str = identity_of(envelope).template_identity or ""
@@ -244,7 +254,7 @@ class FsmInstance:
                 llm_interface=context.resolve_llm(),
                 event_log=context.event_log,
                 targets=context.registry,
-                tools=context.tools,
+                tools=with_private_tools(owner.tools, context.registry, context.tools),
                 approver=owner.approver,
             )
             if owner.setup is not None:

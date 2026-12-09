@@ -2224,6 +2224,11 @@
       "delta": -1,
       "reason": "plan e2f26d0e step 3: agents/meta_tools.py and agents/composition.py are deleted (create_*_tools, default_llm_judge, react_worker_factory). The rule of 89b03f61 D-013 (one lock per builder around a tool body) and of 876e7164 D-006 (the judge wraps provider errors as EvaluationError) bound only that code; the rule of 944e2692 D-007 (no second provider path) is held by the one-LLM-layer contract of .importlinter",
       "token": "plan-2026-10-02T052921-89b03f61/D-013"
+    },
+    {
+      "delta": 1,
+      "reason": "step 6.2: new anchor on the private tool union",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-014"
     }
   ]
 }
