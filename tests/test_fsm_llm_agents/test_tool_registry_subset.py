@@ -19,8 +19,8 @@ from fsm_llm.agents import (
     ReactAgent,
     RetryingToolRegistry,
 )
-from fsm_llm.agents.reasoning_react import _ReasonToolRegistry
 from fsm_llm.agents.semantic_tools import SemanticToolRegistry
+from fsm_llm.agents.tool_registries import OverlayToolRegistry
 from fsm_llm.agents.tools import flagged_tool_names
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.testing import ScriptedLLM
@@ -356,10 +356,10 @@ class TestSemanticToolRegistrySubset:
 
 
 class TestReasonToolRegistrySubset:
-    def _view(self) -> tuple[_ReasonToolRegistry, list[int]]:
+    def _view(self) -> tuple[OverlayToolRegistry, list[int]]:
         runs: list[int] = []
         base = _with_failing_tool(RetryingToolRegistry(max_retries=2), runs)
-        view = _ReasonToolRegistry(base)
+        view = OverlayToolRegistry(base)
         view.register_function(
             lambda **kw: "reasoned", name="reason", description="d", parameter_schema={}
         )
@@ -368,7 +368,7 @@ class TestReasonToolRegistrySubset:
     def test_the_base_wrapper_policy_is_kept(self):
         view, runs = self._view()
         narrowed = view.subset(["boom", "reason"])
-        assert type(narrowed) is _ReasonToolRegistry
+        assert type(narrowed) is OverlayToolRegistry
         assert type(narrowed._base) is RetryingToolRegistry
         assert narrowed._base is not view._base
         assert narrowed._base._max_retries == 2
@@ -403,7 +403,7 @@ class TestEveryRegistryClassHasARow:
             CachingToolRegistry,
             RetryingToolRegistry,
             SemanticToolRegistry,
-            _ReasonToolRegistry,
+            OverlayToolRegistry,
         }
         found: set[type] = set()
 

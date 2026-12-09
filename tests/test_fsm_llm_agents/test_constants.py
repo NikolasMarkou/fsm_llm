@@ -3,30 +3,12 @@ from __future__ import annotations
 """Tests for fsm_llm.agents.constants module."""
 
 from fsm_llm.agents.constants import (
-    AgentStates,
     ContextKeys,
     Defaults,
     ErrorMessages,
     HandlerNames,
     LogMessages,
 )
-
-
-class TestAgentStates:
-    """Tests for AgentStates constants."""
-
-    def test_states_are_strings(self):
-        assert isinstance(AgentStates.THINK, str)
-        assert isinstance(AgentStates.ACT, str)
-        assert isinstance(AgentStates.CONCLUDE, str)
-
-    def test_states_are_unique(self):
-        states = {
-            AgentStates.THINK,
-            AgentStates.ACT,
-            AgentStates.CONCLUDE,
-        }
-        assert len(states) == 3
 
 
 class TestContextKeys:
@@ -63,11 +45,12 @@ class TestHandlerNames:
     """Tests for HandlerNames constants."""
 
     def test_names_are_unique(self):
-        names = {
-            HandlerNames.TOOL_EXECUTOR,
-            HandlerNames.ITERATION_LIMITER,
-        }
-        assert len(names) == 2
+        names = [
+            v
+            for k, v in vars(HandlerNames).items()
+            if not k.startswith("_") and isinstance(v, str)
+        ]
+        assert len(names) == len(set(names))
 
 
 class TestErrorMessages:

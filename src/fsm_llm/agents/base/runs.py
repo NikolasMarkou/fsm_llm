@@ -360,31 +360,14 @@ class RunsMixin(_AgentSurface):
                 raise
             raise error from exc
 
-    def _prepare_run_api(
-        self, fsm_def: dict[str, Any], agent_type: str, handlers: Any
-    ) -> API:
+    def _prepare_run_api(self, fsm_def: dict[str, Any], agent_type: str) -> API:
         """The API of one run: built from *fsm_def*, with the pattern's handlers
         and the lifecycle handlers registered.
 
-        Shared by ``_standard_run`` and ``_standard_run_stream``; *handlers* is
-        the call-local handler-state object of ``_standard_run`` (see there).
+        Shared by ``_standard_run`` and ``_standard_run_stream``.
         """
         api = self._create_api(fsm_def)
-        # DECISION plan-2026-09-12T065608-089d0ec7/D-014
-        # Do NOT collapse this to an unconditional `self._register_handlers(api,
-        # handlers)` — most subclasses' `_register_handlers(self, api)` override
-        # takes only one argument, and only parallel_react.py's
-        # override accepts (and requires) `handlers`. The abstract base
-        # signature is deliberately left at `(self, api)` (LSP: subclasses
-        # may only WIDEN with optional params, not the base), so this
-        # 2-argument call is only type-correct for the subclasses that
-        # actually declare it — hence the `type: ignore[call-arg]` below,
-        # guarded by the same `handlers is not None` runtime check those
-        # subclasses require. See decisions.md D-014.
-        if handlers is not None:
-            self._register_handlers(api, handlers)  # type: ignore[call-arg]
-        else:
-            self._register_handlers(api)
+        self._register_handlers(api)
         self._register_lifecycle_handlers(api, agent_type)
         return api
 
@@ -395,12 +378,11 @@ class RunsMixin(_AgentSurface):
         context: dict[str, Any],
         agent_type: str,
         max_iterations: int | None = None,
-        handlers: Any = None,
     ) -> Iterator[str]:
         """The sync name of ``_astandard_run_stream``, the one body (lazy as it is)."""
         return iterate_sync(
             self._astandard_run_stream(
-                task, fsm_def, context, agent_type, max_iterations, handlers
+                task, fsm_def, context, agent_type, max_iterations
             )
         )
 
@@ -411,17 +393,16 @@ class RunsMixin(_AgentSurface):
         context: dict[str, Any],
         agent_type: str,
         max_iterations: int | None = None,
-        handlers: Any = None,
     ) -> AsyncGenerator[str, None]:
         """Streaming variant of ``_standard_run``.
 
         Runs the same FSM on ``API.run_until_terminal_stream`` and streams
         each speaking state's reply (silent states yield nothing). Yields raw
         text only; use ``run()`` for the ``AgentResult``/trace. Errors are
-        wrapped like ``_standard_run``'s. ``handlers``: see there.
+        wrapped like ``_standard_run``'s.
         """
         start_time = time.monotonic()
-        api = self._prepare_run_api(fsm_def, agent_type, handlers)
+        api = self._prepare_run_api(fsm_def, agent_type)
 
         try:
             conv_id, greeting = await acall(api, "start_conversation", context)
@@ -463,7 +444,6 @@ class RunsMixin(_AgentSurface):
         max_iterations: int | None = None,
         extra_answer_keys: list[str] | None = None,
         execution_evidence_keys: list[str] | None = None,
-        handlers: Any = None,
         judged: bool = False,
         success_keys: list[str] | None = None,
     ) -> AgentResult:
@@ -477,7 +457,6 @@ class RunsMixin(_AgentSurface):
                 max_iterations,
                 extra_answer_keys,
                 execution_evidence_keys,
-                handlers,
                 judged,
                 success_keys,
             )
@@ -492,7 +471,6 @@ class RunsMixin(_AgentSurface):
         max_iterations: int | None = None,
         extra_answer_keys: list[str] | None = None,
         execution_evidence_keys: list[str] | None = None,
-        handlers: Any = None,
         judged: bool = False,
         success_keys: list[str] | None = None,
     ) -> AgentResult:
@@ -510,17 +488,12 @@ class RunsMixin(_AgentSurface):
             max_iterations: Overrides ``config.max_iterations`` for the step ceiling.
             extra_answer_keys: Context keys the answer is read from, before the replies.
             execution_evidence_keys: Planner mode: success needs evidence under these keys.
-            handlers: Optional call-local handler state, made fresh by the caller's ``run()`` and
-                passed to ``_register_handlers`` as a second positional argument, which that
-                override MUST accept. It is a parameter so that per-run state never goes through a
-                ``self`` attribute, where overlapping runs would race on it. With ``None`` the
-                override is called as ``(api)``.
             judged: See ``_forced_stop_reason``.
             success_keys: Keys whose non-empty value proves a result (default
                 ``extra_answer_keys``), for a pattern whose answer is not read from them.
         """
         start_time = time.monotonic()
-        api = self._prepare_run_api(fsm_def, agent_type, handlers)
+        api = self._prepare_run_api(fsm_def, agent_type)
 
         try:
             responses, final_context, iteration = await acall(

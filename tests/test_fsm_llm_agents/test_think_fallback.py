@@ -124,14 +124,17 @@ def _build(agent_cls):
 _TWO_STATE_BOUND = 2 * MAX_ITERATIONS - 1
 _REFLEXION_BOUND = 4 * 4
 _HARD_CEILING = 3 * MAX_ITERATIONS
-# ``react`` and ``reflexion`` are graphs since plan b6b24aef step 5, and ``reasoning_react`` is the graph
-# ``react`` (the handler loop above is the history of the 2-state and reflexion bounds, still the bound of
-# ``parallel_react``). A
+# ``react`` and ``reflexion`` are graphs since plan b6b24aef step 5, ``reasoning_react`` is the graph
+# ``react`` and ``parallel_react`` a graph since plan e2f26d0e step 10.2 (the handler loop above is the
+# history of the 2-state and reflexion bounds). A
 # graph think turn is several engine steps (seed, think, select, no_tool, ...), so its bounds are measured
 # in engine steps: the run stalls after three tool-free turns (react 14 steps) or, for reflexion, after
 # the evaluate and reflect states of each (20), and the hard ceiling is the graph's own step budget.
 _GRAPH_REACT_BOUND = 14
 _GRAPH_REFLEXION_BOUND = 20
+# parallel_react: the start, then a think and a select per turn, and the limiter stops it after
+# ``MAX_ITERATIONS`` think turns
+_GRAPH_PARALLEL_BOUND = 2 * MAX_ITERATIONS + 1
 _GRAPH_CEILING = graph_step_ceiling(MAX_ITERATIONS)[0]
 
 _CASES = [
@@ -154,7 +157,7 @@ _CASES = [
     pytest.param(
         _build(ParallelReactAgent),
         _PARALLEL_MISSING,
-        _TWO_STATE_BOUND,
+        _GRAPH_PARALLEL_BOUND,
         id="parallel-missing",
     ),
     pytest.param(
@@ -203,7 +206,7 @@ class TestThinkNeverBlocks:
 
         assert result.answer
         graph = request.node.callspec.id.startswith(
-            ("react-", "reflexion-", "reasoning_react-")
+            ("react-", "reflexion-", "reasoning_react-", "parallel-")
         )
         assert max_loops < (_GRAPH_CEILING if graph else _HARD_CEILING)
         assert loops <= max_loops, (
@@ -217,7 +220,7 @@ class TestThinkNeverBlocks:
         result, loops = _run_and_count(_build(ParallelReactAgent), _PARALLEL_EMPTY)
 
         assert result.answer
-        assert loops <= _TWO_STATE_BOUND
+        assert loops <= _GRAPH_PARALLEL_BOUND
 
 
 # D-002 review concern 3: an unknown tool name is not evidence. It must take

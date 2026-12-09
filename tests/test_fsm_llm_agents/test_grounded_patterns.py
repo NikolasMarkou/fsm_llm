@@ -20,7 +20,6 @@ from types import SimpleNamespace
 import pytest
 
 from fsm_llm import typed_field_extraction
-from fsm_llm.agents.base.loop import make_fresh_keys_handler
 from fsm_llm.agents.constants import ContextKeys, StopReason
 from fsm_llm.agents.debate import DebateAgent
 from fsm_llm.agents.fsm_definitions import loop_field_context_keys
@@ -34,6 +33,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationRequest,
 )
 from fsm_llm.engine.api.conversation import API
+from fsm_llm.handlers import clear_keys_on_entry
 from fsm_llm.testing import PromptGroundedLLM, state_in_prompt
 from tests.conftest import network_exempt
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
@@ -473,9 +473,9 @@ class TestTypedFieldExtraction:
         )
         if refresh:
             api.register_handler(
-                api.create_handler("fresh_critique")
-                .on_state_entry("produce")
-                .do(make_fresh_keys_handler(["critique"]))
+                clear_keys_on_entry(
+                    ["critique"], state="produce", name="fresh_critique"
+                )
             )
 
         api.advance(conv_id)  # produce -> check
@@ -1197,19 +1197,13 @@ class TestReactLoop:
         # LOOP-17: the message named max_iterations, not the ceiling hit.
         from fsm_llm import RunBudgetExceededError
         from fsm_llm.agents import AgentConfig, ReactAgent
+        from fsm_llm.agents.base.agent import BaseAgent
         from fsm_llm.agents.exceptions import BudgetExhaustedError
-        from fsm_llm.agents.parallel_react import ParallelReactAgent
 
-        # a plain loop (parallel_react): three engine steps per think turn
-        plain = ParallelReactAgent(
-            tools=_lookup_registry([]),
-            config=AgentConfig(max_iterations=2),
-            llm_interface=PromptGroundedLLM(),
-        )
-        error = plain._budget_error(RunBudgetExceededError("steps", 6, 6))
-        assert isinstance(error, BudgetExhaustedError)
-        assert error.limit == 6
-        assert "max_iterations 2 x FSM_BUDGET_MULTIPLIER 3" in str(error)
+        # the base rule, still the one of a pattern that is no graph: three engine steps per loop turn
+        ceiling, formula = BaseAgent._step_ceiling(None, 2)  # type: ignore[arg-type]
+        assert ceiling == 6
+        assert formula == "max_iterations 2 x FSM_BUDGET_MULTIPLIER 3"
 
         # the graph react: eight engine steps per iteration and a margin of sixteen
         graph = ReactAgent(
@@ -3259,9 +3253,8 @@ class TestSuccessReflectsWhoConcluded:
     # -- Framework keys are handler-only on every agent FSM --
 
     def test_every_agent_fsm_declares_the_framework_keys_handler_only(self):
-        from fsm_llm.agents import ReactAgent, ToolRegistry
+        from fsm_llm.agents import ReactAgent
         from fsm_llm.agents.definitions import ChainStep
-        from fsm_llm.agents.parallel_react import build_parallel_react_fsm
         from tests import pattern_fsms as pf
 
         registry = _lookup_registry([])
@@ -3286,7 +3279,7 @@ class TestSuccessReflectsWhoConcluded:
                 ],
             ),
             pf.build_maker_checker_fsm("make", "check"),
-            build_parallel_react_fsm(ToolRegistry(), "t"),
+            pf.build_parallel_react_fsm(registry, "t"),
         ]
         for fsm in defs:
             listed = set(fsm.get("handler_only_keys") or [])

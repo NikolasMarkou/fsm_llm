@@ -42,6 +42,8 @@ A ninth deliberate delta (plan e2f26d0e step 6.4, D-017 of that plan): the class
 
 A tenth deliberate delta (plan e2f26d0e step 6.5, D-018 of that plan): `ReasoningEngine` is gone and a solve is `solve`. `PG-reasoning` `stream_ok` was removed (no streaming solve); the other `PG-reasoning` cases lost `default_steps`, gained `result.status`, show a hooked run loop (`runs[0].hook`, `steps`), and the two spent budgets are results where they were errors; the three `solve_*` cases of `PG-adapters` show kind `fsm`, both identities and the output name `final_solution`. Every request hash and event is equal.
 
+An eleventh deliberate delta (plan e2f26d0e step 10.2, D-042 to D-044 of that plan): `ParallelReactAgent` is the graph file `patterns/parallel_react.json` (a `parallel` map over the model's tool calls and a private tool that records the batch), so `PG-agent` `parallel_react_ok` was rewritten in place from the tree and only that case: its events, requests and run loop steps are those of a graph run (`runs[0].max_steps` 56 and ten hooked steps against 15 and three), and `result.context_keys` gained `call_result` (the record call state, as in the `react` graph). The answer, the status, the stop reason, the iteration count and the tool calls are equal to the base.
+
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
 acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
 ``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a

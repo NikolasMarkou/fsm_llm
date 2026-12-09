@@ -36,6 +36,8 @@ Interface contract:
 
 What a run of such a template is given as its tools:
 
+- ``tool_targets(registry) -> list[str]``: the names alone, for a file that runs its tools in a ``parallel``
+  state (``parallel_react``) and reads them as the option ``tool_targets``. Same refusals as ``tool_options``.
 - ``records_results(envelope) -> bool``: the file reads its tool calls from the ``tools`` option, so
   the value of a call is only recorded as text (an observation, a trace entry). Pure, never raises.
 - ``ShownResults(registry)``: a view of *registry* as an engine tool source. Every lookup reads
@@ -61,7 +63,13 @@ from fsm_llm.core.definitions.limits import ARRIVAL_MAX_KEYS
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry, ToolResult
 
-__all__ = ["UNSHOWABLE_RESULT", "ShownResults", "records_results", "tool_options"]
+__all__ = [
+    "UNSHOWABLE_RESULT",
+    "ShownResults",
+    "records_results",
+    "tool_options",
+    "tool_targets",
+]
 
 #: What is recorded for a successful call whose value cannot be written as text.
 UNSHOWABLE_RESULT = "The tool ran, but its result could not be shown as text."
@@ -174,6 +182,34 @@ def _arguments(parameters: list[dict[str, Any]]) -> dict[str, Any] | None:
     return {"if": [{"or": absent}, "missing", built]} if absent else built
 
 
+def _definitions(registry: ToolRegistry) -> list[ToolDefinition]:
+    definitions = registry.list_tools()
+    if len(definitions) > MAX_EXPAND_ITEMS:
+        raise AgentError(
+            f"a graph pattern takes at most {MAX_EXPAND_ITEMS} tools "
+            f"({len(definitions)} given)"
+        )
+    return definitions
+
+
+def _target_name(name: Any) -> str:
+    if not isinstance(name, str) or not _TOOL_NAME.fullmatch(name):
+        raise AgentError(
+            f"tool {str(name)[:60]!r} is not [A-Za-z0-9][A-Za-z0-9_-]* (its name is a "
+            "call target of the graph): rename the tool"
+        )
+    return name
+
+
+def tool_targets(registry: ToolRegistry | None) -> list[str]:
+    """The ``tool_targets`` option of *registry*: the tool names, in registry order, each a ``call``
+    target. ``AgentError`` for no or an empty registry, for more tools than the expander takes and
+    for a name that is no target. Pure."""
+    if registry is None or len(registry) == 0:
+        raise AgentError("a graph pattern needs at least one tool")
+    return [_target_name(d.name) for d in _definitions(registry)]
+
+
 def tool_options(
     registry: ToolRegistry | None, *, allow_empty: bool = False
 ) -> list[dict[str, Any]]:
@@ -187,20 +223,9 @@ def tool_options(
         if allow_empty:
             return []
         raise AgentError("a graph pattern needs at least one tool")
-    definitions = registry.list_tools()
-    if len(definitions) > MAX_EXPAND_ITEMS:
-        raise AgentError(
-            f"a graph pattern takes at most {MAX_EXPAND_ITEMS} tools "
-            f"({len(definitions)} given)"
-        )
     out: list[dict[str, Any]] = []
-    for definition in definitions:
-        name = definition.name
-        if not isinstance(name, str) or not _TOOL_NAME.fullmatch(name):
-            raise AgentError(
-                f"tool {str(name)[:60]!r} is not [A-Za-z0-9][A-Za-z0-9_-]* (its name is a "
-                "call target of the graph): rename the tool"
-            )
+    for definition in _definitions(registry):
+        name = _target_name(definition.name)
         parameters = _parameters(name, definition.parameter_schema)
         # DECISION plan-2026-12-07T050529-791517ca/D-017
         # A graph records these NAMES only, so the recorded texts of react.json and reflexion.json must

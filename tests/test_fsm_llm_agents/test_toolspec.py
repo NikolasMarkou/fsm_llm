@@ -547,13 +547,13 @@ class TestPolicyGatedToolIsNotRetried:
 
 
 def _execute_implementations() -> list[type[ToolRegistry]]:
-    from fsm_llm.agents.reasoning_react import _ReasonToolRegistry
+    from fsm_llm.agents.tool_registries import OverlayToolRegistry
 
     return [
         ToolRegistry,
         CachingToolRegistry,
         RetryingToolRegistry,
-        _ReasonToolRegistry,
+        OverlayToolRegistry,
     ]
 
 
@@ -595,11 +595,11 @@ class TestGatedKeyword:
         assert runs == ["9"] * 4  # max_retries=2 by default: 3 more runs
 
     def test_reason_registry_passes_gated_to_the_callers_registry(self):
-        from fsm_llm.agents.reasoning_react import _ReasonToolRegistry
+        from fsm_llm.agents.tool_registries import OverlayToolRegistry
 
         runs: list[str] = []
         base = _failing_registry(runs, annotations=ToolAnnotations(idempotent=True))
-        view = _ReasonToolRegistry(base)
+        view = OverlayToolRegistry(base)
         view.execute(_CALL, gated=True)
         assert runs == ["9"]
         view.execute(_CALL)
@@ -869,17 +869,13 @@ class TestRefParametersKeepTheirType:
 
 
 class TestAgentsThatNeverPassGatedRunOldRegistries:
-    """D-033 says REWOO, ParallelReact and native_fc call ``execute(call)``
-    and so accept an override written against the old signature."""
+    """D-033 says REWOO and native_fc call ``execute(call)`` and so accept an override written
+    against the old signature (ParallelReact's tools run in the engine, which passes ``gated=``)."""
 
-    def test_parallel_react_runs_the_old_registry_tool(self):
-        ran: list[str] = []
-
-        class _Recording(_OldRegistry):
-            def execute(self, tool_call: ToolCall) -> ToolResult:  # type: ignore[override]
-                ran.append(tool_call.tool_name)
-                return super().execute(tool_call)
-
+    def test_parallel_react_refuses_the_old_registry_at_the_start_of_a_run(self):
+        """Its tools are run by the engine, which passes ``gated=`` (plan e2f26d0e step 10.2), so an
+        override written against the old signature is refused before any model call, as for the
+        graph react."""
         llm = PromptGroundedLLM(
             facts={
                 "tool_calls": (
@@ -889,13 +885,13 @@ class TestAgentsThatNeverPassGatedRunOldRegistries:
             }
         )
         agent = ParallelReactAgent(
-            _with_tool(_Recording()),
+            _with_tool(_OldRegistry()),
             config=AgentConfig(model="m", max_iterations=2),
             llm_interface=llm,
         )
-        agent.run("echo hi")
-        assert llm.requests, "the run made no model call"
-        assert "echo" in ran
+        with pytest.raises(AgentError, match="gated"):
+            agent.run("echo hi")
+        assert not llm.requests, "the refusal comes before any model call"
 
     @pytest.mark.parametrize(
         "build",

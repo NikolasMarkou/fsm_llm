@@ -28,7 +28,6 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from fsm_llm.agents import build_parallel_react_fsm
 from fsm_llm.agents import fsm_definitions as fd
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import ChainStep
@@ -196,27 +195,22 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
         ),
         True,
     ),
-    # parallel react (exported from the package, not only the module)
-    "parallel_react": (lambda: build_parallel_react_fsm(_registry(*_TOOLS)), True),
+    # parallel react (a graph template, plan e2f26d0e step 10.2)
+    "parallel_react": (lambda: pf.build_parallel_react_fsm(_registry(*_TOOLS)), True),
     "parallel_react_schema_keys": (
-        lambda: build_parallel_react_fsm(
+        lambda: pf.build_parallel_react_fsm(
             _registry(*_TOOLS), _TASK, output_schema=_Out, context_keys=_KEYS
         ),
         True,
     ),
     "parallel_react_non_model_schema": (
-        lambda: build_parallel_react_fsm(_registry("search"), output_schema=dict),
+        lambda: pf.build_parallel_react_fsm(_registry("search"), output_schema=dict),
         True,
     ),
     # shared pieces
     "loop_field_context_keys": (lambda: fd.loop_field_context_keys(), False),
     "loop_field_context_keys_extra": (
         lambda: fd.loop_field_context_keys(("a", ContextKeys.TASK, "b", "a")),
-        False,
-    ),
-    "conclude_logic": (lambda: fd.conclude_on_evidence_logic(), False),
-    "conclude_logic_flag": (
-        lambda: fd.conclude_on_evidence_logic(ContextKeys.EVALUATION_PASSED),
         False,
     ),
     "flag_condition": (lambda: _common._flag_condition("flag", "A flag"), False),

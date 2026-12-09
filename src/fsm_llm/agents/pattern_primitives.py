@@ -3,7 +3,7 @@
 A graph document holds no code. The private primitives are ``rewoo_execute`` (``rewoo_plan``),
 ``plan_execute_describe`` and ``plan_execute_check`` (``plan_execute_steps``), ``orchestrator_delegate``
 (``orchestrator_workers``), ``adapt_subtasks`` (``adapt_subtasks``), ``self_consistency_sample`` and
-``self_consistency_vote`` (``self_consistency_steps``) and ``native_fc_turn``, ``native_fc_forced`` and
+``self_consistency_vote`` (``self_consistency_steps``), ``parallel_react_record`` (``parallel_react_steps``) and ``native_fc_turn``, ``native_fc_forced`` and
 ``native_fc_repair`` (``native_fc_turns``). What a pattern did in a handler (read context keys, compute, write
 context keys) it does as a TOOL that one ``call`` or ``parallel`` state applies after the turn committed
 (``engine/api/primitive_run.py``, ``engine/api/parallel_run.py``). Such a tool is private: it lives in a registry of the run's own
@@ -23,15 +23,19 @@ Interface contract:
 - ``primitive_writes(envelope) -> frozenset[str]``: the context keys those primitives write. They are
   run outputs a caller may not seed (the loader refuses them in ``handler_only_keys``, being ``returns``).
 - ``primitive_registry(agent, *, timeout_seconds=None) -> ToolRegistry``: a NEW registry of exactly
-  those tools, bound to the agent of one run. ``AgentError`` when a primitive needs the run's tools
-  and the agent has none.
+  those tools, bound to the agent of one run, over a live view of the agent's own registry when a
+  primitive is ``beside_tools`` (the file applies them in a ``parallel`` state: ``parallel_react``). ``AgentError``
+  when a primitive needs the run's tools and the agent has none; ``NameCollisionError`` for an agent tool
+  named like a private one.
 - ``failed_critical_call(api, conversation_id, names, scope) -> Exception | None``: for a finished call of a
   CRITICAL primitive of *names* that did not end ``ok``, the error the run ends with: the one its body
   raised (kept in the attempt's scope) or an ``AgentError`` naming the target and the reason.
 - ``drop_record_value(api, conversation_id, names)``: removes ``value`` from the ``call_result`` record
   of a finished call of one of *names*. What the primitive returned is already in the context keys of
-  ``returns``; the record would hold a second copy in the result's final context. Writes nothing else
-  and nothing for another record.
+  ``returns``; the record would hold a second copy in the result's final context. For ``RECORD_TOOL``
+  it also removes ``value`` from the ``parallel_result`` record of the batch the tool recorded: the
+  observations hold those results cut to their cap, and a conclude reply would otherwise carry every
+  result twice. Writes nothing else and nothing for another record.
 """
 
 from __future__ import annotations
@@ -46,6 +50,7 @@ from fsm_llm.agents.base import pattern_run_output_keys, run_owned_keys
 from fsm_llm.agents.constants import ContextKeys, Defaults, NativeFCContextKeys
 from fsm_llm.agents.native_fc_turns import check_repair, run_forced, run_turn
 from fsm_llm.agents.orchestrator_workers import delegate_to_workers
+from fsm_llm.agents.parallel_react_steps import BATCH_STEPS, record_batch
 from fsm_llm.agents.plan_execute_steps import (
     PLAN_RUN,
     REPLANS,
@@ -59,6 +64,7 @@ from fsm_llm.agents.rewoo_plan import execute_plans
 from fsm_llm.agents.run_guards import run_holder
 from fsm_llm.agents.run_hooks.seam import RUN_DEADLINE, RUN_SEED
 from fsm_llm.agents.self_consistency_steps import take_sample, tally
+from fsm_llm.agents.tool_registries import OverlayToolRegistry
 from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
@@ -66,6 +72,8 @@ from fsm_llm.core.definitions import (
     AgentError,
 )
 from fsm_llm.core.definitions.executable import PatternEnvelope
+from fsm_llm.core.definitions.limits import DEFAULT_PARALLEL_RESULT_KEY
+from fsm_llm.core.names import NameCollisionError
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.tools import ToolRegistry, require_int_limit
 from fsm_llm.tools.models import handler_tool
@@ -82,6 +90,7 @@ __all__ = [
     "NATIVE_REPAIR_TOOL",
     "NATIVE_TURN_TOOL",
     "PLAN_TOOL",
+    "RECORD_TOOL",
     "SAMPLE_TOOL",
     "VOTE_TOOL",
     "applied_primitives",
@@ -106,6 +115,8 @@ ADAPT_TOOL = "adapt_subtasks"
 #: The primitives of ``patterns/self_consistency.json``: one sample (a branch of its fan-out) and the vote.
 SAMPLE_TOOL = "self_consistency_sample"
 VOTE_TOOL = "self_consistency_vote"
+#: The primitive of ``patterns/parallel_react.json``: write down what a batch of tools returned.
+RECORD_TOOL = "parallel_react_record"
 #: The primitives of ``patterns/native_fc.json``: apply the reply of each of its three model turns.
 NATIVE_TURN_TOOL = "native_fc_turn"
 NATIVE_FORCED_TOOL = "native_fc_forced"
@@ -128,6 +139,8 @@ class _Primitive(NamedTuple):
     callables: tuple[str, ...] = ()
     #: a call of it that does not end ``ok`` ends the run with its error
     critical: bool = False
+    #: the file applies the agent's own tools too (a ``parallel`` state): they join its registry
+    beside_tools: bool = False
 
 
 def _tools_of(agent: PatternAgent, name: str) -> ToolRegistry:
@@ -219,6 +232,34 @@ def _bind_native_turn(agent: PatternAgent) -> _Body:
 _NATIVE = NativeFCContextKeys
 
 _PRIMITIVES: Mapping[str, _Primitive] = {
+    # DECISION plan-2026-12-08T223831-e2f26d0e/D-042
+    # The tools of a batch are run by the engine (a `parallel` state), never by this body: it only writes
+    # down the entries the state recorded. The agent's tools are COPIED into the registry beside it
+    # (`beside_tools`), so a model can name only the closed list of the option `tool_targets`; do NOT run
+    # the tools here (a second dispatch path with its own pool), do NOT let the body read the model's
+    # unfiltered `tool_calls` (a call to a name the run lacks is dropped by the graph) and do NOT mark it
+    # `runs_tools=False` (a flagged tool has no approval path in a `parallel` state). The rules the handler
+    # loop held live in `patterns/parallel_react.json` as data and are pinned by tests: the unconditional
+    # `think -> select` fallback (D-002 of plan 3e4eb3e5), the conclude edge that needs evidence or a forced
+    # stop (D-008 of plan c1d5bfbc), the unknown name that is a no-tool call (D-006 of plan bae35b90).
+    # See decisions.md D-042.
+    RECORD_TOOL: _Primitive(
+        reads=(
+            "batch",
+            "batch_results",
+            ContextKeys.OBSERVATIONS,
+            "trace",
+        ),
+        writes=(
+            ContextKeys.OBSERVATIONS,
+            BATCH_STEPS,
+            ContextKeys.OBSERVATION_COUNT,
+            ContextKeys.TOOL_STATUS,
+        ),
+        bind=lambda agent: record_batch,
+        description="Write down what a batch of tools returned.",
+        beside_tools=True,
+    ),
     NATIVE_TURN_TOOL: _Primitive(
         reads=(
             _NATIVE.MODEL_REPLY,
@@ -456,8 +497,19 @@ def primitive_registry(
     agent: PatternAgent, *, timeout_seconds: float | None = None
 ) -> ToolRegistry:
     """A new registry of the private primitives of *agent*'s file (see the module text)."""
-    registry = ToolRegistry()
-    for name in applied_primitives(agent.envelope):
+    names = applied_primitives(agent.envelope)
+    # the agent's own tools stay on the agent's registry (a live view: a cache or a retry keeps its
+    # behaviour, a tool's flag is read where it runs); the primitives are registered beside them
+    registry: ToolRegistry = ToolRegistry()
+    if agent.tools is not None and any(_PRIMITIVES[n].beside_tools for n in names):
+        # the view resolves a name the agent's registry holds to the agent's registry, so a tool of
+        # the host named like a private one must be refused here, never let shadow it
+        if taken := sorted(n for n in names if n in agent.tools):
+            raise NameCollisionError(
+                f"the tool name {taken[0]!r} of the agent is taken by a private tool of the pattern"
+            )
+        registry = OverlayToolRegistry(agent.tools)
+    for name in names:
         primitive = _PRIMITIVES[name]
         body = primitive.bind(agent)
         if primitive.critical and agent._scope is not None:
@@ -521,12 +573,21 @@ def failed_critical_call(
 def drop_record_value(api: Any, conversation_id: str, names: Sequence[str]) -> None:
     """Remove the returned value from the record of a private call (see the module text)."""
     record = _record(api, conversation_id, names)
-    if record is not None and "value" in record:
-        api.update_context(
-            conversation_id,
-            {
-                DEFAULT_CALL_RESULT_KEY: {
-                    k: v for k, v in record.items() if k != "value"
-                }
-            },
+    if record is None:
+        return
+    update: dict[str, Any] = {}
+    if "value" in record:
+        update[DEFAULT_CALL_RESULT_KEY] = {
+            k: v for k, v in record.items() if k != "value"
+        }
+    if RECORD_TOOL in names:
+        raw = api.fsm_manager.copy_raw_context_data(
+            api.get_sub_conversation_id(conversation_id)
         )
+        batch = raw.get(DEFAULT_PARALLEL_RESULT_KEY) if raw else None
+        if isinstance(batch, dict) and "value" in batch:
+            update[DEFAULT_PARALLEL_RESULT_KEY] = {
+                k: v for k, v in batch.items() if k != "value"
+            }
+    if update:
+        api.update_context(conversation_id, update)

@@ -222,7 +222,7 @@ class ToolRegistry:
                                       ``auto_embed``; the vectors of the kept tools are
                                       copied (no embedding call), so ``retrieve`` ranks the
                                       subset only; a tool with no vector is embedded lazily
-        ``_ReasonToolRegistry``       its base registry is narrowed by this same rule (so a
+        ``OverlayToolRegistry``        its base registry is narrowed by this same rule (so a
                                       wrapper base keeps its policy) and the ``reason`` tool
                                       stays when it is named
         another subclass              ``type(self)()``, unless it overrides ``_empty_like``

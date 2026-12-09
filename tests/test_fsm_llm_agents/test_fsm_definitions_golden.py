@@ -19,6 +19,10 @@ six intermediate states (orchestrate, delegate, collect; attempt, assess,
 decompose) lost their ``response_instructions``. The dicts were diffed before
 the re-pin: only those six fields changed, nothing else.
 
+Plan e2f26d0e step 10.2: ``conclude_on_evidence_logic`` left with the code-backed ``parallel_react`` loop, so its two
+rows (``conclude_logic``, ``conclude_logic_flag``) are gone with it; the rule lives in the file
+``patterns/parallel_react.json`` and ``react.json`` as data.
+
 Re-pinned once for the static description (plan a555dcfe step 2, D-002 and
 D-008): ``finalize`` now takes the description as given (no task, no 200
 character slice), so its row is the new call and ``finalize_default_description``
@@ -40,14 +44,6 @@ from tests.executables_corpus import CASES, INDEX_PATH, canonical_sha256
 #: ``tests/test_fsm_llm/test_executables_corpus.py``; their rows were dropped here (plan
 #: ace7a8c8 step 4, G2.3) after a one by one comparison found every literal equal.
 _GOLDEN: dict[str, tuple[str, str]] = {
-    "conclude_logic": (
-        "0dbd0c38d9d910979b5f2eb9b3ea6370e0969b8d1eabd43b6cba0618f3b1e529",
-        "",
-    ),
-    "conclude_logic_flag": (
-        "9f44111b718849d4ed185fdab4d43b81907baa958b5883fef9703e763388dae3",
-        "",
-    ),
     "finalize": (
         "9d033e00d6acae19a449f06be01023fbca418ad1c5e0f655eb6658501a6fd7dd",
         "",

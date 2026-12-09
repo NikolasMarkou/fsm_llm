@@ -216,22 +216,40 @@ class TestToolInputIsRedacted:
 class TestSiblingExecutors:
     """The same redaction on every other executor that records tool input."""
 
-    def test_parallel_react_dispatch(self):
-        tool = _Tool()
-        agent = ParallelReactAgent(
-            tools=tool.registry, config=AgentConfig(model="mock/model")
-        )
+    def test_parallel_react_record(self):
+        from fsm_llm.agents.parallel_react_steps import record_batch
+
         context = {
-            ContextKeys.TOOL_CALLS: [
-                {"tool_name": "lookup", "tool_input": dict(_INPUT)}
-            ],
+            "batch": [{"tool_name": "lookup", "tool_input": dict(_INPUT)}],
+            "batch_results": [{"status": "ok", "reason": None, "value": "sunny"}],
             ContextKeys.OBSERVATIONS: [],
-            ContextKeys.AGENT_TRACE: [],
+            "trace": [],
         }
         with _Capture() as lines:
-            delta = agent._dispatch_parallel(context)
-        tool.assert_got_real_input()
+            delta = record_batch(context)
         assert _SECRET not in _dump(delta)
+        assert _SECRET not in "\n".join(lines)
+
+    def test_parallel_react_run(self):
+        """The whole graph: the tool gets the real input, nothing the run keeps or logs holds it."""
+        from tests.test_fsm_llm_agents.test_parallel_react import _BatchLLM
+
+        tool = _Tool()
+        agent = ParallelReactAgent(
+            tools=tool.registry,
+            config=AgentConfig(model="mock/model", max_iterations=3),
+            llm_interface=_BatchLLM(
+                [
+                    ([{"tool_name": "lookup", "tool_input": dict(_INPUT)}], False),
+                    ([], True),
+                ]
+            ),
+        )
+        with _Capture() as lines:
+            result = agent.run("t")
+        tool.assert_got_real_input()
+        assert _SECRET not in _dump(result.final_context)
+        assert _SECRET not in _dump(result.trace.model_dump())
         assert _SECRET not in "\n".join(lines)
 
     def test_rewoo_execute_all_plans(self):

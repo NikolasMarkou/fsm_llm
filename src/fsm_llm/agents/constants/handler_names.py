@@ -10,8 +10,6 @@ class HandlerPriorities:
     timing hook (e.g. PRE_TRANSITION), priority determines their order.
     """
 
-    ITERATION_LIMITER = 50  # Budget check before transitions
-    TOOL_EXECUTOR = 100  # Execute tool after approval + budget checks
     END_CONVERSATION = 200  # Finalize trace on conversation end
     ERROR = 200  # Log errors
 
@@ -19,10 +17,6 @@ class HandlerPriorities:
 class HandlerNames:
     """Handler names for registration."""
 
-    TOOL_EXECUTOR = "AgentToolExecutor"
-    ITERATION_LIMITER = "AgentIterationLimiter"
-    THINK_FRESH_KEYS = "AgentThinkFreshKeys"
-    FEEDBACK_CONSUMED = "AgentFeedbackConsumed"
     ERROR = "AgentError"
 
     # Pattern-specific handlers

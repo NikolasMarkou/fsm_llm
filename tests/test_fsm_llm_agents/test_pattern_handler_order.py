@@ -72,8 +72,8 @@ class TestGoldenHandlers:
         seen: list[list] = []
         original = BaseAgent._prepare_run_api
 
-        def spy(self, fsm_def, agent_type, handlers):
-            api = original(self, fsm_def, agent_type, handlers)
+        def spy(self, fsm_def, agent_type):
+            api = original(self, fsm_def, agent_type)
             seen.append(list(api.handler_system.handlers))
             return api
 

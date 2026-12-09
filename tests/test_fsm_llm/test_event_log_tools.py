@@ -556,6 +556,11 @@ class TestRetryAndCache:
 
 class TestParallelReact:
     def test_three_parallel_calls_log_three_pairs_one_call_id_each(self, log: EventLog):
+        """A whole run (plan e2f26d0e step 10.2: the batch is a ``parallel`` state, its tools run on
+        three worker threads under the turn scope): three ``tool/call`` and three ``tool/result``
+        lines with one call id each, none left unresolved."""
+        from tests.test_fsm_llm_agents.test_parallel_react import _BatchLLM
+
         barrier = threading.Barrier(3, timeout=30 * current_timing_factor())
 
         def meet(n: int) -> str:
@@ -563,14 +568,18 @@ class TestParallelReact:
             return str(n)
 
         registry = ToolRegistry().register_function(meet, name="meet")
-        agent = ParallelReactAgent(registry, config=AgentConfig(model="m"))
         calls = [{"tool_name": "meet", "tool_input": {"n": i}} for i in range(3)]
-        with bind(log, "c1"):
-            out = agent._dispatch_parallel({ContextKeys.TOOL_CALLS: calls})
-        assert out
-        events = list(log.read("c1"))
-        starts = [e for e in events if e["type"] == "tool/call"]
-        ends = [e for e in events if e["type"] == "tool/result"]
+        agent = ParallelReactAgent(
+            registry,
+            config=AgentConfig(model="m", max_iterations=3),
+            llm_interface=_BatchLLM([(calls, False), ([], True)]),
+            event_log=log,
+        )
+        assert agent.run("t").success
+        (conversation_id,) = log.conversation_ids()
+        events = list(log.read(conversation_id))
+        starts = [e for e in events if e["type"] == "tool/call" and e["name"] == "meet"]
+        ends = [e for e in events if e["type"] == "tool/result" and e["name"] == "meet"]
         assert len(starts) == len(ends) == 3
         assert {e["call_id"] for e in starts} == {e["call_id"] for e in ends}
         assert len({e["call_id"] for e in starts}) == 3

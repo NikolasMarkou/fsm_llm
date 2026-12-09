@@ -151,6 +151,8 @@ class TestKindOf:
                     if state.synthesize is not None
                     else "call"  # the corpus holds one call state: the orchestrator (D-031)
                     if state.call is not None
+                    else "parallel"  # plan e2f26d0e step 10.2: the parallel_react batch
+                    if state.parallel is not None
                     else "conversation"
                 )
                 assert state.kind == parent_rule, (name, state_id)
@@ -353,7 +355,7 @@ class TestResultKeyReaders:
         for name, loaded in self._loaded():
             old = set()
             for state in loaded.states.values():
-                config = state.llm or state.synthesize or state.call
+                config = state.llm or state.synthesize or state.call or state.parallel
                 expected = config.result_key if config is not None else None
                 assert kind_of(state).result_key(state) == expected, (name, state.id)
                 if expected is not None:
@@ -538,7 +540,12 @@ class TestMintingHooks:
     def _old_produced(state: State, handler_only: frozenset[str]) -> set[str]:
         """Frozen oracle: `flow_analysis._produced` and `_minted_keys` before the hooks."""
         minted: set[str] = set()
-        if state.llm is None and state.synthesize is None and state.call is None:
+        if (
+            state.llm is None
+            and state.synthesize is None
+            and state.call is None
+            and state.parallel is None
+        ):
             minted = set(state.required_context_keys or [])
             for transition in state.transitions or []:
                 for condition in transition.conditions or []:
@@ -555,7 +562,9 @@ class TestMintingHooks:
         # a `call` state also produces the keys its `returns` writes (the `rewoo` graph, plan 86494fb1,
         # is the first corpus row that declares one)
         keys |= set(state.call.returns if state.call is not None else ())
-        config = state.llm or state.synthesize or state.call
+        # and a `parallel` state the keys of its `returns` (plan e2f26d0e step 10.2: the parallel_react batch)
+        keys |= set(state.parallel.returns if state.parallel is not None else ())
+        config = state.llm or state.synthesize or state.call or state.parallel
         return keys | {config.result_key} if config is not None else keys
 
     def _states(self):
@@ -1470,6 +1479,7 @@ class TestVerifierHooks:
                 state.llm is not None
                 or state.synthesize is not None
                 or state.call is not None
+                or state.parallel is not None
             )
             assert sk.kind_of(state).dryrun_judged is (not skipped), (name, state.id)
 

@@ -229,7 +229,6 @@ class PatternExecutable(CodeBackedExecutable):
         )
         build = {
             "meta_builder": fsm_definitions.build_meta_builder_fsm,
-            "parallel_react": lambda: fsm_definitions.build_parallel_react_fsm(stub),
             # the graph react of that agent: the stub tool and its own ``reason``
             "reasoning_react": lambda: pattern_fsm(
                 load_envelope("react"),

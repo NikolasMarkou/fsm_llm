@@ -22,16 +22,20 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Iterable
 from typing import Any
 
 from fsm_llm.logging import logger
 from fsm_llm.tools import (
     ToolCall,
+    ToolDefinition,
     ToolNotFoundError,
     ToolRegistry,
     ToolResult,
     require_int_limit,
 )
+
+from .tools import refuse_execute_without_gated
 
 
 def _freeze(value: Any) -> Any:
@@ -193,3 +197,74 @@ class RetryingToolRegistry(ToolRegistry):
             )
             result = super().execute(tool_call, gated=gated)
         return result
+
+
+class OverlayToolRegistry(ToolRegistry):
+    """The caller's tools plus tools of the agent's own (the ``reason`` pseudo-tool, the private
+    primitives of a pattern file), without mutating the caller's registry.
+
+    Interface contract: built from the caller's registry ``base``; a LIVE view
+    of ``base`` (a tool registered on ``base`` later is listed, flagged and
+    executed with its current definition) plus the tools registered on this
+    object (the ``reason`` pseudo-tool, a pattern's private primitives). A name ``base`` holds always resolves
+    to ``base``. ``execute`` of such a name goes to ``base.execute``, so a
+    ``CachingToolRegistry``/``RetryingToolRegistry`` keeps its behaviour
+    (REACT-05: a plain copy dropped it); any other name runs here. Semantic
+    prompt filtering (``SemanticToolRegistry.retrieve``) is not carried over.
+    """
+
+    # DECISION plan-2026-09-29T103145-06a5ec0a/D-052: a live view, not a
+    # snapshot. The snapshot kept a tool's construction-time flag while
+    # `execute` ran the caller's current definition, so a tool re-registered
+    # on the caller's registry with requires_approval=True ran unasked, and
+    # the run() refusal could not see a flag added after construction. Do NOT
+    # copy `base`'s tools into this registry again.
+    def __init__(self, base: ToolRegistry) -> None:
+        # `execute` passes `gated` on to *base* (D-033).
+        refuse_execute_without_gated(base)
+        super().__init__()
+        self._base = base
+
+    def _own_tools(self) -> list[ToolDefinition]:
+        return [t for t in super().list_tools() if t.name not in self._base]
+
+    def list_tools(self) -> list[ToolDefinition]:
+        return self._base.list_tools() + self._own_tools()
+
+    def get(self, name: str) -> ToolDefinition:
+        if name in self._base:
+            return self._base.get(name)
+        return super().get(name)
+
+    @property
+    def tool_names(self) -> list[str]:
+        return [t.name for t in self.list_tools()]
+
+    def __len__(self) -> int:
+        return len(self.list_tools())
+
+    def __contains__(self, name: str) -> bool:
+        return name in self._base or super().__contains__(name)
+
+    def subset(self, names: Iterable[str]) -> OverlayToolRegistry:
+        """The named tools: the caller's registry narrowed by ITS ``subset`` (so its wrapper
+        policy is kept: a cache stays a fresh cache, a retry stays a retry) plus the
+        ``reason`` tool when it is named. This class needs no ``_empty_like``: it is built here,
+        from the narrowed base. See ``ToolRegistry.subset``."""
+        wanted = self._resolve_names(names)
+        narrowed = OverlayToolRegistry(
+            self._base.subset([name for name in wanted if name in self._base])
+        )
+        for tool in self._own_tools():
+            if tool.name in wanted:
+                narrowed.register(tool)
+        return narrowed
+
+    def execute(self, tool_call: ToolCall, *, gated: bool = False) -> ToolResult:
+        """Run a caller tool on the caller's registry, else the own tool.
+
+        ``gated`` reaches whichever registry runs the call.
+        """
+        if tool_call.tool_name in self._base:
+            return self._base.execute(tool_call, gated=gated)
+        return super().execute(tool_call, gated=gated)

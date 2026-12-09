@@ -15,15 +15,6 @@ from __future__ import annotations
 # place leaves a handler that never fires). See decisions.md D-047.
 
 
-class AgentStates:
-    """States of the ParallelReact loop FSM (``think`` is also the state the
-    loop limiter counts)."""
-
-    THINK = "think"
-    ACT = "act"
-    CONCLUDE = "conclude"
-
-
 class PlanExecuteStates:
     """States in the Plan-and-Execute agent FSM."""
 

@@ -122,8 +122,6 @@ def builder_definition(pattern: str) -> dict[str, Any] | None:
 
     if pattern == "meta_builder":
         return fsmd.build_meta_builder_fsm()
-    if pattern == "parallel_react":
-        return fsmd.build_parallel_react_fsm(stub_registry())
     # the graph react over the stub tool and ``reason``
     if pattern == "reasoning_react":
         from fsm_llm.agents.pattern_files import load_envelope

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import inspect
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from fsm_llm import API
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages, StopReason
@@ -42,8 +42,6 @@ from .runs import RunsMixin
 
 if TYPE_CHECKING:
     from fsm_llm.engine.context import RunContext
-
-_H = TypeVar("_H")
 
 
 class BaseAgent(HitlGateMixin, OutcomeMixin, RunsMixin, RegistrationMixin, ABC):
@@ -118,38 +116,6 @@ class BaseAgent(HitlGateMixin, OutcomeMixin, RunsMixin, RegistrationMixin, ABC):
         """Raise ``AgentError`` for an empty registry (tool patterns' ``__init__``)."""
         if len(tools) == 0:
             raise AgentError("Cannot create agent with empty tool registry")
-
-    def _require_handlers(self, handlers: _H | None) -> _H:
-        """Return *handlers*; raise ``AgentError`` for ``None``.
-
-        For a ``_register_handlers`` override that takes call-local handler state: ``run()``
-        must pass it, so ``None`` is a programming error.
-        """
-        if handlers is None:
-            raise AgentError(
-                f"{type(self).__name__}._register_handlers called without a "
-                "handlers instance — this is a programming error, not a "
-                "runtime condition; run() must always pass one."
-            )
-        return handlers
-
-    def _react_context(
-        self,
-        task: str,
-        initial_context: dict[str, Any] | None,
-        extra: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """``_init_context`` for the ReAct family: no observations yet, the
-        iteration budget seeded, plus the pattern's own *extra* keys."""
-        return self._init_context(
-            task,
-            initial_context,
-            extra={
-                ContextKeys.OBSERVATIONS: [],
-                ContextKeys.ITERATION_BUDGET: self.config.max_iterations,
-                **(extra or {}),
-            },
-        )
 
     def _refuse_prompt_cache_with_injected_interface(self) -> None:
         """Raise ``AgentError`` when ``enable_prompt_cache`` meets ``llm_interface``.
@@ -341,9 +307,7 @@ class BaseAgent(HitlGateMixin, OutcomeMixin, RunsMixin, RegistrationMixin, ABC):
     def _register_handlers(self, api: API) -> None:
         """Register the pattern's handlers on *api*. Implemented by each agent.
 
-        An override that needs per-run state widens its own signature with an optional
-        ``handlers`` parameter (``_astandard_run`` states the contract). The abstract signature
-        stays ``(api)``, so every override is compatible with it.
+        Per-run state never goes through a ``self`` attribute (overlapping runs would race on it).
         """
         ...
 

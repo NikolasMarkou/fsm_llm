@@ -177,12 +177,11 @@ class TestNothingIsExecuted:
         ):
             assert all(e.preview_definition() for e in files)
 
-        assert len(files) == 17
+        assert len(files) == 18
         assert reads == []
 
-    @pytest.mark.parametrize("name", ["parallel_react", "reasoning_react"])
-    def test_the_two_builders_that_need_a_registry_get_one_stub_tool(self, name):
-        text = json.dumps(_all()[name].preview_definition())
+    def test_the_builder_that_needs_a_registry_gets_one_stub_tool(self):
+        text = json.dumps(_all()["reasoning_react"].preview_definition())
 
         assert "lookup" in text
 
@@ -195,8 +194,7 @@ class TestNothingIsExecuted:
             return original(self, fn, *args, **kwargs)
 
         with mock.patch.object(ToolRegistry, "register_function", spy):
-            for name in ("parallel_react", "reasoning_react"):
-                _all()[name].preview_definition()
+            _all()["reasoning_react"].preview_definition()
 
         assert flags
         assert not any(requires for requires, _ in flags)

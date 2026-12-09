@@ -62,7 +62,6 @@ from fsm_llm.agents.constants import (
 )
 from fsm_llm.agents.definitions import AgentResult, EvaluationResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
-from fsm_llm.agents.fsm_definitions import build_parallel_react_fsm
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.run_hooks.hooks import _REFLECTION_NOTE
 from fsm_llm.core.codes import Status
@@ -83,6 +82,7 @@ from tests.pattern_fsms import (
     build_evalopt_fsm,
     build_maker_checker_fsm,
     build_orchestrator_fsm,
+    build_parallel_react_fsm,
     build_plan_execute_fsm,
     build_prompt_chain_fsm,
     build_reflexion_fsm,
@@ -1802,21 +1802,20 @@ def _observed_queries(observations: list[str]) -> list[str]:
 
 
 class TestParallelReactOnTheCoreLoop:
-    """The batch runs inside the ``think`` step (on ``act`` entry), its results
-    are recorded in submission order whatever order the tools finish in, and a
-    terminate verdict with no observation never concludes."""
+    """The batch runs in the ``act`` state (a ``parallel`` map settled after the turn), its results
+    are recorded in submission order whatever order the tools finish in, and a terminate verdict with
+    no observation never concludes."""
 
     def test_batch_is_recorded_in_submission_order(self):
         result, run = _parallel_run(_BatchLLM())
 
         # The tools finished in the opposite order to their submission.
-        assert run.events == [
-            ("step", "think"),
+        lookups = [event for event in run.events if event[0] == "lookup"]
+        assert lookups == [
             ("lookup", "population of France"),
             ("lookup", "capital of France"),
-            ("step", "act"),
-            ("step", "think"),
         ]
+        assert run.steps()[:4] == ["start", "think", "select", "act"]
         submitted = ["capital of France", "population of France"]
         assert _observed_queries(run.final[ContextKeys.OBSERVATIONS]) == submitted
         assert [entry[:8] for entry in run.final[ContextKeys.OBSERVATIONS]] == [
@@ -1834,18 +1833,16 @@ class TestParallelReactOnTheCoreLoop:
     def test_terminate_without_an_observation_does_not_conclude(self):
         result, run = _parallel_run(_BatchLLM(eager=True))
 
-        # Think 1 says "done" with an empty batch: no evidence, so `act` runs
-        # (and reports the empty batch). Think 2 says "done" again and picks
-        # the batch: still no evidence, so the batch runs. Think 3 concludes.
-        assert run.events == [
-            ("step", "think"),
-            ("step", "act"),
-            ("step", "think"),
+        # Think 1 says "done" with an empty batch: no evidence, so the run selects again (and
+        # gives the model the no-tool feedback). Think 2 says "done" again and picks the batch:
+        # still no evidence, so the batch runs. Think 3 concludes.
+        assert [event for event in run.events if event[0] == "lookup"] == [
             ("lookup", "population of France"),
             ("lookup", "capital of France"),
-            ("step", "act"),
-            ("step", "think"),
         ]
+        steps = run.steps()
+        assert steps.count("think") == 3 and steps[-1] == "conclude"
+        assert steps.index("act") > steps.index("think", 2)
         assert run.final[ContextKeys.OBSERVATION_COUNT] == 2
         assert (result.success, result.stop_reason) == (True, "answered")
 
@@ -2860,7 +2857,6 @@ class TestStateClassesNameEveryState:
     @pytest.mark.parametrize(
         ("owner", "pattern"),
         [
-            ("AgentStates", "parallel_react"),
             ("PlanExecuteStates", "plan_execute"),
             ("REWOOStates", "rewoo"),
             ("OrchestratorStates", "orchestrator"),

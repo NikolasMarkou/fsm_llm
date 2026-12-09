@@ -1406,9 +1406,8 @@ fsm_llm.agents.OrchestratorAgent class(PatternAgent)
   def __init__(self, worker_factory: Callable[[str], AgentResult] | None = None, tools: ToolRegistry | None = None, config: AgentConfig | None = None, max_workers: int = 5, **api_kwargs: Any) -> None
 fsm_llm.agents.OutputError class(MetaBuilderError)
   def __init__(self, message: str, path: str | None = None, **kwargs: Any)
-fsm_llm.agents.ParallelReactAgent class(BaseAgent)
+fsm_llm.agents.ParallelReactAgent class(PatternAgent)
   def __init__(self, tools: ToolRegistry, config: AgentConfig | None = None, max_parallel: int = 4, **api_kwargs: Any) -> None
-  def run(self, task: str, initial_context: dict[str, Any] | None = None) -> AgentResult
 fsm_llm.agents.PlanExecuteAgent class(PatternAgent)
   def __init__(self, tools: ToolRegistry | None = None, config: AgentConfig | None = None, max_replans: int = 2, **api_kwargs: Any) -> None
 fsm_llm.agents.PlanStep class(BaseModel)
@@ -1560,7 +1559,6 @@ fsm_llm.agents.WorkflowArtifactBuilder class(DocumentBuilder)
   def validate_complete(self) -> list[str]
   def validate_partial(self) -> list[str]
 fsm_llm.agents.augment_task_with_memories def(task: str, memory: MemoryBackend, recall_k: int = 3, header: str = '[Relevant things you remember]', min_score: float = 0.0) -> str
-fsm_llm.agents.build_parallel_react_fsm def(registry: ToolRegistry, task_description: str = '', output_schema: type | None = None, context_keys: Sequence[str] = ()) -> dict[str, Any]
 fsm_llm.agents.create_agent def(pattern: str = 'react', tools: list | ToolRegistry | None = None, *, registry: ExecutableRegistry | None = None, config: AgentConfig | None = None, system_prompt: str | None = None, **kwargs)
 fsm_llm.agents.create_memory_tools def(memory: WorkingMemory) -> list[ToolDefinition]
 fsm_llm.agents.create_okf_tools def(bundle: OKFBundle, *, registry: ToolRegistry | None = None, include_deprecated: bool = False) -> ToolRegistry

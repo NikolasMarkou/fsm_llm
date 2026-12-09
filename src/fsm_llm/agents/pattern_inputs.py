@@ -20,8 +20,8 @@ as a fresh dict (key order is the template's).
   that does not raises ``AgentError``) and ``structured`` for a run with an ``output_schema``.
 - Derived, filled for the names the envelope declares: the options ``context_keys`` (the file's lead
   keys, then the caller's), ``schema_field_names``, ``tool_intents`` (with the ``classification``
-  variant) and ``tools`` (a graph: ``pattern_tools.tool_options``); the text variables
-  ``think_instructions``, ``plan_instructions``, ``step_instructions``,
+  variant), ``tool_targets`` (the tool names) and ``tools`` (a graph: ``pattern_tools.tool_options``); the text variables
+  ``think_instructions``, ``batch_instructions``, ``plan_instructions``, ``step_instructions``,
   ``step_result_instructions``, ``plan_steps_instructions`` and ``replan_steps_instructions`` (the
   tool sections of the ReAct, REWOO and Plan-and-Execute prompts) and ``context_names`` (the key
   names, quoted, as the field prompts print them). A chain template (it declares ``chain_states``)
@@ -44,9 +44,10 @@ from fsm_llm.agents.fsm_definitions._loop import (
     loop_field_context_keys,
 )
 from fsm_llm.agents.pattern_chain import CHAIN_DERIVED_OPTIONS, chain_instance
-from fsm_llm.agents.pattern_tools import tool_options
+from fsm_llm.agents.pattern_tools import tool_options, tool_targets
 from fsm_llm.agents.prompts import (
     build_execute_step_instructions,
+    build_parallel_think_instructions,
     build_plan_steps_instructions,
     build_rewoo_plan_field_instructions,
     build_think_extraction_instructions,
@@ -81,6 +82,7 @@ DERIVED_OPTIONS = frozenset(
         "context_keys",
         "schema_field_names",
         "tool_intents",
+        "tool_targets",
         "tools",
         *CHAIN_DERIVED_OPTIONS,
     }
@@ -98,6 +100,7 @@ TOOLLESS_VARIANT = "without_tools"
 #: in the order the builders called them.
 _TOOL_TEXTS: dict[str, Callable[..., str]] = {
     "think_instructions": build_think_extraction_instructions,
+    "batch_instructions": build_parallel_think_instructions,
     "plan_instructions": build_rewoo_plan_field_instructions,
     "step_instructions": build_execute_step_instructions,
     "step_result_instructions": partial(
@@ -229,6 +232,9 @@ def pattern_fsm(
         values["tools"] = tool_options(
             tools, allow_empty=TOOLLESS_VARIANT in body.variants
         )
+    if "tool_targets" in declared:
+        # the closed list a `parallel` state chooses its calls from (parallel_react)
+        values["tool_targets"] = tool_targets(tools)
     if "tool_intents" in declared and "classification" in variants:
         if tools is None:
             raise AgentError("the classification variant needs the run's tools")

@@ -192,11 +192,13 @@ class TestTheUngatedRunnersAreKnown:
             "rewoo_execute",
             "plan_execute_describe",
             "plan_execute_check",
+            "parallel_react_record",
         }
 
     def test_no_other_agents_module_reaches_a_registry_execute_without_a_grant(self):
-        """``.execute`` with no ``gated=``: the three primitive bodies and ParallelReact, each of
-        which refuses a flagged tool itself or through its agent."""
+        """``.execute`` with no ``gated=``: the primitive bodies, each of which refuses a flagged tool
+        itself or through its agent (ParallelReact's tools run in the engine's ``parallel`` state, no
+        module of it calls ``execute``)."""
         callers = set()
         for path in sorted(_AGENTS_DIR.rglob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -216,7 +218,6 @@ class TestTheUngatedRunnersAreKnown:
                 callers.add(path.stem)
         assert callers == {
             "native_fc_turns",
-            "parallel_react",
             "plan_execute_steps",
             "rewoo_plan",
         }

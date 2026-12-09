@@ -218,6 +218,8 @@ class TestEverySiblingKeepsItsMinimum:
         _, make, name, _, error = row
         if row[0].startswith("self_consistency"):
             pytest.skip("the file bounds it: see TestSelfConsistencyCeilings")
+        if row[0] == "parallel_react":
+            pytest.skip("the file bounds it at 32: see test_parallel_react.py")
         assert make(**{name: Defaults.MAX_INT_LIMIT}) is not None
         with pytest.raises(error):
             make(**{name: Defaults.MAX_INT_LIMIT + 1})

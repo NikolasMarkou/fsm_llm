@@ -2,19 +2,16 @@
 
 A pattern that is a file under ``agents/patterns/`` has no builder here:
 ``pattern_inputs.pattern_fsm`` over ``pattern_files.load_envelope`` makes its FSM. The shared helpers live in ``_common`` (state, edge and condition
-constructors) and ``_loop`` (the think, act and conclude parts of the loop
-patterns); import a private helper from its defining module, never from here.
+constructors) and ``_loop`` (the typed-field helpers); import a private helper from its defining module,
+never from here.
 """
 
-from ._loop import conclude_on_evidence_logic, loop_field_context_keys
+from ._loop import loop_field_context_keys
 from .meta_builder import build_meta_builder_fsm
 from .native_fc import build_native_fc_fsm
-from .parallel_react import build_parallel_react_fsm
 
 __all__ = [
     "build_meta_builder_fsm",
     "build_native_fc_fsm",
-    "build_parallel_react_fsm",
-    "conclude_on_evidence_logic",
     "loop_field_context_keys",
 ]

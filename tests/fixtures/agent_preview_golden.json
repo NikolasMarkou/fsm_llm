@@ -1973,29 +1973,8 @@
       "route": "file"
     },
     "parallel_react": {
+      "route": "file",
       "graph": {
-        "edges": [
-          [
-            "act",
-            "conclude",
-            1
-          ],
-          [
-            "act",
-            "think",
-            900
-          ],
-          [
-            "think",
-            "act",
-            300
-          ],
-          [
-            "think",
-            "conclude",
-            10
-          ]
-        ],
         "nodes": [
           [
             "act",
@@ -2005,40 +1984,104 @@
           [
             "conclude",
             false,
+            false
+          ],
+          [
+            "done_forced",
+            false,
             true
           ],
           [
-            "think",
+            "done_ok",
+            false,
+            true
+          ],
+          [
+            "record",
+            false,
+            false
+          ],
+          [
+            "recorded",
+            false,
+            false
+          ],
+          [
+            "select",
+            false,
+            false
+          ],
+          [
+            "start",
             true,
             false
+          ],
+          [
+            "think",
+            false,
+            false
+          ]
+        ],
+        "edges": [
+          [
+            "act",
+            "record",
+            100
+          ],
+          [
+            "conclude",
+            "done_forced",
+            1
+          ],
+          [
+            "conclude",
+            "done_ok",
+            2
+          ],
+          [
+            "record",
+            "recorded",
+            100
+          ],
+          [
+            "recorded",
+            "think",
+            900
+          ],
+          [
+            "select",
+            "act",
+            1
+          ],
+          [
+            "select",
+            "think",
+            900
+          ],
+          [
+            "start",
+            "think",
+            100
+          ],
+          [
+            "think",
+            "conclude",
+            10
+          ],
+          [
+            "think",
+            "select",
+            300
           ]
         ]
       },
-      "placeholders": [],
+      "placeholders": [
+        "batch_instructions",
+        "context_names"
+      ],
       "real": {
+        "states": 9,
         "graph": {
-          "edges": [
-            [
-              "act",
-              "conclude",
-              1
-            ],
-            [
-              "act",
-              "think",
-              900
-            ],
-            [
-              "think",
-              "act",
-              300
-            ],
-            [
-              "think",
-              "conclude",
-              10
-            ]
-          ],
           "nodes": [
             [
               "act",
@@ -2048,18 +2091,98 @@
             [
               "conclude",
               false,
+              false
+            ],
+            [
+              "done_forced",
+              false,
               true
             ],
             [
-              "think",
+              "done_ok",
+              false,
+              true
+            ],
+            [
+              "record",
+              false,
+              false
+            ],
+            [
+              "recorded",
+              false,
+              false
+            ],
+            [
+              "select",
+              false,
+              false
+            ],
+            [
+              "start",
               true,
               false
+            ],
+            [
+              "think",
+              false,
+              false
+            ]
+          ],
+          "edges": [
+            [
+              "act",
+              "record",
+              100
+            ],
+            [
+              "conclude",
+              "done_forced",
+              1
+            ],
+            [
+              "conclude",
+              "done_ok",
+              2
+            ],
+            [
+              "record",
+              "recorded",
+              100
+            ],
+            [
+              "recorded",
+              "think",
+              900
+            ],
+            [
+              "select",
+              "act",
+              1
+            ],
+            [
+              "select",
+              "think",
+              900
+            ],
+            [
+              "start",
+              "think",
+              100
+            ],
+            [
+              "think",
+              "conclude",
+              10
+            ],
+            [
+              "think",
+              "select",
+              300
             ]
           ]
-        },
-        "states": 3
-      },
-      "route": "builder"
+        }
+      }
     },
     "plan_execute": {
       "graph": {

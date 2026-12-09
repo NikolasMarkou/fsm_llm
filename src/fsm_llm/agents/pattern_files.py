@@ -51,6 +51,7 @@ PATTERN_ORDER: tuple[str, ...] = (
     "orchestrator",
     "adapt",
     "self_consistency",
+    "parallel_react",
     "rewoo",
     "plan_execute",
     "maker_checker",

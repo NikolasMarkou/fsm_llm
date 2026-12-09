@@ -908,8 +908,8 @@ def _run(case: Case) -> dict[str, Any]:
     seen: list[list[Any]] = []
     original = BaseAgent._prepare_run_api
 
-    def _spy(self: Any, fsm_def: Any, agent_type: Any, handlers: Any) -> Any:
-        api = original(self, fsm_def, agent_type, handlers)
+    def _spy(self: Any, fsm_def: Any, agent_type: Any) -> Any:
+        api = original(self, fsm_def, agent_type)
         seen.append([handler_tuple(h) for h in api.handler_system.handlers])
         return api
 

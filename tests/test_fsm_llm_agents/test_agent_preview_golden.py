@@ -58,6 +58,7 @@ FILE_IDS = {
     "maker_checker",
     "native_fc",
     "orchestrator",
+    "parallel_react",
     "plan_execute",
     "prompt_chain",
     "react",
@@ -69,7 +70,6 @@ FILE_IDS = {
 }
 BUILDER_IDS = {
     "meta_builder",
-    "parallel_react",
     "reasoning_react",
 }
 

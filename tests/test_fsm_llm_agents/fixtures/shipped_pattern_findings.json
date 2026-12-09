@@ -168,6 +168,17 @@
    "warning contract/undeclared-input": "collect:agent_trace collect:should_terminate delegate:iteration_count delegate:skipped_subtasks delegate:worker_results synthesize:all_collected synthesize:call_result synthesize:forced_stop_reason synthesize:iteration_count synthesize:should_terminate"
   }
  },
+ "parallel_react": {
+  "default": {
+   "warning narration-state": "conclude",
+   "warning silent-state": "done_forced done_ok recorded select start think",
+   "warning ungated-key": "think"
+  },
+  "document": {
+   "warning body": "think",
+   "warning contract/undeclared-input": "record:agent_trace recorded:agent_trace"
+  }
+ },
  "plan_execute": {
   "default": {
    "error undeclared-input": "recorded:agent_feedback recorded:current_step_description recorded:forced_stop_reason recorded:should_terminate recorded:tool_input recorded:tool_name",

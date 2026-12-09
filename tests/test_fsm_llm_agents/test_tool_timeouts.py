@@ -153,38 +153,49 @@ class TestTimedOutCallIsUnknown:
         assert delta[ContextKeys.TOOL_STATUS] == "failed"
 
     def test_parallel_batch_with_a_timeout_is_unknown(self, release):
+        from tests.test_fsm_llm_agents.test_parallel_react import _BatchLLM
+
         ran: list[str] = []
         registry = _hanging_registry(release, ran, gated=False)
         registry.register_function(lambda q: q, name="echo", description="Echo q")
-        agent = ParallelReactAgent(registry, config=AgentConfig(model="m"))
-        delta = agent._dispatch_parallel(
-            {
-                "tool_calls": [
-                    {"tool_name": "echo", "tool_input": {"q": "hi"}},
-                    {"tool_name": "pay", "tool_input": {"amount": "9"}},
-                ],
-                ContextKeys.AGENT_TRACE: [],
-                ContextKeys.OBSERVATIONS: [],
-            }
+        agent = ParallelReactAgent(
+            registry,
+            config=AgentConfig(model="m", max_iterations=3),
+            llm_interface=_BatchLLM(
+                [
+                    (
+                        [
+                            {"tool_name": "echo", "tool_input": {"q": "hi"}},
+                            {"tool_name": "pay", "tool_input": {"amount": "9"}},
+                        ],
+                        False,
+                    ),
+                    ([], True),
+                ]
+            ),
         )
-        assert delta[ContextKeys.TOOL_STATUS] == "unknown"
-        statuses = [s[ContextKeys.TOOL_STATUS] for s in delta[ContextKeys.AGENT_TRACE]]
-        assert statuses == ["success", "unknown"]
+        result = agent.run("t")
+        steps = result.final_context[ContextKeys.AGENT_TRACE]
+        assert [s[ContextKeys.TOOL_STATUS] for s in steps] == ["success", "unknown"]
+        assert "[TOOL OUTCOME UNKNOWN]" in result.final_context["observations"][1]
 
-    def test_parallel_batch_without_a_timeout_keeps_any_success(self):
-        registry = ToolRegistry()
-        registry.register_function(lambda q: q, name="echo", description="Echo q")
-        agent = ParallelReactAgent(registry, config=AgentConfig(model="m"))
-        delta = agent._dispatch_parallel(
-            {
-                "tool_calls": [
-                    {"tool_name": "echo", "tool_input": {"q": "hi"}},
-                    {"tool_name": "missing", "tool_input": {}},
-                ],
-                ContextKeys.AGENT_TRACE: [],
-            }
-        )
-        assert delta[ContextKeys.TOOL_STATUS] == "success"
+    def test_the_batch_status_is_unknown_over_success_and_success_over_failed(self):
+        from fsm_llm.agents.parallel_react_steps import record_batch
+
+        def status(*entries: tuple[str, str | None]) -> Any:
+            return record_batch(
+                {
+                    "batch": [{"tool_name": "echo", "tool_input": {}}] * len(entries),
+                    "batch_results": [
+                        {"status": st, "reason": reason, "value": "v"}
+                        for st, reason in entries
+                    ],
+                }
+            )[ContextKeys.TOOL_STATUS]
+
+        assert status(("ok", None), ("failed", "tool_timeout")) == "unknown"
+        assert status(("ok", None), ("failed", "unexpected_error")) == "success"
+        assert status(("failed", "unexpected_error")) == "failed"
 
     def test_rewoo_evidence_status_says_unknown(self, release):
         ran: list[str] = []

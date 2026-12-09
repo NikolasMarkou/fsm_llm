@@ -1,4 +1,4 @@
-"""The FSM dict of nine shipped pattern files, instantiated the way ``PatternAgent`` does (``reflexion``: the graph).
+"""The FSM dict of ten shipped pattern files, instantiated the way ``PatternAgent`` does (``reflexion``: the graph).
 
 ``fsm_llm.agents.fsm_definitions`` held a ``build_<x>_fsm`` wrapper for each of these patterns
 that no source module read (plan 32019baf step 41); the tests still read the dict a pattern
@@ -53,6 +53,22 @@ def build_self_consistency_fsm(
         load_envelope("self_consistency"),
         tools=None,
         options={"temperatures": list(temperatures), "max_workers": max_workers},
+    )
+
+
+def build_parallel_react_fsm(
+    registry: ToolRegistry,
+    task_description: str = "",
+    output_schema: type | None = None,
+    context_keys: Sequence[str] = (),
+) -> dict[str, Any]:
+    """The FSM of a ``ParallelReactAgent`` run over *registry*: the graph template instantiated for it."""
+    return pattern_fsm(
+        load_envelope("parallel_react"),
+        tools=registry,
+        task_description=task_description,
+        output_schema=output_schema,
+        context_keys=context_keys,
     )
 
 

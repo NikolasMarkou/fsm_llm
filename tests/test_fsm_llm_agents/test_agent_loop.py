@@ -1,18 +1,17 @@
 from __future__ import annotations
 
-"""The loop helpers of the agents package: ``agents.base.loop`` (limiters, forced stop, freshness),
-``agents.base.recording`` and the step executor of Plan-and-Execute (``plan_execute_steps.StepTools``)."""
+"""The loop helpers of the agents package: ``agents.base.loop`` (the forced-stop skip),
+``agents.base.recording`` and the step executor of Plan-and-Execute (``plan_execute_steps.StepTools``).
+
+Plan e2f26d0e step 10.2: ``ThinkTurnLimiter``, ``make_fresh_keys_handler`` and ``concluded_on_evidence`` left with the
+handler loop of ``parallel_react``; the graph templates carry the same rules as data (``set``, ``clear`` and the
+conclude edge), held by ``test_parallel_react.py`` and ``test_preset_graphs.py``."""
 
 
 import pytest
 
-from fsm_llm.agents.base.loop import (
-    ThinkTurnLimiter,
-    concluded_on_evidence,
-    forced_stop_skip,
-    make_fresh_keys_handler,
-)
-from fsm_llm.agents.constants import ContextKeys, Defaults, StopReason
+from fsm_llm.agents.base.loop import forced_stop_skip
+from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.tools import ToolRegistry, tool
 
@@ -34,8 +33,8 @@ def _make_registry() -> ToolRegistry:
     return registry
 
 
-class TestStepToolsAndTheThinkTurnLimiter:
-    """``StepTools.execute_tool`` and ``ThinkTurnLimiter.check_iteration_limit``."""
+class TestStepTools:
+    """``StepTools.execute_tool``."""
 
     def test_execute_tool_success(self):
         registry = _make_registry()
@@ -171,75 +170,6 @@ class TestStepToolsAndTheThinkTurnLimiter:
         trace = result[ContextKeys.AGENT_TRACE]
         assert len(trace) == 1
         assert trace[0]["action"] == "echo({'input': 'test'})"
-
-    def test_check_iteration_limit_below(self):
-        handlers = ThinkTurnLimiter()
-
-        context = {"_max_iterations": 10}
-        result = handlers.check_iteration_limit(context)
-        assert ContextKeys.ITERATION_COUNT in result
-        assert ContextKeys.MAX_ITERATIONS_REACHED not in result
-
-    def test_check_iteration_limit_reached(self):
-        # LOOP-04 (D-028 of plan 06a5ec0a): think exits are counted; the flag
-        # lands when the cycle closes (act exit) with count >= max - 1.
-        handlers = ThinkTurnLimiter()
-
-        think = {"_max_iterations": 2, ContextKeys.CURRENT_STATE: "think"}
-        act = {"_max_iterations": 2, ContextKeys.CURRENT_STATE: "act"}
-        first = handlers.check_iteration_limit(think)  # think turn 1
-        assert first == {ContextKeys.ITERATION_COUNT: 1}
-        result = handlers.check_iteration_limit(act)  # cycle 1 closes
-
-        assert result[ContextKeys.ITERATION_COUNT] == 1
-        assert result[ContextKeys.MAX_ITERATIONS_REACHED] is True
-        assert result[ContextKeys.SHOULD_TERMINATE] is True
-
-    def test_check_iteration_limit_counts_only_think_exits(self):
-        handlers = ThinkTurnLimiter()
-        ctx = {"_max_iterations": 6}
-        counts = []
-        for state in ("think", "act") * 4:
-            out = handlers.check_iteration_limit(
-                {**ctx, ContextKeys.CURRENT_STATE: state}
-            )
-            counts.append(out[ContextKeys.ITERATION_COUNT])
-            assert ContextKeys.MAX_ITERATIONS_REACHED not in out
-        assert counts == [1, 1, 2, 2, 3, 3, 4, 4]
-        # The first transition has no _current_state yet: it leaves think.
-        assert ThinkTurnLimiter().check_iteration_limit(ctx) == {
-            ContextKeys.ITERATION_COUNT: 1
-        }
-
-    def test_check_iteration_limit_never_flags_on_a_think_exit(self):
-        # The think -> act decision is already made; a flag there would skip
-        # the cycle's tool, so max_iterations=1 still runs one tool.
-        handlers = ThinkTurnLimiter()
-        out = handlers.check_iteration_limit(
-            {"_max_iterations": 1, ContextKeys.CURRENT_STATE: "think"}
-        )
-        assert ContextKeys.MAX_ITERATIONS_REACHED not in out
-        out = handlers.check_iteration_limit(
-            {"_max_iterations": 1, ContextKeys.CURRENT_STATE: "act"}
-        )
-        assert out[ContextKeys.MAX_ITERATIONS_REACHED] is True
-
-    def test_check_iteration_limit_forces_the_stop_before_the_ceiling(self):
-        # 4-turn cycles (Reflexion) would reach the 3x ceiling first; the stop
-        # is forced FORCED_STOP_MARGIN transitions before it.
-        handlers = ThinkTurnLimiter()
-        ctx = {"_max_iterations": 10}
-        ceiling = 10 * Defaults.FSM_BUDGET_MULTIPLIER
-        flagged_at = None
-        states = ("think", "act", "evaluate", "reflect") * 10
-        for n, state in enumerate(states, start=1):
-            out = handlers.check_iteration_limit(
-                {**ctx, ContextKeys.CURRENT_STATE: state}
-            )
-            if out.get(ContextKeys.MAX_ITERATIONS_REACHED):
-                flagged_at = n
-                break
-        assert flagged_at == ceiling - Defaults.FORCED_STOP_MARGIN
 
     def test_forced_stop_runs_no_tool(self):
         # LOOP-05: after the flag the executor skips the tool and keeps
@@ -419,81 +349,6 @@ class TestEmptyInputListParamRecovery:
         assert "'count'" in result[ContextKeys.TOOL_RESULT]
 
 
-class TestMakeFreshKeysHandler:
-    """Producing-state entry handler that re-opens loop keys (D-008)."""
-
-    def test_set_keys_are_deleted(self):
-        refresh = make_fresh_keys_handler(
-            [ContextKeys.PROPOSITION, ContextKeys.CRITIQUE]
-        )
-        delta = refresh(
-            {ContextKeys.PROPOSITION: "p1", ContextKeys.CRITIQUE: "c1", "task": "t"}
-        )
-        assert delta == {ContextKeys.PROPOSITION: None, ContextKeys.CRITIQUE: None}
-
-    def test_unset_keys_are_left_out(self):
-        refresh = make_fresh_keys_handler([ContextKeys.REASONING])
-        assert refresh({}) == {}
-        assert refresh({ContextKeys.REASONING: None}) == {}
-
-    def test_falsy_values_are_still_cleared(self):
-        refresh = make_fresh_keys_handler(
-            [ContextKeys.CONSENSUS_REACHED, ContextKeys.PLAN_STEPS]
-        )
-        delta = refresh(
-            {ContextKeys.CONSENSUS_REACHED: False, ContextKeys.PLAN_STEPS: []}
-        )
-        assert delta == {
-            ContextKeys.CONSENSUS_REACHED: None,
-            ContextKeys.PLAN_STEPS: None,
-        }
-
-    @pytest.mark.parametrize(
-        "flags",
-        [
-            {ContextKeys.FORCED_STOP_REASON: StopReason.FORCED_PASS},
-            {ContextKeys.FORCED_STOP_REASON: StopReason.STALLED},
-        ],
-    )
-    def test_forced_true_verdict_is_kept(self, flags):
-        refresh = make_fresh_keys_handler(
-            [ContextKeys.CHECKER_PASSED, ContextKeys.DRAFT_OUTPUT]
-        )
-        delta = refresh(
-            {ContextKeys.CHECKER_PASSED: True, ContextKeys.DRAFT_OUTPUT: "v2", **flags}
-        )
-        assert delta == {ContextKeys.DRAFT_OUTPUT: None}
-
-    @pytest.mark.parametrize(
-        "flags",
-        [
-            {},
-            {ContextKeys.MAX_ITERATIONS_REACHED: True},
-            {ContextKeys.MAX_ITERATIONS_REACHED: False},
-            {ContextKeys.MAX_ITERATIONS_REACHED: "true"},
-            {ContextKeys.FORCED_STOP_REASON: StopReason.ANSWERED},
-            {ContextKeys.FORCED_STOP_REASON: "forced_pass!"},
-        ],
-    )
-    def test_unforced_true_is_cleared(self, flags):
-        refresh = make_fresh_keys_handler([ContextKeys.CHECKER_PASSED])
-        assert refresh({ContextKeys.CHECKER_PASSED: True, **flags}) == {
-            ContextKeys.CHECKER_PASSED: None
-        }
-
-    def test_forced_flags_do_not_protect_non_true_values(self):
-        refresh = make_fresh_keys_handler([ContextKeys.CHECKER_PASSED])
-        context = {
-            ContextKeys.CHECKER_PASSED: "true",
-            ContextKeys.MAX_ITERATIONS_REACHED: True,
-        }
-        assert refresh(context) == {ContextKeys.CHECKER_PASSED: None}
-
-    def test_empty_keys_rejected(self):
-        with pytest.raises(ValueError, match="at least one key"):
-            make_fresh_keys_handler([])
-
-
 class TestLoopHelperEdges:
     """Edges of the loop helpers that no pattern test reaches (step 88 mutation proof).
 
@@ -506,53 +361,3 @@ class TestLoopHelperEdges:
         assert forced_stop_skip({ContextKeys.MAX_ITERATIONS_REACHED: flag}) is None
         delta = forced_stop_skip({ContextKeys.MAX_ITERATIONS_REACHED: True})
         assert delta[ContextKeys.SHOULD_TERMINATE] is True
-
-    @pytest.mark.parametrize("verdict", [1, "true", "yes", [True]])
-    def test_concluded_on_evidence_needs_a_strict_true_verdict(self, verdict):
-        context = {ContextKeys.OBSERVATION_COUNT: 1}
-        assert (
-            concluded_on_evidence("think", {**context, "should_terminate": verdict})
-            is False
-        )
-        assert (
-            concluded_on_evidence("think", {**context, "should_terminate": True})
-            is True
-        )
-
-    @pytest.mark.parametrize("count", [0, -1, None, "2"])
-    def test_concluded_on_evidence_needs_an_observation(self, count):
-        context = {ContextKeys.SHOULD_TERMINATE: True}
-        assert (
-            concluded_on_evidence(
-                "think", {**context, ContextKeys.OBSERVATION_COUNT: count}
-            )
-            is False
-        )
-
-    def test_concluded_on_evidence_reads_the_verdict_of_the_state_it_leaves(self):
-        passed = {ContextKeys.EVALUATION_PASSED: True, ContextKeys.OBSERVATION_COUNT: 1}
-        terminate = {
-            ContextKeys.SHOULD_TERMINATE: True,
-            ContextKeys.OBSERVATION_COUNT: 1,
-        }
-        # `evaluate` is no verdict state of a handler loop (the handler Reflexion is gone, plan b6b24aef)
-        assert concluded_on_evidence("evaluate", passed) is False
-        assert concluded_on_evidence("evaluate", terminate) is False
-        assert concluded_on_evidence("think", terminate) is True
-        assert concluded_on_evidence("think", passed) is False
-        assert concluded_on_evidence("act", {**passed, **terminate}) is False
-
-    def test_the_limiter_keeps_a_flag_a_forcing_handler_recorded(self):
-        base = {
-            ContextKeys.CURRENT_STATE: "think",
-            ContextKeys.SHOULD_TERMINATE: True,
-            ContextKeys.OBSERVATION_COUNT: 1,
-            ContextKeys.MAX_ITERATIONS_REACHED: True,
-            ContextKeys.ITERATION_BUDGET: 10,
-        }
-        bare = ThinkTurnLimiter().check_iteration_limit(dict(base))
-        assert bare[ContextKeys.MAX_ITERATIONS_REACHED] is False
-        recorded = ThinkTurnLimiter().check_iteration_limit(
-            {**base, ContextKeys.FORCED_STOP_REASON: StopReason.STALLED}
-        )
-        assert ContextKeys.MAX_ITERATIONS_REACHED not in recorded

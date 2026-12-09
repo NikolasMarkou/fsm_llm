@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from fsm_llm.agents.base.loop import ThinkTurnLimiter
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.parallel_react import ParallelReactAgent
@@ -160,12 +159,11 @@ class _BatchMockLLM(_DeterministicMockLLM):
 
 class TestParallelReactConcurrentRuns:
     """F9 regression (D-004, D-014 of plan 089d0ec7): two overlapping ``run()`` calls on ONE
-    instance (the AgentServer ``/invoke`` scenario) must each use their own call-local
-    ``ThinkTurnLimiter``. The barrier sits right after the limiter is built, so a shared
-    ``self`` attribute would be overwritten before either run registers it."""
+    instance (the AgentServer ``/invoke`` scenario) each get their own FSM, ``API`` and result; a
+    graph run keeps no per-run state on the agent (plan e2f26d0e step 10.2: no limiter object is left to share)."""
 
-    def test_two_concurrent_runs_use_two_limiters(self, monkeypatch):
-        import fsm_llm.agents.parallel_react as module
+    def test_two_concurrent_runs_on_one_instance_stay_apart(self, monkeypatch):
+        import fsm_llm.agents.pattern_agent as pattern_agent_module
 
         registry = ToolRegistry()
         registry.register_function(
@@ -181,23 +179,13 @@ class TestParallelReactConcurrentRuns:
         )  # the first pydantic validation is not thread safe on first use
 
         barrier = threading.Barrier(2, timeout=10)
-        original_build = module.build_parallel_react_fsm
+        original = pattern_agent_module.graph_fsm
 
         def meeting(*args, **kwargs):
-            barrier.wait()
-            return original_build(*args, **kwargs)
+            barrier.wait()  # both runs hold their own FSM before either goes on
+            return original(*args, **kwargs)
 
-        monkeypatch.setattr(module, "build_parallel_react_fsm", meeting)
-        seen: list[int] = []
-        lock = threading.Lock()
-        original_check = ThinkTurnLimiter.check_iteration_limit
-
-        def spy(self, context):
-            with lock:
-                seen.append(id(self))
-            return original_check(self, context)
-
-        monkeypatch.setattr(ThinkTurnLimiter, "check_iteration_limit", spy)
+        monkeypatch.setattr(pattern_agent_module, "graph_fsm", meeting)
         results: dict[str, object] = {}
 
         def _run(key: str, task: str) -> None:
@@ -213,8 +201,6 @@ class TestParallelReactConcurrentRuns:
             thread.join(timeout=30)
 
         assert not any(thread.is_alive() for thread in threads)
-        assert len(set(seen)) == 2, "both runs counted on one limiter (D-014 regressed)"
-        assert len({seen.count(i) for i in set(seen)}) == 1
         for key, task in (("a", "Task A"), ("b", "Task B")):
             assert results[key].final_context["task"] == task
             assert results[key].stop_reason == "max_iterations"
@@ -385,15 +371,6 @@ class TestReactFamilySharedSkeleton:
         assert ContextKeys.OBSERVATIONS not in context
         assert context[ContextKeys.AGENT_TRACE] == []
         assert context["task"] == "a task" and context["hint"] == "x"
-
-    def test_register_handlers_without_handlers_names_the_class(self):
-        agent = ParallelReactAgent(
-            tools=self._registry(), llm_interface=PromptGroundedLLM()
-        )
-        with pytest.raises(
-            AgentError, match=r"ParallelReactAgent\._register_handlers called"
-        ):
-            agent._register_handlers(MagicMock(), None)
 
     def test_reflexion_registers_no_evaluator_handler_and_takes_no_evaluation_fn(self):
         """The evaluator handler and ``evaluation_fn`` are gone (D-002 of plan b6b24aef): the evaluation

@@ -338,6 +338,11 @@ _BUILTIN_DIGESTS = {
         "eae906223c6aab3136806381b6d9125d8748622d9ae2a17fec0d5054373fc0d1",
         "529439e1b378d88a32f639d7cf14ac6e2a349db54a121b250b20985785321261",
     ),
+    # plan e2f26d0e step 10.2: the parallel tool batch is a graph template (new identities)
+    "parallel_react": (
+        "e9b1aea4f8cb15788635717b72478d571dcaa344e15beb0b090f1e9725bfeacb",
+        "1285edd668e15011f62439a65ec5b098462efa8ac095b0e9965a6a357868b0f9",
+    ),
     "auto_memory": (
         "f546b58ccd6ce8439e6aa5c718ef6600b0b1a9e1e532dda3b740bd20a543fc8d",
         None,
@@ -447,6 +452,7 @@ class TestNoTemplateKeepsEveryDigest:
             "orchestrator",
             "adapt",
             "self_consistency",
+            "parallel_react",
         }
 
     def test_an_option_with_a_marker_still_fills_a_plain_hole_as_before(self):

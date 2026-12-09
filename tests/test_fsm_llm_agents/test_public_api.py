@@ -342,12 +342,10 @@ class TestCoreOwnsTypedFieldsAndKeyClearing:
         assert "clear_keys_on_entry" not in agents.__all__
 
     def test_no_agents_module_defines_a_key_clearing_copy(self):
-        # make_fresh_keys_handler and the meta-builder build their plain clear
-        # with core clear_keys_delta (D-051); no agents module re-implements it.
+        # the meta-builder builds its plain clear with core clear_keys_delta (D-051); no agents
+        # module re-implements it. Its two clears live in ``meta_builder/handlers.py``.
         src = Path(__file__).resolve().parents[2] / "src" / "fsm_llm" / "agents"
-        # ``make_fresh_keys_handler`` lives in ``base/loop.py`` and the
-        # meta-builder's two clears in ``meta_builder/handlers.py``.
-        for path in ("base/loop.py", "meta_builder/handlers.py"):
+        for path in ("meta_builder/handlers.py",):
             assert "clear_keys_delta(" in (src / path).read_text(encoding="utf-8"), path
 
 

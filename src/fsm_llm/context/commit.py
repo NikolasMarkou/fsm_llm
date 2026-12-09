@@ -15,15 +15,15 @@ from fsm_llm.core.definitions import (
 
 # DECISION plan-2026-10-01T093600-944e2692/D-051
 # Do NOT put a key that is already unset (absent or None) in the delta: a round
-# with nothing to clear must return an empty delta, which agents'
-# make_fresh_keys_handler relies on (an older stash survives a round that
+# with nothing to clear must return an empty delta, which the agents'
+# fresh-keys handlers rely on (an older stash survives a round that
 # produced nothing). Do NOT add a "keep" predicate here: the forced-verdict
 # rule is agent semantics and stays in agents.
 def clear_keys_delta(keys: Iterable[str], context: Mapping[str, Any]) -> dict[str, Any]:
     """The handler delta that clears ``keys`` from ``context``.
 
     Contract (callers: :func:`clear_keys_on_entry`, ``ContextCompactor``,
-    agents ``make_fresh_keys_handler`` and the meta-builder): returns ``{key: None}``
+    the meta-builder): returns ``{key: None}``
     (core deletes the key) for each key in ``keys``, in order, whose value in
     ``context`` is not None; a key that is absent or None is left out, so
     nothing to clear gives ``{}``. Raises ``ValueError`` when ``keys`` is not

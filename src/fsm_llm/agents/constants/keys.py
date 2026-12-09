@@ -25,14 +25,6 @@ RESULT_DROPPED_CONTEXT_KEYS: frozenset[str] = frozenset(
 )
 
 
-# Loop values a think turn of parallel_react produces: cleared on think entry
-# so each turn extracts them afresh. The executor clears the tool selection itself.
-REACT_THINK_FRESH_KEYS: tuple[str, ...] = (
-    ContextKeys.REASONING,
-    ContextKeys.SHOULD_TERMINATE,
-)
-
-
 # DECISION plan-2026-09-29T103145-06a5ec0a/D-002: keys a run writes for itself
 # (tool selection and results, evidence counters, termination, approval state and
 # the reserved grant names). Caller context never supplies them; they are removed

@@ -23,52 +23,6 @@
  ],
  "parallel_react": [
   [
-   "AgentIterationLimiter",
-   [
-    "pre_transition"
-   ],
-   [],
-   [],
-   [],
-   50
-  ],
-  [
-   "AgentToolExecutor",
-   [
-    "post_transition"
-   ],
-   [],
-   [
-    "act"
-   ],
-   [],
-   100
-  ],
-  [
-   "AgentThinkFreshKeys",
-   [
-    "post_transition"
-   ],
-   [],
-   [
-    "think"
-   ],
-   [],
-   100
-  ],
-  [
-   "AgentFeedbackConsumed",
-   [
-    "pre_transition"
-   ],
-   [
-    "think"
-   ],
-   [],
-   [],
-   100
-  ],
-  [
    "AgentError",
    [
     "error"

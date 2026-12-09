@@ -168,6 +168,22 @@ _REFUSED_ACTIONS_SENTENCE = (
 )
 
 
+def build_parallel_think_instructions(
+    registry: ToolRegistry, task_description: str = ""
+) -> str:
+    """The text of the ``tool_calls`` field of ``parallel_react``: the tools and how to batch them."""
+    return (
+        f"You are solving this task: {task_description}\n\n"
+        f"{registry.to_prompt_description()}\n\n"
+        "Decide which tools to call NEXT. You may call SEVERAL independent tools "
+        f"at once to work in parallel. '{ContextKeys.TOOL_CALLS}' is a JSON list "
+        "of tool calls, each an object with 'tool_name' (one of the available "
+        "tools) and 'tool_input' (an object of arguments). Use an empty list if "
+        "no tool is needed. Only batch tools whose inputs do not depend on each "
+        "other's results."
+    )
+
+
 def build_conclude_response_instructions(*, refused_actions: bool = False) -> str:
     """Build response instructions for the conclude state.
 

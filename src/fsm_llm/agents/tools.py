@@ -191,9 +191,9 @@ def refuse_execute_without_gated(tools: Any) -> None:
 
     Interface contract (callers: what passes ``gated=``: ``pattern_graph.graph_fsm``
     for a graph whose tools the engine runs, before any model call, and
-    ``reasoning_react._ReasonToolRegistry.__init__`` for the caller's
-    registry it delegates to). Runs that call ``execute(call)`` without
-    ``gated`` (the private primitives, ParallelReact) never check: an older
+    ``tool_registries.OverlayToolRegistry.__init__`` for the caller's
+    registry it delegates to: ReasoningReact and ParallelReact). Runs that call ``execute(call)``
+    without ``gated`` (the private primitives) never check: an older
     override still works there.
 
     Args:
@@ -213,7 +213,7 @@ def refuse_execute_without_gated(tools: Any) -> None:
     # the run turned into a failed tool. Do NOT pass `gated` only when True to
     # dodge the break: it would hide it until the first approved call. Do NOT
     # move this into agent constructors or check agents that never pass
-    # `gated` (REWOO, ParallelReact, native_fc): an agent built outside any
+    # `gated` (REWOO, native_fc): an agent built outside any
     # dispatch error handling, or a registry spy on `execute` with the old
     # signature, would break (STOP IF 2 of plan 944e2692).
     execute = getattr(tools, "execute", None)

@@ -2354,6 +2354,66 @@
       "delta": 1,
       "reason": "plan e2f26d0e step 10.1: D-040 anchor added at the self-consistency primitive rows in pattern_primitives.py; the D-037 and D-038 anchors moved to self_consistency_steps.py with their code (counts unchanged)",
       "token": "plan-2026-12-08T223831-e2f26d0e/D-040"
+    },
+    {
+      "delta": -4,
+      "reason": "plan e2f26d0e step 10.2: the parallel_react handler loop is deleted (parallel_react.py body, fsm_definitions/parallel_react.py and _loop.py, base/loop.py limiter and freshness handlers, registration.py, runs.py handlers plumbing); the anchors named in it guarded rules that now live as data in agents/patterns/parallel_react.json (fallback edge, conclude evidence guard, unknown tool names, no per-run state on the agent) and are pinned by test_pattern_shapes.py and test_parallel_react.py; D-042 is added at the RECORD_TOOL row",
+      "token": "plan-2026-09-12T065608-089d0ec7/D-014"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 10.2: the parallel_react handler loop is deleted (parallel_react.py body, fsm_definitions/parallel_react.py and _loop.py, base/loop.py limiter and freshness handlers, registration.py, runs.py handlers plumbing); the anchors named in it guarded rules that now live as data in agents/patterns/parallel_react.json (fallback edge, conclude evidence guard, unknown tool names, no per-run state on the agent) and are pinned by test_pattern_shapes.py and test_parallel_react.py; D-042 is added at the RECORD_TOOL row",
+      "token": "plan-2026-09-24T045559-3e4eb3e5/D-002"
+    },
+    {
+      "delta": -2,
+      "reason": "plan e2f26d0e step 10.2: the parallel_react handler loop is deleted (parallel_react.py body, fsm_definitions/parallel_react.py and _loop.py, base/loop.py limiter and freshness handlers, registration.py, runs.py handlers plumbing); the anchors named in it guarded rules that now live as data in agents/patterns/parallel_react.json (fallback edge, conclude evidence guard, unknown tool names, no per-run state on the agent) and are pinned by test_pattern_shapes.py and test_parallel_react.py; D-042 is added at the RECORD_TOOL row",
+      "token": "plan-2026-09-24T091842-c1d5bfbc/D-008"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 10.2: the parallel_react handler loop is deleted (parallel_react.py body, fsm_definitions/parallel_react.py and _loop.py, base/loop.py limiter and freshness handlers, registration.py, runs.py handlers plumbing); the anchors named in it guarded rules that now live as data in agents/patterns/parallel_react.json (fallback edge, conclude evidence guard, unknown tool names, no per-run state on the agent) and are pinned by test_pattern_shapes.py and test_parallel_react.py; D-042 is added at the RECORD_TOOL row",
+      "token": "plan-2026-09-29T103145-06a5ec0a/D-008"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 10.2: the parallel_react handler loop is deleted (parallel_react.py body, fsm_definitions/parallel_react.py and _loop.py, base/loop.py limiter and freshness handlers, registration.py, runs.py handlers plumbing); the anchors named in it guarded rules that now live as data in agents/patterns/parallel_react.json (fallback edge, conclude evidence guard, unknown tool names, no per-run state on the agent) and are pinned by test_pattern_shapes.py and test_parallel_react.py; D-042 is added at the RECORD_TOOL row",
+      "token": "plan-2026-09-29T103145-06a5ec0a/D-016"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 10.2: the parallel_react handler loop is deleted (parallel_react.py body, fsm_definitions/parallel_react.py and _loop.py, base/loop.py limiter and freshness handlers, registration.py, runs.py handlers plumbing); the anchors named in it guarded rules that now live as data in agents/patterns/parallel_react.json (fallback edge, conclude evidence guard, unknown tool names, no per-run state on the agent) and are pinned by test_pattern_shapes.py and test_parallel_react.py; D-042 is added at the RECORD_TOOL row",
+      "token": "plan-2026-09-29T103145-06a5ec0a/D-028"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 10.2: the parallel_react handler loop is deleted (parallel_react.py body, fsm_definitions/parallel_react.py and _loop.py, base/loop.py limiter and freshness handlers, registration.py, runs.py handlers plumbing); the anchors named in it guarded rules that now live as data in agents/patterns/parallel_react.json (fallback edge, conclude evidence guard, unknown tool names, no per-run state on the agent) and are pinned by test_pattern_shapes.py and test_parallel_react.py; D-042 is added at the RECORD_TOOL row",
+      "token": "plan-2026-09-29T103145-06a5ec0a/D-029"
+    },
+    {
+      "delta": -3,
+      "reason": "plan e2f26d0e step 10.2: the parallel_react handler loop is deleted (parallel_react.py body, fsm_definitions/parallel_react.py and _loop.py, base/loop.py limiter and freshness handlers, registration.py, runs.py handlers plumbing); the anchors named in it guarded rules that now live as data in agents/patterns/parallel_react.json (fallback edge, conclude evidence guard, unknown tool names, no per-run state on the agent) and are pinned by test_pattern_shapes.py and test_parallel_react.py; D-042 is added at the RECORD_TOOL row",
+      "token": "plan-2026-09-29T103145-06a5ec0a/D-051"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 10.2: the parallel_react handler loop is deleted (parallel_react.py body, fsm_definitions/parallel_react.py and _loop.py, base/loop.py limiter and freshness handlers, registration.py, runs.py handlers plumbing); the anchors named in it guarded rules that now live as data in agents/patterns/parallel_react.json (fallback edge, conclude evidence guard, unknown tool names, no per-run state on the agent) and are pinned by test_pattern_shapes.py and test_parallel_react.py; D-042 is added at the RECORD_TOOL row",
+      "token": "plan-2026-10-01T093600-944e2692/D-043"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 10.2: the parallel_react handler loop is deleted (parallel_react.py body, fsm_definitions/parallel_react.py and _loop.py, base/loop.py limiter and freshness handlers, registration.py, runs.py handlers plumbing); the anchors named in it guarded rules that now live as data in agents/patterns/parallel_react.json (fallback edge, conclude evidence guard, unknown tool names, no per-run state on the agent) and are pinned by test_pattern_shapes.py and test_parallel_react.py; D-042 is added at the RECORD_TOOL row",
+      "token": "plan-2026-12-01T144430-bae35b90/D-006"
+    },
+    {
+      "delta": 1,
+      "reason": "plan e2f26d0e step 10.2: the parallel_react handler loop is deleted (parallel_react.py body, fsm_definitions/parallel_react.py and _loop.py, base/loop.py limiter and freshness handlers, registration.py, runs.py handlers plumbing); the anchors named in it guarded rules that now live as data in agents/patterns/parallel_react.json (fallback edge, conclude evidence guard, unknown tool names, no per-run state on the agent) and are pinned by test_pattern_shapes.py and test_parallel_react.py; D-042 is added at the RECORD_TOOL row",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-042"
+    },
+    {
+      "delta": -2,
+      "reason": "plan e2f26d0e step 10.2: the parallel_react handler loop is deleted (parallel_react.py body, fsm_definitions/parallel_react.py and _loop.py, base/loop.py limiter and freshness handlers, registration.py, runs.py handlers plumbing); the anchors named in it guarded rules that now live as data in agents/patterns/parallel_react.json (fallback edge, conclude evidence guard, unknown tool names, no per-run state on the agent) and are pinned by test_pattern_shapes.py and test_parallel_react.py; D-042 is added at the RECORD_TOOL row",
+      "token": "plan_2026-05-30_5598b755/D-004"
     }
   ]
 }

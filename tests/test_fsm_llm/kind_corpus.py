@@ -454,7 +454,7 @@ def _builder_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
         ),
         "agents/plan-execute": pf.build_plan_execute_fsm(registry, "Plan and run"),
         **_frozen_react_fsms(),
-        "agents/parallel-react": fd.build_parallel_react_fsm(
+        "agents/parallel-react": pf.build_parallel_react_fsm(
             registry, "Compare cities"
         ),
         "agents/prompt-chain": pf.build_prompt_chain_fsm(chain),

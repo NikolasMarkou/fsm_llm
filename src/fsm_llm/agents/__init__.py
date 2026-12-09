@@ -29,7 +29,10 @@ With HITL:
 from __future__ import annotations
 
 from fsm_llm.agents.constants import StopReason
-from fsm_llm.agents.fsm_definitions.parallel_react import build_parallel_react_fsm
+
+# The package of the FSM builders loads first: the pattern modules read its helpers, and it reaches
+# them back through the meta-builder, a cycle that only this order resolves.
+from fsm_llm.agents.fsm_definitions import build_meta_builder_fsm  # noqa: F401
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.engine.executables import ExecutableNotFoundError, ExecutableRegistry
@@ -377,7 +380,6 @@ __all__ = [
     "MetaBuilderAgent",
     "SwarmAgent",
     "ParallelReactAgent",
-    "build_parallel_react_fsm",
     "VerifiedReactAgent",
     "NativeFunctionCallingReactAgent",
     "make_observation_summarizer",

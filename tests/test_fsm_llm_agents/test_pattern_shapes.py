@@ -39,7 +39,7 @@ from tests.executables_corpus import fsm_cases
 _Definition = dict[str, Any]
 _Problems = list[str]
 
-#: The one loop built in code that keeps the ``think`` / ``act`` shape. The shipped ``react`` and
+#: The one loop that keeps the ``think`` -> ``select`` shape (a graph template, plan e2f26d0e step 10.2). The shipped ``react`` and
 #: ``reflexion`` are graph templates (no ``think`` -> ``act`` fallback edge: the call states are generated
 #: and the model's stop is the ``no_tool`` route; their shape is pinned by ``test_graph_pattern_bytes.py``
 #: and ``test_premature_terminate_guard.py``). The ``think`` rules below read the graph instances too.
@@ -87,7 +87,7 @@ def _logic(edge: dict[str, Any]) -> Any:
 
 #: (state, target, priority) of the unconditional fallback each pattern keeps (3e4eb3e5 D-002).
 _FALLBACKS: dict[str, tuple[tuple[str, str, int], ...]] = {
-    **{name: (("think", "act", 300),) for name in _LOOPS},
+    **{name: (("think", "select", 300),) for name in _LOOPS},
     "evalopt": (("generate", "evaluate", 900),),
     "maker_checker": (("check", "revise", 900),),
     "adapt": (("assess", "combine", 900), ("decompose", "combine", 900)),
@@ -294,8 +294,8 @@ class TestRulesHoldToday:
 
     @pytest.mark.parametrize("name", _LOOPS)
     def test_think_and_act_conclude_on_evidence_or_a_forced_stop(self, defs, name):
-        edges = (("think", "should_terminate"), ("act", "should_terminate"))
-        assert conclude_problems(defs[name], edges) == []
+        # the tool turn of the graph has no conclude edge of its own: `recorded` goes back to `think`
+        assert conclude_problems(defs[name], (("think", "should_terminate"),)) == []
 
     @pytest.mark.parametrize(
         ("name", "minimum"),

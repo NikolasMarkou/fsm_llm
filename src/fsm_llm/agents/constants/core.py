@@ -216,9 +216,8 @@ class Defaults(metaclass=MirroredConstants):
     # check fires.
     FSM_BUDGET_MULTIPLIER = 3
     # Loop turns a ReAct-family run may still need after a forced stop to
-    # reach its conclude state (think -> act -> conclude).
-    # ``ThinkTurnLimiter.check_iteration_limit`` forces the stop this
-    # many transitions before the hard ceiling (capped at ``max_iterations``).
+    # reach its conclude state (think -> act -> conclude); the graph patterns
+    # force the stop this many transitions before the hard ceiling.
     FORCED_STOP_MARGIN = 3
     # Native function calling (``build_native_fc_fsm``): core steps per model
     # loop turn (``call_model`` then ``run_tools``) and the steps allowed on

@@ -164,6 +164,7 @@ GRAPH_PATTERNS = (
     "orchestrator",
     "adapt",
     "self_consistency",
+    "parallel_react",
     "native_fc",
 )
 
