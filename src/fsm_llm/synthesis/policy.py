@@ -340,10 +340,9 @@ def _key_names(state: dict[str, Any]) -> Iterator[str]:
 def _extracted_names(state: dict[str, Any]) -> set[str]:
     """The distinct names a state's extractions cover, read from the raw dict.
 
-    A superset of the keys the pipeline mints an extraction for (the superset
-    of ``KindSpec.minted_keys`` in src/fsm_llm/core/state_kinds.py, which replaced the hand
-    mirror ``flow_analysis._minted_keys``; plan 2cefeb61 D-017 item 7): the
-    explicit ``field_extractions``, the ``classification_extractions`` fields,
+    A superset of the keys the pipeline mints an extraction for
+    (``KindSpec.minted_keys`` in ``core/state_kinds.py``): the explicit
+    ``field_extractions``, the ``classification_extractions`` fields,
     ``required_context_keys`` and the keys the state's own edges require.
     """
     names: set[str] = set()
@@ -424,9 +423,10 @@ def _text_problems(value: object, limit: int) -> set[str]:
 
 def _raw_tool_names(state: dict[str, Any]) -> list[str | None]:
     """The tools the kinds a RAW state holds a config for declare, one entry per
-    tool (``None`` for an entry with no readable name). The raw read stays raw
-    (D-004): G5 judges the dict a model wrote, before any ``State`` exists, so
-    it asks each kind's ``raw_declared_tools`` hook, never a typed one."""
+    tool (``None`` for an entry with no readable name). G5 judges the dict a
+    model wrote, before any ``State`` exists, so it asks each kind's
+    ``raw_declared_tools`` hook, never a typed one.
+    """
     return [
         name for spec in raw_kinds(state) for name in spec.raw_declared_tools(state)
     ]

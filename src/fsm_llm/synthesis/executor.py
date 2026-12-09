@@ -1,52 +1,50 @@
-"""``SynthesizeExecutor``: the synthesize kind on the engine, no second driver.
+"""``SynthesizeExecutor``: the ``synthesize`` state kind on the engine.
 
-Layer ``synthesis`` (plan baa37f40, step 20.2, D-038, roadmap E3.5 and P7.1). The deleted
-``ProcedureRunner`` gave the ``synthesize`` field its meaning from outside the engine, with a hook
-of its own, its own bookkeeping and its own converse loop. This executor gives it the meaning inside
-the engine, the way ``CallExecutor`` does for the ``call`` kind (a bare ``API`` with no such
-executor refuses a ``synthesize`` state with ``MissingExecutorError``, plan baa37f40 D-041): Pass 1
-of a synthesize state obtains a procedure and writes a REQUEST, and ``engine/api/calls.py``
-(``settle``) pushes the child after the turn committed and pops it when it ends. Register it with
-``API(executors={"synthesize": SynthesizeExecutor(synth)})`` (or the list form).
+Pass 1 of a synthesize state obtains a procedure and writes a REQUEST;
+``engine/api/calls.py`` (``settle``) pushes the child after the turn committed and pops it
+when it ends. Register with ``API(executors={"synthesize": SynthesizeExecutor(synth)})``
+(or the list form); an ``API`` without the executor refuses a ``synthesize`` state with
+``MissingExecutorError``.
 
 Interface contract:
 
 - ``SynthesizeExecutor(synthesizer, *, trace_sink=None)``: ``synthesizer`` obtains the
-  procedures; ``trace_sink(event, fields)`` an optional plain callable (``TypeError`` if not
-  callable). The events are the six of the old runner, kept as the wire of ``TraceRecorder``
-  (``obtained``, ``pushed``, ``stepped``, ``aborted``, ``popped``, ``failed``), scalars only, never a value, user text or reply (D-044), every one with
-  ``conv`` (the conversation id of the frame that holds the synthesize state, the root's for a
-  run of the root); a sink that raises is swallowed with one WARNING naming the event.
-  ``step`` is the engine's count of the child's turns (0 at the push and at a refusal) for a run
-  that started on a message-free step, ``None`` for one that started on a user message
-  (``RunTrace.mode``); ``stepped`` always carries the count. ``kind`` is ``"synthesize"``.
-- Pass 1 (``extract``/``aextract`` for a turn that begins in the state, ``after_transition``/
-  ``aafter_transition`` ON ARRIVAL, so the user's next message goes to the child): skip-if-set
-  (``engine.kinds.call_records.record_belongs``); then depth (``policy.max_synthesis_depth`` against the
-  depth of the conversation: the executor learns it at each push), inputs present, ``obtain``
-  (through ``acall``: a patch of the sync ``obtain`` intercepts in sync mode, ``aobtain`` runs in
-  async mode), ``runnable_reason`` and the persona merge. A refusal is the FINAL record
-  ``{status: failed, procedure_id, version, reason}`` as extracted data, so the SAME turn takes
-  the ``on_failure`` edge. Success is the ``running`` record of the call kind
-  (``write_call_request``: ``state``, ``mode``, ``request``, the two identities) plus
-  ``procedure_id``, ``version`` and ``reason: None``.
-- ``settle`` hooks: ``aplan_push`` re-resolves the procedure from the record's ``procedure_id``
-  (a lookup key only: this executor's bounded table, else the library) and judges it AGAIN
-  against the state's own ``inputs``, ``return_keys`` and ``min_lifecycle``; ``arefusal`` writes
-  the final record of a refusal settle decided (the depth, a push the engine refused, a greeting
-  outage); ``on_pushed`` emits ``pushed`` and notes the child; ``on_child_turn`` and
-  ``aplan_pop`` emit ``stepped`` (and ``aborted`` for a spent budget); ``aplan_pop`` reads the
-  outcome BEFORE the pop and returns the one merge (the return keys only when the run is ok, and
-  the final record); ``on_ended`` counts the run in the library (never for an outage on a run
-  that is not ok, D-061) and emits ``popped``.
-- The host drives the parent: the engine runs no parent turn after a pop (D-026 (2)) and starts
-  no Pass 1 for a child whose INITIAL state is a synthesize state, so a host that wants the run
-  to continue in the same ``converse`` calls ``advance`` after it, as the old runner's ``_settle``
-  did. ``run_until_terminal`` needs nothing.
-- Failure mode: no exception reaches the caller from a refusal (a final ``failed`` record); a
-  ``CancelledError``, an interrupt or any other ``BaseException`` during ``obtain`` propagates and
-  no record is written, nothing is pending and no run is counted (a cancel rolls the turn back
-  whole; after an interrupt the next turn in the state obtains again, D-039).
+  procedures; ``kind`` is ``"synthesize"``; ``trace_sink(event, fields)`` is an optional
+  plain callable (``TypeError`` if not callable).
+- Trace events, the wire ``TraceRecorder`` reads: ``obtained``, ``pushed``, ``stepped``,
+  ``aborted``, ``popped``, ``failed``. Scalars only, never a value, user text or reply.
+  Every event has ``conv``, the conversation id of the frame that holds the synthesize
+  state. ``step`` is the engine's count of the child's turns (0 at the push and at a
+  refusal) for a run that started on a message-free step and ``None`` for one that started
+  on a user message (``RunTrace.mode``); ``stepped`` always carries the count. A sink that
+  raises is swallowed with one WARNING naming the event.
+- Pass 1 runs ON ARRIVAL (``after_transition``/``aafter_transition``, so the user's next
+  message goes to the child) and for a turn that begins in the state
+  (``extract``/``aextract``); a record that already belongs to the state is left alone.
+  Then, in order: depth (``policy.max_synthesis_depth``, learnt at each push), inputs
+  present, ``obtain`` (through ``acall``), ``runnable_reason`` and the persona merge. A
+  refusal is the FINAL record ``{status: failed, procedure_id, version, reason}`` as
+  extracted data, so the SAME turn takes the ``on_failure`` edge. Success is the call
+  kind's ``running`` record (``write_call_request``) plus ``procedure_id``, ``version``
+  and ``reason: None``.
+- ``settle`` hooks: ``aplan_push`` finds the procedure again from the record's
+  ``procedure_id`` (a lookup key only: the executor's bounded table, else the library) and
+  judges it AGAIN against the state's own ``inputs``, ``return_keys`` and
+  ``min_lifecycle``. ``arefusal`` returns the final record of a refusal settle decided
+  (depth, a refused push, a greeting outage). ``on_pushed`` emits ``pushed`` and notes the
+  child. ``on_child_turn`` and ``aplan_pop`` emit ``stepped``. ``aplan_pop`` reads the
+  outcome BEFORE the pop, emits ``aborted`` for a child that did not end and returns the
+  one merge (the final record, and the return keys only when the run is ok).
+  ``on_ended`` counts the run in the library (never for an outage on a run that is not
+  ok) and emits ``popped``.
+- The host drives the parent: the engine runs no parent turn after a pop and starts no
+  Pass 1 for a child whose INITIAL state is a synthesize state. A host that wants the run
+  to continue after the same ``converse`` calls ``advance``; ``run_until_terminal`` needs
+  nothing.
+- Failure mode: a refusal never raises. A ``CancelledError``, an interrupt or any other
+  ``BaseException`` during ``obtain`` propagates: no record is written, nothing is pending
+  and no run is counted (a cancel rolls the turn back whole; after an interrupt the next
+  turn in the state obtains again).
 """
 
 from __future__ import annotations
@@ -219,8 +217,9 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
         previous_state: str | None,
         new_state: State,
     ) -> None:
-        """Start ON ARRIVAL (as the call kind does, D-026): the request or the refusal is part of
-        the arriving turn, so the end-of-entry settle pushes the child in that turn."""
+        """Start ON ARRIVAL: the request or the refusal is part of the arriving turn, so the
+        settle at the end of that entry pushes the child.
+        """
         config = self._config(new_state)
         if record_belongs(instance.context.data.get(config.result_key), new_state.id):
             return
@@ -309,7 +308,7 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
         host: FSMDefinition,
         data: dict[str, Any],
     ) -> DataExtractionResponse:
-        """The ``running`` record: the call kind's request plus the wire keys (D-038 (2))."""
+        """The ``running`` record: the call kind's request plus the synthesis wire keys."""
         pushed = self._with_persona(procedure.definition, host.persona)
         response = write_call_request(
             config.result_key,
@@ -578,8 +577,9 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
 
     def _proved(self, ctx: PopContext, config: SynthesizeConfig) -> _Run | None:
         """The run of a child this executor has no memo of (a restart): the procedure the record
-        names, ONLY when the child frame runs exactly its persona-merged definition (the D-027
-        rule: the frame's own ``fsm_id`` proves what ran)."""
+        names, ONLY when the child frame runs exactly its persona-merged definition (the
+        frame's own ``fsm_id`` proves what ran), else ``None``.
+        """
         procedure = self._procedure_of(ctx.record.get("procedure_id"))
         if procedure is None:
             return None

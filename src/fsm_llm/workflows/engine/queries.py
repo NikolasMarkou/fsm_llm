@@ -1,7 +1,7 @@
-"""The read-only queries of ``WorkflowEngine`` (plan d454fd62 step 91; the old ``workflows/engine.py``, same dotted path).
+"""The read-only queries of ``WorkflowEngine``.
 
 ``QueriesMixin``: ``get_instance``, ``get_definition``, ``get_status``, ``get_context``,
-``list_active_instances`` and ``get_statistics``. The method bodies are the old ones, moved.
+``list_active_instances`` and ``get_statistics``.
 """
 
 from __future__ import annotations

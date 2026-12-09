@@ -1,7 +1,7 @@
-"""``WorkflowEngine``, the shell over its mixins (plan d454fd62 step 91; the old ``workflows/engine.py``, same dotted path).
+"""``WorkflowEngine``: the constructor and the storage.
 
-The class holds the constructor and the storage; every method lives in one mixin of this package
-(``status``, ``lifecycle``, ``driver``, ``events``, ``timers``, ``resources``, ``queries``).
+Every method is in one mixin of this package (``status``, ``lifecycle``, ``driver``,
+``events``, ``timers``, ``resources``, ``queries``).
 """
 
 from __future__ import annotations
@@ -37,29 +37,27 @@ class WorkflowEngine(
 ):
     """Engine for executing workflow definitions.
 
-    The engine runs its own async state machine: it executes an instance's
-    steps back to back until one pauses (event or timer wait), ends, or
-    fails. Everything is in memory.
+    The engine runs an instance's steps back to back until one pauses (event or timer
+    wait), ends or fails. Everything is in memory.
 
-    Every argument is keyword-only: the first positional slot held the
-    removed ``handler_system`` (plan 07ad3f8c step 18), so an old positional
-    call must fail at construction, not later inside ``start``.
+    Every argument is keyword-only, so a positional call fails here and not later inside
+    ``start``.
 
     Args:
         max_concurrent_workflows: Maximum number of active (RUNNING/WAITING)
             instances.
         max_completed_instances: Maximum number of terminal instances kept in
             memory (oldest purged first). ``None`` keeps all of them.
-        max_steps: Maximum steps one engine call may execute before
-            the instance is FAILED (guards custom steps with dynamic routing;
-            static synchronous cycles are rejected at registration).
-        executor: Executor for synchronous step callables. ``None`` uses the
-            event loop's default executor.
-        context: A ``RunContext`` (plan 7efd5cb4 D-012). Its cancel token and shared ledger
-            are checked before each step (a set token CANCELS the instance, a refused charge
-            FAILS it like ``max_steps``) and it is the ambient parent of every
-            ``ExecutableStep`` child, per step (a resumed instance has it too). Nothing else
-            is read from it: no ``callables``, no limit, no grant.
+        max_steps: Maximum steps one engine call may execute before the instance is
+            FAILED (guards custom steps with dynamic routing; static synchronous cycles
+            are rejected at registration).
+        executor: Executor for synchronous step callables. ``None`` uses the event
+            loop's default executor.
+        context: A ``RunContext``. Its cancel token and shared ledger are checked before
+            each step (a set token CANCELS the instance, a refused charge FAILS it like
+            ``max_steps``), and it is the ambient parent of every ``ExecutableStep``
+            child, set per step so a resumed instance has it too. Nothing else is read
+            from it: no ``callables``, no limit, no grant.
     """
 
     def __init__(

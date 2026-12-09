@@ -156,10 +156,11 @@ class PromotionResult:
 
 
 def decide(parent: Sequence[int], child: Sequence[int]) -> str:
-    """The replay verdict from passes per scenario (D-038 item 6): ``regressed``
-    when the child's total is lower or a scenario the parent passed at least
-    once never passes for the child, else ``promote`` when some scenario passes
-    more often, else ``no-improvement``."""
+    """The replay verdict from passes per scenario: ``regressed`` when the child's
+    total is lower or a scenario the parent passed at least once never passes for
+    the child, else ``promote`` when some scenario passes more often, else
+    ``no-improvement``.
+    """
     pairs = list(zip(parent, child, strict=True))
     if sum(child) < sum(parent) or any(p and not c for p, c in pairs):
         return "regressed"

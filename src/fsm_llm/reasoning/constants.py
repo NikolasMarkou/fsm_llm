@@ -262,7 +262,7 @@ class Defaults:
 
 
 def solve_step_budget(strategy_steps: int) -> int:
-    """The step budget of the one orchestrator run of a solve (D-013, plan baa37f40 D-032).
+    """The step budget of the one orchestrator run of a solve.
 
     The orchestrator's own steps (``Defaults.MAX_TOTAL_STEPS``) plus a full strategy run for
     the first attempt and each retry, ``strategy_steps`` each: ``strategy_steps`` is

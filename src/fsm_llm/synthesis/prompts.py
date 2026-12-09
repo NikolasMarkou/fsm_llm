@@ -118,7 +118,7 @@ def operator_line() -> str:
 
     Interface contract (caller: ``system_prompt``): no arguments; read at CALL
     time from ``fsm_llm.constants.ALLOWED_JSONLOGIC_OPERATIONS`` (the loader's
-    own allow-list, D-098), sorted, joined by ``", "``. Never raises.
+    own allow-list), sorted, joined by ``", "``. Never raises.
     """
     names = ", ".join(sorted(ALLOWED_JSONLOGIC_OPERATIONS))
     return f"Operators in logic (any other name is rejected): {names}."
@@ -136,9 +136,9 @@ def operator_line() -> str:
 def system_prompt(policy: SynthesisPolicy) -> str:
     """The compile system prompt for ``policy``: format, gate rules, example.
 
-    Built from the policy only, so it never holds caller text. With
-    ``policy.allow_classification`` one more rule (``CLASSIFICATION_RULE``)
-    ends the list; without it the text is the same as before the flag existed.
+    Built from the policy only, so it never holds caller text.
+    ``policy.allow_classification`` adds one rule (``CLASSIFICATION_RULE``)
+    at the end of the list and changes nothing else.
     """
     classification = f"\n{CLASSIFICATION_RULE}" if policy.allow_classification else ""
     return f"""You compile a goal into a finite state machine (FSM) that a small \
@@ -267,16 +267,16 @@ def patch_messages(
 # defang or cut it (a record over ``REFERENCE_CHARS`` is not shown at all), and
 # do NOT put it in the system prompt.
 def reference_block(record: dict[str, Any]) -> str | None:
-    """The stored near miss ``record`` as VALID JSON in a code fence, between the
+    r"""The stored near miss ``record`` as VALID JSON in a code fence, between the
     ``REFERENCE_BEGIN`` and ``REFERENCE_END`` lines; ``None`` when its compact
-    JSON is over ``REFERENCE_CHARS`` (a cut record is not JSON: D-051).
+    JSON is over ``REFERENCE_CHARS`` (a cut record is not JSON).
 
     Interface contract: ``record`` a JSON-serialisable dict (a stored definition
     without its abort path); never raises for one. ``ensure_ascii`` keeps the text
-    one ASCII line (control characters and U+2028 are ``\\u`` escapes), so no
+    one ASCII line (control characters and U+2028 are ``\u`` escapes), so no
     record can spell a marker line; the fence delimiter is longer than any run of
     backticks in it. The ``[ ] < >`` characters are NOT defanged: a model copies
-    operators from this text (D-099 of plan 2cefeb61 saw a look-alike copied).
+    operators from this text, look-alikes included.
     """
     text = json.dumps(record, sort_keys=True, separators=(",", ":"))
     if len(text) > REFERENCE_CHARS:

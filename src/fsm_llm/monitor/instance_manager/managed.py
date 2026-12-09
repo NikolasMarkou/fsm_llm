@@ -1,10 +1,12 @@
-"""What the manager keeps for each instance it launched (plan d454fd62 step 93; the old ``monitor/instance_manager.py``, same dotted path).
+"""What the manager keeps for each instance it launched.
 
-``ManagedFSM``, ``ManagedWorkflow`` and ``ManagedAgent`` over one private base (``_ManagedBase``: the id, label,
-status and creation time every instance shares, and ``_info``), the ``ManagedInstance`` union and
-``_new_instance_id``, the id a launch gives, and ``api_usage`` and ``catalog_usage``, the read-only usage reads of the
-manager (the sum of two usages is ``fsm_llm.llm.usage.add_usage``). The three classes and their base stay in ONE
-module: each ``__init__`` calls ``super().__init__`` and ``_info`` is the one place an ``InstanceInfo`` is built. Imports no other module of the package.
+``ManagedFSM``, ``ManagedWorkflow`` and ``ManagedAgent`` over one private base
+(``_ManagedBase``: the id, label, status and creation time every instance shares, and
+``_info``), the ``ManagedInstance`` union, ``_new_instance_id`` (the id a launch gives) and
+the read-only usage reads ``api_usage`` and ``catalog_usage`` (two usages are summed with
+``fsm_llm.llm.usage.add_usage``). The three classes and their base stay in ONE module:
+each ``__init__`` calls ``super().__init__`` and ``_info`` is the one place an
+``InstanceInfo`` is built. Imports no other module of the package.
 """
 
 from __future__ import annotations

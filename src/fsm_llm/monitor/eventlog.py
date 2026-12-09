@@ -1,4 +1,4 @@
-"""Read-only browse of a durable ``EventLog`` for the dashboard (roadmap row 1.10, first slice).
+"""Read-only browse of a durable ``EventLog`` for the dashboard.
 
 Only the public readers are used (``conversation_ids``, ``query``, ``read``,
 ``usage_from_events``): nothing here appends, forks, resumes or prunes, and a
@@ -8,10 +8,10 @@ type (ids, names, counts, outcomes, codes): never a ``*_ref``, a blob, a
 prompt, a reply or user text, whatever the privacy level of the log. A log
 file that is a symbolic link is skipped (the reader would follow it).
 
-A page costs one ``lstat`` of its own log and a cached usage fold (D-056 of plan
-51fde95b): the fold of an unchanged file is computed once, keyed by path,
-``st_mtime_ns`` and ``st_size``, at most ``MAX_EVENTLOG_USAGE_CACHE`` kept. A log
-with a damaged line is shown up to it (``skipped`` 1, ``corrupt_after_seq``).
+A page costs one ``lstat`` of its own log and a cached usage fold: an
+unchanged file (same path, ``st_mtime_ns`` and ``st_size``) is folded once,
+and at most ``MAX_EVENTLOG_USAGE_CACHE`` folds are kept. A log with a damaged
+line is shown up to it (``skipped`` 1, ``corrupt_after_seq``).
 """
 
 from __future__ import annotations
@@ -104,7 +104,8 @@ def _usage(
     log: EventLog, conversation_id: str, seen: os.stat_result
 ) -> tuple[dict[str, Any], int | None]:
     """``_fold`` cached by ``(root, id)`` and validated by the file's mtime and
-    size, so an unchanged log is folded once and a grown one again (D-056)."""
+    size, so an unchanged log is folded once and a grown one again.
+    """
     key = (str(log.root), conversation_id)
     stamp = (seen.st_mtime_ns, seen.st_size)
     with _USAGE_LOCK:

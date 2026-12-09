@@ -1,9 +1,10 @@
-"""Registration, ending and teardown of instances of ``InstanceManager`` (plan d454fd62 step 93; the old ``monitor/instance_manager.py``, same dotted path).
+"""Registration, ending and teardown of instances of ``InstanceManager``.
 
-``LifecycleMixin``: ``_register_instance`` (make room, add, announce), ``end_instance`` and ``_teardown`` (shared
-with ``close``), ``_make_room`` (evict the oldest finished instance) and ``_close_fsm_api`` (close a managed
-FSM's API BEFORE detaching the global handlers, D-015); with ``_pending_tasks``, the strong references to the
-fire-and-forget engine-close tasks. The method bodies are the old ones, moved.
+``LifecycleMixin``: ``_register_instance`` (make room, add, announce), ``end_instance``
+and ``_teardown`` (shared with ``close``), ``_make_room`` (evict the oldest finished
+instance) and ``_close_fsm_api``, which closes a managed FSM's API BEFORE it detaches the
+global handlers. ``_pending_tasks`` holds the strong references to the fire-and-forget
+engine-close tasks.
 """
 
 from __future__ import annotations

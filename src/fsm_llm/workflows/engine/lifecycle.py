@@ -1,8 +1,8 @@
-"""Registration, start, advance, cancel and close of ``WorkflowEngine`` (plan d454fd62 step 91; the old ``workflows/engine.py``, same dotted path).
+"""Registration, start, advance, cancel and close of ``WorkflowEngine``.
 
-``LifecycleMixin``: the entry points that take the per-instance lock (``start``, ``_run_in_background``,
-``advance``, ``cancel``), the registry of definitions and the creation of an instance. The method bodies are
-the old ones, moved.
+``LifecycleMixin`` holds the definition registry, creates instances and holds the entry
+points that take the per-instance lock (``start`` and its background run, ``advance``,
+``cancel``).
 """
 
 from __future__ import annotations
@@ -262,16 +262,14 @@ class LifecycleMixin(_EngineSurface):
     async def cancel(self, instance_id: str, reason: str = "Cancelled by user") -> bool:
         """Cancel a workflow instance.
 
-        A cancel of an instance whose chain of steps is running takes effect
-        between steps (the step in flight runs to completion, later steps do
-        not run); the call returns once the run has stopped.
+        A cancel of an instance whose chain of steps is running takes effect between steps
+        (the step in flight runs to completion, later steps do not run); the call returns once
+        the run has stopped.
 
-        :returns: ``True`` if this call (or the run loop, on its request)
-            transitioned the instance to ``CANCELLED``. ``False`` if the
-            instance id is unknown, or the instance reached a terminal status
-            some other way (a natural completion, a failure) by the time the
-            run released the per-instance lock (see D-015 -- a benign no-op,
-            not an error).
+        :returns: ``True`` if this call (or the run loop, on its request) moved the instance
+            to ``CANCELLED``. ``False`` if the id is unknown, or the instance reached a
+            terminal status another way (completion, failure) before the per-instance lock
+            was free: that is a no-op, not an error.
         """
         if instance_id not in self.workflow_instances:
             return False

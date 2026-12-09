@@ -1,9 +1,9 @@
-"""Conversation snapshots and the activity list of ``InstanceManager`` (plan d454fd62 step 93; the old ``monitor/instance_manager.py``, same dotted path).
+"""Conversation snapshots and the activity list of ``InstanceManager``.
 
-``snapshot_from_api`` (one conversation of one ``API`` as a ``ConversationSnapshot``, fail-closed on internal
-keys) and ``SnapshotsMixin``: the queries over the attached API and every managed FSM, the cache of ended
-conversations, and the unified activity list of FSM conversations, agents and workflow runs. The method
-bodies are the old ones, moved.
+``snapshot_from_api`` (one conversation of one ``API`` as a ``ConversationSnapshot``,
+fail-closed on internal keys) and ``SnapshotsMixin``: the queries over the attached API
+and every managed FSM, the cache of ended conversations, and the unified activity list of
+FSM conversations, agents and workflow runs.
 """
 
 from __future__ import annotations
@@ -120,8 +120,9 @@ class SnapshotsMixin(_InstanceSurface):
     def _active_owners(self) -> list[tuple[str, API, str]]:
         """``(instance_id, api, conversation_id)`` of every active conversation: the
         attached API first (instance id ``""``), then the running FSMs in dict order.
-        The references are copied under ``_lock`` (D-003) and each API is asked once
-        outside it."""
+        The references are copied under ``_lock`` and each API is asked once outside
+        it.
+        """
         with self._lock:
             attached = self._attached_api
             apis = [("", attached)] if attached is not None else []

@@ -1,9 +1,8 @@
-"""Release of an instance's timers, listeners and buffers, and the purge of terminal instances (plan d454fd62 step 91; the old ``workflows/engine.py``, same dotted path).
+"""Release and purge of what ``WorkflowEngine`` holds for an instance.
 
-``ResourcesMixin`` of ``WorkflowEngine``: ``_drop_wait_resources`` (the wait only, the deadline watchdog
-stays), ``_release_instance_resources`` (everything, matched by ``Timer.instance_id``), ``remove_instance``,
-``_forget_instance`` and the purge of the oldest terminal instances. The method bodies are the old ones,
-moved.
+``ResourcesMixin`` drops the resources of a wait (the deadline watchdog stays) or all of an
+instance's timers, listeners and buffered events (matched by ``Timer.instance_id``),
+removes a terminal instance and purges the oldest terminal ones.
 """
 
 from __future__ import annotations

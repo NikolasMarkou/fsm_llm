@@ -1,18 +1,16 @@
-"""
-Instance manager for fsm_llm.monitor.
+"""Instance manager for fsm_llm.monitor.
 
 Manages multiple concurrent FSM, workflow, and agent instances with
 per-instance event collection and lifecycle management.
 
-Package layout (plan d454fd62 step 93; the old ``monitor/instance_manager.py``,
-same dotted path): ``manager`` (``InstanceManager``, the shell with the
-constructor), the mixins ``snapshots``, ``fsm``, ``workflow``, ``agent`` and
-``lifecycle``, ``managed`` (``ManagedFSM``, ``ManagedWorkflow``,
-``ManagedAgent``), ``handlers`` (the observer handlers), ``workflow_presets``,
-``examples`` (the example FSM presets and the ``examples/`` directory read) and
-``surface`` (declarations for mypy only). A private name is imported from its
-defining module; a patch aims at the module that performs the lookup (for
-example ``fsm_llm.monitor.instance_manager.lifecycle.logger``), never the
+``manager`` holds ``InstanceManager`` (the constructor); its methods are in
+the mixins ``snapshots``, ``fsm``, ``workflow``, ``agent`` and ``lifecycle``.
+``managed`` holds the per-instance records, ``handlers`` the observer
+handlers, ``registry`` and ``roles`` what the command line flags build,
+``workflow_presets`` and ``examples`` the presets, and ``surface`` the
+declarations for mypy. A private name is imported from its defining module,
+and a patch aims at the module that performs the lookup (for example
+``fsm_llm.monitor.instance_manager.lifecycle.logger``), never at this
 package.
 """
 

@@ -1,13 +1,14 @@
 """Routes: the Knowledge page, OKF bundles and Agent Skills folders under the roots of
-``fsm-llm-monitor --okf DIR --skills DIR`` (plan f6945fe6). The replies are built by the
-pure module ``monitor.knowledge``; every route is gated by the API key and runs its file
-work in a worker thread under ``_bounded``. Without its flag a route answers 404
+``fsm-llm-monitor --okf DIR --skills DIR``. The replies are built by the pure module
+``monitor.knowledge``; every route is gated by the API key and runs its file work in a
+worker thread under ``_bounded``. Without its flag a route answers 404
 ``okf not configured`` or ``skills not configured``.
 
-The writes (``POST``, ``DELETE``) carry the digest the editor opened (D-004 of plan
-f6945fe6: a mismatch is a 409 and changes nothing, ``expected_digest`` null is an
-exclusive create). A refusal is ``{detail}`` through ``_raise_http``; a save the format
-check refuses (code ``invalid``) is a 400 ``{detail, issues}`` (``_invalid_reply``)."""
+The writes (``POST``, ``DELETE``) carry the digest the editor opened: a mismatch is a 409
+and changes nothing, and ``expected_digest`` null is an exclusive create. A refusal is
+``{detail}`` through ``_raise_http``; a save the format check refuses (code ``invalid``)
+is a 400 ``{detail, issues}`` (``_invalid_reply``).
+"""
 
 from __future__ import annotations
 

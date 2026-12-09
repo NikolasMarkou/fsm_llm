@@ -1,9 +1,10 @@
-"""The observer handlers the manager registers on an ``API`` (plan d454fd62 step 93; the old ``monitor/instance_manager.py``, same dotted path).
+"""The observer handlers the manager registers on an ``API``.
 
-``_MonitorHandler`` (observe-only, hands the core's state arguments to a collector callback through the
-``_HANDLER_STATES`` context variable), the builders over a collector's callbacks, and the idempotent
-``register_monitor_handlers`` / ``unregister_monitor_handlers`` / ``monitor_handlers_on``. Imports ``managed``
-only (a context-capture handler writes into a ``ManagedAgent``).
+``_MonitorHandler`` (observe-only: it hands core's state arguments to a collector callback
+through the ``_HANDLER_STATES`` context variable), the builders over a collector's
+callbacks, and the idempotent ``register_monitor_handlers`` /
+``unregister_monitor_handlers`` / ``monitor_handlers_on``. Imports ``managed`` only (a
+context-capture handler writes into a ``ManagedAgent``).
 """
 
 from __future__ import annotations

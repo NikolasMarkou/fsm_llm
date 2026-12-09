@@ -1,18 +1,15 @@
-"""The trace emitters of ``SynthesizeExecutor``, split out of ``executor.py`` by a pure move.
+"""The trace emitters of ``SynthesizeExecutor``.
 
-Layer ``synthesis`` (plan c720601d, step 1; the module was 745 lines and the diagnosis steps grow
-its trace plumbing). ``TraceEmitters`` is a mixin in the bases of ``SynthesizeExecutor``: the four
-methods are the ones that were defined on it, byte for byte, and read what the executor sets in its
-constructor (``_sink``). Nothing here is public: the wire of the events is the one documented in
-``executor.py`` (``obtained``, ``pushed``, ``stepped``, ``aborted``, ``popped``, ``failed``), scalars
-only, never a value, user text or reply (D-044); a sink that raises, or a child that cannot be
+``TraceEmitters`` is a private mixin of the executor and reads the ``_sink`` its
+constructor sets. The events and their wire are documented in ``executor.py``: scalars
+only, never a value, user text or reply. A sink that raises, or a child that cannot be
 read, never changes a run (one WARNING).
 
-Interface contract (private, one caller): ``_trace_steps(conv, run, child)`` emits ``stepped`` once
-per new engine-counted turn of the child; ``_view(run, child, *, outcome=False)`` returns the
-value-free facts of the child (``{}`` without a sink or on any failure); ``_emit_obtained(conv,
-procedure)`` emits ``obtained``; ``_emit(event, conv, **fields)`` calls the sink and swallows its
-failure.
+Interface contract: ``_trace_steps(conv, run, child)`` emits ``stepped`` when the engine
+counted new turns on the child; ``_view(run, child, *, outcome=False)`` returns the
+value-free facts of the child (``{}`` without a sink or on any failure);
+``_emit_obtained(conv, procedure)`` emits ``obtained``; ``_emit(event, conv, **fields)``
+calls the sink and swallows its failure.
 """
 
 from __future__ import annotations

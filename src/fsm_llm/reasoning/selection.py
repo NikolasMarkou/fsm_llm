@@ -1,10 +1,10 @@
-"""Which strategies a reasoning solve may choose (plan baa37f40 step 17, D-033; roadmap E3.4).
+"""Which strategies a reasoning solve may choose.
 
 One function decides it for every consumer: the closed ``choose.targets`` list of the orchestrator's
-``execute_reasoning`` call, the classifier's closed intents (step 17b), the ``--type`` choices of
-the CLI, the spelling table of ``map_reasoning_type`` and the solution keys of the final answer. A
-second filter on any of those paths is a defect: the lists would drift apart and a model could be
-shown a strategy the call refuses.
+``execute_reasoning`` call, the classifier's closed intents, the ``--type`` choices of the CLI, the
+spelling table of ``map_reasoning_type`` and the solution keys of the final answer. A second filter
+on any of those paths is a defect: the lists would drift apart and a model could be shown a strategy
+the call refuses.
 
 Interface contract:
 
@@ -20,11 +20,11 @@ Interface contract:
   registry it can read; the id is only a registry key, no target is ever resolved by a string
   import.
 - ``classification_intents(choices)``: the closed intents of the classifier as ``{name,
-  description}`` dicts, derived from the SAME ``choices`` the call's ``choose.targets`` came from
-  (plan baa37f40 step 17b, D-034): in list order, at most ``MAX_CLASSIFICATION_INTENTS`` (15);
-  when more are eligible the first 15 are kept and, if ``analytical`` is not among them, the 15th
-  is replaced by it; ``ValueError`` when no choice is named ``analytical``. The description of a
-  choice is already one control-stripped line, so a description cannot forge another intent line.
+  description}`` dicts, derived from the SAME ``choices`` the call's ``choose.targets`` came from:
+  in list order, at most ``MAX_CLASSIFICATION_INTENTS`` (15); when more are eligible the first 15
+  are kept and, if ``analytical`` is not among them, the 15th is replaced by it; ``ValueError`` when
+  no choice is named ``analytical``. The description of a choice is already one control-stripped
+  line, so a description cannot forge another intent line.
 - ``find_choice(choices, text)``: the choice a spelling names (the name or an alias, case and
   padding ignored; a name beats an alias), or ``None``.
 - ``builtin_choices()``: the choices of the nine built-ins, from one private cached tuple (a fresh

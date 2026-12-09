@@ -1,23 +1,23 @@
 """The replies of the Knowledge routes (``fsm-llm-monitor --okf DIR --skills DIR``).
 
 Pure functions over the layer packages ``fsm_llm.okf`` and ``fsm_llm.skills``: no route,
-no state (the ``eventlog.py`` and ``design_wire.py`` pattern). Each takes the configured
-root (never a path from a request) and a bundle name, a concept id, a skill folder or a
-path relative to it, which the package rules check before any file is read
-(``okf.bundle_path``, ``okf.read_concept_file``, ``skills.read_skill_file``). A refusal is
-the package's ``OKFError`` or ``SkillError`` with ``details["code"]``, mapped to a status
-by ``server.support._raise_http``.
+no state. Each takes the configured root (never a path from a request) and a bundle name,
+a concept id, a skill folder or a path relative to it, which the package rules check
+before any file is read (``okf.bundle_path``, ``okf.read_concept_file``,
+``skills.read_skill_file``). A refusal is the package's ``OKFError`` or ``SkillError``
+with ``details["code"]``, mapped to a status by ``server.support._raise_http``.
 
-The editor ``text`` is the stored file exactly (D-002 of plan f6945fe6); every field
-shown as a view is control-stripped here (D-017) and escaped again by the page, a
-non-string frontmatter value is one capped line of JSON. Lists are capped at
-``MAX_KNOWLEDGE_LISTED`` or ``MAX_KNOWLEDGE_ROWS`` with a ``truncated`` flag. Every call
-loads the bundle or the skills root again (no cache, bounded by the package limits).
+The editor ``text`` is the stored file exactly. Every field shown as a view is
+control-stripped here and escaped again by the page; a non-string frontmatter value is one
+capped line of JSON. Lists are capped at ``MAX_KNOWLEDGE_LISTED`` or
+``MAX_KNOWLEDGE_ROWS`` with a ``truncated`` flag. Every call loads the bundle or the
+skills root again (no cache, bounded by the package limits).
 
-The writes (step 5) are the package writers (``okf.save_concept_file``,
-``skills.save_skill_file`` and their create and delete) with the digest rule of D-004;
-a save answers the refreshed document in the shape of its GET. A validate answers the
-package check's issues and a bounded line diff against the stored file (D-018).
+The writes are the package writers (``okf.save_concept_file``, ``skills.save_skill_file``
+and their create and delete): a save or delete carries the digest of the file it read and
+a create is exclusive. A save answers the refreshed document in the shape of its GET. A
+validate answers the package check's issues and a bounded line diff against the stored
+file.
 """
 
 from __future__ import annotations
@@ -227,7 +227,7 @@ def okf_overview(
 
 
 def _concept_view(concept: OKFConcept) -> dict[str, Any]:
-    """The rendered fields of a parsed concept, each control-stripped (D-017)."""
+    """The rendered fields of a parsed concept, each control-stripped."""
     extra = [
         {"key": _value(key), "value": _value(item)}
         for key, item in concept.extra.items()
@@ -477,11 +477,12 @@ def _trimmed(old: list[str], new: list[str]) -> tuple[int, int]:
 def _diff(stored: str, edited: str) -> tuple[list[dict[str, str]] | None, bool]:
     """``(rows, omitted)``: the unified diff of *stored* to *edited* as ``{kind, text}``
     rows (``kind`` in ``hunk``, ``add``, ``del``, ``ctx``, then one ``more`` row past
-    ``MAX_KNOWLEDGE_DIFF_LINES``), each text one display line, control-stripped (D-017).
+    ``MAX_KNOWLEDGE_DIFF_LINES``), each text one display line, control-stripped.
     The common head and tail are cut first (hunk line numbers stay those of the whole
     files). ``(None, True)`` over ``MAX_KNOWLEDGE_DIFF_INPUT_LINES`` lines on either side
     or when the lines left on each side multiply past ``MAX_KNOWLEDGE_DIFF_WORK``
-    (``difflib`` is quadratic in the worst case, D-018)."""
+    (``difflib`` is quadratic in the worst case).
+    """
     old, new = _lines(stored), _lines(edited)
     if max(len(old), len(new)) > MAX_KNOWLEDGE_DIFF_INPUT_LINES:
         return None, True
@@ -557,8 +558,9 @@ def _make_root(
 ) -> None:
     """Make the configured root on the first create (the ``--library`` rule: a missing
     directory starts and the first write makes it); the root is the flag's, never a
-    request's (D-005). *check* is the package's path rule of the new name: it refuses a
-    bad name before the root is touched (its ``not_found`` is the missing root itself)."""
+    request's. *check* is the package's path rule of the new name: it refuses a bad name
+    before the root is touched (its ``not_found`` is the missing root itself).
+    """
     try:
         check()
     except (OKFError, SkillError) as refused:

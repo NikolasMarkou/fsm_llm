@@ -194,7 +194,7 @@ class PromptGroundedLLM(_AsyncMirror):
     This fake can: a value comes back only when the text it would ground on
     is in the request, like a real model reading its prompt.
 
-    Interface contract (shared by the agents Phase-1 tests):
+    Interface contract:
         - ``facts``: ``{field_name: (value, evidence)}``. ``evidence`` is a
           substring; the field resolves to ``value`` only when it occurs in
           the request text.
@@ -209,9 +209,9 @@ class PromptGroundedLLM(_AsyncMirror):
         - ``generate_response``: ``responses[state]`` for the state named by
           the prompt's ``<current_state>`` tag, else ``default_response``.
         - ``complete``: scripts no reply; raises ``LLMResponseError``, so a
-          classifier call fails soft exactly like a provider outage (core
-          refuses an interface without ``complete`` for an FSM that
-          classifies, D-029 of plan 944e2692). Not recorded.
+          classifier call fails soft exactly like a provider outage. The method
+          exists because core refuses an interface without ``complete`` for an
+          FSM that classifies. Not recorded.
         - ``requests``: every other call as ``(kind, request)`` in call
           order, kind being the method name. Only ``complete`` raises.
         - ``model`` is the plain attribute ``"prompt-grounded-fake"``;

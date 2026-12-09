@@ -1,19 +1,10 @@
-"""
-Examples evaluation: run every ``run.py`` under an examples tree and score it.
+"""Examples evaluation: run every ``run.py`` under an examples tree and score it.
 
 Discovers ``<examples_dir>/<category>/<example>/run.py`` (and ``run_manual.py``),
 runs each in its own subprocess with a canned stdin script, scores the output
-with the 0-4 heuristic in :mod:`fsm_llm.eval.scoring`, and writes the historical
-``scripts/eval.py`` layout into the run directory: ``scorecard.md``,
-``results.json`` and ``logs/<category>/<category>_<example>.log``.
-
-Differences from ``scripts/eval.py`` at 0facf56 (scores are unchanged): the
-interpreter defaults to the running one, a crashed worker is recorded as a
-score-0 result instead of being dropped, the scorecard reports real wall time
-(the old sum of durations is now "Total example time"), a run directory is
-never reused, Ctrl-C stops the run and still writes a partial report, and
-``results.json`` gains ``wall_time_s``, ``workers``, ``default_timeout``,
-``evaluator`` and ``interrupted``.
+with the 0-4 heuristic in :mod:`fsm_llm.eval.scoring`, and writes
+``scorecard.md``, ``results.json`` and
+``logs/<category>/<category>_<example>.log`` into the run directory.
 """
 
 from __future__ import annotations
@@ -109,7 +100,7 @@ def get_timeout(
 
 
 def discover_examples(config: EvalConfig) -> list[ExampleTarget]:
-    """Find the example scripts selected by ``config``, sorted like the old runner.
+    """Find the example scripts selected by ``config``.
 
     Interface contract (callers: the ``examples`` CLI, ``--list``, tests):
         - Scans ``config.examples_dir`` for every name in
@@ -357,10 +348,9 @@ def write_scorecard(
 ) -> Path:
     """Write ``scorecard.md`` and ``results.json`` for ``report``; return the scorecard path.
 
-    ``results.json`` keeps every key of the ``scripts/eval.py`` format (``date``,
-    ``git_commit``, ``model``, ``health_score``, ``total_examples``,
-    ``distribution``, ``results[name, category, score, failures, duration,
-    exit_code, timed_out]``) and adds ``wall_time_s``, ``workers``,
+    ``results.json`` holds ``date``, ``git_commit``, ``model``, ``health_score``,
+    ``total_examples``, ``distribution``, ``results[name, category, score, failures,
+    duration, exit_code, timed_out]``, ``wall_time_s``, ``workers``,
     ``default_timeout``, ``evaluator`` and ``interrupted``.
     """
     now = now or datetime.now()

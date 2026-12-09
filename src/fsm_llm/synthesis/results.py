@@ -1,18 +1,17 @@
-"""The ``synthesis_result`` dict as a ``RunResult`` (roadmap 0.16, D-047).
+"""The ``synthesis_result`` dict as a core ``RunResult``.
 
-``SynthesizeExecutor`` writes ``{status, procedure_id, version, reason}`` to the
-result key of a ``synthesize`` state; that dict is the wire contract (edges read
-it) and is never replaced. ``synthesis_run_result`` reads it and returns the core
-envelope.
+``SynthesizeExecutor`` writes ``{status, procedure_id, version, reason}`` to the result
+key of a ``synthesize`` state. That dict is the wire contract (edges read it) and is never
+replaced; ``synthesis_run_result`` only reads it.
 
-Interface contract. ``synthesis_run_result(result)`` takes the dict (any
-``Mapping``) and returns a ``RunResult``: ``status`` and ``reason`` through
-``Status.from_string`` and ``Reason.from_string``, ``identity.instance_identity``
-the ``procedure_id`` (the library digest, which is the ``definition_digest`` of
-the procedure body), ``identity.template_identity`` ``None`` (no envelope exists
-yet), ``detail`` ``{"version": ...}``. It never changes its argument. Failure
-mode: ``TypeError`` for a non-mapping, ``ValueError`` for a missing or unknown
-status or an unknown reason (never a guess).
+Interface contract: ``synthesis_run_result(result)`` takes the dict (any ``Mapping``) and
+returns a ``RunResult``: ``status`` and ``reason`` through ``Status.from_string`` and
+``Reason.from_string``; ``identity.instance_identity`` the ``procedure_id`` (the library
+digest, which is the ``definition_digest`` of the procedure body);
+``identity.template_identity`` ``None`` (a procedure has no envelope); ``detail``
+``{"version": ...}``. It never changes its argument. Failure mode: ``TypeError`` for a
+non-mapping, ``ValueError`` for a missing or unknown status or an unknown reason (never a
+guess).
 """
 
 from __future__ import annotations

@@ -246,18 +246,16 @@ class WorkflowInstance(BaseModel):
         return self.status in _TERMINAL_STATUSES
 
     def run_result(self) -> RunResult:
-        """This instance as the core ``RunResult`` envelope (D-047).
+        """This instance as the core ``RunResult`` envelope.
 
-        ``status`` and ``reason`` come from ``_RUN_STATUS`` (a failed instance
-        has no reason: ``error`` is message text and is never branched on, it
-        only rides in ``detail["error"]``); ``handle`` is ``instance_id``;
-        ``outputs`` is the PUBLIC NON-SECRET context (a workflow declares no
-        output keys, so there is no declared list to restrict to): a copy of
-        ``context`` without the top-level internal-prefixed keys and without
-        every entry ``is_forbidden_context_entry`` flags, at any depth (D-055). A
-        context the shared filter refuses (``ContextFilterError``) gives empty
-        ``outputs`` and ``detail["outputs_withheld"] == "unfilterable"``;
-        ``identity`` is empty.
+        ``status`` and ``reason`` come from ``_RUN_STATUS``; a failed instance has no reason
+        (``error`` is message text, never branched on, and rides only in ``detail["error"]``).
+        ``handle`` is ``instance_id`` and ``identity`` is empty. A workflow declares no output
+        keys, so ``outputs`` is the PUBLIC NON-SECRET context: a copy of ``context`` without
+        the top-level internal-prefixed keys and without every entry
+        ``is_forbidden_context_entry`` flags, at any depth. A context the shared filter refuses
+        (``ContextFilterError``) gives empty ``outputs`` and
+        ``detail["outputs_withheld"] == "unfilterable"``.
         """
         status, reason = _RUN_STATUS[self.status]
         detail: dict[str, Any] = {

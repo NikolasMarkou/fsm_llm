@@ -1,8 +1,6 @@
 """The steps that wrap other steps: ``ParallelStep`` and ``RetryStep``.
 
-``ParallelStep`` refuses a wait or timer child (also behind a ``RetryStep``), so it imports ``waits``.
-
-Part of the package (plan d454fd62 step 92; the old ``workflows/steps.py`` at the same dotted path).
+``ParallelStep`` refuses a wait or timer child, also behind a ``RetryStep``.
 """
 
 from __future__ import annotations

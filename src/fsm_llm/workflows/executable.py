@@ -1,58 +1,61 @@
-"""``WorkflowExecutable``: the adapter of the ``workflow`` kind (roadmap E5.1, plan 7d9c0955 D-008).
+"""``WorkflowExecutable``: the adapter that runs the ``workflow`` executable kind.
 
-A ``workflow`` envelope (``core.definitions.executable_workflow``) is data; this module is what runs
-it. Importing it registers the kind (``EXECUTABLE_KINDS``): ``import fsm_llm.workflows`` alone
-registers nothing and loads none of this (D-004), so a host that wants a registry to load workflow
-documents imports ``fsm_llm.workflows.executable`` by name.
+A ``workflow`` envelope (``core.definitions.executable_workflow``) is data; this module
+runs it. Importing it registers the kind (``EXECUTABLE_KINDS``). ``import
+fsm_llm.workflows`` alone registers nothing and loads none of this, so a host whose
+registry must load workflow documents imports ``fsm_llm.workflows.executable`` by name.
 
 Interface contract:
 
-- ``WorkflowExecutable(envelope, *, pins=None)``: header fields are read through from the envelope
-  (``id``, ``kind``, ``version``, ``contract``, ``requires``, ``capabilities``, ``lifecycle``);
-  ``template_identity`` is the digest of the document. ``instantiate()`` returns a
-  ``WorkflowBodyInstance`` (any option or variable is ``InstantiationError``: a workflow takes none);
-  its ``instance_identity`` is the digest of the body tree. ``run`` is ``asyncio.run(arun(...))`` and
-  raises ``RuntimeError`` (nothing started) when a loop is running in the calling thread: use
-  ``arun`` there. It is never ``run_sync``: the engine needs a real loop.
-- ``build_definition(callables=None, registry=None) -> WorkflowDefinition``: the document with the
-  host objects bound. Every name a step holds resolves in ``callables`` (a ``NameRegistry`` of
-  namespace ``callables``); an ``ExecutableStep`` gets ``registry`` (anything with ``get(id)``, none
-  means every target is unknown, the step's failure route) and ``callables``. A document never
-  carries those two fields (V3 refuses them): the host binds them here. Raises
-  ``WorkflowValidationError`` (every failure at once) for a name the registry lacks.
-- ``WorkflowBodyInstance.arun(inputs, *, context=None)``: checks, before any step, that every input
-  key is declared and none has an internal prefix (``ValueError``), that declared inputs are present
-  (``failed/inputs_missing``), that ``requires.callables`` are bound by ``context.callables``
-  (``ExecutableError``) and that the cancel token is not set (``aborted/cancelled``). It then runs
-  ONE ``WorkflowEngine(max_steps=context.max_steps or DEFAULT_EXECUTABLE_MAX_STEPS)`` per run, on
-  the loop of the caller, built with ``context=`` (plan 7efd5cb4 D-012: the engine sets the ambient
-  scope per step, an ``ExecutableStep`` derives its child run from it: one model, one event log, one
-  token, one registry, one ledger). Builds no approver and no grant; takes no model of its own.
-- Results: COMPLETED is ``ok`` (outputs are the declared ``contract.outputs`` of the public context,
-  ``{}`` when none is declared; a declared one absent is ``failed/return_keys_missing``);
-  CANCELLED, or any instance that is not COMPLETED while the token is set, is ``aborted/cancelled``;
-  a deadline (``max_seconds``) is ``aborted/budget_spent`` with ``budget`` ``max_seconds``; FAILED
-  after as many steps (every step the engine ran, a failed one included) as the engine limit, the
-  last of them routed on to a step the workflow has (its own id included), is
-  ``aborted/budget_spent`` with ``budget`` ``max_steps`` (the engine refused the next step); any other FAILED is ``failed`` (no reason, the error text capped in ``detail``); an instance still RUNNING or
-  WAITING after ``start`` is ``failed`` with ``detail.workflow_status`` (the factory refuses pausing
-  steps; this is the guard). ``handle`` is the instance id.
-- A shared ledger already spent refuses the run before its first step (``aborted/budget_spent``, no instance, plan
-  7efd5cb4 D-007); a set token is read first.
-- Cancel and the shared budget (plan 7efd5cb4 D-012): the ENGINE runs ``context.step_hook()`` before
-  each step (the token is checked, then ``context.budget`` charged once per step); a set token ends
-  the instance CANCELLED and a refused charge FAILS it, both before the step starts (no step in
-  flight, no slack, and a run of ``async`` steps that never yield is stopped too). A refused ledger
-  charge, the engine's own or a child run's (D-011: a FAILED instance during which the ledger
-  refused a charge), ends ``aborted/budget_spent`` (``detail["budget"]``, ``limit`` of the ledger
-  and ``detail["shared_budget"]``), read before the cancel rules; a COMPLETED instance stays ``ok``.
-  The adapter counts ``step_completed`` only. The engine is closed in ``finally``; an
-  ``asyncio.CancelledError`` is never caught here.
-- ``workflow_adapter(envelope, **options)``: the ``executable_kinds`` factory. It runs V2 in
-  structure-only form (the loader over stub objects plus ``validate_structure()``) and refuses a
-  pausing step (``WaitEventStep``, ``TimerStep``, a ``RetryStep`` around one) with
-  ``ExecutableDocumentError(problems=)``, so a registry never serves a document the engine could
-  park forever.
+- ``WorkflowExecutable(envelope, *, pins=None)``: header fields (``id``, ``kind``,
+  ``version``, ``contract``, ``requires``, ``capabilities``, ``lifecycle``) are read
+  through from the envelope; ``template_identity`` is the digest of the document.
+  ``instantiate()`` returns a ``WorkflowBodyInstance`` whose ``instance_identity`` is the
+  digest of the body tree; any option or variable is ``InstantiationError``. ``run`` is
+  ``asyncio.run(arun(...))``, never ``run_sync`` (the engine needs a real loop), and raises
+  ``RuntimeError`` with nothing started inside a running loop: await ``arun`` there.
+- ``build_definition(callables=None, registry=None) -> WorkflowDefinition``: the document
+  with the host objects bound. Every name a step holds resolves in ``callables`` (a
+  ``NameRegistry`` of namespace ``callables``). An ``ExecutableStep`` gets ``registry``
+  (anything with ``get(id)``; with none, every target is unknown and the step takes its
+  failure route) and ``callables``: the host binds those two here, and a document never
+  carries them (V3 refuses them). Raises ``WorkflowValidationError``, every failure at
+  once, for a name the registry lacks.
+- ``WorkflowBodyInstance.arun(inputs, *, context=None)`` checks, before any step: every
+  input key is declared and none has an internal prefix (``ValueError``); declared inputs
+  are present (``failed/inputs_missing``); ``requires.callables`` are bound by
+  ``context.callables`` (``ExecutableError``); the cancel token is not set
+  (``aborted/cancelled``); the shared ledger is not spent (``aborted/budget_spent``). It
+  then runs ONE ``WorkflowEngine`` on the caller's loop, with ``context=`` and
+  ``max_steps=context.max_steps or DEFAULT_EXECUTABLE_MAX_STEPS``, and closes it in
+  ``finally``. An ``ExecutableStep`` derives its child run from that context: one model,
+  event log, token, registry and ledger. The adapter builds no approver and no grant,
+  takes no model of its own and never catches ``asyncio.CancelledError``.
+- Token and shared budget: the ENGINE runs ``context.step_hook()`` before each step (token
+  first, then one charge on ``context.budget``). A set token ends the instance CANCELLED
+  and a refused charge FAILS it, before the step starts, so a chain of ``async`` steps
+  that never yields is stopped too. The adapter charges nothing itself.
+- Result, first match wins; ``handle`` is the instance id:
+
+  - COMPLETED: ``ok``, with the declared ``contract.outputs`` of the public context
+    (``{}`` when none is declared); a declared one absent is
+    ``failed/return_keys_missing``.
+  - FAILED while the shared ledger refused a charge (the engine's own or a child run's):
+    ``aborted/budget_spent``, with ``budget``, ``limit`` and ``shared_budget`` in
+    ``detail``.
+  - CANCELLED, or the token is set: ``aborted/cancelled``.
+  - The ``max_seconds`` deadline: ``aborted/budget_spent``, ``budget`` ``max_seconds``.
+  - FAILED after as many completed steps as the engine limit, the last of them routed to a
+    step the workflow has (its own id included): ``aborted/budget_spent``, ``budget``
+    ``max_steps``.
+  - Anything else, an instance still RUNNING or WAITING included: ``failed`` with no
+    reason; ``detail`` has ``workflow_status`` and the capped error text.
+
+- ``workflow_adapter(envelope, **options)``: the ``executable_kinds`` factory. It checks
+  structure only (V2: the loader over stub objects plus ``validate_structure()``) and
+  refuses a pausing step (``WaitEventStep``, ``TimerStep``, a ``RetryStep`` around one)
+  with ``ExecutableDocumentError(problems=)``, so a registry never serves a document the
+  engine could park forever.
 """
 
 from __future__ import annotations

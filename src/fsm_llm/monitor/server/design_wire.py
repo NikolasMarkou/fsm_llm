@@ -1,58 +1,66 @@
-"""What the builder routes say and accept for a design session (plan 030aea07, step 14).
+"""What the builder routes accept and say for a design session.
 
-Pure functions, no route and no state: the request side (``parse_command``: a command name and its
-arguments, checked by name and type, into one call on a ``DesignSession``) and the reply side
-(``design_body``: the fields a builder reply carries when its session is a design session). The
-routes of ``routes_builder`` and ``routes_fsm`` do the locking, the worker threads and the HTTP
-statuses; this module only decides what is acceptable and how it is worded. Every text a reply
-carries is already plain (defanged, capped) by the design package; the page still escapes it.
+Pure functions, no route and no state: the request side (``parse_command``: a command name
+and its arguments, checked by name and type, into one call on a ``DesignSession``) and the
+reply side (``design_body``: the fields a builder reply carries when its session is a
+design session). The routes of ``routes_builder`` and ``routes_fsm`` do the locking, the
+worker threads and the HTTP statuses; this module only decides what is acceptable and how
+it is worded. Every text a reply carries is already plain (defanged, capped) by the design
+package; the page still escapes it.
 
 Interface contract
 ------------------
 ``COMMANDS``
-  the commands ``POST /api/builder/command`` runs: ``show``, ``diff``, ``check``, ``undo``, ``redo``,
-  ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more``, ``apply_idea``, ``ask``, ``save`` and ``save_session``.
+  the commands ``POST /api/builder/command`` runs.
 ``parse_command(command, args) -> Callable[[DesignSession], DesignReply]``
-  checks the command name and each argument (name, type, range) and returns the call to run on a
-  session. Raises ``HTTPException`` 400 with a plain ``detail`` for an unknown command, an
-  unknown or missing argument or a wrong type; it never reads the session, so a bad request is
-  refused before any slot is taken. ``show``, ``check``, ``undo`` and ``redo`` take no arguments;
-  ``diff`` takes ``a`` and ``b`` (positive integers, both optional); ``goto`` takes ``number``;
-  ``fix`` takes exactly one of ``numbers`` (a list of positive integers), ``all`` (true) or ``run``
-  (true: the last failed test run); ``try`` takes ``messages`` (a list of texts) and ``inputs`` (a
-  mapping of texts to texts), both optional (their size limits are the run port's, a report of
-  status ``refused``), or ``auto`` (true) with an optional ``count`` (a whole number from 1 to
-  ``AUTO_MAX``): the model writes that many user scripts and each is played on an FSM draft, one
-  report with a ``scripts`` array and a summary computed by code (``count`` without ``auto``, ``auto``
-  with messages or inputs and a bad ``count`` are a 400 naming the cap; a workflow or agent draft is
-  a refused reply); ``adopt`` takes ``document`` (a JSON object); ``suggest_more`` takes none (one
-  model call: ideas the model had beyond the checker's list, in ``design.ideas``, labelled its opinion);
-  ``apply_idea`` takes ``number`` (a positive integer, an idea of ``design.ideas``: one change request);
-  ``save`` takes ``name`` (a text of at most ``MAX_LIBRARY_NAME_LENGTH`` characters, optional: the name
-  this session saved under, else the loaded name) and ``allow_invalid`` (a boolean, default false): the
-  current draft is written to the library through ``DesignSession.save``, which owns the rules the
-  page needs (D-048): a draft with check errors is refused unless ``allow_invalid`` is true (a 200 with
-  ``reply_kind`` ``refused`` and ``reason`` ``invalid``: the page asks "save anyway" and sends it again
-  with ``allow_invalid``), a name this session does not own is refused (``reason`` ``exists``) and so is
-  an owned one somebody else changed since it was loaded or saved (``reason`` ``changed``). There is no
-  ``overwrite`` argument: only what the session owns is replaced. No model call. The reply names the
-  file relative to the library, never an absolute path.
-  ``ask`` takes ``question`` (a text, at most ``ASK_QUESTION_CHARS``: one model call, an answer labelled
-  the model's reading, never a change; a missing, empty or oversized question is a 400 naming the cap);
-  ``save_session`` takes ``name`` (a text of at most ``MAX_LIBRARY_NAME_LENGTH`` characters, optional: the
-  name already kept, else the loaded name; the library judges the name): the session is kept in the
-  library's ``design`` folder and every later change is written to it (no model call; a refusal, for no
-  library, a name that exists and was not made by this session, is a 200 ``refused``).
+  checks the command name and each argument (name, type, range) and returns the call to
+  run on a session. Raises ``HTTPException`` 400 with a plain ``detail`` for an unknown
+  command, an unknown or missing argument or a wrong type. It never reads the session, so
+  a bad request is refused before any slot is taken. The arguments:
+
+  - ``show``, ``check``, ``undo``, ``redo``: none.
+  - ``diff``: ``a`` and ``b`` (positive integers, both optional).
+  - ``goto``: ``number``.
+  - ``fix``: exactly one of ``numbers`` (a list of positive integers), ``all`` (true) or
+    ``run`` (true: the last failed test run).
+  - ``try``: ``messages`` (a list of texts) and ``inputs`` (a mapping of texts to texts),
+    both optional (their size limits are the run port's, a report of status ``refused``);
+    or ``auto`` (true) with an optional ``count`` (1 to ``AUTO_MAX``): the model writes
+    that many user scripts, each is played on an FSM draft, and one report holds a
+    ``scripts`` array and a summary computed by code. ``count`` without ``auto``,
+    ``auto`` with messages or inputs and a bad ``count`` are a 400; a workflow or agent
+    draft is a refused reply.
+  - ``adopt``: ``document`` (a JSON object).
+  - ``suggest_more``: none. One model call; ideas beyond the checker's list, in
+    ``design.ideas``, labelled the model's opinion.
+  - ``apply_idea``: ``number`` (an idea of ``design.ideas``: one change request).
+  - ``ask``: ``question`` (at most ``ASK_QUESTION_CHARS``; missing, empty or oversized is
+    a 400). One model call, an answer labelled the model's reading, never a change.
+  - ``save``: ``name`` (at most ``MAX_LIBRARY_NAME_LENGTH`` characters, optional: the name
+    this session saved under, else the loaded name) and ``allow_invalid`` (a boolean,
+    default false). Writes the current draft to the library through
+    ``DesignSession.save``, which owns the rules; no model call. A refusal is a 200 with
+    ``reply_kind`` ``refused`` and a ``reason``: ``invalid`` (the draft has check errors;
+    the page asks "save anyway" and sends ``allow_invalid``), ``exists`` (a name this
+    session does not own) or ``changed`` (an owned one somebody else changed since it was
+    loaded or saved). There is no ``overwrite`` argument: only what the session owns is
+    replaced. The reply names the file relative to the library, never an absolute path.
+  - ``save_session``: ``name`` (as for ``save``, optional: the name already kept, else the
+    loaded name; the library judges it). The session is kept in the library's ``design``
+    folder and every later change is written to it; no model call. A refusal (no library,
+    a name that exists and was not made by this session) is a 200 ``refused``.
+
 ``design_body(session, reply, internal_state) -> dict``
-  the fields every builder reply of a design session carries: ``is_complete``, ``internal_state``,
-  ``design`` (the reply's own snapshot, else a fresh one), and, with a reply, ``reply`` and
-  ``response`` (the same text: ``response`` is the field older clients read) and ``reply_kind`` (and
-  ``reason`` when the reply has one: ``save`` only, ``invalid``, ``exists``, ``changed``, or ``bound`` for a
-  ``fix run`` refused because the try's own time bound ended it); for
-  a session that has a draft also the result fields an older client reads (``artifact``,
-  ``artifact_json``, ``artifact_type``, ``is_valid``, ``runnable``, ``validation_errors``,
-  ``validation_warnings``, ``repair_rounds_used``) from the CURRENT version, never from the agent
-  (an edit through the op lane or an undo does not move the agent's own result).
+  the fields every builder reply of a design session carries: ``is_complete``,
+  ``internal_state``, ``design`` (the reply's own snapshot, else a fresh one) and, with a
+  reply, ``reply`` and ``response`` (the same text; ``response`` is the field older
+  clients read), ``reply_kind`` and ``reason`` when the reply has one (``invalid``,
+  ``exists`` and ``changed`` for ``save``, ``bound`` for a ``fix run`` refused because the
+  try's own time bound ended it). For a session that has a draft it also carries
+  ``artifact``, ``artifact_json``, ``artifact_type``, ``is_valid``, ``runnable``,
+  ``validation_errors``, ``validation_warnings`` and ``repair_rounds_used`` from the
+  CURRENT version, never from the agent (an edit through the op lane or an undo does not
+  move the agent's own result).
 """
 
 from __future__ import annotations

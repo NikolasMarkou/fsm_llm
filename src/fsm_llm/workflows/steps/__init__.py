@@ -1,17 +1,13 @@
-"""
-Workflow step implementations for the FSM-LLM Workflow System.
+"""Workflow step implementations for the FSM-LLM Workflow System.
 
-Package layout (plan d454fd62 step 92; the old ``workflows/steps.py``, same
-dotted path): ``base`` (``WorkflowStep``, the one base with ``extra="forbid"``),
-``helpers`` (``_STEP_EXECUTOR``, ``_call_user_callable``, ``_error_text``),
-and one module per group of step kinds: ``routing`` (``AutoStep``,
-``ConditionStep``, ``SwitchStep``), ``calls`` (``APIStep``, ``LLMStep``),
-``waits`` (``WaitEventStep``, ``TimerStep``), ``conversation``
-(``ConversationStep``), ``agent`` (``AgentStep``), ``executable``
-(``ExecutableStep``) and ``composite`` (``ParallelStep``, ``RetryStep``). A private name is imported from its
-defining module (``fsm_llm.workflows.steps.helpers._STEP_EXECUTOR``); a patch
-aims at the module that performs the lookup (for example
-``fsm_llm.workflows.steps.conversation.API``), never the package.
+``base`` holds ``WorkflowStep`` (the one base, ``extra="forbid"``) and ``helpers`` what the
+step modules share. One module per group of step kinds: ``routing`` (``AutoStep``,
+``ConditionStep``, ``SwitchStep``), ``calls`` (``APIStep``, ``LLMStep``), ``waits``
+(``WaitEventStep``, ``TimerStep``), ``conversation`` (``ConversationStep``), ``agent``
+(``AgentStep``), ``executable`` (``ExecutableStep``) and ``composite`` (``ParallelStep``,
+``RetryStep``). A private name is imported from its defining module, and a patch aims at
+the module that performs the lookup (for example
+``fsm_llm.workflows.steps.conversation.API``), never at this package.
 """
 
 from .agent import AgentStep

@@ -1,9 +1,7 @@
 """The ``WorkflowStep`` base class.
 
-``WorkflowStep`` carries ``model_config`` with ``extra="forbid"``: every step class inherits the refusal of an
-unknown or removed keyword from this one definition, so it stays in this one module and every kind imports it.
-
-Part of the package (plan d454fd62 step 92; the old ``workflows/steps.py`` at the same dotted path).
+Its ``model_config`` has ``extra="forbid"``: every step class inherits from this one
+definition the refusal of an unknown or removed keyword.
 """
 
 from __future__ import annotations

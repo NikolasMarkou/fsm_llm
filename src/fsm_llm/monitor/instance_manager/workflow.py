@@ -1,8 +1,8 @@
-"""Workflow instances of ``InstanceManager``: launch, runs, hook (plan d454fd62 step 93; the old ``monitor/instance_manager.py``, same dotted path).
+"""Workflow instances of ``InstanceManager``: launch, runs, hook.
 
-``WorkflowsMixin`` holds ``launch_workflow``, the engine lifecycle hook (``_workflow_hook``, the one place a
-run's bookkeeping and terminal events come from, D-006), the async start, advance, event and cancel calls and
-the two status reads, with ``_status_str``. The method bodies are the old ones, moved.
+``WorkflowsMixin`` holds ``launch_workflow``, the engine lifecycle hook
+(``_workflow_hook``, the one place a run's bookkeeping and terminal events come from), the
+async start, advance, event and cancel calls and the status reads.
 """
 
 from __future__ import annotations
@@ -126,13 +126,13 @@ class WorkflowsMixin(_InstanceSurface):
         instance via :meth:`start_workflow_instance`.
 
         ``library_name`` (a workflow saved with ``core.executable_library``) is the one source of
-        its launch: beside a preset id or a document it is a ``ValueError``. ``model`` is read only
-        then (a non-blank one with a preset is a ``ValueError``: it has no model step), and the keys
-        of ``initial_context`` must be declared inputs of the document and none internal-prefixed
-        (``check_input_keys``, as ``fsm-llm-run --input``: a ``ValueError`` before anything is
-        built). Arbitrary ``definition_json`` is intentionally unsupported: the presets are the
-        documents of the package directory (D-011 of plan 7d9c0955) and the library is named; a
-        ``definition_json`` beside a ``preset_id`` is a ``ValueError`` too, never ignored.
+        its launch: beside a preset id or a document it is a ``ValueError``. ``model`` is read
+        only then (a non-blank one with a preset is a ``ValueError``: it has no model step), and
+        the keys of ``initial_context`` must be declared inputs of the document and none
+        internal-prefixed (``check_input_keys``, as ``fsm-llm-run --input``: a ``ValueError``
+        before anything is built). Arbitrary ``definition_json`` is unsupported on purpose
+        (presets are the documents of the package directory, the library is named): it is a
+        ``ValueError``, beside a ``preset_id`` too, never ignored.
         """
         if library_name is not None:
             if preset_id is not None or definition_json is not None:

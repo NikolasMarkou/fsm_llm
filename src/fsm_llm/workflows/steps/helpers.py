@@ -1,10 +1,10 @@
-"""What every step module shares: the step executor, the user-callable call and the error text.
+"""What the step modules and the engine driver share.
 
-``_STEP_EXECUTOR`` is the one ``ContextVar`` the engine driver sets around a step and
-``_call_user_callable`` and ``ConversationStep`` read: it is defined here once and never rebound,
-so every reader sees the same object. Imports no other module of the package.
-
-Part of the package (plan d454fd62 step 92; the old ``workflows/steps.py`` at the same dotted path).
+The driver sets two ambient values around each step: ``_STEP_EXECUTOR``, read by
+``_call_user_callable``, and the run context (``run_context_scope``), read by
+``ExecutableStep``. Each ``ContextVar`` is defined here once and never rebound, so every
+reader sees the same object. ``_call_user_callable``, ``_is_async_callable`` and
+``_error_text`` are the shared helpers. Imports no other module of the package.
 """
 
 from __future__ import annotations

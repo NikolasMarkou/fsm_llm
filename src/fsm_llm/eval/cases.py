@@ -293,7 +293,7 @@ def _run_model_label(
           the report; the interface answers whatever it is.
         - Without one, ``llm.resolve_model(config.model)``: the config, then
           ``LLM_MODEL``; with neither it raises ``ModelNotConfiguredError``
-          (plan ace7a8c8 D-048: no default model).
+          (there is no default model).
     """
     # DECISION plan-2026-11-12T073150-d454fd62/D-025
     # Do NOT let ``resolve_model`` raise when a factory is given: it did so for

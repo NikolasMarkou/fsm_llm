@@ -69,9 +69,10 @@ _LABEL_CHARS = 120  # stored model name, run id and approver
 
 
 def stored_goal(goal: str) -> str:
-    """The goal as a record stores it (one capped line): what a goal compared with a stored one
-    must be made into first. Contract: never raises for a ``str``; the rule of ``put`` and of the
-    executor's goal match (plan baa37f40 D-045), so the two cannot drift."""
+    """The goal as a record stores it (one capped line). A goal compared with a stored one
+    must be made into this first: ``put`` and the executor's goal match both use it, so they
+    cannot drift. Never raises for a ``str``.
+    """
     return capped_line(goal, _GOAL_CHARS)
 
 
@@ -445,9 +446,10 @@ class FSMLibrary:
         return self._update(digest, lambda r: self._moved(r, LIFECYCLE_VERIFIED))
 
     def ensure_verified(self, digest: str) -> LibraryRecord:
-        """The record, a ``draft`` moved to ``verified`` inside ONE lock hold and
+        """The record, a ``draft`` promoted to ``verified`` inside ONE lock hold and
         any other lifecycle returned unchanged, so a concurrent ``verify``,
-        ``approve`` or ``deprecate`` never makes it raise an illegal edge."""
+        ``approve`` or ``deprecate`` never makes it raise an illegal edge.
+        """
         return self._update(
             digest,
             lambda r: (
@@ -491,7 +493,8 @@ class FSMLibrary:
         """Count one run. A ``verified`` entry becomes ``trusted`` once its
         successes reach ``trust_after_successes`` (``None``: never by count),
         unless it is a repaired child (``repair`` provenance): only ``approve``
-        trusts that one (D-062)."""
+        trusts that one.
+        """
         if not isinstance(success, bool):
             raise SynthesisError("success must be a bool")
         if trust_after_successes is not None:
@@ -587,8 +590,9 @@ class FSMLibrary:
     def retire_traces(self, digest: str, child: str) -> None:
         """Consume the traces of *digest* that justified repairing it into
         *child*: its file becomes ``traces/<digest>.<child>.jsonl`` (kept for
-        audit, never read), so the next ``read_traces`` holds only newer runs
-        (D-063). No file is no error."""
+        audit, never read), so the next ``read_traces`` holds only newer runs.
+        No file is no error.
+        """
         if not _DIGEST_RE.fullmatch(child if isinstance(child, str) else ""):
             raise LibraryError(f"invalid digest: {capped_line(repr(child), 70)}")
         src = self._path("traces", digest, ".jsonl")

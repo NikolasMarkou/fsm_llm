@@ -158,7 +158,8 @@ def _declared(state: State, outside: frozenset[str] = frozenset()) -> dict[str, 
 # ``run_g6b`` in ``except ValueError`` (it would hide a real bug).
 def _sayable(value: Any) -> Any:
     """``value``, or the pool filler when the interpreter cannot print it (an
-    ``int`` over its integer text limit): D-049, so ``str`` never raises here."""
+    ``int`` over its integer text limit), so ``str`` never raises here.
+    """
     try:
         str(value)
     except ValueError:

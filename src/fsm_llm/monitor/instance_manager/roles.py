@@ -1,36 +1,42 @@
-"""The monitor's role catalog, built from a data-only role file (plan 32019baf steps 23 and 24, D-019, D-021).
+"""The monitor's role catalog, built from a data-only role file.
 
 ``fsm-llm-monitor --roles FILE`` names the connections the roles of a definition may use
-(``docs/agents_in_fsm.md`` "The monitor"). The monitor must run no code a request supplied (D-058
-of plan 276ef57a), so the catalog is DATA made into objects here, in server code:
+(``docs/agents_in_fsm.md`` "The monitor"). The monitor must run no code a request
+supplied, so the catalog is DATA made into objects here, in server code:
 
-- a connection is a lazy factory of a ``LiteLLMInterface`` built from its record; the API key is
-  read from the variable the record NAMES (``api_key_env``) at the FIRST USE, never at start-up,
-  and only that interface holds it (no snapshot, log line, ``repr`` or error carries it);
-- a tool is an inert stub with one fixed refusal text that carries the declared flags, so the
-  checker judges a role naming it as it would the real tool; the monitor never runs a role tool;
-- an approval is served only as mode ``none`` (it approves nothing, so a gated tool is denied):
-  ``flagged`` and ``policy`` are refused when the file is read, the monitor having no approver.
+- a connection is a lazy factory of a ``LiteLLMInterface`` built from its record; the API
+  key is read from the variable the record NAMES (``api_key_env``) at the FIRST USE, never
+  at start-up, and only that interface holds it (no snapshot, log line, ``repr`` or error
+  carries it);
+- a tool is an inert stub with one fixed refusal text that carries the declared flags, so
+  the checker judges a role naming it as it would the real tool; the monitor never runs a
+  role tool;
+- an approval is served only as mode ``none`` (it approves nothing, so a gated tool is
+  denied): ``flagged`` and ``policy`` are refused when the file is read, the monitor
+  having no approver.
 
 A full catalog with real tools and approvals comes only from a Python host through
 ``InstanceManager.attach_roles`` (or ``API(roles=)``).
 
 Interface contract:
 
-- ``build_role_catalog(path) -> RoleCatalog``: reads the file with ``read_role_file`` (the one
-  definition of the format) and builds the catalog; constructs no interface and reads no
-  environment variable. ``ValueError`` (``"role file: ..."``, one line, never content or path) for
-  a refused file or an approval mode the monitor cannot serve.
-- ``RoleConnectionError`` (a ``ValueError``): what a factory raises when the variable named by
-  ``api_key_env`` is unset or blank; it names the variable NAME and the factory logs one WARNING
-  with it (``RoleCatalog.interface`` re-raises as an ``FSMError`` naming the CLASS only).
-- ``role_error_text(error) -> str | None``: the dashboard words for the ``MissingExecutorError``
-  ``API`` raises for a role it cannot serve (``error.details`` holds ``role``, ``missing`` and
-  ``name``); ``None`` for any other error. Never core's Python advice, a value, a path or role text.
-- ``first_catalog_need(roles) -> tuple[str, str, str] | None``: ``roles`` is the raw ``roles``
-  table (name to a mapping of fields, as read from JSON); ``(role, needs, name)`` of the first role
-  that names a connection, an approval or a tool by ``core.definitions.role.catalog_need``, else
-  ``None``. A persona-only role needs no catalog.
+- ``build_role_catalog(path) -> RoleCatalog``: reads the file with ``read_role_file`` (the
+  one definition of the format) and builds the catalog; constructs no interface and reads
+  no environment variable. ``ValueError`` (``"role file: ..."``, one line, never content
+  or path) for a refused file or an approval mode the monitor cannot serve.
+- ``RoleConnectionError`` (a ``ValueError``): what a factory raises when the variable
+  named by ``api_key_env`` is unset or blank; it names the variable NAME and the factory
+  logs one WARNING with it (``RoleCatalog.interface`` re-raises as an ``FSMError`` naming
+  the CLASS only).
+- ``role_error_text(error) -> str | None``: the dashboard words for the
+  ``MissingExecutorError`` ``API`` raises for a role it cannot serve (``error.details``
+  holds ``role``, ``missing`` and ``name``); ``None`` for any other error. Never core's
+  Python advice, a value, a path or role text.
+- ``first_catalog_need(roles) -> tuple[str, str, str] | None``: ``roles`` is the raw
+  ``roles`` table (name to a mapping of fields, as read from JSON); ``(role, needs,
+  name)`` of the first role that names a connection, an approval or a tool by
+  ``core.definitions.role.catalog_need``, else ``None``. A persona-only role needs no
+  catalog.
 """
 
 from __future__ import annotations

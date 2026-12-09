@@ -1,9 +1,8 @@
-"""Timers, timer expiry and the deadline watchdog of ``WorkflowEngine`` (plan d454fd62 step 91; the old ``workflows/engine.py``, same dotted path).
+"""Timers, timer expiry and the deadline watchdog of ``WorkflowEngine``.
 
-``TimersMixin``: ``_arm_timer`` (the one way a timer task is created, for a timer, an event timeout and a
-deadline), ``schedule_timer``, the expiry handlers that act only on a still-WAITING instance, and
-``_live_instance`` (the guard of the entry points that arm something). The method bodies are the old ones,
-moved.
+``TimersMixin``: ``_arm_timer`` is the one way a timer task is created (a timer, an event
+timeout, a deadline); the expiry handlers act only on a still-WAITING instance;
+``_live_instance`` guards the entry points that arm something.
 """
 
 from __future__ import annotations

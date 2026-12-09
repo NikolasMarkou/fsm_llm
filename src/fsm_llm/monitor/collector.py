@@ -299,14 +299,13 @@ class EventCollector:
         ``state_roles`` (state id to role NAME, the launched definition's, read live so a
         later fill of the same dict counts) lets the transition and the two processing events
         carry ``data["role"]``: the role of the state the event is about (the state entered
-        for a transition, the current state for a processing event), and only when that state
-        wears one. With no map, or a state with no role, the event is exactly what it was
-        without roles (no ``role`` key). Start, end, error and context-update events never
-        carry it. ``fsm_id`` (the definition ``state_roles`` belongs to, ``API.fsm_id``) limits
-        that to the frames of that definition: the handler context names its frame's
+        for a transition, the current state for a processing event), only when that state
+        wears one. Otherwise, and on start, end, error and context-update events, there is no
+        ``role`` key. ``fsm_id`` (the definition ``state_roles`` belongs to, ``API.fsm_id``)
+        limits this to the frames of that definition: the handler context names its frame's
         definition in ``_fsm_id``, so a pushed child that shares a state id with a role state of
         the parent is not shown wearing the parent's role (a context that names no definition
-        gets no role either). With ``None`` every frame is read through the map, as before.
+        gets no role either). With ``None`` every frame is read through the map.
         """
         return {
             "START_CONVERSATION": self._on_start_conversation,

@@ -1,7 +1,4 @@
-"""The steps that pause a workflow: ``WaitEventStep`` and ``TimerStep``.
-
-Part of the package (plan d454fd62 step 92; the old ``workflows/steps.py`` at the same dotted path).
-"""
+"""The steps that pause a workflow: ``WaitEventStep`` and ``TimerStep``."""
 
 from __future__ import annotations
 

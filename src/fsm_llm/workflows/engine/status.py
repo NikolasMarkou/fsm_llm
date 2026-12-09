@@ -1,8 +1,8 @@
-"""Hooks, the per-instance lock and the status of an instance (plan d454fd62 step 91; the old ``workflows/engine.py``, same dotted path).
+"""Hooks, the per-instance lock and the status of an instance.
 
-``StatusMixin`` of ``WorkflowEngine``: the lifecycle hooks and their emission, the lock registry, and the
-one place a status changes (``_set_status``, which also releases a terminal instance's resources) with
-``_fail``. The method bodies are the old ones, moved.
+``StatusMixin`` of ``WorkflowEngine``: the lifecycle hooks, the lock registry and the one
+place a status changes (``_set_status``, which releases a terminal instance's resources),
+with ``_fail`` on top of it.
 """
 
 from __future__ import annotations

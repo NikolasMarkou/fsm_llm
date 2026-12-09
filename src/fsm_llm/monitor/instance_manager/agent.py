@@ -1,9 +1,10 @@
-"""Agent instances of ``InstanceManager``: launch, background run, status (plan d454fd62 step 93; the old ``monitor/instance_manager.py``, same dotted path).
+"""Agent instances of ``InstanceManager``: launch, background run, status.
 
-``AgentsMixin``: ``launch_agent`` (a daemon thread per agent), the capacity check, the body of the thread, the
-events read from the finished run, ``cancel_agent``, ``get_agent_status`` and ``get_agent_result``; with the
-rows of the executable registry (``agent_types``, the launchable rule), the stub tool registry and the
-two readers of an ``AgentResult``. An agent is launched by executable id through ``create_agent``.
+``AgentsMixin``: ``launch_agent`` (a daemon thread per agent), the capacity check, the body
+of the thread, the events read from the finished run, ``cancel_agent``,
+``get_agent_status`` and ``get_agent_result``; with the rows of the executable registry
+(``agent_types``, the launchable rule), the stub tool registry and the readers of an
+``AgentResult``. An agent is launched by executable id through ``create_agent``.
 """
 
 from __future__ import annotations
@@ -130,13 +131,13 @@ def _agent_row(executable: Any, library: bool = False) -> dict[str, Any]:
     """One row of ``agent_types``: flags and tool names, never a text of the document.
 
     ``library`` marks a document served from the library's ``executables`` directory: it is
-    launchable only when it needs no tool and never takes one (D-058: no stub tool is ever given
+    launchable only when it needs no tool and never takes one (no stub tool is ever given
     to a library agent).
 
-    ``needs_roles`` is true when the FSM the row draws holds a role that names a connection, an
-    approval or a tool (a name only a role catalog can serve): such an agent still lists as launchable
-    and a launch with no catalog is refused with the role-aware text (plan 32019baf step 24). A file
-    with no preview (it needs an option, swarm) cannot be read for it and reports false.
+    ``needs_roles`` is true when the FSM the row draws holds a role that names a connection,
+    an approval or a tool, which only a role catalog can serve. Such an agent is still listed
+    as launchable, and a launch with no catalog is refused with the role-aware text. A
+    document with no preview cannot be read for roles and reports false.
     """
     preview = _preview(executable)
     needs = "tools" in executable.requires.callables
@@ -292,8 +293,9 @@ class AgentsMixin(_InstanceSurface):
             return copy.deepcopy(self._agent_rows), registry
 
     def executable_registry(self) -> ExecutableRegistry:
-        """The registry the agent rows and the library routes read (the attached one, else the
-        default, loaded on the first call: a worker thread, never the loop, D-007 of plan 659c07c3)."""
+        """The registry the agent rows and the library routes read: the attached one, else the
+        default. The first call loads it, so call from a worker thread, never from the loop.
+        """
         return self._agent_catalog()[1]
 
     def reload_executables(self) -> None:

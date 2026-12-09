@@ -1,12 +1,13 @@
-"""The example FSM presets: where they live and how an id is read (plan d454fd62 step 93; the old ``monitor/instance_manager.py``, same dotted path).
+"""The example FSM presets: where they live and how an id is read.
 
-``find_examples_dir`` (the ``examples/`` directory of a source checkout, ``None`` in a wheel install),
-``validate_preset_id`` (a preset id may not escape that directory), ``read_json_file`` and ``load_preset_json``.
-``find_examples_dir`` counts the directories between THIS file and the repository root: the file is
-``src/fsm_llm/monitor/instance_manager/examples.py``, four directories below the repo root, so the read is
-``parents[4]`` (the old single module was one level higher, ``parents[3]``). A wrong depth returns ``None``,
-not an error, and the dashboard then lists no presets; ``tests/test_fsm_llm_monitor/test_instance_manager.py``
-(``TestFindExamplesDir``) pins the resolved directory. Imports no other module of the package.
+``find_examples_dir`` (the ``examples/`` directory of a source checkout, ``None`` in a
+wheel install), ``validate_preset_id`` (a preset id may not escape that directory),
+``read_json_file`` and ``load_preset_json``.
+
+``find_examples_dir`` reads ``parents[4]`` because this file is four directories below the
+repository root: moving the file means changing the number. A wrong depth returns
+``None``, not an error, and the dashboard then lists no presets (``TestFindExamplesDir``
+pins the directory). Imports no other module of the package.
 """
 
 from __future__ import annotations

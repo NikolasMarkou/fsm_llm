@@ -1,8 +1,8 @@
-"""The step driver of ``WorkflowEngine`` (plan d454fd62 step 91; the old ``workflows/engine.py``, same dotted path).
+"""The step driver of ``WorkflowEngine``.
 
-``DriverMixin``: the loop that runs an instance's steps back to back (``_execute_workflow_step``, a loop with
-a per-call step budget, not recursion), the run of one step, the handling of a step result and the
-transition onto the next step or into a wait. The method bodies are the old ones, moved.
+``DriverMixin`` runs an instance's steps back to back (a loop with a per-call step budget,
+not recursion), runs one step, handles its result and moves the instance onto the next step
+or into a wait.
 """
 
 from __future__ import annotations
@@ -356,19 +356,18 @@ class DriverMixin(_EngineSurface):
     async def _handle_step_without_transition(
         self, instance: WorkflowInstance, explicitly_terminal: bool = False
     ) -> str | None:
-        """Handle a step that doesn't specify a next state.
+        """Handle a successful step that names no next step: wait, complete or stay RUNNING.
 
-        Returns a state to continue with (a buffered event satisfied a wait)
-        or ``None``.
+        Returns a step id to continue with (a buffered event already satisfied the wait), else
+        ``None``.
 
         Args:
             instance: The workflow instance whose current step just ran.
-            explicitly_terminal: True when the step's OWN result signalled
-                termination for this invocation (``next_step_id == ""``, e.g. a
-                ``SwitchStep`` routed to its terminal branch). When True, the
-                instance completes unconditionally, without consulting
-                ``WorkflowDefinition.get_terminal_states()``'s static
-                whole-step analysis (see D-013 in decisions.md).
+            explicitly_terminal: The step's own result signalled termination for this run
+                (``next_step_id == ""``, for example a ``SwitchStep`` that took its terminal
+                branch). The instance then completes without consulting
+                ``WorkflowDefinition.get_terminal_states()``, which judges a step as a whole
+                and not the route it took.
         """
         waiting_info = instance.context.get(CONTEXT_KEY_WAITING_INFO) or {}
         timer_info = instance.context.get(CONTEXT_KEY_TIMER_INFO) or {}

@@ -1,35 +1,36 @@
-"""The workflow loader: a document back into a ``WorkflowDefinition`` (roadmap E5.1).
+"""The workflow loader: a document back into a ``WorkflowDefinition``.
 
 ``load_workflow(document, *, objects, step_classes=None)`` is the inverse of
-``WorkflowDefinition.serialize(callables=objects)``. A document is data and never runs code:
+``WorkflowDefinition.serialize(callables=objects)``. A document is data and never runs
+code:
 
 - a step's ``type`` resolves ONLY through the step-class table: the built-in step classes
-  (``builtin_step_classes``, derived from ``fsm_llm.workflows.steps``) plus the classes the
-  caller passes in ``step_classes``, keyed by class name. Nothing is imported, evaluated or
-  looked up on a module by document text; the tag is matched exactly (case-sensitive);
-- a callable or object field (``action``, ``api_function``, ``condition``,
-  ``aggregation_function``, ``llm_interface``, ``agent``) holds a NAME, resolved only through
-  ``objects``, a ``NameRegistry`` of namespace ``callables``. A name the registry lacks is an
-  error, never a ``None``;
-- ``fsm_definition`` of a conversation step is normalised to a dict (an ``FSMDefinition`` object
-  in the document becomes its ``model_dump()``): a document holds data only, so equality with the
-  object-form definition does not hold, and ``serialize(load(x)) == x`` does;
-- the loader never changes the document (it works on a deep copy), refuses an unknown top-level
-  key itself (``WorkflowDefinition.model_config`` is unchanged), builds every step through its
-  class (``extra="forbid"`` refuses an unknown field), builds the definition and calls
+  (``builtin_step_classes``, derived from ``fsm_llm.workflows.steps``) plus the classes
+  passed in ``step_classes``, keyed by class name. Nothing is imported, evaluated or looked
+  up on a module by document text; the tag is matched exactly (case-sensitive);
+- a field that holds a callable or object (``NAMED_OBJECT_FIELDS``, for example ``action``,
+  ``condition``, ``llm_interface``, ``agent``) holds a NAME in a document, resolved only
+  through ``objects``, a ``NameRegistry`` of namespace ``callables``. A name the registry
+  lacks is an error, never a ``None``;
+- ``fsm_definition`` of a conversation step is normalised to a dict (an ``FSMDefinition``
+  becomes its ``model_dump()``), so the loaded definition need not equal the object-form
+  one, while ``serialize(load(x)) == x`` holds;
+- the loader works on a deep copy, refuses an unknown top-level key itself
+  (``WorkflowDefinition`` does not), builds every step through its class
+  (``extra="forbid"`` refuses an unknown field), builds the definition and calls
   ``validate_structure()``.
 
 Interface contract: ``load_workflow(document, *, objects, step_classes=None) ->
-WorkflowDefinition``. ``document`` is a mapping (a parsed JSON object); ``objects`` a
-``NameRegistry`` of namespace ``callables``; ``step_classes`` an iterable of ``WorkflowStep``
-subclasses (the tag of a class is its ``__name__``, the one ``serialize`` writes). Failure mode:
-``WorkflowDefinitionError`` for a registry that is not a ``callables`` ``NameRegistry`` (a
-caller bug); ONE ``WorkflowValidationError`` carrying every failure of the document otherwise
-(unknown top-level key, unknown or missing ``type``, unresolved name, pydantic errors per
-step, a custom class that repeats a name, structure errors). Structure validation runs only
-when every step built: a structure check over a partial step set would report errors the
-failed steps caused. A callable field of a custom class that is not one of the shared names
-is not resolved by the loader (its name reaches pydantic and is refused there, loudly).
+WorkflowDefinition``. ``document`` is a mapping (a parsed JSON object); ``step_classes`` an
+iterable of ``WorkflowStep`` subclasses (the tag of a class is its ``__name__``, the one
+``serialize`` writes). Failure mode: ``WorkflowDefinitionError`` for an ``objects`` that is
+not a ``callables`` ``NameRegistry`` (a caller bug); otherwise ONE
+``WorkflowValidationError`` carrying every failure of the document (unknown top-level key,
+unknown or missing ``type``, unresolved name, pydantic errors per step, a custom class that
+repeats a name, structure errors). Structure is validated only when every step built: a
+check over a partial step set would report errors the failed steps caused. A callable
+field of a custom class outside the shared names is not resolved (pydantic refuses its
+string, loudly).
 """
 
 from __future__ import annotations

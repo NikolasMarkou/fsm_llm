@@ -161,7 +161,8 @@ def _numbers(lits: list[Any]) -> list[float]:
     both ends. It decides every ``var <op> number`` the fragment allows. From
     ``2**53`` up ``x + 1`` is absorbed by a float, so a step beyond a large end
     doubles it as an ``int`` (also for an ``int`` no float can hold), and two such
-    ``int`` literals get the integer midpoint between them (R-C7, D-042)."""
+    ``int`` literals get the integer midpoint between them.
+    """
     found = {0.0, 1.0}
     huge: list[int] = []
     bigs: list[int] = []
@@ -294,10 +295,12 @@ def _search(
     evaluator take. ``witness``: edge index -> the context (present keys only)
     of the FIRST assignment under which the evaluator takes that edge's target.
     An unknown edge is in neither. Only judged edges go to the search (an
-    unknown competitor left out can only make an edge easier to fire); a
-    completion or synthesize state yields nothing. A state whose pool product is
-    over the cap has no ``dead`` (nothing is proven) and a ``witness`` only for
-    the edges a bounded search over their own keys opens (D-071)."""
+    unknown competitor left out can only make an edge easier to fire); a state
+    of a kind with no ``dryrun_judged`` (``llm``, ``call``, ``synthesize``)
+    yields nothing. A state whose pool product is over the cap has no ``dead``
+    (nothing is proven) and a ``witness`` only for the edges a bounded search
+    over their own keys opens.
+    """
     edges = state.transitions or []
     scans = {i: _scan(t) for i, t in enumerate(edges)}
     judged = {i: s for i, s in scans.items() if s is not None}

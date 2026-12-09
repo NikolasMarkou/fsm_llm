@@ -1,8 +1,9 @@
-"""FSM instances of ``InstanceManager``: launch, conversations, messages (plan d454fd62 step 93; the old ``monitor/instance_manager.py``, same dotted path).
+"""FSM instances of ``InstanceManager``: launch, conversations, messages.
 
-``FsmMixin``: ``launch_fsm`` (a preset or raw JSON to a managed ``API``), ``start_conversation``,
-``send_message``, ``end_conversation`` and the two helpers that end a conversation and complete the instance,
-``get_fsm_conversations`` and ``_resolve_fsm_data``. The method bodies are the old ones, moved.
+``FsmMixin``: ``launch_fsm`` (a preset or raw JSON to a managed ``API``),
+``start_conversation``, ``send_message``, ``end_conversation``, the helpers that end a
+conversation and complete the instance, ``get_fsm_conversations`` and
+``_resolve_fsm_data``.
 """
 
 from __future__ import annotations

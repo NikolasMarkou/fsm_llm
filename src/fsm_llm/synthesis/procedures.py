@@ -1,14 +1,12 @@
-"""
-The pure helpers of a synthesize run: the result record, the reason codes, the round
-strings and the refusal a stored procedure meets before it may run.
+"""Pure helpers of a synthesize run, shared by the executor and the agent tools: the result
+record, the reason codes, the round strings and the refusal a stored procedure meets
+before it may run.
 
-Moved without change from the old ``runner.py`` (plan baa37f40, step 2; the runner is
-gone since step 22) so the agent tools and the executor of the synthesize kind share them. Interface
-contract: ``_result(status, reason, procedure)`` returns the wire dict
+Interface contract: ``_result(status, reason, procedure)`` returns the wire dict
 ``{status, procedure_id, version, reason}``; ``reason_of(error)`` and
 ``runnable_reason(...)`` return a code of ``constants.REASONS`` (``runnable_reason``
-returns ``None`` when the procedure may run); none of them reads an exception message
-into a result.
+returns ``None`` when the procedure may run). None of them reads an exception message into
+a result.
 """
 
 from __future__ import annotations
@@ -93,13 +91,14 @@ def runnable_reason(
     return_keys: Iterable[str],
     gates_passed: object = None,
 ) -> str | None:
-    """The reason code a stored procedure may not run, else ``None``: a
-    ``llm`` state, a lifecycle below ``min_lifecycle`` (``verified`` or
-    ``trusted``), a record that never passed G6b when ``policy.require_simulation``
-    (``gates_passed`` is the record's list; ``None`` means no record, which a
-    compile with that policy already simulated) or a failed ``verify_stored``,
-    checked in that order. Shared by the executor and the agent tools; never
-    raises."""
+    """The reason code a stored procedure may not run, else ``None``: a state of a
+    kind a procedure may not hold (``llm``, ``call``), a lifecycle below
+    ``min_lifecycle`` (``verified`` or ``trusted``), a record that never passed
+    G6b when ``policy.require_simulation`` (``gates_passed`` is the record's
+    list; ``None`` means no record, which a compile with that policy already
+    simulated) or a failed ``verify_stored``, checked in that order. Shared by
+    the executor and the agent tools; never raises.
+    """
     if any(not kind_of(s).supported_in_procedure for s in definition.states.values()):
         return REASON_COMPLETION_UNSUPPORTED
     if lifecycle not in _ALLOWED_LIFECYCLES[min_lifecycle]:

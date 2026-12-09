@@ -1,19 +1,20 @@
-"""The reasoning FSMs as package data (plan baa37f40 step 1, roadmap E3.3 job A).
+"""The reasoning FSMs as package data.
 
 The nine strategies, the classifier and the orchestrator are JSON envelopes under
 ``reasoning/strategies/<name>.json`` (the ``fsm-llm/executable`` format of
-``fsm_llm.core.definitions.executable``): ``body.fsm`` is the FSM the engine runs, and for a
-strategy ``description`` and ``body.strategy`` (``aliases``, ``results``, ``solution_key``)
-are the four facts the table ``STRATEGIES`` held. Every file is canonical text
-(``json.dumps(indent=2, ensure_ascii=True)``, one final newline, LF), read here as UTF-8
-through ``importlib.resources`` and never imported as code.
+``fsm_llm.core.definitions.executable``): ``body.fsm`` is the FSM the engine runs, and a
+strategy also holds ``description`` and ``body.strategy`` (``aliases``, ``results``,
+``solution_key``). Every file is canonical text (``json.dumps(indent=2,
+ensure_ascii=True)``, one final newline, LF), read here as UTF-8 through
+``importlib.resources`` and never imported as code. This module imports nothing else of the
+package, so any module of it may import this one.
 
 Interface contract:
 
-- ``FSM_NAMES``: every FSM name, in the order of the former ``ALL_REASONING_FSMS``.
-- ``STRATEGY_ORDER``: the nine strategy names, in the order of the former ``STRATEGIES``;
-  ``extract_final_solution`` reads the solution keys in this order, and the glob order of the
-  directory is alphabetical, so the order is written here and a test pins it.
+- ``FSM_NAMES``: every FSM name.
+- ``STRATEGY_ORDER``: the nine strategy names. The solution keys of the final answer are read
+  in this order, and the glob order of the directory is alphabetical, so the order is written
+  here and a test pins it.
 - ``load_document(name)``: a deep copy of the envelope; ``KeyError`` for a name not in
   ``FSM_NAMES`` (a name is never joined into a path unchecked). ``load_fsm(name)`` is the deep
   copy of its ``body.fsm``. A file that is missing or unparsable raises its own error: it is a
@@ -23,8 +24,7 @@ Interface contract:
   ``STRATEGY_ORDER``.
 - ``solution_keys()``: the ``solution_key`` of every strategy, in ``STRATEGY_ORDER``.
 - ``strategy_id(name)``: the executable id of a strategy (``reasoning.<name>``, the target id a
-  ``call`` state names). The one spelling of the id: ``executables`` and the engine both read it
-  here (a leaf they may import).
+  ``call`` state names). The one spelling of the id.
 """
 
 from __future__ import annotations

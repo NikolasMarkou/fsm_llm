@@ -1,10 +1,9 @@
-"""The declarations the mixins of ``InstanceManager`` share (mypy only; plan d454fd62 step 93; the old ``monitor/instance_manager.py``, same dotted path).
+"""What the mixins of ``InstanceManager`` may rely on, declared for mypy only.
 
-What a mixin of the old ``fsm_llm.monitor.instance_manager.InstanceManager`` may rely on: the attributes the
-constructor of the shell sets and the methods the shell and the other mixins define, declared for mypy only
-(a runtime no-op, like ``workflows/engine/surface.py``). A mixin that calls a method it does not define is
-checked against the declaration here; a method called only from its own mixin or from the shell (which
-inherits every mixin) needs none.
+The attributes the constructor sets and the methods the shell and the other mixins define;
+at run time this is a no-op. A mixin that calls a method it does not define is checked
+against the declaration here; a method called only from its own mixin or from the shell
+(which inherits every mixin) needs none.
 """
 
 from __future__ import annotations

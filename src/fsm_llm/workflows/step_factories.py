@@ -1,10 +1,8 @@
-"""
-Factories of the step types that wrap an agent, an executable, another step, or a key.
+"""Factories of the steps that wrap an agent, an executable, another step or a key.
 
-``agent_step``, ``executable_step``, ``retry_step`` and ``switch_step`` build ``AgentStep``,
-``ExecutableStep``, ``RetryStep`` and ``SwitchStep``. They sit apart from ``dsl.py`` so that module
-keeps headroom under the module-size cap (roadmap 0.18); the package
-``fsm_llm.workflows`` re-exports them.
+``agent_step``, ``executable_step``, ``retry_step`` and ``switch_step`` build
+``AgentStep``, ``ExecutableStep``, ``RetryStep`` and ``SwitchStep``. The other factories
+are in ``dsl.py``; ``fsm_llm.workflows`` re-exports all of them.
 """
 
 from __future__ import annotations

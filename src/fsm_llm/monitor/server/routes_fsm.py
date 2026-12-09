@@ -278,8 +278,10 @@ async def api_library_get(name: str, kind: str | None = None) -> dict[str, Any]:
 # a path from the body, do NOT save at origin `operator`, and do NOT let the request `kind` stand
 # for the document's own (`_save_executable` refuses a document of another envelope kind).
 def _policy(registry: ExecutableRegistry, kind: str) -> dict[str, Any]:
-    """``allow``, ``bases`` and ``resolver`` of a model's document of *kind*, all from the server's
-    own registry (the operator's allow-list: never a request field, D-058)."""
+    """``allow``, ``bases`` and ``resolver`` of a model's document of *kind* (and the adapter
+    check), all from the server's own registry: the operator's allow-list, never a request
+    field.
+    """
     targets = (
         workflow_targets(registry) if kind == "workflow" else agent_bases(registry)
     )

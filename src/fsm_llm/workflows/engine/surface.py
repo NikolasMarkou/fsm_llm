@@ -1,9 +1,8 @@
-"""The declarations the mixins of ``WorkflowEngine`` share (mypy only; plan d454fd62 step 91; the old ``workflows/engine.py``, same dotted path).
+"""What the mixins of ``WorkflowEngine`` may rely on, declared for mypy only.
 
-What a mixin of the old ``fsm_llm.workflows.engine.WorkflowEngine`` may rely on: the attributes the
-constructor of the shell sets and the methods the other mixins define, declared for mypy only (a runtime
-no-op, like ``agents/meta_builder/surface.py``). A mixin that defines one of these is checked against the
-declaration here; one that calls a method of another mixin is checked against it too.
+The attributes the constructor sets and the methods the other mixins define; at run time
+this is a no-op. mypy checks both the mixin that defines one of these methods and the mixin
+that calls it against the declaration here.
 """
 
 from __future__ import annotations

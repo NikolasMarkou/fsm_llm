@@ -8,10 +8,9 @@ WebSocket authorisation). A name that ``configure()`` rebinds is read only
 here: a ``from .application import _api_key`` elsewhere would bind a stale copy.
 
 The three routes that read that state or the template directory (``/``,
-``/health``, ``/api/auth``) are registered here, first, as they were in the old
-single module. The other routes live in the ``routes_*`` modules and
-``websocket.py``; the package ``__init__`` imports them in the old order, which
-is the order FastAPI matches them in.
+``/health``, ``/api/auth``) are registered here, so they come first. The other
+routes are in the ``routes_*`` modules and ``websocket.py``; the order the
+package ``__init__`` imports them in is the order FastAPI matches them in.
 """
 
 from __future__ import annotations
@@ -379,30 +378,25 @@ def configure(
     All arguments are keyword-only.
 
     :param manager: The ``InstanceManager`` the server reads. Defaults to a new
-        one. To show conversations of an ``API`` you created yourself, call
+        one; an installed manager that is not this one is closed. To show
+        conversations of an ``API`` you created yourself, call
         ``manager.attach_api(api)`` and pass that manager here.
-    :param cors_origins: List of allowed CORS origins. Defaults to localhost only.
-        Pass ``["*"]`` to allow all origins (not recommended for production).
-    :param api_key: Optional API key required (via an ``Authorization: Bearer
-        <key>`` or ``X-API-Key`` header) to reach mutating REST routes. Falls
-        back to the ``FSM_LLM_MONITOR_API_KEY`` env var when not given
-        explicitly. Defaults to ``None`` (no auth — byte-identical to prior
-        behavior). Unlike ``cors_origins``, this is re-derived on EVERY call
-        (see the D-008 comment on the ``_api_key`` global) — **calling
-        ``configure()`` again later (e.g. only to change ``cors_origins``)
-        without also re-passing ``api_key`` silently clears any previously
-        configured key** (falling through to the env var, or to ``None`` if
-        the env var is also unset). If you configure a key once, you must
-        re-pass it (or rely on the env var) on every subsequent ``configure()``
-        call in the same process, or auth will silently disable itself. A
-        WARNING is logged (D-016) when this specific case — a previously-set
-        key being cleared by a call that did not itself supply ``api_key`` —
-        is detected. An empty or whitespace-only ``api_key`` raises
-        ``ValueError``; an empty env var still means no key.
-    :param trusted_hosts: Host header values the server answers to (DNS
-        rebinding defence). Defaults to localhost; ``["*"]`` disables the
-        check (needed when serving on a LAN address). Like ``cors_origins``,
-        only changed when given.
+    :param cors_origins: Allowed CORS origins. Unchanged when omitted (localhost, or
+        ``FSM_LLM_MONITOR_CORS_ORIGINS``). ``["*"]`` allows all origins (not
+        recommended for production).
+    :param api_key: Key a client must present (``Authorization: Bearer <key>`` or
+        ``X-API-Key``) on the gated REST routes, those that change state or return
+        run data, and on ``/ws``. Falls back to the ``FSM_LLM_MONITOR_API_KEY``
+        env var; with neither there is no auth. Unlike the other arguments it is
+        re-derived on EVERY call: **calling** ``configure()`` **again without**
+        ``api_key`` **clears a key set earlier** (the env var then applies), so
+        pass it on every call or use the env var. A WARNING is logged when a set
+        key is cleared that way. An empty or whitespace-only ``api_key`` raises
+        ``ValueError``; an empty env var means no key.
+    :param trusted_hosts: ``Host`` header values the server answers to (DNS
+        rebinding defence). Unchanged when omitted (localhost, or
+        ``FSM_LLM_MONITOR_TRUSTED_HOSTS``). ``["*"]`` disables the check (needed
+        when serving on a LAN address).
     """
     global _manager, _flows, _CORS_ORIGINS, _CORS_ORIGIN_REGEX, _api_key
     # DECISION plan-2026-09-24T091842-c1d5bfbc/D-006: raise on an empty or

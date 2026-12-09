@@ -1,8 +1,9 @@
-"""``InstanceManager``, the shell over its mixins (plan d454fd62 step 93; the old ``monitor/instance_manager.py``, same dotted path).
+"""``InstanceManager``: the constructor and what no mixin owns.
 
-The class holds the constructor, the properties, the loguru sink, ``attach_api`` and ``close``, the instance
-queries, the metrics, the typed getters and the two event recorders; every other method lives in one mixin of
-this package (``snapshots``, ``fsm``, ``workflow``, ``agent``, ``lifecycle``).
+The class holds the constructor, the properties and ``attach_*`` calls, the loguru sink,
+``close``, the instance queries, the metrics and usage, the typed getters and the two
+event recorders. Every other method is in one mixin of this package (``snapshots``,
+``fsm``, ``workflow``, ``agent``, ``lifecycle``).
 """
 
 from __future__ import annotations

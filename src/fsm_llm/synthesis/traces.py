@@ -128,10 +128,11 @@ class RunTrace:
     ``(key, type name)`` for gate-read keys (``TRACE_KINDS`` names or
     ``other``); ``status``, ``reason``: the executor's result; ``stuck``: the
     state an unfinished run was in; ``outcome``: ``blocked``, ``ambiguous`` or
-    ``deterministic`` there. The signal fields come from the event log (plan c720601d, D-012)
-    and are empty with the log off or after a restart or a fork: ``failures`` ``(code, n)`` (a
-    code outside ``LlmFailureCode`` is ``unknown``), ``misses`` and ``scopes`` ``(state, key,
-    n)``, ``bad_extractions`` ``(state, n)``: identifiers and counts, never a value.
+    ``deterministic`` there. The signal fields come from the event log and are
+    empty with the log off or after a restart or a fork: ``failures``
+    ``(code, n)`` (a code outside ``LlmFailureCode`` is ``unknown``), ``misses``
+    and ``scopes`` ``(state, key, n)``, ``bad_extractions`` ``(state, n)``:
+    identifiers and counts, never a value.
 
     Interface contract: the constructor raises ``TypeError`` or ``ValueError``
     for a wrong shape and caps what it keeps (strings 80 characters, keys and
@@ -198,7 +199,9 @@ class RunTrace:
 
     def to_row(self) -> dict[str, Any]:
         """A JSON-ready dict: the fields (tuples as lists) and ``"v": 1``. A signal field is
-        written only when it is not empty, so a run with the log off is the row it always was."""
+        written only when it is not empty, so the row of a run with the log off has no
+        signal key.
+        """
         row = dict(json.loads(json.dumps({"v": TRACE_VERSION, **asdict(self)})))
         return {k: v for k, v in row.items() if v or k not in _SIGNALS}
 
@@ -226,7 +229,7 @@ class TraceRecorder:
     understand is ignored. What ``on_trace`` raises, or an invalid run,
     propagates (the executor swallows a sink's error) after the run is dropped.
     Thread safe: one executor serves many conversations, so the open runs are
-    guarded by a lock, which is NOT held while ``on_trace`` runs (D-064).
+    guarded by a lock, which is NOT held while ``on_trace`` runs.
     """
 
     def __init__(self, on_trace: Callable[[RunTrace], None]) -> None:

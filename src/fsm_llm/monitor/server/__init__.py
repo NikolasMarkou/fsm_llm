@@ -1,11 +1,8 @@
-"""
-FastAPI web server for fsm_llm.monitor.
+"""FastAPI web server for fsm_llm.monitor.
 
 Serves the Grafana-inspired dark dashboard UI and provides REST + WebSocket APIs
 for real-time monitoring, launching, and controlling FSM conversations, agents,
 and workflows.
-
-Package layout (the old single module ``monitor/server.py``, same dotted path):
 
 - ``application``: the ``app`` object, its middleware, ``configure``, the
   process-wide state ``configure`` rebinds and the code that reads it, the
@@ -21,8 +18,8 @@ Package layout (the old single module ``monitor/server.py``, same dotted path):
   module registering on the one ``app``.
 
 The route modules register on ``app`` when they are imported, and FastAPI matches
-routes in registration order, so they are imported below in the order the old
-module declared them. ``# isort: off`` keeps a formatter from sorting them.
+routes in registration order, so do not reorder the imports below
+(``# isort: off`` keeps a formatter from sorting them).
 """
 
 from __future__ import annotations

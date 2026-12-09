@@ -1,8 +1,8 @@
-"""Event waits, event delivery and buffered events of ``WorkflowEngine`` (plan d454fd62 step 91; the old ``workflows/engine.py``, same dotted path).
+"""Event waits, event delivery and buffered events of ``WorkflowEngine``.
 
-``EventsMixin``: ``register_event_listener`` and its timeout, ``process_event`` (collect and consume the
-matching listeners with no await, then deliver per instance under its lock), the event mapping and the
-buffer of targeted events that arrived early. The method bodies are the old ones, moved.
+``EventsMixin`` registers listeners and their timeouts, delivers an event (the matching
+listeners are collected and consumed with no await, then each instance is served under its
+own lock), applies the event mapping and buffers targeted events that arrive early.
 """
 
 from __future__ import annotations

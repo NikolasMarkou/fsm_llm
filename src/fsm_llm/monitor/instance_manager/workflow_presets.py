@@ -1,15 +1,16 @@
-"""The workflow presets of the dashboard (plan 7d9c0955 D-011).
+"""The workflow presets of the dashboard.
 
-A preset is a ``workflow`` document of the package directory ``monitor/workflows/`` and nothing
-else; the named callables its steps use are the monitor's own (``preset_callables()``). Presets use
-only pure steps (auto and condition), so they run with no model and no API.
+A preset is a ``workflow`` document of the package directory ``monitor/workflows/`` and
+nothing else; the named callables its steps use are the monitor's own
+(``preset_callables()``). Presets use only pure steps (auto and condition), so they run
+with no model and no API.
 
-Interface contract: ``load_preset_registry() -> ExecutableRegistry`` reads the directory and raises
-``RuntimeError`` (it assigns nothing) when a document is refused or the directory serves no
-workflow, and the ``WorkflowValidationError`` of a document that does not build against
-``preset_callables()``; ``build_preset(registry, preset_id)`` returns a FRESH ``WorkflowDefinition`` per
-call (the registry's ``ExecutableNotFoundError`` for an id it lacks). Imports no other module of the
-package.
+Interface contract: ``load_preset_registry() -> ExecutableRegistry`` reads the directory
+and raises ``RuntimeError`` (it assigns nothing) when a document is refused or the
+directory serves no workflow, and the ``WorkflowValidationError`` of a document that does
+not build against ``preset_callables()``; ``build_preset(registry, preset_id)`` returns a
+FRESH ``WorkflowDefinition`` per call (the registry's ``ExecutableNotFoundError`` for an
+id it lacks). Imports no other module of the package.
 """
 
 from __future__ import annotations

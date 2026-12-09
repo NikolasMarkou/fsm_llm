@@ -1,12 +1,11 @@
-"""The step that runs an executable by id: ``ExecutableStep`` (roadmap E5.2, plan ace7a8c8 step 26, X5.2).
+"""The step that runs an executable by id: ``ExecutableStep``.
 
-``ExecutableStep`` reads ``registry.get(target)``, maps workflow keys to the executable's inputs, awaits
-``arun`` under a ``RunContext`` and maps the ``RunResult`` back into the workflow context. It owns no
-conversation lifecycle: the executable does (``FsmBodyExecutable`` ends its conversation in ``finally``), so this
-module imports no ``API``. It reads the executable side only through ``fsm_llm.engine.executables`` and
-``fsm_llm.engine.context``, never ``agents`` or ``reasoning`` (a built-in arrives through the registry).
-
-Part of the package (plan ace7a8c8 step 26; the type tag in a serialized workflow is the class name).
+It reads ``registry.get(target)``, maps workflow keys to the executable's inputs, awaits
+``arun`` under a ``RunContext`` and maps the ``RunResult`` back into the workflow context.
+The executable owns the conversation lifecycle, so this module imports no ``API``. It
+reaches the executable side only through ``fsm_llm.engine.executables`` and
+``fsm_llm.engine.context``, never ``agents`` or ``reasoning`` (a built-in arrives through
+the registry). The type tag of a serialized step is its class name.
 """
 
 from __future__ import annotations

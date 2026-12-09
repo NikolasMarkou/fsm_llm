@@ -186,12 +186,12 @@ _GATED = [Depends(_require_api_key)]
 def role_facts() -> RoleFacts | None:
     """The names-only facts of the catalog the monitor serves, or ``None`` when none is attached.
 
-    Contract: what the role rules of ``check_fsm`` and ``save_fsm`` judge a role against (a role
-    that names a connection, a tool or an approval the catalog lacks is an error). Names and flags
-    only: no connection, tool or approval object reaches the checker. With ``None`` the checker
-    judges nothing about the host (an FSM that names a connection is then checked, and saved, as
-    before: it cannot be judged, not refused), so a monitor with no catalog answers what it always
-    did. ``ValueError`` (a 400) for a catalog whose facts are malformed (a host bug).
+    Contract: what the role rules of ``check_fsm`` and ``save_fsm`` judge a role against (a
+    role that names a connection, a tool or an approval the catalog lacks is an error). Names
+    and flags only: no connection, tool or approval object reaches the checker. With ``None``
+    the checker judges nothing about the host, so an FSM that names a connection is checked and
+    saved, not refused. ``ValueError`` (a 400) for a catalog whose facts are malformed (a host
+    bug).
     """
     catalog = get_manager().roles
     return None if catalog is None else RoleFacts.from_catalog(catalog)

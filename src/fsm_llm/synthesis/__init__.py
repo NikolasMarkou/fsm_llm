@@ -1,21 +1,18 @@
-"""
-FSM-LLM Synthesis
+"""FSM-LLM Synthesis
 =================
 
-Runtime synthesis of conversation procedures: a strong model compiles a goal
-into a finite state machine, gates check it, a library stores it, and a cheap
-model runs it as a pushed child of a host conversation.
+Runtime synthesis of conversation procedures: a strong model compiles a goal into a
+finite state machine, gates check it, a library stores it, and a cheap model runs it as a
+pushed child of a host conversation.
 
-So far: the exception hierarchy, the shared constants, the policy (limits, the
-G5 gate and abort injection), the library, the gate composition (G1 to G5, the
-G6a dead-edge gate and the G6b function ``run_g6b``), the compile and repair loop,
-``RunTrace`` and ``TraceRecorder``, ``diagnose`` over run traces,
-``apply_patch`` (an RFC 6902 subset), ``propose_patch`` and
-``repair_procedure``, ``obtain`` with the approval gate, the
-``SynthesizeExecutor`` that gives the ``synthesize`` field its meaning inside the engine
-(``API(executors=...)``: a bare ``API`` refuses a ``synthesize`` state, plan baa37f40 step 22;
-``ProcedureRunner``, the driver outside the engine this executor replaced, is gone), and the agent
-tools ``obtain_procedure`` and ``run_procedure``.
+The parts: the policy (limits, the G5 gate, abort injection), the gates (G1 to G6a, and G6b
+as ``run_g6b``), the compile and repair loop with ``obtain`` and its approval gate, the
+library, run traces (``RunTrace``, ``TraceRecorder``), repair from them (``diagnose``,
+``apply_patch``, an RFC 6902 subset, ``propose_patch``, ``repair_procedure``), the
+``SynthesizeExecutor`` and the agent tools ``obtain_procedure`` and ``run_procedure``.
+
+The executor is what runs a ``synthesize`` state inside the engine
+(``API(executors=...)``); an ``API`` without it refuses a definition that holds one.
 
 Import it by name, ``from fsm_llm.synthesis import SynthesisError``;
 ``import fsm_llm`` never loads it.

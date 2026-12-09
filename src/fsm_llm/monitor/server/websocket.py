@@ -79,9 +79,10 @@ def _gather_tick(
 async def _gather_tick_async(
     mgr: InstanceManager, event_cursor: int, log_cursor: int
 ) -> tuple[dict[str, Any], int, int]:
-    """:func:`_gather_tick` on the tick pool (D-018 of plan bae35b90), never on the loop
-    or the loop's default executor, and in a copy of the caller's context as
-    ``asyncio.to_thread`` would run it."""
+    """:func:`_gather_tick` on the tick pool, never on the loop or the loop's default
+    executor, and in a copy of the caller's context as ``asyncio.to_thread`` would run
+    it.
+    """
     ctx = contextvars.copy_context()
     return await asyncio.get_running_loop().run_in_executor(
         _tick_executor(), ctx.run, _gather_tick, mgr, event_cursor, log_cursor

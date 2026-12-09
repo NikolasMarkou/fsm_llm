@@ -183,34 +183,35 @@ def create_procedure_tools(
           ``same_model_allowed``. No generated text.
         - ``run_procedure(procedure_id, inputs={})`` needs the synthesizer's
           library. It loads by id (64 lowercase hex), applies
-          ``runnable_reason``, needs every declared input (after
-          ``filter_frame_inputs``: a dropped one is missing), runs the procedure on
-          its own ``API`` over *runner_llm* (message-free,
-          ``max_steps=policy.max_turns``, declared inputs only, no persona,
-          conversation always ended) and replies ``procedure_id``,
+          ``runnable_reason`` and needs every declared input after
+          ``filter_frame_inputs`` (a dropped one is missing). It runs the
+          procedure on its own ``API`` over *runner_llm* (message-free,
+          ``max_steps=policy.max_turns``, declared inputs only, no persona),
+          closes that ``API`` on every path, and replies ``procedure_id``,
           ``status: ok`` and one defanged ``key: value`` line per return key.
-          ``needs_user_input`` (budget spent) and ``return_keys_missing`` count
-          one failed run. A run that leaves the state and the public data
-          unchanged for ``policy.dwell_threshold`` steps in a row waits for a
-          user: it stops there with ``needs_user_input`` and counts no run (the
-          rest of the budget would be wasted calls). ``provider_error`` counts none (an outage the core
-          swallowed, which only shows as a stalled child, is told from the
-          interface's meter as the synthesize executor tells it, D-061); ``push_failed`` is
-          a procedure the sub-``API`` cannot be built for on *runner_llm* (a
-          classifying state and an interface without ``complete``).
+        - Run counting: a success counts one run; ``needs_user_input`` after a
+          spent budget and ``return_keys_missing`` count one failed run. A run
+          that leaves the state and the public data unchanged for
+          ``policy.dwell_threshold`` steps in a row waits for a user: it stops
+          there with ``needs_user_input`` and counts no run (the rest of the
+          budget would be wasted calls). ``provider_error`` counts none: an
+          outage core swallowed, which shows only as a stalled child, is told
+          from the interface's meter, as the synthesize executor tells it.
+          ``push_failed`` is a procedure the sub-``API`` cannot be built for on
+          *runner_llm* (a classifying state and an interface without
+          ``complete``).
         - Every reply starts with ``PROCEDURE_UNTRUSTED_LABEL`` and fits the
-          agent loop's cap with its echo margin; a failure is ``failed: <code>``
-          (``bad_arguments`` or ``constants.REASONS``), never an echoed argument
-          or exception text. A bug propagates to ``registry.execute``, which
-          returns it as a failed ``ToolResult``.
+          agent loop's cap with its echo margin. A failure is ``failed: <code>``
+          (``bad_arguments``, ``needs_user_input`` or one of
+          ``constants.REASONS``), never an echoed argument or exception text. A
+          bug propagates to ``registry.execute``, which returns it as a failed
+          ``ToolResult``.
         - Bounds, refused with ``bad_arguments`` and never clamped: at most
-          ``MAX_TOOL_NAMES`` entries in ``inputs`` or ``return_keys`` (each name
-          is already capped by the synthesize field's key rule). Per registry,
-          ``max_obtains`` (an int from 1, else ``SynthesisError``) calls of
-          ``obtain_procedure`` that reach ``synthesizer.obtain``, library hits
-          included and argument refusals not, then ``failed: budget_spent``;
-          ``run_procedure`` is not counted. ``run_procedure`` closes its
-          sub-``API`` on every path.
+          ``MAX_TOOL_NAMES`` entries in ``inputs`` or ``return_keys``. Per
+          registry, ``max_obtains`` (an int from 1, else ``SynthesisError``)
+          calls of ``obtain_procedure`` that reach ``synthesizer.obtain``,
+          library hits included and argument refusals not, then
+          ``failed: budget_spent``; ``run_procedure`` is not counted.
         - ``runner_llm`` is required (``ValueError``); *registry* is a new one
           when ``None`` and a name already in it is replaced.
     """

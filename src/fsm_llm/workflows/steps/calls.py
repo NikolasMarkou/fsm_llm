@@ -1,8 +1,6 @@
 """The steps that call out: ``APIStep`` (a user function) and ``LLMStep`` (a model).
 
-``_lookup_path`` resolves an ``output_mapping`` result key against an API result; only ``APIStep`` reads it.
-
-Part of the package (plan d454fd62 step 92; the old ``workflows/steps.py`` at the same dotted path).
+``_lookup_path`` resolves an ``output_mapping`` result key against an API result.
 """
 
 from __future__ import annotations

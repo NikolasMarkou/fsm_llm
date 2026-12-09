@@ -1,9 +1,9 @@
-"""The small pieces the engine modules share (plan d454fd62 step 91; the old ``workflows/engine.py``, same dotted path).
+"""The pieces the engine modules share.
 
-``LifecycleHook`` (the hook signature), ``Timer`` (a scheduled timer), ``_CancelRequest`` (a ``cancel`` call
-waiting for an instance lock), ``_timer_key`` (the one spelling of the three timer keys) and ``_timeout_error``
-(the one spelling of a ``WorkflowTimeoutError`` raised by the engine). Imports no other module of the package
-besides ``models`` and ``exceptions``.
+``LifecycleHook`` (the hook signature), ``Timer`` (a scheduled timer), ``_CancelRequest``
+(a ``cancel`` call waiting for an instance lock), ``_timer_key`` (the one spelling of the
+three timer keys) and ``_timeout_error`` (the one spelling of a ``WorkflowTimeoutError``
+raised by the engine). Imports nothing of the package but ``models`` and ``exceptions``.
 """
 
 from __future__ import annotations

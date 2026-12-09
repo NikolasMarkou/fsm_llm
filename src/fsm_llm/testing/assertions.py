@@ -403,6 +403,7 @@ class PathRecorder(BaseHandler):
         - Never changes a conversation: ``should_execute`` returns ``False`` and
           ``execute`` returns ``{}``. It records on the thread that fired the
           timing and is safe to read from another.
+
         - SIDE EFFECT of registering ANY handler, this one included: the
           pipeline deep-copies the context at every handler timing that has a
           handler (with zero handlers it skips the copy, D-022), so each turn

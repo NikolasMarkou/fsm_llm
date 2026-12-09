@@ -1,10 +1,8 @@
-"""
-The reply judge of the synthesizer: one model reply to one gate report.
+"""The reply judge of the synthesizer: one model reply to one gate report.
 
-``_judge`` reads a compile reply (cut off or not JSON is one G1 finding, a wrong
-closing bracket is repaired once, D-097; extraction instructions are named, D-096)
-and runs the gates. Moved out of ``synthesizer.py`` unchanged (plan ace7a8c8 D-004);
-every function here is synchronous and makes no model call.
+``_judge`` reads a compile reply (cut off or not JSON is one G1 finding; a wrong closing
+bracket is repaired once), names the gated keys in the extraction instructions and runs
+the gates. Everything here is synchronous and makes no model call.
 """
 
 from __future__ import annotations
@@ -158,7 +156,7 @@ def _naming_text(state: Any, limit: int) -> str | None:
 
 def normalise_extraction(data: Any, max_chars: int) -> Any:
     """Name, in the state-level ``extraction_instructions``, every key a state
-    extracts and gates on (D-096).
+    extracts and gates on.
 
     Interface contract (caller: ``_judge``, once per compile reply):
         data: the parsed reply, any shape (never mutated). ``max_chars`` is the

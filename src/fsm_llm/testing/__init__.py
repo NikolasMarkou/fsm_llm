@@ -1,5 +1,4 @@
-"""
-FSM-LLM Testing
+"""FSM-LLM Testing
 ===============
 
 Public test doubles, a scripted user and assertions for code built on
@@ -7,7 +6,7 @@ Public test doubles, a scripted user and assertions for code built on
 drives a conversation, and assertion helpers that name a state, a context
 value, a visited path or a run result in one line.
 
-Exported today: the fake ``LLMInterface`` implementations ``MockLLM2Interface``
+Exported: the fake ``LLMInterface`` implementations ``MockLLM2Interface``
 (fixed answers), ``PromptGroundedLLM`` (a fact comes back only when the prompt
 shows its evidence) and ``ScriptedLLM`` (a queue of replies, fields from a
 dict, the Pass-2 reply per state, metered, and an unscripted call recorded and

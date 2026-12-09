@@ -1,14 +1,14 @@
 """The step that runs an FSM conversation: ``ConversationStep``.
 
-``API`` is read at call time (``API.from_definition``, ``API.from_file`` in ``_run_conversation``), so a test patches
-``fsm_llm.workflows.steps.conversation.API``: the module that performs the lookup, never the package.
+The whole conversation is ONE awaited coroutine on the loop: the greeting and every turn go
+through ``API.astart_conversation`` and ``aconverse``, with no executor thread. A step has
+no sync mode, so it calls the async names directly, never through ``acall``. The time limit
+cancels the turn in flight (core rolls it back whole), and ``end_conversation`` runs in
+``finally`` on every exit, a cancel included.
 
-The whole conversation is ONE awaited coroutine on the loop (plan ace7a8c8 step 26, X5.1): the greeting and every
-turn go through ``API.astart_conversation`` and ``aconverse``, with no executor thread. A step has no sync mode, so it
-calls the async names directly, never through ``acall``. The time limit cancels the turn in flight (the core rolls it
-back whole, f150ec28 D-002) and ``end_conversation`` runs in ``finally`` on every exit, a cancel included.
-
-Part of the package (plan d454fd62 step 92; the old ``workflows/steps.py`` at the same dotted path).
+``API`` is read at call time, so a test patches
+``fsm_llm.workflows.steps.conversation.API``: the module that performs the lookup, never
+the package.
 """
 
 from __future__ import annotations

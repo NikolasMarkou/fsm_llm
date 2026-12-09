@@ -1,20 +1,12 @@
-"""
-Heuristic 0-4 scoring of one example run, from its stdout, stderr and exit.
+"""Heuristic 0-4 scoring of one example run, from its stdout, stderr and exit.
 
-``classify_result`` and its helpers were moved verbatim from ``scripts/eval.py``
-(commit 0facf56); the only edit is hoisting the ``import re`` each helper
-repeated. The rubric keys on the repository examples' print conventions
+The rubric keys on the repository examples' print conventions
 (``Extraction rate: X/Y``, ``[EXTRACTED]``/``[MISSING]``, ``State: <name>``,
 HANDLER/HOOK sections) and is pinned by a golden parity table in
-``tests/test_fsm_llm_eval/test_scoring.py``: change it only for rubric
-reasons, and never together with a structural change, or new scores stop
-being comparable with the historical runs in ``EVALUATE.md``.
-
-Rubric change (plan 0068b055, step 12.19): a run that exits 0 but prints an
-``Error:`` line or ``Success: False`` is capped at 2, and an extraction rate of
-exactly 50% (or lower) is a partial failure. Scores of such runs are lower than
-before, so older example scores and baselines are not comparable with new ones
-(the heuristic already overstated).
+``tests/test_fsm_llm_eval/test_scoring.py``. Change it only for rubric
+reasons, and never together with a structural change: scores are comparable,
+with each other and with the runs in ``EVALUATE.md``, only under one rubric.
+The heuristic overstates.
 """
 
 from __future__ import annotations
@@ -78,8 +70,7 @@ def _check_empty_handler_metrics(stdout: str) -> bool:
 
 
 def classify_result(result: ExampleResult) -> tuple[int, list[str]]:
-    """
-    Heuristic scoring and failure classification based on output analysis.
+    """Heuristic scoring and failure classification based on output analysis.
 
     Returns (score 0-4, list of failure codes).
 
@@ -93,8 +84,7 @@ def classify_result(result: ExampleResult) -> tuple[int, list[str]]:
     A clean exit that printed an ``Error:`` line or ``Success: False`` ran but
     reported failure: it adds ``F-CODE`` / ``F-MODEL`` and the score is capped
     at ``_REPORTED_FAILURE_CAP`` (2, "PARTIAL": some features work, a key
-    behaviour fails). An extraction rate of at most 50% is a partial failure
-    (the boundary 50% itself used to pass).
+    behaviour fails). An extraction rate of at most 50% is a partial failure.
     """
     failures: list[str] = []
     combined = result.stdout + result.stderr

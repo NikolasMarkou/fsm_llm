@@ -150,11 +150,12 @@ class Procedure:
     form, ``data`` the same as the canonical dict the library stores, and
     ``record`` its library record (``None`` without a library).
 
-    Telemetry, codes and numbers only (D-049): ``rounds`` the failure codes of
-    each failed compile round (``()`` for a first-pass compile or a hit),
+    Telemetry, codes and numbers only: ``rounds`` the failure codes of each
+    failed compile round (``()`` for a first-pass compile or a hit),
     ``seconds`` the ``obtain`` wall time on the injected clock, ``usage`` a
     frozen snapshot of the strong interface's calls and tokens SPENT by this
-    obtain (zeros without a usable ``usage()``)."""
+    obtain (zeros without a usable ``usage()``).
+    """
 
     digest: str
     definition: FSMDefinition
@@ -602,8 +603,9 @@ class FSMSynthesizer:
     ) -> dict[str, Any] | None:
         """The stored near miss for the compile prompt: the definition of the best
         record ``near_misses`` finds that scores as a reuse would (the same
-        threshold per scale, D-033), abort path stripped; else ``None``. A hint
-        only: a failure to read it is no failure of the compile."""
+        threshold per scale), abort path stripped; else ``None``. A hint only: a
+        failure to read it is no failure of the compile.
+        """
         library, policy = self.library, self.policy
         if library is None:
             return None
