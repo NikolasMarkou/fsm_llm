@@ -10,9 +10,9 @@ starts no thread: the engine body is the only runner.
 
 Scope of this class today (strangler, plan f2de25c6 steps 1 and 3): the GRAPH patterns of the files
 ``react``, ``reflexion``, ``rewoo``, ``debate``, ``maker_checker``, ``evaluator_optimizer``,
-``plan_execute``, ``prompt_chain`` and ``orchestrator`` (and a preset or user file that needs no more
-than they do): the run hooks ``agents.rewoo_cut_off_answer`` and ``agents.raise_run_ending_error``, the
-private primitives of those files and the wrapped host callables ``evaluation_fn`` and the chain's gates;
+``plan_execute``, ``prompt_chain``, ``orchestrator``, ``adapt``, ``self_consistency`` and
+``parallel_react`` (and a preset or user file that needs no more than they do): the run hooks
+``agents.rewoo_cut_off_answer`` and ``agents.raise_run_ending_error``, the private primitives of those files and the wrapped host callables ``evaluation_fn`` and the chain's gates;
 any other file is an ``AgentError`` naming it. The classes of ``agents`` stay the product path until the
 last consumer moves.
 
@@ -29,7 +29,8 @@ Interface contract:
   ``max_rounds=2``, ``max_revisions=3``) and the pattern's own keywords (``pattern_inputs``:
   ``proposer_persona``, ``critic_persona`` and ``judge_persona`` of ``debate``, ``maker_instructions``
   and ``checker_instructions`` of ``maker_checker``, ``evaluation_fn`` of ``evaluator_optimizer``,
-  ``chain`` of ``prompt_chain``, ``worker_factory`` of ``orchestrator``); a file with ``requires.tools``
+  ``chain`` of ``prompt_chain``, ``worker_factory`` of ``orchestrator``, ``num_samples`` and
+  ``aggregation_fn`` of ``self_consistency``); a file with ``requires.tools``
   ``none`` takes no ``tools`` and no ``hitl`` (``TypeError``), except ``plan_execute``, ``orchestrator``
   and ``adapt``, which take ``tools`` (``pattern_inputs.OPTIONAL_TOOLS``) and no ``hitl``. ``context=``
   gives the agent the interface, log, cancel token, shared budget and ``max_seconds`` of a
@@ -113,10 +114,14 @@ from fsm_llm.agents.pattern_inputs import (
 )
 from fsm_llm.agents.pattern_judges import JudgedOutcome
 from fsm_llm.agents.pattern_primitives import (
+    ADAPT_TOOL,
     CHECK_TOOL,
     DELEGATE_TOOL,
     DESCRIBE_TOOL,
     PLAN_TOOL,
+    RECORD_TOOL,
+    SAMPLE_TOOL,
+    VOTE_TOOL,
     applied_primitives,
     plan_step_ceiling,
     runs_tools,
@@ -151,7 +156,18 @@ __all__ = ["Agent"]
 #: What this class serves beyond a plain tool loop (see the module text): the private primitives, the
 #: wrapped host callables and the run hooks a file may bind. Each later step of plan f2de25c6 widens
 #: one of them with the pattern that needs it.
-_SERVED_PRIMITIVES = frozenset({PLAN_TOOL, DESCRIBE_TOOL, CHECK_TOOL, DELEGATE_TOOL})
+_SERVED_PRIMITIVES = frozenset(
+    {
+        PLAN_TOOL,
+        DESCRIBE_TOOL,
+        CHECK_TOOL,
+        DELEGATE_TOOL,
+        ADAPT_TOOL,
+        SAMPLE_TOOL,
+        VOTE_TOOL,
+        RECORD_TOOL,
+    }
+)
 _SERVED_CALLABLES = frozenset({EVALUATION_TOOL, GATE_CALLABLES})
 _REWOO_CUT_OFF_HOOK = "agents.rewoo_cut_off_answer"
 _RAISE_HOOK = "agents.raise_run_ending_error"
@@ -456,9 +472,13 @@ class Agent(HitlGateMixin, JudgedOutcome, RegistrationMixin):
             return plan_step_ceiling(iterations, replans)[0]
         return graph_step_ceiling(iterations, self.envelope.body.run.step_budget)[0]
 
-    def _create_api(self, fsm_def: dict[str, Any]) -> API:
+    def _create_api(self, fsm_def: dict[str, Any], *, with_extras: bool = False) -> API:
         """An ``API`` for a FSM a private primitive runs of its own (a sample): the agent's interface or
-        model settings, never the graph's tools and approver."""
+        model settings, never the graph's tools and approver. ``with_extras`` is the keyword of
+        ``BaseAgent._create_api`` that ``pattern_primitives`` passes to both classes; here the extras
+        are always left out, so ``True`` is an ``AgentError`` rather than a silent no-op."""
+        if with_extras:
+            raise AgentError("Agent builds no API with the graph's tools and approver")
         self._refuse_prompt_cache_with_injected_interface()
         if self._context:  # a cancelled context starts nothing, not even a greeting
             self._context.cancel.raise_if_cancelled()

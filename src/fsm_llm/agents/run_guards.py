@@ -119,6 +119,25 @@ def run_holder(scope: dict[str, Any]) -> RunEndingErrorHolder:
     return holder
 
 
+def ending_error_of(result: RunResult) -> Exception | None:
+    """The run-ending error that *result* (a sub-run of an ``Agent``) stands for: ``aborted/cancelled`` is
+    ``RunCancelledError``, ``aborted/budget_spent`` with the budget ``seconds`` an ``AgentTimeoutError`` and
+    any other spent budget a ``BudgetExhaustedError``; ``None`` for a result that ended any other way. The
+    inverse of ``stopped_result``, for a parent that keeps the ``RunEndingErrorHolder`` rule. Never raises."""
+    if result.status is not Status.ABORTED:
+        return None
+    if result.reason is Reason.CANCELLED:
+        return RunCancelledError()
+    if result.reason is Reason.BUDGET_SPENT:
+        budget = str(result.detail.get("budget", "steps"))
+        limit = result.detail.get("limit")
+        limit = limit if isinstance(limit, (int, float)) else 0
+        if budget == "seconds":
+            return AgentTimeoutError(float(limit))
+        return BudgetExhaustedError(budget, limit)
+    return None
+
+
 def stopped_result(error: Exception, run: RunResult | None = None) -> RunResult:
     """The engine's value for a run that *error* (one of ``RUN_ENDING_ERRORS``) stopped.
 

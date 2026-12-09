@@ -97,6 +97,13 @@ class TestGoldenRequests:
         )
         assert run["outcome"] == want["outcome"], f"{name}: the outcome moved"
 
+    @pytest.mark.parametrize("name", sorted(runs.agent_base_cases()))
+    def test_the_requests_through_agent_equal_the_golden(self, name):
+        # plan f2de25c6 step 3.4: ``parallel_react`` through ``Agent``, the very recorded requests and outcome
+        run, want = runs.run_agent_case(name), _GOLDEN[name]
+        assert run["requests"] == want["requests"]
+        assert run["outcome"] == want["outcome"], f"{name}: the outcome moved"
+
     @pytest.mark.parametrize("name", sorted(_GOLDEN))
     def test_a_second_run_sends_the_same_bytes(self, name):
         first = runs.run_case(name)

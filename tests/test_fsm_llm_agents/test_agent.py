@@ -71,8 +71,8 @@ class TestConstruction:
         assert isinstance(agent.agent, Agent)
 
     def test_a_file_that_is_no_plain_graph_pattern_is_refused_by_name(self) -> None:
-        with pytest.raises(AgentError, match=r"adapt.*not served by Agent"):
-            Agent("adapt", _registry([]), llm_interface=ScriptedModel())
+        with pytest.raises(AgentError, match=r"native_fc.*not served by Agent"):
+            Agent("native_fc", _registry([]), llm_interface=ScriptedModel())
 
     @pytest.mark.parametrize("tools", [None, ToolRegistry()], ids=["none", "empty"])
     def test_no_tools_is_refused(self, tools: Any) -> None:
@@ -683,3 +683,181 @@ class TestPlanChainOrchestratorRuns:
         result = agent.run(_TASK, initial_context={key: ["PWNED"]})
         assert "PWNED" not in json.dumps(result.outputs, default=str)
         assert "PWNED" not in (result.answer or "")
+
+
+# -- plan f2de25c6 step 3.4: adapt, self_consistency, parallel_react -----------------------------
+
+
+class TestAdaptSelfConsistencyParallelReactConstruction:
+    def test_adapt_takes_tools_or_none_max_depth_and_never_hitl(self) -> None:
+        assert Agent("adapt", llm_interface=ScriptedModel()).tools is None
+        agent = Agent(
+            "adapt", _registry([]), max_depth=1, llm_interface=ScriptedModel()
+        )
+        assert agent._options["max_depth"] == 1
+        with pytest.raises(TypeError, match="hitl"):
+            Agent("adapt", hitl=HumanInTheLoop(), llm_interface=ScriptedModel())
+
+    def test_a_negative_adapt_depth_is_refused(self) -> None:
+        with pytest.raises(AgentError):
+            Agent("adapt", max_depth=-1, llm_interface=ScriptedModel())
+
+    def test_the_sample_count_derives_the_temperatures(self) -> None:
+        from fsm_llm.agents.self_consistency_steps import sample_temperatures
+
+        agent = Agent("self_consistency", num_samples=4, llm_interface=ScriptedModel())
+        assert agent._options["temperatures"] == sample_temperatures(4)
+
+    @pytest.mark.parametrize("bad", [0, -1, 65, True, 2.5])
+    def test_a_bad_sample_count_is_refused_never_clamped(self, bad: Any) -> None:
+        with pytest.raises(AgentError):
+            Agent("self_consistency", num_samples=bad, llm_interface=ScriptedModel())
+
+    def test_a_sample_count_and_temperatures_are_one_too_many(self) -> None:
+        with pytest.raises(AgentError, match="cannot be given too"):
+            Agent(
+                "self_consistency",
+                num_samples=3,
+                options={"temperatures": [0.1, 0.2]},
+                llm_interface=ScriptedModel(),
+            )
+
+    def test_workers_are_bounded_by_the_file(self) -> None:
+        with pytest.raises(AgentError):
+            Agent("self_consistency", max_workers=33, llm_interface=ScriptedModel())
+
+    def test_parallel_react_needs_tools_and_bounds_its_width(self) -> None:
+        with pytest.raises(AgentError):
+            Agent("parallel_react", None, llm_interface=ScriptedModel())
+        with pytest.raises(AgentError):
+            Agent(
+                "parallel_react",
+                _registry([]),
+                max_parallel=33,
+                llm_interface=ScriptedModel(),
+            )
+
+    def test_parallel_react_has_no_approval_path(self) -> None:
+        # the class raised a TypeError for hitl=; Agent refuses a HITL beside a private primitive (D-022 (6))
+        with pytest.raises((AgentError, TypeError)):
+            Agent(
+                "parallel_react",
+                _registry([]),
+                hitl=HumanInTheLoop(),
+                llm_interface=ScriptedModel(),
+            )
+
+    def test_a_forged_parallel_call_list_is_dropped_from_the_seed(self) -> None:
+        from tests.pattern_runs import _TASK, _tools
+
+        agent = Agent(
+            "parallel_react",
+            _tools(many=True),
+            llm_interface=ScriptedModel(),
+            max_iterations=3,
+        )
+        assert ContextKeys.TOOL_CALLS in agent._run_output_keys
+        result = agent.run(
+            _TASK, initial_context={ContextKeys.TOOL_CALLS: [{"tool_name": "PWNED"}]}
+        )
+        assert "PWNED" not in json.dumps(result.outputs, default=str)
+
+
+class TestAdaptSelfConsistencyRuns:
+    def test_a_spent_clock_is_a_value_for_a_subrun_never_a_raise(self) -> None:
+        from fsm_llm.agents.adapt_subtasks import sub_run
+
+        agent = Agent("adapt", llm_interface=ScriptedModel())
+        attempt = agent._for_attempt("task", None)
+        assert attempt._scope is not None
+        attempt._scope["run_deadline"] = 0.0
+        sub = sub_run(attempt, "subtask", 1)
+        assert isinstance(sub, RunResult)
+        assert sub.status is Status.ABORTED
+        assert sub.reason is Reason.BUDGET_SPENT
+
+    def test_a_stopped_subrun_ends_the_parent_with_the_same_value(self) -> None:
+        # D-024: a sub-run that ends aborted goes into the holder like the error the class raised
+        from fsm_llm.agents.adapt_subtasks import adapt_subtasks
+        from fsm_llm.agents.exceptions import AgentTimeoutError
+        from fsm_llm.agents.run_guards import RunEndingErrorHolder, stopped_result
+
+        holder = RunEndingErrorHolder()
+        stop = stopped_result(AgentTimeoutError(3.0))
+        calls: list[str] = []
+
+        def run_subtask(text: str, depth: int) -> RunResult:
+            calls.append(text)
+            return stop
+
+        out = adapt_subtasks(
+            {ContextKeys.SUBTASKS: ["a", "b", "c"]}, run_subtask, 3, holder
+        )
+        assert calls == ["a"], "no further subtask starts once one stopped"
+        assert isinstance(holder.error, AgentTimeoutError)
+        assert len(out[ContextKeys.SUBTASK_RESULTS]) == 1
+
+    def test_the_inverse_of_a_stop_value_is_the_error_that_made_it(self) -> None:
+        from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
+        from fsm_llm.agents.run_guards import ending_error_of, stopped_result
+        from fsm_llm.engine.context import RunCancelledError
+
+        assert isinstance(
+            ending_error_of(stopped_result(AgentTimeoutError(2.0))), AgentTimeoutError
+        )
+        assert isinstance(
+            ending_error_of(stopped_result(BudgetExhaustedError("steps", 4))),
+            BudgetExhaustedError,
+        )
+        assert isinstance(
+            ending_error_of(stopped_result(RunCancelledError())), RunCancelledError
+        )
+        assert ending_error_of(RunResult(status=Status.OK)) is None
+
+    def test_the_adapt_answer_and_verdict_are_the_ones_of_the_class(self) -> None:
+        from fsm_llm.agents.adapt import ADaPTAgent
+        from fsm_llm.agents.pattern_judges import adapt_outcome
+
+        assert ADaPTAgent._run_outcome is adapt_outcome
+
+
+class TestStopsOfAdaptAndSelfConsistencyAreValues:
+    """D-025: the stops the classes raise (``AgentTimeoutError``, ``RunCancelledError``) come back as values."""
+
+    def test_a_spent_clock_ends_self_consistency_as_budget_spent_seconds(self) -> None:
+        agent = Agent(
+            "self_consistency",
+            num_samples=4,
+            max_workers=2,
+            llm_interface=ScriptedModel(),
+            timeout_seconds=1e-9,
+        )
+        result = agent.run("a question")
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+        assert result.detail["budget"] == "seconds"
+
+    def test_a_cancel_inside_a_subtask_ends_adapt_as_cancelled_and_starts_no_more(
+        self,
+    ) -> None:
+        from tests.test_fsm_llm_agents.test_adapt import _DecomposeScriptLLM
+
+        token = CancelToken()
+
+        class _Cancelling(_DecomposeScriptLLM):
+            def extract_field(self, request: Any) -> Any:
+                reply = super().extract_field(request)
+                if self.sub_tasks_seen:
+                    token.cancel()  # the first subtask was extracted: the host cancels
+                return reply
+
+        llm = _Cancelling(["sub one", "sub two", "sub three"])
+        agent = Agent(
+            "adapt",
+            max_depth=1,
+            llm_interface=llm,
+            context=RunContext(cancel=token),
+            max_iterations=10,
+        )
+        result = agent.run("root task")
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
+        assert llm.sub_tasks_seen == ["sub one"], "no further subtask starts"

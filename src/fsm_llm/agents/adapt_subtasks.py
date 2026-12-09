@@ -29,14 +29,13 @@ from typing import TYPE_CHECKING, Any
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import config_with
 from fsm_llm.agents.exceptions import AgentTimeoutError
-from fsm_llm.agents.run_guards import stopped_result
+from fsm_llm.agents.run_guards import ending_error_of, stopped_result
 from fsm_llm.agents.run_hooks.seam import RUN_DEADLINE, RUN_SEED
+from fsm_llm.core.results import RunResult
 from fsm_llm.logging import logger
 from fsm_llm.tools.timeouts import call_abandoned
 
 if TYPE_CHECKING:
-    from fsm_llm.core.results import RunResult
-
     from .agent import Agent
     from .definitions import AgentResult
     from .pattern_agent import PatternAgent
@@ -79,7 +78,16 @@ def adapt_subtasks(
         entry = {"subtask": text, "answer": "", "success": False, "depth": depth}
         try:
             sub = run_subtask(text, depth)
-            entry.update(answer=sub.answer, success=sub.success)
+            entry.update(answer=sub.answer or "", success=sub.success)
+            if (
+                isinstance(sub, RunResult)
+                and (stop := ending_error_of(sub)) is not None
+                and holder.capture(stop)
+            ):
+                # an ``Agent`` sub-run ends as a value; the parent keeps the rule of the class: the stop
+                # goes into the holder and no further subtask starts (D-024)
+                results.append(entry)
+                break
         except Exception as error:
             # DECISION plan-2026-09-29T103145-06a5ec0a/D-014
             # A sub-run's AgentTimeoutError/BudgetExhaustedError goes into the attempt's holder and

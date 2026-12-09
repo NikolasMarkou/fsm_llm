@@ -69,6 +69,7 @@ from unittest import mock
 
 from fsm_llm import agents as A
 from fsm_llm.agents.base.agent import BaseAgent
+from fsm_llm.agents.constants import Defaults as _Defaults
 from fsm_llm.agents.definitions import AgentConfig, ChainStep, EvaluationResult
 from fsm_llm.core.definitions import (
     DataExtractionResponse,
@@ -910,6 +911,60 @@ class OrchestratorOnAgent(PatternOnAgent):
         self._build("orchestrator", tools, config, **api_kwargs)
 
 
+class AdaptOnAgent(PatternOnAgent):
+    """``ADaPTAgent(tools=None, config=None, max_depth=3, **api_kwargs)`` over ``Agent``."""
+
+    def __init__(
+        self,
+        tools: ToolRegistry | None = None,
+        config: AgentConfig | None = None,
+        max_depth: int | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        if max_depth is not None:
+            api_kwargs["max_depth"] = max_depth
+        self._build("adapt", tools, config, **api_kwargs)
+
+
+class SelfConsistencyOnAgent(PatternOnAgent):
+    """``SelfConsistencyAgent(config=None, num_samples=5, aggregation_fn=None, max_workers=1, **api_kwargs)``
+    over ``Agent``."""
+
+    def __init__(
+        self,
+        config: AgentConfig | None = None,
+        num_samples: int = _Defaults.NUM_SAMPLES,
+        aggregation_fn: Callable[[list[str]], str] | None = None,
+        max_workers: int = 1,
+        **api_kwargs: Any,
+    ) -> None:
+        if aggregation_fn is not None:
+            api_kwargs["aggregation_fn"] = aggregation_fn
+        self._build(
+            "self_consistency",
+            None,
+            config,
+            num_samples=num_samples,
+            max_workers=max_workers,
+            **api_kwargs,
+        )
+
+
+class ParallelReactOnAgent(PatternOnAgent):
+    """``ParallelReactAgent(tools, config=None, max_parallel=4, **api_kwargs)`` over ``Agent``."""
+
+    def __init__(
+        self,
+        tools: ToolRegistry,
+        config: AgentConfig | None = None,
+        max_parallel: int | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        if max_parallel is not None:
+            api_kwargs["max_parallel"] = max_parallel
+        self._build("parallel_react", tools, config, **api_kwargs)
+
+
 #: The pattern stems ``graph_agent`` runs on ``Agent`` (react: step 1.2, reflexion: step 3.1).
 _ON_AGENT: dict[str, Callable[..., PatternOnAgent]] = {
     "react": ReactOnAgent,
@@ -1165,7 +1220,7 @@ CONVERTED_ROWS: tuple[str, ...] = (
 
 
 def agent_cases() -> dict[str, Case]:
-    """The converted rows of the patterns ``Agent`` serves, built on ``Agent`` (plan f2de25c6 steps 3.1 to 3.3).
+    """The converted rows of the patterns ``Agent`` serves, built on ``Agent`` (plan f2de25c6 steps 3.1 to 3.4).
 
     The names are the rows of ``CONVERTED_ROWS`` (same task, scripted model and arguments), so each
     row compares with the same golden entry as the class run. The stream rows have no entry:
@@ -1192,6 +1247,11 @@ def agent_cases() -> dict[str, Case]:
                 worker_factory=lambda sub: A.AgentResult(answer="done"), **_kw(m)
             )
         ),
+        "adapt": Case(lambda m: AdaptOnAgent(**_kw(m))),
+        "adapt_one_level": Case(lambda m: AdaptOnAgent(max_depth=1, **_kw(m))),
+        "self_consistency": Case(
+            lambda m: SelfConsistencyOnAgent(num_samples=3, **_kw(m))
+        ),
         "rewoo": Case(lambda m: RewooOnAgent(_tools(many=True), **_kw(m))),
         "rewoo_semantic": Case(
             lambda m: RewooOnAgent(_semantic(), **_kw(m)), tool="t0"
@@ -1209,9 +1269,19 @@ def agent_cases() -> dict[str, Case]:
     }
 
 
+def agent_base_cases() -> dict[str, Case]:
+    """The rows of the handler golden (``pattern_request_bytes.json``) that ``Agent`` serves (step 3.4)."""
+    return {
+        "parallel_react": Case(
+            lambda m: ParallelReactOnAgent(_tools(many=True), **_kw(m))
+        ),
+    }
+
+
 def run_agent_case(name: str) -> dict[str, Any]:
-    """Run the row *name* of ``agent_cases`` once: ``{"requests", "outcome", "texts"}`` (the shape of ``run_case``)."""
-    return _run(agent_cases()[name])
+    """Run the row *name* of ``agent_cases`` or ``agent_base_cases`` once: ``{"requests", "outcome", "texts"}``
+    (the shape of ``run_case``)."""
+    return _run({**agent_cases(), **agent_base_cases()}[name])
 
 
 def _new_stream_cases() -> dict[str, Case]:
