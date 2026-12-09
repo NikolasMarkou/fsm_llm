@@ -24,7 +24,7 @@ def lookup_reasoning_type(
     (``selection.strategy_choices``) are consulted; ``None`` means the nine built-ins. Never
     raises for a ``str`` and never logs a spelling it does not know (``map_reasoning_type`` is
     its warning wrapper); a registry with a skipped strategy logs that WARNING per call, so a
-    long-lived caller reads the choices once (``ReasoningEngine`` does).
+    long-lived caller reads the choices once (a solve does).
     """
     choice = find_choice(choices_for(registry), type_str)
     return None if choice is None else choice.name

@@ -16,10 +16,11 @@ from typing import Any
 import pytest
 
 import fsm_llm
+from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.logging import logger
-from fsm_llm.reasoning import ReasoningEngine
+from fsm_llm.reasoning import solve
 from fsm_llm.reasoning.constants import ContextKeys, ReasoningType
 from fsm_llm.reasoning.primitives import strategy_for
 from fsm_llm.reasoning.selection import builtin_choices
@@ -267,7 +268,7 @@ def _choose(recommended: object) -> str:
 class TestTheInterfaceRule:
     """An injected interface must implement ``complete`` (a BREAKING change)."""
 
-    def test_an_interface_without_complete_is_refused_at_construction(self) -> None:
+    def test_an_interface_without_complete_is_refused_before_any_call(self) -> None:
         from fsm_llm.llm import LLMInterface
 
         class _SyncOnly(LLMInterface):
@@ -281,14 +282,11 @@ class TestTheInterfaceRule:
                 raise AssertionError
 
         with pytest.raises(ValueError, match="recommend_strategy"):
-            ReasoningEngine(model="mock", llm_interface=_SyncOnly())
+            solve("p", llm_interface=_SyncOnly())
 
     def test_the_public_prompt_grounded_double_is_accepted(self) -> None:
-        built = ReasoningEngine(model="mock", llm_interface=PromptGroundedLLM())
-        assert built.orchestrator is not None
-
-    def test_a_scripted_interface_with_complete_is_accepted(self) -> None:
-        assert _engine(_ScriptedLLM({})).orchestrator is not None
+        result = solve("p", llm_interface=PromptGroundedLLM(), max_steps=1)
+        assert result.reason is Reason.BUDGET_SPENT  # it ran, up to its limit
 
 
 def test_the_derivation_does_not_alias_the_loaded_document() -> None:

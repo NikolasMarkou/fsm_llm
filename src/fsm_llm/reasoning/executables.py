@@ -1,12 +1,12 @@
-"""The reasoning strategies and ``reasoning.solve`` as executables (roadmap E2.4; plan ace7a8c8 D-061).
+"""The reasoning strategies and ``reasoning.solve`` as executables (roadmap E2.4).
 
-``builtin_executables()`` returns ten executables: the nine strategies, each the ``strategy`` document
-``reasoning/strategies/<name>.json`` (ids ``reasoning.<name>``) run by the engine's ``FsmBodyExecutable``,
-and ``reasoning.solve``, the whole engine as one code-backed executable. ``strategy_registry()`` is a
-registry of the nine strategies alone: the ``TargetResolver`` the engine hands its orchestrator
-(plan baa37f40 D-031). ``fsm_llm.reasoning``
-registers this function as the ``reasoning`` source of the ``executable_sources`` namespace, so
-``ExecutableRegistry().load_sources()`` serves them without the engine importing this package.
+``builtin_executables()`` returns ten executables, each a document of ``reasoning/strategies/``:
+the nine strategies (ids ``reasoning.<name>``) run by the engine's ``FsmBodyExecutable``, and
+``reasoning.solve``, the orchestrator document, run by ``solving.asolve``. ``strategy_registry()``
+is a registry of the nine strategies alone: what a solve chooses from. ``fsm_llm.reasoning``
+registers ``builtin_executables`` as the ``reasoning`` source of the ``executable_sources``
+namespace, so ``ExecutableRegistry().load_sources()`` serves them without the engine importing
+this package.
 
 Interface contract:
 
@@ -22,21 +22,13 @@ Interface contract:
   needs a handler: ``simple_calculator`` carries the private primitive its ``call`` state applies
   (``primitives.private_primitives``, named in ``requires.tools``). The result carries both
   identities.
-- ``reasoning.solve`` (kind ``pattern``): inputs ``problem`` (a ``str``, required), ``context`` (a
-  mapping, optional) and ``preferred_reasoning_type`` (a ``str``, optional). One ``ReasoningEngine``
-  is built per run (the context's interface and event log, else ``LLM_MODEL``) and closed in a
-  ``finally``; the run is ``solve_problem`` on a worker thread (``aoffload``: a cancelled await
-  leaves the worker running). ``outputs`` is ``{"solution": text}``, ``answer`` the same text,
-  ``detail`` holds ``reasoning_trace`` and ``summary``. A ``ReasoningExecutionError`` whose cause is
-  a ``RunBudgetExceededError`` ends ``aborted/budget_spent`` (``detail["shared_budget"]`` names a
-  spent ``RunContext.budget``), one whose cause is a ``RunCancelledError`` ends ``aborted/cancelled``,
-  one whose cause is an ``LLMResponseError`` ends ``failed/provider_error`` (``failed/prompt_too_large``
-  for a ``PromptTooLargeError``), any other error
-  propagates. The ``max_steps`` and ``max_seconds`` of the run context are the two keywords of
-  ``solve_problem`` (plan baa37f40 D-032): ``None`` keeps the engine's own derived step budget and no seconds limit. The cancel token
-  is checked before the run starts and between the steps of both run loops of the solve (the engine
-  takes the context itself, plan 7efd5cb4 D-009). The identity has no instance (code-backed). ``solve_problem``
-  itself stays a tuple.
+- ``reasoning.solve`` (kind ``fsm``): inputs ``problem``,
+  ``context`` (a mapping, optional) and ``preferred_reasoning_type`` (optional). A run is
+  ``solving.asolve`` with the run context (its interface or ``LLM_MODEL``, log, cancel token,
+  ledger, limits and tools) over the built-in strategies: ``outputs["final_solution"]`` and
+  ``answer`` the same text, ``detail`` with ``reasoning_trace`` and ``summary`` and never the
+  context. A ``call`` state of another graph that pushes this document serves the classifier
+  and the private primitives itself; without them the solve ends ``failed``.
 """
 
 from __future__ import annotations
@@ -44,154 +36,111 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, cast
 
-from fsm_llm.aio import aoffload
-from fsm_llm.core.codes import Reason, Status
-from fsm_llm.core.definitions import LLMResponseError, RunBudgetExceededError
-from fsm_llm.core.definitions.executable import (
-    Contract,
-    ExecutableError,
-    Requires,
-)
+from fsm_llm.core.definitions.executable import ExecutableError
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.engine.context import RunCancelledError, RunContext
+from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import Executable, ExecutableRegistry
-from fsm_llm.engine.executables.adapters import FsmBodyExecutable
-from fsm_llm.engine.executables.code_backed import CodeBackedExecutable, cause_chain
-from fsm_llm.llm.failures import reason_of_llm_error
+from fsm_llm.engine.executables.adapters import FsmBodyExecutable, FsmInstance
+from fsm_llm.engine.executables.protocol import check_input_keys
 
-from .constants import ContextKeys
-from .engine import ReasoningEngine
-from .exceptions import ReasoningExecutionError
+from .constants import SOLVE_ID, ContextKeys
 from .primitives import private_primitives
+from .solving import asolve
 from .strategy_files import STRATEGY_ORDER, load_document, strategy_id
 
 __all__ = [
     "SOLVE_ID",
-    "SolveExecutable",
     "builtin_executables",
     "strategy_builtins",
     "strategy_id",
     "strategy_registry",
 ]
 
-SOLVE_ID = "reasoning.solve"
+
+def _envelope(name: str) -> Any:
+    envelope, report = load_executable(load_document(name))
+    if envelope is None or not report.is_valid:
+        raise ExecutableError(
+            f"built-in reasoning document {name!r} is not a valid executable: "
+            + "; ".join(report.errors[:5])
+        )
+    return envelope
 
 
 def _strategy_executable(name: str) -> FsmBodyExecutable:
-    document = load_document(name)
-    envelope, report = load_executable(document)
-    if envelope is None or not report.is_valid:
-        raise ExecutableError(
-            f"built-in strategy {name!r} is not a valid executable: "
-            + "; ".join(report.errors[:5])
-        )
+    envelope = _envelope(name)
     return FsmBodyExecutable(
         envelope, tools=private_primitives() if envelope.requires.tools else None
     )
 
 
-class SolveExecutable(CodeBackedExecutable):
-    """``reasoning.solve``: the whole reasoning engine behind one ``run(problem)``."""
+#: What ``reasoning.solve`` takes beside the ``problem`` of its input template.
+_OPTIONAL = ("context", "preferred_reasoning_type")
+#: ``detail`` keys of a solve an executable result does not carry: context and error text.
+_PRIVATE_DETAIL = ("final_context", "all_responses", "partial_context", "message")
 
-    def __init__(self) -> None:
-        super().__init__(
-            id=SOLVE_ID,
-            kind="pattern",
-            impl=f"{ReasoningEngine.__module__}.{ReasoningEngine.__qualname__}",
-            contract=Contract(inputs=["problem"], outputs=["solution"]),
-            requires=Requires(),
-            optional_inputs=("context", "preferred_reasoning_type"),
-        )
 
-    async def execute(
-        self,
-        inputs: Mapping[str, Any],
-        objects: Mapping[str, Any],
-        context: RunContext,
-        identity: Identity,
+class _SolveRun(FsmInstance):
+    """A run of ``reasoning.solve``: ``asolve``, which fits the graph and keeps its rules."""
+
+    async def arun(
+        self, inputs: Mapping[str, Any], *, context: RunContext | None = None
     ) -> RunResult:
-        problem = inputs["problem"]
-        if not isinstance(problem, str):
-            raise ValueError(
-                f"input 'problem' must be a str, got {type(problem).__name__}"
-            )
-        seed = inputs.get("context")
-        if seed is not None and not isinstance(seed, Mapping):
+        owner = self.executable
+        check_input_keys(owner.id, inputs, (*owner.contract.inputs, *_OPTIONAL))
+        if "problem" not in inputs:
+            raise ValueError(f"executable {owner.id!r} needs the input 'problem'")
+        seed = inputs.get("context") or {}
+        if not isinstance(seed, Mapping):
             raise ValueError("input 'context' must be a mapping")
+        seed = dict(seed)
         preferred = inputs.get("preferred_reasoning_type")
-        if preferred is not None and not isinstance(preferred, str):
-            raise ValueError("input 'preferred_reasoning_type' must be a str")
-        initial_context = dict(seed) if seed is not None else {}
         if preferred is not None:
-            initial_context[ContextKeys.PREFERRED_REASONING_TYPE] = preferred
-        try:
-            solution, trace = await aoffload(
-                self._solve, problem, initial_context or None, context
-            )
-        except ReasoningExecutionError as error:
-            return self._mapped(error, context, identity)
-        return RunResult(
-            status=Status.OK,
-            outputs={"solution": solution},
-            answer=solution,
-            detail={
-                "kind": self.kind,
-                "reasoning_trace": trace.get("reasoning_trace"),
-                "summary": trace.get("summary"),
-            },
-            identity=identity,
+            if not isinstance(preferred, str):
+                raise ValueError("input 'preferred_reasoning_type' must be a str")
+            seed[ContextKeys.PREFERRED_REASONING_TYPE] = preferred
+        context = RunContext() if context is None else context
+        result = await asolve(
+            inputs["problem"],
+            context=context,
+            initial_context=seed,
+            max_steps=context.max_steps,
+        )
+        detail = {
+            key: value
+            for key, value in result.detail.items()
+            if key not in _PRIVATE_DETAIL
+        }
+        return result.model_copy(
+            update={
+                "detail": {"kind": owner.kind, **detail},
+                "identity": Identity(
+                    template_identity=owner.template_identity,
+                    instance_identity=self.instance_identity,
+                ),
+            }
         )
 
-    @staticmethod
-    def _solve(
-        problem: str, initial_context: dict[str, Any] | None, context: RunContext
-    ) -> tuple[str, dict[str, Any]]:
-        """One engine per run, closed in a ``finally`` (the sync body, run on a worker)."""
-        engine = ReasoningEngine(context=context)
-        try:
-            return engine.solve_problem(
-                problem,
-                initial_context,
-                max_steps=context.max_steps,
-                max_seconds=context.max_seconds,
-            )
-        finally:
-            engine.close()
 
-    def _mapped(
-        self, error: ReasoningExecutionError, context: RunContext, identity: Identity
-    ) -> RunResult:
-        """The result of a failed solve with a known cause; raise any other."""
-        for cause in cause_chain(error):
-            if isinstance(cause, RunCancelledError):
-                return self.stopped(Status.ABORTED, Reason.CANCELLED, identity)
-            if isinstance(cause, RunBudgetExceededError):
-                return self.stopped(
-                    Status.ABORTED,
-                    Reason.BUDGET_SPENT,
-                    identity,
-                    budget=cause.budget,
-                    limit=cause.limit,
-                    steps_done=cause.steps_done,
-                    **context.ledger_detail(cause),
-                )
-            if isinstance(cause, LLMResponseError):
-                # the type only: a provider message can carry text the log should not
-                return self.stopped(
-                    Status.FAILED,
-                    reason_of_llm_error(cause),
-                    identity,
-                    error=type(cause).__name__,
-                )
-        raise error
+class _SolveDocument(FsmBodyExecutable):
+    """``reasoning.solve``: the orchestrator document, run by ``asolve``."""
+
+    def instantiate(
+        self,
+        options: Mapping[str, Any] | None = None,
+        variables: Mapping[str, str] | None = None,
+    ) -> FsmInstance:
+        run = super().instantiate(options, variables)
+        return _SolveRun(self, run.definition, run.record, run.instance_identity)
 
 
-def builtin_executables() -> list[FsmBodyExecutable | SolveExecutable]:
+def builtin_executables() -> list[FsmBodyExecutable]:
     """The nine strategies in ``STRATEGY_ORDER``, then ``reasoning.solve``."""
+    envelope = _envelope("orchestrator")
     return [
         *(_strategy_executable(name) for name in STRATEGY_ORDER),
-        SolveExecutable(),
+        _SolveDocument(envelope),
     ]
 
 

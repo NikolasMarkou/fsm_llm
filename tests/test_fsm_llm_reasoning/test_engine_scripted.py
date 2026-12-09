@@ -1,4 +1,4 @@
-"""Scripted end-to-end solves of the reasoning engine (plan 944e2692 step 23).
+"""Scripted end-to-end reasoning solves (plan 944e2692 step 23).
 
 A scripted ``LLMInterface`` answers every per-field, bulk and Pass-2 call from
 a fixed table and records each request, so a whole solve runs offline: the
@@ -9,11 +9,14 @@ primitives and the validation retry loop.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
+from unittest import mock
 
 import pytest
 
-from fsm_llm import RunBudgetExceededError
+from fsm_llm import API
+from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
     CompletionRequest,
@@ -26,12 +29,10 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.core.names import NameCollisionError
+from fsm_llm.core.results import RunResult
+from fsm_llm.engine.context import RunContext
 from fsm_llm.llm import LLMInterface
-from fsm_llm.reasoning import (
-    ReasoningEngine,
-    ReasoningExecutionError,
-    primitives,
-)
+from fsm_llm.reasoning import ReasoningExecutionError, primitives, solve
 from fsm_llm.reasoning import solving as solve_module
 from fsm_llm.reasoning.constants import (
     ORCHESTRATOR_HANDLER_ONLY_KEYS,
@@ -40,6 +41,7 @@ from fsm_llm.reasoning.constants import (
     OrchestratorStates,
     ReasoningType,
 )
+from fsm_llm.reasoning.executables import strategy_registry
 from fsm_llm.reasoning.primitives import private_primitives
 from fsm_llm.reasoning.strategy_files import load_fsm as get_reasoning_fsm
 from fsm_llm.testing import final_reply
@@ -150,25 +152,78 @@ class _ScriptedLLM(LLMInterface):
         ]
 
 
-def _engine(llm: _ScriptedLLM) -> ReasoningEngine:
-    return ReasoningEngine(model="mock", llm_interface=llm)
+class _Solver:
+    """``solve`` on one interface with fixed keywords. ``orchestrator`` is the ``API`` of the
+    last run (closed by then) and ``prepare`` is called on each new one before it starts."""
+
+    def __init__(self, llm: LLMInterface | None = None, **options: Any) -> None:
+        self.llm, self.options = llm, options
+        self.orchestrator: Any = None
+        self.prepare: Callable[[Any], None] = lambda api: None
+
+    def run(
+        self,
+        problem: str = _PROBLEM,
+        initial_context: dict[str, Any] | None = None,
+        **limits: Any,
+    ) -> RunResult:
+        build = API.from_definition
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            self.orchestrator = build(*args, **kwargs)
+            self.prepare(self.orchestrator)
+            return self.orchestrator
+
+        with mock.patch.object(API, "from_definition", spy):
+            return solve(
+                problem,
+                llm_interface=self.llm,
+                initial_context=initial_context,
+                **{**self.options, **limits},
+            )
+
+    def solve_problem(
+        self,
+        problem: str,
+        initial_context: dict[str, Any] | None = None,
+        **limits: Any,
+    ) -> tuple[str, dict[str, Any]]:
+        """The answer and the detail of a solve that ended ``ok``."""
+        result = self.run(problem, initial_context, **limits)
+        assert result.status is Status.OK, result
+        assert result.outputs == {ContextKeys.FINAL_SOLUTION: result.answer}
+        return str(result.answer), result.detail
+
+    def idle(self) -> bool:
+        """The run closed its ``API``: no conversation and no frame is left."""
+        return (
+            self.orchestrator.list_active_conversations() == []
+            and dict(self.orchestrator.fsm_manager.instances) == {}
+        )
+
+
+def _engine(llm: _ScriptedLLM, **options: Any) -> _Solver:
+    return _Solver(llm, **options)
 
 
 def _record_histories(
-    engine: ReasoningEngine, monkeypatch: pytest.MonkeyPatch
+    engine: _Solver, monkeypatch: pytest.MonkeyPatch
 ) -> dict[str, list[dict[str, str]]]:
-    """Record each conversation's history just before the engine ends it."""
+    """Record each conversation's history just before the solve ends it."""
     histories: dict[str, list[dict[str, str]]] = {}
-    for api in (engine.orchestrator,):
+
+    def prepare(api: Any) -> None:
         original = api.end_conversation
 
-        def spy(conversation_id: str, _api=api, _original=original) -> None:
+        def spy(conversation_id: str) -> None:
             histories.setdefault(
-                conversation_id, _api.get_conversation_history(conversation_id)
+                conversation_id, api.get_conversation_history(conversation_id)
             )
-            _original(conversation_id)
+            original(conversation_id)
 
         monkeypatch.setattr(api, "end_conversation", spy)
+
+    engine.prepare = prepare
     return histories
 
 
@@ -387,7 +442,7 @@ class TestForcedPop:
         assert "deductive_conclusion" not in context  # partial results are dropped
         assert solution == _VALID_SCRIPT["final_solution"]
         assert _visited(trace_info)[-1] == OrchestratorStates.FINAL_ANSWER
-        assert engine.orchestrator.list_active_conversations() == []
+        assert engine.idle()
 
 
 class _ClaimingLLM(_ScriptedLLM):
@@ -588,40 +643,22 @@ _NEVER_ENDING_SCRIPT: dict[str, Any] = {
 
 
 class TestSpentBudget:
-    """A solve that does not finish raises with its partial context (D-014)."""
+    """A solve that does not finish has no answer and keeps its partial context (D-014)."""
 
-    def test_raises_with_the_partial_context(self):
-        llm = _ScriptedLLM(_NEVER_ENDING_SCRIPT)
-        engine = _engine(llm)
+    def test_aborts_with_the_partial_context(self):
+        engine = _engine(_ScriptedLLM(_NEVER_ENDING_SCRIPT))
 
-        with pytest.raises(ReasoningExecutionError) as info:
-            engine.solve_problem(_PROBLEM)
+        result = engine.run()
 
-        error = info.value
-        assert isinstance(error.__cause__, RunBudgetExceededError)
-        assert error.__cause__.steps_done == engine._solve_steps == 180
-        details = error.details
-        assert set(details) == {
-            "conversation_id",
-            "responses_so_far",
-            "partial_context",
-        }
-        partial = details["partial_context"]
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+        assert result.answer is None and result.outputs == {}
+        assert result.detail["steps_done"] == result.detail["limit"] == 180
+        partial = result.detail["partial_context"]
         assert partial[ContextKeys.PROBLEM_STATEMENT] == _PROBLEM
         assert partial[ContextKeys.PROBLEM_TYPE] == "logic puzzle"
         assert ContextKeys.PROBLEM_COMPONENTS not in partial
         # The conversation was ended after the context was read.
-        assert engine.orchestrator.list_active_conversations() == []
-
-
-def _causes(error: BaseException) -> list[BaseException]:
-    """``error`` and every exception it was raised from, outermost first."""
-    chain: list[BaseException] = []
-    current: BaseException | None = error
-    while current is not None:
-        chain.append(current)
-        current = current.__cause__
-    return chain
+        assert engine.idle()
 
 
 class _FinalReplyFailsLLM(_ScriptedLLM):
@@ -643,31 +680,26 @@ class TestFailedSolveKeepsWhatItHad:
     last step is not lost."""
 
     def test_a_failing_final_step_carries_the_partial_context(self):
-        llm = _FinalReplyFailsLLM(_VALID_SCRIPT)
-        engine = _engine(llm)
+        engine = _engine(_FinalReplyFailsLLM(_VALID_SCRIPT))
 
-        with pytest.raises(ReasoningExecutionError, match="execution failed") as info:
-            engine.solve_problem(_PROBLEM)
+        result = engine.run()
 
-        error = info.value
-        assert any(isinstance(e, LLMResponseError) for e in _causes(error))
-        assert set(error.details) == {
-            "conversation_id",
-            "responses_so_far",
-            "partial_context",
-        }
-        partial = error.details["partial_context"]
+        assert (result.status, result.reason) == (Status.FAILED, Reason.PROVIDER_ERROR)
+        assert result.answer is None
+        assert result.detail["error"] == "LLMResponseError"
+        assert "30000-character cap" in result.detail["message"]
+        partial = result.detail["partial_context"]
         assert (
             partial[ContextKeys.PROPOSED_SOLUTION]
             == _VALID_SCRIPT[ContextKeys.PROPOSED_SOLUTION]
         )
         assert partial[ContextKeys.VALIDATION_RESULT] is True
-        assert engine.orchestrator.list_active_conversations() == []
+        assert engine.idle()
 
 
 class TestAFailedStepStopsTheSolve:
     """D-058, on the graph: a step of the orchestrator that does not run ends the solve in
-    ``solve_failed`` and the solve raises, instead of going on without it."""
+    ``solve_failed`` with no answer, instead of going on without it."""
 
     def test_a_spent_classifier_budget_fails_the_solve(self, monkeypatch):
         load = solve_module.load_fsm
@@ -679,15 +711,14 @@ class TestAFailedStepStopsTheSolve:
             return fsm
 
         monkeypatch.setattr(solve_module, "load_fsm", one_step)
-        llm = _ScriptedLLM(_VALID_SCRIPT)
-        engine = _engine(llm)
+        engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
 
-        with pytest.raises(ReasoningExecutionError) as info:
-            engine.solve_problem(_PROBLEM)
+        result = engine.run()
 
-        assert "state 'classify': aborted/budget_spent" in str(info.value)
-        assert info.value.details["partial_context"]["problem_type"] == "logic puzzle"
-        assert engine.orchestrator.list_active_conversations() == []
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+        assert "state 'classify': aborted/budget_spent" in result.detail["message"]
+        assert result.detail["partial_context"]["problem_type"] == "logic puzzle"
+        assert result.answer is None and engine.idle()
 
     def test_a_validator_crash_fails_the_solve_at_once(self, monkeypatch):
         def _always_crash(context: dict[str, Any]) -> dict[str, Any]:
@@ -696,13 +727,12 @@ class TestAFailedStepStopsTheSolve:
         monkeypatch.setattr(primitives, "validate_solution", _always_crash)
         engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
 
-        with pytest.raises(ReasoningExecutionError) as info:
-            engine.solve_problem(_PROBLEM)
+        result = engine.run()
 
         # Not the step budget hiding the real error.
-        assert "state 'validate': failed/unexpected_error" in str(info.value)
-        assert info.value.__cause__ is None
-        assert engine.orchestrator.list_active_conversations() == []
+        assert "state 'validate': failed/unexpected_error" in result.detail["message"]
+        assert (result.status, result.answer) == (Status.FAILED, None)
+        assert engine.idle()
 
 
 class TestAMissingStrategy:
@@ -715,9 +745,9 @@ class TestAMissingStrategy:
     def test_a_listed_target_the_registry_cannot_resolve_fails_the_call(
         self, monkeypatch
     ):
-        llm = _ScriptedLLM(_VALID_SCRIPT)
-        engine = _engine(llm)
-        resolve = engine.registry.resolve_target
+        registry = strategy_registry()
+        engine = _engine(_ScriptedLLM(_VALID_SCRIPT), registry=registry)
+        resolve = registry.resolve_target
 
         def vanished(target_id: str, **kwargs: Any) -> Any:
             return (
@@ -726,7 +756,7 @@ class TestAMissingStrategy:
                 else resolve(target_id, **kwargs)
             )
 
-        monkeypatch.setattr(engine.registry, "resolve_target", vanished)
+        monkeypatch.setattr(registry, "resolve_target", vanished)
 
         solution, trace_info = engine.solve_problem(_PROBLEM)
         context = trace_info["final_context"]
@@ -738,14 +768,18 @@ class TestAMissingStrategy:
         # the analytical strategy (the fallback id) did not stand in
         assert ContextKeys.INTEGRATED_ANALYSIS not in context
         assert ContextKeys.DEDUCTIVE_CONCLUSION not in context
-        assert engine.orchestrator.list_active_conversations() == []
+        assert engine.idle()
 
     def test_a_strategy_the_registry_never_held_is_no_target_and_the_fallback_runs(
         self, monkeypatch
     ):
         _registry_with(monkeypatch, deductive=None)
         engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
-        definition = solve_module.solve_graph(engine.registry).definition
+        from fsm_llm.reasoning import executables
+
+        definition = solve_module.solve_graph(
+            executables.strategy_registry()
+        ).definition
         targets = definition["states"]["execute_reasoning"]["call"]["choose"]["targets"]
         assert "reasoning.deductive" not in targets
 
@@ -753,7 +787,7 @@ class TestAMissingStrategy:
 
         record = _the_call(trace_info["final_context"])
         assert (record["status"], record["target"]) == ("ok", "reasoning.analytical")
-        assert engine.orchestrator.list_active_conversations() == []
+        assert engine.idle()
 
 
 class TestFailingPop:
@@ -766,13 +800,13 @@ class TestFailingPop:
         def _explode(*args: Any, **kwargs: Any) -> str:
             raise RuntimeError("pop exploded")
 
-        monkeypatch.setattr(engine.orchestrator, "pop_fsm", _explode)
+        engine.prepare = lambda api: monkeypatch.setattr(api, "pop_fsm", _explode)
 
         with pytest.raises(ReasoningExecutionError, match="pop exploded") as info:
-            engine.solve_problem(_PROBLEM)
+            engine.run()
 
         assert isinstance(info.value.__cause__, RuntimeError)
-        assert engine.orchestrator.list_active_conversations() == []
+        assert engine.idle()
 
 
 class TestNumericZeroAnswer:
@@ -970,12 +1004,9 @@ class TestCalculatorEvaluatesTheExpression:
         assert context[ContextKeys.RETRY_COUNT] == Defaults.MAX_RETRIES
 
     def test_a_callers_tool_cannot_take_the_place_of_the_calculator(self):
+        context = RunContext(tools=private_primitives())
         with pytest.raises(NameCollisionError, match="reasoning_calculate"):
-            ReasoningEngine(
-                model="mock",
-                llm_interface=_ScriptedLLM({}),
-                tools=private_primitives(),
-            )
+            _engine(_ScriptedLLM({}), context=context).run()
 
 
 class TestCallerCannotDriveTheStrategy:
@@ -1103,7 +1134,7 @@ class _HandlerCrash(RuntimeError):
 
 
 def _crash_on_first_call(monkeypatch: pytest.MonkeyPatch, name: str) -> list[Any]:
-    """Patch ``primitives.name`` (before the engine binds it) to raise ``_HandlerCrash``
+    """Patch ``primitives.name`` (before the solve binds it) to raise ``_HandlerCrash``
     on its first call and delegate afterwards; returns the list of recorded calls."""
     function = getattr(primitives, name)
     calls: list[Any] = []
@@ -1131,12 +1162,12 @@ class TestEachPrimitiveFailureStopsTheSolve:
         calls = _crash_on_first_call(monkeypatch, name)
         engine = _engine(_ScriptedLLM(_HYBRID_SCRIPT))
 
-        with pytest.raises(ReasoningExecutionError) as info:
-            engine.solve_problem(_PROBLEM)
+        result = engine.run()
 
         assert len(calls) == 1
-        assert f"state '{state}': failed/unexpected_error" in str(info.value)
-        assert engine.orchestrator.list_active_conversations() == []
+        assert f"state '{state}': failed/unexpected_error" in result.detail["message"]
+        assert (result.status, result.answer) == (Status.FAILED, None)
+        assert engine.idle()
 
 
 class TestPartialContextReadFailure:
@@ -1146,28 +1177,31 @@ class TestPartialContextReadFailure:
 
     def test_value_error_on_the_read_is_reported_and_the_solve_ended(self, monkeypatch):
         engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
-        api = engine.orchestrator
-        original_get_data = api.get_data
         popped: list[bool] = []
 
-        def failing_pop(*args: Any, **kwargs: Any) -> str:
-            popped.append(True)
-            raise RuntimeError("pop exploded")
+        def prepare(api: Any) -> None:
+            original_get_data = api.get_data
 
-        def get_data(conversation_id: str) -> dict[str, Any]:
-            if popped:
-                raise ValueError(f"Unknown conversation ID: {conversation_id}")
-            return original_get_data(conversation_id)
+            def failing_pop(*args: Any, **kwargs: Any) -> str:
+                popped.append(True)
+                raise RuntimeError("pop exploded")
 
-        monkeypatch.setattr(api, "pop_fsm", failing_pop)
-        monkeypatch.setattr(api, "get_data", get_data)
+            def get_data(conversation_id: str) -> dict[str, Any]:
+                if popped:
+                    raise ValueError(f"Unknown conversation ID: {conversation_id}")
+                return original_get_data(conversation_id)
+
+            monkeypatch.setattr(api, "pop_fsm", failing_pop)
+            monkeypatch.setattr(api, "get_data", get_data)
+
+        engine.prepare = prepare
 
         with pytest.raises(ReasoningExecutionError, match="pop exploded") as info:
-            engine.solve_problem(_PROBLEM)
+            engine.run()
 
         assert info.value.details["partial_context"] is None
         assert isinstance(info.value.__cause__, RuntimeError)
-        assert api.list_active_conversations() == []
+        assert engine.idle()
 
 
 class TestCallerCannotCarryAClassification:
@@ -1274,116 +1308,71 @@ class TestAnInterruptEndsTheSolve:
     ):
         engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
 
-        def interrupted(*args: Any, **kwargs: Any) -> Any:
+        async def interrupted(*args: Any, **kwargs: Any) -> Any:
             raise interrupt()
 
-        monkeypatch.setattr(engine.orchestrator, "run_until_terminal", interrupted)
+        engine.prepare = lambda api: monkeypatch.setattr(
+            api, "arun_until_terminal", interrupted
+        )
 
         with pytest.raises(interrupt):
-            engine.solve_problem(_PROBLEM)
+            engine.run()
 
-        assert engine.orchestrator.list_active_conversations() == []
-        assert dict(engine.orchestrator.fsm_manager.instances) == {}
-        assert not engine._solve_lock.locked()
+        assert engine.idle()
 
     @pytest.mark.parametrize("interrupt", _INTERRUPTS)
     def test_an_interrupt_inside_a_pushed_strategy_frame_ends_both(self, interrupt):
         llm = _InterruptingLLM(_VALID_SCRIPT, "conclusion", interrupt())
         engine = _engine(llm)
-        llm.api = engine.orchestrator
+        engine.prepare = lambda api: setattr(llm, "api", api)
 
         with pytest.raises(interrupt):
-            engine.solve_problem(_PROBLEM)
+            engine.run()
 
         assert llm.frames_at_raise == 2  # the strategy frame was pushed and live
-        assert engine.orchestrator.list_active_conversations() == []
-        assert dict(engine.orchestrator.fsm_manager.instances) == {}
+        assert engine.idle()
 
     def test_an_ordinary_error_is_still_wrapped(self, monkeypatch):
         engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
-        monkeypatch.setattr(
-            engine.orchestrator,
-            "run_until_terminal",
-            lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")),
+
+        async def boom(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("boom")
+
+        engine.prepare = lambda api: monkeypatch.setattr(
+            api, "arun_until_terminal", boom
         )
 
         with pytest.raises(ReasoningExecutionError, match="boom"):
-            engine.solve_problem(_PROBLEM)
+            engine.run()
 
-        assert engine.orchestrator.list_active_conversations() == []
+        assert engine.idle()
 
+    @pytest.mark.parametrize("owned", [False, True], ids=["callers", "its_own"])
     def test_the_event_log_writer_is_released_after_an_interrupt(
-        self, monkeypatch, tmp_path
+        self, monkeypatch, tmp_path, owned
     ):
         from fsm_llm.runtime import EventLog
 
-        log = EventLog(tmp_path / "log")
-        engine = ReasoningEngine(
-            model="mock", llm_interface=_ScriptedLLM(_VALID_SCRIPT), event_log=log
-        )
-        seen: list[str] = []
+        log = tmp_path / "log" if owned else EventLog(tmp_path / "log")
+        engine = _engine(_ScriptedLLM(_VALID_SCRIPT), context=RunContext(event_log=log))
+        seen: list[tuple[Any, str]] = []
 
-        def interrupted(conversation_id: str, **kwargs: Any) -> Any:
-            seen.append(conversation_id)
-            assert log.has_writer(conversation_id)
+        async def interrupted(conversation_id: str, **kwargs: Any) -> Any:
+            used = engine.orchestrator.event_log
+            seen.append((used, conversation_id))
+            assert used.has_writer(conversation_id)
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(engine.orchestrator, "run_until_terminal", interrupted)
+        engine.prepare = lambda api: monkeypatch.setattr(
+            api, "arun_until_terminal", interrupted
+        )
 
         with pytest.raises(KeyboardInterrupt):
-            engine.solve_problem(_PROBLEM)
-        engine.close()
+            engine.run()
 
-        assert seen and not log.has_writer(seen[0])
-        log.close()
-
-
-class TestEngineClose:
-    """F1: ``close()`` ends what is open and is idempotent; the engine is a context
-    manager."""
-
-    def test_close_ends_every_open_conversation(self):
-        engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
-        conversation_id, _ = engine.orchestrator.start_conversation({})
-
-        engine.close()
-
-        assert engine.orchestrator.list_active_conversations() == []
-        assert conversation_id
-
-    def test_close_twice_is_harmless(self, tmp_path):
-        engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
-
-        engine.close()
-        engine.close()
-
-        # an API that owns its event log (a path) closes it once, then again
-        owning = ReasoningEngine(
-            model="mock",
-            llm_interface=_ScriptedLLM(_VALID_SCRIPT),
-            event_log=tmp_path / "owned",
-        )
-        owning.orchestrator.start_conversation({})
-        owning.close()
-        owning.close()
-        assert owning.orchestrator.list_active_conversations() == []
-
-    def test_the_context_manager_closes_on_exit_and_on_error(self):
-        with _engine(_ScriptedLLM(_VALID_SCRIPT)) as engine:
-            engine.orchestrator.start_conversation({})
-            assert engine.orchestrator.list_active_conversations()
-        assert engine.orchestrator.list_active_conversations() == []
-
-        with pytest.raises(RuntimeError, match="body failed"):
-            with _engine(_ScriptedLLM(_VALID_SCRIPT)) as failing:
-                failing.orchestrator.start_conversation({})
-                raise RuntimeError("body failed")
-        assert failing.orchestrator.list_active_conversations() == []
-
-    def test_enter_returns_the_engine(self):
-        engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
-        with engine as entered:
-            assert entered is engine
+        ((used, conversation_id),) = seen
+        assert not used.has_writer(conversation_id)
+        used.close()
 
 
 class _InsightsLateLLM(_ScriptedLLM):
@@ -1424,30 +1413,3 @@ class TestAnEarlyVerdictWaitsForTheInsights:
 
         assert context[ContextKeys.RETRY_COUNT] == Defaults.MAX_RETRIES
         assert context[ContextKeys.MAX_RETRIES_REACHED] is True
-
-
-class _StatedModelLLM(_ScriptedLLM):
-    """An injected interface that states its own model (as LiteLLMInterface does)."""
-
-    model = "model-b"
-
-
-class TestReportedModel:
-    """F3 (reasoning audit 2.1): ``engine.model`` reports the model the injected
-    interface really uses, never refuses a differing ``model=`` (D-038)."""
-
-    def test_the_interface_model_wins_over_a_differing_argument(self):
-        engine = ReasoningEngine(model="model-a", llm_interface=_StatedModelLLM({}))
-
-        assert engine.model == "model-b"
-        assert engine.orchestrator.llm_interface.model == "model-b"
-
-    def test_an_interface_that_states_no_model_keeps_the_argument(self):
-        engine = ReasoningEngine(model="model-a", llm_interface=_ScriptedLLM({}))
-
-        assert engine.model == "model-a"
-
-    def test_neither_gives_the_label(self):
-        engine = ReasoningEngine(llm_interface=_ScriptedLLM({}))
-
-        assert isinstance(engine.model, str) and engine.model

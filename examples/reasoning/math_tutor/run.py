@@ -2,17 +2,17 @@
 Math Tutor Example — Reasoning Engine + Core FSM
 ==================================================
 
-Demonstrates combining the reasoning engine with a conversational FSM.
+Demonstrates combining structured reasoning with a conversational FSM.
 The FSM manages the tutoring conversation flow (welcome, receive problem,
-explain, clarify, practice) while the reasoning engine solves math problems
+explain, clarify, practice) while a reasoning solve works out math problems
 with structured step-by-step traces.
 
 Combines:
     - fsm_llm: Core FSM for conversation management
-    - fsm_llm.reasoning: ReasoningEngine for structured problem solving
+    - fsm_llm.reasoning: solve() for structured problem solving
 
 Key Concepts:
-    - ReasoningEngine.solve_problem() for structured solutions
+    - solve() returns a RunResult with the answer and a trace
     - Injecting reasoning results into FSM context
     - Conversation flow independent of reasoning logic
     - Reasoning trace displayed alongside tutoring
@@ -30,7 +30,7 @@ import os
 import sys
 
 from fsm_llm import API
-from fsm_llm.reasoning import ReasoningEngine
+from fsm_llm.reasoning import solve
 
 
 def main():
@@ -53,9 +53,6 @@ def main():
     # Initialize the tutoring FSM
     fsm = API.from_file(path=fsm_path, model=model, api_key=api_key, temperature=0.7)
 
-    # Initialize the reasoning engine (shares the same model)
-    reasoning = ReasoningEngine(model=model)
-
     print("Math Tutor with Structured Reasoning")
     print("=" * 50)
 
@@ -74,39 +71,40 @@ def main():
 
         state = fsm.get_current_state(conversation_id)
 
-        # When in receive_problem state, use the reasoning engine to solve
-        # the problem before the FSM processes the turn
+        # When in receive_problem state, solve the problem with structured
+        # reasoning before the FSM processes the turn
         if state == "receive_problem":
-            print("\n  [Reasoning Engine working...]")
+            print("\n  [Reasoning...]")
             try:
-                solution, trace = reasoning.solve_problem(user_input)
+                result = solve(user_input, model=model)
+                if result.answer is None:
+                    raise RuntimeError(result.detail.get("message", result.status))
+                trace = result.detail["reasoning_trace"]
+                topic = trace["reasoning_types_used"][0]
 
                 # Inject reasoning results into FSM context.
                 # NOTE: get_data() returns a filtered copy, so we read current
                 # values from it but must persist updates via update_context().
                 ctx = fsm.get_data(conversation_id)
                 topics = ctx.get("topics_covered", [])
-                topic = trace.get("reasoning_type", "general")
                 if topic not in topics:
                     topics.append(topic)
 
                 fsm.update_context(
                     conversation_id,
                     {
-                        "reasoning_solution": solution,
+                        "reasoning_solution": result.answer,
                         "reasoning_steps": _format_trace(trace),
                         "problems_solved": ctx.get("problems_solved", 0) + 1,
                         "topics_covered": topics,
                     },
                 )
 
-                print(
-                    f"  [Solved using {trace.get('reasoning_type', 'unknown')} reasoning]"
-                )
+                print(f"  [Solved using {topic} reasoning]")
 
             except Exception as e:
-                print(f"  [Reasoning engine encountered an issue: {e}]")
-                # FSM will still process — it just won't have reasoning context
+                print(f"  [Reasoning encountered an issue: {e}]")
+                # FSM will still process, it just won't have reasoning context
 
         # Process through the FSM for conversational response
         try:
@@ -134,7 +132,7 @@ def main():
     checks = {
         "conversation_started": conversation_id is not None,
         "fsm_initialized": fsm is not None,
-        "reasoning_engine_init": reasoning is not None,
+        "reasoning_available": callable(solve),
         "problems_solved": ctx.get("problems_solved", 0),
         "topics_covered": ", ".join(topics) if topics else None,
         "conversation_ended": True,
@@ -153,23 +151,11 @@ def main():
 
 def _format_trace(trace: dict) -> str:
     """Format a reasoning trace into a readable summary for the FSM context."""
-    parts = []
-    reasoning_type = trace.get("reasoning_type", "unknown")
-    parts.append(f"Strategy: {reasoning_type}")
-
-    steps = trace.get("reasoning_trace", [])
-    if steps:
-        parts.append(f"Steps taken: {len(steps)}")
-        for i, step in enumerate(steps[:5], 1):  # Show up to 5 steps
-            if isinstance(step, dict):
-                desc = step.get("description", step.get("step", str(step)))
-            else:
-                desc = str(step)
-            parts.append(f"  {i}. {desc[:100]}")
-
-    confidence = trace.get("confidence", "unknown")
-    parts.append(f"Confidence: {confidence}")
-
+    parts = [f"Strategy: {', '.join(trace['reasoning_types_used'])}"]
+    parts.append(f"Steps taken: {trace['total_steps']}")
+    for i, state in enumerate(trace["steps"][:5], 1):  # Show up to 5 steps
+        parts.append(f"  {i}. {state}")
+    parts.append(f"Confidence: {trace['final_confidence']}")
     return "\n".join(parts)
 
 

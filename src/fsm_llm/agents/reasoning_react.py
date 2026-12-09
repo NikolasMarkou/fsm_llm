@@ -1,22 +1,28 @@
 """
 ReasoningReactAgent: the graph ``react`` with a ``reason`` tool.
 
-``reason`` is a real tool that runs FSM-LLM's reasoning engine (``ReasoningEngine.solve_problem``),
+``reason`` is a real tool that runs a structured reasoning solve (``fsm_llm.reasoning.solve``),
 so the agent decides when to use structured reasoning and when to use a regular tool. The loop, the
 HITL boundary, the stream and the result are those of ``ReactAgent``; no handler is bound.
 """
 
 from __future__ import annotations
 
+import dataclasses
+import inspect
 from collections.abc import Iterable
 from typing import Any
 
+from fsm_llm import API, LiteLLMInterface
 from fsm_llm.agents.constants import ReasoningIntegrationKeys
+from fsm_llm.core.results import RunResult
+from fsm_llm.engine.context import RunContext
+from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
 from fsm_llm.policy import HumanInTheLoop
-from fsm_llm.reasoning import ReasoningEngine
+from fsm_llm.reasoning import solve
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry, ToolResult
-from fsm_llm.tools.errors import ToolArgumentError
+from fsm_llm.tools.errors import ToolArgumentError, ToolExecutionError
 
 from .definitions import AgentConfig
 from .react import ReactAgent
@@ -93,15 +99,25 @@ class _ReasonToolRegistry(ToolRegistry):
         return super().execute(tool_call, gated=gated)
 
 
+#: The ``API`` keywords that are no setting of the LLM interface it builds.
+_NOT_LLM_SETTINGS = frozenset(inspect.signature(API.__init__).parameters) - {
+    "api_key",
+    "temperature",
+    "max_tokens",
+}
+
+
 class ReasoningReactAgent(ReactAgent):
     """
     ReAct agent with integrated structured reasoning.
 
     Adds a ``reason`` tool to the agent's view of the registry (the caller's
-    registry is not changed). A call of it runs ``ReasoningEngine.solve_problem``
-    on its ``problem`` argument and its text is the observation. A blank
-    ``problem`` is refused; the task is never put in its place. A failed solve
-    is a failed tool call; a cancel or a spent shared budget ends the run at the
+    registry is not changed). A call of it runs a reasoning solve on its
+    ``problem`` argument and its text is the observation. A blank ``problem`` is
+    refused; the task is never put in its place. The solve takes the agent's
+    interface (else one built from ``reasoning_model`` or ``config.model`` and the
+    LLM keywords), its event log and its ``RunContext``. A solve that does not end
+    ``ok`` is a failed tool call; a cancel or a spent shared budget ends the run at the
     next step. A caller's own tool named ``reason`` wins: it is run like any
     tool and no reasoning tool is added (one WARNING).
 
@@ -129,7 +145,7 @@ class ReasoningReactAgent(ReactAgent):
         :param tools: Tool registry (``reason`` is added to the agent's view of it)
         :param config: Agent configuration
         :param hitl: Optional HITL manager
-        :param reasoning_model: Model for the reasoning engine (defaults to config.model)
+        :param reasoning_model: Model of the solve (defaults to config.model)
         :param api_kwargs: Additional kwargs of ``ReactAgent`` and ``fsm_llm.API``
         """
         name = ReasoningIntegrationKeys.REASONING_TOOL_NAME
@@ -174,17 +190,37 @@ class ReasoningReactAgent(ReactAgent):
 
         super().__init__(view, config=config, hitl=hitl, **api_kwargs)
 
-        # the adopted interface and log, and the context itself: one cancel stops the inner solve
-        # too, and a shared ledger counts its steps (plan 7efd5cb4 D-009)
-        self._reasoning_engine = ReasoningEngine(
-            model=reasoning_model or self.config.model,
-            context=self._context,
-            **self._api_kwargs,
+        self._solve_context = self._context_of_a_solve(reasoning_model)
+
+    def _context_of_a_solve(self, reasoning_model: str | None) -> RunContext:
+        """The context every ``reason`` call runs under: the agent's own (one cancel stops the
+        inner solve too and a shared ledger counts its steps, plan 7efd5cb4 D-009) with the
+        interface and event log of the agent."""
+        llm = self._api_kwargs.get("llm_interface")
+        if llm is None:
+            settings = {
+                key: value
+                for key, value in self._api_kwargs.items()
+                if key not in _NOT_LLM_SETTINGS
+            }
+            llm = LiteLLMInterface(
+                model=resolve_model(reasoning_model or self.config.model), **settings
+            )
+        base = self._context or RunContext()
+        return dataclasses.replace(
+            base,
+            llm_interface=llm,
+            llm_factory=None,
+            event_log=self._api_kwargs.get("event_log") or base.event_log,
         )
 
     @property
     def _agent_type(self) -> str:
         return "reasoning_react"
+
+    def _solve(self, problem: str) -> RunResult:
+        """The solve of one ``reason`` call."""
+        return solve(problem, context=self._solve_context)
 
     def _reason(self, problem: str = "") -> str:
         """The ``reason`` tool. No per-run state: concurrent runs share this method."""
@@ -195,8 +231,14 @@ class ReasoningReactAgent(ReactAgent):
             )
         # an error here is a failed tool call; a stop of the context is raised by the next
         # step's own cancel and budget check
-        solution, trace_info = self._reasoning_engine.solve_problem(text)
-        kinds = trace_info.get("reasoning_trace", {}).get(
+        result = self._solve(text)
+        if result.answer is None:
+            reason = result.reason.value if result.reason else None
+            raise ToolExecutionError(
+                f"reasoning did not finish: {result.status.value}/{reason}",
+                tool_name="reason",
+            )
+        kinds = result.detail.get("reasoning_trace", {}).get(
             "reasoning_types_used", ["unknown"]
         )
-        return f"Structured reasoning result (type={kinds}): {solution}"
+        return f"Structured reasoning result (type={kinds}): {result.answer}"

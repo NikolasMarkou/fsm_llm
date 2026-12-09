@@ -9,6 +9,8 @@ import pytest
 
 from fsm_llm.agents.constants import ContextKeys, ReasoningIntegrationKeys
 from fsm_llm.agents.definitions import AgentConfig
+from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.results import RunResult
 from fsm_llm.tools import ToolCall, ToolRegistry
 from tests.test_fsm_llm_agents.support import (
     SequenceMockLLM,
@@ -160,11 +162,15 @@ class TestReasoningReactAgentConfig:
         assert [t.name for t in agent.tools.list_tools()] == ["reason"]
 
 
-_ENGINE = "fsm_llm.agents.reasoning_react.ReasoningEngine"
+def _answered(answer="solved", **detail):
+    """A stand-in for the agent's solve, answering *answer*."""
+    return MagicMock(
+        return_value=RunResult(status=Status.OK, answer=answer, detail=detail)
+    )
 
 
-def _run(tool_input, *, registry=None, tool="reason", engine=None, task="Is 97 prime?"):
-    """One run that picks *tool* once, then concludes. Returns (agent, engine, result)."""
+def _run(tool_input, *, registry=None, tool="reason", solve=None, task="Is 97 prime?"):
+    """One run that picks *tool* once, then concludes. Returns (agent, solve, result)."""
     from fsm_llm.agents.reasoning_react import ReasoningReactAgent
 
     llm = SequenceMockLLM(
@@ -174,16 +180,14 @@ def _run(tool_input, *, registry=None, tool="reason", engine=None, task="Is 97 p
             {"final_answer": "Yes, it is a prime number."},
         ]
     )
-    if engine is None:
-        engine = MagicMock()
-        engine.solve_problem.return_value = ("solved", {})
-    with patch(_ENGINE, return_value=engine):
-        agent = ReasoningReactAgent(
-            tools=registry if registry is not None else ToolRegistry(),
-            config=AgentConfig(max_iterations=6, model="mock/model"),
-            llm_interface=llm,
-        )
-    return agent, engine, agent.run(task)
+    solve = solve or _answered()
+    agent = ReasoningReactAgent(
+        tools=registry if registry is not None else ToolRegistry(),
+        config=AgentConfig(max_iterations=6, model="mock/model"),
+        llm_interface=llm,
+    )
+    agent._solve = solve
+    return agent, solve, agent.run(task)
 
 
 def _observations(result):
@@ -197,14 +201,14 @@ class TestReasonToolInputAndShadowing:
         "tool_input", [None, {}, {"problem": ""}, {"problem": "  "}]
     )
     def test_a_blank_problem_is_refused_and_the_task_is_not_used(self, tool_input):
-        _agent, engine, result = _run(tool_input)
-        engine.solve_problem.assert_not_called()
+        _agent, solve, result = _run(tool_input)
+        solve.assert_not_called()
         assert "[TOOL FAILED]" in _observations(result)
         assert "inputs_missing" in _observations(result)
 
     def test_the_named_problem_is_what_the_engine_receives(self):
-        _agent, engine, result = _run({"problem": "Is 91 prime?"})
-        engine.solve_problem.assert_called_once_with("Is 91 prime?")
+        _agent, solve, result = _run({"problem": "Is 91 prime?"})
+        solve.assert_called_once_with("Is 91 prime?")
         assert "Structured reasoning result" in _observations(result)
         assert "solved" in _observations(result)
 
@@ -219,17 +223,17 @@ class TestReasonToolInputAndShadowing:
         registry.register_function(
             user_reason, name="reason", description="The user's own reason tool"
         )
-        agent, engine, result = _run({"problem": "p"}, registry=registry)
+        agent, solve, result = _run({"problem": "p"}, registry=registry)
         assert agent.tools is registry
         assert len(agent.tools) == 1  # no reasoning tool added
-        engine.solve_problem.assert_not_called()
+        solve.assert_not_called()
         assert len(calls) == 1
         assert "user reasoning" in _observations(result)
 
     def test_the_callers_registry_is_not_changed(self):
         registry = _bug_fixes_make_registry()
         before = list(registry.list_tools())
-        agent, _engine, _result = _run({"problem": "p"}, registry=registry)
+        agent, _solve, _result = _run({"problem": "p"}, registry=registry)
         assert list(registry.list_tools()) == before
         assert "reason" not in registry and "reason" in agent.tools
 
@@ -255,22 +259,25 @@ class TestReasonToolInputAndShadowing:
         assert registry.cache_hits == 1
 
 
-class TestReasonToolEngineFailure:
-    """An engine that raises (e.g. a spent solve budget, D-014 of plan
+class TestReasonToolSolveFailure:
+    """A solve that raises or does not end ``ok`` (e.g. a spent budget, D-014 of plan
     944e2692) becomes a failed tool call, never a crash of the run."""
 
-    def test_spent_budget_is_a_failed_tool_call(self):
-        from fsm_llm import RunBudgetExceededError
-        from fsm_llm.reasoning import ReasoningExecutionError
-
-        error = ReasoningExecutionError(
-            "Reasoning did not finish within 170 steps",
-            details={"conversation_id": "c", "partial_context": {}},
-        )
-        error.__cause__ = RunBudgetExceededError("steps", 170, 170)
-        engine = MagicMock()
-        engine.solve_problem.side_effect = error
-        _agent, _engine, result = _run({"problem": "Is 91 prime?"}, engine=engine)
+    @pytest.mark.parametrize(
+        "solve",
+        [
+            MagicMock(
+                return_value=RunResult(
+                    status=Status.ABORTED, reason=Reason.BUDGET_SPENT
+                )
+            ),
+            MagicMock(side_effect=RuntimeError("boom")),
+        ],
+        ids=["spent_budget", "raises"],
+    )
+    def test_it_is_a_failed_tool_call(self, solve):
+        solve.reset_mock()
+        _agent, _solve, result = _run({"problem": "Is 91 prime?"}, solve=solve)
 
         assert "[TOOL FAILED]" in _observations(result)
         assert "Structured reasoning result" not in _observations(result)
@@ -290,104 +297,32 @@ class TestReasoningReactIsAReactAgent:
         assert states["run_tool"]["call"]["choose"]["targets"] == ["reason"]
 
 
-class TestReasoningReactAgentInterception:
-    """The ``reason`` tool calls ``ReasoningEngine.solve_problem``; every other
-    tool runs as the registry has it."""
+class TestReasonToolRunsASolve:
+    """The ``reason`` tool runs a real solve on the agent's interface."""
 
-    def test_reasoning_engine_invoked_for_reason_tool(self):
-        """When the LLM picks tool_name='reason', ReasoningEngine.solve_problem
-        must be called."""
+    def test_the_observation_is_the_answer_and_its_strategy(self):
         from fsm_llm.agents.reasoning_react import ReasoningReactAgent
+        from tests.test_fsm_llm_reasoning.test_engine_scripted import (
+            _VALID_SCRIPT,
+            _ScriptedLLM,
+        )
 
-        registry = _bug_fixes_make_registry()
+        llm = _ScriptedLLM(_VALID_SCRIPT)
+        agent = ReasoningReactAgent(tools=ToolRegistry(), llm_interface=llm)
 
-        # Only states with required_context_keys trigger extract_field.
-        # Flow: think -> run_<tool> -> think -> conclude
-        extraction_sequence = [
-            # 1. think: select the "reason" tool (has required_context_keys)
-            {
-                "tool_name": "reason",
-                "tool_input": {"problem": "Is 97 prime?"},
-                "reasoning": "I need structured reasoning",
-            },
-            # 2. think: terminate after reasoning (has required_context_keys)
-            {"tool_name": "none", "should_terminate": True, "reasoning": "done"},
-            # 3. conclude: final answer (has required_context_keys)
-            {"final_answer": "Yes, 97 is a prime number."},
-        ]
+        text = agent._reason("Is Socrates mortal?")
 
-        mock_llm = SequenceMockLLM(extraction_sequence)
-        config = AgentConfig(max_iterations=10, timeout_seconds=30.0)
-
-        # Patch ReasoningEngine to track if solve_problem is called
-        with patch(
-            "fsm_llm.agents.reasoning_react.ReasoningEngine"
-        ) as MockReasoningEngine:
-            mock_engine_instance = MagicMock()
-            mock_engine_instance.solve_problem.return_value = (
-                "97 is prime because it has no divisors other than 1 and itself.",
-                {
-                    "reasoning_trace": {
-                        "reasoning_types_used": ["analytical"],
-                        "final_confidence": 0.95,
-                    }
-                },
-            )
-            MockReasoningEngine.return_value = mock_engine_instance
-
-            agent = ReasoningReactAgent(
-                tools=registry,
-                config=config,
-                llm_interface=mock_llm,
-            )
-
-            result = agent.run("Is 97 prime?")
-
-            # The critical assertion: solve_problem was called, not the placeholder
-            mock_engine_instance.solve_problem.assert_called_once()
-            call_args = mock_engine_instance.solve_problem.call_args
-            assert "97" in call_args[0][0] or "97" in str(call_args)
-
-            assert result.success is True
+        assert text == (
+            "Structured reasoning result (type=['deductive']): "
+            f"{_VALID_SCRIPT['final_solution']}"
+        )
+        assert llm.requests and llm.completions
 
     def test_non_reason_tool_delegates_normally(self):
-        """When the LLM picks a regular tool (not 'reason'), the engine is not
-        asked."""
-        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
-
-        # Only states with required_context_keys trigger extract_field.
-        # Flow: think -> run_<tool> -> think -> conclude
-        extraction_sequence = [
-            # 1. think: select regular "search" tool (has required_context_keys)
-            {
-                "tool_name": "search",
-                "tool_input": {"query": "hello world"},
-                "reasoning": "need to search first",
-            },
-            # 2. think: terminate (has required_context_keys)
-            {"tool_name": "none", "should_terminate": True, "reasoning": "done"},
-            # 3. conclude: final answer (has required_context_keys)
-            {"final_answer": "Hello world results."},
-        ]
-
-        registry = _bug_fixes_make_registry()
-        mock_llm = SequenceMockLLM(extraction_sequence)
-        config = AgentConfig(max_iterations=10, timeout_seconds=30.0)
-
-        with patch(
-            "fsm_llm.agents.reasoning_react.ReasoningEngine"
-        ) as MockReasoningEngine:
-            mock_engine_instance = MagicMock()
-            MockReasoningEngine.return_value = mock_engine_instance
-
-            agent = ReasoningReactAgent(
-                tools=registry,
-                config=config,
-                llm_interface=mock_llm,
-            )
-
-            result = agent.run("Search hello world")
-
-            # ReasoningEngine.solve_problem should NOT have been called
-            mock_engine_instance.solve_problem.assert_not_called()
-            assert result.success is True
+        _agent, solve, result = _run(
+            {"query": "hello world"},
+            registry=_bug_fixes_make_registry(),
+            tool="search",
+        )
+        solve.assert_not_called()
+        assert result.success is True

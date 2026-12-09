@@ -23,8 +23,8 @@ flowchart TD
     V -- invalid and retries left --> E
 ```
 
-- A solve is one run of the orchestrator FSM, which is a graph with no handlers: its states set the trace and the counters, call the classifier and a strategy, and apply two private Python primitives that choose the strategy and judge the answer. The engine starts it with the problem in its context and runs it with message-free steps (core `run_until_terminal`, no user message) until `final_answer`, for at most 180 steps in total (50 for the orchestrator, 10 for the classifier and 30 per strategy run, one run per attempt).
-- `classify` runs a second FSM, the classifier, which looks at domain, structure and needs and recommends one of the strategies. The choice is one structured model call with the engine's strategies as closed intents (the nine built-ins, plus every eligible strategy of the registry you pass, at most 15; core classification, one `complete` request): a pick below confidence 0.6, an unknown intent, a cut reply or a failed call ends on `analytical`, with a WARNING when no value was produced. The injected `llm_interface` therefore must implement `complete`. It gets at most 10 steps.
+- A solve is one run of the orchestrator FSM, which is a graph with no handlers: its states set the trace and the counters, call the classifier and a strategy, and apply two private Python primitives that choose the strategy and judge the answer. `solve` starts it with the problem in its context and runs it with message-free steps (core `arun_until_terminal`, no user message) until `final_answer`, for at most 180 steps in total (50 for the orchestrator, 10 for the classifier and 30 per strategy run, one run per attempt).
+- `classify` runs a second FSM, the classifier, which looks at domain, structure and needs and recommends one of the strategies. The choice is one structured model call with the strategies of the registry as closed intents (the nine built-ins, plus every eligible strategy of the registry you pass, at most 15; core classification, one `complete` request): a pick below confidence 0.6, an unknown intent, a cut reply or a failed call ends on `analytical`, with a WARNING when no value was produced. The injected `llm_interface` therefore must implement `complete`. It gets at most 10 steps.
 - `execute_reasoning` is a `call` state (a core state kind that runs another FSM by id). Its target is the classifier's recommendation (or `preferred_reasoning_type`, when it names a strategy), written from the choosing primitive's record as `reasoning.<strategy>`, among the nine strategies with `reasoning.analytical` as the fallback. The strategy FSM runs on top of the orchestrator for at most 30 steps, then the keys it declares are copied back (a strategy that spends its 30 steps ends `aborted/budget_spent`, its partial results are dropped and the solve goes on). Each entry clears `proposed_solution`, `key_insights` and `validation_result`, so a retry validates a new answer.
 - `validate` judges the `proposed_solution`: there is an answer, there are key insights (not needed for arithmetic), the answer is longer than 20 characters (not needed for arithmetic), and it shares at least one non-trivial word with the question (not checked for arithmetic).
 
@@ -47,12 +47,11 @@ In `simple_calculator` the model only writes the problem as a single arithmetic 
 ## Files
 
 - `calculator.py` - the bounded arithmetic evaluator behind `simple_calculator` (standard library only).
-- `engine.py` - `ReasoningEngine`: builds one `API` over the orchestrator graph and runs one solve.
-- `solving.py` - fits the orchestrator and classifier to a strategy registry; picks the final answer.
+- `solving.py` - `solve` and `asolve`; fits the orchestrator and classifier to a strategy registry and picks the final answer.
 - `primitives.py` - the private Python tools the graphs apply: the calculator, the strategy choice and the answer validator.
 - `strategies/*.json` - the FSM definitions as package data, one `fsm-llm/executable` file per FSM (orchestrator, classifier, and the nine strategies); `strategy_files.py` reads them and holds the two explicit name orders.
 - `constants.py` - reasoning types, state names, context key names, limits, and message text.
-- `executables.py` - the nine strategies as `strategy` executables (`reasoning.<name>`) and the whole engine as `reasoning.solve`, registered as the `reasoning` source of the `executable_sources` namespace when the package is imported. See `docs/executables.md`.
+- `executables.py` - the nine strategies as `strategy` executables (`reasoning.<name>`) and the orchestrator as `reasoning.solve`, registered as the `reasoning` source of the `executable_sources` namespace when the package is imported. See `docs/executables.md`.
 - `utilities.py` - map loose words like "math" to a strategy, list strategies.
 - `exceptions.py` - error classes.
 - `__main__.py` - command-line tool.
@@ -72,37 +71,39 @@ python -m fsm_llm.reasoning "Plan a launch" --executables my_strategies --type m
 ```
 
 ```python
-from fsm_llm.reasoning import ReasoningEngine
+from fsm_llm.reasoning import solve
 
-engine = ReasoningEngine(model="ollama_chat/qwen3.5:4b")
-solution, trace = engine.solve_problem("If all cats are mammals and Tom is a cat, what is Tom?")
-print(solution)
-print(trace["summary"])
+result = solve(
+    "If all cats are mammals and Tom is a cat, what is Tom?",
+    model="ollama_chat/qwen3.5:4b",
+)
+print(result.status.value, result.answer)
+print(result.detail.get("summary"))
 ```
 
-`solve_problem(problem, initial_context=None, *, max_steps=None, max_seconds=None)` also takes a dictionary of extra context and, as keywords, a ceiling on the steps and on the wall-clock seconds of the one run (the default step ceiling is derived from the orchestrator file, 180 for the shipped one; a bad limit is a `ValueError` before any model call). `trace` has the keys `reasoning_trace` (its `steps` are the names of the orchestrator states entered), `summary`, `final_context` and `all_responses`. `solve_problem_stream(problem, initial_context=None, *, max_steps=None, max_seconds=None)` is the same solve as a stream: iterating the returned `SolveStream` gives the reply text as it arrives, the replies of the strategy that runs included, and `.result()` is the `(solution, trace)` tuple once the iterator ended (it raises before that, and after `close()` or a failed solve). Close it (`stream.close()` or `with engine.solve_problem_stream(...) as stream:`) when you stop early: the engine's solve lock is held until the stream ends, fails, is closed or is dropped. The solve examples call a live model. Any litellm model name works. There is no built-in default: pass `model=` (or `--model`) or set `LLM_MODEL`; with neither, `ReasoningEngine()` raises `ModelNotConfiguredError` and the CLI exits 1 with one line.
+`solve(problem, *, registry=None, context=None, model=None, llm_interface=None, initial_context=None, max_steps=None, max_seconds=None)` returns a core `RunResult`; `await asolve(...)` is the same call inside an event loop. `initial_context` is a dictionary of extra context, `max_steps` and `max_seconds` are ceilings on the one run (the default step ceiling is derived from the orchestrator file, 180 for the shipped one; a bad limit is a `ValueError` before any model call). When `status` is `ok`, `answer` holds the solution and `detail` has `reasoning_trace` (its `steps` are the names of the orchestrator states entered), `summary`, `final_context` and `all_responses`. When it is not, `answer` is `None`, `detail["message"]` says why and `detail["partial_context"]` holds what the solve had collected. There is no streaming form. The solve examples call a live model. Any litellm model name works. There is no built-in default: pass `model=` (or `--model`) or set `LLM_MODEL`; with neither, `solve` raises `ModelNotConfiguredError` and the CLI exits 1 with one line.
 
 The command line also takes `--context '{"audience": "child"}'` (extra context as a JSON object), `--quiet` (print the solution only) and `--version`. `--quiet` and `--verbose` cannot be combined.
 
 ## Where to go next
 
-- `examples/reasoning/math_tutor/`: a runnable example that uses the engine.
-- `src/fsm_llm/agents/README.md`: `ReasoningReactAgent`, a ReAct agent with a built-in `reason` tool that calls this engine.
+- `examples/reasoning/math_tutor/`: a runnable example that uses `solve`.
+- `src/fsm_llm/agents/README.md`: `ReasoningReactAgent`, a ReAct agent with a built-in `reason` tool that runs a solve.
 - `src/fsm_llm/README.md`: the core engine that runs the orchestrator and strategy FSMs.
 
 ## Things to know
 
-- The strategies and the engine can be run by id: `registry.get("reasoning.deductive")` is the strategy FSM the engine pushes, run on its own with one input, `problem_statement`, and reporting both identities (it returns every non-None key of its `results` map; the orchestrator hands a pushed strategy its own four problem keys); `registry.get("reasoning.solve").run({"problem": "..."})` runs `solve_problem` on a worker thread (one engine per run, closed afterwards) and returns a `RunResult` with the solution in `outputs`. `reasoning.solve` maps the `max_steps` and `max_seconds` of its run context to the two keywords of `solve_problem` (a spent one ends `aborted/budget_spent`), and a cancelled await leaves the worker running. See `docs/executables.md`.
-- One engine solves one problem at a time. Calls to `solve_problem` on the same engine wait for each other, and so does a started `solve_problem_stream` until it ends or is closed (a second solve opened on the same thread while a stream is open raises `ReasoningExecutionError` at once, naming the open stream, instead of waiting for itself; another thread waits its turn).
-- An interrupt (`KeyboardInterrupt`, `SystemExit`) during a solve ends its conversations and reaches you unchanged. `engine.close()` ends whatever is still open (safe to call twice), and `with ReasoningEngine(...) as engine:` does it on exit.
-- Every step is an LLM call, so one problem can take dozens of calls. Small models may loop until a limit stops them: a strategy FSM still running after 30 steps ends `aborted/budget_spent` and the solve goes on; a solve that spends its 180 steps raises `ReasoningExecutionError`. Any failed solve raises that error, and its `details["partial_context"]` holds what the solve had collected (for example a validated `proposed_solution`).
+- The strategies and the solve can be run by id: `registry.get("reasoning.deductive")` is the strategy FSM the solve pushes, run on its own with one input, `problem_statement`, and reporting both identities (it returns every non-None key of its `results` map; the orchestrator hands a pushed strategy its own four problem keys); `registry.get("reasoning.solve").run({"problem": "..."})` is `solve` with the answer in `outputs["final_solution"]` and no context in `detail`. See `docs/executables.md`.
+- A solve keeps nothing between calls, so several can run at once (each builds its own `API`; the interface you inject must tolerate that).
+- An interrupt (`KeyboardInterrupt`, `SystemExit`) during a solve ends its conversations and reaches you unchanged.
+- Every step is an LLM call, so one problem can take dozens of calls. Small models may loop until a limit stops them: a strategy FSM still running after 30 steps ends `aborted/budget_spent` and the solve goes on; a solve that spends its 180 steps ends `aborted/budget_spent`, and its `detail["partial_context"]` holds what it had collected (for example a validated `proposed_solution`).
 - The model cannot mark its own answer as valid or change the retry counters: those keys are written only by the orchestrator's own states, from the records of its private primitives. An attempt that produces no answer counts as a failed attempt.
-- `ReasoningEngine(llm_interface=my_interface)` sends every call to your interface (its `model` argument is then not used).
-- `ReasoningEngine(context=RunContext(...))` takes the interface, event log, cancel token and shared ledger of a run context (an explicit `llm_interface=` or `event_log=` wins; its `callables` are never read). A set token ends a solve at its next step with a `ReasoningExecutionError` chained from `RunCancelledError`, a spent ledger ends it with an error naming the shared budget, and a model call in flight is not interrupted. See `docs/executables.md`.
-- `ReasoningEngine(registry=my_registry)` chooses among every eligible strategy of an `ExecutableRegistry` instead of the nine built-ins: a `strategy` document with capability `strategy`, a name that is an ASCII identifier, no input outside the four problem keys and a lifecycle other than `deprecated`. It must hold a strategy named `analytical` (the fallback) and one more (`ReasoningRegistryError` otherwise); one that is not eligible is skipped with a warning naming why. `--type` and `preferred_reasoning_type` reach every eligible strategy, and its answer is read from its own `solution_key`. Add the built-ins to your registry yourself (`from fsm_llm.reasoning.executables import strategy_registry`).
+- `solve(problem, llm_interface=my_interface)` sends every call to your interface (it must implement `complete`; `model` is then not used).
+- `solve(problem, context=RunContext(...))` takes the interface, event log, cancel token, tools and shared ledger of a run context (an explicit `llm_interface=` wins; its `callables` are never read). A set token ends a solve `aborted/cancelled` at its next step, a spent ledger ends it `aborted/budget_spent` with `detail["shared_budget"]`, and a model call in flight is not interrupted. See `docs/executables.md`.
+- `solve(problem, registry=my_registry)` chooses among every eligible strategy of an `ExecutableRegistry` instead of the nine built-ins: a `strategy` document with capability `strategy`, a name that is an ASCII identifier, no input outside the four problem keys and a lifecycle other than `deprecated`. It must hold a strategy named `analytical` (the fallback) and one more (`ReasoningRegistryError` otherwise); one that is not eligible is skipped with a warning naming why. `--type` and `preferred_reasoning_type` reach every eligible strategy, and its answer is read from its own `solution_key`. Add the built-ins to your registry yourself (`from fsm_llm.reasoning.executables import strategy_registry`).
 - `--type` (or `preferred_reasoning_type` in the starting context) overrides the automatic choice when it names a valid strategy; a value that names none is warned and ignored.
 - A strategy the registry cannot resolve fails the call (`failed/unknown_target`), the solve goes on without it and never runs another style in its place; the fallback `analytical` applies only to a choice outside the closed list of the registry's eligible strategies.
 - Unknown words passed to `map_reasoning_type` fall back to `analytical` with a warning.
-- `--executables DIR` adds the strategy documents (`*.json`) of a directory to the nine built-ins: `--type` accepts their names (any other name is a usage error, exit 2), `--list-types` lists them, and the classifier can pick them. A file that cannot be read, or that reuses a built-in id, is one warning line on stderr and is not used; a directory that does not exist is an error (exit 1). Ctrl-C ends the run with exit 130 and closes the engine.
-- `--list-types` prints its table and solutions print on stdout; an error is one line `python -m fsm_llm.reasoning: error: ...` on stderr. `--verbose` turns on the engine's own log records.
+- `--executables DIR` adds the strategy documents (`*.json`) of a directory to the nine built-ins: `--type` accepts their names (any other name is a usage error, exit 2), `--list-types` lists them, and the classifier can pick them. A file that cannot be read, or that reuses a built-in id, is one warning line on stderr and is not used; a directory that does not exist is an error (exit 1). Ctrl-C ends the run with exit 130.
+- `--list-types` prints its table and solutions print on stdout; an error is one line `python -m fsm_llm.reasoning: error: ...` on stderr. `--verbose` turns on the library's log records.
 - In `--output json` and in `.json` save files, `reasoning_types_used` is a sorted list of type names.

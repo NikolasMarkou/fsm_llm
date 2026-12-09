@@ -20,9 +20,9 @@ class ReasoningExecutionError(ReasoningError):
 
 
 class ReasoningRegistryError(ReasoningError, ValueError):
-    """The registry given to ``ReasoningEngine(registry=)`` cannot serve a solve.
+    """The registry given to ``solve(registry=)`` cannot serve a solve.
 
-    Raised at construction when its eligible strategies (``selection.strategy_choices``) hold no
+    Raised before any model call when its eligible strategies (``selection.strategy_choices``) hold no
     strategy named ``analytical`` (the fallback of every solve) or fewer than two (the choice is a
     closed classification, which needs two intents).
     """

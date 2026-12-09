@@ -27,8 +27,9 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.check import check_fsm
+from fsm_llm.engine.context import RunContext
 from fsm_llm.logging import logger
-from fsm_llm.reasoning import engine as engine_module
+from fsm_llm.reasoning import solving
 from fsm_llm.reasoning.constants import (
     ORCHESTRATOR_HANDLER_ONLY_KEYS,
     ContextKeys,
@@ -59,7 +60,7 @@ CALL_STATE = OrchestratorStates.EXECUTE_REASONING
 
 def test_the_module_under_test_is_this_checkout() -> None:
     assert Path(fsm_llm.__file__).resolve().is_relative_to(REPO / "src")
-    assert Path(engine_module.__file__).resolve().is_relative_to(REPO / "src")
+    assert Path(solving.__file__).resolve().is_relative_to(REPO / "src")
 
 
 def _warnings(run: Any) -> str:
@@ -156,32 +157,25 @@ class TestTheOrchestratorFile:
 
 
 class TestTheDeletedNamesStayDeleted:
-    """The push machinery went with its code (D-031); no solve pushes or pops a strategy by hand
-    (the one `before_step` hook of the stream only marks the steps, plan baa37f40 D-036)."""
+    """The push machinery and the engine class went with their code (D-031, D-017)."""
 
-    def test_the_engine_module_has_none_of_it(self) -> None:
-        for name in ("_StrategyStack", "_ordered_responses"):
-            assert not hasattr(engine_module, name), name
-        assert not hasattr(
-            engine_module.ReasoningEngine, "_prepare_reasoning_execution"
-        )
-        source = Path(engine_module.__file__).read_text(encoding="utf-8")
+    def test_the_solve_pushes_and_pops_nothing_by_hand(self) -> None:
+        for name in ("ReasoningEngine", "SolveStream", "SolveExecutable"):
+            assert not hasattr(fsm_llm.reasoning, name), name
+        source = Path(solving.__file__).read_text(encoding="utf-8")
         assert "push_fsm" not in source and "pop_fsm" not in source
-        # the only hook is the stream's step marker: a hook that pushed or popped is the
-        # `_StrategyStack` of D-053 again
-        assert source.count("before_step=begin_step") == 1
-
-    def test_an_engine_keeps_no_table_of_strategy_definitions(self) -> None:
-        engine = _engine(_ScriptedLLM({}))
-        assert not hasattr(engine, "reasoning_fsms")
+        # one run loop and its one hook, the context's
+        assert source.count("arun_until_terminal(") == 1
+        assert source.count("before_step=context.step_hook()") == 1
 
     def test_a_solve_registers_no_handler(self) -> None:
-        engine = _engine(_ScriptedLLM({}))
+        engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
+        engine.solve_problem(_PROBLEM)
         assert not engine.orchestrator.handler_system.handlers
         # the primitives are served by the one API of the solve
         for name in ("reasoning_calculate", "reasoning_select", "reasoning_validate"):
             assert name in engine.orchestrator._tools
-        source = Path(engine_module.__file__).parent
+        source = Path(solving.__file__).parent
         for module in source.glob("*.py"):
             text = module.read_text(encoding="utf-8")
             assert "register_handler" not in text and "HANDLERS" not in text, module
@@ -370,16 +364,14 @@ class TestTheChoice:
     def test_a_choice_seeded_on_the_orchestrator_is_written_over(self) -> None:
         """``record_selection`` writes the choice from the record of ``select``, so a value
         put in the starting context never picks the strategy."""
-        engine = _engine(_ScriptedLLM(_VALID_SCRIPT))
-        cid, _ = engine.orchestrator.start_conversation(
+        _solution, info = _engine(_ScriptedLLM(_VALID_SCRIPT)).solve_problem(
+            _PROBLEM,
             {
-                ContextKeys.PROBLEM_STATEMENT: _PROBLEM,
                 ContextKeys.CLASSIFIED_PROBLEM_TYPE: "reasoning.creative",
                 ContextKeys.RECOMMENDED_REASONING_TYPE: "creative",
-            }
+            },
         )
-        engine.orchestrator.run_until_terminal(cid, max_steps=engine._solve_steps)
-        context = engine.orchestrator.get_data(cid)
+        context = info["final_context"]
 
         assert _the_call(context)["target"] == "reasoning.deductive"
         assert context[ContextKeys.REASONING_TYPE_SELECTED] == "deductive"
@@ -501,7 +493,7 @@ class TestAnInterruptInsideThePushedFrame:
 
         llm = _InterruptingLLM(_VALID_SCRIPT, "conclusion", interrupt())
         engine = _engine(llm)
-        llm.api = engine.orchestrator
+        engine.prepare = lambda api: setattr(llm, "api", api)
 
         with pytest.raises(interrupt):
             engine.solve_problem(_PROBLEM)
@@ -509,8 +501,7 @@ class TestAnInterruptInsideThePushedFrame:
         marks = engine.orchestrator._call_marks
         assert llm.frames_at_raise == 2
         assert marks.settling == set() and marks.pushed == {} and marks.ending == set()
-        assert engine.orchestrator.list_active_conversations() == []
-        assert not engine._solve_lock.locked()
+        assert engine.idle()
 
 
 class _Recording(EventLog):
@@ -537,11 +528,8 @@ class TestTheEventLogOfACallFrame:
         self, tmp_path
     ) -> None:
         log = _Recording(tmp_path / "log")
-        engine = fsm_llm.reasoning.ReasoningEngine(
-            model="mock", llm_interface=_ScriptedLLM(_VALID_SCRIPT), event_log=log
-        )
+        engine = _engine(_ScriptedLLM(_VALID_SCRIPT), context=RunContext(event_log=log))
         engine.solve_problem(_PROBLEM)
-        engine.close()
         log.close()
 
         stack = [t for t in log.types if t.startswith("stack/")]

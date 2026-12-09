@@ -15,14 +15,14 @@ import asyncio
 import os
 import subprocess
 import sys
-import threading
-from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 import pytest
 
 import fsm_llm
+from fsm_llm import API
 from fsm_llm.core.codes import Lifecycle, Reason, Status
 from fsm_llm.core.definitions import (
     FSMDefinition,
@@ -32,6 +32,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.definitions.executable import Capability
 from fsm_llm.core.definitions.fsm import definition_digest
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunBudget, RunCancelledError, RunContext
 from fsm_llm.engine.executables import (
     DEFAULT_EXECUTABLE_MAX_STEPS,
@@ -41,7 +42,7 @@ from fsm_llm.engine.executables import (
     FsmBodyExecutable,
 )
 from fsm_llm.llm import ModelNotConfiguredError
-from fsm_llm.reasoning import ReasoningEngine, ReasoningExecutionError
+from fsm_llm.reasoning import ReasoningExecutionError, solve
 from fsm_llm.reasoning import executables as module
 from fsm_llm.reasoning.constants import ContextKeys
 from fsm_llm.reasoning.executables import SOLVE_ID, builtin_executables, strategy_id
@@ -104,7 +105,7 @@ class TestTheSource:
         registry = _registry()
         strategies = {e.id for e in registry.list(kind="strategy")}
         assert strategies == {strategy_id(name) for name in STRATEGY_ORDER}
-        assert registry.get(SOLVE_ID).kind == "pattern"
+        assert registry.get(SOLVE_ID).kind == "fsm"
         assert len(STRATEGY_ORDER) == 9
 
     def test_every_one_is_a_builtin_and_launchable(self) -> None:
@@ -296,348 +297,181 @@ def _solve(**inputs: Any) -> dict[str, Any]:
     return {"problem": _PROBLEM, **inputs}
 
 
-class _SpyEngine:
-    """Stands in for ``ReasoningEngine``: records its use, answers or raises on demand."""
+@pytest.fixture
+def solves(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any]]]:
+    """What the executable hands ``asolve``; the solve itself is the real one."""
+    seen: list[tuple[str, dict[str, Any]]] = []
+    real = module.asolve
 
-    instances: ClassVar[list[_SpyEngine]] = []
-    outcome: ClassVar[Any] = (
-        "the solution",
-        {"reasoning_trace": {"steps": []}, "summary": "s"},
-    )
-    on_solve: ClassVar[Callable[[], None] | None] = None  # runs inside the solve
+    async def spy(problem: str, **options: Any) -> RunResult:
+        seen.append((problem, options))
+        return await real(problem, **options)
 
-    def __init__(self, **kwargs: Any) -> None:
-        self.kwargs = kwargs
-        self.closed = 0
-        self.solved: tuple[str, Any] | None = None
-        self.limits: dict[str, Any] = {}
-        self.thread: int | None = None
-        type(self).instances.append(self)
-
-    def solve_problem(
-        self, problem: str, initial_context: Any = None, **limits: Any
-    ) -> Any:
-        self.solved = (problem, initial_context)
-        self.limits = limits
-        self.thread = threading.get_ident()
-        if self.on_solve is not None:
-            self.on_solve()
-        if isinstance(self.outcome, BaseException):
-            raise self.outcome
-        return self.outcome
-
-    def close(self) -> None:
-        self.closed += 1
+    monkeypatch.setattr(module, "asolve", spy)
+    return seen
 
 
 @pytest.fixture
-def spy_engine(monkeypatch: pytest.MonkeyPatch) -> type[_SpyEngine]:
-    _SpyEngine.instances = []
-    _SpyEngine.on_solve = None
-    _SpyEngine.outcome = (
-        "the solution",
-        {"reasoning_trace": {"steps": []}, "summary": "s"},
-    )
-    monkeypatch.setattr(module, "ReasoningEngine", _SpyEngine)
-    return _SpyEngine
+def builds(monkeypatch: pytest.MonkeyPatch) -> list[API]:
+    """The ``API`` of every solve that got as far as building one."""
+    made: list[API] = []
+    real = API.from_definition
+
+    def spy(*args: Any, **kwargs: Any) -> API:
+        made.append(real(*args, **kwargs))
+        return made[-1]
+
+    monkeypatch.setattr(API, "from_definition", spy)
+    return made
+
+
+def _fail_the_run(monkeypatch: pytest.MonkeyPatch, error: BaseException) -> None:
+    async def fail(self: Any, conversation_id: str, **kwargs: Any) -> Any:
+        raise error
+
+    monkeypatch.setattr(API, "arun_until_terminal", fail)
+
+
+def _chain(*errors: BaseException) -> BaseException:
+    for outer, cause in pairwise(errors):
+        outer.__cause__ = cause
+    return errors[0]
+
+
+def _context(**members: Any) -> RunContext:
+    return RunContext(llm_interface=_ScriptedLLM(_VALID_SCRIPT), **members)
 
 
 class TestSolve:
-    def test_a_whole_scripted_solve_matches_solve_problem(self) -> None:
+    def test_a_whole_scripted_run_matches_solve(self) -> None:
         exe = _registry().get(SOLVE_ID)
-        result = exe.run(
-            _solve(), context=RunContext(llm_interface=_ScriptedLLM(_VALID_SCRIPT))
-        )
-        with ReasoningEngine(
-            model="mock", llm_interface=_ScriptedLLM(_VALID_SCRIPT)
-        ) as engine:
-            solution, trace = engine.solve_problem(_PROBLEM)
+        result = exe.run(_solve(), context=_context())
+        direct = solve(_PROBLEM, llm_interface=_ScriptedLLM(_VALID_SCRIPT))
         assert result.status is Status.OK
-        assert (result.answer, result.outputs) == (solution, {"solution": solution})
-        assert result.detail["summary"] == trace["summary"]
-        assert result.detail["reasoning_trace"]["steps"]
+        assert result.answer == direct.answer
+        assert result.outputs == {"final_solution": direct.answer}
+        assert set(result.detail) == {"kind", "reasoning_trace", "summary"}
+        assert result.detail["summary"] == direct.detail["summary"]
         assert result.identity.template_identity == exe.template_identity
-        assert result.identity.instance_identity is None
-        assert result.handle is None
+        assert result.identity.instance_identity
 
-    def test_solve_problem_stays_a_tuple(self) -> None:
-        with ReasoningEngine(
-            model="mock", llm_interface=_ScriptedLLM(_VALID_SCRIPT)
-        ) as engine:
-            outcome = engine.solve_problem(_PROBLEM)
-        assert isinstance(outcome, tuple) and len(outcome) == 2
-
-    def test_the_contract_inputs(self) -> None:
+    def test_arun_is_the_same_run_inside_a_loop(self) -> None:
         exe = _registry().get(SOLVE_ID)
-        assert exe.contract.inputs == ["problem"] and exe.contract.outputs == [
-            "solution"
-        ]
-        with pytest.raises(ValueError, match="declares no input"):
-            exe.run(_solve(other=1))
+        result = asyncio.run(exe.arun(_solve(), context=_context()))
+        assert result.status is Status.OK and result.answer
 
-    def test_optional_inputs_reach_the_engine_as_the_initial_context(
-        self, spy_engine: type[_SpyEngine]
+    def test_the_contract(self) -> None:
+        exe = _registry().get(SOLVE_ID)
+        assert exe.contract.inputs == ["problem"]
+        assert exe.contract.outputs == ["final_solution"]
+        assert not exe.contract.input_templates
+        with pytest.raises(ValueError, match="other"):
+            exe.run(_solve(other=1), context=_context())
+
+    def test_optional_inputs_reach_the_solve_as_the_initial_context(
+        self, solves: list[Any]
     ) -> None:
-        context = RunContext(llm_interface=ScriptedLLM())
+        context = _context()
         _registry().get(SOLVE_ID).run(
             _solve(context={"hint": "x"}, preferred_reasoning_type="deductive"),
             context=context,
         )
-        (engine,) = spy_engine.instances
-        assert engine.solved == (
-            _PROBLEM,
-            {"hint": "x", ContextKeys.PREFERRED_REASONING_TYPE: "deductive"},
-        )
-        # the executable hands the engine its CONTEXT and builds no keyword of its own (plan
-        # 7efd5cb4 D-009; the interface and log reach a real engine in the row below)
-        assert engine.kwargs == {"context": context}
+        ((problem, options),) = solves
+        assert problem == _PROBLEM
+        assert options == {
+            "context": context,
+            "initial_context": {
+                "hint": "x",
+                ContextKeys.PREFERRED_REASONING_TYPE: "deductive",
+            },
+            "max_steps": None,
+        }
 
-    def test_no_optional_input_is_no_initial_context(
-        self, spy_engine: type[_SpyEngine]
-    ) -> None:
-        _registry().get(SOLVE_ID).run(
-            _solve(), context=RunContext(llm_interface=ScriptedLLM())
-        )
-        assert spy_engine.instances[0].solved == (_PROBLEM, None)
-
-    def test_the_log_and_the_factory_reach_the_engine(
-        self, spy_engine: type[_SpyEngine], tmp_path: Path
-    ) -> None:
-        made: list[ScriptedLLM] = []
-
-        def factory() -> ScriptedLLM:
-            made.append(ScriptedLLM())
-            return made[-1]
-
-        log = str(tmp_path / "logs")
-        context = RunContext(llm_factory=factory, event_log=log)
-        _registry().get(SOLVE_ID).run(_solve(), context=context)
-        (engine,) = spy_engine.instances
-        assert (
-            engine.kwargs == {"context": context} and made == []
-        )  # the engine resolves it
-        real = ReasoningEngine(
-            context=context
-        )  # the real one: ONE call, both APIs share it
-        try:
-            assert len(made) == 1 and real.api_kwargs["llm_interface"] is made[0]
-            assert real.api_kwargs["event_log"] == log
-        finally:
-            real.close()
-
-    def test_one_engine_per_run_closed_in_a_finally(
-        self, spy_engine: type[_SpyEngine]
-    ) -> None:
-        exe = _registry().get(SOLVE_ID)
-        context = RunContext(llm_interface=ScriptedLLM())
-        exe.run(_solve(), context=context)
-        spy_engine.outcome = RuntimeError("a bug in the engine")
-        with pytest.raises(RuntimeError, match="a bug"):
-            exe.run(_solve(), context=context)
-        assert [e.closed for e in spy_engine.instances] == [1, 1]
-        assert spy_engine.instances[0] is not spy_engine.instances[1]
-
-    def test_arun_hops_to_a_worker_and_run_stays_on_the_calling_thread(
-        self, spy_engine: type[_SpyEngine]
-    ) -> None:
-        exe = _registry().get(SOLVE_ID)
-        context = RunContext(llm_interface=ScriptedLLM())
-        exe.run(_solve(), context=context)
-        assert spy_engine.instances[0].thread == threading.get_ident()
-
-        async def go() -> int:
-            await exe.arun(_solve(), context=context)
-            return threading.get_ident()
-
-        loop_thread = asyncio.run(go())
-        assert spy_engine.instances[1].thread != loop_thread
-
-    def test_a_spent_budget_cause_ends_aborted_budget_spent(
-        self, spy_engine: type[_SpyEngine]
-    ) -> None:
-        failure = ReasoningExecutionError("did not finish")
-        failure.__cause__ = RunBudgetExceededError("steps", 170, 170)
-        spy_engine.outcome = failure
-        result = (
-            _registry()
-            .get(SOLVE_ID)
-            .run(_solve(), context=RunContext(llm_interface=ScriptedLLM()))
-        )
+    def test_a_step_budget_of_the_run_context_is_the_solves(self) -> None:
+        result = _registry().get(SOLVE_ID).run(_solve(), context=_context(max_steps=3))
         assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert result.detail["limit"] == 170 and result.detail["steps_done"] == 170
-        assert result.identity.instance_identity is None
-        assert spy_engine.instances[0].closed == 1
+        assert result.detail["limit"] == 3 and result.detail["steps_done"] == 3
+        assert "partial_context" not in result.detail
 
-    def test_a_provider_cause_ends_failed_provider_error_with_the_type_only(
-        self, spy_engine: type[_SpyEngine]
+    @pytest.mark.parametrize(
+        ("error", "status", "reason"),
+        [
+            (LLMResponseError("secret provider text"), "failed", "provider_error"),
+            (PromptTooLargeError("secret 34605"), "failed", "prompt_too_large"),
+            (
+                _chain(RuntimeError("w"), LLMResponseError("secret")),
+                "failed",
+                "provider_error",
+            ),
+            (RunCancelledError(), "aborted", "cancelled"),
+            (
+                _chain(RuntimeError("w"), RuntimeError("w"), RunCancelledError()),
+                "aborted",
+                "cancelled",
+            ),
+            (RunBudgetExceededError("steps", 7, 7), "aborted", "budget_spent"),
+        ],
+    )
+    def test_a_known_cause_ends_the_run_with_its_reason_and_no_error_text(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        builds: list[API],
+        error: BaseException,
+        status: str,
+        reason: str,
     ) -> None:
-        failure = ReasoningExecutionError("failed")
-        failure.__cause__ = LLMResponseError("secret text from the provider")
-        spy_engine.outcome = failure
-        result = (
-            _registry()
-            .get(SOLVE_ID)
-            .run(_solve(), context=RunContext(llm_interface=ScriptedLLM()))
-        )
-        assert (result.status, result.reason) == (Status.FAILED, Reason.PROVIDER_ERROR)
-        assert result.detail["error"] == "LLMResponseError"
+        """D-048 of plan 276ef57a: an over-cap prompt is no provider failure, and an
+        executable result carries the type of an error, never its text."""
+        _fail_the_run(monkeypatch, error)
+        result = _registry().get(SOLVE_ID).run(_solve(), context=_context())
+        assert result.reason is not None
+        assert (result.status.value, result.reason.value) == (status, reason)
+        assert result.answer is None
         assert "secret" not in repr(result.detail)
+        assert "partial_context" not in result.detail
+        assert builds[0].list_active_conversations() == []
 
-    def test_a_prompt_cap_cause_ends_failed_prompt_too_large_with_the_type_only(
-        self, spy_engine: type[_SpyEngine]
+    def test_any_other_error_propagates_and_closes_the_conversation(
+        self, monkeypatch: pytest.MonkeyPatch, builds: list[API]
     ) -> None:
-        """D-048 of plan 276ef57a: a request refused for an over-cap prompt is no provider
-        failure. Kills: the solve mapping that reports every ``LLMResponseError`` as
-        ``provider_error``, and one that reads the message."""
-        failure = ReasoningExecutionError("failed")
-        failure.__cause__ = PromptTooLargeError(
-            "Prompt too large: the system prompt is 34605"
-        )
-        spy_engine.outcome = failure
-        result = (
-            _registry()
-            .get(SOLVE_ID)
-            .run(_solve(), context=RunContext(llm_interface=ScriptedLLM()))
-        )
-        assert result.status is Status.FAILED
-        assert result.reason is not None and result.reason.value == "prompt_too_large"
-        assert result.detail["error"] == "PromptTooLargeError"
-        assert "34605" not in repr(result.detail)
+        _fail_the_run(monkeypatch, RuntimeError("a bug"))
+        with pytest.raises(ReasoningExecutionError, match="a bug"):
+            _registry().get(SOLVE_ID).run(_solve(), context=_context())
+        assert builds[0].list_active_conversations() == []
 
-    def test_a_cause_deeper_in_the_chain_is_found(
-        self, spy_engine: type[_SpyEngine]
-    ) -> None:
-        middle = RuntimeError("handler failed")
-        middle.__cause__ = LLMResponseError("down")
-        failure = ReasoningExecutionError("failed")
-        failure.__cause__ = middle
-        spy_engine.outcome = failure
-        result = (
-            _registry()
-            .get(SOLVE_ID)
-            .run(_solve(), context=RunContext(llm_interface=ScriptedLLM()))
-        )
-        assert result.reason is Reason.PROVIDER_ERROR
-
-    @pytest.mark.parametrize("how", ["sync", "async"])
-    @pytest.mark.parametrize("depth", [1, 3])
-    def test_a_cancel_cause_ends_aborted_cancelled_and_closes_the_engine(
-        self, how: str, depth: int, spy_engine: type[_SpyEngine]
-    ) -> None:
-        error: BaseException = RunCancelledError()
-        for _ in range(depth - 1):
-            wrapper = RuntimeError("wrapped")
-            wrapper.__cause__ = error
-            error = wrapper
-        failure = ReasoningExecutionError("the solve stopped")
-        failure.__cause__ = error
-        spy_engine.outcome = failure
+    def test_a_spent_shared_ledger_is_named_and_an_own_ceiling_is_not(self) -> None:
         exe = _registry().get(SOLVE_ID)
-        context = RunContext(llm_interface=ScriptedLLM())
-        result = (
-            exe.run(_solve(), context=context)
-            if how == "sync"
-            else asyncio.run(exe.arun(_solve(), context=context))
-        )
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert result.identity.instance_identity is None
-        assert spy_engine.instances[0].closed == 1
-
-    def test_a_spent_shared_ledger_is_named_and_an_own_ceiling_is_not(
-        self, spy_engine: type[_SpyEngine]
-    ) -> None:
-        failure = ReasoningExecutionError("did not finish")
-        failure.__cause__ = RunBudgetExceededError("steps", 1, 1)
-        spy_engine.outcome = failure
-        spent = RunBudget(max_steps=1)
-
-        # the ledger is unspent when the run starts; what the solve ran fills it and the ledger
-        # REFUSES the next charge, which is the cause of the failure (D-015)
-        def spend() -> None:
-            spent.charge()
-            with pytest.raises(RunBudgetExceededError) as refused:
-                spent.charge()
-            failure.__cause__ = refused.value
-
-        spy_engine.on_solve = staticmethod(spend)  # type: ignore[assignment]
-        shared = (
-            _registry()
-            .get(SOLVE_ID)
-            .run(
-                _solve(), context=RunContext(llm_interface=ScriptedLLM(), budget=spent)
-            )
-        )
+        shared = exe.run(_solve(), context=_context(budget=RunBudget(max_steps=2)))
         assert (shared.status, shared.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
         assert shared.detail["shared_budget"] == "steps"
-        spy_engine.on_solve = None
-        own = (
-            _registry()
-            .get(SOLVE_ID)
-            .run(
-                _solve(),
-                context=RunContext(
-                    llm_interface=ScriptedLLM(), budget=RunBudget(max_steps=99)
-                ),
-            )
+        own = exe.run(
+            _solve(), context=_context(max_steps=2, budget=RunBudget(max_steps=99))
         )
         assert own.reason is Reason.BUDGET_SPENT and "shared_budget" not in own.detail
-        assert set(own.detail) == {"kind", "budget", "limit", "steps_done"}
 
     @pytest.mark.parametrize("how", ["sync", "async"])
-    def test_a_spent_ledger_refuses_the_run_before_the_engine_is_built(
-        self, how: str, spy_engine: type[_SpyEngine]
+    def test_a_spent_ledger_or_a_set_token_refuses_the_run_before_an_api_is_built(
+        self, how: str, builds: list[API]
     ) -> None:
-        """Plan 7efd5cb4 step 3.1 (D-007). Kills: the check dropped (an engine is built and
-        solves), an unspent ledger refused, a refusal that charges, a token read after it."""
-        spent = RunBudget(max_steps=2)
-        spent.charge()
+        """Plan 7efd5cb4 step 3.1 (D-007)."""
+        spent = RunBudget(max_steps=1)
         spent.charge()
         exe = _registry().get(SOLVE_ID)
-        context = RunContext(llm_interface=ScriptedLLM(), budget=spent)
-        result = (
-            exe.run(_solve(), context=context)
-            if how == "sync"
-            else asyncio.run(exe.arun(_solve(), context=context))
-        )
+        context = _context(budget=spent)
+
+        def run() -> RunResult:
+            if how == "sync":
+                return exe.run(_solve(), context=context)
+            return asyncio.run(exe.arun(_solve(), context=context))
+
+        result = run()
         assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
         assert result.detail["shared_budget"] == "steps"
-        assert spy_engine.instances == [] and spent.steps_taken == 2
-        roomy = RunContext(llm_interface=ScriptedLLM(), budget=RunBudget(max_steps=5))
-        assert exe.run(_solve(), context=roomy).status is Status.OK
         context.cancel.cancel()
-        both = exe.run(_solve(), context=context)
+        both = run()
         assert (both.status, both.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert "shared_budget" not in both.detail and len(spy_engine.instances) == 1
-
-    def test_any_other_reasoning_error_propagates(
-        self, spy_engine: type[_SpyEngine]
-    ) -> None:
-        spy_engine.outcome = ReasoningExecutionError("a bug, not a budget")
-        with pytest.raises(ReasoningExecutionError, match="a bug"):
-            _registry().get(SOLVE_ID).run(
-                _solve(), context=RunContext(llm_interface=ScriptedLLM())
-            )
-
-    @pytest.mark.parametrize("limit", [{"max_steps": 5}, {"max_seconds": 5.0}])
-    def test_a_budget_of_the_run_context_is_mapped_not_refused(
-        self, spy_engine: type[_SpyEngine], limit: dict[str, Any]
-    ) -> None:
-        """Plan baa37f40 step 16 (D-032): the engine takes the limits, so the executable
-        hands them over (the budget rows proper are in ``test_solve_budgets.py``)."""
-        _registry().get(SOLVE_ID).run(
-            _solve(), context=RunContext(llm_interface=ScriptedLLM(), **limit)
-        )
-        (engine,) = spy_engine.instances
-        assert engine.limits == {"max_steps": None, "max_seconds": None, **limit}
-
-    def test_a_set_cancel_token_ends_aborted_cancelled_before_the_engine(
-        self, spy_engine: type[_SpyEngine]
-    ) -> None:
-        context = RunContext(llm_interface=ScriptedLLM())
-        context.cancel.cancel()
-        result = _registry().get(SOLVE_ID).run(_solve(), context=context)
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert spy_engine.instances == []
+        assert "shared_budget" not in both.detail
+        assert builds == [] and spent.steps_taken == 1
 
     def test_no_model_anywhere_propagates_the_resolvers_error(
         self, monkeypatch: pytest.MonkeyPatch
@@ -649,32 +483,37 @@ class TestSolve:
     @pytest.mark.parametrize(
         "bad",
         [
-            {"problem": 3},
+            {"problem": [1]},
+            {},
             {"problem": "p", "context": [1]},
             {"problem": "p", "preferred_reasoning_type": 3},
         ],
     )
-    def test_a_wrongly_typed_input_is_a_value_error(
-        self, bad: dict[str, Any], spy_engine: type[_SpyEngine]
+    def test_a_wrongly_typed_or_missing_input_is_a_value_error(
+        self, bad: dict[str, Any], builds: list[API]
     ) -> None:
         with pytest.raises(ValueError):
-            _registry().get(SOLVE_ID).run(
-                bad, context=RunContext(llm_interface=ScriptedLLM())
-            )
-        assert spy_engine.instances == []
+            _registry().get(SOLVE_ID).run(bad, context=_context())
+        assert builds == []
 
 
 class TestTheModule:
-    def test_it_does_not_grow_the_engine_module(self) -> None:
-        lines = (
-            (REPO / "src/fsm_llm/reasoning/engine.py")
-            .read_text(encoding="utf-8")
-            .count("\n")
-        )
-        assert lines <= 800
-
     def test_it_imports_nothing_from_agents(self) -> None:
         tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and not node.level:
                 assert not (node.module or "").startswith("fsm_llm.agents")
+
+
+def test_a_workflow_step_may_run_the_solve_and_the_prompt_line_names_its_document() -> (
+    None
+):
+    """The one named difference of the meta-builder prompt bytes (plan e2f26d0e D-018): the
+    target line of `reasoning.solve` takes `problem` and carries the description of its
+    document (it had none as code)."""
+    from fsm_llm.agents.meta_builders.executables import workflow_targets
+    from fsm_llm.reasoning.strategy_files import load_document
+
+    (target,) = (t for t in workflow_targets(_registry()) if t.id == SOLVE_ID)
+    assert target.takes == "problem"
+    assert target.description == load_document("orchestrator")["description"]

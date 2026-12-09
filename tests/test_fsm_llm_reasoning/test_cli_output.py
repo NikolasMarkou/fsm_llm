@@ -135,9 +135,9 @@ class TestJsonDumpsSafety:
         message, so it serializes no context at all."""
         import inspect
 
-        from fsm_llm.reasoning import engine as engine_mod
+        from fsm_llm.reasoning import solving
 
-        source = inspect.getsource(engine_mod)
+        source = inspect.getsource(solving)
         assert "json.dumps" not in source
         assert "default=str" not in source
 

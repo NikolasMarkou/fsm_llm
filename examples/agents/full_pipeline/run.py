@@ -6,7 +6,7 @@ Combines all four FSM-LLM modules in a single pipeline:
   1. Classification: Classify the task type
   2. Intent Router: Dispatch to the right agent
   3. Agent: ReactAgent with tools
-  4. Reasoning: ReasoningEngine as a tool for complex analysis
+  4. Reasoning: a structured reasoning solve as a tool for complex analysis
 
 This is the most comprehensive integration example, showing how
 classification, agents, and reasoning work together.
@@ -33,7 +33,7 @@ from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry
 
 # Try to import reasoning
 try:
-    from fsm_llm.reasoning import ReasoningEngine
+    from fsm_llm.reasoning import solve
 
     _HAS_REASONING = True
 except ImportError:
@@ -120,8 +120,7 @@ def lookup(params: dict) -> str:
 
 
 def _build_reason_tool(model: str):
-    """Build a reasoning tool wrapping ReasoningEngine."""
-    engine = ReasoningEngine(model=model)
+    """Build a reasoning tool wrapping a reasoning solve."""
 
     def reason(params: dict) -> str:
         """Use structured reasoning for complex analysis."""
@@ -129,10 +128,12 @@ def _build_reason_tool(model: str):
         if not problem:
             return "Error: No problem statement."
         try:
-            solution, _trace_info = engine.solve_problem(problem)
-            return f"[Reasoning] {solution}"
+            result = solve(problem, model=model)
         except Exception as e:
             return f"Reasoning failed: {e}"
+        if result.answer is None:
+            return f"Reasoning failed: {result.detail.get('message')}"
+        return f"[Reasoning] {result.answer}"
 
     return reason
 

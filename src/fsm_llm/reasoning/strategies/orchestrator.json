@@ -1,9 +1,17 @@
 {
   "schema": "fsm-llm/executable",
   "kind": "fsm",
-  "id": "reasoning.orchestrator",
+  "id": "reasoning.solve",
   "name": "reasoning_orchestrator",
   "description": "Orchestrates various reasoning strategies with retry limits and loop prevention.",
+  "contract": {
+    "inputs": [
+      "problem"
+    ],
+    "outputs": [
+      "final_solution"
+    ]
+  },
   "requires": {
     "tools": [
       "reasoning_select",

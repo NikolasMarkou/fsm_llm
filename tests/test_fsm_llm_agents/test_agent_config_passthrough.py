@@ -9,7 +9,6 @@ import pytest
 from fsm_llm import API, LiteLLMInterface
 from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry, tool
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.reasoning import ReasoningEngine
 from fsm_llm.reasoning.strategy_files import load_fsm
 from fsm_llm.testing import MockLLM2Interface, ScriptedLLM
 
@@ -149,11 +148,8 @@ class TestInjectedInterfaceOwnsItsSettings:
         with pytest.raises(ValueError, match="seed"):
             agent._create_api(agent._fsm_for_run("t", None))
 
-    def test_the_reasoning_engine_builds_on_an_injected_interface(self):
-        # the strategy choice is a core classification, so the interface needs `complete`
+    def test_an_api_refuses_a_model_beside_an_injected_interface(self):
         injected = ScriptedLLM()
-        engine = ReasoningEngine(model="gpt-4o", llm_interface=injected)
-        assert engine.orchestrator.llm_interface is injected
         with pytest.raises(ValueError, match="model"):
             API.from_definition(
                 load_fsm("classifier"), model="gpt-4o", llm_interface=injected

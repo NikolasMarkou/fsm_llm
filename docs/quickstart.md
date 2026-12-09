@@ -269,15 +269,17 @@ async def main():
 asyncio.run(main())
 ```
 
-### Solve a Problem with the Reasoning Engine
+### Solve a Problem with Structured Reasoning
 
 ```python
-from fsm_llm.reasoning import ReasoningEngine
+from fsm_llm.reasoning import solve
 
-engine = ReasoningEngine(model="ollama_chat/qwen3.5:4b")
-solution, trace = engine.solve_problem("If all cats are mammals and Tom is a cat, what is Tom?")
-print(solution)
-print(trace["summary"])
+result = solve(
+    "If all cats are mammals and Tom is a cat, what is Tom?",
+    model="ollama_chat/qwen3.5:4b",
+)
+print(result.status.value, result.answer)
+print(result.detail.get("summary"))
 ```
 
 ## 7. Next Steps

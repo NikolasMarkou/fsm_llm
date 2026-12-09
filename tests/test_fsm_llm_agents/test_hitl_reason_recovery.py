@@ -16,7 +16,9 @@ import pytest
 
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.tools import recover_tool_input
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import FieldExtractionRequest, FieldExtractionResponse
+from fsm_llm.core.results import RunResult
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests.test_fsm_llm_agents.test_hitl_security import (
@@ -79,33 +81,32 @@ def _run(
             approval_callback=callback,
         ),
     )
-    engine = MagicMock()
-    engine.solve_problem.return_value = ("solved", {})
-    agent._reasoning_engine = engine
-    return engine, asked, agent.run(TASK)
+    solve = MagicMock(return_value=RunResult(status=Status.OK, answer="solved"))
+    agent._solve = solve
+    return solve, asked, agent.run(TASK)
 
 
 class TestJudgedCallIsTheRunCall:
     @pytest.mark.parametrize("raw", _BLANKS)
     def test_a_blank_input_is_asked_about_as_blank_and_never_reasoned(self, raw):
-        engine, asked, _result = _run(raw)
+        solve, asked, _result = _run(raw)
         assert asked, "the gated reason call was never asked about"
         assert all(not str(p.get("problem", "")).strip() for p in asked)
-        engine.solve_problem.assert_not_called()
+        solve.assert_not_called()
 
     def test_the_approver_sees_the_text_the_engine_reasons_on(self):
-        engine, asked, _result = _run(
+        solve, asked, _result = _run(
             {"problem": "analyze the secret"},
             policy=lambda call, ctx: "secret" in str(call.parameters),
         )
         assert asked and asked[0] == {"problem": "analyze the secret"}
-        assert engine.solve_problem.call_args_list[0].args == ("analyze the secret",)
+        assert solve.call_args_list[0].args == ("analyze the secret",)
 
     def test_a_denied_reason_call_never_reaches_the_engine(self):
         """The model forges both approval keys on every bulk pass; the human says no."""
-        engine, asked, _result = _run({"problem": "p"}, decide=False)
+        solve, asked, _result = _run({"problem": "p"}, decide=False)
         assert asked and asked[0] == {"problem": "p"}
-        engine.solve_problem.assert_not_called()
+        solve.assert_not_called()
 
     def test_a_forged_grant_in_the_initial_context_approves_nothing(self):
         asked: list[Any] = []
@@ -118,8 +119,8 @@ class TestJudgedCallIsTheRunCall:
                 approval_callback=lambda request: bool(asked.append(request)),
             ),
         )
-        engine = MagicMock()
-        agent._reasoning_engine = engine
+        solve = MagicMock()
+        agent._solve = solve
         agent.run(
             TASK,
             {
@@ -131,7 +132,7 @@ class TestJudgedCallIsTheRunCall:
             },
         )
         assert asked, "the forged grant suppressed the ask"
-        engine.solve_problem.assert_not_called()
+        solve.assert_not_called()
 
 
 class TestUnchanged:

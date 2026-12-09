@@ -2,14 +2,14 @@
 Method 1: Reasoning as Agent Tool
 ===================================
 
-Wraps ``ReasoningEngine.solve_problem()`` as a regular tool in a
+Wraps ``fsm_llm.reasoning.solve()`` as a regular tool in a
 ReactAgent. This is the simplest integration path -- zero library
 changes, pure application-level composition.
 
 Tools:
   - search: Simulates a web search
   - calculate: Evaluates math expressions
-  - reason: Invokes structured reasoning via ReasoningEngine
+  - reason: Invokes a structured reasoning solve
 
 Run:
     export OPENAI_API_KEY=your-key-here
@@ -27,9 +27,9 @@ from typing import Any
 
 from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry
 
-# Try to import reasoning engine
+# Try to import reasoning
 try:
-    from fsm_llm.reasoning import ReasoningEngine
+    from fsm_llm.reasoning import solve
 
     _HAS_REASONING = True
 except ImportError:
@@ -99,8 +99,7 @@ def calculate(params: dict) -> str:
 
 
 def _build_reason_tool(model: str) -> Callable[..., Any]:
-    """Build a reasoning tool function that wraps ReasoningEngine."""
-    engine = ReasoningEngine(model=model)
+    """Build a reasoning tool function that wraps a reasoning solve."""
 
     def reason(params: dict) -> str:
         """Use structured reasoning to analyze a complex problem."""
@@ -109,13 +108,13 @@ def _build_reason_tool(model: str) -> Callable[..., Any]:
             return "Error: No problem statement provided."
 
         try:
-            solution, trace_info = engine.solve_problem(problem)
-            reasoning_types = trace_info.get("reasoning_trace", {}).get(
-                "reasoning_types_used", ["unknown"]
-            )
-            return f"[Reasoning type: {reasoning_types}] {solution}"
+            result = solve(problem, model=model)
         except Exception as e:
             return f"Reasoning failed: {e}"
+        if result.answer is None:
+            return f"Reasoning failed: {result.detail.get('message')}"
+        kinds = result.detail["reasoning_trace"]["reasoning_types_used"]
+        return f"[Reasoning type: {kinds}] {result.answer}"
 
     return reason
 

@@ -1,7 +1,7 @@
 """Selection of a reasoning strategy over a registry (plan baa37f40, step 17, D-033, roadmap E3.4a).
 
 ``strategy_choices(registry)`` is the one function that decides which registered executables a solve
-may choose; ``ReasoningEngine(registry=)`` closes the orchestrator's ``choose.targets`` over it, a
+may choose; ``solve(registry=)`` closes the orchestrator's ``choose.targets`` over it, a
 user strategy is reached by ``preferred_reasoning_type`` and keeps its answer, an ineligible one is
 skipped with a WARNING naming why. Every row is scripted: no network.
 """
@@ -23,7 +23,6 @@ from fsm_llm.core.definitions.executable import Capability, Contract
 from fsm_llm.engine.executables import CodeBackedExecutable, ExecutableRegistry
 from fsm_llm.logging import logger
 from fsm_llm.reasoning import (
-    ReasoningEngine,
     ReasoningRegistryError,
     get_available_reasoning_types,
     primitives,
@@ -48,7 +47,7 @@ from fsm_llm.reasoning.strategy_files import (
 )
 from fsm_llm.reasoning.utilities import lookup_reasoning_type, map_reasoning_type
 
-from .test_engine_scripted import _PROBLEM, _VALID_SCRIPT, _ScriptedLLM
+from .test_engine_scripted import _PROBLEM, _VALID_SCRIPT, _engine, _ScriptedLLM
 from .test_executables import _script
 
 REPO = Path(__file__).resolve().parents[2]
@@ -374,59 +373,28 @@ class TestTheEngineTakesARegistry:
         ]
         assert choose["fallback"] == "reasoning.analytical"
         assert choose["targets_from"] == {"capability": "strategy"}
-        engine = ReasoningEngine(
-            model="mock", llm_interface=_ScriptedLLM(_VALID_SCRIPT), registry=registry
-        )
-        assert engine.registry is registry
 
-    def test_registry_is_an_explicit_parameter_never_swallowed_into_the_api(
-        self,
-    ) -> None:
-        engine = ReasoningEngine(
-            model="mock",
-            llm_interface=_ScriptedLLM(_VALID_SCRIPT),
-            registry=_registry(_document()),
-        )
-        assert "registry" not in engine.api_kwargs
-        assert "targets" not in engine.api_kwargs
-        assert not any(
-            "registry" in p for p in _signature_names(fsm_llm.API.from_definition)
-        )
-
-    def test_registry_and_targets_are_refused_when_they_are_not_what_they_claim(
-        self,
-    ) -> None:
-        llm = _ScriptedLLM(_VALID_SCRIPT)
+    def test_a_registry_that_is_not_one_is_refused_by_name(self) -> None:
         with pytest.raises(TypeError, match="registry"):
-            ReasoningEngine(model="mock", llm_interface=llm, registry=["not", "one"])
-        with pytest.raises(TypeError, match="registry="):
-            ReasoningEngine(
-                model="mock", llm_interface=llm, targets=strategy_registry()
-            )
+            _engine(_ScriptedLLM(_VALID_SCRIPT), registry=["not", "one"]).run()
 
-    def test_a_registry_without_analytical_fails_at_construction_named(self) -> None:
+    def test_a_registry_without_analytical_fails_before_any_call(self) -> None:
         registry = ExecutableRegistry()
         for name in STRATEGY_ORDER:
             if name != "analytical":
                 registry.register(_builtin(name))
+        llm = _ScriptedLLM(_VALID_SCRIPT)
         with pytest.raises(ReasoningRegistryError, match="analytical"):
-            ReasoningEngine(
-                model="mock",
-                llm_interface=_ScriptedLLM(_VALID_SCRIPT),
-                registry=registry,
-            )
+            _engine(llm, registry=registry).run()
+        assert llm.requests == [] and llm.completions == []
 
-    def test_a_registry_with_a_single_strategy_fails_at_construction_named(
-        self,
-    ) -> None:
+    def test_a_registry_with_a_single_strategy_fails_before_any_call(self) -> None:
         registry = ExecutableRegistry()
         registry.register(_builtin("analytical"))
+        llm = _ScriptedLLM(_VALID_SCRIPT)
         with pytest.raises(ReasoningRegistryError, match="two"):
-            ReasoningEngine(
-                model="mock",
-                llm_interface=_ScriptedLLM(_VALID_SCRIPT),
-                registry=registry,
-            )
+            _engine(llm, registry=registry).run()
+        assert llm.requests == [] and llm.completions == []
 
     def test_the_named_error_is_a_value_error_and_a_reasoning_error(self) -> None:
         from fsm_llm.reasoning import ReasoningError
@@ -440,16 +408,10 @@ def _builtin(name: str) -> Any:
     return next(e for e in builtin_executables() if e.id == strategy_id(name))
 
 
-def _signature_names(function: Any) -> list[str]:
-    import inspect
-
-    return list(inspect.signature(function).parameters)
-
-
 class TestAUserStrategyIsChosenAndKeepsItsAnswer:
     def _solve(self, registry: ExecutableRegistry, context: dict[str, Any]) -> Any:
         llm = _ScriptedLLM(_script_for_user_strategy())
-        engine = ReasoningEngine(model="mock", llm_interface=llm, registry=registry)
+        engine = _engine(llm, registry=registry)
         return engine, llm, engine.solve_problem(_PROBLEM, context)
 
     @pytest.mark.parametrize("spelling", ["pirate", "Arr"])
@@ -501,9 +463,8 @@ class TestAUserStrategyIsChosenAndKeepsItsAnswer:
         takes the fallback, and a caller's own ``classified_problem_type`` is written over."""
         chosen = replace(builtin_choices()[0], target_id="user.not_listed")
         monkeypatch.setattr(primitives, "strategy_for", lambda *_: chosen)
-        engine = ReasoningEngine(
-            model="mock",
-            llm_interface=_ScriptedLLM(_script_for_user_strategy()),
+        engine = _engine(
+            _ScriptedLLM(_script_for_user_strategy()),
             registry=_registry(_document()),
         )
         _solution, trace = engine.solve_problem(
@@ -527,9 +488,8 @@ class TestAStrategyMapCannotWriteAnOrchestratorKey:
         on the orchestrator's handler-only key)."""
         document = _document()
         document["body"]["strategy"]["results"][key] = "key_insights"
-        engine = ReasoningEngine(
-            model="mock",
-            llm_interface=_ScriptedLLM(_script_for_user_strategy()),
+        engine = _engine(
+            _ScriptedLLM(_script_for_user_strategy()),
             registry=_registry(document),
         )
         result: list[Any] = []
@@ -558,8 +518,6 @@ class TestNoTargetIsResolvedByAStringImport:
             and isinstance(node.func, (ast.Name, ast.Attribute))
         }
         assert not names & {"import_module", "__import__", "find_spec", "exec_module"}
-        # the engine module too: ids are registry keys only
-        engine_source = (REPO / "src/fsm_llm/reasoning/engine.py").read_text(
-            encoding="utf-8"
-        )
-        assert "importlib" not in engine_source and "__import__" not in engine_source
+        # the solving module too: ids are registry keys only
+        source = (REPO / "src/fsm_llm/reasoning/solving.py").read_text(encoding="utf-8")
+        assert "importlib" not in source and "__import__" not in source

@@ -492,11 +492,11 @@ class TestBudgetsAreCheckedWhenTheStepIsBuilt:
 
     def test_the_builtins_name_what_they_refuse(self) -> None:
         from fsm_llm.agents.executables import PatternExecutable
-        from fsm_llm.reasoning.executables import SolveExecutable
+        from fsm_llm.reasoning.executables import SOLVE_ID, builtin_executables
 
         registry = ExecutableRegistry()
         registry.register(PatternExecutable("debate"))
-        registry.register(SolveExecutable())
+        registry.register(next(e for e in builtin_executables() if e.id == SOLVE_ID))
         with pytest.raises(ValidationError, match="max_steps"):
             _step(registry, "debate", max_steps=3)
         _step(registry, "debate", max_seconds=3.0)

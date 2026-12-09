@@ -27,7 +27,9 @@ from fsm_llm.agents.parallel_react import ParallelReactAgent
 from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.rewoo import REWOOAgent
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import CompletionResponse, ModelToolCall
+from fsm_llm.core.results import RunResult
 from fsm_llm.logging import logger
 from fsm_llm.memory import BUFFER_CORE, BUFFER_METADATA, WorkingMemory
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
@@ -298,12 +300,12 @@ class TestSiblingExecutors:
         )
         problems: list[str] = []
 
-        def solve(text: str) -> tuple[str, dict[str, Any]]:
+        def solve(text: str) -> RunResult:
             problems.append(text)
-            return "solved", {}
+            return RunResult(status=Status.OK, answer="solved")
 
         with (
-            patch.object(agent._reasoning_engine, "solve_problem", side_effect=solve),
+            patch.object(agent, "_solve", side_effect=solve),
             _Capture() as lines,
         ):
             result = agent.run("Question")

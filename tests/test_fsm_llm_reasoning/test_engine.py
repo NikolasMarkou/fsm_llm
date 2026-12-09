@@ -33,8 +33,8 @@ class TestReasoningUtils:
         assert map_reasoning_type("unknown") == "analytical"  # default
 
 
-class TestReasoningEngine:
-    """Test main reasoning engine."""
+class TestReasoningSolve:
+    """The choice, the validator and the trace of a solve."""
 
     def test_reasoning_type_enum(self):
         """Test ReasoningType enum."""
@@ -199,13 +199,13 @@ class TestMalformedUserMessage:
     be malformed.
     """
 
-    def test_engine_sends_no_synthetic_message(self):
-        """No ``converse(`` call and no "Continue reasoning" text in the engine."""
+    def test_the_solve_sends_no_synthetic_message(self):
+        """No ``converse(`` call and no "Continue reasoning" text in the solve."""
         import inspect
 
-        from fsm_llm.reasoning import engine
+        from fsm_llm.reasoning import solving
 
-        source = inspect.getsource(engine)
+        source = inspect.getsource(solving)
         assert "converse(" not in source
         assert "Continue reasoning" not in source
         assert "Continue:" not in source

@@ -35,6 +35,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -63,7 +64,7 @@ from fsm_llm.eval import __main__ as eval_cli
 from fsm_llm.llm import interface_model, resolve_model
 from fsm_llm.monitor import InstanceManager
 from fsm_llm.monitor.definitions import StubToolConfig
-from fsm_llm.reasoning import ReasoningEngine
+from fsm_llm.reasoning import solve
 from fsm_llm.simulation import Simulator
 from fsm_llm.synthesis import (
     FSMSynthesizer,
@@ -313,8 +314,8 @@ def _eval_run_dataset_factory(tmp_path: Path) -> None:
     assert report.model
 
 
-def _reasoning_engine_injected(tmp_path: Path) -> None:
-    ReasoningEngine(llm_interface=_double())
+def _reasoning_solve_injected(tmp_path: Path) -> None:
+    solve("p", llm_interface=_double(), max_steps=1)
 
 
 def _workflows_agent_step(tmp_path: Path) -> None:
@@ -366,8 +367,8 @@ def _agents_context_with_a_double(tmp_path: Path) -> None:
 
 
 def _reasoning_context_with_a_double(tmp_path: Path) -> None:
-    """Plan 7efd5cb4 D-009: `context=` supplies the interface of an engine."""
-    ReasoningEngine(context=RunContext(llm_interface=_double())).close()
+    """Plan 7efd5cb4 D-009: `context=` supplies the interface of a solve."""
+    solve("p", context=RunContext(llm_interface=_double()), max_steps=1)
 
 
 def _core_api_context_with_a_double(tmp_path: Path) -> None:
@@ -421,14 +422,14 @@ _NO_MODEL_NEEDED: dict[str, Any] = {
     "agents: a preset agent with a named model": _preset_agent_named,
     "eval: run_cases(llm_interface_factory=)": _eval_run_cases_factory,
     "eval: run_dataset(llm_interface_factory=)": _eval_run_dataset_factory,
-    "reasoning: ReasoningEngine(llm_interface=)": _reasoning_engine_injected,
+    "reasoning: solve(llm_interface=)": _reasoning_solve_injected,
     "workflows: AgentStep around an injected agent": _workflows_agent_step,
     "monitor: InstanceManager, attach_api, launch_workflow": _monitor_construction,
     "synthesis: FSMSynthesizer(injected llm)": _synthesis_synthesizer_injected,
     "synthesis: SynthesizeExecutor, create_procedure_tools, Simulator": (
         _synthesis_executor_and_tools
     ),
-    "reasoning: ReasoningEngine(context=) on a context's double": (
+    "reasoning: solve(context=) on a context's double": (
         _reasoning_context_with_a_double
     ),
     "agents: run() of react and debate on a double": _agents_run_with_a_double,
@@ -575,12 +576,12 @@ def _need_preset_agent_context_without_interface(tmp_path: Path) -> None:
     )
 
 
-def _need_reasoning_engine(tmp_path: Path) -> None:
-    ReasoningEngine()
+def _need_reasoning_solve(tmp_path: Path) -> None:
+    solve("p")
 
 
-def _need_reasoning_engine_context_without_interface(tmp_path: Path) -> None:
-    ReasoningEngine(context=RunContext())
+def _need_reasoning_solve_context_without_interface(tmp_path: Path) -> None:
+    solve("p", context=RunContext())
 
 
 def _need_api_context_without_interface(tmp_path: Path) -> None:
@@ -627,9 +628,9 @@ _MODEL_REQUIRED: dict[str, Any] = {
     "agents: a preset agent with a context that names no interface": (
         _need_preset_agent_context_without_interface
     ),
-    "reasoning: ReasoningEngine()": _need_reasoning_engine,
-    "reasoning: ReasoningEngine(context=RunContext()) names no interface": (
-        _need_reasoning_engine_context_without_interface
+    "reasoning: solve()": _need_reasoning_solve,
+    "reasoning: solve(context=RunContext()) names no interface": (
+        _need_reasoning_solve_context_without_interface
     ),
     "core: API(context=RunContext()) names no interface": (
         _need_api_context_without_interface
@@ -851,7 +852,11 @@ def _agent_config_model(model: str | None) -> str | None:
 
 
 def _reasoning_model(model: str | None) -> str | None:
-    return ReasoningEngine(model=model).model
+    """The model a solve builds its ``API`` with."""
+    with patch.object(API, "from_definition", side_effect=RuntimeError) as build:
+        with pytest.raises(RuntimeError):
+            solve("p", model=model)
+    return build.call_args.kwargs["model"]
 
 
 def _eval_label(model: str | None) -> str:
@@ -864,7 +869,7 @@ _PRECEDENCE = {
     "core: API": _api_model,
     "core: Classifier": _classifier_model,
     "agents: AgentConfig": _agent_config_model,
-    "reasoning: ReasoningEngine": _reasoning_model,
+    "reasoning: solve": _reasoning_model,
     "eval: the run label": _eval_label,
 }
 

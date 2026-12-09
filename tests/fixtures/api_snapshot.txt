@@ -1940,11 +1940,6 @@ fsm_llm.monitor.app FastAPI
 fsm_llm.monitor.configure def(*, manager: InstanceManager | None = None, cors_origins: list[str] | None = None, api_key: str | None = None, trusted_hosts: list[str] | None = None) -> None
 fsm_llm.monitor.model_to_dict def(obj: Any) -> dict[str, Any] | None
 # fsm_llm.reasoning
-fsm_llm.reasoning.ReasoningEngine class
-  def __init__(self, model: str | None = None, *, registry: ExecutableRegistry | None = None, context: RunContext | None = None, **kwargs)
-  def close(self) -> None
-  def solve_problem(self, problem: str, initial_context: dict[str, Any] | None = None, *, max_steps: int | None = None, max_seconds: float | None = None) -> tuple[str, dict[str, Any]]
-  def solve_problem_stream(self, problem: str, initial_context: dict[str, Any] | None = None, *, max_steps: int | None = None, max_seconds: float | None = None) -> SolveStream
 fsm_llm.reasoning.ReasoningError class(FSMError)
 fsm_llm.reasoning.ReasoningExecutionError class(ReasoningError)
   def __init__(self, message: str, reasoning_type: str | None = None, **kwargs)
@@ -1959,11 +1954,9 @@ fsm_llm.reasoning.ReasoningType class(str, Enum)
   ReasoningType.CREATIVE = 'creative'
   ReasoningType.CRITICAL = 'critical'
   ReasoningType.HYBRID = 'hybrid'
-fsm_llm.reasoning.SolveStream class(Iterator)
-  def __init__(self, solve: Generator[str, None, SolveResult]) -> None
-  def close(self) -> None
-  def result(self) -> SolveResult
+fsm_llm.reasoning.asolve def(problem: str, *, registry: ExecutableRegistry | None = None, context: RunContext | None = None, model: str | None = None, llm_interface: LLMInterface | None = None, initial_context: Mapping[str, Any] | None = None, max_steps: int | None = None, max_seconds: float | None = None) -> RunResult
 fsm_llm.reasoning.get_available_reasoning_types def(*, registry: ExecutableRegistry | None = None) -> dict[str, str]
+fsm_llm.reasoning.solve def(problem: str, **options: Any) -> RunResult
 # fsm_llm.simulation
 fsm_llm.simulation.Budget class
   def __init__(self, meter: Callable[[], int], clock: Callable[[], float], max_seconds: float, max_calls: int, start: float, calls0: int) -> None

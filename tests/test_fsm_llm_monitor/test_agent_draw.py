@@ -92,7 +92,7 @@ class TestEveryDrawableIdDrawsTheParentGolden:
 
 
 class TestNothingToDrawIsAFixed404:
-    @pytest.mark.parametrize("agent_id", ["swarm", "reasoning.solve"])
+    @pytest.mark.parametrize("agent_id", ["swarm"])
     def test_a_listed_id_with_no_preview_is_404_not_an_empty_graph(self, agent_id):
         resp = _client().get(URL, params={"agent_type": agent_id})
         assert resp.status_code == 404
@@ -102,6 +102,7 @@ class TestNothingToDrawIsAFixed404:
         "agent_id",
         [
             "nope",
+            "reasoning.solve",  # an `fsm` document, not a pattern: not listed
             "ReactAgent",
             "React",
             " react",

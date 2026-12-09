@@ -181,71 +181,45 @@ class TestALedgerStopIsDecidedByIdentity:
 
 @pytest.mark.usefixtures("no_model")
 class TestTheReasoningRunnersReadTheLedgerByIdentity:
-    """17.1 for the reasoning engine, its executable and the reason tool."""
+    """17.1 for the reasoning solve and its executable."""
 
-    def test_the_orchestrators_own_180_steps_beside_a_spent_ledger_keep_their_text(
-        self, solve_rig: Any, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize("how", ["solve", "executable"])
+    @pytest.mark.parametrize("refused", [False, True], ids=["own", "ledger"])
+    def test_the_ledger_is_named_only_for_its_own_refusal(
+        self,
+        refused: bool,
+        how: str,
+        solve_rig: Any,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Kills M37: the message of an unfinished solve says `shared run budget` for the
-        orchestrator's OWN error because the ledger is spent."""
-        from fsm_llm.reasoning import ReasoningExecutionError
-
-        r = solve_rig(budget=RunBudget(max_steps=50))
-
-        def own(conversation_id: str, **kwargs: Any) -> Any:
-            while r.ctx.budget_spent() is None:
-                r.ctx.budget.charge()  # type: ignore[union-attr]
-            raise RunBudgetExceededError("steps", 180, 180)
-
-        monkeypatch.setattr(r.engine.orchestrator, "run_until_terminal", own)
-        with pytest.raises(ReasoningExecutionError) as caught:
-            r.solve()
-        assert "within 180 steps" in str(caught.value)
-        assert "shared run budget" not in str(caught.value)
-
-    def test_the_solve_executable_adds_the_ledger_only_for_its_refusal(
-        self, solve_rig: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Kills M42: `SolveExecutable._mapped` adds the fact to the engine's own budget error."""
+        """Kills M37 and M42: `shared_budget` added to the run's OWN budget error because
+        the ledger is spent."""
+        from fsm_llm import API
         from fsm_llm.engine.executables import ExecutableRegistry
-        from fsm_llm.reasoning import ReasoningEngine, ReasoningExecutionError
         from fsm_llm.reasoning.executables import SOLVE_ID
         from tests.test_fsm_llm_reasoning import test_engine_scripted as sc
 
-        r = solve_rig(budget=RunBudget(max_steps=50))
-        registry = ExecutableRegistry()
-        registry.load_sources()
+        budget = RunBudget(max_steps=2)
+        r = solve_rig(budget=budget)
 
-        def stop(cause: Any) -> Any:
-            def solve(self: Any, *a: Any, **k: Any) -> Any:
-                while r.ctx.budget_spent() is None:
-                    r.ctx.budget.charge()  # type: ignore[union-attr]
-                raise ReasoningExecutionError("did not finish") from cause()
+        async def stop(self: Any, conversation_id: str, **kwargs: Any) -> Any:
+            while r.ctx.budget_spent() is None:
+                budget.charge()
+            raise (
+                refusal_of(budget)
+                if refused
+                else RunBudgetExceededError("steps", 170, 170)
+            )
 
-            return solve
-
-        fresh = lambda: RunContext(  # noqa: E731
-            llm_interface=r.llm, budget=RunBudget(max_steps=2)
-        )
-        own = fresh()
-        r.ctx = own
-        monkeypatch.setattr(
-            ReasoningEngine,
-            "solve_problem",
-            stop(lambda: RunBudgetExceededError("steps", 170, 170)),
-        )
-        result = registry.get(SOLVE_ID).run({"problem": sc._PROBLEM}, context=own)
-        assert (result.detail["budget"], result.detail["limit"]) == ("steps", 170)
-        assert "shared_budget" not in result.detail
-        real = fresh()
-        r.ctx = real
-        monkeypatch.setattr(
-            ReasoningEngine,
-            "solve_problem",
-            stop(lambda: refusal_of(real.budget)),  # type: ignore[arg-type]
-        )
-        result = registry.get(SOLVE_ID).run({"problem": sc._PROBLEM}, context=real)
-        assert result.detail["shared_budget"] == "steps"
+        monkeypatch.setattr(API, "arun_until_terminal", stop)
+        if how == "solve":
+            result = r.solve()
+        else:
+            registry = ExecutableRegistry()
+            registry.load_sources()
+            result = registry.get(SOLVE_ID).run({"problem": sc._PROBLEM}, context=r.ctx)
+        assert result.detail["limit"] == (2 if refused else 170)
+        assert result.detail.get("shared_budget") == ("steps" if refused else None)
 
 
 class TestTheOfferOfAnEndedFrameIsNoStep:

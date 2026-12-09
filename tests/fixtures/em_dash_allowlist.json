@@ -40,7 +40,7 @@
  "examples/meta/build_agent/run.py": 1,
  "examples/meta/meta_from_spec/run.py": 3,
  "examples/reasoning/math_tutor/fsm.json": 4,
- "examples/reasoning/math_tutor/run.py": 2,
+ "examples/reasoning/math_tutor/run.py": 1,
  "examples/workflows/conditional_branching/run.py": 2,
  "examples/workflows/customer_onboarding/run.py": 1,
  "examples/workflows/loan_processing/run.py": 1,

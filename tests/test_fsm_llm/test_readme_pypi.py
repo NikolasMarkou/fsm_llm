@@ -217,12 +217,12 @@ class TestTheReadmeNamesAreTrue:
         named -= {"AgentGraph"}
         assert named == set(PATTERN_AGENTS.list())
 
-    def test_the_readme_names_the_reasoning_engine(self, readme):
-        from fsm_llm.reasoning import ReasoningEngine
+    def test_the_readme_names_the_reasoning_solve(self, readme):
+        import fsm_llm.reasoning
 
         assert "reasoning strategies" in readme
-        assert "ReasoningEngine.solve_problem" in readme
-        assert hasattr(ReasoningEngine, "solve_problem")
+        assert "fsm_llm.reasoning.solve" in readme
+        assert callable(fsm_llm.reasoning.solve)
 
     def test_every_reasoning_strategy_the_readme_names_exists(self, readme):
         assert _unknown_strategies(readme) == set()
@@ -406,7 +406,7 @@ class TestWhatTheReadmePointsToIsThere:
             "Settings, Hooks and Mistakes",
             "Create an Agent in One Line",
             "Run a Workflow (No LLM Needed)",
-            "Solve a Problem with the Reasoning Engine",
+            "Solve a Problem with Structured Reasoning",
         ):
             assert f"### {heading}\n" in text, heading
 

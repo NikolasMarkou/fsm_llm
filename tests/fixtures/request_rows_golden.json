@@ -49,7 +49,7 @@
    {
     "call": "complete",
     "label": "complete",
-    "sha256": "18a381e530dac16df0729820302a030e1364fa99fceff9358e6c87ee7fb425f2"
+    "sha256": "89a25bac25c27136731b491c444e53b94c200eec10e3d914f9f21e5b83a04e95"
    }
   ],
   "result": {
@@ -412,6 +412,7 @@
     "ok"
    ],
    "solution": "The argument is valid: Socrates is mortal.",
+   "status": "ok",
    "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: abductive\n- Confidence: 100.00%",
    "types": [
     "abductive"
@@ -755,6 +756,7 @@
     "ok"
    ],
    "solution": "The argument is valid: Socrates is mortal.",
+   "status": "ok",
    "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: analogical\n- Confidence: 100.00%",
    "types": [
     "analogical"
@@ -1052,6 +1054,7 @@
     "ok"
    ],
    "solution": "The argument is valid: Socrates is mortal.",
+   "status": "ok",
    "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: creative\n- Confidence: 100.00%",
    "types": [
     "creative"
@@ -1375,6 +1378,7 @@
     "ok"
    ],
    "solution": "The argument is valid: Socrates is mortal.",
+   "status": "ok",
    "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: critical\n- Confidence: 100.00%",
    "types": [
     "critical"
@@ -1730,6 +1734,7 @@
     "ok"
    ],
    "solution": "The argument is valid: Socrates is mortal.",
+   "status": "ok",
    "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: hybrid\n- Confidence: 100.00%",
    "types": [
     "hybrid"
@@ -2032,6 +2037,7 @@
     "ok"
    ],
    "solution": "The argument is valid: Socrates is mortal.",
+   "status": "ok",
    "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: inductive\n- Confidence: 100.00%",
    "types": [
     "inductive"
@@ -2268,7 +2274,7 @@
   "result": {
    "answer": "The argument is valid: Socrates is mortal.",
    "detail": {
-    "kind": "pattern",
+    "kind": "fsm",
     "reasoning_trace": {
      "final_confidence": 1.0,
      "reasoning_types_used": [
@@ -2286,11 +2292,11 @@
     "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: deductive\n- Confidence: 100.00%"
    },
    "identity": {
-    "instance_identity": null,
-    "template_identity": "e7163fabd99b0f454a0beb1cb1274467cb827ea09f1a54bcad1a6a524277099e"
+    "instance_identity": "7044293756370fbda64748248fb75a8cf8880e4b41d5d1d18a933f62f74cfe2a",
+    "template_identity": "59955f2e0b40c4f2fca2a49112364ab1e50d1c2e60d8c93eb44f7f3d8e847eb0"
    },
    "outputs": {
-    "solution": "The argument is valid: Socrates is mortal."
+    "final_solution": "The argument is valid: Socrates is mortal."
    },
    "reason": null,
    "status": "ok"
@@ -2564,7 +2570,7 @@
   "result": {
    "answer": "The argument is valid: Socrates is mortal.",
    "detail": {
-    "kind": "pattern",
+    "kind": "fsm",
     "reasoning_trace": {
      "final_confidence": 1.0,
      "reasoning_types_used": [
@@ -2582,11 +2588,11 @@
     "summary": "Reasoning Summary:\n- Total steps: 5\n- Reasoning types: critical\n- Confidence: 100.00%"
    },
    "identity": {
-    "instance_identity": null,
-    "template_identity": "e7163fabd99b0f454a0beb1cb1274467cb827ea09f1a54bcad1a6a524277099e"
+    "instance_identity": "7044293756370fbda64748248fb75a8cf8880e4b41d5d1d18a933f62f74cfe2a",
+    "template_identity": "59955f2e0b40c4f2fca2a49112364ab1e50d1c2e60d8c93eb44f7f3d8e847eb0"
    },
    "outputs": {
-    "solution": "The argument is valid: Socrates is mortal."
+    "final_solution": "The argument is valid: Socrates is mortal."
    },
    "reason": null,
    "status": "ok"

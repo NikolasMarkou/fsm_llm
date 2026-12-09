@@ -40,6 +40,8 @@ An eighth deliberate delta (plan e2f26d0e step 6.3, D-015 of that plan): the rea
 
 A ninth deliberate delta (plan e2f26d0e step 6.4, D-017 of that plan): the classifier is a frame of the solve's own run, and the choice and the validator are private primitives. Nine cases were rewritten in place from the tree, and only those: `PG-adapters` `solve_ok` and `solve_budget` and every case of `PG-reasoning`. A solve is one run loop (there was a second one for the classifier) over one conversation tree, its default budget is 180 (170), the log holds the classifier push and the primitive calls and no `handler` record, `reasoning_trace.steps` is a list of state names, the classifier replies are replies of the solve, and a spent classifier budget is a failed step of the solve.
 
+A tenth deliberate delta (plan e2f26d0e step 6.5, D-018 of that plan): `ReasoningEngine` is gone and a solve is `solve`. `PG-reasoning` `stream_ok` was removed (no streaming solve); the other `PG-reasoning` cases lost `default_steps`, gained `result.status`, show a hooked run loop (`runs[0].hook`, `steps`), and the two spent budgets are results where they were errors; the three `solve_*` cases of `PG-adapters` show kind `fsm`, both identities and the output name `final_solution`. Every request hash and event is equal.
+
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
 acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
 ``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a
@@ -134,27 +136,19 @@ class TestTheGoldenIsNotVacuous:
         assert agent["react_stream"]["result"]["chunks"]
         assert agent["react_ok"]["runs"][0]["hook"] is True
 
-    def test_the_reasoning_section_reached_the_solve_and_both_budget_errors(
+    def test_the_reasoning_section_reached_the_solve_and_both_spent_budgets(
         self,
     ) -> None:
         reasoning = GOLDEN["PG-reasoning"]
         assert reasoning["deductive_ok"]["result"]["visited"][-1] == "final_answer"
         assert reasoning["calculator_ok"]["result"]["solution"] == "36"
-        assert "within 7 steps" in reasoning["never_ending_7"]["error"]["message"]
-        assert reasoning["never_ending_7"]["error"]["details"] == [
-            "conversation_id",
-            "partial_context",
-            "responses_so_far",
-        ]
-        assert reasoning["classifier_budget"]["error"]["message"] == (
+        never_ending = reasoning["never_ending_7"]["result"]
+        assert (never_ending["reason"], never_ending["limit"]) == ("budget_spent", 7)
+        assert never_ending["partial_keys"]
+        assert reasoning["classifier_budget"]["result"]["message"] == (
             "Reasoning execution failed in state 'classify': aborted/budget_spent"
         )
-
-    def test_the_solve_loop_has_no_hook_and_its_stream_has_one(self) -> None:
-        reasoning = GOLDEN["PG-reasoning"]
-        assert [r["hook"] for r in reasoning["deductive_ok"]["runs"]] == [False]
-        assert reasoning["stream_ok"]["runs"][0]["hook"] is True
-        assert reasoning["stream_ok"]["runs"][0]["steps"]
+        assert [r["hook"] for r in reasoning["deductive_ok"]["runs"]] == [True]
 
     def test_the_workflow_and_adapter_sections_reached_their_outcomes(self) -> None:
         workflow = GOLDEN["PG-workflow"]
@@ -677,19 +671,18 @@ class TestAgentUnderContext:
         with pytest.raises(RunCancelledError):
             holder.raise_if_set()
 
-    def test_the_reasoning_react_inner_engine_gets_the_adopted_interface_and_log(
+    def test_the_reasoning_react_inner_solve_gets_the_adopted_interface_and_log(
         self, tmp_path: Path
     ) -> None:
-        """The inner engine takes the adopted interface and log (the context itself: step 6, below)."""
+        """The inner solve takes the adopted interface and log."""
         from fsm_llm import agents as A
         from tests import pattern_runs as pr
 
         r = _Rig(tmp_path)
         agent = A.ReasoningReactAgent(pr._tools(), config=pr._config(), context=r.ctx)
         assert agent._api_kwargs["llm_interface"] is r.model
-        engine_kwargs = agent._reasoning_engine.api_kwargs
-        assert engine_kwargs["llm_interface"] is r.model
-        assert engine_kwargs["event_log"] is r.log and "context" not in engine_kwargs
+        assert agent._solve_context.llm_interface is r.model
+        assert agent._solve_context.event_log is r.log
 
 
 @pytest.mark.usefixtures("no_model")
@@ -735,15 +728,16 @@ class TestAgentContextHoldsNoGrant:
 
 # ---- the reasoning engine (plan 7efd5cb4 step 6, D-009) ----------------------------------------
 
+from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import RunBudgetExceededError
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import (
     CancelToken,
     RunBudget,
     RunCancelledError,
     RunContext,
 )
-from fsm_llm.engine.executables.code_backed import cause_chain
-from fsm_llm.reasoning import ReasoningEngine, ReasoningExecutionError
+from fsm_llm.reasoning import ReasoningExecutionError, asolve, solve
 from tests.test_fsm_llm_reasoning import test_engine_scripted as sc
 
 
@@ -761,7 +755,7 @@ class _Stopper(sc._ScriptedLLM):
 
 
 class _Solve:
-    """One context over a scripted solve double and an ``EventLog`` OBJECT, and its engine."""
+    """One context over a scripted solve double and an ``EventLog`` OBJECT."""
 
     def __init__(
         self,
@@ -779,7 +773,7 @@ class _Solve:
         self.ctx = RunContext(
             llm_interface=self.llm, event_log=self.log, cancel=self.token, **context
         )
-        self.engine = ReasoningEngine(context=self.ctx)
+        self.apis: list[Any] = []
 
     @property
     def calls(self) -> int:
@@ -797,17 +791,18 @@ class _Solve:
         return rig.requests_paired(self.log)
 
     def idle(self) -> bool:
-        return rig.engine_idle(self.engine)
+        return rig.apis_idle(self.apis)
 
-    def solve(self, how: str = "solve", **limits: Any) -> Any:
-        if how == "solve":
-            return self.engine.solve_problem(sc._PROBLEM, **limits)
-        stream = self.engine.solve_problem_stream(sc._PROBLEM, **limits)
-        list(stream)
-        return stream.result()
+    def solve(self, how: str = "sync", **limits: Any) -> RunResult:
+        with rig.solve_apis() as apis:
+            try:
+                if how == "sync":
+                    return solve(sc._PROBLEM, context=self.ctx, **limits)
+                return asyncio.run(asolve(sc._PROBLEM, context=self.ctx, **limits))
+            finally:
+                self.apis += apis
 
     def close(self) -> None:
-        self.engine.close()
         self.log.close()
 
 
@@ -824,33 +819,38 @@ def solve_rig(tmp_path: Path) -> Any:
         r.close()
 
 
-def _solve_chain(error: BaseException) -> list[type[BaseException]]:
-    return [type(c) for c in cause_chain(error)]
+def _ended(result: RunResult) -> tuple[Status, Reason | None]:
+    return result.status, result.reason
+
+
+_CANCELLED = (Status.ABORTED, Reason.CANCELLED)
+_SPENT = (Status.ABORTED, Reason.BUDGET_SPENT)
+_HOW = pytest.mark.parametrize("how", ["sync", "async"])
 
 
 @pytest.mark.usefixtures("no_model")
 class TestReasoningUnderContext:
-    """ONE log, ONE cancel, ONE budget for ``ReasoningEngine(context=)`` (D-009)."""
+    """ONE log, ONE cancel, ONE budget for ``solve(context=)`` (D-009)."""
 
     def test_one_log_holds_the_solve_and_the_double_of_the_context(
         self, solve_rig: Any
     ) -> None:
         """Kills: the context ignored (no model resolves, the log is not shared)."""
         r = solve_rig()
-        solution, info = r.solve()
-        assert solution == sc._VALID_SCRIPT["final_solution"] and r.llm.requests
+        result = r.solve()
+        assert result.answer == sc._VALID_SCRIPT["final_solution"] and r.llm.requests
         assert len(r.log.conversation_ids()) == 1  # one tree: the frames are in it
         assert "llm/request" in r.types() and r.paired()
-        assert info["reasoning_trace"]["steps"] and r.idle()
+        assert result.detail["reasoning_trace"]["steps"] and r.idle()
 
-    @pytest.mark.parametrize("how", ["solve", "stream"])
+    @_HOW
     @pytest.mark.parametrize(
         "script", [sc._VALID_SCRIPT, sc._CALC_SCRIPT], ids=["deductive", "calculator"]
     )
     def test_the_run_loop_is_hooked_and_the_ledger_counts_every_step(
         self, how: str, script: dict[str, Any], solve_rig: Any
     ) -> None:
-        """Kills: the stream unhooked, a charge per call. One loop runs the orchestrator and
+        """Kills: the run unhooked, a charge per call. One loop runs the orchestrator and
         the frames it pushes."""
         r = solve_rig(script, budget=RunBudget())
         with rig.HookSpy() as spy:
@@ -860,20 +860,17 @@ class TestReasoningUnderContext:
         ]
         assert r.taken == 14
 
-    @pytest.mark.parametrize("how", ["solve", "stream"])
+    @_HOW
     def test_a_set_token_ends_the_solve_before_any_model_call(
         self, how: str, solve_rig: Any
     ) -> None:
         """Kills: the pre-check dropped (the greeting is spent), the context ignored."""
         r = solve_rig(budget=RunBudget())
         r.token.cancel()
-        with pytest.raises(ReasoningExecutionError) as caught:
-            r.solve(how)
-        assert RunCancelledError in _solve_chain(caught.value)
-        assert r.calls == 0 and r.taken == 0 and r.idle()
-        r.close()  # still closable
+        assert _ended(r.solve(how)) == _CANCELLED
+        assert r.calls == 0 and r.taken == 0 and r.apis == []
 
-    @pytest.mark.parametrize("how", ["solve", "stream"])
+    @_HOW
     @pytest.mark.parametrize(
         ("field", "taken", "calls"),
         [
@@ -891,21 +888,15 @@ class TestReasoningUnderContext:
         calls: int,
         solve_rig: Any,
     ) -> None:
-        """Kills: the hook not passed (to the run loop, to the stream), the cancel
-        swallowed (a tuple returned), `_end_quietly` skipped (a conversation or a strategy frame
-        left active). The step in flight ends, then no model call; the NEXT solve on the dead
-        context ends at its first check and the engine stays closable."""
+        """Kills: the hook not passed to the run loop, the cancel swallowed (an answer
+        returned), a conversation or a strategy frame left active. The step in flight ends,
+        then no model call; the NEXT solve on the dead context ends at its first check."""
         r = solve_rig(budget=RunBudget(), stop_at=field)
-        with pytest.raises(ReasoningExecutionError) as caught:
-            r.solve(how)
-        chain = _solve_chain(caught.value)
-        assert RunCancelledError in chain
+        assert _ended(r.solve(how)) == _CANCELLED
         assert (r.taken, r.calls) == (taken, calls)
         assert r.idle() and r.paired()
-        with pytest.raises(ReasoningExecutionError, match="cancelled before"):
-            r.solve(how)
+        assert _ended(r.solve(how)) == _CANCELLED
         assert (r.taken, r.calls) == (taken, calls)
-        r.close()
 
     @pytest.mark.parametrize("limit", [3, 9], ids=["in_the_classifier", "later"])
     def test_a_ledger_smaller_than_the_solve_reads_as_the_shared_budget(
@@ -914,19 +905,12 @@ class TestReasoningUnderContext:
         """Kills: the ledger error mislabelled as the 180-step ceiling or as the classifier's own
         10 steps. The count is exact and unchanged by the refusal."""
         r = solve_rig(budget=RunBudget(max_steps=limit))
-        with pytest.raises(
-            ReasoningExecutionError, match="shared run budget"
-        ) as caught:
-            r.solve()
-        spent = next(
-            c
-            for c in cause_chain(caught.value)
-            if isinstance(c, RunBudgetExceededError)
-        )
-        assert (spent.budget, spent.limit) == ("steps", limit)
+        result = r.solve()
+        detail = result.detail
+        assert _ended(result) == _SPENT and detail["shared_budget"] == "steps"
+        assert (detail["budget"], detail["limit"]) == ("steps", limit)
         assert r.taken == limit and r.ctx.budget_spent() == "steps"
-        assert "180" not in str(caught.value)
-        assert caught.value.details["partial_context"] is not None
+        assert detail["partial_context"] is not None
         assert r.idle() and r.paired()
 
     def test_a_seconds_ledger_is_the_shared_budget_too(
@@ -936,38 +920,28 @@ class TestReasoningUnderContext:
         monkeypatch.setattr("fsm_llm.engine.fsm.budget._monotonic", clock)
         r = solve_rig(budget=RunBudget(max_seconds=5.0), stop_at="conclusion")
         r.llm.on_field = lambda: setattr(clock, "now", clock.now + 100.0)
-        with pytest.raises(
-            ReasoningExecutionError, match="shared run budget"
-        ) as caught:
-            r.solve()
-        spent = next(
-            c
-            for c in cause_chain(caught.value)
-            if isinstance(c, RunBudgetExceededError)
-        )
-        assert (spent.budget, spent.limit) == ("seconds", 5.0)
+        result = r.solve()
+        detail = result.detail
+        assert _ended(result) == _SPENT and detail["shared_budget"] == "seconds"
+        assert (detail["budget"], detail["limit"]) == ("seconds", 5.0)
         assert r.ctx.budget_spent() == "seconds" and r.idle()
 
     def test_the_classifiers_own_budget_is_not_the_ledgers(
-        self, tmp_path: Path
+        self, solve_rig: Any
     ) -> None:
         """An unspent ledger changes nothing about the classifier call's own spent budget."""
+        r = solve_rig(budget=RunBudget(max_steps=1000))
         with rig.classifier_budget(1):
-            r = _Solve(tmp_path / "own", None, budget=RunBudget(max_steps=1000))
-        try:
-            with pytest.raises(
-                ReasoningExecutionError, match="'classify': aborted/budget_spent"
-            ):
-                r.solve()
-            assert r.ctx.budget_spent() is None and r.idle()
-        finally:
-            r.close()
+            result = r.solve()
+        assert _ended(result) == _SPENT
+        assert "'classify': aborted/budget_spent" in result.detail["message"]
+        assert "shared_budget" not in result.detail
+        assert r.ctx.budget_spent() is None and r.idle()
 
     def test_a_cancel_reaches_the_solve_of_a_reasoning_executable(
         self, solve_rig: Any
     ) -> None:
-        """The executable path: a real engine, a token set inside the classifier."""
-        from fsm_llm.core.codes import Reason, Status
+        """The executable path: a real solve, a token set inside the classifier."""
         from fsm_llm.engine.executables import ExecutableRegistry
         from fsm_llm.reasoning.executables import SOLVE_ID
 
@@ -975,16 +949,15 @@ class TestReasoningUnderContext:
         registry = ExecutableRegistry()
         registry.load_sources()
         result = registry.get(SOLVE_ID).run({"problem": sc._PROBLEM}, context=r.ctx)
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
+        assert _ended(result) == _CANCELLED
         assert (r.taken, r.calls) == (3, 15) and r.paired()
         again = registry.get(SOLVE_ID).run({"problem": sc._PROBLEM}, context=r.ctx)
-        assert (again.status, again.reason) == (Status.ABORTED, Reason.CANCELLED)
+        assert _ended(again) == _CANCELLED
         assert r.calls == 15
 
     def test_a_ledger_reaches_the_solve_of_a_reasoning_executable(
         self, solve_rig: Any
     ) -> None:
-        from fsm_llm.core.codes import Reason, Status
         from fsm_llm.engine.executables import ExecutableRegistry
         from fsm_llm.reasoning.executables import SOLVE_ID
 
@@ -992,79 +965,60 @@ class TestReasoningUnderContext:
         registry = ExecutableRegistry()
         registry.load_sources()
         result = registry.get(SOLVE_ID).run({"problem": sc._PROBLEM}, context=r.ctx)
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+        assert _ended(result) == _SPENT
         assert result.detail["shared_budget"] == "steps" and r.taken == 6
 
-    def test_an_explicit_keyword_wins_over_the_context(
-        self, solve_rig: Any, tmp_path: Path
-    ) -> None:
-        """Kills: the explicit `llm_interface` or `event_log` overridden by the context."""
-        from fsm_llm.runtime import EventLog
-
+    def test_an_explicit_interface_wins_over_the_context(self, solve_rig: Any) -> None:
+        """Kills: the explicit `llm_interface` overridden by the context."""
         r = solve_rig()
         mine = sc._ScriptedLLM(sc._VALID_SCRIPT)
-        log = EventLog(tmp_path / "mine")
-        try:
-            with ReasoningEngine(
-                llm_interface=mine, event_log=log, context=r.ctx
-            ) as engine:
-                engine.solve_problem(sc._PROBLEM)
-        finally:
-            log.close()
-        assert mine.requests and r.calls == 0
-        assert len(log.conversation_ids()) == 1 and r.log.conversation_ids() == []
+        result = solve(sc._PROBLEM, llm_interface=mine, context=r.ctx)
+        assert result.status is Status.OK and mine.requests and r.calls == 0
+        assert len(r.log.conversation_ids()) == 1
 
-    def test_a_factory_is_called_once_per_engine_and_serves_both_apis(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills: the factory resolved per solve or per API (two interfaces, two meters)."""
+    def test_a_factory_is_called_once_per_solve_and_serves_every_frame(self) -> None:
+        """Kills: the factory resolved per frame (two interfaces, two meters)."""
         made: list[sc._ScriptedLLM] = []
 
         def factory() -> sc._ScriptedLLM:
             made.append(sc._ScriptedLLM(sc._VALID_SCRIPT))
             return made[-1]
 
-        with ReasoningEngine(context=RunContext(llm_factory=factory)) as engine:
-            engine.solve_problem(sc._PROBLEM)
-            engine.solve_problem(sc._PROBLEM)
-        assert len(made) == 1 and made[0].requests
-        assert engine.api_kwargs["llm_interface"] is made[0]
+        result = solve(sc._PROBLEM, context=RunContext(llm_factory=factory))
+        assert result.status is Status.OK
+        assert len(made) == 1 and made[0].requests and made[0].completions
 
     def test_a_context_that_is_no_run_context_is_a_type_error(self) -> None:
         with pytest.raises(TypeError, match="RunContext"):
-            ReasoningEngine(model="mock", context=object())  # type: ignore[arg-type]
+            solve("p", model="mock", context=object())  # type: ignore[arg-type]
 
-    def test_the_engine_reads_no_callables_and_no_grant_reaches_it(
+    def test_the_solve_reads_no_callables_and_no_grant_reaches_it(
         self, solve_rig: Any
     ) -> None:
-        """Invariant 1. Kills: `callables` consumed by the engine (no approval path exists)."""
+        """Invariant 1. Kills: `callables` consumed by the solve (no approval path exists)."""
         from fsm_llm.core.names import NameRegistry
 
         marker = object()
         callables: NameRegistry[Any] = NameRegistry("test callables")
         callables.register("hitl", marker)
         r = solve_rig(callables=callables)
-        _solution, info = r.solve()
-        held = [*vars(r.engine).values(), *r.engine.api_kwargs.values()]
-        assert not any(v is marker or v is callables for v in held)
+        data = r.solve().detail["final_context"]
         for key in ("context", "_approval_granted", "approval_granted"):
-            assert key not in info["final_context"], key
-        assert not any(v is r.ctx for v in info["final_context"].values())
+            assert key not in data, key
+        assert not any(v is r.ctx or v is marker for v in data.values())
 
 
-def test_a_cancelled_solve_is_the_next_solve_s_first_check_on_one_engine_only(
-    solve_rig: Any,
-) -> None:
-    """A fresh engine on a FRESH context runs: the death is the context's, not the class's."""
+def test_a_dead_context_does_not_poison_the_next_solve(solve_rig: Any) -> None:
+    """A solve on a FRESH context runs: the death is the context's."""
     dead = solve_rig()
     dead.token.cancel()
+    assert _ended(dead.solve()) == _CANCELLED
     alive = solve_rig()
-    solution, _ = alive.solve()
-    assert solution == sc._VALID_SCRIPT["final_solution"]
+    assert alive.solve().answer == sc._VALID_SCRIPT["final_solution"]
 
 
 class TestReasoningReactUnderContext:
-    """The inner engine of ``ReasoningReactAgent`` is under the SAME context as the agent."""
+    """The inner solve of ``ReasoningReactAgent`` is under the SAME context as the agent."""
 
     @staticmethod
     def _models() -> Any:
@@ -1106,11 +1060,11 @@ class TestReasoningReactUnderContext:
 
         return A.ReasoningReactAgent(pr._tools(), config=pr._config(), context=ctx)
 
-    def test_the_context_reaches_the_inner_engine_by_identity(self) -> None:
-        """Kills: the context not forwarded (the inner engine runs unhooked)."""
-        ctx = RunContext(llm_interface=self._models()())
-        agent = self._agent(ctx)
-        assert agent._reasoning_engine._context is ctx
+    def test_the_context_reaches_the_inner_solve(self) -> None:
+        """Kills: the context not forwarded (the inner solve runs unhooked)."""
+        ctx = RunContext(llm_interface=self._models()(), budget=RunBudget())
+        inner = self._agent(ctx)._solve_context
+        assert inner.cancel is ctx.cancel and inner.budget is ctx.budget
 
     def test_one_ledger_counts_the_agent_and_the_inner_solve_exactly(self) -> None:
         from tests import pattern_runs as pr
@@ -1141,10 +1095,9 @@ class TestReasoningReactUnderContext:
         model = self._models()(token.cancel, field)
         ctx = RunContext(llm_interface=model, cancel=token, budget=RunBudget())
         agent = self._agent(ctx)
-        with pytest.raises(RunCancelledError):
+        with rig.solve_apis() as apis, pytest.raises(RunCancelledError):
             agent.run(pr._TASK)
-        engine = agent._reasoning_engine
-        assert engine.orchestrator.list_active_conversations() == []
+        assert len(apis) == 1 and rig.apis_idle(apis)
         # the inner solve stopped where the token was set (a full solve asks the double 38 times)
         assert (model.inner_calls, ctx.budget.steps_taken) == (inner_calls, taken)  # type: ignore[union-attr]
         frozen = (len(model.log), model.inner_calls)
@@ -1190,7 +1143,7 @@ class TestReasoningReactUnderContext:
                 except RunBudgetExceededError as refused:
                     raise ReasoningExecutionError("stopped") from refused
 
-        agent._reasoning_engine.solve_problem = boom  # type: ignore[method-assign]
+        agent._solve = boom  # type: ignore[method-assign]
         expected = RunCancelledError if kind == "cancel" else BudgetExhaustedError
         with pytest.raises(expected):
             agent.run(pr._TASK)
@@ -1262,9 +1215,9 @@ class TestEveryRunLoopPassesTheHook:
         # the walk must SEE the known sites, or a rename would blind it
         assert sorted(found) == [
             "agents/base/runs.py",
-            "reasoning/engine.py",
+            "reasoning/solving.py",
         ]
-        assert [len(found[k]) for k in sorted(found)] == [2, 2]
+        assert [len(found[k]) for k in sorted(found)] == [2, 1]
 
     def test_the_walk_sees_both_forms_and_flags_the_missing_keyword(self) -> None:
         """Negative control: a planted module with each form, once without the hook."""
@@ -1291,8 +1244,7 @@ class TestEveryRunLoopPassesTheHook:
 # ONE context, three runners: an agent run, a reasoning solve and a workflow instance (the workflow
 # adapter, a step that runs an FSM executable as a child). They write to ONE log (an `EventLog`
 # OBJECT), stop on ONE cancellation and share ONE ledger. Every count is exact: a scripted double,
-# no clock, no sleep; a thread waits only on an `Event` or a `Barrier` with a timeout. The engine of
-# a reasoning solve has no async API, so its async twin runs `solve_problem` on a worker thread.
+# no clock, no sleep; a thread waits only on an `Event` or a `Barrier` with a timeout.
 
 import asyncio
 import threading
@@ -1415,7 +1367,7 @@ class _Three:
         self.agent = A.ReactAgent(
             _agent_tools(on_call=on_tool), config=pr._config(), context=self.ctx
         )
-        self.engine = ReasoningEngine(context=self.ctx)
+        self.apis: list[Any] = []
 
     @property
     def taken(self) -> int:
@@ -1429,9 +1381,21 @@ class _Three:
             return await asyncio.to_thread(self.agent.run, pr._TASK)
         return await self.agent.arun(pr._TASK)
 
+    def solve_now(self) -> RunResult:
+        with rig.solve_apis() as apis:
+            try:
+                return solve(sc._PROBLEM, context=self.ctx)
+            finally:
+                self.apis += apis
+
     async def solve(self, how: str) -> Any:
-        # no async API on the engine: both twins run the sync body on a worker thread
-        return await asyncio.to_thread(self.engine.solve_problem, sc._PROBLEM)
+        if how == "sync":
+            return await asyncio.to_thread(self.solve_now)
+        with rig.solve_apis() as apis:
+            try:
+                return await asolve(sc._PROBLEM, context=self.ctx)
+            finally:
+                self.apis += apis
 
     async def flow(self, how: str) -> Any:
         inputs = {"subject": "t"}
@@ -1452,10 +1416,9 @@ class _Three:
         return rig.requests_paired(self.log)
 
     def idle(self) -> bool:
-        return rig.engine_idle(self.engine)
+        return rig.apis_idle(self.apis)
 
     def close(self) -> None:
-        self.engine.close()
         self.log.close()
 
 
@@ -1484,14 +1447,8 @@ _ORDERS = [
 
 def _cancelled(who: str, result: Any, error: BaseException | None) -> bool:
     """Did runner ``who`` end because the token of the context was set?"""
-    from fsm_llm.core.codes import Reason, Status
-
     if who == "agent_run":
         return isinstance(error, RunCancelledError)
-    if who == "solve":
-        return isinstance(error, ReasoningExecutionError) and (
-            RunCancelledError in _solve_chain(error)
-        )
     return error is None and (result.status, result.reason) == (
         Status.ABORTED,
         Reason.CANCELLED,
@@ -1501,15 +1458,10 @@ def _cancelled(who: str, result: Any, error: BaseException | None) -> bool:
 def _ledger_stop(who: str, result: Any, error: BaseException | None) -> bool:
     """Did runner ``who`` end because the shared ledger refused a step (named as such)?"""
     from fsm_llm.agents.exceptions import BudgetExhaustedError
-    from fsm_llm.core.codes import Reason, Status
 
     if who == "agent_run":
         return isinstance(error, BudgetExhaustedError) and (
             "shared run steps" in str(error)
-        )
-    if who == "solve":
-        return isinstance(error, ReasoningExecutionError) and any(
-            isinstance(c, RunBudgetExceededError) for c in cause_chain(error)
         )
     if error is not None:
         return False
@@ -1542,7 +1494,7 @@ class TestOneLog:
         flow, e3 = await t.attempt(t.flow, how)
         assert (e1, e2, e3) == (None, None, None)  # no LogLockedError, no refusal
         assert agent.stop_reason == "answered"
-        assert solved[0] == sc._VALID_SCRIPT["final_solution"]
+        assert solved.answer == sc._VALID_SCRIPT["final_solution"]
         assert flow.outputs == {"final": "text"}
         roots = _roots(t)
         # the agent root, the solve root, the child tree of the workflow
@@ -1584,7 +1536,6 @@ class TestOneCancel:
             assert _cancelled(who, result, error), who
         assert t.model.calls == 0 and t.taken == 0
         assert t.types().count("llm/request") == 0 and t.idle()
-        t.engine.close()  # still closable after a cancelled solve
 
     @HOW
     async def test_a_token_set_inside_the_agent_run_stops_the_two_runners_that_follow(
@@ -1726,8 +1677,8 @@ class TestOneBudget:
         self, how: str, three: Any
     ) -> None:
         """Kills: no pre-run check (a greeting or a first step is spent), a refusal that
-        charges, a runner that reads no ledger. The reasoning run goes through the executable
-        (the engine alone spends its greeting on a spent ledger: a known limit, recorded)."""
+        charges, a runner that reads no ledger. The reasoning run goes through the
+        executable; the direct solve is the row below."""
         from fsm_llm.core.codes import Reason, Status
         from fsm_llm.engine.executables import ExecutableRegistry
         from fsm_llm.reasoning.executables import SOLVE_ID
@@ -1757,7 +1708,7 @@ class TestOneBudget:
         assert (t.model.calls, t.taken, t.types().count("llm/request")) == frozen
 
     @HOW
-    async def test_the_engine_alone_on_a_spent_ledger_names_the_shared_budget(
+    async def test_a_solve_alone_on_a_spent_ledger_names_the_shared_budget(
         self, how: str, three: Any
     ) -> None:
         spent = RunBudget(max_steps=1)
@@ -1765,7 +1716,7 @@ class TestOneBudget:
         t = three(budget=spent)
         result, error = await t.attempt(t.solve, how)
         assert _ledger_stop("solve", result, error)
-        assert "170" not in str(error) and t.taken == 1 and t.idle()
+        assert t.model.calls == 0 and t.taken == 1 and t.idle()
 
     @HOW
     async def test_a_workflow_step_refused_by_the_ledger_is_aborted_and_asks_the_double_nothing(
@@ -1819,12 +1770,9 @@ class TestOneBudget:
         result, error = await t.attempt(t.agent_run, how)
         assert error is None and result.stop_reason == "answered"
         # the solve: the double moves the clock inside the strategy; the next check refuses it
-        _solved, error = await t.attempt(t.solve, how)
-        assert isinstance(error, ReasoningExecutionError)
-        spent = next(
-            c for c in cause_chain(error) if isinstance(c, RunBudgetExceededError)
-        )
-        assert (spent.budget, spent.limit) == ("seconds", 5.0)
+        solved, error = await t.attempt(t.solve, how)
+        assert error is None and _ended(solved) == _SPENT
+        assert (solved.detail["budget"], solved.detail["limit"]) == ("seconds", 5.0)
         assert t.ctx.budget_spent() == "seconds" and t.idle()
         frozen = (t.model.calls, t.taken)
         # then both others are refused at their first check, the double is not asked
@@ -1902,12 +1850,10 @@ class TestNoGrant:
         held = [
             *vars(t.agent).values(),
             *t.agent._api_kwargs.values(),
-            *vars(t.engine).values(),
-            *t.engine.api_kwargs.values(),
         ]
         assert not any(v is hitl for v in held)
         assert t.agent.hitl is None and t.agent._hitl_active is False
-        for data in (solved[1]["final_context"], flow.outputs):
+        for data in (solved.detail["final_context"], flow.outputs):
             assert ContextKeys.DRIVER_APPROVAL not in data
             assert not any(v is t.ctx or v is hitl for v in data.values())
         # nothing in the context or its children is a data member: the declared fields only
@@ -1937,7 +1883,7 @@ def _on_three_threads(t: _Three) -> dict[str, tuple[Any, BaseException | None]]:
     guard = threading.Lock()
     bodies = {
         "agent_run": lambda: t.agent.run(pr._TASK),
-        "solve": lambda: t.engine.solve_problem(sc._PROBLEM),
+        "solve": t.solve_now,
         "flow": lambda: t.workflow.run({"subject": "t"}, context=t.ctx),
     }
 

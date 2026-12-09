@@ -20,7 +20,7 @@ _PROBE = (
     "import sys\n"
     "import fsm_llm.reasoning.__main__ as m\n"
     "from fsm_llm.logging import logger\n"
-    "probe = {'__name__': 'fsm_llm.reasoning.engine', 'logger': logger}\n"
+    "probe = {'__name__': 'fsm_llm.reasoning.solving', 'logger': logger}\n"
     "def _solve(*_args):\n"
     "    exec(\"logger.info('I-PROBE'); logger.debug('D-PROBE')\", probe)\n"
     "    return 'ok', {}\n"

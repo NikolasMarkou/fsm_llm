@@ -137,8 +137,8 @@ The library is organized into these groups of features.
   (the strategies are JSON files under `reasoning/strategies/`, the pick is a closed-intent
   classification that falls to `analytical` below confidence 0.6, and an injected interface
   needs `complete`). One message-free core run pushes the chosen strategy through a `call` state,
-  validates the answer and retries up to 3 times. `ReasoningEngine.solve_problem(problem)`
-  returns the solution and a trace, `solve_problem_stream` streams it, and
+  validates the answer and retries up to 3 times. `solve(problem)` returns a `RunResult` with
+  the answer and a trace, and
   `python -m fsm_llm.reasoning --executables DIR` adds your own strategy files.
 * **`fsm_llm.workflows`**: an async in-memory engine with its step types and a Python DSL
   (`create_workflow`, `auto_step`, `condition_step`). It runs without an LLM unless you add LLM

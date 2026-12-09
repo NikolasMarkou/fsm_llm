@@ -13,12 +13,14 @@ import contextvars
 import functools
 import re
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock
 
 import pytest
 
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import EvaluationResult
+from fsm_llm.core.codes import Status
+from fsm_llm.core.results import RunResult
 from fsm_llm.logging import enable_library_logging, logger
 from fsm_llm.policy import ApprovalRequest
 from fsm_llm.testing import PromptGroundedLLM
@@ -65,8 +67,12 @@ class TestEvaluationFnNeverRaises:
         assert offenders == []
 
 
+def _solved(answer):
+    return RunResult(status=Status.OK, answer=answer)
+
+
 def _reason_run(**solve):
-    """One graph run in which the model picks ``reason``; the engine is a double."""
+    """One graph run in which the model picks ``reason``; the solve is a double."""
     from fsm_llm.agents.definitions import AgentConfig
     from fsm_llm.agents.reasoning_react import ReasoningReactAgent
 
@@ -78,21 +84,20 @@ def _reason_run(**solve):
         },
         default_response="Done.",
     )
-    with patch("fsm_llm.agents.reasoning_react.ReasoningEngine") as engine:
-        engine.return_value.solve_problem.configure_mock(**solve)
-        agent = ReasoningReactAgent(
-            tools=ToolRegistry(),
-            config=AgentConfig(max_iterations=4, model="mock/model"),
-            llm_interface=llm,
-        )
-        return agent.run("Is 97 prime?")
+    agent = ReasoningReactAgent(
+        tools=ToolRegistry(),
+        config=AgentConfig(max_iterations=4, model="mock/model"),
+        llm_interface=llm,
+    )
+    agent._solve = MagicMock(**solve)
+    return agent.run("Is 97 prime?")
 
 
 class TestReasonPathRecordsLikeEveryExecutor:
     """F-AB-02 / F-AR-02 / F-AI-08: caps and trace input on ``reason``."""
 
     def test_entry_is_capped_and_traced(self):
-        result = _reason_run(return_value=("x" * 10_000, {}))
+        result = _reason_run(return_value=_solved("x" * 10_000))
         observations = result.final_context[ContextKeys.OBSERVATIONS]
         assert result.final_context[ContextKeys.OBSERVATION_COUNT] == 1
         assert len(observations[-1]) <= Defaults.MAX_OBSERVATION_LENGTH
@@ -103,7 +108,7 @@ class TestReasonPathRecordsLikeEveryExecutor:
         assert step["action"].startswith("reason(")
 
     def test_trace_rebuilds_the_reason_parameters(self):
-        (call,) = _reason_run(return_value=("yes", {})).trace.tool_calls
+        (call,) = _reason_run(return_value=_solved("yes")).trace.tool_calls
         assert call.tool_name == "reason"
         assert list(call.parameters) == ["problem"]
 

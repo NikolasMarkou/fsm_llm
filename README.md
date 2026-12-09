@@ -185,7 +185,7 @@ A gated tool runs only with a grant bound to that exact call. The model cannot s
 
 ### Reasoning, workflows and synthesis
 
-- **`fsm_llm.reasoning`**: a solver that picks one of the reasoning strategies, runs it as a call state of the orchestrator inside one message-free core run, validates the answer and retries up to 3 times. `ReasoningEngine.solve_problem(problem)` returns the solution and a trace.
+- **`fsm_llm.reasoning`**: a solver that picks one of the reasoning strategies, runs it as a call state of the orchestrator inside one message-free core run, validates the answer and retries up to 3 times. `fsm_llm.reasoning.solve(problem)` returns a `RunResult` with the answer and a trace.
   The nine strategies are `simple_calculator`, `analytical`, `deductive`, `inductive`, `abductive`, `analogical`, `creative`, `critical` and `hybrid`. A classifier FSM recommends one (one structured model call with the strategies as closed intents, the nine built-ins plus the eligible ones of a `registry=` you pass, at most 15; a low-confidence pick falls to `analytical`, and an injected `llm_interface` must implement `complete`); `preferred_reasoning_type` or `--type` overrides it.
 - **`fsm_llm.workflows`**: an async in-memory engine with typed steps (`auto_step`, `api_step`, `condition_step`, `switch_step`, `llm_step`, `parallel_step`, `wait_event_step`, `timer_step`, `retry_step`, `conversation_step`, `agent_step`) and a Python DSL. Waits match events by a correlation key and can time out into another step; a parallel step gives each child its own copy of the context. It runs without an LLM unless you add LLM steps.
 - **`fsm_llm.synthesis`** (experimental): a host FSM names a goal in a `synthesize` state, a model writes a child FSM for it, and the child runs only after gates: it loads, passes the validator, a data-flow check, a liveness check, a policy allow-list, a dead-edge check through the real evaluator, an optional bounded simulation and an optional approval. A file-backed library stores it and the engine runs it as a child of the host conversation through a `SynthesizeExecutor` (a bare `API` refuses a `synthesize` state). `verified` means those gates passed over a model-written spec, not that the procedure is correct. Bench blocks `s0`, `s1` and `s2` were run on one model and all three verdicts are INCONCLUSIVE. See the [synthesis guide](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/synthesis.md).
@@ -461,15 +461,17 @@ async def main():
 asyncio.run(main())
 ```
 
-### 6. Solve a Problem with the Reasoning Engine
+### 6. Solve a Problem with Structured Reasoning
 
 ```python
-from fsm_llm.reasoning import ReasoningEngine
+from fsm_llm.reasoning import solve
 
-engine = ReasoningEngine(model="ollama_chat/qwen3.5:4b")
-solution, trace = engine.solve_problem("If all cats are mammals and Tom is a cat, what is Tom?")
-print(solution)
-print(trace["summary"])
+result = solve(
+    "If all cats are mammals and Tom is a cat, what is Tom?",
+    model="ollama_chat/qwen3.5:4b",
+)
+print(result.status.value, result.answer)
+print(result.detail.get("summary"))
 ```
 
 More (handlers, streaming, sessions) is in the [Quick Start guide](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/quickstart.md).

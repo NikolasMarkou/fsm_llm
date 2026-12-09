@@ -184,7 +184,7 @@ def resolve_model(model: str | None = None) -> str:
     """The model name to use: *model*, else env ``LLM_MODEL``; never a default.
 
     Interface contract (callers: ``API`` and ``Classifier`` (each only when no
-    ``llm_interface`` is injected), ``ReasoningEngine``, ``agents.resolve_agent_model``,
+    ``llm_interface`` is injected), ``reasoning.solve``, ``agents.resolve_agent_model``,
     the ``fsm-llm`` runner and the monitor launch routes):
         - *model*: an explicit name or ``None``.
         - Returns the first usable candidate, stripped: *model*, then

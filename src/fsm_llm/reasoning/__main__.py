@@ -26,8 +26,9 @@ from fsm_llm.logging import logger, setup_cli_logging
 
 from .__version__ import __version__
 from .constants import ContextKeys
-from .engine import ReasoningEngine
+from .exceptions import ReasoningExecutionError
 from .executables import strategy_builtins
+from .solving import solve
 from .utilities import get_available_reasoning_types
 
 if TYPE_CHECKING:
@@ -433,9 +434,7 @@ def solve_problem_with_engine(
     registry: ExecutableRegistry | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """
-    Initialize the reasoning engine and solve the problem.
-
-    The engine is closed on every way out (a solve, an error, Ctrl-C).
+    Solve the problem (``solving.solve``).
 
     Args:
         problem: Problem statement to solve
@@ -448,27 +447,26 @@ def solve_problem_with_engine(
         tuple[str, dict[str, Any]]: Solution and trace information
 
     Raises:
-        Exception: If reasoning engine initialization or problem solving fails
+        Exception: If the solve fails, a run that did not end ``ok`` included
     """
     # Any failure propagates: main() reports it as the one error line, never the
     # logger (its record carries a timestamp, D-053 of plan 51fde95b).
-    # Initialize engine
     if verbose:
-        logger.info(f"Initializing reasoning engine with model: {model}")
+        logger.info(f"Starting problem solving process (model: {model})")
+        logger.info(CLIDefaults.SUBSECTION_SEPARATOR)
 
-    with ReasoningEngine(model=model, registry=registry) as engine:
-        # Solve problem
-        if verbose:
-            logger.info("Starting problem solving process...")
-            logger.info(CLIDefaults.SUBSECTION_SEPARATOR)
-
-        solution, trace_info = engine.solve_problem(problem, initial_context)
+    result = solve(
+        problem, model=model, registry=registry, initial_context=initial_context
+    )
+    if result.answer is None:
+        why = result.detail.get("message") or result.status.value
+        raise ReasoningExecutionError(f"Reasoning did not finish: {why}")
 
     if verbose:
         logger.info(CLIDefaults.SUBSECTION_SEPARATOR)
         logger.info("Problem solving completed successfully")
 
-    return solution, trace_info
+    return result.answer, result.detail
 
 
 def load_registry(directory: Path | None) -> ExecutableRegistry | None:

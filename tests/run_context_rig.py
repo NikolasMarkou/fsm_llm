@@ -28,8 +28,8 @@ Interface contract:
   row sets ``now`` (patch it in with ``monkeypatch.setattr``).
 - ``event_types(log)`` and ``requests_paired(log)``: the event types of a log in ``events_of`` order,
   and whether every ``llm/request`` has its ``llm/response`` or ``provider/error``.
-- ``engine_idle(engine)``: nothing active on either API of a ``ReasoningEngine``, no strategy frame
-  left, the solve lock free.
+- ``solve_apis()``: ``with solve_apis() as apis`` records the ``API`` of every reasoning solve
+  built inside the block; ``apis_idle(apis)``: none of them has a conversation or a frame left.
 - ``chain_document(ident="chain")``: the executable envelope of the child FSM ``a -> b -> c``
   (two loop steps; ``a`` extracts ``result``).
 """
@@ -145,11 +145,27 @@ def requests_paired(log: Any) -> bool:
     return types.count("llm/request") == ends
 
 
-def engine_idle(engine: Any) -> bool:
-    return (
-        engine.orchestrator.list_active_conversations() == []
-        and dict(engine.orchestrator.fsm_manager.instances) == {}
-        and not engine._solve_lock.locked()
+@contextmanager
+def solve_apis() -> Iterator[list[Any]]:
+    """The ``API`` of every solve that got as far as building one inside this block."""
+    from fsm_llm.reasoning import solving
+
+    made: list[Any] = []
+
+    class Recording(solving.API):  # type: ignore[misc, name-defined]
+        @classmethod
+        def from_definition(cls, *args: Any, **kwargs: Any) -> Any:
+            made.append(super().from_definition(*args, **kwargs))
+            return made[-1]
+
+    with mock.patch.object(solving, "API", Recording):
+        yield made
+
+
+def apis_idle(apis: list[Any]) -> bool:
+    return all(
+        api.list_active_conversations() == [] and dict(api.fsm_manager.instances) == {}
+        for api in apis
     )
 
 
@@ -493,35 +509,28 @@ def _solve_record(
     name: str,
     script: dict[str, Any],
     *,
-    stream: bool = False,
     max_steps: int | None = None,
     classifier_steps: int | None = None,
 ) -> dict[str, Any]:
-    from fsm_llm.reasoning import ReasoningEngine
+    from fsm_llm.engine.context import RunContext
+    from fsm_llm.reasoning import solve
     from tests.test_fsm_llm_reasoning.test_engine_scripted import _PROBLEM, _ScriptedLLM
 
     def body(log: Any) -> dict[str, Any]:
         llm = _ScriptedLLM(script)
         out: dict[str, Any] = {}
         try:
-            with (
-                classifier_budget(classifier_steps),
-                ReasoningEngine(
-                    model="mock", llm_interface=llm, event_log=log
-                ) as engine,
-            ):
-                out["default_steps"] = engine._solve_steps
-                if stream:
-                    chunks = engine.solve_problem_stream(_PROBLEM, max_steps=max_steps)
-                    out["chunks"] = list(chunks)
-                    solution, info = chunks.result()
-                    out["result"] = _solve_outcome(solution, info)
-                else:
-                    solution, info = engine.solve_problem(_PROBLEM, max_steps=max_steps)
-                    out["result"] = _solve_outcome(solution, info)
-                out["active_after"] = len(
-                    engine.orchestrator.list_active_conversations()
+            with classifier_budget(classifier_steps), solve_apis() as apis:
+                result = solve(
+                    _PROBLEM,
+                    llm_interface=llm,
+                    context=RunContext(event_log=log),
+                    max_steps=max_steps,
                 )
+            out["result"] = _solve_outcome(result)
+            out["active_after"] = sum(
+                len(api.list_active_conversations()) for api in apis
+            )
         except Exception as exc:
             out["error"] = error_of(exc)
         out["requests"] = [
@@ -539,7 +548,7 @@ def _solve_record(
 
 @contextmanager
 def classifier_budget(steps: int | None) -> Iterator[None]:
-    """Build engines inside this with a classifier call of *steps* steps (``None``: the file)."""
+    """Solve inside this with a classifier call of *steps* steps (``None``: the file)."""
     from fsm_llm.reasoning import solving
 
     original = solving.load_fsm
@@ -554,10 +563,20 @@ def classifier_budget(steps: int | None) -> Iterator[None]:
         yield
 
 
-def _solve_outcome(solution: str, info: dict[str, Any]) -> dict[str, Any]:
+def _solve_outcome(result: Any) -> dict[str, Any]:
+    outcome = {"status": result.status.value}
+    if result.answer is None:
+        outcome["reason"] = result.reason.value if result.reason else None
+        outcome.update(
+            {k: v for k, v in result.detail.items() if k != "partial_context"}
+        )
+        outcome["partial_keys"] = sorted(result.detail.get("partial_context") or ())
+        return outcome
+    info = result.detail
     trace = info["reasoning_trace"]
     return {
-        "solution": solution,
+        **outcome,
+        "solution": result.answer,
         "types": trace["reasoning_types_used"],
         "visited": list(trace["steps"]),
         "responses": info["all_responses"],
@@ -568,7 +587,7 @@ def _solve_outcome(solution: str, info: dict[str, Any]) -> dict[str, Any]:
 
 
 def reasoning_section(work_dir: Path) -> dict[str, Any]:
-    """PG-reasoning: scripted solves (analytical, calculator), the stream, the two budget errors."""
+    """PG-reasoning: scripted solves (analytical, calculator) and the two spent budgets."""
     from tests.test_fsm_llm_reasoning import test_engine_scripted as sc
 
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -583,9 +602,6 @@ def reasoning_section(work_dir: Path) -> dict[str, Any]:
         "deductive_ok": _solve_record(work_dir, "deductive_ok", sc._VALID_SCRIPT),
         "calculator_ok": _solve_record(work_dir, "calculator_ok", sc._CALC_SCRIPT),
         "retry_loop": _solve_record(work_dir, "retry_loop", sc._FAILING_SCRIPT),
-        "stream_ok": _solve_record(
-            work_dir, "stream_ok", sc._VALID_SCRIPT, stream=True
-        ),
         "never_ending_7": _solve_record(
             work_dir, "never_ending_7", sc._NEVER_ENDING_SCRIPT, max_steps=7
         ),

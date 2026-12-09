@@ -85,11 +85,10 @@ def _install_probe(cli: str, monkeypatch) -> None:
         import fsm_llm.reasoning.__main__ as mod
         from fsm_llm.llm import resolve_model
 
-        class Engine:
-            def __init__(self, model=None, **kwargs):
-                _Probe(resolve_model(model))
+        def solve(problem, model=None, **kwargs):
+            _Probe(resolve_model(model))
 
-        monkeypatch.setattr(mod, "ReasoningEngine", Engine)
+        monkeypatch.setattr(mod, "solve", solve)
     elif cli == "eval":
         import fsm_llm.eval.__main__ as mod
 

@@ -17,7 +17,7 @@ Each file groups tests from one review round. Class docstrings carry the bug id 
 ```mermaid
 flowchart LR
     A[Behavior: real code + MagicMock or MockLLM2Interface] --> R[assert fixed behavior]
-    B[End-to-end: API / FSMManager / WorkflowEngine / ReasoningEngine] --> R
+    B[End-to-end: API / FSMManager / WorkflowEngine / reasoning solve] --> R
     C[Source text: inspect.getsource, ast.parse, open file] --> R
     D[Hand-built: API.__new__ / LiteLLMInterface.__new__ + manual attrs] --> R
 ```
@@ -27,7 +27,7 @@ flowchart LR
 | File | Round and ids | Notes |
 | --- | --- | --- |
 | `test_bugs.py` | B1-B8, B-NEW-1..6, CR3, plan 3 P3-B1..B11, C1; review H1 (LLM `timeout`), H2 (one `import re`), M1 (no async handlers) | Many source checks; `importlib.reload(fsm_llm.logging)` in a temp cwd; mutates and restores `OPENAI_API_KEY` |
-| `test_engine_integration.py` | reasoning + workflow engine integration, iter-2 F-002 (`solve_problem` leaves the caller's context unchanged) and F-004 (WaitEventStep validation), ED-001 to ED-003 (falsy solutions, event and timer auto-registration, type aliases), review C2, C3, H4 (reasoning context pruning, `ContextKeys`, no `MergeStrategy` alias) | Unmarked `async def` tests (need `asyncio_mode = "auto"`); timer test sleeps 0.1 s; reasoning solves run through core on `_ScriptedLLM` and `_VALID_SCRIPT` imported from `tests/test_fsm_llm_reasoning/test_engine_scripted.py` (the calls are asserted, not a vacuous `"Processing..."` stub); workflow tests use `@pytest.mark.asyncio` |
+| `test_engine_integration.py` | reasoning + workflow engine integration, iter-2 F-002 (`solve` leaves the caller's context unchanged) and F-004 (WaitEventStep validation), ED-001 to ED-003 (falsy solutions, event and timer auto-registration, type aliases), review C2, C3, H4 (reasoning context pruning, `ContextKeys`, no `MergeStrategy` alias) | Unmarked `async def` tests (need `asyncio_mode = "auto"`); timer test sleeps 0.1 s; reasoning solves run through core on `_ScriptedLLM` and `_VALID_SCRIPT` imported from `tests/test_fsm_llm_reasoning/test_engine_scripted.py` (the calls are asserted, not a vacuous `"Processing..."` stub); workflow tests use `@pytest.mark.asyncio` |
 | `test_functional.py` | functional lifecycle | Uses `mock_llm2_interface`, `sample_fsm_definition_v2`; local fixtures `greeting_fsm_dict`, `sub_fsm_dict` |
 | `test_regression_cli_and_exports.py` | plan 13: H-1..3, M-1..3, M-5, L-3; review C1 (version pin), H5, M3, M6 | Reads `README.md`, `docs/quickstart.md`, `src/fsm_llm/py.typed`, `pyproject.toml`, `tox.ini`; version pin `"0.13.0"`; the skipped `requirements.txt` tests; needs `packaging` and `tomllib` |
 | `test_regression_core_bugs.py` | plan 6: VB1..VB25; iter-2 F-003 (`api_key` forbidden pattern), F-005 (LRU FSM cache), F-006 (`less` docstring) | Imports `_GENERIC_FALLBACK_MESSAGE` from `fsm_llm.llm.parsing` |

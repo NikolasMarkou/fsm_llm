@@ -179,7 +179,7 @@ def redacting_json_default(value: Any) -> str:
     """``json.dumps`` ``default=`` hook for every writer that emits context or
     trace values outside the process: on disk (``FileSessionStore.save``,
     ``fsm_llm.agents.memory_persistence``), into an LLM prompt
-    (``fsm_llm.reasoning.engine``) or over a socket
+    (``fsm_llm.reasoning``) or over a socket
     (``fsm_llm.monitor``'s dashboard websocket).
 
     Returns ``str(value)`` only for an exact stdlib value scalar (the

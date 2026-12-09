@@ -1,5 +1,5 @@
 """
-Integration tests for ReasoningEngine and WorkflowEngine.
+Integration tests for the reasoning solve and the WorkflowEngine.
 
 These tests verify end-to-end engine behavior that component-level tests miss.
 They exercise actual engine orchestration, FSM stacking, context flow, and
@@ -14,7 +14,9 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import FSMDefinition
+from fsm_llm.reasoning import solve
 from fsm_llm.reasoning.constants import ContextKeys, ReasoningType
 from fsm_llm.reasoning.solving import final_solution
 from fsm_llm.reasoning.strategy_files import solution_keys
@@ -38,8 +40,8 @@ from tests.test_fsm_llm_reasoning.test_engine_scripted import (
 # ============================================================================
 
 
-class TestReasoningEngineIntegration:
-    """Integration tests for the reasoning engine end-to-end.
+class TestReasoningSolveIntegration:
+    """Integration tests for a reasoning solve end-to-end.
 
     Driven by a scripted LLM that answers every extraction, so the solve
     really walks the orchestrator, the classifier and a pushed strategy FSM
@@ -47,54 +49,44 @@ class TestReasoningEngineIntegration:
     only ever stopped on the iteration cap and asserted nothing).
     """
 
-    def test_solve_problem_returns_solution(self):
-        """solve_problem() returns the solution the script wrote."""
-        from fsm_llm.reasoning import ReasoningEngine
-
+    def test_solve_returns_a_solution(self):
+        """solve() returns the solution the script wrote."""
         llm = _ScriptedLLM(_VALID_SCRIPT)
-        engine = ReasoningEngine(model="mock", llm_interface=llm)
-        solution, trace_info = engine.solve_problem(_PROBLEM)
+        result = solve(_PROBLEM, llm_interface=llm)
 
-        assert solution == _VALID_SCRIPT["final_solution"]
-        assert isinstance(trace_info, dict)
-        assert "reasoning_trace" in trace_info
-        assert "summary" in trace_info
+        assert result.status is Status.OK
+        assert result.answer == _VALID_SCRIPT["final_solution"]
+        assert "reasoning_trace" in result.detail
+        assert "summary" in result.detail
         assert llm.requests, "the scripted LLM must have been called"
 
-    def test_solve_problem_completes_within_iteration_limit(self):
-        """solve_problem() finishes, message-free, in a bounded number of calls."""
-        from fsm_llm.reasoning import ReasoningEngine
-
+    def test_solve_completes_within_iteration_limit(self):
+        """solve() finishes, message-free, in a bounded number of calls."""
         llm = _ScriptedLLM(_VALID_SCRIPT)
-        engine = ReasoningEngine(model="mock", llm_interface=llm)
-        engine.solve_problem(_PROBLEM)
+        solve(_PROBLEM, llm_interface=llm)
 
         assert 0 < len(llm.requests) < 100
         assert all(request.user_message is None for request in llm.requests)
 
-    def test_solve_problem_does_not_mutate_initial_context(self):
-        """F-002 (iter-2): solve_problem() copies the caller's initial_context."""
-        from fsm_llm.reasoning import ReasoningEngine
-
+    def test_solve_does_not_mutate_initial_context(self):
+        """F-002 (iter-2): the caller's initial_context is copied."""
         llm = _ScriptedLLM(_VALID_SCRIPT)
-        engine = ReasoningEngine(model="mock", llm_interface=llm)
         initial_context = {"domain": "math", "difficulty": "easy"}
-        engine.solve_problem(_PROBLEM, initial_context)
+        solve(_PROBLEM, llm_interface=llm, initial_context=initial_context)
 
         assert initial_context == {"domain": "math", "difficulty": "easy"}
         assert llm.requests
 
     def test_a_callers_classification_does_not_skip_the_classifier(self):
         """The choice is the solve's own: a seeded one is dropped and the classifier runs."""
-        from fsm_llm.reasoning import ReasoningEngine
-
         llm = _ScriptedLLM(_VALID_SCRIPT)
-        engine = ReasoningEngine(model="mock", llm_interface=llm)
-        _solution, trace_info = engine.solve_problem(
-            _PROBLEM, {ContextKeys.CLASSIFIED_PROBLEM_TYPE: "reasoning.creative"}
+        result = solve(
+            _PROBLEM,
+            llm_interface=llm,
+            initial_context={ContextKeys.CLASSIFIED_PROBLEM_TYPE: "reasoning.creative"},
         )
 
-        context = trace_info["final_context"]
+        context = result.detail["final_context"]
         assert context[ContextKeys.CLASSIFIED_PROBLEM_TYPE] == "reasoning.deductive"
         assert [r.call_type for r in llm.completions] == ["classification"]
         assert not llm.field_requests(ContextKeys.RECOMMENDED_REASONING_TYPE)
@@ -743,13 +735,13 @@ class TestWaitEventStepValidation:
 
 
 class TestNoMergeStrategyAlias:
-    """H4: no alias of ``ContextMergeStrategy`` comes from the constants module (the engine
-    no longer merges anything itself: the ``call`` state of the orchestrator does, D-031)."""
+    """H4: no alias of ``ContextMergeStrategy`` comes from the constants module (the solve
+    merges nothing itself: the ``call`` state of the orchestrator does, D-031)."""
 
-    def test_engine_imports_no_merge_strategy_alias(self):
-        from fsm_llm.reasoning import engine
+    def test_the_solve_imports_no_merge_strategy_alias(self):
+        from fsm_llm.reasoning import solving
 
-        source = inspect.getsource(engine)
+        source = inspect.getsource(solving)
         assert "from .constants import" in source
         import_line = next(
             line for line in source.split("\n") if "from .constants import" in line

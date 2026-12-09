@@ -16,8 +16,10 @@ from typing import Any, ClassVar
 import pytest
 
 import fsm_llm
-from fsm_llm.reasoning import ReasoningEngine
+from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.results import RunResult
 from fsm_llm.reasoning import __main__ as cli
+from fsm_llm.reasoning import solve
 from fsm_llm.reasoning.selection import strategy_choices
 from fsm_llm.reasoning.strategy_files import STRATEGY_ORDER, load_document
 
@@ -49,37 +51,30 @@ def strategies(tmp_path: Path) -> Path:
     return directory
 
 
-class _StubEngine:
-    """Stands in for ``ReasoningEngine`` in ``cli``: records its use, answers on demand."""
+class _Stub:
+    """Stands in for ``solve`` in ``cli``: records each call, answers on demand."""
 
-    instances: ClassVar[list[_StubEngine]] = []
+    calls: ClassVar[list[tuple[str, dict[str, Any]]]] = []
     outcome: ClassVar[Any] = None
 
-    def __init__(self, **kwargs: Any) -> None:
-        self.kwargs = kwargs
-        self.closed = 0
-        self.solved: tuple[str, Any] | None = None
-        type(self).instances.append(self)
-
-    def __enter__(self) -> _StubEngine:
-        return self
-
-    def __exit__(self, *exc_info: object) -> None:
-        self.closed += 1
-
-    def solve_problem(self, problem: str, initial_context: Any = None) -> Any:
-        self.solved = (problem, initial_context)
-        if isinstance(self.outcome, BaseException):
-            raise self.outcome
-        return "four", {"reasoning_trace": {"steps": []}, "summary": "s"}
+    @classmethod
+    def solve(cls, problem: str, **options: Any) -> RunResult:
+        cls.calls.append((problem, options))
+        if isinstance(cls.outcome, BaseException):
+            raise cls.outcome
+        return cls.outcome or RunResult(
+            status=Status.OK,
+            answer="four",
+            detail={"reasoning_trace": {"steps": []}, "summary": "s"},
+        )
 
 
 @pytest.fixture
-def stub(monkeypatch: pytest.MonkeyPatch) -> type[_StubEngine]:
-    _StubEngine.instances = []
-    _StubEngine.outcome = None
-    monkeypatch.setattr(cli, "ReasoningEngine", _StubEngine)
-    return _StubEngine
+def stub(monkeypatch: pytest.MonkeyPatch) -> type[_Stub]:
+    _Stub.calls = []
+    _Stub.outcome = None
+    monkeypatch.setattr(cli, "solve", _Stub.solve)
+    return _Stub
 
 
 def _main(monkeypatch: pytest.MonkeyPatch, *argv: str) -> int:
@@ -104,26 +99,25 @@ class TestExecutablesAndType:
             "pirate",
         )
         assert code == 0, capsys.readouterr().err
-        (engine,) = stub.instances
-        names = [c.name for c in strategy_choices(engine.kwargs["registry"])]
+        ((_problem, options),) = stub.calls
+        names = [c.name for c in strategy_choices(options["registry"])]
         assert names == [*STRATEGY_ORDER, "pirate"]
-        assert engine.solved is not None
-        assert engine.solved[1]["preferred_reasoning_type"] == "pirate"
+        assert options["initial_context"]["preferred_reasoning_type"] == "pirate"
 
-    def test_the_engine_gets_the_registry_as_the_explicit_keyword(
+    def test_the_solve_gets_the_registry_as_the_explicit_keyword(
         self, monkeypatch, stub, strategies
     ) -> None:
         _main(monkeypatch, "p", "--executables", str(strategies), "-m", "x/y")
-        (engine,) = stub.instances
-        assert engine.kwargs["model"] == "x/y"
-        assert engine.kwargs["registry"].get("user.pirate").kind == "strategy"
+        ((_problem, options),) = stub.calls
+        assert options["model"] == "x/y"
+        assert options["registry"].get("user.pirate").kind == "strategy"
 
-    def test_without_the_option_the_engine_builds_its_own_builtin_registry(
+    def test_without_the_option_the_solve_takes_its_own_builtin_registry(
         self, monkeypatch, stub
     ) -> None:
         assert _main(monkeypatch, "p", "--type", "analytical") == 0
-        (engine,) = stub.instances
-        assert engine.kwargs["registry"] is None
+        ((_problem, options),) = stub.calls
+        assert options["registry"] is None
 
     def test_a_user_type_without_the_directory_is_a_usage_error(
         self, monkeypatch, capsys, stub
@@ -134,7 +128,7 @@ class TestExecutablesAndType:
         err = capsys.readouterr().err
         assert "argument --type/-t: invalid choice: 'pirate'" in err
         assert all(name in err for name in STRATEGY_ORDER)
-        assert stub.instances == []
+        assert stub.calls == []
 
     def test_an_unknown_type_with_the_directory_lists_the_user_strategy_too(
         self, monkeypatch, capsys, stub, strategies
@@ -144,7 +138,7 @@ class TestExecutablesAndType:
         assert info.value.code == 2
         err = capsys.readouterr().err
         assert "invalid choice: 'bogus'" in err and "pirate" in err
-        assert stub.instances == []
+        assert stub.calls == []
 
     def test_an_alias_is_not_a_type(
         self, monkeypatch, capsys, stub, strategies
@@ -156,7 +150,7 @@ class TestExecutablesAndType:
     def test_the_builtin_types_still_work_as_before(self, monkeypatch, stub) -> None:
         for name in STRATEGY_ORDER:
             assert _main(monkeypatch, "p", "--type", name) == 0
-        assert len(stub.instances) == 9
+        assert len(stub.calls) == 9
 
 
 class TestListTypes:
@@ -197,7 +191,7 @@ class TestADirectoryThatCannotBeRead:
         lines = _lines(capsys.readouterr().err)
         assert len(lines) == 1 and lines[0].startswith(f"{PROG}: error: ")
         assert "--executables" in lines[0] and "Traceback" not in lines[0]
-        assert stub.instances == []
+        assert stub.calls == []
 
     def test_a_broken_file_is_one_warning_and_the_solve_goes_on(
         self, monkeypatch, capsys, stub, strategies
@@ -207,8 +201,8 @@ class TestADirectoryThatCannotBeRead:
         warnings = [ln for ln in _lines(capsys.readouterr().err) if "warning" in ln]
         (line,) = warnings
         assert line.startswith(f"{PROG}: warning: ") and "broken.json" in line
-        (engine,) = stub.instances
-        assert "pirate" in [c.name for c in strategy_choices(engine.kwargs["registry"])]
+        ((_problem, options),) = stub.calls
+        assert "pirate" in [c.name for c in strategy_choices(options["registry"])]
 
     def test_a_file_that_collides_with_a_builtin_never_replaces_it(
         self, monkeypatch, capsys, stub, strategies
@@ -219,31 +213,35 @@ class TestADirectoryThatCannotBeRead:
         assert _main(monkeypatch, "p", "--executables", str(strategies)) == 0
         out = capsys.readouterr()
         assert any("warning" in ln for ln in _lines(out.err))
-        (engine,) = stub.instances
-        choices = {c.name: c for c in strategy_choices(engine.kwargs["registry"])}
+        ((_problem, options),) = stub.calls
+        choices = {c.name: c for c in strategy_choices(options["registry"])}
         assert choices["analytical"].description != "hijacked"
 
 
-class TestTheEngineIsClosedOnEveryWayOut:
-    def test_after_a_solve(self, monkeypatch, stub) -> None:
-        assert _main(monkeypatch, "p") == 0
-        assert [e.closed for e in stub.instances] == [1]
-
-    def test_after_a_failed_solve_with_one_error_line(
-        self, monkeypatch, capsys, stub
-    ) -> None:
+class TestAFailedSolveIsOneErrorLine:
+    def test_an_error(self, monkeypatch, capsys, stub) -> None:
         stub.outcome = RuntimeError("engine exploded")
         assert _main(monkeypatch, "p") == 1
-        assert [e.closed for e in stub.instances] == [1]
         lines = _lines(capsys.readouterr().err)
         assert len(lines) == 1 and "error: engine exploded" in lines[0]
+
+    def test_a_run_that_did_not_end_ok(self, monkeypatch, capsys, stub) -> None:
+        stub.outcome = RunResult(
+            status=Status.ABORTED,
+            reason=Reason.BUDGET_SPENT,
+            detail={"message": "Run budget spent: 180 steps"},
+        )
+        assert _main(monkeypatch, "p") == 1
+        out = capsys.readouterr()
+        (line,) = _lines(out.err)
+        assert "Reasoning did not finish: Run budget spent: 180 steps" in line
+        assert out.out == ""
 
     def test_on_ctrl_c_with_exit_130_and_one_line(
         self, monkeypatch, capsys, stub
     ) -> None:
         stub.outcome = KeyboardInterrupt()
         assert _main(monkeypatch, "p") == 130
-        assert [e.closed for e in stub.instances] == [1]
         lines = _lines(capsys.readouterr().err)
         assert lines == [f"{PROG}: interrupted by user"]
 
@@ -254,10 +252,10 @@ class TestARealSolveThroughTheCli:
     ) -> None:
         script = _script_for_user_strategy()
 
-        def build(**kwargs: Any) -> ReasoningEngine:
-            return ReasoningEngine(llm_interface=_ScriptedLLM(script), **kwargs)
+        def scripted(problem: str, **options: Any) -> Any:
+            return solve(problem, llm_interface=_ScriptedLLM(script), **options)
 
-        monkeypatch.setattr(cli, "ReasoningEngine", build)
+        monkeypatch.setattr(cli, "solve", scripted)
         code = _main(
             monkeypatch,
             "Is the argument valid?",

@@ -2284,6 +2284,21 @@
       "delta": 1,
       "reason": "D-017 of plan e2f26d0e (step 6.4): the orchestrator handlers and the ReasoningTrace model are deleted; the choice (baa37f40 D-031), the retry clear (944e2692 D-053), the handler-only verdict (D-054) and the stop on a failed step (D-058) are rules of the graph restated by the D-017 anchor; 944e2692 D-060 (normalised classifier values) and 0051e159 D-002 (sorted set dump) have no code left",
       "token": "plan-2026-12-08T223831-e2f26d0e/D-017"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 6.5: engine.py and stream.py deleted; their anchors moved to solving.py, the lock and stream anchors (D-036, D-046 of baa37f40) went with the code; D-018 of e2f26d0e added",
+      "token": "plan-2026-11-23T122249-baa37f40/D-036"
+    },
+    {
+      "delta": -1,
+      "reason": "plan e2f26d0e step 6.5: engine.py and stream.py deleted; their anchors moved to solving.py, the lock and stream anchors (D-036, D-046 of baa37f40) went with the code; D-018 of e2f26d0e added",
+      "token": "plan-2026-11-23T122249-baa37f40/D-046"
+    },
+    {
+      "delta": 1,
+      "reason": "plan e2f26d0e step 6.5: engine.py and stream.py deleted; their anchors moved to solving.py, the lock and stream anchors (D-036, D-046 of baa37f40) went with the code; D-018 of e2f26d0e added",
+      "token": "plan-2026-12-08T223831-e2f26d0e/D-018"
     }
   ]
 }

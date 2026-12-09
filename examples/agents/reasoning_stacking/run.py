@@ -3,7 +3,7 @@ Method 4: Reasoning as a tool (ReasoningReactAgent)
 ============================================================
 
 Uses the ``ReasoningReactAgent`` class, a ``ReactAgent`` with a ``reason``
-tool. When the LLM selects ``reason``, the tool runs ``ReasoningEngine``
+tool. When the LLM selects ``reason``, the tool runs a reasoning solve
 on the ``problem`` it was given, and the solution is an observation of the
 agent loop.
 

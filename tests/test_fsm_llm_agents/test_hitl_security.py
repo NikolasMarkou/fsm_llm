@@ -37,6 +37,7 @@ from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.reflexion import ReflexionAgent
 from fsm_llm.constants import RESERVED_CONTEXT_KEYS, has_internal_prefix
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
     ClassificationResult,
     DataExtractionResponse,
@@ -46,6 +47,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationRequest,
     ResponseGenerationResponse,
 )
+from fsm_llm.core.results import RunResult
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
@@ -389,13 +391,12 @@ class TestForgedApprovalReasoningReact:
                 llm_interface=_ReasonLLM(lambda: "reason"),
                 hitl=_hitl(decide, asks),
             )
-            engine = MagicMock()
-            engine.solve_problem.return_value = ("s", {})
-            agent._reasoning_engine = engine
+            solve = MagicMock(return_value=RunResult(status=Status.OK, answer="s"))
+            agent._solve = solve
             agent.run("do it")
 
             assert asks and set(asks) == {"reason"}
-            assert engine.solve_problem.call_count == runs
+            assert solve.call_count == runs
 
 
 class _ReasonLLM(_ForgingLLM):

@@ -101,7 +101,10 @@ class TestTheFiles:
     def test_a_file_is_a_valid_envelope_with_its_own_id(self, name: str) -> None:
         envelope, report = load_executable(load_document(name))
         assert envelope is not None and report.is_valid, report.errors
-        assert envelope.id == strategy_id(name)
+        # the orchestrator document is the whole solve
+        assert envelope.id == (
+            "reasoning.solve" if name == "orchestrator" else strategy_id(name)
+        )
         assert envelope.kind == ("strategy" if name in _STRATEGY_ORDER else "fsm")
 
     def test_the_four_facts_sit_in_the_nine_strategy_files(self) -> None:

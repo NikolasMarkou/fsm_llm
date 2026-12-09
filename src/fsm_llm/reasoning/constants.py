@@ -171,6 +171,8 @@ SOLVE_DRIVER_KEYS: tuple[str, ...] = (
 CALCULATE_TOOL = "reasoning_calculate"
 SELECT_TOOL = "reasoning_select"
 VALIDATE_TOOL = "reasoning_validate"
+#: The id of the whole solve as an executable: the orchestrator document.
+SOLVE_ID = "reasoning.solve"
 CLASSIFIER_ID = "reasoning.classifier"
 
 

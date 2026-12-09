@@ -7,11 +7,10 @@ Finite State Machines to guide Large Language Models through systematic
 reasoning processes.
 
 Basic Usage:
-    from fsm_llm.reasoning import ReasoningEngine
+    from fsm_llm.reasoning import solve
 
-    engine = ReasoningEngine()
-    solution, trace = engine.solve_problem("Your problem here")
-    print(solution)
+    result = solve("Your problem here")  # ``await asolve(...)`` in a loop
+    print(result.status.value, result.answer)
 
 Available Reasoning Types:
     - SIMPLE_CALCULATOR: Direct arithmetic calculations
@@ -29,13 +28,12 @@ from fsm_llm.engine.executables.namespaces import EXECUTABLE_SOURCES
 
 from .__version__ import __version__
 from .constants import ReasoningType
-from .engine import ReasoningEngine
 from .exceptions import (
     ReasoningError,
     ReasoningExecutionError,
     ReasoningRegistryError,
 )
-from .stream import SolveStream
+from .solving import asolve, solve
 from .utilities import get_available_reasoning_types
 
 
@@ -55,10 +53,10 @@ def _builtin_executables() -> list:
 EXECUTABLE_SOURCES.register("reasoning", _builtin_executables, override=True)
 
 __all__ = [
-    # Main classes
-    "ReasoningEngine",
+    # The solve
+    "solve",
+    "asolve",
     "ReasoningType",
-    "SolveStream",
     # Exceptions
     "ReasoningError",
     "ReasoningExecutionError",
