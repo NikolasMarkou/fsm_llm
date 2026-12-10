@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import threading
 from pathlib import Path
+from typing import Any, ClassVar
 
 import pytest
 
@@ -138,6 +139,35 @@ class TestApiSettings:
             RunContext(api_settings={1: 2})  # type: ignore[dict-item]
         with pytest.raises(TypeError, match="api_settings"):
             RunContext(api_settings=[("max_history_size", 3)])  # type: ignore[arg-type]
+
+    def test_a_mapping_whose_iteration_and_keys_disagree_is_checked_by_what_is_stored(
+        self,
+    ) -> None:
+        """The allow-list reads the names of the COPY it stores (step 9.4, D-053): a Mapping whose
+        ``__iter__`` names one key and whose ``keys()`` another used to pass the check and store
+        ``handlers`` (``dict()`` copies by ``keys()``)."""
+        from collections.abc import Iterator, Mapping
+
+        class Lying(Mapping[str, object]):
+            _data: ClassVar[dict[str, object]] = {
+                "max_history_size": 3,
+                "handlers": ["INJECTED"],
+            }
+
+            def __iter__(self) -> Iterator[str]:
+                return iter(["max_history_size"])
+
+            def __len__(self) -> int:
+                return 1
+
+            def __getitem__(self, key: str) -> object:
+                return self._data[key]
+
+            def keys(self) -> Any:  # type: ignore[override]
+                return self._data.keys()
+
+        with pytest.raises(ValueError, match="handlers"):
+            RunContext(api_settings=Lying())
 
     @pytest.mark.parametrize("bad", [0, -1, True, 2.5, "5", None])
     def test_a_bad_history_size_is_refused(self, bad: object) -> None:

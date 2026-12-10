@@ -702,6 +702,7 @@ fsm_llm.core.results.RunResult class(BaseModel)
   field identity: Identity = factory
   field handle: str | None = None
   property success
+fsm_llm.core.results.as_run_result def(value: object) -> RunResult | None
 # fsm_llm.core.verify.executable
 fsm_llm.core.verify.executable.load_executable def(data: object, *, variables: Mapping[str, str] | None = None, resolver: Resolver | None = None, origin: str = 'operator', allow: Mapping[str, Collection[str]] | None = None, bases: BaseLookup | None = None, base_unavailable: bool = False) -> tuple[ExecutableEnvelope | None, FSMValidationResult]
 # fsm_llm.core.verify.flow

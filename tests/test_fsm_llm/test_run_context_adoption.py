@@ -848,6 +848,45 @@ class TestReasoningReactUnderContext:
         ]  # agent (the graph react), solve (its classifier is a frame)
         assert ctx.budget is not None and ctx.budget.steps_taken == 35
 
+    @pytest.mark.parametrize(
+        ("field", "inner_calls", "taken"),
+        [("problem_domain", 8, 7), ("conclusion", 19, 14)],
+    )
+    def test_one_cancel_stops_the_inner_solve_and_the_outer_agent(
+        self, field: str, inner_calls: int, taken: int
+    ) -> None:
+        """Restored on ``Agent`` as a value row (step 9.4, D-053; the row of ``ef84d5b0`` that the review
+        found replaced by a token-identity check). Kills: the context not forwarded to the inner solve, the
+        cancel recorded as a failed observation and the run going on. Both runs end with their conversations
+        ended and no later model call; the stop is the value ``aborted/cancelled``."""
+        from tests import pattern_runs as pr
+
+        token = CancelToken()
+        model = self._models()(token.cancel, field)
+        ctx = RunContext(llm_interface=model, cancel=token, budget=RunBudget())
+        agent = self._agent(ctx)
+        with rig.solve_apis() as apis:
+            result = agent.run(pr._TASK)
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
+        assert len(apis) == 1 and rig.apis_idle(apis)
+        # the inner solve stopped where the token was set (a full solve asks the double 38 times)
+        assert (model.inner_calls, ctx.budget.steps_taken) == (inner_calls, taken)  # type: ignore[union-attr]
+        frozen = (len(model.log), model.inner_calls)
+        again = agent.run(
+            pr._TASK
+        )  # the NEXT run of the dead context ends at its first check
+        assert (again.status, again.reason) == (Status.ABORTED, Reason.CANCELLED)
+        assert (len(model.log), model.inner_calls) == frozen
+
+    def test_a_ledger_shared_by_both_names_the_shared_budget(self) -> None:
+        from tests import pattern_runs as pr
+
+        ctx = RunContext(llm_interface=self._models()(), budget=RunBudget(max_steps=6))
+        result = self._agent(ctx).run(pr._TASK)
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+        assert result.detail["shared_budget"] == "steps"
+        assert ctx.budget is not None and ctx.budget.steps_taken == 6
+
 
 # ---- the sweep: every run loop of a runner passes ``before_step`` (invariant 2) ----------------
 

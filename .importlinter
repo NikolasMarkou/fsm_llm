@@ -434,7 +434,7 @@ forbidden_modules =
 # of a run; `agent_hitl` and `agent_registration`, the mixins of `Agent`) import no pattern module (a pattern imports them; the reverse would be a cycle), no
 # meta-builder module and no transport (`mcp`, `remote`): they read their sibling support modules (`constants`,
 # `definitions`, `exceptions`, `run_guards`, `summarization`, `tools`) and the layers below `agents`.
-[importlinter:contract:agents-base-imports-no-pattern]
+[importlinter:contract:agents-support-modules-import-no-pattern]
 name = the run-support modules of fsm_llm.agents import no agent pattern, meta-builder or transport module
 type = forbidden
 source_modules =

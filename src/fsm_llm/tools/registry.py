@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from fsm_llm.core.codes import Status, ToolErrorCode
 from fsm_llm.core.names import NameRegistry
-from fsm_llm.core.results import RunResult
+from fsm_llm.core.results import as_run_result
 from fsm_llm.core.tool_observer import ToolHandle, begin_tool, end_tool
 from fsm_llm.logging import logger
 
@@ -546,7 +546,8 @@ class ToolRegistry:
         """Register an agent as a tool, enabling supervisor/orchestrator patterns.
 
         The agent must have a ``run(task: str)`` method returning a core
-        ``RunResult`` (what an ``Agent`` returns). A result that is not ``ok``
+        ``RunResult`` (what an ``Agent`` returns) or a result that projects onto
+        one through ``run_result()`` (a ``MetaBuilderResult``). A result that is not ``ok``
         (``success`` is ``False``: a failed or aborted run) fails the tool call
         (``ToolExecutionError``, so the caller sees a failed ``ToolResult``); a
         result with no ``answer`` is the empty string, never the word ``None``;
@@ -565,10 +566,12 @@ class ToolRegistry:
             raise ValueError(f"Agent must have a callable run() method: {agent}")
 
         def _agent_tool(task: str) -> str:
-            result = agent.run(task)
-            if not isinstance(result, RunResult):
+            returned = agent.run(task)
+            # a runner's own result type (`MetaBuilderResult`) is read through its `run_result()`
+            result = as_run_result(returned)
+            if result is None:
                 raise ToolExecutionError(
-                    f"Agent '{name}' returned {type(result).__name__}, not a RunResult",
+                    f"Agent '{name}' returned {type(returned).__name__}, not a RunResult",
                     tool_name=name,
                 )
             answer = result.answer or ""

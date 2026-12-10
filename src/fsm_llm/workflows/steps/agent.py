@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import Field, field_validator
 
-from fsm_llm.core.results import RunResult
+from fsm_llm.core.results import as_run_result
 from fsm_llm.logging import logger
 
 from ..exceptions import WorkflowStepError
@@ -100,7 +100,8 @@ class AgentStep(WorkflowStep):
             result = await self._with_timeout(run)
 
             # DECISION plan-2026-12-09T152531-f2de25c6/D-034
-            # The result is a `RunResult` or a str and nothing else. Do NOT read `final_context` or
+            # The result is a `RunResult` (or one a runner projects through `run_result()`, the meta-builder's) or a
+            # str and nothing else. Do NOT read `final_context` or
             # `structured_output` through `getattr` with a default: a `RunResult` has neither, so the
             # mapping of an agent's keys would find nothing and the workflow would go on with the keys
             # missing and no error. The model instance of `output_schema` is `agent.parsed(result)`.
@@ -110,14 +111,15 @@ class AgentStep(WorkflowStep):
             structured: Any
             if isinstance(result, str):
                 answer, success, final_context, structured = result, True, {}, None
-            elif isinstance(result, RunResult):
+            elif (envelope := as_run_result(result)) is not None:
+                # a runner's own result type (`MetaBuilderResult`) is read through its `run_result()`
                 answer, success, final_context = (
-                    result.answer,
-                    result.success,
-                    result.outputs,
+                    envelope.answer,
+                    envelope.success,
+                    envelope.outputs,
                 )
                 parsed = getattr(self.agent, "parsed", None)
-                structured = parsed(result) if callable(parsed) else None
+                structured = parsed(envelope) if callable(parsed) else None
             else:
                 raise WorkflowStepError(
                     f"agent returned {type(result).__name__}, not a RunResult (what an Agent "

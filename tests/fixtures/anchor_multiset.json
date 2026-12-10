@@ -2569,6 +2569,11 @@
       "delta": 1,
       "reason": "step 9.3 plan f2de25c6 D-052: one new anchor token in agent_verdict.py (outputs of an Agent run drop secret-looking entries); the manifest gets one line",
       "token": "plan-2026-12-09T152531-f2de25c6/D-052"
+    },
+    {
+      "delta": 1,
+      "reason": "step 9.4 plan f2de25c6 D-053: one new anchor token in engine/context.py (_checked_api_settings copies first); the manifest gets one line",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-053"
     }
   ]
 }

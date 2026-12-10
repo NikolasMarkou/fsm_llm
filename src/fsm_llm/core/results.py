@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .codes import Reason, Status
 
-__all__ = ["Identity", "RunResult"]
+__all__ = ["Identity", "RunResult", "as_run_result"]
 
 
 class Identity(BaseModel):
@@ -74,3 +74,23 @@ class RunResult(BaseModel):
     def success(self) -> bool:
         """True exactly when the run ended ``ok``."""
         return self.status is Status.OK
+
+
+def as_run_result(value: object) -> RunResult | None:
+    """*value* as the core envelope, or ``None`` when it is no result a runner reports.
+
+    Interface contract (callers: ``ToolRegistry.register_agent`` and the workflow ``AgentStep``, which may
+    import no agent module): a ``RunResult`` is returned as it is; an object with a callable ``run_result()``
+    (the projection of a runner's own result type, such as ``MetaBuilderResult``) is returned as that call's
+    value when it is a ``RunResult``; anything else, including a ``str`` and an object that merely has an
+    ``answer``, is ``None``. Never raises for a well-formed projection; an error of ``run_result()`` itself
+    propagates.
+    """
+    if isinstance(value, RunResult):
+        return value
+    project = getattr(value, "run_result", None)
+    if callable(project):
+        projected = project()
+        if isinstance(projected, RunResult):
+            return projected
+    return None

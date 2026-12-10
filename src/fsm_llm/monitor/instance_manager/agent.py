@@ -214,9 +214,15 @@ def _tools_used(tool_calls: Any) -> list[dict[str, Any]]:
 # `getattr(result, "final_context" / "trace", ...)` with a default: a `RunResult` has neither, so the
 # default would hide the loss (an empty context, no tool events, no iteration count) with no error.
 def _agent_result_fields(result: RunResult) -> dict[str, Any]:
-    """Answer and success of a ``RunResult`` and, when its ``detail`` carries a trace, its
-    iteration count and redacted tool calls."""
-    fields: dict[str, Any] = {"answer": result.answer or "", "success": result.success}
+    """Answer and success of a ``RunResult``, why it ended (``reason`` and the ``stop_reason`` of its
+    ``detail``: a budget, timeout or cancel stop is a value, not an error text) and, when its ``detail``
+    carries a trace, its iteration count and redacted tool calls."""
+    fields: dict[str, Any] = {
+        "answer": result.answer or "",
+        "success": result.success,
+        "reason": result.reason.value if result.reason else None,
+        "stop_reason": result.detail.get("stop_reason"),
+    }
     trace = result.detail.get("trace")
     if trace:
         fields["total_iterations"] = result.detail.get("iterations_used", 0)

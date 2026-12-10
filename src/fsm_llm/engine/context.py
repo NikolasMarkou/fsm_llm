@@ -364,13 +364,17 @@ def _checked_api_settings(settings: Mapping[str, Any]) -> Mapping[str, Any]:
         raise TypeError(
             f"api_settings must be a mapping, got {type(settings).__name__}"
         )
-    unknown = sorted(str(name) for name in settings if name not in API_SETTINGS)
+    # DECISION plan-2026-12-09T152531-f2de25c6/D-053
+    # Copy FIRST, then check the names of the COPY: `dict(settings)` reads `keys()` and a Mapping whose
+    # `__iter__` and `keys()` disagree passed a check that iterated the original and stored what the copy held
+    # (`handlers=`, the one way past the allow-list). Do NOT check `settings` and copy it afterwards.
+    copy = dict(settings)
+    unknown = sorted(str(name) for name in copy if name not in API_SETTINGS)
     if unknown:
         raise ValueError(
             f"api_settings takes only {list(API_SETTINGS)}, got {unknown}: the tools, the "
             "approver, the interface, the log and the targets of a run are never a context's"
         )
-    copy = dict(settings)
     size = copy.get("max_history_size")
     if "max_history_size" in copy and (
         isinstance(size, bool) or not isinstance(size, int) or size < 1

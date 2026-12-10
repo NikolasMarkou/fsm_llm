@@ -509,6 +509,31 @@ class TestRegisterAgent:
 
         assert result.success is False and "RunResult" in result.error
 
+    def test_a_meta_builder_is_an_agent_tool_through_its_run_result(self):
+        """Step 9.4 (D-053, concern 11 of the review): ``MetaBuilderAgent.run`` returns a ``MetaBuilderResult``,
+        which projects onto the envelope with ``run_result()``; the registry reads it that way (it must not
+        import ``agents``, so it asks for the method), and an invalid artifact is a failed call."""
+        from fsm_llm.agents import MetaBuilderResult
+
+        def agent(valid):
+            class Builder:
+                def run(self, task):
+                    return MetaBuilderResult(
+                        answer="built it", artifact={"name": "x"}, is_valid=valid
+                    )
+
+            return Builder()
+
+        registry = ToolRegistry()
+        registry.register_agent(agent(True), name="good", description="d")
+        registry.register_agent(agent(False), name="bad", description="d")
+
+        ok = registry.execute(ToolCall(tool_name="good", parameters={"task": "x"}))
+        failed = registry.execute(ToolCall(tool_name="bad", parameters={"task": "x"}))
+
+        assert ok.success is True and ok.result == "built it"
+        assert failed.success is False and "built it" in failed.error
+
     def test_failed_sub_agent_is_a_failed_tool_result(self):
         """TOOL-14: a sub-agent reporting success=False must not look successful."""
         registry = ToolRegistry()

@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from fsm_llm.core.codes import Status
+from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.results import RunResult
 from fsm_llm.monitor.collector import EventCollector, redact_context
 from fsm_llm.monitor.constants import (
@@ -1469,6 +1469,53 @@ class TestRedaction:
             {"tool_name": "lookup", "parameters": {"q": "x"}}
         ]
         assert result["final_context"] == {"answer": "ok"}
+
+    @pytest.mark.parametrize(
+        "result, reason, stop_reason",
+        [
+            (
+                RunResult(
+                    status=Status.ABORTED,
+                    reason=Reason.BUDGET_SPENT,
+                    detail={"budget": "seconds", "limit": 5.0},
+                ),
+                "budget_spent",
+                None,
+            ),
+            (
+                RunResult(status=Status.ABORTED, reason=Reason.CANCELLED),
+                "cancelled",
+                None,
+            ),
+            (
+                RunResult(
+                    status=Status.ABORTED,
+                    reason=Reason.BUDGET_SPENT,
+                    answer="partial",
+                    detail={"stop_reason": "max_iterations"},
+                ),
+                "budget_spent",
+                "max_iterations",
+            ),
+            (
+                RunResult(
+                    status=Status.OK, answer="a", detail={"stop_reason": "answered"}
+                ),
+                None,
+                "answered",
+            ),
+        ],
+        ids=["timeout", "cancel", "forced", "answered"],
+    )
+    def test_a_result_shows_why_it_ended(self, result, reason, stop_reason):
+        """Step 9.4 (D-053, concern 12): a budget or timeout stop is a VALUE (it used to land in
+        ``managed.error``), so the dashboard reads the ``reason`` and the ``stop_reason`` of the result."""
+        mgr = _manager()
+        agent = ManagedAgent("a1")
+        agent.result, agent.status = result, "completed"
+        mgr._instances["a1"] = agent
+        shown = mgr.get_agent_result("a1")
+        assert shown["reason"] == reason and shown["stop_reason"] == stop_reason
 
     def test_the_result_of_a_real_agent_reaches_the_dashboard_whole(self):
         """Plan f2de25c6 step 5.2 (R5, D-031): the result of an ``Agent`` run is a ``RunResult``;

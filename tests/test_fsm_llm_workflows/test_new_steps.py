@@ -376,6 +376,36 @@ class TestStepsOverTheRealCore:
         assert result.data["fact"] == Fact(city="Paris")
         assert result.data["said"] == "Paris"
 
+    async def test_a_meta_builder_is_an_agent_step_through_its_run_result(self):
+        """Step 9.4 (D-053, concern 11): a ``MetaBuilderResult`` is read through ``run_result()``: the
+        artifact is in ``outputs``, an invalid one is a failed step."""
+        from fsm_llm.agents import MetaBuilderResult
+
+        class _Builder:
+            def __init__(self, valid):
+                self.valid = valid
+
+            def run(self, task, **kwargs):
+                return MetaBuilderResult(
+                    answer="built", artifact={"name": "x"}, is_valid=self.valid
+                )
+
+        def step(valid):
+            return AgentStep(
+                step_id="a",
+                name="A",
+                agent=_Builder(valid),
+                success_step_id="next",
+                error_step_id="err",
+                context_mapping={"art": "artifact", "said": "answer"},
+            )
+
+        good = await step(True).execute({"task": "t"})
+        assert good.success is True
+        assert good.data["art"] == {"name": "x"} and good.data["said"] == "built"
+        bad = await step(False).execute({"task": "t"})
+        assert bad.success is False and bad.next_step_id == "err"
+
     async def test_an_agent_that_returns_another_type_is_a_loud_failure(self):
         """The old duck type (an object with ``answer`` and ``success``) read its context through a
         default: a result that is no ``RunResult`` fails the step in words instead."""
