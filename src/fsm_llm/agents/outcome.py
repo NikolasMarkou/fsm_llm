@@ -4,7 +4,7 @@ read.
 ``OutcomeMixin`` is the answer, the cut-off verdict, the forced-stop reason, the execution-evidence rule, the trace, the
 context filter, the structured-output parse and the one success rule (``_run_outcome``) of a finished run;
 ``_answer_source_keys`` mirrors ``_extract_answer``: a pattern that overrides one overrides the other
-(``pattern_judges.JudgedOutcome``). ``forced_stop_skip`` and ``recorded_forced_reason`` are the forced-stop vocabulary
+(``agent_verdict.AgentVerdict``). ``forced_stop_skip`` and ``recorded_forced_reason`` are the forced-stop vocabulary
 of the agent loops; the rest are the module-level helpers the patterns and ``create_agent`` import by name:
 ``_with_instructions`` and ``_prompt_overflow_error`` (the ``instructions`` prefix and its overflow error),
 ``_output_response_format`` (the one ``response_format`` builder), ``run_owned_keys`` and ``pattern_run_output_keys``

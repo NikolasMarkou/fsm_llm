@@ -19,8 +19,6 @@ Interface contract:
   ``native_fc`` run before it is judged (the forced reply and a model reply that holds calls are removed, the carried
   trace becomes ``agent_trace``, the carried cut-off record of the answering turn becomes the run's, and the graph's
   own keys leave the result) and the answer it carries (``""`` if none: every state is silent).
-- ``JudgedOutcome``: the ``OutcomeMixin`` of ``Agent``, whose answer methods read the pattern id of
-  ``self.envelope`` and apply the rules above; every other pattern keeps the standard rule. Never raises.
 """
 
 from __future__ import annotations
@@ -43,7 +41,6 @@ from fsm_llm.logging import logger
 
 __all__ = [
     "COMBINE_SHIPPED",
-    "JudgedOutcome",
     "adapt_answer",
     "adapt_cut_off_applies",
     "adapt_outcome",
@@ -251,84 +248,3 @@ def native_answer(final_context: dict[str, Any]) -> str:
     """The answer of a ``native_fc`` run exactly as its turns recorded it (``""`` if none)."""
     answer = final_context.get(_N.ANSWER)
     return answer if isinstance(answer, str) else ""
-
-
-class JudgedOutcome(OutcomeMixin):
-    """The ``OutcomeMixin`` of ``Agent``: the answer rules of ``prompt_chain`` and ``adapt`` by pattern id."""
-
-    envelope: Any
-
-    def _extract_answer(
-        self,
-        final_context: dict[str, Any],
-        responses: list[str],
-        extra_keys: list[str] | None = None,
-    ) -> str:
-        pattern = self.envelope.id
-        if pattern == "prompt_chain":
-            return chain_answer(super()._extract_answer, final_context, responses)
-        if pattern == "adapt":
-            return adapt_answer(final_context, responses)
-        if pattern == "native_fc":
-            return native_answer(final_context)
-        return super()._extract_answer(final_context, responses, extra_keys)
-
-    def _build_trace(self, final_context: dict[str, Any], iteration: int) -> RunTrace:
-        """The base trace, taken after a ``native_fc`` run's final context is cleaned (``native_clean``)."""
-        if self.envelope.id == "native_fc":
-            native_clean(final_context)
-        return super()._build_trace(final_context, iteration)
-
-    def _answer_source_keys(
-        self, final_context: dict[str, Any], extra_answer_keys: list[str] | None
-    ) -> list[str] | None:
-        pattern = self.envelope.id
-        if pattern == "prompt_chain":
-            return chain_source_keys(final_context)
-        if pattern == "adapt":
-            return adapt_source_keys(final_context)
-        return super()._answer_source_keys(final_context, extra_answer_keys)
-
-    def _answer_was_cut_off(
-        self, final_context: dict[str, Any], extra_answer_keys: list[str] | None
-    ) -> bool:
-        if self.envelope.id == "adapt" and not adapt_cut_off_applies(final_context):
-            return False
-        return super()._answer_was_cut_off(final_context, extra_answer_keys)
-
-    def _try_parse_structured_output(
-        self, answer: str, context: dict[str, Any] | None = None
-    ) -> Any:
-        """The schema is for the run's answer; a subtask of ADaPT (``depth`` above 0) gives its to its parent.
-        A ``native_fc`` run takes the answer alone: a context key named like a schema field (a caller's
-        ``initial_context`` entry) must never stand in for what the model answered."""
-        if self.envelope.id == "adapt" and getattr(self, "_options", {}).get("depth"):
-            return None
-        if self.envelope.id == "native_fc":
-            return super()._try_parse_structured_output(answer)
-        return super()._try_parse_structured_output(answer, context)
-
-    def _run_outcome_of(
-        self,
-        final_context: dict[str, Any],
-        trace: RunTrace,
-        extra_answer_keys: list[str] | None,
-        execution_evidence_keys: list[str] | None,
-        *,
-        judged: bool,
-        answer_cut_off: bool,
-        answered: bool,
-    ) -> tuple[bool, StopReason]:
-        """``(success, stop_reason)``: the rule of ``adapt`` for it, else the one rule of ``OutcomeMixin``."""
-        rule = (
-            adapt_outcome if self.envelope.id == "adapt" else OutcomeMixin._run_outcome
-        )
-        return rule(
-            final_context,
-            trace,
-            extra_answer_keys,
-            execution_evidence_keys,
-            judged=judged,
-            answer_cut_off=answer_cut_off,
-            answered=answered,
-        )
