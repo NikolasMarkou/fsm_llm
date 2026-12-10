@@ -5,7 +5,7 @@ Purpose: Pytest suite for the FSM-LLM agents package (`src/fsm_llm/agents`, impo
 
 ## Scope
 
-- In: the `test_*.py` files, `support.py` (helpers shared by several test files, never collected: `SequenceMockLLM`, `_Out`, `_all_builder_fsms`, the registry builders, `_DecisionLLM`, `_run_recording_states`, `_FakeApi` and `_layer_probe_output`, the isolated-interpreter probe of the layer import tests), `mcp_fixture_server.py` (a real stdio MCP server, not a test), empty `__init__.py`, and `conftest.py`, whose autouse fixture calls `tests.conftest.block_network`: every IPv4/IPv6 connect (loopback included) raises `ConnectionRefusedError` unless the test is marked `real_llm` or `integration`. Global fixtures and `PromptGroundedLLM` come from `tests/conftest.py` (adds `src` to `sys.path`); most older files build their own mocks.
+- In: the `test_*.py` files, `support.py` (helpers shared by several test files, never collected: `SequenceMockLLM`, `_Out`, the registry builders, `_DecisionLLM`, `_run_recording_states`, `_FakeApi` and `_layer_probe_output`, the isolated-interpreter probe of the layer import tests), `mcp_fixture_server.py` (a real stdio MCP server, not a test), empty `__init__.py`, and `conftest.py`, whose autouse fixture calls `tests.conftest.block_network`: every IPv4/IPv6 connect (loopback included) raises `ConnectionRefusedError` unless the test is marked `real_llm` or `integration`. Global fixtures and `PromptGroundedLLM` come from `tests/conftest.py` (adds `src` to `sys.path`); most older files build their own mocks.
 - Also in (historical placement, not agents code; moving them would change their pinned ids): `test_session_save_and_restore.py` covers core `API.converse_stream` auto-save and `FSMManager.seed_restored_conversation`, `test_memory_persistence.py::TestSessionPathValidation` covers `FileSessionStore._path`, `test_otel_exporter.py` covers `fsm_llm.monitor.otel.OTELExporter`, and `test_dependency_resolver.py` covers `fsm_llm.workflows.dependency_resolver.DependencyResolver`.
 - Out: live-LLM agent tests (none here; no test calls a real provider, and the network block enforces it), meta-builder internals beyond the CLI.
 - Every test passes; `test_mcp_stdio.py` skips as a whole module with the project `.venv`, which lacks `mcp`. To measure the collection, run `pytest tests/test_fsm_llm_agents --collect-only -q | tail -1`.
@@ -44,8 +44,7 @@ Fake LLM conventions:
 
 Observation hooks used by loop tests:
 
-- `_run_recording_states`: wraps `agent._on_loop_iteration` and records `api.get_current_state(conv_id)` before each turn.
-- `_recording_loop`: wraps `agent._run_conversation_loop` and records the returned `iteration`.
+- `_run_recording_states`: runs the agent under `watch(agent, on_step=...)` (`tests/agent_reads.py`) and records `api.get_current_state(conv_id)` before each step.
 - Tool spies: patch the registry or the approver; the engine runs the tools.
 - Logging capture: `logger.enable("fsm_llm")`, `logger.add(sink, level=...)`, then `logger.remove(id)` and `logger.disable("fsm_llm")` in `finally`.
 
@@ -140,7 +139,7 @@ Nothing is exported. Entry points are pytest node ids, for example:
 
 Behaviour these tests pin; changing agents code that breaks them is a regression unless the owning DECISION is revised:
 
-- Budget hard ceiling is `max_iterations * Defaults.FSM_BUDGET_MULTIPLIER` (3), passed to core `run_until_terminal` as `max_steps` with the seconds left as `max_seconds`; a spent budget is the value `aborted/budget_spent` of the `RunResult` (`run_guards.stopped_result`). `_check_budgets(start_time)` keeps only the wall-clock check (SelfConsistency samples). native_fc's ceiling is `2 * max_iterations + 4` (`_step_ceiling`) and its post-loop states are seconds-exempt.
+- Budget hard ceiling is `max_iterations * Defaults.FSM_BUDGET_MULTIPLIER` (3), passed to core `run_until_terminal` as `max_steps` with the seconds left as `max_seconds`; a spent budget is the value `aborted/budget_spent` of the `RunResult` (`run_guards.stopped_result`). A SelfConsistency sample checks the run's wall-clock deadline itself (`self_consistency_steps.take_sample`, its `deadline` argument). native_fc's ceiling is `2 * max_iterations + 4` (`_step_ceiling`) and its post-loop states are seconds-exempt.
 - `think -> act` is an unconditional lowest-priority fallback; approval edge beats it. Loop states in ADaPT (`assess`, `decompose`), EvalOpt (`generate`) and MakerChecker (`check`) each have exactly one unconditional fallback with the highest priority number.
 - `max_iterations_reached` is seeded `False` in `Agent._seed`; it, `forced_stop_reason`, `iteration_count` and `observation_count` are core `handler_only_keys` on every agent FSM, so no extraction can set them (D-051 of plan 06a5ec0a).
 - A forced stop, forced pass, stall, rejected verification or failed gate gives `success=False` with the matching `stop_reason`; the answer still ships.
@@ -153,7 +152,7 @@ Behaviour these tests pin; changing agents code that breaks them is a regression
 
 Test-writing constraints:
 
-- `test_react.py::TestReactAgentConcurrentRuns` warms up with one single-threaded `run()` first because first-use FSMDefinition validation is not thread safe.
+- `test_react.py::TestParallelReactConcurrentRuns` warms up with one single-threaded `run()` first because first-use FSMDefinition validation is not thread safe.
 - `TestMCPTimeouts` uses `async def` tests; this relies on `asyncio_mode = "auto"` in `pyproject.toml`.
 - Concurrency tests assert both "no exception" and "nothing dropped"; keep both clauses.
 - Tests that set `mcp_mod.ClientSession.call_delay` mutate a per-test subclass created in `_provider`.

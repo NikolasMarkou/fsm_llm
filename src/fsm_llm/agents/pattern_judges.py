@@ -1,9 +1,9 @@
 """The answer and verdict rules two patterns add to the standard outcome (``prompt_chain`` and ``adapt``).
 
 The standard outcome rule is ``agents.outcome.OutcomeMixin`` (its ``_run_outcome`` is the one success rule). A pattern
-whose answer is not "the first answer key with text, else the last reply" says so here, once, and both the
-``agents.agent.Agent`` reads it (plan f2de25c6
-steps 3.3 and 3.4: the table is shared, never copied).
+whose answer is not "the first answer key with text, else the last reply" says so here, once, and
+``agents.agent_verdict.AgentVerdict`` reads it by pattern id (plan f2de25c6 steps 3.3 and 3.4: the table is
+shared, never copied).
 
 Interface contract:
 

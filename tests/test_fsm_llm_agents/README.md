@@ -24,7 +24,7 @@ flowchart LR
     R --> T
 ```
 
-To see what happened inside a run, several files wrap agent internals: `_on_loop_iteration` to record the state before each turn, or `_run_conversation_loop` to count loop turns.
+To see what happened inside a run, several files watch the run through `watch(agent, on_step=...)` of `tests/agent_reads.py`, which records the state before each step (`support._run_recording_states`).
 
 ## Files
 
@@ -32,7 +32,7 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `conftest.py` - autouse fixture `_offline_network`, which calls `block_network` from `tests/conftest.py`: for every test it patches `socket.socket.connect` and `connect_ex` (loopback included, because a model such as a local Ollama is on loopback) so any IPv4/IPv6 connection raises `ConnectionRefusedError` at once, naming the address. Unix sockets (MCP stdio, asyncio self-pipes) stay open, and tests marked `real_llm` or `integration` are exempt. The patch is undone at teardown.
 - `fixtures/native_fc_golden_requests.json` - recorded requests that `test_native_fc_golden.py` compares against.
 - `test_foundation_dedup.py`, `test_fsm_definitions_golden.py` - one class per finding fixed by the 2026-11-05 source pass (plan 5980fbb7 step 10; the pass's pattern and integration findings now sit in the feature files below), and the golden file that pins the sha256 of the fragment builder cases (the full FSM cases are pinned by `tests/fixtures/executables/index.json`).
-- `support.py` - helpers shared by several test files (`SequenceMockLLM`, `_Out`, `_all_builder_fsms`, the registry builders, `_DecisionLLM`, `_run_recording_states` and `_FakeApi` of the pattern tests); never collected.
+- `support.py` - helpers shared by several test files (`SequenceMockLLM`, `_Out`, the registry builders, `_DecisionLLM`, `_run_recording_states` and `_FakeApi` of the pattern tests); never collected.
 - `mcp_fixture_server.py` - a real stdio MCP server used by `test_mcp_stdio.py` (not a test). Tools `add`, `slow`, `fail`; flag `--hang`.
 - `test_pattern_shapes.py`, `test_pattern_handler_order.py`, `test_pattern_request_bytes.py` - the safety nets of the pattern-to-file conversion (plan a555dcfe step 8): the shape rules of the pattern FSM dicts as rows with planted mutants; the handlers each pattern registers in execution order (`fixtures/executables/pattern_handler_order.json`); the hash of every request each pattern sends to a scripted model (`fixtures/executables/pattern_request_bytes.json`). The scripted runs live in `tests/pattern_runs.py`, the fixtures are written by `python -m tests.executables_corpus --write`.
 - `test_pattern_prompt_chain.py` - `prompt_chain agent` run from `patterns/prompt_chain.json` through the generator `agents.prompt_chain` (plan a555dcfe step 11): the FSM is the generator output, the gate factory, the step budget, the caps of the options, the executable row.

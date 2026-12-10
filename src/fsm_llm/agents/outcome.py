@@ -5,7 +5,7 @@ read.
 context filter, the structured-output parse and the one success rule (``_run_outcome``) of a finished run;
 ``_answer_source_keys`` mirrors ``_extract_answer``: a pattern that overrides one overrides the other
 (``agent_verdict.AgentVerdict``). ``forced_stop_skip`` and ``recorded_forced_reason`` are the forced-stop vocabulary
-of the agent loops; the rest are the module-level helpers the patterns and ``create_agent`` import by name:
+of the agent loops; the rest are the module-level helpers ``Agent`` and its mixins import by name:
 ``_with_instructions`` and ``_prompt_overflow_error`` (the ``instructions`` prefix and its overflow error),
 ``_output_response_format`` (the one ``response_format`` builder), ``run_owned_keys`` and ``pattern_run_output_keys``
 (the keys no caller of a run may set), ``caller_prompt_keys`` (the caller keys a field prompt lists),
@@ -164,7 +164,7 @@ class OutcomeMixin:
         Interface contract (callers: ``AgentVerdict._verdict``;
         the one place that turns core's cut-off record into a verdict):
         *final_context* carries ``CONTEXT_KEY_CUT_OFF`` when the last turn was
-        cut (``_run_conversation_loop``). Answer drawn from the replies
+        cut (``AgentVerdict._run_cut_off``). Answer drawn from the replies
         (``_answer_source_keys`` is ``None``): any cut of the last turn counts
         (``reply``, or a field it extracted). Answer drawn from context keys:
         only a cut of one of THOSE fields counts; an unused reply that was cut
@@ -588,8 +588,8 @@ def _output_response_format(schema: Any) -> dict[str, Any] | None:
     # native_fc repair turn (a core llm state, D-009 of plan 944e2692)
     # reads it from there (`response_format_key`). The alternative -- native_fc
     # building its own envelope -- is a second builder of the same provider
-    # contract, kept in lockstep by hand, which is the drift `hardening.py`'s
-    # D-059 block already records this repo paying for once.
+    # contract, kept in lockstep by hand, which is drift this repo has paid for
+    # once already.
     # Do NOT add a second caller by reflex: a call site that can set
     # `output_schema` and goes through `Agent` gets this for free
     # and should. Do NOT make it raise on a bad schema either -- the readers

@@ -47,7 +47,7 @@ class HitlGateMixin:
     def _refuse_unapprovable_flagged_tools(self) -> None:
         """Raise ``AgentError`` when flagged tools exist and nobody can decide on them.
 
-        For the HITL patterns (ReAct, Reflexion, ReasoningReact). Call it in
+        For the files with an HITL path (``react``, ``reflexion``, ``reasoning_react``). Call it in
         ``__init__`` after ``self.tools`` and ``self.hitl`` are set and at the
         start of ``run()``/``arun()`` (a registry can gain a flagged tool
         after construction). Raises when ``self.tools`` holds a
@@ -84,8 +84,8 @@ class HitlGateMixin:
     def _refuse_flagged_tools(self) -> None:
         """Raise ``AgentError`` when ``self.tools`` holds a ``requires_approval`` tool.
 
-        For patterns with no HITL path (REWOO, PlanExecute, ParallelReact,
-        native_fc). Call it in ``__init__`` after ``self.tools`` is set and at
+        For the files with no HITL path (``rewoo``, ``plan_execute``, ``parallel_react``,
+        ``native_fc``). Call it in ``__init__`` after ``self.tools`` is set and at
         the start of ``run()``, before any LLM call: a registry can gain a
         flagged tool after construction. No-op without a registry.
         """

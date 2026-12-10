@@ -16,7 +16,7 @@ contract (the shape by ``at``):
   ``RUN_RESULT``, which a hook may replace); ``None`` accepts, a ``Retry`` rejects the attempt.
 - ``on_iteration``: ``factory(ctx, binding) -> Callable[[int, Callable[[], dict], Callable[[dict],
   None]], None]``, built at every step from a new context (a hook keeps nothing between steps) and
-  called before the step, after the agent's own ``_on_loop_iteration``, with the step number, a
+  called before the step, after the graph upkeep hook of ``Agent``, with the step number, a
   reader of the conversation data and a writer that refuses an internal-prefixed key: a hook has no
   other way to write, so none can write the approval grant.
 - Failure: a hook error propagates (the hooks after it do not run). Options are read from

@@ -26,7 +26,7 @@ Interface contract:
   model=None, temperature=None, max_tokens=None, max_iterations=None, timeout_seconds=None,
   max_history_size=None, enable_prompt_cache=False, transition_config=None, instructions=None,
   output_schema=None, verification_fn=None, force_final_tool=None, reflect_every_n=None, seed=None,
-  auto_summarize_after=None, handler_timeout=None, options=None, **pattern_kwargs)``: *pattern* is the id of a shipped file or a loaded ``PatternEnvelope``. The
+  auto_summarize_after=None, handler_timeout=None, handlers=None, roles=None, options=None, **pattern_kwargs)``: *pattern* is the id of a shipped file or a loaded ``PatternEnvelope``. The
   settings are validated by ``AgentSettings`` and follow the precedence the pattern classes had:
   a given option of the file, then a setting the host gave, then the file's default
   (``max_iterations``). ``pattern_kwargs`` are the options of the file (``max_reflections=3``,
@@ -39,7 +39,8 @@ Interface contract:
   ``verification_fn`` and ``reflect_every_n`` are read by the hooks ``agents.verify_retry`` and
   ``agents.periodic_reflection``, ``force_final_tool`` by ``native_fc`` alone, ``seed`` is a setting of the
   interface ``Agent`` builds (refused beside ``llm_interface=``) and ``auto_summarize_after`` registers the
-  observation summarizer; a file with ``requires.tools``
+  observation summarizer; ``handlers`` are the host's handlers, registered on the run's ``API`` before the lifecycle ones,
+  and ``roles`` is the ``RoleCatalog`` the run's ``API`` is given; a file with ``requires.tools``
   ``none`` takes no ``tools`` and no ``hitl`` (``TypeError``), except ``plan_execute``, ``orchestrator``
   and ``adapt``, which take ``tools`` (``pattern_inputs.OPTIONAL_TOOLS``) and no ``hitl``. ``context=``
   gives the agent the interface, log, cancel token, shared budget and ``max_seconds`` of a
@@ -151,8 +152,8 @@ __all__ = ["Agent"]
 #: The id of the react file with a ``reason`` tool (``ReasonToolMixin``): no file of its own, ``react`` is run.
 _REASONING_REACT = "reasoning_react"
 
-#: The ``AgentSettings`` fields a file's option is applied to, in the order they are read (the same
-#: set as ``pattern_agent._FILE_CONFIG_FIELDS``; this class takes the ones it has a keyword for).
+#: The ``AgentSettings`` fields a file's option is applied to, in the order they are read (the ones
+#: this class has a keyword for).
 _SETTINGS = (
     "max_iterations",
     "timeout_seconds",
@@ -618,7 +619,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         def finish(result: RunResult, data: Mapping[str, Any]) -> RunResult:
             return self._verdict(holder["api"], result, data, agent_type)
 
-        # the keys the pattern writes for itself are dropped again at the seed, as `_init_context` does
+        # the keys the pattern writes for itself are dropped again at the seed, as the seed of the one body does (`Agent._seed`)
         seeded = (
             filter_caller_inputs(
                 caller,
