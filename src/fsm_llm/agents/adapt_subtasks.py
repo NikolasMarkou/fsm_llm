@@ -15,7 +15,7 @@ Interface contract:
 - ``sub_run(agent, subtask, depth) -> RunResult``: *agent* (the attempt's copy of an
   ``Agent``, in the middle of a run) runs *subtask* once more, a copy of itself
   starting at *depth* with what is left of the parent's wall clock and the parent's own ``initial_context``.
-  When nothing is left an ``Agent`` (``stops_are_values``) returns the value ``stopped_result`` gives it.
+  When nothing is left it returns the value ``stopped_result`` gives it (a stop is a value, D-024).
 """
 
 from __future__ import annotations
@@ -111,11 +111,8 @@ def sub_run(agent: Agent, subtask: str, depth: int) -> RunResult:
     scope = agent._scope or {}
     remaining = scope.get(RUN_DEADLINE, 0.0) - time.monotonic()
     if remaining <= 0:
-        error = AgentTimeoutError(agent.config.timeout_seconds)
-        if getattr(agent, "stops_are_values", False):
-            # an ``Agent`` ends a sub-run it cannot start as the value of a spent clock (D-024)
-            return stopped_result(error)
-        raise error
+        # an ``Agent`` ends a sub-run it cannot start as the value of a spent clock (D-024)
+        return stopped_result(AgentTimeoutError(agent.config.timeout_seconds))
     child = copy.copy(agent)
     child._options = {**agent._options, "depth": depth}
     child.config = agent.config.updated(timeout_seconds=remaining)

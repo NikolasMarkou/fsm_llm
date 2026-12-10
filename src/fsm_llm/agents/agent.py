@@ -173,8 +173,6 @@ class Agent(
     """Run a graph pattern file on ``FsmInstance.arun``; see the module docstring."""
 
     takes_context = True
-    #: A stop of a sub-run or worker comes back as a value (``run_guards.stopped_result``), never a raise.
-    stops_are_values = True
     #: The scope of the attempt a private primitive keeps its error and its seed in (``_for_attempt``).
     _scope: dict[str, Any] | None = None
     #: The label of a run in logs and errors when it is not the id of the file (``reasoning_react``).
