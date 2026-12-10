@@ -111,41 +111,6 @@ class TestPromptChainCreation:
         with pytest.raises(AgentError, match=ErrorMessages.EMPTY_CHAIN):
             Agent("prompt_chain", chain=[])
 
-    def test_create_with_custom_config(self):
-        chain = _make_chain(2)
-        agent = Agent(
-            "prompt_chain", max_iterations=20, model="gpt-4o-mini", chain=chain
-        )
-        assert agent.config.max_iterations == 20
-        assert agent.config.model == "gpt-4o-mini"
-
-    def test_has_run_method(self):
-        chain = _make_chain(2)
-        agent = Agent("prompt_chain", chain=chain)
-        assert hasattr(agent, "run")
-        assert callable(agent.run)
-
-    def test_no_tool_registry_needed(self):
-        """prompt_chain agent does not require a ToolRegistry."""
-        chain = _make_chain(2)
-        agent = Agent("prompt_chain", chain=chain)
-        assert agent.tools is None
-
-    def test_config_override_works(self):
-        chain = _make_chain(2)
-        agent = Agent(
-            "prompt_chain",
-            model="gpt-4",
-            max_iterations=15,
-            timeout_seconds=60.0,
-            temperature=0.9,
-            chain=chain,
-        )
-        assert agent.config.model == "gpt-4"
-        assert agent.config.max_iterations == 15
-        assert agent.config.timeout_seconds == 60.0
-        assert agent.config.temperature == 0.9
-
 
 # -------------------------------------------------------------------------
 # Prompt Chain FSM definition

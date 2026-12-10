@@ -83,12 +83,6 @@ class TestReflexionAgentCreation:
         agent = Agent("reflexion", registry, hitl=hitl)
         assert agent.hitl is hitl
 
-    def test_has_run_method(self):
-        registry = _make_registry()
-        agent = Agent("reflexion", registry)
-        assert hasattr(agent, "run")
-        assert callable(agent.run)
-
     def test_stores_tools_reference(self):
         registry = _make_registry()
         agent = Agent("reflexion", registry)

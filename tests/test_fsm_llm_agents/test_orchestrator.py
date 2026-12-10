@@ -45,10 +45,6 @@ class TestOrchestratorCreation:
         assert agent.config.max_iterations == 20
         assert agent.config.model == "gpt-4"
 
-    def test_has_run_method(self):
-        agent = Agent("orchestrator")
-        assert callable(getattr(agent, "run", None))
-
 
 class TestOrchestratorFSM:
     """Tests for build_orchestrator_fsm function."""

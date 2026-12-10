@@ -41,15 +41,6 @@ class TestSelfConsistencyCreation:
         with pytest.raises(AgentError, match="num_samples must be an int from 1"):
             Agent("self_consistency", num_samples=-5)
 
-    def test_no_tool_registry_needed(self):
-        """self_consistency agent does not require a ToolRegistry."""
-        agent = Agent("self_consistency")
-        assert not hasattr(agent, "tools") or agent.__dict__.get("tools") is None
-
-    def test_has_run_method(self):
-        agent = Agent("self_consistency")
-        assert callable(getattr(agent, "run", None))
-
 
 class TestSelfConsistencySampleFSM:
     """Tests for ``SAMPLE_FSM``, the one-state FSM a sample runs."""

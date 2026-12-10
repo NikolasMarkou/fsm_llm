@@ -46,12 +46,6 @@ class TestREWOOAgentCreation:
         agent = Agent("rewoo", registry)
         assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
 
-    def test_has_run_method(self):
-        registry = _make_registry()
-        agent = Agent("rewoo", registry)
-        assert hasattr(agent, "run")
-        assert callable(agent.run)
-
     def test_stores_tools_reference(self):
         registry = _make_registry()
         agent = Agent("rewoo", registry)

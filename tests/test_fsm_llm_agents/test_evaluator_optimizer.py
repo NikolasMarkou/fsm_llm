@@ -30,44 +30,10 @@ def _always_pass(output: str, context: dict) -> EvaluationResult:
 class TestEvaluatorOptimizerCreation:
     """Tests for evaluator_optimizer agent initialization."""
 
-    def test_create_with_custom_config(self):
-        agent = Agent(
-            "evaluator_optimizer",
-            max_iterations=5,
-            model="gpt-4o-mini",
-            evaluation_fn=_always_pass,
-        )
-        assert agent.config.max_iterations == 5
-        assert agent.config.model == "gpt-4o-mini"
-
     def test_create_default_config(self):
         agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
         assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
         assert agent.config.temperature == Defaults.TEMPERATURE
-
-    def test_config_override_works(self):
-        agent = Agent(
-            "evaluator_optimizer",
-            model="gpt-4",
-            max_iterations=20,
-            timeout_seconds=60.0,
-            temperature=0.8,
-            evaluation_fn=_always_pass,
-        )
-        assert agent.config.model == "gpt-4"
-        assert agent.config.max_iterations == 20
-        assert agent.config.timeout_seconds == 60.0
-        assert agent.config.temperature == 0.8
-
-    def test_has_run_method(self):
-        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
-        assert hasattr(agent, "run")
-        assert callable(agent.run)
-
-    def test_no_tool_registry_needed(self):
-        """evaluator_optimizer agent does not require a ToolRegistry."""
-        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
-        assert agent.tools is None
 
 
 # -------------------------------------------------------------------------

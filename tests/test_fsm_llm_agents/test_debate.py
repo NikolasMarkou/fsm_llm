@@ -32,15 +32,6 @@ class TestDebateAgentCreation:
         with pytest.raises(AgentError, match="max_rounds must be an int from 1"):
             Agent("debate", max_rounds=value)
 
-    def test_no_tool_registry_needed(self):
-        """debate agent does not require a ToolRegistry."""
-        agent = Agent("debate")
-        assert not hasattr(agent, "tools") or agent.__dict__.get("tools") is None
-
-    def test_has_run_method(self):
-        agent = Agent("debate")
-        assert callable(getattr(agent, "run", None))
-
 
 class TestDebateFSM:
     """Tests for build_debate_fsm function."""

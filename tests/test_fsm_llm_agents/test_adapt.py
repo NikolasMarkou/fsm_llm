@@ -58,10 +58,6 @@ class TestADaPTCreation:
         assert agent.config.max_iterations == 15
         assert agent.config.model == "gpt-4o-mini"
 
-    def test_has_run_method(self):
-        agent = Agent("adapt")
-        assert callable(getattr(agent, "run", None))
-
     def test_run_takes_no_depth_or_clock_parameter(self):
         """The depth and the clock of a sub-run ride the attempt's options and scope, not run()."""
         import inspect

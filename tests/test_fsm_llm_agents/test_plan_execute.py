@@ -66,12 +66,6 @@ class TestPlanExecuteAgentCreation:
         ):
             Agent("plan_execute", _make_registry(), max_replans=-1)
 
-    def test_has_run_method(self):
-        registry = _make_registry()
-        agent = Agent("plan_execute", registry)
-        assert hasattr(agent, "run")
-        assert callable(agent.run)
-
     def test_no_persistent_handlers_attribute(self):
         """Per-run objects are call-local, never stored on self (D-014 of plan 089d0ec7)."""
         registry = _make_registry()

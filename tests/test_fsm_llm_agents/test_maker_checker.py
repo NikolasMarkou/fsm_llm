@@ -33,46 +33,6 @@ from tests.test_fsm_llm_agents.support import _run_recording_states
 class TestMakerCheckerCreation:
     """Tests for maker_checker agent initialization."""
 
-    def test_create_with_custom_config(self):
-        agent = Agent(
-            "maker_checker",
-            max_iterations=8,
-            model="gpt-4o",
-            maker_instructions="draft",
-            checker_instructions="review",
-        )
-        assert agent.config.max_iterations == 8
-        assert agent.config.model == "gpt-4o"
-
-    def test_has_run_method(self):
-        agent = Agent(
-            "maker_checker", maker_instructions="draft", checker_instructions="review"
-        )
-        assert hasattr(agent, "run")
-        assert callable(agent.run)
-
-    def test_no_tool_registry_needed(self):
-        """maker_checker agent does not require a ToolRegistry."""
-        agent = Agent(
-            "maker_checker", maker_instructions="draft", checker_instructions="review"
-        )
-        assert agent.tools is None
-
-    def test_config_override_works(self):
-        agent = Agent(
-            "maker_checker",
-            model="gpt-4",
-            max_iterations=15,
-            timeout_seconds=120.0,
-            temperature=0.3,
-            maker_instructions="draft",
-            checker_instructions="review",
-        )
-        assert agent.config.model == "gpt-4"
-        assert agent.config.max_iterations == 15
-        assert agent.config.timeout_seconds == 120.0
-        assert agent.config.temperature == 0.3
-
 
 # -------------------------------------------------------------------------
 # Maker-Checker FSM definition

@@ -826,6 +826,72 @@ class TestAdaptSelfConsistencyParallelReactConstruction:
         assert "PWNED" not in json.dumps(result.outputs, default=str)
 
 
+class TestOneSettingsPathForEveryPatternFile:
+    """What ten per-pattern copies of the same row said: the one ``Agent`` takes the model settings of
+    every pattern file the same way, has one ``run``, and a pattern with no tools keeps no registry."""
+
+    @staticmethod
+    def _needs(pattern: str) -> tuple[bool, dict[str, Any]]:
+        """(needs a tool registry, the keywords the file requires)."""
+        from fsm_llm.agents.definitions import ChainStep
+
+        chain = [
+            ChainStep(
+                step_id=f"s{i}",
+                name=f"Step {i}",
+                extraction_instructions="extract",
+                response_instructions="respond",
+            )
+            for i in range(2)
+        ]
+        return {
+            "rewoo": (True, {}),
+            "plan_execute": (True, {}),
+            "reflexion": (True, {}),
+            "evaluator_optimizer": (False, {"evaluation_fn": _passes}),
+            "maker_checker": (
+                False,
+                {"maker_instructions": "draft", "checker_instructions": "review"},
+            ),
+            "prompt_chain": (False, {"chain": chain}),
+        }.get(pattern, (False, {}))
+
+    @pytest.mark.parametrize(
+        "pattern",
+        [
+            "adapt",
+            "debate",
+            "evaluator_optimizer",
+            "maker_checker",
+            "orchestrator",
+            "plan_execute",
+            "prompt_chain",
+            "reflexion",
+            "rewoo",
+            "self_consistency",
+        ],
+    )
+    def test_the_settings_land_on_the_config_and_there_is_one_run(
+        self, pattern: str
+    ) -> None:
+        tools, extra = self._needs(pattern)
+        agent = Agent(
+            pattern,
+            _registry([]) if tools else None,
+            model="gpt-4",
+            max_iterations=15,
+            timeout_seconds=60.0,
+            temperature=0.9,
+            **extra,
+        )
+        assert agent.config.model == "gpt-4"
+        assert agent.config.max_iterations == 15
+        assert agent.config.timeout_seconds == 60.0
+        assert agent.config.temperature == 0.9
+        assert callable(agent.run)
+        assert (agent.tools is not None) is tools
+
+
 class TestAdaptSelfConsistencyRuns:
     def test_a_spent_clock_is_a_value_for_a_subrun_never_a_raise(self) -> None:
         from fsm_llm.agents.adapt_subtasks import sub_run
