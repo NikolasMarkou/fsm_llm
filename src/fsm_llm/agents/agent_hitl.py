@@ -1,6 +1,5 @@
-"""The HITL side of ``Agent`` (``HitlGateMixin``): when a run needs approval and what is refused (a pure move of
-``agents/base/hitl_gate.py``, plan f2de25c6 step 7.2 D-015, as ``agent_verdict`` and ``agent_context`` were moved out of
-``agent.py``, which has to stay under its size ceiling).
+"""The HITL side of ``Agent`` (``HitlGateMixin``): when a run needs approval and what is refused (a
+mixin so that ``agent.py`` stays under its size ceiling).
 
 ``_hitl_active`` selects the ``approval`` variant of a graph pattern; the two refusals keep a
 flagged tool out of a run nobody can decide on. The ask and the grant are the ENGINE's, once,
@@ -50,7 +49,7 @@ class HitlGateMixin:
 
         For the HITL patterns (ReAct, Reflexion, ReasoningReact). Call it in
         ``__init__`` after ``self.tools`` and ``self.hitl`` are set and at the
-        start of ``run()``/``run_stream()`` (a registry can gain a flagged tool
+        start of ``run()``/``arun()`` (a registry can gain a flagged tool
         after construction). Raises when ``self.tools`` holds a
         ``requires_approval`` tool and ``self.hitl`` is ``None`` or has neither
         an approval callback nor a policy. With a policy and no callback it

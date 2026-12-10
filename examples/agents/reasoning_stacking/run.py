@@ -1,8 +1,8 @@
 """
-Method 4: Reasoning as a tool (ReasoningReactAgent)
+Method 4: Reasoning as a tool (the reasoning_react pattern)
 ============================================================
 
-Uses the ``ReasoningReactAgent`` class, a ``ReactAgent`` with a ``reason``
+Uses the ``reasoning_react`` pattern, a react agent with a ``reason``
 tool. When the LLM selects ``reason``, the tool runs a reasoning solve
 on the ``problem`` it was given, and the solution is an observation of the
 agent loop.
@@ -24,7 +24,7 @@ import sys
 
 from fsm_llm.agents import Agent
 
-# Try to import ReasoningReactAgent
+# Try to import the agents package
 try:
     from fsm_llm.agents import ToolRegistry
 
@@ -147,7 +147,7 @@ def main() -> None:
     print("=" * 60)
     print(f"Model: {model}")
     print(f"Tools: {', '.join(registry.tool_names)}")
-    print("  (reason tool auto-registered by ReasoningReactAgent)")
+    print("  (reason tool auto-registered by the reasoning_react pattern)")
     print("Type a question or 'quit' to exit.\n")
 
     last_result = None

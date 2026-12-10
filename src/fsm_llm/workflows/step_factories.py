@@ -29,7 +29,7 @@ def agent_step(
     Args:
         step_id: Unique step identifier.
         name: Human-readable step name.
-        agent: A ``BaseAgent`` instance (or anything with ``run(task)``).
+        agent: An ``Agent`` (or anything whose ``run(task)`` returns a ``RunResult``).
         task_template: Format string for agent task (filled from context).
         success_step_id: State to transition to on success.
         context_mapping: OUTPUT ``{workflow_key: agent_result_key}`` mapping.

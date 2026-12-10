@@ -59,7 +59,7 @@ from .roles import first_catalog_need, missing_catalog_text
 from .surface import _InstanceSurface
 
 # DECISION plan-2026-11-19T025425-51fde95b/D-058
-# OrchestratorAgent is NOT launchable: without a `worker_factory` (a Python
+# The `orchestrator` pattern is NOT launchable: without a `worker_factory` (a Python
 # callable) every subtask is a placeholder with success False, so a dashboard run
 # always ends `failed`. Do NOT re-add it without a monitor worker factory that
 # runs a real sub-agent and a scripted end-to-end row that asserts `success`.

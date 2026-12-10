@@ -8,7 +8,7 @@ package, core and sibling agents modules, never litellm.
 Skill text is untrusted third-party prose. It reaches a model in exactly one
 way here: as the OUTPUT of a read-only tool, capped, control-stripped and under
 the fixed label ``SKILL_UNTRUSTED_LABEL``. It is NEVER a tool ``description``,
-a parameter description, an ``AgentConfig.instructions`` value, a persona or a
+a parameter description, an ``Agent`` ``instructions`` value, a persona or a
 state instruction: the descriptions below are module constants. A caller who
 wants the catalog in the task string uses ``SkillCatalog.render_catalog()``.
 """

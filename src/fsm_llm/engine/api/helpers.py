@@ -328,7 +328,7 @@ def llm_settings_for(api_kwargs: Mapping[str, Any], **settings: Any) -> dict[str
 
     Interface contract (callers: every subpackage that builds an ``API`` from
     its own config plus a caller's ``API`` keyword arguments: the agents'
-    ``BaseAgent._create_api``, the meta-builder, the reasoning engine):
+    ``AgentRunContext._create_api``, the meta-builder, the reasoning engine):
         - ``api_kwargs``: the caller's extra ``API`` keyword arguments.
         - ``settings``: the subpackage's own LLM settings for the interface
           ``API`` builds (``model``, ``temperature``, ``max_tokens``, ...).
@@ -338,7 +338,7 @@ def llm_settings_for(api_kwargs: Mapping[str, Any], **settings: Any) -> dict[str
         - Never raises.
     """
     # DECISION plan-2026-10-01T093600-944e2692/D-038: a subpackage's own
-    # config defaults (AgentConfig.model/temperature/max_tokens, which always
+    # config defaults (the model/temperature/max_tokens of an agent's settings, which always
     # carry a value) configure only the interface core builds. Do NOT pass
     # them beside an injected interface (API refuses them, D-038), and do NOT
     # copy this rule into each subpackage. A setting the CALLER passes beside

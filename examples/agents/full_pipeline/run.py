@@ -5,7 +5,7 @@ Method 7: Full Pipeline — All 4 Modules
 Combines all four FSM-LLM modules in a single pipeline:
   1. Classification: Classify the task type
   2. Intent Router: Dispatch to the right agent
-  3. Agent: ReactAgent with tools
+  3. Agent: the react pattern with tools
   4. Reasoning: a structured reasoning solve as a tool for complex analysis
 
 This is the most comprehensive integration example, showing how
@@ -144,7 +144,7 @@ def _build_reason_tool(model: str):
 
 
 def _build_research_agent(model: str, with_reasoning: bool = False) -> Agent:
-    """Build ReactAgent with optional reasoning tool."""
+    """Build a react Agent with optional reasoning tool."""
     registry = ToolRegistry()
     registry.register_function(
         search,
@@ -189,7 +189,7 @@ def _build_research_agent(model: str, with_reasoning: bool = False) -> Agent:
 
 
 def _build_simple_agent(model: str) -> Agent:
-    """Build a simple ReactAgent for factual lookups."""
+    """Build a simple react Agent for factual lookups."""
     registry = ToolRegistry()
     registry.register_function(
         search,

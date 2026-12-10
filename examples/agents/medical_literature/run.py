@@ -1,5 +1,5 @@
 """
-Medical Literature Review -- ADaPTAgent
+Medical Literature Review -- adapt Agent
 ========================================
 
 Demonstrates an ADaPT (Adaptive Decomposition and Planning) agent
@@ -254,7 +254,7 @@ def main() -> None:
     )
 
     print("=" * 60)
-    print("Medical Literature Review -- ADaPTAgent")
+    print("Medical Literature Review -- adapt Agent")
     print("=" * 60)
     print(f"Model: {model}")
     print(f"Tools: {', '.join(registry.tool_names)}")

@@ -1,5 +1,5 @@
-"""The outcome rule, the loop vocabulary and the helpers of an agent run: what ``agents.base`` held and the agents
-still read (plan f2de25c6 step 7.2 D-015, a pure move; ``agents/base/`` is deleted).
+"""The outcome rule, the loop vocabulary and the helpers of an agent run, which the agents
+read.
 
 ``OutcomeMixin`` is the answer, the cut-off verdict, the forced-stop reason, the execution-evidence rule, the trace, the
 context filter, the structured-output parse and the one success rule (``_run_outcome``) of a finished run;

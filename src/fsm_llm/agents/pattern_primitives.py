@@ -199,7 +199,7 @@ def _bind_sample(agent: Agent) -> _Body:
         seed=filter_caller_inputs(
             scope.get(RUN_SEED),
             side=InputSide.IN_PROCESS,
-            source="SelfConsistencyAgent initial_context",
+            source="self_consistency initial_context",
             owned=run_owned_keys(pattern_run_output_keys(agent)),
         ),
         deadline=scope.get(RUN_DEADLINE, math.inf),

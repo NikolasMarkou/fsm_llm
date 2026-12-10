@@ -90,7 +90,7 @@ class AgentStep(WorkflowStep):
                 }
 
             arun: Any = getattr(self.agent, "arun", None)
-            # the default BaseAgent.arun only runs `run` on a worker: not native (D-065)
+            # an `arun` that only runs `run` on a worker (the swarm's) is not native (D-065)
             if _is_async_callable(arun) and not getattr(
                 arun, "_fsm_llm_offloads_run", False
             ):

@@ -119,7 +119,7 @@ class PythonToolLoader:
 
         tools = PythonToolLoader.from_directory("./tools/")
         registry = PythonToolLoader.to_tool_registry(tools)
-        agent = ReactAgent(tools=registry)
+        agent = create_agent("react", registry)
     """
 
     @staticmethod

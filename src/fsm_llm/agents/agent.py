@@ -8,7 +8,7 @@ the run's own keys), ``setup`` (the lifecycle handlers of every agent run and th
 and ``finish`` (the agent verdict: the one outcome rule of ``agents.outcome``). It loops over nothing and
 starts no thread: the engine body is the only runner.
 
-Scope of this class today (strangler, plan f2de25c6 steps 1, 3 and 4): the GRAPH patterns of the files
+The patterns it runs: the GRAPH patterns of the files
 ``react``, ``reflexion``, ``rewoo``, ``debate``, ``maker_checker``, ``evaluator_optimizer``,
 ``plan_execute``, ``prompt_chain``, ``orchestrator``, ``adapt``, ``self_consistency`` and
 ``parallel_react``, ``native_fc`` (provider-native function calling: its three private primitives, the system
@@ -17,8 +17,8 @@ message, the transcript seed), ``reasoning_react`` (the react file with a ``reas
 and ``data-extraction`` (and a user file that needs no more than they do): the run hooks of a file through the
 seam of ``run_hooks.drive`` (D-026) and, natively, ``agents.rewoo_cut_off_answer`` and
 ``agents.raise_run_ending_error``, the private primitives of those files and the wrapped host callables
-``evaluation_fn`` and the chain's gates; any other file is an ``AgentError`` naming it. The classes of
-``agents`` stay the product path until the last consumer moves.
+``evaluation_fn`` and the chain's gates; any other file is an ``AgentError`` naming it. ``create_agent``
+returns an ``Agent`` for every file id (``swarm`` and ``meta_builder`` are the two code-backed ids).
 
 Interface contract:
 
@@ -305,7 +305,7 @@ class Agent(
         self._texts = extra_texts(envelope, extras, self._options)
         self._callables = extra_callables(envelope, extras)
         if MEMORY_CALLABLE in hook_callables(body.run.hooks):
-            # the memory hooks read a store: the host's, else a new one (as `AutoMemoryReactAgent` did)
+            # the memory hooks read a store: the host's, else a new one
             from fsm_llm.agents.semantic_memory import SemanticMemoryStore
 
             self._callables.setdefault(MEMORY_CALLABLE, SemanticMemoryStore())

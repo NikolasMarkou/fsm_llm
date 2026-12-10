@@ -116,7 +116,7 @@ class ModelNotConfiguredError(FSMError, ValueError):
     ``message`` defaults to ``ModelNotConfiguredError.DEFAULT_MESSAGE`` (one
     line, names the three ways to set a model, names no concrete model), so
     every raiser shares one text. Raised by ``llm.resolve_model`` and so by every constructor that
-    builds a real interface (``API``, ``AgentConfig``, ...); an injected
+    builds a real interface (``API``, ``Agent``, ...); an injected
     ``llm_interface`` needs no model and never raises it. It is a
     ``ValueError`` too, so a REST layer that maps ``ValueError`` to a 400 shows
     the message as is.

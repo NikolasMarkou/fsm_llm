@@ -38,7 +38,7 @@ Interface contract:
   required) says who hands the entries to whom, and decides the refusals:
 
   - every side: a name in ``owned``, what the receiver writes for itself (an agent passes its
-    run outputs and the approval keys, ``fsm_llm.agents.base.run_owned_keys``).
+    run outputs and the approval keys, ``fsm_llm.agents.outcome.run_owned_keys``).
   - ``IN_PROCESS`` (a host seeding its own agent run): nothing else. Internal-prefixed and
     secret-looking names pass, because the host's approval policy and handlers read them (core
     keeps both out of prompts).

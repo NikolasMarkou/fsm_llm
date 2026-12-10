@@ -2,9 +2,9 @@
 Structured Output Example -- Pydantic-Validated Agent Output
 ============================================================
 
-Demonstrates AgentConfig.output_schema to enforce that the agent
+Demonstrates the output_schema setting of an Agent to enforce that the agent
 produces JSON matching a Pydantic model, parsed automatically
-into AgentResult.structured_output.
+into a model instance with Agent.parsed(result).
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>

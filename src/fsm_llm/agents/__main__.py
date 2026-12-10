@@ -41,18 +41,20 @@ def main() -> None:
     if args.info:
         print(f"fsm_llm.agents v{__version__}")
         print("Agent patterns for FSM-LLM (see create_agent):")
-        print("  - ReactAgent: ReAct (Reasoning + Acting) loop with tool use")
+        print(
+            "  - Agent: a pattern file (react, reflexion, rewoo, ...) run by one engine body"
+        )
         print("  - HumanInTheLoop: Approval gates, escalation, and overrides")
         print("  - ToolRegistry: Tool management with schema and execution")
         print()
         print("Usage:")
-        print("  from fsm_llm.agents import ReactAgent, ToolRegistry")
+        print("  from fsm_llm.agents import create_agent, ToolRegistry")
         print()
         print("  registry = ToolRegistry()")
         print(
             '  registry.register_function(my_tool, name="search", description="Search the web")'
         )
-        print("  agent = ReactAgent(tools=registry)")
+        print('  agent = create_agent("react", registry)')
         print('  result = agent.run("What is the weather in Paris?")')
         print("  print(result.answer)")
         sys.exit(0)

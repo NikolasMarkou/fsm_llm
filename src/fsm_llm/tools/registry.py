@@ -65,7 +65,7 @@ class ToolRegistry:
         # the `NameRegistry` below (core/names.py, plan ace7a8c8/D-049: the old private
         # `_tools` dict and `_tools_lock` are gone). Registration racing prompt/schema
         # building was measured to raise `RuntimeError: dictionary changed size during
-        # iteration` in 20/20 trials (`ParallelReactAgent` dispatches tools on a
+        # iteration` in 20/20 trials (`parallel_react` dispatches tools on a
         # ThreadPoolExecutor while the main thread rebuilds the prompt), so the lock is
         # NOT optional on the iteration sites. Do NOT "fix" a deadlock here by switching
         # to `RLock`: every acquisition is leaf-level and releases before calling any

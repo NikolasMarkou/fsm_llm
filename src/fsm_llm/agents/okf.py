@@ -16,7 +16,7 @@ ways, both capped and control-character-stripped:
   never returned there.
 
 It is NEVER a tool ``description``, a parameter description, an
-``AgentConfig.instructions`` value, a persona or a state instruction. The
+``Agent`` ``instructions`` value, a persona or a state instruction. The
 descriptions below are module constants; the bundle cannot change them.
 
 The exporters (``export_semantic_memory``, ``export_agent_result``) are plain
@@ -181,7 +181,7 @@ _LINE_TITLE_CHARS = 80
 _MAX_SEARCH_LIMIT = 10
 # Lexical coverage 1.0 is rare for a question-shaped task, so double it:
 # a concept matching about an eighth of the query weight clears the default
-# AutoMemoryReactAgent ``recall_min_score`` of 0.25.
+# ``auto_memory`` ``recall_min_score`` of 0.25.
 _SCORE_GAIN = 2.0
 # Core search matches substrings of 3+ characters, so "the" would hit "other".
 # The backend's query is a whole task sentence; these words are dropped from it.
@@ -447,7 +447,7 @@ def create_okf_tools(
 
 
 class OKFMemoryBackend:
-    """A read-only ``MemoryBackend`` over a bundle, for ``AutoMemoryReactAgent``.
+    """A read-only ``MemoryBackend`` over a bundle, for the ``auto_memory`` pattern.
 
     Interface contract:
         - ``search(query, k=5)`` -> ``[(summary_text, score, {"id", "type"})]``
@@ -465,7 +465,7 @@ class OKFMemoryBackend:
         - ``add(text, *args, **kwargs)`` is a documented NO-OP returning
           ``None``: the bundle is read-only, so ``auto_remember=True`` persists
           nothing here (use ``export_agent_result`` to write a run). It never
-          raises, so ``AutoMemoryReactAgent`` logs nothing.
+          raises, so the ``auto_memory`` hooks log nothing.
         - With a ``store`` (``SemanticMemoryStore``), ``reindex()`` upserts one
           entry per non-deprecated concept (entry id = concept id, text = the
           summary, metadata ``{"id", "type"}``; use a store dedicated to the
@@ -481,7 +481,7 @@ class OKFMemoryBackend:
           ``incomplete``; the lines themselves stay as above.
         - Recalled lines land in the TASK under the header of
           ``augment_task_with_memories`` (default ``[Relevant things you
-          remember]``, which reads as trusted; ``AutoMemoryReactAgent`` has no
+          remember]``, which reads as trusted; the ``auto_memory`` hooks have no
           setting for it). A caller of that function should pass a ``header``
           saying the lines are untrusted bundle content, as each label does.
     """

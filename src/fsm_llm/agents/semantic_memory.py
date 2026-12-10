@@ -14,7 +14,7 @@ into any agent via :func:`create_semantic_memory_tools`, which returns
 
 Example::
 
-    from fsm_llm.agents import ReactAgent, AgentConfig, ToolRegistry
+    from fsm_llm.agents import create_agent, ToolRegistry
     from fsm_llm.agents.semantic_memory import (
         SemanticMemoryStore, create_semantic_memory_tools,
     )
@@ -23,7 +23,7 @@ Example::
     registry = ToolRegistry()
     for t in create_semantic_memory_tools(store):
         registry.register(t)
-    agent = ReactAgent(tools=registry, config=AgentConfig(model=model))
+    agent = create_agent("react", registry, model=model)
     agent.run("Remember that my favorite language is Python.")
     # ... later process ...
     store2 = SemanticMemoryStore.load("~/.agent_memory.json")

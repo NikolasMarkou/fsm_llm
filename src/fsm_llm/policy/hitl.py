@@ -39,7 +39,7 @@ class HumanInTheLoop:
     """
     Human-in-the-Loop manager for agent approval and escalation.
 
-    Integrates with ReactAgent to gate tool executions that require
+    Integrates with ``Agent`` to gate tool executions that require
     human approval, escalate when confidence is low, and allow
     human overrides.
 
@@ -50,7 +50,7 @@ class HumanInTheLoop:
             approval_callback=my_approval_handler,
             confidence_threshold=0.3,
         )
-        agent = ReactAgent(tools=registry, hitl=hitl)
+        agent = create_agent("react", registry, hitl=hitl)
     """
 
     def __init__(

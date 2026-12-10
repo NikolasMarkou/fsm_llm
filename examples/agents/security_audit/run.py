@@ -1,5 +1,5 @@
 """
-Security Audit -- ReactAgent with Penetration Testing Tools
+Security Audit -- react Agent with Penetration Testing Tools
 ============================================================
 
 Demonstrates a ReAct agent conducting a comprehensive security
@@ -322,7 +322,7 @@ def main() -> None:
     )
 
     print("=" * 60)
-    print("Security Audit -- ReactAgent")
+    print("Security Audit -- react Agent")
     print("=" * 60)
     print(f"Model: {model}")
     print(f"Tools: {', '.join(registry.tool_names)}")

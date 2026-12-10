@@ -3,8 +3,7 @@
 A ``RunContext`` is one frozen value that a runner takes for a run: which model to call, where
 to log, how long to run, how to stop it, which host objects a code-backed pattern may use, and
 which run asked. Runners that take it: the FSM-body and code-backed executables of
-``fsm_llm.engine.executables``, ``BaseAgent(context=)`` (every agent class but
-``SelfConsistencyAgent`` and ``SwarmAgent``), ``reasoning.solve(context=)``,
+``fsm_llm.engine.executables``, ``Agent(context=)`` (``SwarmAgent`` takes none), ``reasoning.solve(context=)``,
 ``WorkflowEngine(context=)`` with the workflow adapter, and ``API(context=)``, which reads it by
 attribute only (it imports nothing of this module). Not under a context: ``ConversationStep``,
 the ``run_procedure`` tool and the monitor jobs.

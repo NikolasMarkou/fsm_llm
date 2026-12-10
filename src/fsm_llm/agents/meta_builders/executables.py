@@ -128,7 +128,7 @@ def agent_bases(
         envelope = getattr(e, "envelope", None)
         # DECISION plan-2026-11-28T175224-276ef57a/D-040
         # A preset runs as a standalone `Agent`, which fills only DERIVED_VARIABLES: a base
-        # that declares any other variable (`debate`: six texts only `DebateAgent` fills) built
+        # that declares any other variable (`debate`: six texts only a `debate` agent fills) built
         # valid, saved, loaded and then raised `InstantiationError` on every run (9b, 3 of 3).
         # Do NOT offer a base on the strength of V1 to V7 alone (they cannot see it) and do NOT
         # fill the variables here (the agents engine is not this plan's to change).

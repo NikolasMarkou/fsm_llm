@@ -14,7 +14,7 @@ Flow:
 Combines:
     - fsm_llm.workflows: Workflow DSL (create_workflow, auto_step,
       retry_step, agent_step)
-    - fsm_llm.agents: ReactAgent for production deployment step
+    - fsm_llm.agents: a react Agent for production deployment step
 
 Key Concepts:
     - auto_step: deterministic pipeline stages
@@ -308,7 +308,7 @@ def print_release_summary(ctx: dict[str, Any]) -> None:
 
 
 class ProductionDeployStep(WorkflowStep):
-    """Uses a ReactAgent to orchestrate production deployment."""
+    """Uses a react Agent to orchestrate production deployment."""
 
     success_step_id: str = ""
     error_step_id: str | None = None

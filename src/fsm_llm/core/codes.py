@@ -331,7 +331,7 @@ _TOOL_STATUS_CODES: dict[str, tuple[Status, Reason | None]] = {
 
 
 def status_of_stop_reason(stop_reason: str) -> tuple[Status, Reason | None]:
-    """Map an agent ``AgentResult.stop_reason`` to a status and a reason.
+    """Map an agent run's ``detail["stop_reason"]`` to a status and a reason.
 
     Lossy: only a spent ``max_iterations`` budget gets a reason (``budget_spent``), and the
     kind of budget stays in ``stop_reason``. The other forced stops (``forced_pass``,

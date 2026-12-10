@@ -10,12 +10,12 @@ accepts a ``ToolRegistry`` accepts these unchanged.
 
 Example::
 
-    from fsm_llm.agents import ReactAgent, AgentConfig
+    from fsm_llm.agents import create_agent
     from fsm_llm.agents.tool_registries import CachingToolRegistry
 
     registry = CachingToolRegistry()        # behaves like ToolRegistry
     registry.register(search._tool_definition)
-    agent = ReactAgent(tools=registry, config=AgentConfig(model=model))
+    agent = create_agent("react", registry, model=model)
 """
 
 from __future__ import annotations

@@ -1,5 +1,4 @@
-"""``ReasonToolMixin``: the ``reason`` tool of a reasoning agent (``ReasoningReactAgent`` and
-``Agent("reasoning_react")``, plan f2de25c6 step 4.3).
+"""``ReasonToolMixin``: the ``reason`` tool of a reasoning agent (``Agent("reasoning_react")``).
 
 ``reason`` is a real tool that runs a structured reasoning solve (the executable ``reasoning.solve``), so the agent
 decides when to use structured reasoning and when to use a regular tool. The solve is found by name in an
@@ -74,7 +73,7 @@ class ReasonToolMixin:
         # (the user's tool, flagged or not, cannot be reached through the agent).
         if name in tools:
             logger.warning(
-                f"ReasoningReactAgent: the registry already has a tool named "
+                f"reasoning_react: the registry already has a tool named "
                 f"'{name}'; keeping it, structured reasoning is off"
             )
             view = tools
@@ -144,7 +143,7 @@ class ReasonToolMixin:
         except Exception as error:
             # the class name only: the text of a registry error may name a path
             logger.warning(
-                f"ReasoningReactAgent: the registry has no {solve_id!r} "
+                f"reasoning_react: the registry has no {solve_id!r} "
                 f"({type(error).__name__}); install the reasoning source or pass registry="
             )
             raise ToolExecutionError(

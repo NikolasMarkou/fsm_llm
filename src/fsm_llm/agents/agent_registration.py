@@ -1,5 +1,4 @@
-"""The handler registration helpers of ``Agent`` (``RegistrationMixin``): the lifecycle handlers every run registers
-(a pure move of ``agents/base/registration.py``, plan f2de25c6 step 7.2 D-015)."""
+"""The handler registration helpers of ``Agent`` (``RegistrationMixin``): the lifecycle handlers every run registers."""
 
 from __future__ import annotations
 

@@ -15,11 +15,11 @@ __all__ = ["FORCED_STOP_REASONS", "StopReason"]
 
 
 class StopReason(str, Enum):
-    """Why an agent run ended: the value of ``AgentResult.stop_reason``.
+    """Why an agent run ended: the value of ``RunResult.detail["stop_reason"]``.
 
     A ``str`` Enum with the wire strings as values: a member equals, hashes and
     dumps as its string. ``ANSWERED`` and ``EVIDENCE`` derive status ``ok``
-    (``AgentResult.success``); every other value derives a status that is not
+    (``RunResult.success``); every other value derives a status that is not
     ``ok`` (``fsm_llm.core.codes.status_of_stop_reason``). Write ``.value``,
     never ``str(member)`` or an f-string, into a message, a context dict or a
     definition: the formatting of a member is ``StopReason.X`` on every
@@ -48,12 +48,12 @@ class StopReason(str, Enum):
     GATE_FAILED = "gate_failed"
     # The conversation was ended from outside the run (a hook, another
     # thread, a monitor) before it reached a final state; recorded by
-    # ``BaseAgent._run_conversation_loop``, the last output still ships.
+    # ``Agent.arun``, the last output still ships.
     ENDED = "ended"
     # DECISION plan-2026-11-06T093029-0068b055/D-025: the final turn's reply
     # (or an extraction it needed) was cut off by the provider at max_tokens,
     # so the answer is a fragment or the cut-off apology. Recorded by
-    # ``BaseAgent._run_conversation_loop`` from core's cut-off record
+    # the run verdict of ``Agent.arun`` from core's cut-off record
     # (``CONTEXT_KEY_CUT_OFF``), and by REWOO's plan executor for a cut plan;
     # the answer text still ships. Only when no other reason forced the stop.
     # Do NOT report it as success. See decisions.md D-025.

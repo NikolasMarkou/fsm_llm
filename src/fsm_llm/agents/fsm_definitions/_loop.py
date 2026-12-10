@@ -48,7 +48,7 @@ def loop_field_context_keys(extra_context_keys: Sequence[str] = ()) -> list[str]
     Do NOT drop ``context_keys`` from an agent field (``None`` dumps all
     visible context, including the unbounded ``agent_trace``, into every
     per-field prompt), and do NOT cap or rename ``agent_trace`` instead: it
-    feeds ``AgentResult.trace`` and marks the FSM as agent-managed for core.
+    feeds ``detail["trace"]`` of the ``RunResult`` and marks the FSM as agent-managed for core.
     """
     bad = [
         key

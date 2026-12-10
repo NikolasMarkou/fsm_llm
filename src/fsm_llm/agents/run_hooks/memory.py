@@ -91,7 +91,7 @@ def remember_interaction(
 # need no external tool) flailing until the stall-detector fires. `respond` gives
 # those turns a valid action: the model answers from the conversation or its
 # recalled memory, the answer is recorded as an observation, and the loop
-# concludes cleanly. Scoped to AutoMemoryReactAgent (the conversational agent) so
+# concludes cleanly. Scoped to the `auto_memory` pattern (the conversational agent) so
 # tool-only ReAct agents keep their stricter tool-first behavior.
 # The description below holds one em dash, written as the escape \u2014 (the text a model reads is byte
 # equal to the one `auto_memory.py` held; the repository carries no new em dash character).

@@ -4,12 +4,12 @@ Observation summarization for long agent loops.
 Agents accumulate observations turn over turn; the stock loop only hard-prunes
 to the most recent ``MAX_OBSERVATIONS`` (dropping older context entirely, so a
 list never grows past it and a threshold at or above it never fires). When
-``AgentConfig.auto_summarize_after`` is set, agents instead *condense* the
+``Agent(auto_summarize_after=...)`` is set, agents instead *condense* the
 oldest observations into a single summary entry once the list grows past the
 threshold — retaining the gist of earlier steps instead of discarding them.
 
-The summarizer is registered automatically by ``BaseAgent`` when the config
-field is set (see ``_register_lifecycle_handlers``); this module just builds the
+The summarizer is registered automatically by ``Agent`` when the setting
+is set (see ``_register_lifecycle_handlers``); this module just builds the
 handler. Default summarization is deterministic (structure-preserving
 truncation, no LLM call) so it is cheap and testable; pass a custom
 ``summarize_fn`` for an LLM-backed summary.

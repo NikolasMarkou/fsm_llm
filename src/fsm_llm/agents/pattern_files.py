@@ -73,7 +73,7 @@ PATTERN_ORDER: tuple[str, ...] = (
 # variant of `think` keeps its bulk fill, because tool_name is classification-owned there and relies
 # on it when the classifier declines), do NOT drop the shape test when a file replaces a builder, and
 # do NOT let an option select the `approval` variant: the agent selects it from its one HITL
-# predicate (BaseAgent._hitl_active). See decisions.md D-015.
+# predicate (`Agent._hitl_active`). See decisions.md D-015.
 # DECISION plan-2026-12-08T223831-e2f26d0e/D-009
 # react.json and reflexion.json write the loop edges their record states share once: a one-item
 # `$each` in `body.fsm` binds the literal list as `loop_edges` and produces the `states` key. Do NOT

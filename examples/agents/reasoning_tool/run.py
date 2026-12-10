@@ -3,7 +3,7 @@ Method 1: Reasoning as Agent Tool
 ===================================
 
 Wraps ``fsm_llm.reasoning.solve()`` as a regular tool in a
-ReactAgent. This is the simplest integration path -- zero library
+react agent. This is the simplest integration path -- zero library
 changes, pure application-level composition.
 
 Tools:

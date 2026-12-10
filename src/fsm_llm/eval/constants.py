@@ -91,7 +91,7 @@ CATEGORY_TIMEOUTS: dict[str, int] = {
 }
 
 # Per-example timeout overrides (for known slow examples).
-# An example whose agent runs on the default AgentConfig.timeout_seconds
+# An example whose agent runs on the default agent timeout_seconds
 # (300 s) gets 360 here, budget + 60: at 300 the agent's own timeout and the
 # harness timeout fired together (an Error: Agent timed out line or a
 # score-1 kill, by chance); at 360 the agent's timeout always fires first.

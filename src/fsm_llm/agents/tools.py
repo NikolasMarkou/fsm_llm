@@ -168,8 +168,8 @@ def tool_call_from_context(
 def flagged_tool_names(tools: Any) -> list[str]:
     """Names of the tools in *tools* registered with ``requires_approval=True``.
 
-    Interface contract (callers: ``BaseAgent._hitl_active``, the construction
-    warning, ``BaseAgent._refuse_flagged_tools``, the plan executor of ``rewoo`` and the
+    Interface contract (callers: ``Agent._hitl_active``, the construction
+    warning, ``Agent._refuse_flagged_tools``, the plan executor of ``rewoo`` and the
     turns of ``native_fc``, which run tools with no approval path):
 
     Args:

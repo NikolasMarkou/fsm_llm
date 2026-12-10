@@ -2,7 +2,7 @@
 Supply Chain Optimizer with Specialist Workers
 ================================================
 
-Demonstrates the Orchestrator pattern with three specialist ReactAgent
+Demonstrates the Orchestrator pattern with three specialist react Agent
 workers, each equipped with domain-specific tools. The orchestrator
 decomposes a supply chain optimization problem and delegates to
 logistics, procurement, and demand forecasting specialists.

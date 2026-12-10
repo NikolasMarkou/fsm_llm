@@ -16,7 +16,7 @@ This demonstrates:
   - Multi-tool ReAct loop with 5 tools
   - HITL approval on publishing/archiving actions
   - @tool decorator for registration
-  - Custom AgentConfig tuning
+  - Custom agent settings (iterations, temperature)
   - Escalation callback for low-confidence situations
 
 Run:

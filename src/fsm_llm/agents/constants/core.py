@@ -203,7 +203,7 @@ class Defaults(metaclass=MirroredConstants):
     # Tool-selection classification threshold (``to_classification_schema``).
     TOOL_CONFIDENCE_THRESHOLD = _ToolDefaults.TOOL_CONFIDENCE_THRESHOLD
     MAX_TASK_PREVIEW_LENGTH = 200
-    # Cap on AgentConfig.instructions. They are prefixed to prompt slots that
+    # Cap on the ``instructions`` setting of an agent. They are prefixed to prompt slots that
     # core caps at 5000 chars; a ReAct think slot grows with the tool list, so
     # long instructions plus a large registry can still fail the FSM load.
     MAX_INSTRUCTIONS_LENGTH = 2000
@@ -268,7 +268,7 @@ class ErrorMessages(metaclass=MirroredConstants):
         "an approver granted, so it is never re-run)"
     )
     PROMPT_CACHE_WITH_INTERFACE = (
-        "AgentConfig.enable_prompt_cache=True cannot apply to an injected "
+        "enable_prompt_cache=True cannot apply to an injected "
         "llm_interface: response caching is a setting (litellm caching=True) "
         "of the interface core builds, and an injected interface owns its own "
         "settings. Enable caching on the interface you inject, or drop "
@@ -285,9 +285,9 @@ class ErrorMessages(metaclass=MirroredConstants):
     EMPTY_CHAIN = "Cannot create prompt chain agent with empty chain"
     PROMPT_SLOT_OVERFLOW = (
         "Agent prompt too long: {slot} exceeds core's {limit}-character "
-        "instruction limit. It holds AgentConfig.instructions ({instructions} "
+        "instruction limit. It holds the agent instructions ({instructions} "
         "characters) and, in tool-using patterns, the tool catalogue ({tools} "
-        "tools). Shorten AgentConfig.instructions (create_agent system_prompt=), "
+        "tools). Shorten the instructions setting, "
         "shorten tool descriptions or register fewer tools."
     )
 

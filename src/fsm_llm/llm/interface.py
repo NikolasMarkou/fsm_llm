@@ -174,7 +174,7 @@ PLACEHOLDER_MODEL = "unset/placeholder"
 """A model id that names nothing and is never sent to a provider.
 
 A config that must hold a model string although an injected interface owns the
-model (``agents.AgentConfig`` for an agent given only ``llm_interface=``) holds
+model (the settings of an agent given only ``llm_interface=``) holds
 this one. :func:`resolve_model` counts it as unset, so a config that outlives its
 interface fails with the no-model error where a model is needed, never with the
 provider's "LLM Provider NOT provided"."""

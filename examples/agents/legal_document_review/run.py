@@ -1,5 +1,5 @@
 """
-Legal Document Review -- ReactAgent with Regulatory Tools
+Legal Document Review -- react Agent with Regulatory Tools
 =========================================================
 
 Demonstrates a ReAct agent that performs a multi-criteria legal
@@ -282,7 +282,7 @@ def main() -> None:
     )
 
     print("=" * 60)
-    print("Legal Document Review -- ReactAgent")
+    print("Legal Document Review -- react Agent")
     print("=" * 60)
     print(f"Model: {model}")
     print(f"Tools: {', '.join(registry.tool_names)}")

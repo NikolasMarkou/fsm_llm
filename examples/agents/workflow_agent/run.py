@@ -7,12 +7,12 @@ the workflow DSL. Demonstrates how a workflow can orchestrate an
 agent FSM as a step in a larger pipeline.
 
 Note: Tool execution handlers are NOT registered when using
-ConversationStep (handlers are tied to ReactAgent, not the FSM
+ConversationStep (handlers are tied to Agent, not the FSM
 definition). This approach works best with non-tool agent patterns
-(Debate, SelfConsistency) or when tool execution is handled
-externally. For ReAct patterns, use ReactAgent directly.
+(debate, self_consistency) or when tool execution is handled
+externally. For ReAct patterns, use Agent directly.
 
-This example uses a SelfConsistency-style FSM via ConversationStep.
+This example uses a self_consistency-style FSM via ConversationStep.
 
 Run:
     export OPENAI_API_KEY=your-key-here

@@ -1,8 +1,8 @@
 """
-Investment Portfolio Rebalancing -- PlanExecuteAgent
+Investment Portfolio Rebalancing -- plan_execute Agent
 ====================================================
 
-Demonstrates a PlanExecuteAgent that analyzes market conditions,
+Demonstrates a plan_execute Agent that analyzes market conditions,
 evaluates risk, researches sectors, optimizes allocations, and
 verifies regulatory compliance for a portfolio rebalancing request.
 
@@ -313,7 +313,7 @@ def main() -> None:
     )
 
     print("=" * 60)
-    print("Investment Portfolio Rebalancing -- PlanExecuteAgent")
+    print("Investment Portfolio Rebalancing -- plan_execute Agent")
     print("=" * 60)
     print(f"Model: {model}")
     print(f"Tools: {', '.join(registry.tool_names)}")

@@ -202,10 +202,7 @@ def run_turn(
         observations = [_execute(tools, entry, trace) for entry in calls]
         transcript.extend(tool_exchange(reply.get("text"), calls, observations))
         if context["turns"] >= max_tool_turns:
-            logger.warning(
-                "NativeFunctionCallingReactAgent hit max_iterations without a "
-                "final answer."
-            )
+            logger.warning("native_fc hit max_iterations without a final answer.")
             how = NativeLoopEnd.EXHAUSTED
     force = bool(how and force_final_tool) and (
         force_final_tool not in _traced_tool_names(trace)

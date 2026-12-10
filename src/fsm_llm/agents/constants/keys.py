@@ -1,4 +1,4 @@
-"""Key sets and constructor-kwarg sets the run seam, the builders and ``BaseAgent`` read."""
+"""Key sets and constructor-kwarg sets the run seam, the builders and ``Agent`` read."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from fsm_llm.core.definitions.limits import DEFAULT_PARALLEL_RESULT_KEY
 from .core import ContextKeys
 
 # DECISION plan-2026-09-24T091842-c1d5bfbc/D-012: the redo stash (written on
-# entry to a redo state) is run-time prompt input, not a result. BaseAgent drops
-# these keys from ``AgentResult.final_context``
+# entry to a redo state) is run-time prompt input, not a result. ``Agent`` drops
+# these keys from ``RunResult.outputs``
 # only. The same holds for the trace stash of REWOO's plan executor and for the join record of a
 # ``parallel`` state and the entries it returned (the samples and the batch results are in their own keys). Do NOT give them an internal prefix instead: internal keys are also
 # filtered out of prompts, which hides the previous draft from the checker and
@@ -73,7 +73,7 @@ FRAMEWORK_ONLY_KEYS: tuple[str, ...] = (
 
 
 # DECISION plan-2026-09-29T103145-06a5ec0a/D-003: constructor kwargs that reach
-# ``BaseAgent.__init__(**api_kwargs)`` only by mistake. The agent-constructor
+# the ``api_kwargs`` of an agent (``reject_misplaced_kwargs``) only by mistake. The agent-constructor
 # names mean the pattern cannot use them (HITL or tools silently ignored and
 # forwarded to litellm); the config-owned names collide with the explicit
 # ``model``/``temperature``/``max_tokens`` that ``_create_api`` passes. Do NOT

@@ -25,7 +25,7 @@ from fsm_llm.agents import Agent
 
 
 def create_debate(model: str, proposer: str, critic: str, judge: str) -> Agent:
-    """Create a configured DebateAgent with custom personas."""
+    """Create a configured debate Agent with custom personas."""
     return Agent(
         "debate",
         model=model,

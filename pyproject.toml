@@ -143,7 +143,7 @@ fsm-llm-okf = "fsm_llm.okf.cli:main_cli"
 fsm-llm-skills = "fsm_llm.skills.cli:main_cli"
 
 # The executable sources a registry reads without importing their package (plan e2f26d0e step 6.6):
-# `ReasoningReactAgent` runs `reasoning.solve` by name and `fsm_llm.agents` imports no
+# the `reasoning_react` pattern runs `reasoning.solve` by name and `fsm_llm.agents` imports no
 # `fsm_llm.reasoning`. After a change here run `pip install -e . --no-deps` again.
 [project.entry-points."fsm_llm.executable_sources"]
 reasoning = "fsm_llm.reasoning:_builtin_executables"

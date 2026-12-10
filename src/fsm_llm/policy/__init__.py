@@ -6,7 +6,7 @@ A layer package: ``approval`` (``ApprovalRequest``, ``ApprovalPolicy``,
 approval and escalation manager, and ``EscalationCallback``) and ``constants`` (the
 subset of the agents defaults and log templates the manager reads). The agents
 package builds on it (``fsm_llm.agents`` re-exports the public names, and the
-driver-only approval grant that gates a tool run stays in ``fsm_llm.agents.base``);
+engine, not an agent, holds the approval grant that gates a tool run: ``engine/api/primitive_approval.py``);
 the policy layer never imports ``agents``.
 
 Imports the kernel (``constants``, ``logging``), ``core`` (``AgentError``) and the

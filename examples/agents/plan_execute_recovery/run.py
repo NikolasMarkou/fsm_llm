@@ -2,7 +2,7 @@
 Plan-Execute with Recovery — Replanning on Tool Failure
 ========================================================
 
-Demonstrates PlanExecuteAgent's ability to recover from failures:
+Demonstrates the plan_execute agent's ability to recover from failures:
 when a planned tool call fails, the agent detects the failure,
 replans the remaining steps, and continues execution.
 

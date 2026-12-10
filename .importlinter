@@ -211,7 +211,7 @@ ignore_imports =
     fsm_llm.__main__ -> fsm_llm.runner
 
 # Stricter than the layers contract, which lets `monitor`, `eval` and `serve` import `reasoning`
-# (they sit above it): `agents` does not (plan e2f26d0e step 6.6: `ReasoningReactAgent` runs
+# (they sit above it): `agents` does not (plan e2f26d0e step 6.6: the `reasoning_react` pattern runs
 # `reasoning.solve` by name through an `ExecutableRegistry`, the entry point
 # `fsm_llm.executable_sources` serves it; the permanent debt D-016 c is retired).
 [importlinter:contract:agents-import-no-reasoning]
@@ -429,8 +429,7 @@ forbidden_modules =
     fsm_llm.engine.executables
     fsm_llm.engine.context
 
-# Step 87 (agents/base.py became the package agents/base/, D-039; the package was deleted by plan f2de25c6
-# step 7.2 and its survivors moved one for one). The support modules that every pattern reads (`outcome`, the
+# The support modules that every pattern reads (`outcome`, the
 # outcome rule and the run helpers; `recording`, the writer of a tool step; `settings`, the validated settings
 # of a run; `agent_hitl` and `agent_registration`, the mixins of `Agent`) import no pattern module (a pattern imports them; the reverse would be a cycle), no
 # meta-builder module and no transport (`mcp`, `remote`): they read their sibling support modules (`constants`,

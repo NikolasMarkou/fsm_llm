@@ -8,16 +8,16 @@ tools for identity, sanctions, and risk checks), account creation,
 welcome communication, and training scheduling.
 
 Flow:
-  Profile Setup -> Compliance Verification (ReactAgent) -> Account Creation
+  Profile Setup -> Compliance Verification (react Agent) -> Account Creation
   -> Welcome Communication -> Training Schedule
 
 Combines:
     - fsm_llm.workflows: Workflow DSL (create_workflow, auto_step)
-    - fsm_llm.agents: ReactAgent with 3 compliance tools
+    - fsm_llm.agents: a react Agent with 3 compliance tools
 
 Key Concepts:
     - auto_step: deterministic processing stages
-    - AgentStep (custom): ReactAgent with verify_identity, check_sanctions,
+    - AgentStep (custom): a react Agent with verify_identity, check_sanctions,
       assess_risk tools for compliance verification
     - Multi-tool agent operating within a workflow pipeline
     - Error routing on compliance failure
@@ -294,7 +294,7 @@ def print_onboarding_summary(ctx: dict[str, Any]) -> None:
 
 
 class ComplianceAgentStep(WorkflowStep):
-    """Runs a ReactAgent with compliance verification tools."""
+    """Runs a react Agent with compliance verification tools."""
 
     success_step_id: str = ""
     error_step_id: str | None = None
@@ -418,7 +418,7 @@ def build_onboarding_workflow(model: str) -> WorkflowEngine:
         )
     )
 
-    # Step 2: Compliance verification via ReactAgent
+    # Step 2: Compliance verification via a react Agent
     workflow.with_step(
         ComplianceAgentStep(
             step_id="compliance_verification",
