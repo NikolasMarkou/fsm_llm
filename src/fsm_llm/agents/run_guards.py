@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from fsm_llm.agents.constants import StopReason
 from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
 from fsm_llm.core.codes import Reason, Status
@@ -62,6 +63,16 @@ def run_evaluation_fn(
         )
     return result
 
+
+#: The reasons the engine ends a run with when it stopped it (``FsmInstance.arun``): the run has no verdict.
+_STOP_REASONS = frozenset(
+    {
+        Reason.CANCELLED,
+        Reason.BUDGET_SPENT,
+        Reason.PROVIDER_ERROR,
+        Reason.PROMPT_TOO_LARGE,
+    }
+)
 
 # Errors that end a whole run even when a sub-agent raises them inside a handler (a cancelled
 # context included: D-008 of plan 7efd5cb4).
@@ -119,12 +130,34 @@ def run_holder(scope: dict[str, Any]) -> RunEndingErrorHolder:
     return holder
 
 
+def is_forced_stop(result: RunResult) -> bool:
+    """True for a ``max_iterations`` FORCED stop: the pattern's own verdict, which ships an answer and maps to
+    ``aborted/budget_spent`` like a spent budget (``status_of_stop_reason``). The tell is ``detail``: a spent
+    budget names the ``budget`` the engine stopped on, a forced stop has the ``stop_reason`` ``max_iterations``
+    and no ``budget``. Never raises."""
+    detail = result.detail
+    return (
+        "budget" not in detail
+        and "shared_budget" not in detail
+        and detail.get("stop_reason") == StopReason.MAX_ITERATIONS.value
+    )
+
+
+def run_stopped(result: RunResult) -> bool:
+    """True when the engine STOPPED the run (a set cancel token, a spent step ledger or clock, a provider
+    failure) instead of the pattern reaching a verdict: *result* is then no answer, so a consumer that judges,
+    retries or rewrites answers must leave it as it is. A ``max_iterations`` forced stop is a verdict (see
+    ``is_forced_stop``), not a stop. Never raises."""
+    return result.reason in _STOP_REASONS and not is_forced_stop(result)
+
+
 def ending_error_of(result: RunResult) -> Exception | None:
     """The run-ending error that *result* (a sub-run of an ``Agent``) stands for: ``aborted/cancelled`` is
     ``RunCancelledError``, ``aborted/budget_spent`` with the budget ``seconds`` an ``AgentTimeoutError`` and
-    any other spent budget a ``BudgetExhaustedError``; ``None`` for a result that ended any other way. The
+    any other spent budget a ``BudgetExhaustedError``; ``None`` for a result that ended any other way, a
+    ``max_iterations`` forced stop included (``is_forced_stop``: it ships an answer and the parent goes on). The
     inverse of ``stopped_result``, for a parent that keeps the ``RunEndingErrorHolder`` rule. Never raises."""
-    if result.status is not Status.ABORTED:
+    if result.status is not Status.ABORTED or is_forced_stop(result):
         return None
     if result.reason is Reason.CANCELLED:
         return RunCancelledError()

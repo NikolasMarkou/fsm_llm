@@ -29,7 +29,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages, StopReason
-from fsm_llm.agents.run_guards import run_holder
+from fsm_llm.agents.run_guards import run_holder, run_stopped
 from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.results import RunResult
@@ -165,6 +165,14 @@ def verify_retry(
         result = ctx.scope.get(RUN_RESULT)
         if fn is None or result is None:
             return None
+        # DECISION plan-2026-12-09T152531-f2de25c6/D-051
+        # A run the engine STOPPED (a cancel, a spent clock or ledger, a provider failure) has no answer: it is
+        # returned as it is, never shown to the verifier, never retried (a retry starts with a full new clock
+        # and step ceiling) and never rewritten to `verification_failed`. Do NOT drop this test when the hook
+        # reads the result, and do NOT read a `max_iterations` forced stop as a stop (`run_stopped`: it ships
+        # an answer and the verifier judges it).
+        if run_stopped(result):
+            return None
         ok, feedback = _verdict(fn, result)
         if ok:
             return None
@@ -254,8 +262,8 @@ def memory_remember(
     ctx: HookContext, binding: HookBinding | None = None
 ) -> Callable[[], None]:
     """``agents.memory_remember`` (``at: after_run``): persist the interaction (options
-    ``auto_remember``, ``remember_only_on_success``); a run that raised (no result) persists the
-    raw task, so a stated fact survives a budget stop."""
+    ``auto_remember``, ``remember_only_on_success``); a run that raised (no result) or that the engine
+    stopped with no answer (a budget, a cancel, an outage) persists the raw task, so a stated fact survives a stop."""
     memory = _memory(ctx, "agents.memory_remember")
     options: Mapping[str, Any] = ctx.options
 
@@ -263,7 +271,10 @@ def memory_remember(
         if not options.get("auto_remember", True):
             return
         task, result = ctx.scope[RUN_TASK], ctx.scope.get(RUN_RESULT)
-        if result is None:
+        # DECISION plan-2026-12-09T152531-f2de25c6/D-051 (memory half): a run the engine stopped and that has no
+        # answer is stored like a run that raised: the raw task, so a stated fact survives a stop. Do NOT drop
+        # a stop with no answer here (`remember_interaction` skips an empty answer, so nothing would be kept).
+        if result is None or (run_stopped(result) and not result.answer):
             if task and task.strip():
                 try:
                     memory.add(task)

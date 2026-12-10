@@ -24,7 +24,7 @@ from fsm_llm.tools import require_int_limit
 
 from .exceptions import AgentTimeoutError
 from .outcome import pattern_run_output_keys, run_owned_keys
-from .run_guards import RUN_ENDING_ERRORS, stopped_result
+from .run_guards import RUN_ENDING_ERRORS, ending_error_of, stopped_result
 
 # DECISION plan-2026-09-29T103145-06a5ec0a/D-045: per-hop routing outputs.
 # The swarm reads them from one agent's result and never forwards them: an
@@ -227,11 +227,12 @@ class SwarmAgent:
                     f"{type(result).__name__}, not a RunResult: a member is an Agent "
                     "(its next_agent could not be read from anything else)"
                 )
-            if result.status is Status.ABORTED and result.reason in (
-                Reason.BUDGET_SPENT,
-                Reason.CANCELLED,
-            ):
-                return result  # a member's stop ends the swarm, as its raise did
+            # DECISION plan-2026-12-09T152531-f2de25c6/D-051
+            # A member the engine stopped (a cancel, a spent budget or clock) ends the swarm with its own value,
+            # as its raise did; a member that hit `max_iterations` is a FORCED stop that ships an answer and may
+            # still hand off (`ending_error_of` is None for it). Do NOT test `aborted/budget_spent` alone here.
+            if ending_error_of(result) is not None:
+                return result
             last_result = result
 
             # Record trace and accumulate tool calls from all agents

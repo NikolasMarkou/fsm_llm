@@ -4,7 +4,7 @@ Interface contract: ``delegate_to_workers(context, worker_factory, max_workers, 
 ``worker_factory`` once per subtask of ``context["subtasks"]``, one after another; with no factory it stores a
 placeholder per subtask for the model to fill. Subtasks beyond ``max_workers`` are not run: they go to
 ``skipped_subtasks`` (never into ``worker_results``), with a WARNING and a trace count. A worker's run-ending
-error (``RUN_ENDING_ERRORS``) goes into ``holder`` and no further worker starts; any other worker exception is a
+error (``RUN_ENDING_ERRORS``), raised or returned as the value of a stopped ``Agent`` run (``run_guards.ending_error_of``), goes into ``holder`` and no further worker starts; any other worker exception is a
 failed result. Once the round is abandoned (its tool call outlived ``handler_timeout``, or the wait for it was
 interrupted: ``tools.timeouts.call_abandoned``) no further worker starts either; the worker already running
 cannot be interrupted and ends in its own time, its result dropped. Never raises for a worker. Returns ``worker_results`` (every round), ``skipped_subtasks``,
@@ -18,12 +18,12 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys
+from fsm_llm.agents.run_guards import ending_error_of
+from fsm_llm.core.results import RunResult
 from fsm_llm.logging import logger
 from fsm_llm.tools.timeouts import call_abandoned
 
 if TYPE_CHECKING:
-    from fsm_llm.core.results import RunResult
-
     from .run_guards import RunEndingErrorHolder
 
 __all__ = ["delegate_to_workers"]
@@ -68,6 +68,19 @@ def delegate_to_workers(
         if worker_factory is not None:
             try:
                 worker_result = worker_factory(subtask_str)
+                # DECISION plan-2026-12-09T152531-f2de25c6/D-051
+                # A worker built the documented way (`Agent(...).run`) returns its stop as a VALUE
+                # (`aborted/cancelled`, `aborted/budget_spent`), where the class raised it; it ends the round as
+                # the raise did: the stop goes into the holder and no further worker starts, exactly as
+                # `adapt_subtasks` does. Do NOT read only `answer` and `success` of a result here, and do NOT
+                # take a `max_iterations` forced stop for a stop (`ending_error_of` is None for it).
+                if (
+                    isinstance(worker_result, RunResult)
+                    and (stop := ending_error_of(worker_result)) is not None
+                    and holder.capture(stop)
+                ):
+                    logger.warning(f"Worker ended the run: {stop}")
+                    break
                 new_results.append(
                     {
                         "subtask": subtask_str,

@@ -2559,6 +2559,11 @@
       "delta": -1,
       "reason": "plan f2de25c6 step 7.2.2 (D-046): AgentResult is deleted; ace7a8c8/D-046 (status of a result has a raising default factory) bound its _no_status field, and no model of the agents has that field any more (MetaBuilderResult defaults status to OK)",
       "token": "plan-2026-11-20T055240-ace7a8c8/D-046"
+    },
+    {
+      "delta": 4,
+      "reason": "step 9.2 plan f2de25c6 D-051: three new anchor tokens (verify_retry and memory_remember in hooks.py, SwarmAgent.run, delegate_to_workers); the manifest gets one line",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-051"
     }
   ]
 }
