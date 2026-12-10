@@ -266,7 +266,7 @@ Things to know when you run one:
 
 ## Agent tools
 
-`create_procedure_tools(synthesizer, *, runner_llm, registry=None, max_obtains=20) -> ToolRegistry` gives an agent these tools, for example `ReactAgent(tools=registry)`:
+`create_procedure_tools(synthesizer, *, runner_llm, registry=None, max_obtains=20) -> ToolRegistry` gives an agent these tools, for example `create_agent("react", registry)`:
 
 - `obtain_procedure(goal, return_keys, inputs=[])` compiles or reuses and replies with a receipt: `procedure_id`, `version`, `lifecycle`, `source`, `states`, `gates`.
 - `run_procedure(procedure_id, inputs={})` runs a stored procedure on `runner_llm` with no user messages and replies with its values, or `failed: <code>`. A procedure that needs a user answer replies `failed: needs_user_input` (a run that leaves the state and the data unchanged for `policy.dwell_threshold` steps in a row is stopped there, spends no further calls and counts no run; a spent turn budget counts one failed run); a run that stalled on a provider outage replies `failed: provider_error` and counts no run, and a procedure whose sub-conversation cannot be built on `runner_llm` replies `failed: push_failed`.

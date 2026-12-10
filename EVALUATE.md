@@ -103,7 +103,7 @@ The runner auto-discovers examples, classifies them as interactive or automated,
 - basic/intermediate: 120s (default)
 - agents/workflows/advanced: 180s
 - reasoning: 300s
-- Known slow examples (e_commerce, reflexion, orchestrator, etc.): 240-360s. The 23 examples whose agents run on the default `AgentConfig.timeout_seconds` (300 s) are at 360 s (budget + 60 s), so the agent's own timeout (an `Error: Agent timed out after 300.0 seconds` line) always comes before a harness kill; `tests/test_fsm_llm_eval/test_timeout_table.py` scans `examples/` and fails when a harness timeout ties or is below an example's own agent budget.
+- Known slow examples (e_commerce, reflexion, orchestrator, etc.): 240-360s. The 23 examples whose agents run on the default agent `timeout_seconds` (300 s) are at 360 s (budget + 60 s), so the agent's own timeout (an `Error: Agent timed out after 300.0 seconds` line) always comes before a harness kill; `tests/test_fsm_llm_eval/test_timeout_table.py` scans `examples/` and fails when a harness timeout ties or is below an example's own agent budget.
 - The timeout clock also runs while a request waits for a busy server, so too many workers for the server's slots show up as timeouts (score 1), not as slowness: see `--workers` above.
 
 Stdin scripts (`EXAMPLE_INPUTS` in the same file) are checked against the examples by `tests/test_fsm_llm_eval/test_example_inputs.py`: an example that never reads stdin has none, the `meta/build_*` scripts end without `quit` (the builder reads to EOF and would take `quit` as a message), and `agents/react_hitl_combined` is sent a task that names the gated `publish_report` tool so its `y` answers a real approval prompt (a model that skips the gated tool still turns the `y` into a second task).

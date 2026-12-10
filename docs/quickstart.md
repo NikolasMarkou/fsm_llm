@@ -198,7 +198,7 @@ api = API.from_file(
 An agent with a tool, an instruction and an iteration limit (a real run against the local model; the wording differs each time):
 
 ```python
-from fsm_llm.agents import AgentConfig, create_agent, tool
+from fsm_llm.agents import create_agent, tool
 
 
 @tool
@@ -210,11 +210,11 @@ def add(a: int, b: int) -> int:
 agent = create_agent(
     "react",
     [add],
-    config=AgentConfig(max_iterations=6),
-    system_prompt="Answer in one short sentence.",
+    max_iterations=6,
+    instructions="Answer in one short sentence.",
 )
 result = agent("What is 19 + 23? Use the add tool.")
-print(result.answer, result.success, result.stop_reason)
+print(result.answer, result.success, result.detail["stop_reason"])
 # 19 + 23 equals 42, as calculated by the add tool. True answered
 ```
 
@@ -223,7 +223,7 @@ What is assembled out of many parts (handlers, workflows, agent graphs) has a bu
 ### Create an Agent in One Line
 
 ```python
-from fsm_llm.agents import AgentConfig, create_agent, tool
+from fsm_llm.agents import create_agent, tool
 
 
 @tool
@@ -232,12 +232,12 @@ def add(a: int, b: int) -> int:
     return a + b
 
 
-agent = create_agent("react", [add], config=AgentConfig(model="ollama_chat/qwen3.5:4b"))   # or set LLM_MODEL
+agent = create_agent("react", [add], model="ollama_chat/qwen3.5:4b")   # or set LLM_MODEL
 result = agent("What is 19 + 23? Use the add tool.")
-print(result.answer, result.success, result.stop_reason)   # 19 + 23 equals 42. True answered
+print(result.answer, result.success, result.detail["stop_reason"])   # 19 + 23 equals 42. True answered
 ```
 
-`success` is `True` only when the run reached its goal. A forced stop still returns its last answer, with `success=False` and a `stop_reason`.
+`success` is `True` only when the run reached its goal. A forced stop still returns its last answer, with `success` false and a `detail["stop_reason"]`.
 
 ### Run a Workflow (No LLM Needed)
 

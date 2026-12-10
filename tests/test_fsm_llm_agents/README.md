@@ -20,7 +20,7 @@ flowchart LR
     A --> F[generated FSM + real handlers + real pipeline]
     F --> M[fake LLMInterface]
     M -->|scripted field values| F
-    F --> R[AgentResult: answer, success, trace, final_context]
+    F --> R[RunResult: answer, status, outputs, detail]
     R --> T
 ```
 
@@ -34,31 +34,28 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_foundation_dedup.py`, `test_fsm_definitions_golden.py` - one class per finding fixed by the 2026-11-05 source pass (plan 5980fbb7 step 10; the pass's pattern and integration findings now sit in the feature files below), and the golden file that pins the sha256 of the fragment builder cases (the full FSM cases are pinned by `tests/fixtures/executables/index.json`).
 - `support.py` - helpers shared by several test files (`SequenceMockLLM`, `_Out`, `_all_builder_fsms`, the registry builders, `_DecisionLLM`, `_run_recording_states` and `_FakeApi` of the pattern tests); never collected.
 - `mcp_fixture_server.py` - a real stdio MCP server used by `test_mcp_stdio.py` (not a test). Tools `add`, `slow`, `fail`; flag `--hang`.
-- `test_advance_driver.py` - agents run on core's bounded loops (`run_until_terminal`) with no synthetic turn: loop hook, core budgets (and the budget error of a pattern's own `max_iterations`), HITL approval through `before_step`, `refused_actions` records true in every order, `final_answer` never read, a run ended from outside, a speaking initial state's greeting, VerifiedReact reflection and AutoMemory on the loop.
-- `test_async_agents.py` - the async seam of `agents/base/runs.py`: the loop, the standard run and its stream against their sync names on a double whose `a*` twins really suspend (parity, interleave, HITL ask before step in both modes, budget errors, a cancel at every model await, the thin-wrapper AST row).
 - `test_pattern_shapes.py`, `test_pattern_handler_order.py`, `test_pattern_request_bytes.py` - the safety nets of the pattern-to-file conversion (plan a555dcfe step 8): the shape rules of the pattern FSM dicts as rows with planted mutants; the handlers each pattern registers in execution order (`fixtures/executables/pattern_handler_order.json`); the hash of every request each pattern sends to a scripted model (`fixtures/executables/pattern_request_bytes.json`). The scripted runs live in `tests/pattern_runs.py`, the fixtures are written by `python -m tests.executables_corpus --write`.
-- `test_pattern_prompt_chain.py` - `PromptChainAgent` run from `patterns/prompt_chain.json` through the generator `agents.prompt_chain` (plan a555dcfe step 11): the FSM is the generator output, the gate factory, the step budget, the caps of the options, the executable row.
-- `test_pattern_native_fc.py` - `NativeFunctionCallingReactAgent` run from `patterns/native_fc.json` (plan a555dcfe step 12): the FSM of a run, the two removal variants in every combination, the hazards of its private turns, the fail-closed refusal, the executable row.
+- `test_pattern_prompt_chain.py` - `prompt_chain agent` run from `patterns/prompt_chain.json` through the generator `agents.prompt_chain` (plan a555dcfe step 11): the FSM is the generator output, the gate factory, the step budget, the caps of the options, the executable row.
+- `test_pattern_native_fc.py` - `native_fc agent` run from `patterns/native_fc.json` (plan a555dcfe step 12): the FSM of a run, the two removal variants in every combination, the hazards of its private turns, the fail-closed refusal, the executable row.
 - `test_pattern_orchestrator.py` - the graph `orchestrator` and the `after_run` hook seam: the FSM and seed of a run, the delegation round (long answers, cap, rounds, nesting, timeouts), the private worker tool, a worker's end-of-run error re-raised by the hook, hook order, refusals, the executable row.
-- `test_pattern_rewoo.py` - `REWOOAgent` run from the graph `patterns/rewoo.json`: the FSM and seed of a run, the plan executor and the cut-off hook, the refusals, the frozen runs of the former handler agent (`tests/rewoo_rows.py`), the executable row.
-- `test_pattern_plan_execute.py` - `PlanExecuteAgent` run as the handler-free graph `patterns/plan_execute.json`: the outcomes of the handler agent it replaced, timeouts, long results, bounds, the approval refusals, the private tools, the executable row.
-- `test_pattern_debate.py` - `DebateAgent` run from `patterns/debate.json` (plan a555dcfe step 17): the round cap hole, the persona texts, the registration, the budget, the three factories, the seed, the refusals, the executable row.
-- `test_pattern_maker_checker.py` - `MakerCheckerAgent` run from `patterns/maker_checker.json` (plan a555dcfe step 16): the `cap` variant, the text variables, the registration, the five factories, the seed, the refusals, the executable row.
-- `test_pattern_evaluator_optimizer.py` - `EvaluatorOptimizerAgent` run from `patterns/evaluator_optimizer.json` (plan a555dcfe step 18): the static file, the registration, the three factories, the seed, the refusals, the executable row.
-- `test_pattern_reflexion.py` - `ReflexionAgent` run from `patterns/reflexion.json` (plan a555dcfe step 10): the registration order, the three library factories, the optional `evaluation_fn`, the seed copy.
+- `test_pattern_rewoo.py` - `rewoo agent` run from the graph `patterns/rewoo.json`: the FSM and seed of a run, the plan executor and the cut-off hook, the refusals, the frozen runs of the former handler agent (`tests/rewoo_rows.py`), the executable row.
+- `test_pattern_plan_execute.py` - `plan_execute agent` run as the handler-free graph `patterns/plan_execute.json`: the outcomes of the handler agent it replaced, timeouts, long results, bounds, the approval refusals, the private tools, the executable row.
+- `test_pattern_debate.py` - `debate agent` run from `patterns/debate.json` (plan a555dcfe step 17): the round cap hole, the persona texts, the registration, the budget, the three factories, the seed, the refusals, the executable row.
+- `test_pattern_maker_checker.py` - `maker_checker agent` run from `patterns/maker_checker.json` (plan a555dcfe step 16): the `cap` variant, the text variables, the registration, the five factories, the seed, the refusals, the executable row.
+- `test_pattern_evaluator_optimizer.py` - `evaluator_optimizer agent` run from `patterns/evaluator_optimizer.json` (plan a555dcfe step 18): the static file, the registration, the three factories, the seed, the refusals, the executable row.
+- `test_pattern_reflexion.py` - `reflexion agent` run from `patterns/reflexion.json` (plan a555dcfe step 10): the registration order, the three library factories, the optional `evaluation_fn`, the seed copy.
 - `test_pattern_preview.py`, `test_agent_preview_golden.py` - the preview FSM of a pattern (`PatternExecutable.preview_definition()`) and the parent goldens of the drawn graphs, the old launch classes and the visualize bytes (plan 659c07c3); `agent_preview_cells.py` writes the golden and is not collected.
-- `test_pattern_agent.py`, `test_pattern_files.py` - `PatternAgent`, `ReactAgent` run from `patterns/react.json` and the loader of the shipped files (plan a555dcfe step 9): the approval variant is the agent's choice, a flagged tool with no gate is refused, a user file with library handlers runs a tool loop, the files are canonical package data.
-- `test_adapt.py` - ADaPTAgent, its FSM, JSON-envelope leak fix, assess/decompose fallback edges, `output_schema` and lifecycle handlers, `operator` as a run output, subtask execution.
-- `test_auto_memory.py` - `augment_task_with_memories`, `remember_interaction`, `AutoMemoryReactAgent` recall and remember.
+- `test_adapt.py` - adapt agent, its FSM, JSON-envelope leak fix, assess/decompose fallback edges, `output_schema` and lifecycle handlers, `operator` as a run output, subtask execution.
+- `test_auto_memory.py` - `augment_task_with_memories`, `remember_interaction`, `auto_memory agent` recall and remember.
 - `test_auto_memory_coherence.py` - the `respond` action, recall score threshold, conclude prompt wording.
 - `test_cli_entrypoints.py` - `fsm-llm-meta` (`meta_cli.main_cli`) and `python -m fsm_llm.agents`.
-- `test_completion_guard.py` - `BaseAgent._completion_is_real` and `_has_execution_evidence`.
+- `test_completion_guard.py` - `Agent._completion_is_real` and `_has_execution_evidence`.
 - `test_constants.py` - constants classes are strings, unique and format correctly.
-- `test_debate.py` - DebateAgent, its FSM, typed `consensus_reached`, limiter boundary, the base answer lookup.
+- `test_debate.py` - debate agent, its FSM, typed `consensus_reached`, limiter boundary, the base answer lookup.
 - `test_definitions.py` - pydantic models, including the tool name rule (ASCII, 1 to 64 chars).
-- `test_evaluator_optimizer.py` - EvaluatorOptimizerAgent, its FSM, refine re-extraction, forced stop.
+- `test_evaluator_optimizer.py` - evaluator_optimizer agent, its FSM, refine re-extraction, forced stop.
 - `test_exceptions.py` - agent exception hierarchy.
-- `test_cut_off_agents.py` - a final reply cut by `max_tokens` ends a ReAct run with `success=False` and `stop_reason="truncated"` (answer still shipped); REWOO stops on a cut plan and runs no tool; the answer source decides (step 12.33, D-027): EvalOpt, MakerChecker, ADaPT and PromptChain, whose answer is a context key, stay `answered` when only the unused closing reply is cut, and `BaseAgent._answer_was_cut_off` is pinned unit by unit (a judged pattern on the limiter round still reports a cut).
+- `test_cut_off_agents.py` - a final reply cut by `max_tokens` ends a ReAct run with `success=False` and `stop_reason="truncated"` (answer still shipped); REWOO stops on a cut plan and runs no tool; the answer source decides (step 12.33, D-027): EvalOpt, MakerChecker, ADaPT and PromptChain, whose answer is a context key, stay `answered` when only the unused closing reply is cut, and `Agent._answer_was_cut_off` is pinned unit by unit (a judged pattern on the limiter round still reports a cut).
 - `test_internal_key_log.py` - a ReAct run logs no `internal-prefix key` WARNING for the keys it seeds.
 - `test_forced_stop_flag.py` - a model cannot forge `max_iterations_reached`.
 - `test_grounded_patterns.py` - each pattern run through the real `API` with `PromptGroundedLLM`, a fake that only answers when the prompt contains the evidence.
@@ -67,36 +64,35 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_hitl.py` - `HumanInTheLoop` policy, callback, timeout and escalation.
 - `test_hitl_security.py` - a gated tool runs only after the approver granted that exact call.
 - `test_integration_methods.py` - `to_classification_schema`, ReAct FSM used as a workflow step, reasoning key uniqueness.
-- `test_maker_checker.py` - MakerCheckerAgent, its FSM, re-judging each round, forced pass only on a check turn.
+- `test_maker_checker.py` - maker_checker agent, its FSM, re-judging each round, forced pass only on a check turn.
 - `test_limits.py` - `require_int_limit` and every `max_*` / `num_*` constructor limit: a bool, float (also 1.0, NaN, inf), string, `None`, a value below the minimum and an int past 2**63-1 are refused with a bounded message.
 - `test_mcp_stdio.py` - `MCPToolProvider` against the real fixture server (skipped without `mcp`).
 - `test_mcp_provider.py` - `MCPToolProvider` with mocked sessions: result formatting without content, reconnect per call, timeouts, name collisions (no `mcp` SDK needed).
 - `test_memory_persistence.py` - `save_working_memory`/`load_working_memory`, `MemorySessionStore`, atomic saves, session id path validation of `FileSessionStore`.
 - `test_memory_tools.py` - `create_memory_tools` over `WorkingMemory`.
-- `test_native_fc.py` - `NativeFunctionCallingReactAgent` (an FSM run by core): loop, success signal, repair turn, forced final tool, Ollama gating, post-loop turns past the deadline, raw arguments kept out of the final context, through a scripted `llm_interface=`.
+- `test_native_fc.py` - `native_fc agent` (an FSM run by core): loop, success signal, repair turn, forced final tool, Ollama gating, post-loop turns past the deadline, raw arguments kept out of the final context, through a scripted `llm_interface=`.
 - `test_native_fc_golden.py` - the exact requests native_fc sends, compared with a recorded fixture (`fixtures/native_fc_golden_requests.json`).
 - `test_native_fc_fsm.py` - the native_fc FSM definition and its private turns.
 - `test_one_engine.py` - every pattern sends all its model calls to an injected `LLMInterface`; nothing reaches litellm directly.
 - `test_toolspec.py` - tool annotations, exact schemas (Enum and `$ref` types shown to prompt-mode models), enforced tool timeouts, the `gated` keyword (old-signature registries refused or accepted per pattern) and retry rules.
 - `test_tool_timeouts.py` - a timed-out tool call ends as `unknown`: the waitable bound, `ToolRunStatus`, executor context and traces, parallel and REWOO batches, PlanExecute never re-runs such a step.
-- `test_orchestrator.py` - OrchestratorAgent, its FSM, delegation, typed `all_collected`.
-- `test_parallel_react.py` - ParallelReactAgent dispatch, concurrency, conclude needs evidence.
-- `test_plan_execute.py` - PlanExecuteAgent, its FSM, plan extraction, unplannable task.
+- `test_orchestrator.py` - orchestrator agent, its FSM, delegation, typed `all_collected`.
+- `test_parallel_react.py` - parallel_react agent dispatch, concurrency, conclude needs evidence.
+- `test_plan_execute.py` - plan_execute agent, its FSM, plan extraction, unplannable task.
 - `test_plan_execute_evidence.py` - step results only count as success when a tool really ran.
 - `test_plan_execute_toolless.py` - a Plan-and-Execute run with no tool reports `ok` (stop reason `evidence`) when its steps recorded results and it answered, and still fails when a step has no result or the run said nothing.
 - `test_premature_terminate_guard.py` - ReAct cannot conclude on turn 1 with no tool.
-- `test_prompt_chain.py` - PromptChainAgent, `ChainStep`, its FSM, gate checker.
+- `test_prompt_chain.py` - prompt_chain agent, `ChainStep`, its FSM, gate checker.
 - `test_prompts.py` - prompt builder functions.
-- `test_public_api.py` - `create_agent` (pattern first, `system_prompt=` keyword fills `instructions`), `AgentConfig` strict fields, `LLM_MODEL`, static `__all__` and core owning typed fields and key clearing.
+- `test_public_api.py` - `create_agent` (pattern first, `system_prompt=` keyword fills `instructions`), `AgentSettings` strict fields, `LLM_MODEL`, static `__all__` and core owning typed fields and key clearing.
 - `test_removed_timeout_keyword.py` - the removed `timeout_s` spelling raises on `ToolDefinition` (any unknown keyword does), `PythonToolDefinition` and `@tool`, and a tool file still using it lands in `PythonToolLoadReport.errors`.
-- `test_react.py` - ReactAgent creation, HITL gating, concurrent runs, single-use approval, the ReAct family's shared run skeleton.
-- `test_reasoning_react.py` - ReasoningReactAgent export, `reason` tool (its input, a caller's own `reason`, failures).
-- `test_reflexion.py` - ReflexionAgent, its FSM, models, conclude needs evidence, every budget ends, a user `evaluation_fn` is called.
+- `test_react.py` - react agent creation, HITL gating, concurrent runs, single-use approval, the ReAct family's shared run skeleton.
+- `test_reasoning_react.py` - reasoning_react agent export, `reason` tool (its input, a caller's own `reason`, failures).
+- `test_reflexion.py` - reflexion agent, its FSM, models, conclude needs evidence, every budget ends, a user `evaluation_fn` is called.
 - `test_remote.py` - `AgentServer` API key and input size limit, `RemoteAgentTool` auth header (skipped as a module without fastapi or httpx).
 - `test_remote_agent.py` - `AgentServer` and `RemoteAgentTool` imports without the extras, `/invoke` timeout (per-test skips).
-- `test_rewoo.py` - REWOOAgent, its FSM, `#E1` evidence substitution, plan execution.
-- `test_run_stream.py` - `run_stream` through the real `API`: model text only, no state markers, verified and memory streams.
-- `test_self_consistency.py` - SelfConsistencyAgent, its sample FSM, `majority_vote`, `tally`, aggregation failures, the private primitives, per-sample temperature.
+- `test_rewoo.py` - rewoo agent, its FSM, `#E1` evidence substitution, plan execution.
+- `test_self_consistency.py` - self_consistency agent, its sample FSM, `majority_vote`, `tally`, aggregation failures, the private primitives, per-sample temperature.
 - `test_secret_hygiene.py` - secret-looking tool arguments and memory values stay out of observations, traces, logs (fallback DEBUG lines included) and listings.
 - `test_self_consistency_parallel.py` - parallel sampling matches serial.
 - `test_semantic_memory.py` - `SemanticMemoryStore` and its `remember`/`recall` tools, loaders.
@@ -108,7 +104,7 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_semantic_memory_robustness.py` - thread safety, embedding model mismatch warning, `max_entries`, atomic save.
 - `test_python_tools.py` - `PythonToolLoader`: the `load_directory` report (`PythonToolLoadReport` with `tools` and `errors`), `from_directory` returning the list and warning once per failed file, dedupe, removed names.
 - `test_okf.py` - the OKF tools, memory backend and exporters in `fsm_llm.agents`.
-- `test_agent_skills.py` - `create_skill_tools`: the read-only tools, reply budget against the 2,000-character observation cap, injection containment, parameter clamping, end-to-end runs (scripted `native_fc` and `ReactAgent`) and the no-execution pin.
+- `test_agent_skills.py` - `create_skill_tools`: the read-only tools, reply budget against the 2,000-character observation cap, injection containment, parameter clamping, end-to-end runs (scripted `native_fc` and `react agent`) and the no-execution pin.
 - `test_structured_output.py` - `output_schema` parsing into `structured_output` (the model's answer outranks context hints).
 - `test_summarization.py` - `make_observation_summarizer` and its handler wiring (a summary is not wrapped twice).
 - `test_think_fallback.py` - `think` never BLOCKs; unknown tool names are not evidence.
@@ -121,7 +117,7 @@ To see what happened inside a run, several files wrap agent internals: `_on_loop
 - `test_otel_exporter.py` - `OTELExporter` (monitor code, tested from this suite): thread-safe span handling and the exporter lifecycle.
 - `test_dependency_resolver.py` - `DependencyResolver` of `fsm_llm.workflows` (kept here to keep the pinned ids).
 - `test_truncation.py` - `smart_truncate`.
-- `test_verified_react.py` - VerifiedReactAgent retries and periodic reflection.
+- `test_verified_react.py` - verified_react agent retries and periodic reflection.
 
 ## How to use it
 

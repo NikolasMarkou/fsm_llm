@@ -47,7 +47,7 @@ flowchart TD
     reasoning[fsm_llm.reasoning] --> core
     workflows[fsm_llm.workflows] --> core
     agents[fsm_llm.agents] --> core
-    agents -. ReasoningReactAgent .-> reasoning
+    agents -. reasoning_react .-> reasoning
     monitor[fsm_llm.monitor] --> core
     monitor -. launches .-> agents
     monitor -. demo workflows .-> workflows
@@ -60,7 +60,7 @@ flowchart TD
 
 The core is itself layered, and a layer imports only the layers below it: `engine` (the `API`, the `FSMManager`, the turn), `handlers`, `policy` (approval and human-in-the-loop), then `context`, `okf`, `skills` and `tools` side by side, then `runtime` (the opt-in event log), then `llm`, then `core` (the models, JsonLogic, the validator); the kernel modules (`constants`, `logging`, `security`, `text`, `env`, `frontmatter`, `memory`) import no layer. The rules are in `.importlinter`.
 
-`import fsm_llm` loads only the core layers (`core`, `engine`, `handlers`, `context`, `llm`, `runtime`, `security` and a few kernel modules); `okf`, `skills`, `tools`, `policy` and every subpackage load when you import them. Each subpackage is imported on its own, for example `from fsm_llm.agents import ReactAgent`.
+`import fsm_llm` loads only the core layers (`core`, `engine`, `handlers`, `context`, `llm`, `runtime`, `security` and a few kernel modules); `okf`, `skills`, `tools`, `policy` and every subpackage load when you import them. Each subpackage is imported on its own, for example `from fsm_llm.agents import Agent`.
 
 ## Subpackages
 
@@ -68,7 +68,7 @@ The core is itself layered, and a layer imports only the layers below it: `engin
 | --- | --- | --- |
 | `reasoning/` | Solves a problem step by step: an orchestrator FSM picks one of the reasoning strategies (calculator, deductive, analogical, ...), runs it as a pushed FSM of a `call` state, checks the answer and retries up to 3 times | `solve(problem, model=...) -> RunResult`, `python -m fsm_llm.reasoning "problem"` |
 | `workflows/` | Async, in-memory workflow engine: named steps over a shared context, with step types (Python function, API call, branch, LLM prompt, FSM conversation, agent, timer, wait for event, parallel, retry, ...) and a Python DSL | `WorkflowEngine`, `create_workflow`, `WorkflowBuilder`, `auto_step`, `condition_step`, ... |
-| `agents/` | Agent patterns (ReAct, ReWOO, Reflexion, plan and execute, debate, swarm, agent graph, ...), mostly JSON pattern files (`agents/patterns/`) that one `PatternAgent` runs, with presets and a user directory for your own; tools, human approval, memory, MCP and HTTP integration, OKF knowledge-bundle tools, a memory backend and exporters, Agent Skills read tools, and a meta-builder that designs an FSM, workflow or agent from a chat | `create_agent`, `ReactAgent`, `ToolRegistry`, `@tool`, `create_okf_tools`, `create_skill_tools`, `fsm-llm-meta` |
+| `agents/` | Agent patterns (ReAct, ReWOO, Reflexion, plan and execute, debate, swarm, agent graph, ...), mostly JSON pattern files (`agents/patterns/`) that one `Agent` runs, with presets and a user directory for your own; tools, human approval, memory, MCP and HTTP integration, OKF knowledge-bundle tools, a memory backend and exporters, Agent Skills read tools, and a meta-builder that designs an FSM, workflow or agent from a chat | `create_agent`, `Agent`, `ToolRegistry`, `@tool`, `create_okf_tools`, `create_skill_tools`, `fsm-llm-meta` |
 | `monitor/` | FastAPI web dashboard to launch, watch and talk to FSMs, agents and workflows; optional OpenTelemetry export | `fsm-llm-monitor` (http://127.0.0.1:8420), `InstanceManager.attach_api`, `OTELExporter` |
 | `eval/` | Runs the repository examples and scores them 0 to 4, or runs scripted conversations against any FSM over several trials and reports pass rates with confidence intervals | `fsm-llm-eval examples`, `fsm-llm-eval run cases.json`, `run_dataset` |
 | `synthesis/` | Runtime FSM synthesis: a state names a goal, a model writes a child FSM for it, static checks and a bounded simulation judge it, a file-backed library stores it and a `SynthesizeExecutor` runs it as a child of the host conversation; agent tools | `FSMSynthesizer`, `SynthesizeExecutor`, `FSMLibrary`, `SynthesisPolicy`, `create_procedure_tools` |

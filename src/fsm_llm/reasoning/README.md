@@ -88,7 +88,7 @@ The command line also takes `--context '{"audience": "child"}'` (extra context a
 ## Where to go next
 
 - `examples/reasoning/math_tutor/`: a runnable example that uses `solve`.
-- `src/fsm_llm/agents/README.md`: `ReasoningReactAgent`, a ReAct agent with a built-in `reason` tool that runs a solve.
+- `src/fsm_llm/agents/README.md`: `Agent("reasoning_react")`, a ReAct agent with a built-in `reason` tool that runs a solve.
 - `src/fsm_llm/README.md`: the core engine that runs the orchestrator and strategy FSMs.
 
 ## Things to know

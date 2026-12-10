@@ -140,7 +140,7 @@ api.run_until_terminal(conv_id, max_steps=40)           # message-free
 # streaming forms: api.run_until_terminal_stream(conv_id, max_steps=40), api.converse_stream(message, conv_id)
 ```
 
-Agent tools: `create_procedure_tools(synth, runner_llm=cheap_llm)` returns a `ToolRegistry` with `obtain_procedure(goal, return_keys, inputs)` and `run_procedure(procedure_id, inputs)`. Pass it to an agent such as `ReactAgent(tools=registry)`.
+Agent tools: `create_procedure_tools(synth, runner_llm=cheap_llm)` returns a `ToolRegistry` with `obtain_procedure(goal, return_keys, inputs)` and `run_procedure(procedure_id, inputs)`. Pass it to an agent such as `create_agent("react", registry)`.
 
 Traces and repair: `TraceRecorder(library.add_trace)` is a `trace_sink` for `SynthesizeExecutor(..., trace_sink=...)`. Later, `diagnose(traces, definition, policy, return_keys=...)` names the fault, `propose_patch(...)` asks the model for ops, and `repair_procedure(parent_digest, ops, library=..., synthesizer=..., simulator=...)` judges them and writes nothing unless you pass `write=True`.
 

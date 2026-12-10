@@ -157,7 +157,7 @@ The data-flow pass catches a state that reads a key nothing extracts. The livene
 
 ### Agents, with a security boundary where it matters
 
-`create_agent(pattern, tools, config=...)` builds an agent on the same FSM core. Most patterns are JSON files under `fsm_llm/agents/patterns/` that one `PatternAgent` runs (see [Executables](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/executables.md)): a file of your own in a directory, or a preset that extends a pattern, builds through `create_agent(id, registry=...)`, and a file from a user directory is operator configuration, never a model's output. There is also a meta-builder that designs FSMs, workflows and agents by chat.
+`create_agent(pattern, tools, **settings)` builds an agent on the same FSM core. Most patterns are JSON files under `fsm_llm/agents/patterns/` that one `Agent` class runs and whose `run` returns a core `RunResult` (see [Executables](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/executables.md)): a file of your own in a directory, or a preset that extends a pattern, builds through `create_agent(id, registry=...)`, and a file from a user directory is operator configuration, never a model's output. There is also a meta-builder that designs FSMs, workflows and agents by chat.
 
 - **`fsm_llm.agents`**: the agent patterns (`react`, `rewoo`, `reflexion`, `plan_execute`, `prompt_chain`, `self_consistency`, `debate`, `orchestrator`, `adapt`, `evaluator_optimizer`, `maker_checker`, `reasoning_react`, `parallel_react`, `verified_react`, `auto_memory`, `native_fc`, `swarm`, `meta_builder`).
 - **Tools done properly**: the `@tool` decorator with annotations, enforced timeouts, tools loaded from folders of Python files (trusted sources only), presets (a task template and options over an existing pattern), retry and caching registries, and semantic tool selection.
@@ -168,7 +168,7 @@ The data-flow pass catches a state that reads a key nothing extracts. The livene
 Human approval is enforced by the driver, not the prompt:
 
 ```python
-from fsm_llm.agents import AgentConfig, HumanInTheLoop, create_agent, tool
+from fsm_llm.agents import HumanInTheLoop, create_agent, tool
 
 
 @tool(requires_approval=True)
@@ -178,7 +178,7 @@ def wire_money(amount: int) -> str:
 
 
 hitl = HumanInTheLoop(approval_callback=lambda request: input("Allow this call? [y/N] ") == "y")
-agent = create_agent("react", [wire_money], config=AgentConfig(model="openai/gpt-4o-mini"), hitl=hitl)
+agent = create_agent("react", [wire_money], model="openai/gpt-4o-mini", hitl=hitl)
 ```
 
 A gated tool runs only with a grant bound to that exact call. The model cannot set it, a caller's `initial_context` cannot set it, and one approval covers one call. `react`, `reflexion` and `reasoning_react` support it; the patterns that cannot enforce it refuse a registry that holds a gated tool instead of ignoring the flag.
@@ -415,7 +415,7 @@ Handlers, workflows and agent graphs are assembled step by step with builders, a
 ### 4. Create an Agent in One Line
 
 ```python
-from fsm_llm.agents import AgentConfig, create_agent, tool
+from fsm_llm.agents import create_agent, tool
 
 
 @tool
@@ -424,12 +424,12 @@ def add(a: int, b: int) -> int:
     return a + b
 
 
-agent = create_agent("react", [add], config=AgentConfig(model="ollama_chat/qwen3.5:4b"))   # or set LLM_MODEL
+agent = create_agent("react", [add], model="ollama_chat/qwen3.5:4b")   # or set LLM_MODEL
 result = agent("What is 19 + 23? Use the add tool.")
-print(result.answer, result.success, result.stop_reason)   # 19 + 23 equals 42. True answered
+print(result.answer, result.success, result.detail["stop_reason"])   # 19 + 23 equals 42. True answered
 ```
 
-`success` is `True` only when the run reached its goal. A forced stop still returns its last answer, with `success=False` and a `stop_reason`.
+`success` is `True` only when the run reached its goal. A forced stop still returns its last answer, with `success` false and a `detail["stop_reason"]`.
 
 ### 5. Run a Workflow (No LLM Needed)
 
