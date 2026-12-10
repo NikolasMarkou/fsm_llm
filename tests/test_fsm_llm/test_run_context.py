@@ -105,9 +105,8 @@ class TestApiSettings:
         given["tools"] = object()
         assert dict(context.api_settings or {}) == {"max_history_size": 3}
 
-    @pytest.mark.parametrize(
-        "name",
-        [
+    def test_every_other_key_is_a_value_error_naming_it(self, subtests) -> None:
+        for name in [
             "tools",
             "approver",
             "llm_interface",
@@ -119,13 +118,12 @@ class TestApiSettings:
             "roles",
             "context",
             "",
-        ],
-    )
-    def test_every_other_key_is_a_value_error_naming_it(self, name: str) -> None:
-        with pytest.raises(ValueError, match="api_settings"):
-            RunContext(api_settings={name: 1})
-        with pytest.raises(ValueError, match="api_settings"):
-            RunContext(api_settings={"max_history_size": 3, name: 1})
+        ]:
+            with subtests.test(name=name):
+                with pytest.raises(ValueError, match="api_settings"):
+                    RunContext(api_settings={name: 1})
+                with pytest.raises(ValueError, match="api_settings"):
+                    RunContext(api_settings={"max_history_size": 3, name: 1})
 
     def test_a_non_string_key_and_a_non_mapping_are_refused(self) -> None:
         with pytest.raises(ValueError, match="api_settings"):
@@ -162,10 +160,11 @@ class TestApiSettings:
         with pytest.raises(ValueError, match="handlers"):
             RunContext(api_settings=Lying())
 
-    @pytest.mark.parametrize("bad", [0, -1, True, 2.5, "5", None])
-    def test_a_bad_history_size_is_refused(self, bad: object) -> None:
-        with pytest.raises(ValueError, match="max_history_size"):
-            RunContext(api_settings={"max_history_size": bad})
+    def test_a_bad_history_size_is_refused(self, subtests) -> None:
+        for bad in [0, -1, True, 2.5, "5", None]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValueError, match="max_history_size"):
+                    RunContext(api_settings={"max_history_size": bad})
 
     def test_a_handler_timeout_is_kept(self) -> None:
         context = RunContext(api_settings={"handler_timeout": 0.5})
@@ -174,19 +173,19 @@ class TestApiSettings:
             RunContext(api_settings={"handler_timeout": 3}).api_settings or {}
         ) == {"handler_timeout": 3}
 
-    @pytest.mark.parametrize(
-        "bad", [0, -1, 0.0, True, float("inf"), float("nan"), "5", None]
-    )
-    def test_a_bad_handler_timeout_is_refused(self, bad: object) -> None:
-        with pytest.raises(ValueError, match="handler_timeout"):
-            RunContext(api_settings={"handler_timeout": bad})
+    def test_a_bad_handler_timeout_is_refused(self, subtests) -> None:
+        for bad in [0, -1, 0.0, True, float("inf"), float("nan"), "5", None]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValueError, match="handler_timeout"):
+                    RunContext(api_settings={"handler_timeout": bad})
 
-    @pytest.mark.parametrize("bad", [{}, "strict", 1, None])
     def test_a_transition_config_that_is_none_of_the_evaluator_config_is_refused(
-        self, bad: object
+        self, subtests
     ) -> None:
-        with pytest.raises(ValueError, match="transition_config"):
-            RunContext(api_settings={"transition_config": bad})
+        for bad in [{}, "strict", 1, None]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValueError, match="transition_config"):
+                    RunContext(api_settings={"transition_config": bad})
 
     def test_derive_and_replace_carry_it(self) -> None:
         context = RunContext(api_settings={"max_history_size": 4}, max_steps=5)
@@ -214,15 +213,17 @@ class TestRunContextRefusals:
         with pytest.raises(ValueError, match="callable"):
             RunContext(llm_factory="a model")  # type: ignore[arg-type]
 
-    @pytest.mark.parametrize("bad", [0, -1, True, 1.5, "3"])
-    def test_a_bad_step_budget_is_refused(self, bad: object) -> None:
-        with pytest.raises(ValueError, match="max_steps"):
-            RunContext(max_steps=bad)  # type: ignore[arg-type]
+    def test_a_bad_step_budget_is_refused(self, subtests) -> None:
+        for bad in [0, -1, True, 1.5, "3"]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValueError, match="max_steps"):
+                    RunContext(max_steps=bad)  # type: ignore[arg-type]
 
-    @pytest.mark.parametrize("bad", [0, -0.5, True, float("nan"), "3"])
-    def test_a_bad_time_budget_is_refused(self, bad: object) -> None:
-        with pytest.raises(ValueError, match="max_seconds"):
-            RunContext(max_seconds=bad)  # type: ignore[arg-type]
+    def test_a_bad_time_budget_is_refused(self, subtests) -> None:
+        for bad in [0, -0.5, True, float("nan"), "3"]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValueError, match="max_seconds"):
+                    RunContext(max_seconds=bad)  # type: ignore[arg-type]
 
     def test_the_token_and_the_registry_have_a_type(self) -> None:
         with pytest.raises(TypeError, match="CancelToken"):
@@ -499,19 +500,17 @@ class TestRunBudget:
             ledger.charge()
         assert context.last_refusal() is derived.last_refusal() is info.value
 
-    @pytest.mark.parametrize("bad", [0, -1, True, 1.5, "3"])
-    def test_a_bad_step_limit_is_refused_like_the_engines_own(
-        self, bad: object
-    ) -> None:
-        with pytest.raises(ValueError, match="max_steps"):
-            RunBudget(max_steps=bad)  # type: ignore[arg-type]
+    def test_a_bad_step_limit_is_refused_like_the_engines_own(self, subtests) -> None:
+        for bad in [0, -1, True, 1.5, "3"]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValueError, match="max_steps"):
+                    RunBudget(max_steps=bad)  # type: ignore[arg-type]
 
-    @pytest.mark.parametrize("bad", [0, -0.5, True, float("nan"), "3"])
-    def test_a_bad_time_limit_is_refused_like_the_engines_own(
-        self, bad: object
-    ) -> None:
-        with pytest.raises(ValueError, match="max_seconds"):
-            RunBudget(max_seconds=bad)  # type: ignore[arg-type]
+    def test_a_bad_time_limit_is_refused_like_the_engines_own(self, subtests) -> None:
+        for bad in [0, -0.5, True, float("nan"), "3"]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValueError, match="max_seconds"):
+                    RunBudget(max_seconds=bad)  # type: ignore[arg-type]
 
     def test_the_lock_is_not_held_after_a_raise(self) -> None:
         ledger = RunBudget(max_steps=1)
@@ -608,10 +607,11 @@ class TestTheBudgetField:
         ]
         assert RunContext().budget is None
 
-    @pytest.mark.parametrize("bad", [3, "ledger", object(), {"max_steps": 3}])
-    def test_a_non_ledger_is_a_type_error_naming_it(self, bad: object) -> None:
-        with pytest.raises(TypeError, match="RunBudget"):
-            RunContext(budget=bad)  # type: ignore[arg-type]
+    def test_a_non_ledger_is_a_type_error_naming_it(self, subtests) -> None:
+        for bad in [3, "ledger", object(), {"max_steps": 3}]:
+            with subtests.test(bad=bad):
+                with pytest.raises(TypeError, match="RunBudget"):
+                    RunContext(budget=bad)  # type: ignore[arg-type]
 
     def test_derive_shares_the_same_ledger_by_identity(self) -> None:
         ledger = RunBudget(max_steps=5)

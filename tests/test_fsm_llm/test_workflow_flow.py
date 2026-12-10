@@ -155,9 +155,8 @@ class TestTheWholeEnvelopeDocumentsOfA9b:
 
 
 class TestAKeyThatIsWritten:
-    @pytest.mark.parametrize(
-        "key",
-        [
+    def test_is_clean(self, subtests) -> None:
+        for key in [
             "text",  # a contract input
             "executable_first_answer",  # the per-step form
             "executable_first_status",
@@ -165,13 +164,12 @@ class TestAKeyThatIsWritten:
             "executable_answer",  # the latest-step form
             "executable_status",
             "got",  # a `returns` key
-        ],
-    )
-    def test_is_clean(self, key: str) -> None:
-        doc = _chain(key)
-        doc["body"]["steps"]["first"]["returns"] = {"got": "answer"}
+        ]:
+            with subtests.test(key=key):
+                doc = _chain(key)
+                doc["body"]["steps"]["first"]["returns"] = {"got": "answer"}
 
-        assert _flow(doc) == []
+                assert _flow(doc) == []
 
     def test_a_clean_chain_is_clean_for_every_origin(self) -> None:
         doc = _chain("executable_first_answer")
@@ -368,9 +366,8 @@ class TestAKeyThatNothingWrites:
 
 
 class TestWhatTheRuleCannotKnowItDoesNotJudge:
-    @pytest.mark.parametrize(
-        "open_step",
-        [
+    def test_a_reader_after_an_open_writer_is_not_judged(self, subtests) -> None:
+        for open_step in [
             _auto("open", "second", action="act"),  # an action writes any key
             {
                 "type": "ParallelStep",
@@ -385,19 +382,16 @@ class TestWhatTheRuleCannotKnowItDoesNotJudge:
                 "name": "open",
                 "next_step_id": "second",
             },
-        ],
-    )
-    def test_a_reader_after_an_open_writer_is_not_judged(
-        self, open_step: dict[str, Any]
-    ) -> None:
-        steps = {
-            "first": _exec("first", nxt="open", inputs={"x": "text"}),
-            "open": open_step,
-            "second": _exec("second", "tool.two", inputs={"x": "whatever"}),
-        }
-        doc = _wf(steps, callables=("act",))
+        ]:
+            with subtests.test(open_step=open_step):
+                steps = {
+                    "first": _exec("first", nxt="open", inputs={"x": "text"}),
+                    "open": open_step,
+                    "second": _exec("second", "tool.two", inputs={"x": "whatever"}),
+                }
+                doc = _wf(steps, callables=("act",))
 
-        assert [m for m in _flow(doc, "operator") if "whatever" in m] == []
+                assert [m for m in _flow(doc, "operator") if "whatever" in m] == []
 
     def test_a_reader_before_the_open_writer_is_still_judged(self) -> None:
         steps = {

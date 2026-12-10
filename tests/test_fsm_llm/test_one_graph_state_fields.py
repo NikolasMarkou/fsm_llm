@@ -225,32 +225,34 @@ class TestNamesAreValidated:
         # clear runs first, so the pair means "reset": harmless
         assert FSMDefinition(**_definition(start={"set": {"x": 1}, "clear": ["x"]}))
 
-    @pytest.mark.parametrize(
-        "channel", ["required_context_keys", "field_extractions", "edge"]
-    )
-    def test_no_extraction_field_required_key_or_edge_key_may_be_visits(self, channel):
-        if channel == "required_context_keys":
-            start = {"required_context_keys": ["visits"]}
-        elif channel == "field_extractions":
-            start = {
-                "extraction_instructions": "x",
-                "field_extractions": [
-                    {"field_name": "visits", "extraction_instructions": "count"}
-                ],
-            }
-        else:
-            start = {
-                "transitions": [
-                    {
-                        "target_state": "b",
-                        "description": "go",
-                        "conditions": [
-                            {"description": "c", "requires_context_keys": ["visits"]}
+    def test_no_extraction_field_required_key_or_edge_key_may_be_visits(self, subtests):
+        for channel in ["required_context_keys", "field_extractions", "edge"]:
+            with subtests.test(channel=channel):
+                if channel == "required_context_keys":
+                    start = {"required_context_keys": ["visits"]}
+                elif channel == "field_extractions":
+                    start = {
+                        "extraction_instructions": "x",
+                        "field_extractions": [
+                            {"field_name": "visits", "extraction_instructions": "count"}
                         ],
                     }
-                ]
-            }
-        assert "visits" in _refused(_definition(start=start))
+                else:
+                    start = {
+                        "transitions": [
+                            {
+                                "target_state": "b",
+                                "description": "go",
+                                "conditions": [
+                                    {
+                                        "description": "c",
+                                        "requires_context_keys": ["visits"],
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                assert "visits" in _refused(_definition(start=start))
 
     def test_a_classification_field_may_not_be_visits(self):
         classification = {
@@ -459,21 +461,22 @@ class TestTheVersionTier:
         assert FIELD_VERSIONS["StateResult.status"] == "5.0"
         assert FIELD_VERSIONS["StateResult.reason"] == "5.0"
 
-    @pytest.mark.parametrize(
-        ("field", "value"),
-        [
+    def test_an_older_declared_version_using_a_field_is_warned(self, subtests):
+        for field, value in [
             ("set", {"n": 1}),
             ("clear", ["n"]),
             ("say", "x"),
             ("origin", "e"),
-        ],
-    )
-    def test_an_older_declared_version_using_a_field_is_warned(self, field, value):
-        old = FSMDefinition(**_definition(start={field: value}, version="4.4"))
-        assert {(f.model, f.field, f.introduced) for f in newer_fields(old)} == {
-            ("State", field, "5.0")
-        }
-        assert newer_fields(FSMDefinition(**_definition(start={field: value}))) == ()
+        ]:
+            with subtests.test(field=field, value=value):
+                old = FSMDefinition(**_definition(start={field: value}, version="4.4"))
+                assert {
+                    (f.model, f.field, f.introduced) for f in newer_fields(old)
+                } == {("State", field, "5.0")}
+                assert (
+                    newer_fields(FSMDefinition(**_definition(start={field: value})))
+                    == ()
+                )
 
     def test_the_result_container_is_listed_and_its_fields_are_not_listed_again(self):
         old = FSMDefinition(

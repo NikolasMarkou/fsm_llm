@@ -197,17 +197,15 @@ class TestAcall:
         finally:
             SYNC.reset(token)
 
-    @pytest.mark.parametrize(
-        ("name", "twin"),
-        [
+    def test_async_name(self, subtests):
+        for name, twin in [
             ("generate_response", "agenerate_response"),
             ("_send", "_asend"),
             ("_make_llm_call", "_amake_llm_call"),
             ("complete", "acomplete"),
-        ],
-    )
-    def test_async_name(self, name, twin):
-        assert async_name(name) == twin
+        ]:
+            with subtests.test(name=name, twin=twin):
+                assert async_name(name) == twin
 
 
 async def counted(n, log):

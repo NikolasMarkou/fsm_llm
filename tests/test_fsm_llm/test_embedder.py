@@ -141,12 +141,13 @@ class TestEmbedRequest:
         assert provider.call_args.kwargs["input"] == ["a", "b"]
         assert len(vectors) == 2
 
-    @pytest.mark.parametrize("texts", ["a single string", ["ok", 3], [None]])
-    def test_non_string_input_is_refused_before_any_request(self, texts: Any):
-        provider = _echo_provider()
-        with _patched(provider), pytest.raises(TypeError):
-            LiteLLMEmbedder(_MODEL).embed(texts)
-        assert provider.call_count == 0
+    def test_non_string_input_is_refused_before_any_request(self, subtests):
+        for texts in ["a single string", ["ok", 3], [None]]:
+            with subtests.test(texts=texts):
+                provider = _echo_provider()
+                with _patched(provider), pytest.raises(TypeError):
+                    LiteLLMEmbedder(_MODEL).embed(texts)
+                assert provider.call_count == 0
 
 
 class TestConstruction:
@@ -210,27 +211,34 @@ class TestReplyShapes:
         assert vectors == [[1.0, 2.0], [0.5, -1.5]]
         assert all(isinstance(x, float) for v in vectors for x in v)
 
-    @pytest.mark.parametrize(
-        "reply",
-        [
-            _vectors_reply([[1.0]]),  # one vector for two texts
-            _vectors_reply([[1.0], [2.0], [3.0]]),  # three for two
-            SimpleNamespace(data=None),
-            SimpleNamespace(data=[{"index": 0, "embedding": "nope"}, {"index": 1}]),
-            SimpleNamespace(
-                data=[{"index": 0, "embedding": [True]}, {"index": 1, "embedding": [1]}]
-            ),
-            _vectors_reply([[1.0], [2.0]], indexes=[0, 0]),
-        ],
-        ids=["too-few", "too-many", "no-data", "not-a-vector", "bool", "dup-index"],
-    )
-    def test_malformed_reply_is_an_llm_response_error(self, reply: Any):
-        embedder = LiteLLMEmbedder(_MODEL)
-        with _patched(MagicMock(return_value=reply)), pytest.raises(LLMResponseError):
-            embedder.embed(["a", "b"])
-        # The request was answered: counted as a call, not a provider error.
-        assert embedder.usage().calls == 1
-        assert embedder.usage().errors == 0
+    def test_malformed_reply_is_an_llm_response_error(self, subtests):
+        for case_id, reply in zip(
+            ["too-few", "too-many", "no-data", "not-a-vector", "bool", "dup-index"],
+            [
+                _vectors_reply([[1.0]]),  # one vector for two texts
+                _vectors_reply([[1.0], [2.0], [3.0]]),  # three for two
+                SimpleNamespace(data=None),
+                SimpleNamespace(data=[{"index": 0, "embedding": "nope"}, {"index": 1}]),
+                SimpleNamespace(
+                    data=[
+                        {"index": 0, "embedding": [True]},
+                        {"index": 1, "embedding": [1]},
+                    ]
+                ),
+                _vectors_reply([[1.0], [2.0]], indexes=[0, 0]),
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, reply=reply):
+                embedder = LiteLLMEmbedder(_MODEL)
+                with (
+                    _patched(MagicMock(return_value=reply)),
+                    pytest.raises(LLMResponseError),
+                ):
+                    embedder.embed(["a", "b"])
+                # The request was answered: counted as a call, not a provider error.
+                assert embedder.usage().calls == 1
+                assert embedder.usage().errors == 0
 
 
 class TestEmbedderUsage:
@@ -333,27 +341,25 @@ class TestEmbedder:
         with pytest.raises(TypeError):
             embedder.embed(t for t in ["hello", 3])  # type: ignore[misc]
 
-    @pytest.mark.parametrize(
-        "vectors, message",
-        [
+    def test_an_unusable_vector_is_an_llm_response_error(self, subtests):
+        for vectors, message in [
             ([[], []], "empty"),
             ([[1.0, 2.0], [3.0]], "dimensions"),
             ([[float("nan")], [1.0]], "non-finite"),
             ([[1.0], [float("inf")]], "non-finite"),
-        ],
-    )
-    def test_an_unusable_vector_is_an_llm_response_error(
-        self, vectors: list[list[float]], message: str
-    ):
-        reply = EmbeddingResponse(
-            data=[
-                {"object": "embedding", "index": i, "embedding": v}
-                for i, v in enumerate(vectors)
-            ]
-        )
-        embedder = LiteLLMEmbedder("ollama/qwen3-embedding:0.6b")
-        with (
-            patch("fsm_llm.llm.providers.embedder.embedding", return_value=reply),
-            pytest.raises(LLMResponseError, match=message),
-        ):
-            embedder.embed(["a", "b"])
+        ]:
+            with subtests.test(vectors=vectors, message=message):
+                reply = EmbeddingResponse(
+                    data=[
+                        {"object": "embedding", "index": i, "embedding": v}
+                        for i, v in enumerate(vectors)
+                    ]
+                )
+                embedder = LiteLLMEmbedder("ollama/qwen3-embedding:0.6b")
+                with (
+                    patch(
+                        "fsm_llm.llm.providers.embedder.embedding", return_value=reply
+                    ),
+                    pytest.raises(LLMResponseError, match=message),
+                ):
+                    embedder.embed(["a", "b"])

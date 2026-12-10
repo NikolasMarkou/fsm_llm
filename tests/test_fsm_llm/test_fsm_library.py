@@ -55,19 +55,17 @@ def _flow_error_fsm() -> dict[str, Any]:
 
 
 class TestSafeName:
-    @pytest.mark.parametrize(
-        ("given", "kept"),
-        [
+    def test_ordinary_names_are_normalised(self, subtests):
+        for given, kept in [
             ("pizza", "pizza"),
             ("Pizza Bot", "pizza-bot"),
             ("  My   FSM\t2 ", "my-fsm-2"),
             ("a_b-c", "a_b-c"),
             ("9lives", "9lives"),
             ("a" * 64, "a" * 64),
-        ],
-    )
-    def test_ordinary_names_are_normalised(self, given, kept):
-        assert safe_name(given) == kept
+        ]:
+            with subtests.test(given=given, kept=kept):
+                assert safe_name(given) == kept
 
     @pytest.mark.parametrize(
         "given",

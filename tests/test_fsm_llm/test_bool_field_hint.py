@@ -126,13 +126,14 @@ class TestBoolFieldPrompt:
         assert "false when the user says no, declines or puts it off" in prompt
         assert "(such as 'not yet')" in prompt
 
-    @pytest.mark.parametrize(
-        "field_type", ["str", "int", "float", "list", "dict", "any"]
-    )
-    def test_another_type_has_no_such_sentence(self, field_type):
-        prompt = _prompt(field_type)
-        assert "yes/no field" not in prompt
-        assert prompt.endswith("Only set null if the information is completely absent.")
+    def test_another_type_has_no_such_sentence(self, subtests):
+        for field_type in ["str", "int", "float", "list", "dict", "any"]:
+            with subtests.test(field_type=field_type):
+                prompt = _prompt(field_type)
+                assert "yes/no field" not in prompt
+                assert prompt.endswith(
+                    "Only set null if the information is completely absent."
+                )
 
     def test_a_turn_with_no_message_is_unchanged(self):
         assert "yes/no field" not in _prompt("bool", user_message=None)
@@ -183,11 +184,12 @@ class TestConfirmAfterATransition:
         _, _, arrival = _run("yes")
         assert arrival is None
 
-    @pytest.mark.parametrize("answer", ["yes", "yes please", "Yes, that is right"])
-    def test_a_yes_reaches_done(self, answer):
-        api, cid, _ = _run(answer)
-        assert api.get_current_state(cid) == "done"
-        assert api.get_data(cid)["confirmed"] is True
+    def test_a_yes_reaches_done(self, subtests):
+        for answer in ["yes", "yes please", "Yes, that is right"]:
+            with subtests.test(answer=answer):
+                api, cid, _ = _run(answer)
+                assert api.get_current_state(cid) == "done"
+                assert api.get_data(cid)["confirmed"] is True
 
     @pytest.mark.parametrize("answer", ["no", "not yet"])
     def test_a_no_and_a_not_yet_go_back_with_false(self, answer):

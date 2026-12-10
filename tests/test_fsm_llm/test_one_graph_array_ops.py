@@ -149,9 +149,8 @@ class TestReduce:
 
 
 class TestAllSomeNone:
-    @pytest.mark.parametrize(
-        ("operator", "xs", "expected"),
-        [
+    def test_truth_table(self, subtests):
+        for operator, xs, expected in [
             ("all", [2, 3], True),
             ("all", [2, 0], False),
             ("all", [], False),  # json-logic-js: an empty array is not "all"
@@ -161,19 +160,17 @@ class TestAllSomeNone:
             ("none", [0, 0], True),
             ("none", [0, 3], False),
             ("none", [], True),
-        ],
-    )
-    def test_truth_table(self, operator, xs, expected):
-        logic = {operator: [{"var": "xs"}, {">": [_var(), 1]}]}
-        assert evaluate_logic(logic, {"xs": xs}) is expected
+        ]:
+            with subtests.test(operator=operator, xs=xs, expected=expected):
+                logic = {operator: [{"var": "xs"}, {">": [_var(), 1]}]}
+                assert evaluate_logic(logic, {"xs": xs}) is expected
 
-    @pytest.mark.parametrize(
-        ("operator", "expected"), [("all", False), ("some", False), ("none", True)]
-    )
-    def test_non_array(self, operator, expected):
-        logic = {operator: [{"var": "x"}, True]}
-        assert evaluate_logic(logic, {"x": "abc"}) is expected
-        assert evaluate_logic(logic, {}) is expected
+    def test_non_array(self, subtests):
+        for operator, expected in [("all", False), ("some", False), ("none", True)]:
+            with subtests.test(operator=operator, expected=expected):
+                logic = {operator: [{"var": "x"}, True]}
+                assert evaluate_logic(logic, {"x": "abc"}) is expected
+                assert evaluate_logic(logic, {}) is expected
 
     def test_none_over_unset_is_true_documented(self):
         # An unset array is "no element matches": gate with requires_context_keys.
@@ -388,10 +385,11 @@ class TestLambdaScope:
     def test_lambda_var_is_not_a_context_read(self):
         assert logic_referenced_keys(_LAMBDA_LOGIC) == {"items"}
 
-    @pytest.mark.parametrize("operator", sorted(JSONLOGIC_LAMBDA_OPERATIONS))
-    def test_every_lambda_operator_scopes_its_body(self, operator):
-        logic = {operator: [{"var": "items"}, {"var": "inside"}]}
-        assert logic_referenced_keys(logic) == {"items"}
+    def test_every_lambda_operator_scopes_its_body(self, subtests):
+        for operator in sorted(JSONLOGIC_LAMBDA_OPERATIONS):
+            with subtests.test(operator=operator):
+                logic = {operator: [{"var": "items"}, {"var": "inside"}]}
+                assert logic_referenced_keys(logic) == {"items"}
 
     def test_reduce_initial_is_outer_scope(self):
         logic = {"reduce": [{"var": "items"}, {"var": "accumulator"}, {"var": "seed"}]}
@@ -474,22 +472,23 @@ class TestLoadTimeWalk:
             FSMDefinition(**data)
         assert FSMValidator(data).validate().is_valid is False
 
-    @pytest.mark.parametrize("operator", sorted(_ARRAY_OPERATORS))
-    def test_walk_matches_runtime_for_the_new_operators(self, operator):
+    def test_walk_matches_runtime_for_the_new_operators(self, subtests):
         """Mirror of test_b9_walk_visits_exactly_what_evaluate_logic_evaluates for
         the new names, with the argument at each position probed on its own."""
-        for position in (0, 1):
-            args: list[Any] = [[1], True]
-            args[position] = {"bogus": 1}
-            logic = {operator: args}
-            try:
-                evaluate_logic(logic, {})
-                runtime = False
-            except TransitionEvaluationError as exc:
-                runtime = "'bogus'" in str(exc)
-            try:
-                TransitionCondition(description="x", logic=logic)
-                load_rejects = False
-            except ValueError:
-                load_rejects = True
-            assert load_rejects == runtime, (operator, position)
+        for operator in sorted(_ARRAY_OPERATORS):
+            with subtests.test(operator=operator):
+                for position in (0, 1):
+                    args: list[Any] = [[1], True]
+                    args[position] = {"bogus": 1}
+                    logic = {operator: args}
+                    try:
+                        evaluate_logic(logic, {})
+                        runtime = False
+                    except TransitionEvaluationError as exc:
+                        runtime = "'bogus'" in str(exc)
+                    try:
+                        TransitionCondition(description="x", logic=logic)
+                        load_rejects = False
+                    except ValueError:
+                        load_rejects = True
+                    assert load_rejects == runtime, (operator, position)

@@ -280,15 +280,14 @@ class TestLoaderAndValidator:
         assert report.is_valid
         assert [f.code for f in report.findings] == ["validator-warning"]
 
-    @pytest.mark.parametrize(
-        "data", [None, [], "x", 3, [1], {}, {"states": 3}, {"states": {"a": 5}}]
-    )
-    def test_hostile_shapes_are_an_error_never_a_raise(self, data):
-        report = check_fsm(data)
-        assert not report.is_valid
-        assert report.errors
-        assert isinstance(report.repair_text(), str)
-        json.dumps(report.as_dict())
+    def test_hostile_shapes_are_an_error_never_a_raise(self, subtests):
+        for data in [None, [], "x", 3, [1], {}, {"states": 3}, {"states": {"a": 5}}]:
+            with subtests.test(data=data):
+                report = check_fsm(data)
+                assert not report.is_valid
+                assert report.errors
+                assert isinstance(report.repair_text(), str)
+                json.dumps(report.as_dict())
 
     def test_non_string_keys_do_not_raise(self):
         report = check_fsm({1: "x", "name": "n"})
@@ -454,11 +453,10 @@ class TestPassThroughGate:
             "confirm_order",
         ]
 
-    @pytest.mark.parametrize(
-        "name", ["ticket_9b_cli", "appointment_9b_cli", "pizza_27b_cli"]
-    )
-    def test_the_builds_that_passed_live_are_not_flagged(self, name):
-        assert _pass_through(check_fsm(_build(name))) == []
+    def test_the_builds_that_passed_live_are_not_flagged(self, subtests):
+        for name in ["ticket_9b_cli", "appointment_9b_cli", "pizza_27b_cli"]:
+            with subtests.test(name=name):
+                assert _pass_through(check_fsm(_build(name))) == []
 
     def test_the_repair_line_names_the_state_to_delete_and_the_edge_to_redirect(self):
         line = check_fsm(_build("pizza_9b_cli")).repair_text()
@@ -739,25 +737,26 @@ class TestAsVerdict:
 
 
 class TestAgainstTheShippedFsms:
-    @pytest.mark.parametrize(
-        "path", _example_fsms(), ids=lambda p: str(p.relative_to(REPO))
-    )
-    def test_the_check_never_reports_less_than_the_validator(self, path):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        verdict = FSMValidator(data).validate()
-        report = check_fsm(data)
-        assert report.errors[: len(verdict.errors)] == verdict.errors
-        assert set(verdict.errors) <= set(report.errors)
-        assert verdict.is_valid or not report.is_valid
-        assert report.info == tuple(verdict.info)
-        extras = {f.code for f in report.findings} - {
-            "schema",
-            "structure",
-            "validator-warning",
-            "ungated-key",
-        }
-        if not extras:
-            assert report.as_dict() == verdict.as_dict()
+    def test_the_check_never_reports_less_than_the_validator(self, subtests):
+        for path in _example_fsms():
+            with subtests.test(
+                msg=str((lambda p: str(p.relative_to(REPO)))(path)), path=path
+            ):
+                data = json.loads(path.read_text(encoding="utf-8"))
+                verdict = FSMValidator(data).validate()
+                report = check_fsm(data)
+                assert report.errors[: len(verdict.errors)] == verdict.errors
+                assert set(verdict.errors) <= set(report.errors)
+                assert verdict.is_valid or not report.is_valid
+                assert report.info == tuple(verdict.info)
+                extras = {f.code for f in report.findings} - {
+                    "schema",
+                    "structure",
+                    "validator-warning",
+                    "ungated-key",
+                }
+                if not extras:
+                    assert report.as_dict() == verdict.as_dict()
 
 
 def _route(**extra: Any) -> dict[str, Any]:
@@ -791,37 +790,40 @@ class TestRouterIsNotSilent:
         fsm = _fsm(_state("a", edges=[_edge("b")]), _state("b", reply=None))
         assert _silent_at(check_fsm(fsm)) == ["b"]
 
-    @pytest.mark.parametrize(
-        "extra",
-        [
-            {"extraction_instructions": "Read the colour"},
-            {"required_context_keys": ["color"]},
-            {
-                "field_extractions": [
-                    {
-                        "field_name": "color",
-                        "field_type": "str",
-                        "extraction_instructions": "The colour",
-                    }
+    def test_a_state_that_extracts_is_still_silent(self, subtests):
+        for case_id, extra in zip(
+            ["instructions", "required-keys", "field", "classification"],
+            [
+                {"extraction_instructions": "Read the colour"},
+                {"required_context_keys": ["color"]},
+                {
+                    "field_extractions": [
+                        {
+                            "field_name": "color",
+                            "field_type": "str",
+                            "extraction_instructions": "The colour",
+                        }
+                    ]
+                },
+                {
+                    "classification_extractions": [
+                        {
+                            "field_name": "mood",
+                            "intents": [
+                                {"name": "happy", "description": "glad"},
+                                {"name": "sad", "description": "unhappy"},
+                            ],
+                            "fallback_intent": "sad",
+                        }
+                    ]
+                },
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, extra=extra):
+                assert _silent_at(check_fsm(_route(**extra), inputs=("color",))) == [
+                    "route"
                 ]
-            },
-            {
-                "classification_extractions": [
-                    {
-                        "field_name": "mood",
-                        "intents": [
-                            {"name": "happy", "description": "glad"},
-                            {"name": "sad", "description": "unhappy"},
-                        ],
-                        "fallback_intent": "sad",
-                    }
-                ]
-            },
-        ],
-        ids=["instructions", "required-keys", "field", "classification"],
-    )
-    def test_a_state_that_extracts_is_still_silent(self, extra):
-        assert _silent_at(check_fsm(_route(**extra), inputs=("color",))) == ["route"]
 
     def test_one_edge_that_tests_no_value_makes_it_a_silent_state_again(self):
         fsm = _route()
@@ -893,18 +895,21 @@ class TestNegationOperands:
     def test_it_is_found_below_the_top_of_the_expression(self, logic):
         assert len(_negation_findings(logic)) == 1
 
-    @pytest.mark.parametrize(
-        "logic",
-        [
-            {"!": [{"var": "urgency"}]},
-            {"!": {"var": "urgency"}},
-            {"!!": [{"var": "urgency"}]},
-            {"in": [{"var": "urgency"}, [{"!": [1, 2]}]]},  # a data list is no logic
-        ],
-        ids=["one-operand", "bare-operand", "double-one", "data-list"],
-    )
-    def test_a_correct_negation_is_clean(self, logic):
-        assert _negation_findings(logic) == []
+    def test_a_correct_negation_is_clean(self, subtests):
+        for case_id, logic in zip(
+            ["one-operand", "bare-operand", "double-one", "data-list"],
+            [
+                {"!": [{"var": "urgency"}]},
+                {"!": {"var": "urgency"}},
+                {"!!": [{"var": "urgency"}]},
+                {
+                    "in": [{"var": "urgency"}, [{"!": [1, 2]}]]
+                },  # a data list is no logic
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, logic=logic):
+                assert _negation_findings(logic) == []
 
     def test_the_warning_is_listed_in_the_validate_shape_and_never_flips_is_valid(self):
         verdict = check_fsm(_negation(_NOT_HIGH)).as_verdict()
@@ -967,111 +972,121 @@ class TestNarrationState:
         # `a` narrates and has an open edge, and is the initial state
         assert _narrates(check_fsm(_story(_mid()))) == ["mid"]
 
-    @pytest.mark.parametrize("size", [8, 25, 50, 60])
-    def test_the_fix_stays_whole_under_a_prompt_line_for_long_state_ids(self, size):
-        # Plan fbd481b2 step 8.1 (pass 3, concern 4): the fix repeated the state id twice and
-        # was cut at the 300 characters a line keeps once the ids were long
-        source, target = "s" * size, "t" * size
-        report = check_fsm(
-            _fsm(
-                _state("a", edges=[_edge("m")]),
-                _state("m", edges=[_edge(source)]),
-                _state(source, reply="Tell the next scene", edges=[_edge(target)]),
-                _state(target),
-            )
-        )
-        (found,) = [
-            f
-            for f in report.findings
-            if f.code == "narration-state" and f.state == source
-        ]
-        assert found.fix.endswith("or have this state ask a question")
-        assert f"'{target}'" in found.fix and len(found.fix) < 250
+    def test_the_fix_stays_whole_under_a_prompt_line_for_long_state_ids(self, subtests):
+        for size in [8, 25, 50, 60]:
+            with subtests.test(size=size):
+                # Plan fbd481b2 step 8.1 (pass 3, concern 4): the fix repeated the state id twice and
+                # was cut at the 300 characters a line keeps once the ids were long
+                source, target = "s" * size, "t" * size
+                report = check_fsm(
+                    _fsm(
+                        _state("a", edges=[_edge("m")]),
+                        _state("m", edges=[_edge(source)]),
+                        _state(
+                            source, reply="Tell the next scene", edges=[_edge(target)]
+                        ),
+                        _state(target),
+                    )
+                )
+                (found,) = [
+                    f
+                    for f in report.findings
+                    if f.code == "narration-state" and f.state == source
+                ]
+                assert found.fix.endswith("or have this state ask a question")
+                assert f"'{target}'" in found.fix and len(found.fix) < 250
 
     def test_a_terminal_state_is_never_flagged(self):
         assert "end" not in _narrates(check_fsm(_story(_mid())))
 
-    @pytest.mark.parametrize(
-        "middle",
-        [
-            _mid("Describe the scene. What do you think?"),
-            _mid("Describe the scene, then ask the user how it feels"),
-            _mid("ASK about the wolf"),
-            _mid(extraction_instructions="Read the opinion"),
-            _mid(required_context_keys=["opinion"]),
-            _mid(
-                field_extractions=[
-                    {
-                        "field_name": "opinion",
-                        "field_type": "str",
-                        "extraction_instructions": "The opinion",
-                    }
-                ]
-            ),
-            _mid(
-                classification_extractions=[
-                    {
-                        "field_name": "mood",
-                        "intents": [
-                            {"name": "happy", "description": "glad"},
-                            {"name": "sad", "description": "unhappy"},
-                        ],
-                        "fallback_intent": "sad",
-                    }
-                ]
-            ),
-            {
-                "response_instructions": "Tell the next scene",
-                "transitions": [
-                    _edge("mid", priority=10),
-                    _edge("end", "k", priority=20),
-                ],
-            },
-            {
-                "response_instructions": "Tell the next scene",
-                "transitions": [_edge("end", "k", priority=10)],
-            },
-            {
-                "response_instructions": "Tell the next scene",
-                "transitions": [
-                    _edge("end", priority=10),
-                    _edge("other", "k", priority=10),
-                ],
-            },
-            {
-                "response_instructions": "Tell the next scene",
-                "transitions": [_edge("end", priority=10), _edge("other", priority=10)],
-            },
-        ],
-        ids=[
-            "question-mark",
-            "word-ask",
-            "word-ask-any-case",
-            "extraction-instructions",
-            "required-keys",
-            "field-extractions",
-            "classification",
-            "self-loop-open-edge",
-            "every-edge-gated",
-            "gated-tie",
-            "open-tie",
-        ],
-    )
-    def test_a_state_that_waits_asks_or_extracts_is_not_flagged(self, middle):
-        other = _state("other")
-        assert _narrates(check_fsm(_story(middle, other))) == []
+    def test_a_state_that_waits_asks_or_extracts_is_not_flagged(self, subtests):
+        for case_id, middle in zip(
+            [
+                "question-mark",
+                "word-ask",
+                "word-ask-any-case",
+                "extraction-instructions",
+                "required-keys",
+                "field-extractions",
+                "classification",
+                "self-loop-open-edge",
+                "every-edge-gated",
+                "gated-tie",
+                "open-tie",
+            ],
+            [
+                _mid("Describe the scene. What do you think?"),
+                _mid("Describe the scene, then ask the user how it feels"),
+                _mid("ASK about the wolf"),
+                _mid(extraction_instructions="Read the opinion"),
+                _mid(required_context_keys=["opinion"]),
+                _mid(
+                    field_extractions=[
+                        {
+                            "field_name": "opinion",
+                            "field_type": "str",
+                            "extraction_instructions": "The opinion",
+                        }
+                    ]
+                ),
+                _mid(
+                    classification_extractions=[
+                        {
+                            "field_name": "mood",
+                            "intents": [
+                                {"name": "happy", "description": "glad"},
+                                {"name": "sad", "description": "unhappy"},
+                            ],
+                            "fallback_intent": "sad",
+                        }
+                    ]
+                ),
+                {
+                    "response_instructions": "Tell the next scene",
+                    "transitions": [
+                        _edge("mid", priority=10),
+                        _edge("end", "k", priority=20),
+                    ],
+                },
+                {
+                    "response_instructions": "Tell the next scene",
+                    "transitions": [_edge("end", "k", priority=10)],
+                },
+                {
+                    "response_instructions": "Tell the next scene",
+                    "transitions": [
+                        _edge("end", priority=10),
+                        _edge("other", "k", priority=10),
+                    ],
+                },
+                {
+                    "response_instructions": "Tell the next scene",
+                    "transitions": [
+                        _edge("end", priority=10),
+                        _edge("other", priority=10),
+                    ],
+                },
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, middle=middle):
+                other = _state("other")
+                assert _narrates(check_fsm(_story(middle, other))) == []
 
-    @pytest.mark.parametrize(
-        "reply", [None, "", "   "], ids=["unset", "empty", "blank"]
-    )
-    def test_a_silent_state_is_silent_state_only_never_narration_too(self, reply):
+    def test_a_silent_state_is_silent_state_only_never_narration_too(self, subtests):
         """Plan fbd481b2 step 6.1 (review R9): a state that says nothing is reported once."""
-        middle = {"transitions": [_edge("end")]}
-        if reply is not None:
-            middle["response_instructions"] = reply
-        report = check_fsm(_story(middle))
-        assert [(f.code, f.state) for f in report.findings] == [("silent-state", "mid")]
-        assert _narrates(report) == []
+        for case_id, reply in zip(
+            ["unset", "empty", "blank"], [None, "", "   "], strict=True
+        ):
+            with subtests.test(msg=case_id, reply=reply):
+                middle = {"transitions": [_edge("end")]}
+                if reply is not None:
+                    middle["response_instructions"] = reply
+                report = check_fsm(_story(middle))
+                assert [(f.code, f.state) for f in report.findings] == [
+                    ("silent-state", "mid")
+                ]
+                assert _narrates(report) == []
 
     def test_the_word_ask_is_a_whole_word(self):
         # "task" and "asking" are not the word "ask"
@@ -1195,100 +1210,107 @@ class TestRedundantGate:
         assert "no longer collected" in found.fix
         assert "no longer collected" in report.repair_text()
 
-    @pytest.mark.parametrize("size", [8, 25, 50, 100])
-    def test_a_long_state_id_never_cuts_the_fix_off_the_repair_line(self, size):
-        # Plan fbd481b2 step 8.1 (pass 3, concern 4): the message and the fix shared ONE 300
-        # character cap, so ids of 25 characters cut the second clause of the fix and ids of 50
-        # cut all of it ("...decides nothing (re"). Each part has its own cap now, and the fix
-        # names the edge to remove first.
-        source, target = "s" * size, "t" * size
-        report = check_fsm(
-            _fsm(
-                _state("a", edges=[_edge(source)]),
-                {
-                    **_state(
-                        source,
-                        reply="Tell the next scene",
-                        edges=[
-                            _edge(target, "ready", priority=10),
-                            _edge(target, priority=20),
-                        ],
-                    ),
-                    "extraction_instructions": "Set ready when the user asks to go on",
-                },
-                _state(target),
-            )
-        )
-        (line,) = [
-            x
-            for x in report.repair_text().splitlines()
-            if x.startswith("redundant-gate")
-        ]
-        assert f"remove the edge to '{target}' that has no condition" in line
-        assert "(remove_transition)" in line
-        assert line.endswith("no longer collected)")
+    def test_a_long_state_id_never_cuts_the_fix_off_the_repair_line(self, subtests):
+        for size in [8, 25, 50, 100]:
+            with subtests.test(size=size):
+                # Plan fbd481b2 step 8.1 (pass 3, concern 4): the message and the fix shared ONE 300
+                # character cap, so ids of 25 characters cut the second clause of the fix and ids of 50
+                # cut all of it ("...decides nothing (re"). Each part has its own cap now, and the fix
+                # names the edge to remove first.
+                source, target = "s" * size, "t" * size
+                report = check_fsm(
+                    _fsm(
+                        _state("a", edges=[_edge(source)]),
+                        {
+                            **_state(
+                                source,
+                                reply="Tell the next scene",
+                                edges=[
+                                    _edge(target, "ready", priority=10),
+                                    _edge(target, priority=20),
+                                ],
+                            ),
+                            "extraction_instructions": "Set ready when the user asks to go on",
+                        },
+                        _state(target),
+                    )
+                )
+                (line,) = [
+                    x
+                    for x in report.repair_text().splitlines()
+                    if x.startswith("redundant-gate")
+                ]
+                assert f"remove the edge to '{target}' that has no condition" in line
+                assert "(remove_transition)" in line
+                assert line.endswith("no longer collected)")
 
-    @pytest.mark.parametrize("size", [8, 25, 50, 100])
-    def test_the_model_reads_the_whole_redundant_gate_line(self, size):
-        # Plan fbd481b2 step 9.1 (pass 4, concern 1): repair_message ran safe_text on every
-        # line with the default 300 cap and cut what repair_text kept (ids of 20 to 35
-        # characters lost the "no longer collected" clause, ids of 50 never named the target).
-        # The row reads the text the model gets, not the report's.
-        from fsm_llm.agents.meta_prompts import repair_message
+    def test_the_model_reads_the_whole_redundant_gate_line(self, subtests):
+        for size in [8, 25, 50, 100]:
+            with subtests.test(size=size):
+                # Plan fbd481b2 step 9.1 (pass 4, concern 1): repair_message ran safe_text on every
+                # line with the default 300 cap and cut what repair_text kept (ids of 20 to 35
+                # characters lost the "no longer collected" clause, ids of 50 never named the target).
+                # The row reads the text the model gets, not the report's.
+                from fsm_llm.agents.meta_prompts import repair_message
 
-        source, target = "s" * size, "t" * size
-        report = check_fsm(
-            _fsm(
-                _state("a", edges=[_edge(source)]),
-                {
-                    **_state(
-                        source,
-                        reply="Tell the next scene",
-                        edges=[
-                            _edge(target, "ready", priority=10),
-                            _edge(target, priority=20),
-                        ],
-                    ),
-                    "extraction_instructions": "Set ready when the user asks to go on",
-                },
-                _state(target),
-            )
-        )
-        sent = repair_message(report.repair_text())
-        (line,) = [x for x in sent.splitlines() if x.startswith("redundant-gate")]
-        assert f"remove the edge to '{target}' that has no condition" in line
-        assert line.endswith("no longer collected)")
+                source, target = "s" * size, "t" * size
+                report = check_fsm(
+                    _fsm(
+                        _state("a", edges=[_edge(source)]),
+                        {
+                            **_state(
+                                source,
+                                reply="Tell the next scene",
+                                edges=[
+                                    _edge(target, "ready", priority=10),
+                                    _edge(target, priority=20),
+                                ],
+                            ),
+                            "extraction_instructions": "Set ready when the user asks to go on",
+                        },
+                        _state(target),
+                    )
+                )
+                sent = repair_message(report.repair_text())
+                (line,) = [
+                    x for x in sent.splitlines() if x.startswith("redundant-gate")
+                ]
+                assert f"remove the edge to '{target}' that has no condition" in line
+                assert line.endswith("no longer collected)")
 
-    @pytest.mark.parametrize("size", [8, 25, 50, 100])
-    def test_the_model_reads_the_whole_narration_line(self, size):
-        # The narration-state note is never sent for repair (_NOT_REPAIRED); a reader that
-        # writes its line the same way (a caller composing repair lines from the finding)
-        # gets it whole through repair_message too.
-        from fsm_llm.agents.meta_prompts import repair_message
+    def test_the_model_reads_the_whole_narration_line(self, subtests):
+        for size in [8, 25, 50, 100]:
+            with subtests.test(size=size):
+                # The narration-state note is never sent for repair (_NOT_REPAIRED); a reader that
+                # writes its line the same way (a caller composing repair lines from the finding)
+                # gets it whole through repair_message too.
+                from fsm_llm.agents.meta_prompts import repair_message
 
-        source, target = "s" * size, "t" * size
-        report = check_fsm(
-            _fsm(
-                _state("a", edges=[_edge("m")]),
-                _state("m", edges=[_edge(source)]),
-                _state(source, reply="Tell the next scene", edges=[_edge(target)]),
-                _state(target),
-            )
-        )
-        (found,) = [
-            f
-            for f in report.findings
-            if f.code == "narration-state" and f.state == source
-        ]
-        assert "narration-state" not in report.repair_text()
-        line = f"{found.code} [{found.state}]: {found.message} ({found.fix})"
-        (sent,) = [
-            x
-            for x in repair_message(line).splitlines()
-            if x.startswith("narration-state")
-        ]
-        assert sent.endswith("or have this state ask a question)")
-        assert f"'{target}'" in sent
+                source, target = "s" * size, "t" * size
+                report = check_fsm(
+                    _fsm(
+                        _state("a", edges=[_edge("m")]),
+                        _state("m", edges=[_edge(source)]),
+                        _state(
+                            source, reply="Tell the next scene", edges=[_edge(target)]
+                        ),
+                        _state(target),
+                    )
+                )
+                (found,) = [
+                    f
+                    for f in report.findings
+                    if f.code == "narration-state" and f.state == source
+                ]
+                assert "narration-state" not in report.repair_text()
+                line = f"{found.code} [{found.state}]: {found.message} ({found.fix})"
+                (sent,) = [
+                    x
+                    for x in repair_message(line).splitlines()
+                    if x.startswith("narration-state")
+                ]
+                assert sent.endswith("or have this state ask a question)")
+                assert f"'{target}'" in sent
 
     def test_it_is_repaired_and_never_invalid(self):
         report = check_fsm(
@@ -1337,54 +1359,55 @@ class TestRedundantGate:
         )
         assert _redundant(report) == ["mid"]
 
-    @pytest.mark.parametrize(
-        "edges",
-        [
-            [_edge("end", "k", priority=10), _edge("other", priority=20)],
-            [_edge("end", "k", priority=10), _edge("other", "j", priority=20)],
-            [_edge("end", priority=10), _edge("other", priority=20)],
-            [_edge("end", "k", priority=10)],
-            [_edge("end", "k", priority=10), _edge("end", "j", priority=20)],
-            # the open edge is tried first: the gate is shadowed, `shadowed-edge` says that
-            [_edge("end", priority=10), _edge("end", "k", priority=20)],
-            # another edge can win between the gate and the open edge, so the gate matters
+    def test_the_normal_shapes_are_not_flagged(self, subtests):
+        for case_id, edges in zip(
             [
-                _edge("end", "k", priority=10),
-                _edge("other", "j", priority=15),
-                _edge("end", priority=20),
+                "open-fallback-elsewhere",
+                "gated-elsewhere",
+                "two-open-targets",
+                "gate-only",
+                "two-gates",
+                "open-edge-first",
+                "gate-between",
+                "gated-tie-with-the-gate",
+                "gated-tie-with-the-open-edge",
+                "other-open-edge-first",
             ],
             [
-                _edge("end", "k", priority=10),
-                _edge("other", "j", priority=10),
-                _edge("end", priority=20),
+                [_edge("end", "k", priority=10), _edge("other", priority=20)],
+                [_edge("end", "k", priority=10), _edge("other", "j", priority=20)],
+                [_edge("end", priority=10), _edge("other", priority=20)],
+                [_edge("end", "k", priority=10)],
+                [_edge("end", "k", priority=10), _edge("end", "j", priority=20)],
+                # the open edge is tried first: the gate is shadowed, `shadowed-edge` says that
+                [_edge("end", priority=10), _edge("end", "k", priority=20)],
+                # another edge can win between the gate and the open edge, so the gate matters
+                [
+                    _edge("end", "k", priority=10),
+                    _edge("other", "j", priority=15),
+                    _edge("end", priority=20),
+                ],
+                [
+                    _edge("end", "k", priority=10),
+                    _edge("other", "j", priority=10),
+                    _edge("end", priority=20),
+                ],
+                [
+                    _edge("end", "k", priority=10),
+                    _edge("other", "j", priority=20),
+                    _edge("end", priority=20),
+                ],
+                # an open edge to another target wins first: the pair is never reached
+                [
+                    _edge("other", priority=5),
+                    _edge("end", "k", priority=10),
+                    _edge("end", priority=20),
+                ],
             ],
-            [
-                _edge("end", "k", priority=10),
-                _edge("other", "j", priority=20),
-                _edge("end", priority=20),
-            ],
-            # an open edge to another target wins first: the pair is never reached
-            [
-                _edge("other", priority=5),
-                _edge("end", "k", priority=10),
-                _edge("end", priority=20),
-            ],
-        ],
-        ids=[
-            "open-fallback-elsewhere",
-            "gated-elsewhere",
-            "two-open-targets",
-            "gate-only",
-            "two-gates",
-            "open-edge-first",
-            "gate-between",
-            "gated-tie-with-the-gate",
-            "gated-tie-with-the-open-edge",
-            "other-open-edge-first",
-        ],
-    )
-    def test_the_normal_shapes_are_not_flagged(self, edges):
-        assert _redundant(check_fsm(_hold(*edges))) == []
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, edges=edges):
+                assert _redundant(check_fsm(_hold(*edges))) == []
 
     def test_the_validator_alone_never_says_it(self):
         data = _hold(_edge("end", "k", priority=10), _edge("end", priority=20))

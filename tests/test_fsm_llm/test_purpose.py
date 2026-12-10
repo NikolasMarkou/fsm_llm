@@ -194,29 +194,26 @@ class TestSettersAtTheRealCallSites:
             ("response_generation", "summarize"),
         ]
 
-    @pytest.mark.parametrize(
-        ("path", "purpose", "callee"),
-        [
+    def test_the_scope_wraps_the_model_call_it_names(self, subtests) -> None:
+        for path, purpose, callee in [
             ("synthesis/synthesizer.py", "COMPILE", "complete"),
             ("synthesis/repair.py", "COMPILE", "complete"),
             ("simulation/scenarios.py", "SIMULATE", "complete"),
             ("engine/turn/transitions.py", "TIE_BREAK", "classify"),
-        ],
-    )
-    def test_the_scope_wraps_the_model_call_it_names(
-        self, path: str, purpose: str, callee: str
-    ) -> None:
-        source = (REPO / "src" / "fsm_llm" / path).read_text(encoding="utf-8")
-        scopes = [
-            node
-            for node in ast.walk(ast.parse(source))
-            if isinstance(node, ast.With)
-            and any(
-                f"Purpose.{purpose}" in ast.unparse(i.context_expr) for i in node.items
-            )
-        ]
-        assert scopes, f"{path}: no purpose_scope(Purpose.{purpose})"
-        assert all(callee in ast.unparse(node) for node in scopes)
+        ]:
+            with subtests.test(path=path, purpose=purpose, callee=callee):
+                source = (REPO / "src" / "fsm_llm" / path).read_text(encoding="utf-8")
+                scopes = [
+                    node
+                    for node in ast.walk(ast.parse(source))
+                    if isinstance(node, ast.With)
+                    and any(
+                        f"Purpose.{purpose}" in ast.unparse(i.context_expr)
+                        for i in node.items
+                    )
+                ]
+                assert scopes, f"{path}: no purpose_scope(Purpose.{purpose})"
+                assert all(callee in ast.unparse(node) for node in scopes)
 
     def test_no_scope_is_held_across_a_yield_in_the_source(self) -> None:
         offenders: list[str] = []

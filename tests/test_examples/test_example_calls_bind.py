@@ -474,9 +474,8 @@ class TestExampleCallsBind:
         )
         assert check_source(source) == (1, [])
 
-    @pytest.mark.parametrize(
-        ("source", "fragment"),
-        [
+    def test_the_checker_reports_a_call_that_cannot_bind(self, subtests):
+        for source, fragment in [
             (
                 "from fsm_llm import API\nAPI.from_definition({}, {}, model='m')\n",
                 "too many positional arguments",
@@ -565,16 +564,14 @@ class TestExampleCallsBind:
                 "result.no_such()\n",
                 "RunResult has no attribute 'no_such'",
             ),
-        ],
-    )
-    def test_the_checker_reports_a_call_that_cannot_bind(self, source, fragment):
-        _, problems = check_source(source)
-        assert len(problems) == 1, problems
-        assert fragment in problems[0]
+        ]:
+            with subtests.test(source=source, fragment=fragment):
+                _, problems = check_source(source)
+                assert len(problems) == 1, problems
+                assert fragment in problems[0]
 
-    @pytest.mark.parametrize(
-        "source",
-        [
+    def test_an_unknown_receiver_is_not_checked(self, subtests):
+        for source in [
             # One name, two types in one scope: not bound.
             "from fsm_llm import API\napi = API('f')\napi = object()\napi.no_such()\n",
             # A local class shadows nothing from the package.
@@ -584,10 +581,9 @@ class TestExampleCallsBind:
             # A function-local name hides the module-level one.
             "from fsm_llm import API\napi = API('f')\n"
             "def main():\n    api = object()\n    api.no_such()\n",
-        ],
-    )
-    def test_an_unknown_receiver_is_not_checked(self, source):
-        assert check_source(source)[1] == []
+        ]:
+            with subtests.test(source=source):
+                assert check_source(source)[1] == []
 
 
 class TestRenamesTheExamplesWouldMiss:

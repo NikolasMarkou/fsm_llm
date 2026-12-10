@@ -46,11 +46,12 @@ class TestTheHelperContract:
             "reason": "unknown_target",
         }
 
-    @pytest.mark.parametrize("value", [0, "", False, [], {}, 0.0])
-    def test_a_falsy_value_that_is_not_none_is_kept(self, value):
-        record = form_record("work", Status.OK, None, value)
-        assert record["value"] == value
-        assert type(record["value"]) is type(value)
+    def test_a_falsy_value_that_is_not_none_is_kept(self, subtests):
+        for value in [0, "", False, [], {}, 0.0]:
+            with subtests.test(value=value):
+                record = form_record("work", Status.OK, None, value)
+                assert record["value"] == value
+                assert type(record["value"]) is type(value)
 
     def test_status_and_state_are_always_present(self):
         for status in Status:

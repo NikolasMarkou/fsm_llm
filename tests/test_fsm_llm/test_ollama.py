@@ -25,30 +25,26 @@ from tests.test_fsm_llm.support import _fake_response
 
 
 class TestIsOllamaModel:
-    @pytest.mark.parametrize(
-        "model",
-        [
+    def test_ollama_models_detected(self, subtests):
+        for model in [
             "ollama_chat/qwen3.5:4b",
             "ollama/llama3:8b",
             "OLLAMA_CHAT/mixtral:latest",
             "ollama_chat/qwen3.5-4b-32k",
-        ],
-    )
-    def test_ollama_models_detected(self, model):
-        assert is_ollama_model(model) is True
+        ]:
+            with subtests.test(model=model):
+                assert is_ollama_model(model) is True
 
-    @pytest.mark.parametrize(
-        "model",
-        [
+    def test_non_ollama_models_rejected(self, subtests):
+        for model in [
             "gpt-4o",
             "gpt-4o-mini",
             "claude-3-opus",
             "anthropic/claude-3-sonnet",
             "together_ai/llama-3",
-        ],
-    )
-    def test_non_ollama_models_rejected(self, model):
-        assert is_ollama_model(model) is False
+        ]:
+            with subtests.test(model=model):
+                assert is_ollama_model(model) is False
 
 
 # ------------------------------------------------------------------
@@ -120,9 +116,10 @@ class TestFieldExtractionValueTypes:
         assert fmt is not None
         return fmt["json_schema"]["schema"]["properties"]["value"]["type"]
 
-    @pytest.mark.parametrize("field_type", [None, "any", "str", "int", "float"])
-    def test_scalar_types_exclude_object(self, field_type):
-        assert "object" not in self._value_type(field_type)
+    def test_scalar_types_exclude_object(self, subtests):
+        for field_type in [None, "any", "str", "int", "float"]:
+            with subtests.test(field_type=field_type):
+                assert "object" not in self._value_type(field_type)
 
     @pytest.mark.parametrize("field_type", ["bool", "list"])
     def test_bool_and_list_exclude_object(self, field_type):
@@ -167,31 +164,27 @@ class TestJsonSchemaConstants:
 
 
 class TestIsOllamaModelPrefix:
-    @pytest.mark.parametrize(
-        "model",
-        [
+    def test_ollama_prefixes_detected(self, subtests):
+        for model in [
             "ollama_chat/qwen3.5:9b-q8_0",
             "ollama/llama3:8b",
             "OLLAMA_CHAT/mixtral:latest",
             "Ollama/Llama3",
-        ],
-    )
-    def test_ollama_prefixes_detected(self, model):
-        assert is_ollama_model(model) is True
+        ]:
+            with subtests.test(model=model):
+                assert is_ollama_model(model) is True
 
-    @pytest.mark.parametrize(
-        "model",
-        [
+    def test_name_containing_ollama_is_not_ollama(self, subtests):
+        for model in [
             "openai/my-ollama-proxy",
             "azure/gpt-4o-not-ollama",
             "together_ai/ollama-tuned",
             "my-ollama-finetune",
             "gpt-4o",
             "",
-        ],
-    )
-    def test_name_containing_ollama_is_not_ollama(self, model):
-        assert is_ollama_model(model) is False
+        ]:
+            with subtests.test(model=model):
+                assert is_ollama_model(model) is False
 
     def test_extract_field_on_lookalike_model_sends_generic_json_object(self):
         req = FieldExtractionRequest(

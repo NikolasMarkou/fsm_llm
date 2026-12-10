@@ -310,20 +310,18 @@ class TestVisits:
             api._get_current_fsm_conversation_id(cid)
         )
 
-    @pytest.mark.parametrize(
-        ("fields", "expected"),
-        [
+    def test_which_definitions_count(self, subtests):
+        for fields, expected in [
             ({"set": {"x": 1}}, True),
             ({"clear": ["x"]}, True),
             ({"say": "hi"}, True),
             ({}, False),
-        ],
-    )
-    def test_which_definitions_count(self, fields, expected):
-        definition = _definition(
-            "a", _state("a", transitions=[_edge("b")], **fields), _state("b")
-        )
-        assert definition_counts_visits(definition) is expected
+        ]:
+            with subtests.test(fields=fields, expected=expected):
+                definition = _definition(
+                    "a", _state("a", transitions=[_edge("b")], **fields), _state("b")
+                )
+                assert definition_counts_visits(definition) is expected
 
     def test_a_gate_that_reads_visits_turns_the_counter_on(self):
         definition = _definition(

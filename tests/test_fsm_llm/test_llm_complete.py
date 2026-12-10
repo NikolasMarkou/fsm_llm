@@ -233,20 +233,18 @@ class TestCompletionRequestModel:
         with pytest.raises(ValidationError, match="tool_choice requires tools"):
             CompletionRequest(messages=_TRANSCRIPT, tool_choice="required")
 
-    @pytest.mark.parametrize(
-        "fields",
-        [
+    def test_invalid_fields_are_refused(self, subtests):
+        for fields in [
             {"messages": []},
             {"messages": _TRANSCRIPT, "tools": []},
             {"messages": _TRANSCRIPT, "temperature": 2.5},
             {"messages": _TRANSCRIPT, "max_tokens": 0},
             {"messages": _TRANSCRIPT, "call_type": ""},
             {"messages": _TRANSCRIPT, "stream": True},
-        ],
-    )
-    def test_invalid_fields_are_refused(self, fields):
-        with pytest.raises(ValidationError):
-            CompletionRequest(**fields)
+        ]:
+            with subtests.test(fields=fields):
+                with pytest.raises(ValidationError):
+                    CompletionRequest(**fields)
 
     def test_request_is_frozen(self):
         request = CompletionRequest(messages=_TRANSCRIPT)
@@ -405,25 +403,21 @@ class TestCompleteRequestRules:
         )
         assert (kept["temperature"], kept["max_tokens"]) == (0.9, 900)
 
-    @pytest.mark.parametrize(
-        ("user", "sent_turn"),
-        [
+    def test_user_turns_without_text_keep_their_distinct_meanings(self, subtests):
+        for user, sent_turn in [
             (None, constants.NEUTRAL_USER_TURN),
             ("", constants.EMPTY_USER_MESSAGE_TURN),
             ("  ", constants.EMPTY_USER_MESSAGE_TURN),
-        ],
-    )
-    def test_user_turns_without_text_keep_their_distinct_meanings(
-        self, user, sent_turn
-    ):
-        request = CompletionRequest(
-            messages=[
-                {"role": "system", "content": "s"},
-                {"role": "user", "content": user},
-            ]
-        )
-        _, sent = _complete(request, _reply("x"))
-        assert sent["messages"][1]["content"] == sent_turn
+        ]:
+            with subtests.test(user=user, sent_turn=sent_turn):
+                request = CompletionRequest(
+                    messages=[
+                        {"role": "system", "content": "s"},
+                        {"role": "user", "content": user},
+                    ]
+                )
+                _, sent = _complete(request, _reply("x"))
+                assert sent["messages"][1]["content"] == sent_turn
 
     def test_reserved_tool_kwargs_are_ignored_with_a_warning(self):
         records: list[str] = []
@@ -480,14 +474,18 @@ class TestCompleteReplies:
         assert [c.arguments for c in response.calls] == [{"a": 1, "b": 1}, {}]
         assert [c.id for c in response.calls] == ["call_1", "call_2"]
 
-    @pytest.mark.parametrize("arguments", ["{not json", "[1, 2]", "null", '"5"', "7"])
-    def test_arguments_that_are_not_an_object_make_the_turn_malformed(self, arguments):
-        response, _ = _complete(
-            _TOOL_REQUEST,
-            _reply(None, [_call("add", '{"a": 1, "b": 2}'), _call("add", arguments)]),
-        )
-        assert response.kind == "malformed"
-        assert response.calls == ()
+    def test_arguments_that_are_not_an_object_make_the_turn_malformed(self, subtests):
+        for arguments in ["{not json", "[1, 2]", "null", '"5"', "7"]:
+            with subtests.test(arguments=arguments):
+                response, _ = _complete(
+                    _TOOL_REQUEST,
+                    _reply(
+                        None,
+                        [_call("add", '{"a": 1, "b": 2}'), _call("add", arguments)],
+                    ),
+                )
+                assert response.kind == "malformed"
+                assert response.calls == ()
 
     def test_reasoning_only_reply_is_recovered_without_tool_calls(self):
         response, _ = _complete(
@@ -536,9 +534,8 @@ class TestCompleteReplies:
 
 
 class TestCompleteFailures:
-    @pytest.mark.parametrize(
-        "text",
-        [
+    def test_provider_malformed_tool_call_error_is_a_malformed_reply(self, subtests):
+        for text in [
             "Ollama: XML syntax error on line 1",
             "element <function> closed by </parameter>",
             "Invalid tool call in model output",
@@ -546,12 +543,11 @@ class TestCompleteFailures:
             # (bf7ffe24/D-016).
             'litellm.APIConnectionError: Ollama_chatException - "XML syntax error '
             'on line 5: element <function> closed by </parameter>"',
-        ],
-    )
-    def test_provider_malformed_tool_call_error_is_a_malformed_reply(self, text):
-        with _Provider(error=RuntimeError(text)):
-            response = LiteLLMInterface(OLLAMA_MODEL).complete(_TOOL_REQUEST)
-        assert response == CompletionResponse(kind="malformed")
+        ]:
+            with subtests.test(text=text):
+                with _Provider(error=RuntimeError(text)):
+                    response = LiteLLMInterface(OLLAMA_MODEL).complete(_TOOL_REQUEST)
+                assert response == CompletionResponse(kind="malformed")
 
     def test_the_same_error_without_tools_is_an_outage(self):
         request = CompletionRequest(messages=_TRANSCRIPT[:2])
@@ -578,9 +574,8 @@ class TestCompleteFailures:
             RuntimeError("tool server unreachable"), tools_sent=True
         )
 
-    @pytest.mark.parametrize(
-        ("raw", "decoded"),
-        [
+    def test_decode_tool_arguments(self, subtests):
+        for raw, decoded in [
             (None, {}),
             ("", {}),
             ("  ", {}),
@@ -590,10 +585,9 @@ class TestCompleteFailures:
             ("[1]", None),
             ("null", None),
             (42, None),
-        ],
-    )
-    def test_decode_tool_arguments(self, raw, decoded):
-        assert decode_tool_arguments(raw) == decoded
+        ]:
+            with subtests.test(raw=raw, decoded=decoded):
+                assert decode_tool_arguments(raw) == decoded
 
 
 # --------------------------------------------------------------
@@ -717,23 +711,24 @@ class TestToolRulesHoldWhateverTheCallType:
     beside ``tools`` and forced Ollama temperature 0 on a tool turn when the
     free-string ``call_type`` named an extraction or classification."""
 
-    @pytest.mark.parametrize(
-        "call_type", ["data_extraction", "field_extraction", "classification"]
-    )
-    @pytest.mark.parametrize("model", ["ollama_chat/qwen3.5:4b", "gpt-4o"])
     def test_a_tool_turn_gets_no_response_format_and_keeps_its_temperature(
-        self, model: str, call_type: str
+        self, subtests
     ):
-        llm = LiteLLMInterface(model, temperature=0.7)
-        params = _sent(
-            llm,
-            CompletionRequest(messages=_USER, tools=[_ADD_TOOL], call_type=call_type),
-        )
-        assert params["tools"] == [_ADD_TOOL]
-        assert "response_format" not in params
-        assert params["temperature"] == 0.7
-        # Nothing structured leaks into the user turn either (Ollama echo).
-        assert "schema" not in params["messages"][-1]["content"].lower()
+        for call_type in ["data_extraction", "field_extraction", "classification"]:
+            for model in ["ollama_chat/qwen3.5:4b", "gpt-4o"]:
+                with subtests.test(call_type=call_type, model=model):
+                    llm = LiteLLMInterface(model, temperature=0.7)
+                    params = _sent(
+                        llm,
+                        CompletionRequest(
+                            messages=_USER, tools=[_ADD_TOOL], call_type=call_type
+                        ),
+                    )
+                    assert params["tools"] == [_ADD_TOOL]
+                    assert "response_format" not in params
+                    assert params["temperature"] == 0.7
+                    # Nothing structured leaks into the user turn either (Ollama echo).
+                    assert "schema" not in params["messages"][-1]["content"].lower()
 
     def test_the_builder_refuses_tools_beside_a_response_format(self):
         llm = LiteLLMInterface("gpt-4o")
@@ -779,12 +774,13 @@ class TestReservedCallKwargs:
     """Review area 1, concern 11: the legacy tool kwargs and ``n`` set on a
     constructor reached every extraction, classifier and Pass-2 call."""
 
-    @pytest.mark.parametrize("name", ["functions", "function_call", "n"])
-    def test_constructor_kwarg_never_reaches_a_request(self, name: str):
-        assert name in RESERVED_LLM_CALL_KWARGS
-        llm = LiteLLMInterface("gpt-4o", **{name: [{"name": "f"}]})
-        params = _sent(llm, CompletionRequest(messages=_USER))
-        assert name not in params
+    def test_constructor_kwarg_never_reaches_a_request(self, subtests):
+        for name in ["functions", "function_call", "n"]:
+            with subtests.test(name=name):
+                assert name in RESERVED_LLM_CALL_KWARGS
+                llm = LiteLLMInterface("gpt-4o", **{name: [{"name": "f"}]})
+                params = _sent(llm, CompletionRequest(messages=_USER))
+                assert name not in params
 
 
 class _Garbled:
@@ -799,19 +795,23 @@ class TestCompleteIsTotal:
     """Pass 8 warning 3: a garbled reply raised a raw TypeError out of
     ``complete`` (and so out of the classifier) instead of LLMResponseError."""
 
-    @pytest.mark.parametrize("tool_calls", [5, "call_1", {"id": "call_1"}, 2.5])
-    def test_a_tool_calls_value_that_is_not_a_list_is_a_response_error(
-        self, tool_calls
-    ):
-        reply = SimpleNamespace(
-            choices=[
-                SimpleNamespace(
-                    message=SimpleNamespace(content="x", tool_calls=tool_calls)
+    def test_a_tool_calls_value_that_is_not_a_list_is_a_response_error(self, subtests):
+        for tool_calls in [5, "call_1", {"id": "call_1"}, 2.5]:
+            with subtests.test(tool_calls=tool_calls):
+                reply = SimpleNamespace(
+                    choices=[
+                        SimpleNamespace(
+                            message=SimpleNamespace(content="x", tool_calls=tool_calls)
+                        )
+                    ]
                 )
-            ]
-        )
-        with _Provider(reply), pytest.raises(LLMResponseError, match="tool_calls"):
-            LiteLLMInterface("gpt-4o").complete(CompletionRequest(messages=_USER))
+                with (
+                    _Provider(reply),
+                    pytest.raises(LLMResponseError, match="tool_calls"),
+                ):
+                    LiteLLMInterface("gpt-4o").complete(
+                        CompletionRequest(messages=_USER)
+                    )
 
     def test_an_unforeseen_reply_error_is_a_response_error(self):
         reply = SimpleNamespace(choices=[SimpleNamespace(message=_Garbled())])
@@ -834,22 +834,23 @@ class TestAnIdLessToolCallIsMalformed:
     """Pass 8 note 10: a call without an id was returned as a runnable call
     (id ``""``), so its tool ran before the next turn refused the transcript."""
 
-    @pytest.mark.parametrize("call_id", [None, "", 7])
-    def test_the_turn_is_malformed_with_no_calls(self, call_id):
-        calls = [
-            _call("add", '{"a": 2, "b": 3}', call_id="call_ok"),
-            {**_call("add", '{"a": 1, "b": 1}'), "id": call_id},
-        ]
-        provider_reply = _reply(None, tool_calls=calls)
-        # litellm mints an id for a None one; read the shape a non-litellm
-        # reply object would carry instead.
-        provider_reply.choices[0].message.tool_calls[1].id = call_id
-        with _Provider(provider_reply):
-            reply = LiteLLMInterface("gpt-4o").complete(
-                CompletionRequest(messages=_USER, tools=[_ADD_TOOL])
-            )
-        assert reply.kind == "malformed"
-        assert reply.calls == ()
+    def test_the_turn_is_malformed_with_no_calls(self, subtests):
+        for call_id in [None, "", 7]:
+            with subtests.test(call_id=call_id):
+                calls = [
+                    _call("add", '{"a": 2, "b": 3}', call_id="call_ok"),
+                    {**_call("add", '{"a": 1, "b": 1}'), "id": call_id},
+                ]
+                provider_reply = _reply(None, tool_calls=calls)
+                # litellm mints an id for a None one; read the shape a non-litellm
+                # reply object would carry instead.
+                provider_reply.choices[0].message.tool_calls[1].id = call_id
+                with _Provider(provider_reply):
+                    reply = LiteLLMInterface("gpt-4o").complete(
+                        CompletionRequest(messages=_USER, tools=[_ADD_TOOL])
+                    )
+                assert reply.kind == "malformed"
+                assert reply.calls == ()
 
     def test_a_model_tool_call_needs_an_id(self):
         with pytest.raises(ValidationError):

@@ -343,9 +343,8 @@ def _fence_openings(text: str) -> list[tuple[int, str]]:
 
 
 class TestFenceInfoStrings:
-    @pytest.mark.parametrize(
-        ("info", "ok"),
-        [
+    def test_the_shape_rule(self, subtests):
+        for info, ok in [
             ("", True),
             ("python", True),
             ("python {.notest}", True),
@@ -354,10 +353,9 @@ class TestFenceInfoStrings:
             ("python notest", False),
             ("diff notest", False),
             ("json whatever", False),
-        ],
-    )
-    def test_the_shape_rule(self, info, ok):
-        assert bool(_FENCE_INFO.match(info)) is ok
+        ]:
+            with subtests.test(info=info, ok=ok):
+                assert bool(_FENCE_INFO.match(info)) is ok
 
     def test_no_docs_page_has_a_fence_the_site_cannot_open(self):
         docs = _docs_dir(_ROOT, _config(_ROOT))

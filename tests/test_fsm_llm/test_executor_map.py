@@ -328,32 +328,39 @@ _BUILDERS = [_build_api, _build_manager, _build_pipeline]
 
 
 class TestRefusals:
-    @pytest.mark.parametrize("build", _BUILDERS)
-    def test_a_value_that_is_not_a_mapping_raises_type_error(self, build):
-        # the list form is accepted since plan baa37f40 step 3 (test_required_executor.py),
-        # so the value here is a bare executor, which is neither a mapping nor a list
-        with pytest.raises(TypeError, match="mapping of kind name to StateExecutor"):
-            build(ex.ConversationExecutor())
+    def test_a_value_that_is_not_a_mapping_raises_type_error(self, subtests):
+        for build in _BUILDERS:
+            with subtests.test(build=build):
+                # the list form is accepted since plan baa37f40 step 3 (test_required_executor.py),
+                # so the value here is a bare executor, which is neither a mapping nor a list
+                with pytest.raises(
+                    TypeError, match="mapping of kind name to StateExecutor"
+                ):
+                    build(ex.ConversationExecutor())
 
-    @pytest.mark.parametrize("build", _BUILDERS)
-    @pytest.mark.parametrize(
-        "bad", [ex.ConversationExecutor, object(), None.__class__, lambda: None]
-    )
-    def test_a_value_that_is_not_an_executor_instance_raises_type_error(
-        self, build, bad
-    ):
-        with pytest.raises(TypeError, match=r"executors\['conversation'\]"):
-            build({"conversation": bad})
+    def test_a_value_that_is_not_an_executor_instance_raises_type_error(self, subtests):
+        for build in _BUILDERS:
+            for bad in [
+                ex.ConversationExecutor,
+                object(),
+                None.__class__,
+                lambda: None,
+            ]:
+                with subtests.test(build=build, bad=bad):
+                    with pytest.raises(TypeError, match=r"executors\['conversation'\]"):
+                        build({"conversation": bad})
 
-    @pytest.mark.parametrize("build", _BUILDERS)
-    def test_a_key_that_is_not_a_name_raises_type_error(self, build):
-        with pytest.raises(TypeError, match="kind names"):
-            build({1: ex.ConversationExecutor()})
+    def test_a_key_that_is_not_a_name_raises_type_error(self, subtests):
+        for build in _BUILDERS:
+            with subtests.test(build=build):
+                with pytest.raises(TypeError, match="kind names"):
+                    build({1: ex.ConversationExecutor()})
 
-    @pytest.mark.parametrize("build", _BUILDERS)
-    def test_an_unknown_kind_name_raises_value_error(self, build):
-        with pytest.raises(ValueError, match="unknown state kind 'completon'"):
-            build({"completon": ex.ConversationExecutor()})
+    def test_an_unknown_kind_name_raises_value_error(self, subtests):
+        for build in _BUILDERS:
+            with subtests.test(build=build):
+                with pytest.raises(ValueError, match="unknown state kind 'completon'"):
+                    build({"completon": ex.ConversationExecutor()})
 
     @pytest.mark.parametrize("build", _BUILDERS)
     def test_none_and_an_empty_map_are_accepted(self, build):

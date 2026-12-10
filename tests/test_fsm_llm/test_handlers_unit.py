@@ -111,24 +111,28 @@ class TestHandlerSystemInit:
 class TestHandlerErrorMode:
     """HandlerErrorMode is the one closed vocabulary for handler_error_mode."""
 
-    @pytest.mark.parametrize(
-        "given, expected",
-        [
+    def test_accepts_members_and_strings(self, subtests):
+        for given, expected in [
             (HandlerErrorMode.CONTINUE, HandlerErrorMode.CONTINUE),
             (HandlerErrorMode.RAISE, HandlerErrorMode.RAISE),
             ("continue", HandlerErrorMode.CONTINUE),
             ("raise", HandlerErrorMode.RAISE),
-        ],
-    )
-    def test_accepts_members_and_strings(self, given, expected):
-        assert HandlerErrorMode.from_string(given) is expected
-        assert HandlerSystem(handler_error_mode=given).handler_error_mode is expected
+        ]:
+            with subtests.test(given=given, expected=expected):
+                assert HandlerErrorMode.from_string(given) is expected
+                assert (
+                    HandlerSystem(handler_error_mode=given).handler_error_mode
+                    is expected
+                )
 
-    @pytest.mark.parametrize("bad", ["bogus", "", None, 3, 1.5])
-    def test_rejects_everything_else(self, bad):
-        with pytest.raises(ValueError, match="Invalid handler_error_mode") as exc:
-            HandlerSystem(handler_error_mode=bad)
-        assert repr(bad) in str(exc.value)
+    def test_rejects_everything_else(self, subtests):
+        for bad in ["bogus", "", None, 3, 1.5]:
+            with subtests.test(bad=bad):
+                with pytest.raises(
+                    ValueError, match="Invalid handler_error_mode"
+                ) as exc:
+                    HandlerSystem(handler_error_mode=bad)
+                assert repr(bad) in str(exc.value)
 
     def test_message_lists_values_not_member_reprs(self):
         with pytest.raises(ValueError) as exc:
@@ -676,24 +680,33 @@ class TestHandlerBuilderMissingDo:
 class TestAllTimingPoints:
     """Every HandlerTiming value can be used with the builder."""
 
-    @pytest.mark.parametrize("timing", list(HandlerTiming))
-    def test_timing_point_accepted(self, timing):
-        handler = create_handler(f"t_{timing.name}").at(timing).do(lambda ctx: {})
-        assert timing in handler.timings
+    def test_timing_point_accepted(self, subtests):
+        for timing in list(HandlerTiming):
+            with subtests.test(timing=timing):
+                handler = (
+                    create_handler(f"t_{timing.name}").at(timing).do(lambda ctx: {})
+                )
+                assert timing in handler.timings
 
-    @pytest.mark.parametrize("timing", list(HandlerTiming))
-    def test_handler_executes_at_matching_timing(self, timing):
-        handler = (
-            create_handler(f"t_{timing.name}").at(timing).do(lambda ctx: {"ran": True})
-        )
-        assert handler.should_execute(timing, "s1", None, {})
+    def test_handler_executes_at_matching_timing(self, subtests):
+        for timing in list(HandlerTiming):
+            with subtests.test(timing=timing):
+                handler = (
+                    create_handler(f"t_{timing.name}")
+                    .at(timing)
+                    .do(lambda ctx: {"ran": True})
+                )
+                assert handler.should_execute(timing, "s1", None, {})
 
-    @pytest.mark.parametrize("timing", list(HandlerTiming))
-    def test_handler_rejects_non_matching_timing(self, timing):
-        # Pick a different timing
-        other = next(t for t in HandlerTiming if t != timing)
-        handler = create_handler(f"t_{timing.name}").at(timing).do(lambda ctx: {})
-        assert not handler.should_execute(other, "s1", None, {})
+    def test_handler_rejects_non_matching_timing(self, subtests):
+        for timing in list(HandlerTiming):
+            with subtests.test(timing=timing):
+                # Pick a different timing
+                other = next(t for t in HandlerTiming if t != timing)
+                handler = (
+                    create_handler(f"t_{timing.name}").at(timing).do(lambda ctx: {})
+                )
+                assert not handler.should_execute(other, "s1", None, {})
 
 
 # ══════════════════════════════════════════════════════════════
@@ -1185,29 +1198,27 @@ class TestHandlerBuilderCritical:
         builder = create_handler("c5")
         assert builder.critical() is builder
 
-    @pytest.mark.parametrize(
-        "position",
-        ["first", "middle", "last"],
-    )
-    def test_critical_composes_in_any_order(self, position):
+    def test_critical_composes_in_any_order(self, subtests):
         """``.critical()`` must not disturb the other chain steps, wherever it sits."""
-        builder = create_handler("c6")
-        if position == "first":
-            builder = builder.critical()
-        builder = builder.at(HandlerTiming.PRE_PROCESSING).on_state("greeting")
-        if position == "middle":
-            builder = builder.critical()
-        builder = builder.when_context_has("user_name").with_priority(42)
-        if position == "last":
-            builder = builder.critical()
-        handler = builder.do(lambda ctx: {})
+        for position in ["first", "middle", "last"]:
+            with subtests.test(position=position):
+                builder = create_handler("c6")
+                if position == "first":
+                    builder = builder.critical()
+                builder = builder.at(HandlerTiming.PRE_PROCESSING).on_state("greeting")
+                if position == "middle":
+                    builder = builder.critical()
+                builder = builder.when_context_has("user_name").with_priority(42)
+                if position == "last":
+                    builder = builder.critical()
+                handler = builder.do(lambda ctx: {})
 
-        assert handler.critical is True
-        # The other steps are unchanged regardless of where .critical() landed.
-        assert handler.timings == {HandlerTiming.PRE_PROCESSING}
-        assert handler.states == {"greeting"}
-        assert handler.required_keys == {"user_name"}
-        assert handler.priority == 42
+                assert handler.critical is True
+                # The other steps are unchanged regardless of where .critical() landed.
+                assert handler.timings == {HandlerTiming.PRE_PROCESSING}
+                assert handler.states == {"greeting"}
+                assert handler.required_keys == {"user_name"}
+                assert handler.priority == 42
 
     def test_critical_works_via_build_not_only_do(self):
         builder = create_handler("c7").at(HandlerTiming.PRE_PROCESSING).critical()
@@ -1336,12 +1347,13 @@ class TestClearKeysDelta:
     def test_order_follows_keys(self):
         assert list(clear_keys_delta(["b", "a"], {"a": 1, "b": 2})) == ["b", "a"]
 
-    @pytest.mark.parametrize("keys", ["draft", None, ["draft", 1]])
-    def test_a_non_collection_of_names_is_refused(self, keys):
-        # A bare str was iterated as characters: "draft" cleared "d" and "r"
-        # and left "draft" set.
-        with pytest.raises(ValueError, match="keys"):
-            clear_keys_delta(keys, {"draft": "x", "d": 1, "r": 2})
+    def test_a_non_collection_of_names_is_refused(self, subtests):
+        for keys in ["draft", None, ["draft", 1]]:
+            with subtests.test(keys=keys):
+                # A bare str was iterated as characters: "draft" cleared "d" and "r"
+                # and left "draft" set.
+                with pytest.raises(ValueError, match="keys"):
+                    clear_keys_delta(keys, {"draft": "x", "d": 1, "r": 2})
 
 
 class TestClearKeysOnEntry:
@@ -1352,10 +1364,11 @@ class TestClearKeysOnEntry:
         assert isinstance(handler, BaseHandler)
         assert (handler.name, handler.priority) == ("fresh_draft", 7)
 
-    @pytest.mark.parametrize("keys", ["draft", None, ["draft", 1]])
-    def test_a_non_collection_of_names_is_refused_at_build_time(self, keys):
-        with pytest.raises(ValueError, match="keys"):
-            clear_keys_on_entry(keys, state="produce")
+    def test_a_non_collection_of_names_is_refused_at_build_time(self, subtests):
+        for keys in ["draft", None, ["draft", 1]]:
+            with subtests.test(keys=keys):
+                with pytest.raises(ValueError, match="keys"):
+                    clear_keys_on_entry(keys, state="produce")
 
     def test_default_name_and_priority(self):
         handler = clear_keys_on_entry(["draft"], state="produce")
@@ -2509,27 +2522,29 @@ class TestStep14C6C12:
         assert "C8Viz" in out and "─" in out
 
     # -- C9 ---------------------------------------------------------------
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    def test_c9_null_transitions_render(self, style):
-        from fsm_llm.core.visualize import visualize_fsm_ascii
+    def test_c9_null_transitions_render(self, subtests):
+        for style in ["full", "compact", "minimal"]:
+            with subtests.test(style=style):
+                from fsm_llm.core.visualize import visualize_fsm_ascii
 
-        output = visualize_fsm_ascii(_c9_fsm_data(), style)
-        assert "Could not generate diagram" not in output
-        assert "end" in output
+                output = visualize_fsm_ascii(_c9_fsm_data(), style)
+                assert "Could not generate diagram" not in output
+                assert "end" in output
 
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    def test_c9_newline_in_name_keeps_header_one_line(self, style):
-        from fsm_llm.core.visualize import visualize_fsm_ascii
+    def test_c9_newline_in_name_keeps_header_one_line(self, subtests):
+        for style in ["full", "compact", "minimal"]:
+            with subtests.test(style=style):
+                from fsm_llm.core.visualize import visualize_fsm_ascii
 
-        output = visualize_fsm_ascii(
-            _c9_fsm_data(name="Evil\nName\r\x0bX", end_transitions=[]), style
-        )
-        lines = output.split("\n")
-        if style == "minimal":
-            assert lines[0] == "FSM: Evil Name X"
-        else:
-            assert "Evil Name X" in lines[1]
-            assert len(lines[1]) == len(lines[0]) == 62
+                output = visualize_fsm_ascii(
+                    _c9_fsm_data(name="Evil\nName\r\x0bX", end_transitions=[]), style
+                )
+                lines = output.split("\n")
+                if style == "minimal":
+                    assert lines[0] == "FSM: Evil Name X"
+                else:
+                    assert "Evil Name X" in lines[1]
+                    assert len(lines[1]) == len(lines[0]) == 62
 
     # -- C10 --------------------------------------------------------------
     def test_c10_disable_warnings_scoped_to_fsm_llm(self):

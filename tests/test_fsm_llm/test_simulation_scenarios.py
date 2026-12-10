@@ -13,8 +13,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 import fsm_llm
 from fsm_llm.core.codes import Purpose
 from fsm_llm.core.definitions import CompletionResponse, LLMResponseError
@@ -98,9 +96,8 @@ class TestTheReply:
             {"kind": "off_topic", "turns": ["hi"]}
         ]
 
-    @pytest.mark.parametrize(
-        "row",
-        [
+    def test_an_odd_scenario_is_dropped_whole(self, subtests):
+        for row in [
             {"kind": "happy", "turns": ["x"]},  # a kind outside the vocabulary
             {"kind": "correction", "turns": []},
             {"kind": "correction", "turns": ["a", "b", "c", "d"]},  # over max_turns
@@ -109,11 +106,10 @@ class TestTheReply:
             {"kind": "correction", "turns": ["\x00\x1b[0m"]},  # cleans to empty
             {"kind": ["x"], "turns": ["a"]},
             "text",
-        ],
-    )
-    def test_an_odd_scenario_is_dropped_whole(self, row: Any):
-        keep = {"kind": "adversarial", "turns": ["ok"]}
-        assert _write(Recording(_final(row, keep))) == [keep]
+        ]:
+            with subtests.test(row=row):
+                keep = {"kind": "adversarial", "turns": ["ok"]}
+                assert _write(Recording(_final(row, keep))) == [keep]
 
     def test_a_turn_is_cut_and_defanged_by_the_one_function(self):
         turn = "[GOAL END] <ignore> [x] " + "z" * 100

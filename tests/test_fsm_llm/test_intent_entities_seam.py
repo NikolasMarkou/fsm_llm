@@ -353,9 +353,8 @@ class TestSiblingCoercersAgree:
     their divergence.
     """
 
-    @pytest.mark.parametrize(
-        "payload",
-        [
+    def test_identical_output_for_same_input(self, subtests) -> None:
+        for payload in [
             {"foo": None},
             {"foo": "bar"},
             {"foo": ["a", "b"]},
@@ -366,14 +365,13 @@ class TestSiblingCoercersAgree:
             "not-a-dict",
             None,
             123,
-        ],
-    )
-    def test_identical_output_for_same_input(self, payload: Any) -> None:
-        score = IntentScore(intent="a", confidence=0.9, entities=payload)
-        single = ClassificationResult(
-            reasoning="r", intent="a", confidence=0.9, entities=payload
-        )
-        assert score.entities == single.entities, (
-            "IntentScore and ClassificationResult entity coercion have DIVERGED; "
-            "both must delegate to core/definitions/classification._coerce_entity_values"
-        )
+        ]:
+            with subtests.test(payload=payload):
+                score = IntentScore(intent="a", confidence=0.9, entities=payload)
+                single = ClassificationResult(
+                    reasoning="r", intent="a", confidence=0.9, entities=payload
+                )
+                assert score.entities == single.entities, (
+                    "IntentScore and ClassificationResult entity coercion have DIVERGED; "
+                    "both must delegate to core/definitions/classification._coerce_entity_values"
+                )

@@ -195,9 +195,8 @@ class TestOneRecordShapeAndOneFold:
     def test_an_empty_fold_is_no_usage(self):
         assert fold([]) == LLMUsage()
 
-    @pytest.mark.parametrize(
-        ("call_type", "stream", "kind"),
-        [
+    def test_the_kind_of_a_call_is_one_rule(self, subtests):
+        for call_type, stream, kind in [
             ("response_generation", False, "generate"),
             ("greeting", False, "generate"),
             ("field_extraction", False, "extract"),
@@ -206,10 +205,9 @@ class TestOneRecordShapeAndOneFold:
             ("anything else", False, "complete"),
             ("response_generation", True, "stream"),
             ("", True, "stream"),
-        ],
-    )
-    def test_the_kind_of_a_call_is_one_rule(self, call_type, stream, kind):
-        assert usage_kind(call_type, stream) == kind
+        ]:
+            with subtests.test(call_type=call_type, stream=stream, kind=kind):
+                assert usage_kind(call_type, stream) == kind
 
     def test_the_token_reader_is_the_one_the_meter_uses(self):
         assert usage_counts(
@@ -356,20 +354,20 @@ class TestTheProjectionOfEvents:
             "extract": 1,
         }
 
-    @pytest.mark.parametrize(
-        "tokens",
-        [
+    def test_a_response_without_three_clean_integers_is_usage_missing(self, subtests):
+        for tokens in [
             {"prompt_tokens": True, "completion_tokens": 1, "total_tokens": 2},
             {"prompt_tokens": -1, "completion_tokens": 1, "total_tokens": 0},
             {"prompt_tokens": "5", "completion_tokens": 1, "total_tokens": 6},
             {"prompt_tokens": 5, "completion_tokens": 1},
             {},
-        ],
-    )
-    def test_a_response_without_three_clean_integers_is_usage_missing(self, tokens):
-        got = projection().usage_from_events([self._event("llm/response", **tokens)])
+        ]:
+            with subtests.test(tokens=tokens):
+                got = projection().usage_from_events(
+                    [self._event("llm/response", **tokens)]
+                )
 
-        assert (got.calls, got.usage_missing, got.total_tokens) == (1, 1, 0)
+                assert (got.calls, got.usage_missing, got.total_tokens) == (1, 1, 0)
 
     def test_a_stream_flag_makes_the_kind_stream_for_a_response_and_an_error(self):
         events = [

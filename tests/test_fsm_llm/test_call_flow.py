@@ -389,16 +389,18 @@ class TestTheValidatorStaysNeverStricter:
         result = FSMValidator(data).validate()
         assert [w for w in result.warnings if "chooses its target by" in w] == []
 
-    @pytest.mark.parametrize(
-        "bad",
-        [None, 5, [], "", {"key": 5}, {"key": ""}, {"targets": []}, {}],
-    )
-    def test_a_malformed_raw_choose_never_raises_the_lint(self, bad):
-        data = _definition()
-        data["states"]["work"]["call"] = {"choose": bad, "on_failure": "sorry"}
-        result = FSMValidator(data).validate()
-        assert not result.is_valid  # the loader refuses it, the lint stays quiet
-        assert [w for w in result.warnings if "chooses its target by" in w] == []
+    def test_a_malformed_raw_choose_never_raises_the_lint(self, subtests):
+        for bad in [None, 5, [], "", {"key": 5}, {"key": ""}, {"targets": []}, {}]:
+            with subtests.test(bad=bad):
+                data = _definition()
+                data["states"]["work"]["call"] = {"choose": bad, "on_failure": "sorry"}
+                result = FSMValidator(data).validate()
+                assert (
+                    not result.is_valid
+                )  # the loader refuses it, the lint stays quiet
+                assert [
+                    w for w in result.warnings if "chooses its target by" in w
+                ] == []
 
     def test_a_non_string_result_key_never_raises_the_validator(self):
         data = _definition()

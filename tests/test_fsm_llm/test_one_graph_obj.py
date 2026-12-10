@@ -101,10 +101,11 @@ class TestSemantics:
 
 
 class TestKeyRules:
-    @pytest.mark.parametrize("key", [1, 1.5, True, None, [], ["a"], {"var": "nope"}])
-    def test_a_non_string_key_is_refused(self, key):
-        with pytest.raises(TransitionEvaluationError, match="non-empty string"):
-            _eval({"obj": [key, 1]})
+    def test_a_non_string_key_is_refused(self, subtests):
+        for key in [1, 1.5, True, None, [], ["a"], {"var": "nope"}]:
+            with subtests.test(key=key):
+                with pytest.raises(TransitionEvaluationError, match="non-empty string"):
+                    _eval({"obj": [key, 1]})
 
     def test_a_non_string_computed_key_is_refused(self):
         with pytest.raises(TransitionEvaluationError, match="non-empty string"):
@@ -123,10 +124,11 @@ class TestKeyRules:
 
 
 class TestRefusals:
-    @pytest.mark.parametrize("count", [1, 3, 5])
-    def test_an_odd_argument_count_is_refused(self, count):
-        with pytest.raises(TransitionEvaluationError, match="odd"):
-            _eval({"obj": ["k", 1, "j", 2, "i"][:count]})
+    def test_an_odd_argument_count_is_refused(self, subtests):
+        for count in [1, 3, 5]:
+            with subtests.test(count=count):
+                with pytest.raises(TransitionEvaluationError, match="odd"):
+                    _eval({"obj": ["k", 1, "j", 2, "i"][:count]})
 
     def test_a_duplicate_key_is_refused_not_last_wins(self):
         with pytest.raises(TransitionEvaluationError, match="duplicate"):

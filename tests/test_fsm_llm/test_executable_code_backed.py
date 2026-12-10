@@ -96,20 +96,16 @@ class TestTheHeader:
         )
         assert exe.template_identity == expected
 
-    @pytest.mark.parametrize(
-        "change",
-        [
+    def test_each_claimed_field_moves_the_template_identity(self, subtests) -> None:
+        for change in [
             {"id": "other"},
             {"version": "2"},
             {"impl": "tests.probe.Other"},
             {"contract": Contract(inputs=["more"])},
             {"requires": Requires(callables=["hitl"])},
-        ],
-    )
-    def test_each_claimed_field_moves_the_template_identity(
-        self, change: dict[str, Any]
-    ) -> None:
-        assert _Probe(**change).template_identity != _Probe().template_identity
+        ]:
+            with subtests.test(change=change):
+                assert _Probe(**change).template_identity != _Probe().template_identity
 
     def test_the_template_identity_is_stable_across_instances(self) -> None:
         assert _Probe().template_identity == _Probe().template_identity

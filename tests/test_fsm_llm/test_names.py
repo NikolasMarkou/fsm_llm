@@ -156,15 +156,17 @@ class TestRegisterAndResolve:
         first.register("a", _Thing())
         assert "a" not in second
 
-    @pytest.mark.parametrize("bad", ["", "   ", "\t"])
-    def test_a_blank_name_is_refused(self, bad):
-        with pytest.raises(ValueError):
-            NameRegistry("demo").register(bad, _Thing())
+    def test_a_blank_name_is_refused(self, subtests):
+        for bad in ["", "   ", "\t"]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValueError):
+                    NameRegistry("demo").register(bad, _Thing())
 
-    @pytest.mark.parametrize("bad", [None, 3, b"a"])
-    def test_a_non_string_name_is_refused(self, bad):
-        with pytest.raises(TypeError):
-            NameRegistry("demo").register(bad, _Thing())  # type: ignore[arg-type]
+    def test_a_non_string_name_is_refused(self, subtests):
+        for bad in [None, 3, b"a"]:
+            with subtests.test(bad=bad):
+                with pytest.raises(TypeError):
+                    NameRegistry("demo").register(bad, _Thing())  # type: ignore[arg-type]
 
 
 class TestCollisions:
@@ -575,14 +577,17 @@ def _module_level_registries(tree: ast.Module) -> set[str]:
 
 
 class TestNamespaces:
-    @pytest.mark.parametrize("namespace", sorted(NAMESPACES))
-    def test_each_listed_namespace_is_a_registry_of_that_name(self, namespace):
-        path, attribute, sources = NAMESPACES[namespace]
-        module = importlib.import_module("fsm_llm." + path[:-3].replace("/", "."))
-        registry = getattr(module, attribute)
-        assert isinstance(registry, NameRegistry)
-        assert registry.namespace == namespace
-        assert sources
+    def test_each_listed_namespace_is_a_registry_of_that_name(self, subtests):
+        for namespace in sorted(NAMESPACES):
+            with subtests.test(namespace=namespace):
+                path, attribute, sources = NAMESPACES[namespace]
+                module = importlib.import_module(
+                    "fsm_llm." + path[:-3].replace("/", ".")
+                )
+                registry = getattr(module, attribute)
+                assert isinstance(registry, NameRegistry)
+                assert registry.namespace == namespace
+                assert sources
 
     def test_every_module_level_registry_in_src_is_listed(self):
         found: dict[str, str] = {}

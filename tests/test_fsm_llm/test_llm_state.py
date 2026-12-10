@@ -265,9 +265,8 @@ class TestCompletionStateDefinition:
         with pytest.raises(ValidationError):
             config.tools = None
 
-    @pytest.mark.parametrize(
-        "completion, message",
-        [
+    def test_config_rules(self, subtests):
+        for completion, message in [
             ({}, "exactly one"),
             ({"tools": [_ADD], "response_format_key": "_f"}, "exactly one"),
             ({"tools": []}, "at least 1"),
@@ -288,20 +287,19 @@ class TestCompletionStateDefinition:
             ({"tools": [_ADD], "result_key": "agent_trace"}, "public"),
             ({"tools": [_ADD], "result_key": "  "}, "public"),
             ({"tools": [_ADD], "tool_turn": True}, "Extra inputs"),
-        ],
-    )
-    def test_config_rules(self, completion: dict[str, Any], message: str):
-        with pytest.raises(ValidationError, match=message):
-            LLMStateConfig(**completion)
+        ]:
+            with subtests.test(completion=completion, message=message):
+                with pytest.raises(ValidationError, match=message):
+                    LLMStateConfig(**completion)
 
-    @pytest.mark.parametrize("choice", ["auto", "required", "none", "add"])
-    def test_tool_choice_accepts_keywords_and_declared_names(self, choice: str):
-        config = LLMStateConfig(tools=[_ADD], tool_choice=choice)
-        assert config.tool_choice == choice
+    def test_tool_choice_accepts_keywords_and_declared_names(self, subtests):
+        for choice in ["auto", "required", "none", "add"]:
+            with subtests.test(choice=choice):
+                config = LLMStateConfig(tools=[_ADD], tool_choice=choice)
+                assert config.tool_choice == choice
 
-    @pytest.mark.parametrize(
-        "field, value",
-        [
+    def test_state_refuses_another_extraction_channel(self, subtests):
+        for field, value in [
             (
                 "field_extractions",
                 [
@@ -327,13 +325,12 @@ class TestCompletionStateDefinition:
             ),
             ("required_context_keys", ["answer"]),
             ("extraction_instructions", "Extract the answer."),
-        ],
-    )
-    def test_state_refuses_another_extraction_channel(self, field: str, value: Any):
-        fsm = _tool_fsm()
-        fsm["states"]["call_model"][field] = value
-        with pytest.raises(ValidationError, match="cannot also declare"):
-            FSMDefinition(**fsm)
+        ]:
+            with subtests.test(field=field, value=value):
+                fsm = _tool_fsm()
+                fsm["states"]["call_model"][field] = value
+                with pytest.raises(ValidationError, match="cannot also declare"):
+                    FSMDefinition(**fsm)
 
     def test_terminal_completion_state_is_refused(self):
         fsm = _tool_fsm()
@@ -398,23 +395,20 @@ class TestToolExchange:
         )
         assert tool_exchange("", [call], ["0"])[0]["content"] is None
 
-    @pytest.mark.parametrize(
-        "calls, results",
-        [
+    def test_refuses_what_it_cannot_pair(self, subtests):
+        for calls, results in [
             ([], []),
             ([{"id": "c", "name": "add", "arguments": {}}], []),
             ([{"id": "c", "name": "", "arguments": {}}], ["0"]),
             ([{"id": "c", "name": "add", "arguments": "{}"}], ["0"]),
             ([{"id": "c", "name": "add", "arguments": {}}], [0]),
-        ],
-    )
-    def test_refuses_what_it_cannot_pair(self, calls: list[Any], results: list[Any]):
-        with pytest.raises(ValueError):
-            tool_exchange(None, calls, results)
+        ]:
+            with subtests.test(calls=calls, results=results):
+                with pytest.raises(ValueError):
+                    tool_exchange(None, calls, results)
 
-    @pytest.mark.parametrize(
-        "transcript",
-        [
+    def test_check_refuses_an_unpaired_transcript(self, subtests):
+        for transcript in [
             [
                 {
                     "role": "assistant",
@@ -442,11 +436,10 @@ class TestToolExchange:
             [{"role": "user", "content": "hi"}, "not a message"],
             [{"role": "narrator", "content": "hi"}],
             [{"role": "assistant", "content": None, "tool_calls": "add"}],
-        ],
-    )
-    def test_check_refuses_an_unpaired_transcript(self, transcript: list[Any]):
-        with pytest.raises(LLMResponseError):
-            check_tool_transcript(transcript)
+        ]:
+            with subtests.test(transcript=transcript):
+                with pytest.raises(LLMResponseError):
+                    check_tool_transcript(transcript)
 
 
 # --------------------------------------------------------------
@@ -684,16 +677,17 @@ class TestStructuredTurn:
         assert step.state_after == "done"
         assert api.get_data(conv_id)[_RESULT]["text"] == '{"answer": "5"}'
 
-    @pytest.mark.parametrize("value", [None, {}, "json"])
-    def test_missing_response_format_is_refused(self, value: Any):
-        llm = _ScriptedLLM(final_reply("never sent"))
-        api = _api(_structured_fsm(), llm)
-        conv_id = _start(api)
-        _to_call_model(api, conv_id)
-        api.update_context(conv_id, {"_answer_format": value})
-        with pytest.raises(LLMResponseError, match="response format"):
-            api.advance(conv_id)
-        assert llm.requests == []
+    def test_missing_response_format_is_refused(self, subtests):
+        for value in [None, {}, "json"]:
+            with subtests.test(value=value):
+                llm = _ScriptedLLM(final_reply("never sent"))
+                api = _api(_structured_fsm(), llm)
+                conv_id = _start(api)
+                _to_call_model(api, conv_id)
+                api.update_context(conv_id, {"_answer_format": value})
+                with pytest.raises(LLMResponseError, match="response format"):
+                    api.advance(conv_id)
+                assert llm.requests == []
 
 
 class TestOwnedKeysAreNeverMinted:
@@ -1005,9 +999,8 @@ class TestTranscriptPairingIsExact:
     def _result(call_id: Any, content: Any = "1") -> dict[str, Any]:
         return {"role": "tool", "tool_call_id": call_id, "content": content}
 
-    @pytest.mark.parametrize(
-        "case",
-        [
+    def test_refused(self, subtests):
+        for case in [
             "duplicate ids",
             "missing ids",
             "empty ids",
@@ -1019,45 +1012,49 @@ class TestTranscriptPairingIsExact:
             "arguments as a dict",
             "call without a name",
             "user content None",
-        ],
-    )
-    def test_refused(self, case: str):
-        tc = _call
-        transcripts = {
-            "duplicate ids": self._round(
-                [tc("add", "{}", "a"), tc("add", "{}", "a")],
-                [self._result("a"), self._result("a", "2")],
-            ),
-            "missing ids": self._round(
-                [{"type": "function", "function": {"name": "add", "arguments": "{}"}}],
-                [{"role": "tool", "content": "1"}],
-            ),
-            "empty ids": self._round([tc("add", "{}", "")], [self._result("")]),
-            "int id answered by its str": self._round(
-                [{**tc("add", "{}"), "id": 1}], [self._result("1")]
-            ),
-            "None id answered by 'None'": self._round(
-                [{**tc("add", "{}"), "id": None}], [self._result("None")]
-            ),
-            "dict tool content": self._round(
-                [tc("add", "{}", "a")], [self._result("a", {"x": 1})]
-            ),
-            "None tool content": self._round(
-                [tc("add", "{}", "a")], [self._result("a", None)]
-            ),
-            "call without a function": self._round(
-                [{"id": "a", "type": "function"}], [self._result("a")]
-            ),
-            "arguments as a dict": self._round(
-                [tc("add", {"a": 1}, "a")], [self._result("a")]
-            ),
-            "call without a name": self._round(
-                [tc("", "{}", "a")], [self._result("a")]
-            ),
-            "user content None": [{"role": "user", "content": None}],
-        }
-        with pytest.raises(LLMResponseError):
-            check_tool_transcript(transcripts[case])
+        ]:
+            with subtests.test(case=case):
+                tc = _call
+                transcripts = {
+                    "duplicate ids": self._round(
+                        [tc("add", "{}", "a"), tc("add", "{}", "a")],
+                        [self._result("a"), self._result("a", "2")],
+                    ),
+                    "missing ids": self._round(
+                        [
+                            {
+                                "type": "function",
+                                "function": {"name": "add", "arguments": "{}"},
+                            }
+                        ],
+                        [{"role": "tool", "content": "1"}],
+                    ),
+                    "empty ids": self._round([tc("add", "{}", "")], [self._result("")]),
+                    "int id answered by its str": self._round(
+                        [{**tc("add", "{}"), "id": 1}], [self._result("1")]
+                    ),
+                    "None id answered by 'None'": self._round(
+                        [{**tc("add", "{}"), "id": None}], [self._result("None")]
+                    ),
+                    "dict tool content": self._round(
+                        [tc("add", "{}", "a")], [self._result("a", {"x": 1})]
+                    ),
+                    "None tool content": self._round(
+                        [tc("add", "{}", "a")], [self._result("a", None)]
+                    ),
+                    "call without a function": self._round(
+                        [{"id": "a", "type": "function"}], [self._result("a")]
+                    ),
+                    "arguments as a dict": self._round(
+                        [tc("add", {"a": 1}, "a")], [self._result("a")]
+                    ),
+                    "call without a name": self._round(
+                        [tc("", "{}", "a")], [self._result("a")]
+                    ),
+                    "user content None": [{"role": "user", "content": None}],
+                }
+                with pytest.raises(LLMResponseError):
+                    check_tool_transcript(transcripts[case])
 
     def test_reordered_results_with_distinct_ids_still_pass(self):
         check_tool_transcript(
@@ -1229,15 +1226,16 @@ class TestResponseTemperature:
             api.start_conversation()
         assert provider.calls[0]["temperature"] == 0.4
 
-    @pytest.mark.parametrize("bad", [True, "hot", 3.0, -0.1])
-    def test_a_bad_value_fails_the_turn(self, bad):
-        api = API.from_definition(
-            self._speaking_fsm(), llm_interface=LiteLLMInterface("gpt-4o")
-        )
-        with _Provider(_reply('{"message": "hi"}')) as provider:
-            with pytest.raises((FSMError, ValidationError)):
-                api.start_conversation({CONTEXT_KEY_RESPONSE_TEMPERATURE: bad})
-        assert provider.calls == []
+    def test_a_bad_value_fails_the_turn(self, subtests):
+        for bad in [True, "hot", 3.0, -0.1]:
+            with subtests.test(bad=bad):
+                api = API.from_definition(
+                    self._speaking_fsm(), llm_interface=LiteLLMInterface("gpt-4o")
+                )
+                with _Provider(_reply('{"message": "hi"}')) as provider:
+                    with pytest.raises((FSMError, ValidationError)):
+                        api.start_conversation({CONTEXT_KEY_RESPONSE_TEMPERATURE: bad})
+                assert provider.calls == []
 
 
 class TestSecondsExemptStatesAreStatesOfTheDefinition:

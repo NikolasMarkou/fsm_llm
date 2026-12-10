@@ -82,9 +82,8 @@ def _run(exe: FsmBodyExecutable, **context: Any):
 
 
 class TestTheTerminalResultIsTheRunResult:
-    @pytest.mark.parametrize(
-        ("declared", "status", "reason"),
-        [
+    def test_the_declared_result_is_projected(self, subtests):
+        for declared, status, reason in [
             ({"status": "ok"}, Status.OK, None),
             ({"status": "failed"}, Status.FAILED, None),
             (
@@ -97,11 +96,10 @@ class TestTheTerminalResultIsTheRunResult:
                 Status.FAILED,
                 Reason.PROVIDER_ERROR,
             ),
-        ],
-    )
-    def test_the_declared_result_is_projected(self, declared, status, reason):
-        result = _run(_executable(_two_ends(declared)))
-        assert (result.status, result.reason) == (status, reason)
+        ]:
+            with subtests.test(declared=declared, status=status, reason=reason):
+                result = _run(_executable(_two_ends(declared)))
+                assert (result.status, result.reason) == (status, reason)
 
     def test_a_terminal_state_with_no_result_is_ok(self):
         result = _run(_executable(_two_ends(None)))
@@ -273,25 +271,31 @@ class TestPrivatePrimitives:
             "out_public": "public:why",
         }
 
-    @pytest.mark.parametrize(
-        "where", ["context", "mounted", "mounted beside context tools", "executable"]
-    )
-    def test_a_name_on_both_sides_is_refused_before_anything_runs(self, where: str):
-        seen: list[str] = []
-        exe = _applying("hidden", private=_registry_of("hidden", seen=seen))
-        registry = ExecutableRegistry()
-        other: dict[str, Any] = {"registry": registry}
-        if where == "context":
-            other = {"tools": _registry_of("hidden", seen=seen)}
-        elif where.startswith("mounted"):
-            registry.mount_tools(_registry_of("hidden", seen=seen))
-            if where != "mounted":
-                other["tools"] = _registry_of("public")
-        else:
-            registry.add_document({**_envelope(_two_ends(None)), "id": "hidden"})
-        with pytest.raises(NameCollisionError, match="hidden"):
-            _run(exe, **other)
-        assert seen == []
+    def test_a_name_on_both_sides_is_refused_before_anything_runs(self, subtests):
+        for where in [
+            "context",
+            "mounted",
+            "mounted beside context tools",
+            "executable",
+        ]:
+            with subtests.test(where=where):
+                seen: list[str] = []
+                exe = _applying("hidden", private=_registry_of("hidden", seen=seen))
+                registry = ExecutableRegistry()
+                other: dict[str, Any] = {"registry": registry}
+                if where == "context":
+                    other = {"tools": _registry_of("hidden", seen=seen)}
+                elif where.startswith("mounted"):
+                    registry.mount_tools(_registry_of("hidden", seen=seen))
+                    if where != "mounted":
+                        other["tools"] = _registry_of("public")
+                else:
+                    registry.add_document(
+                        {**_envelope(_two_ends(None)), "id": "hidden"}
+                    )
+                with pytest.raises(NameCollisionError, match="hidden"):
+                    _run(exe, **other)
+                assert seen == []
 
 
 class TestTheUnionOfPrivateAndSharedTools:

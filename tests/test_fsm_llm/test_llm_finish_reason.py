@@ -116,16 +116,17 @@ def _field(content: str, finish: str | None, field_type: str = "list") -> Any:
 
 
 class TestFinishReasonLandsOnCompletionResponse:
-    @pytest.mark.parametrize("finish", ["length", "stop", "tool_calls"])
-    def test_final_reply_carries_the_provider_reason(self, finish):
-        llm = LiteLLMInterface("gpt-4o")
-        with _Provider(_reply("hello", finish)):
-            out = llm.complete(
-                CompletionRequest(messages=[{"role": "user", "content": "hi"}])
-            )
-        assert out.kind == "final"
-        assert out.finish_reason == finish
-        assert out.truncated is (finish == "length")
+    def test_final_reply_carries_the_provider_reason(self, subtests):
+        for finish in ["length", "stop", "tool_calls"]:
+            with subtests.test(finish=finish):
+                llm = LiteLLMInterface("gpt-4o")
+                with _Provider(_reply("hello", finish)):
+                    out = llm.complete(
+                        CompletionRequest(messages=[{"role": "user", "content": "hi"}])
+                    )
+                assert out.kind == "final"
+                assert out.finish_reason == finish
+                assert out.truncated is (finish == "length")
 
     def test_tool_call_turn_carries_it(self):
         message = Message(
@@ -337,25 +338,24 @@ class TestSalvagedCutReplyIsFlagged:
                 ResponseGenerationRequest(system_prompt="s", user_message="u")
             )
 
-    @pytest.mark.parametrize(
-        "content, shipped",
-        [
-            (
-                '{"message": "Use the config {\\"retries\\": 3} and then step two is',
-                "Use the config {\\",
-            ),
-            ('[{"message": "a"}, {"mess', "a"),
-            ('{"message": "a", "note": {"x": 1', "a"),
-            (_CUT_PROSE, _CUT_PROSE),
-        ],
-        ids=["nested-object", "cut-array", "whole-message", "prose"],
-    )
-    def test_a_partial_text_shipped_from_a_cut_reply_carries_truncated(
-        self, content, shipped
-    ):
-        out = self._response(content, "length")
-        assert out.message == shipped
-        assert out.truncated is True
+    def test_a_partial_text_shipped_from_a_cut_reply_carries_truncated(self, subtests):
+        for case_id, (content, shipped) in zip(
+            ["nested-object", "cut-array", "whole-message", "prose"],
+            [
+                (
+                    '{"message": "Use the config {\\"retries\\": 3} and then step two is',
+                    "Use the config {\\",
+                ),
+                ('[{"message": "a"}, {"mess', "a"),
+                ('{"message": "a", "note": {"x": 1', "a"),
+                (_CUT_PROSE, _CUT_PROSE),
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, content=content, shipped=shipped):
+                out = self._response(content, "length")
+                assert out.message == shipped
+                assert out.truncated is True
 
     def test_the_same_reply_without_a_cut_is_not_flagged(self):
         out = self._response('{"message": "a", "note": {"x": 1', "stop")

@@ -47,9 +47,10 @@ class TestIdentity:
 
 
 class TestRunResult:
-    @pytest.mark.parametrize("status", list(Status))
-    def test_success_is_a_property_of_status(self, status):
-        assert RunResult(status=status).success is (status is Status.OK)
+    def test_success_is_a_property_of_status(self, subtests):
+        for status in list(Status):
+            with subtests.test(status=status):
+                assert RunResult(status=status).success is (status is Status.OK)
 
     def test_success_is_not_a_constructor_argument(self):
         with pytest.raises(ValidationError):
@@ -87,14 +88,17 @@ class TestRunResult:
         assert result.status is Status.ABORTED
         assert result.reason is Reason.CANCELLED
 
-    @pytest.mark.parametrize(
-        ("field", "value"),
-        [("status", "bogus"), ("reason", "bogus"), ("status", None), ("status", 3)],
-    )
-    def test_a_value_outside_the_vocabulary_raises(self, field, value):
-        data = {"status": "ok", field: value}
-        with pytest.raises(ValidationError):
-            RunResult(**data)
+    def test_a_value_outside_the_vocabulary_raises(self, subtests):
+        for field, value in [
+            ("status", "bogus"),
+            ("reason", "bogus"),
+            ("status", None),
+            ("status", 3),
+        ]:
+            with subtests.test(field=field, value=value):
+                data = {"status": "ok", field: value}
+                with pytest.raises(ValidationError):
+                    RunResult(**data)
 
     def test_frozen(self):
         result = RunResult(status=Status.OK, answer="a")
@@ -171,11 +175,12 @@ class TestAsRunResult:
 
         assert results.as_run_result(Own()) is projected
 
-    @pytest.mark.parametrize(
-        "value", ["text", None, 3, object()], ids=["str", "none", "int", "object"]
-    )
-    def test_anything_else_is_none(self, value):
-        assert results.as_run_result(value) is None
+    def test_anything_else_is_none(self, subtests):
+        for case_id, value in zip(
+            ["str", "none", "int", "object"], ["text", None, 3, object()], strict=True
+        ):
+            with subtests.test(msg=case_id, value=value):
+                assert results.as_run_result(value) is None
 
     def test_an_object_that_merely_has_an_answer_is_none(self):
         class Duck:

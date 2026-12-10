@@ -202,27 +202,32 @@ class TestTheRequestRecord:
             step.state_after == "done"
         )  # the success edge fired on the standing record
 
-    @pytest.mark.parametrize(
-        "stale",
-        [
-            {"status": "ok", "state": "first", "reason": None},
-            {"status": "running", "state": "first", "mode": "frame"},
-            "ok",
-            ["ok"],
-        ],
-        ids=["final-of-another-state", "running-of-another-state", "text", "list"],
-    )
-    async def test_a_value_that_is_not_a_record_of_this_state_is_replaced(self, stale):
+    async def test_a_value_that_is_not_a_record_of_this_state_is_replaced(
+        self, subtests
+    ):
         """Two call states share the default key: the first one's record (or any value that is
         not a record of ``work``) is not an answer for ``work``. Kills (D-025): the executor
         skipping on any non-None value."""
-        api, cid, frame, resolver, _ = await _at_the_call()
-        api.fsm_manager.update_conversation_context(frame, {"call_result": stale})
-        await api.aadvance(cid)
-        # the executor asks, and settle asks again when it pushes the child
-        assert resolver.asked and {t for t, _ in resolver.asked} == {_TARGET}
-        record = _record(api, frame)
-        assert record["status"] == "running" and record["state"] == "work"
+        for case_id, stale in zip(
+            ["final-of-another-state", "running-of-another-state", "text", "list"],
+            [
+                {"status": "ok", "state": "first", "reason": None},
+                {"status": "running", "state": "first", "mode": "frame"},
+                "ok",
+                ["ok"],
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, stale=stale):
+                api, cid, frame, resolver, _ = await _at_the_call()
+                api.fsm_manager.update_conversation_context(
+                    frame, {"call_result": stale}
+                )
+                await api.aadvance(cid)
+                # the executor asks, and settle asks again when it pushes the child
+                assert resolver.asked and {t for t, _ in resolver.asked} == {_TARGET}
+                record = _record(api, frame)
+                assert record["status"] == "running" and record["state"] == "work"
 
     async def test_a_final_record_stamped_by_this_state_stands(self):
         api, cid, frame, resolver, _ = await _at_the_call()
@@ -244,31 +249,29 @@ class TestTheRequestRecord:
 
 
 class TestChoose:
-    @pytest.mark.parametrize(
-        ("picked", "fallback", "want"),
-        [
+    async def test_the_listed_value_or_the_fallback_is_called(self, subtests):
+        for picked, fallback, want in [
             ("reasoning.deductive", None, "reasoning.deductive"),
             ("reasoning.analytical", "reasoning.deductive", "reasoning.analytical"),
             ("not.in.the.list", "reasoning.deductive", "reasoning.deductive"),
             (None, "reasoning.deductive", "reasoning.deductive"),
             (["reasoning.analytical"], "reasoning.deductive", "reasoning.deductive"),
-        ],
-    )
-    async def test_the_listed_value_or_the_fallback_is_called(
-        self, picked, fallback, want
-    ):
-        config = {k: v for k, v in _call().items() if k != "target"}
-        config["choose"] = _choose(**({"fallback": fallback} if fallback else {}))
-        resolver = _Resolver("reasoning.analytical", "reasoning.deductive")
-        context = {} if picked is None else {"picked": picked}
-        api, cid, frame, *_ = await _at_the_call(
-            config, context=context, resolver=resolver
-        )
-        await api.aadvance(cid)
-        record = _record(api, frame)
-        assert record["status"] == "running" and record["target"] == want
-        assert resolver.asked[0] == (want, frame)
-        assert {t for t, _ in resolver.asked} == {want}  # never another id
+        ]:
+            with subtests.test(picked=picked, fallback=fallback, want=want):
+                config = {k: v for k, v in _call().items() if k != "target"}
+                config["choose"] = _choose(
+                    **({"fallback": fallback} if fallback else {})
+                )
+                resolver = _Resolver("reasoning.analytical", "reasoning.deductive")
+                context = {} if picked is None else {"picked": picked}
+                api, cid, frame, *_ = await _at_the_call(
+                    config, context=context, resolver=resolver
+                )
+                await api.aadvance(cid)
+                record = _record(api, frame)
+                assert record["status"] == "running" and record["target"] == want
+                assert resolver.asked[0] == (want, frame)
+                assert {t for t, _ in resolver.asked} == {want}  # never another id
 
     async def test_a_value_outside_the_list_with_no_fallback_fails_the_call(self):
         """Kills: an executor that calls whatever the key holds."""
@@ -285,52 +288,72 @@ class TestChoose:
 
 
 class TestRefusals:
-    @pytest.mark.parametrize(
-        ("config", "context", "resolver", "reason", "target", "identity"),
-        [
-            # an id the resolver does not know
-            (
-                _call(target="no.such.id"),
-                {},
-                _Resolver(),
-                "unknown_target",
-                "no.such.id",
-                None,
-            ),
-            # a declared input the context does not hold
-            (
-                _call(inputs=["absent"]),
-                {},
-                _Resolver(),
-                "inputs_missing",
-                _TARGET,
-                "set",
-            ),
-            # a declared input that is None
-            (_call(), {"topic": None}, _Resolver(), "inputs_missing", _TARGET, "set"),
-        ],
-        ids=["unknown-target", "input-absent", "input-none"],
-    )
     async def test_each_refusal_lands_in_the_same_turn_and_takes_the_failure_edge(
-        self, config, context, resolver, reason, target, identity
+        self, subtests
     ):
         """The final record is written in Pass 1, so the same turn's evaluation sees it.
         Kills: a refusal that waits for the next turn, one that stays, a wrong reason."""
-        api, cid, frame, *_ = await _at_the_call(
-            config, context=context, resolver=resolver
-        )
-        step = await api.aadvance(cid)
-        record = _record(api, frame)
-        assert record == {
-            "status": "failed",
-            "state": "work",
-            "reason": reason,
-            "target": target,
-            "template_identity": None if identity is None else f"template:{target}",
-            "instance_identity": None if identity is None else f"instance:{target}",
-        }
-        assert (step.state_before, step.state_after) == ("work", "apology")
-        assert api.get_stack_depth(cid) == 1  # a refusal pushes nothing
+        for case_id, (config, context, resolver, reason, target, identity) in zip(
+            ["unknown-target", "input-absent", "input-none"],
+            [
+                # an id the resolver does not know
+                (
+                    _call(target="no.such.id"),
+                    {},
+                    _Resolver(),
+                    "unknown_target",
+                    "no.such.id",
+                    None,
+                ),
+                # a declared input the context does not hold
+                (
+                    _call(inputs=["absent"]),
+                    {},
+                    _Resolver(),
+                    "inputs_missing",
+                    _TARGET,
+                    "set",
+                ),
+                # a declared input that is None
+                (
+                    _call(),
+                    {"topic": None},
+                    _Resolver(),
+                    "inputs_missing",
+                    _TARGET,
+                    "set",
+                ),
+            ],
+            strict=True,
+        ):
+            with subtests.test(
+                msg=case_id,
+                config=config,
+                context=context,
+                resolver=resolver,
+                reason=reason,
+                target=target,
+                identity=identity,
+            ):
+                api, cid, frame, *_ = await _at_the_call(
+                    config, context=context, resolver=resolver
+                )
+                step = await api.aadvance(cid)
+                record = _record(api, frame)
+                assert record == {
+                    "status": "failed",
+                    "state": "work",
+                    "reason": reason,
+                    "target": target,
+                    "template_identity": None
+                    if identity is None
+                    else f"template:{target}",
+                    "instance_identity": None
+                    if identity is None
+                    else f"instance:{target}",
+                }
+                assert (step.state_before, step.state_after) == ("work", "apology")
+                assert api.get_stack_depth(cid) == 1  # a refusal pushes nothing
 
     async def test_a_refusal_is_final_and_the_next_visit_skips_it(self):
         api, cid, frame, resolver, _ = await _at_the_call(_call(target="no.such.id"))

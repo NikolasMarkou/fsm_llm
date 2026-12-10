@@ -453,15 +453,16 @@ class TestWorkingMemoryFromDictValidation:
     ``ValueError`` that names the buffer / key.
     """
 
-    @pytest.mark.parametrize(
-        "bad_body", ["not-a-dict", None, [1, 2, 3]], ids=["str", "None", "list"]
-    )
-    def test_non_dict_buffer_body_raises_naming_the_buffer(self, bad_body):
-        with pytest.raises(ValueError) as excinfo:
-            WorkingMemory.from_dict({"core": bad_body})
-        message = str(excinfo.value)
-        assert "'core'" in message
-        assert type(bad_body).__name__ in message
+    def test_non_dict_buffer_body_raises_naming_the_buffer(self, subtests):
+        for case_id, bad_body in zip(
+            ["str", "None", "list"], ["not-a-dict", None, [1, 2, 3]], strict=True
+        ):
+            with subtests.test(msg=case_id, bad_body=bad_body):
+                with pytest.raises(ValueError) as excinfo:
+                    WorkingMemory.from_dict({"core": bad_body})
+                message = str(excinfo.value)
+                assert "'core'" in message
+                assert type(bad_body).__name__ in message
 
     def test_none_body_does_not_become_an_empty_buffer(self):
         """The exact simpler alternative D-001 rejects: silently treating
@@ -484,24 +485,23 @@ class TestWorkingMemoryFromDictValidation:
         with pytest.raises(ValueError, match="_hidden_buffers"):
             WorkingMemory.from_dict({"core": {}, "_hidden_buffers": {"m": 1}})
 
-    @pytest.mark.parametrize(
-        "collection",
-        [
-            ["metadata", "audit"],
-            ("metadata", "audit"),
-            {"metadata", "audit"},
-            frozenset({"metadata", "audit"}),
-        ],
-        ids=["list", "tuple", "set", "frozenset"],
-    )
-    def test_accepted_collection_types_round_trip_to_the_same_frozenset(
-        self, collection
-    ):
-        memory = WorkingMemory.from_dict(
-            {"core": {"k": 1}, "_hidden_buffers": collection}
-        )
-        assert memory._hidden_buffers == frozenset({"metadata", "audit"})
-        assert memory.get("core", "k") == 1
+    def test_accepted_collection_types_round_trip_to_the_same_frozenset(self, subtests):
+        for case_id, collection in zip(
+            ["list", "tuple", "set", "frozenset"],
+            [
+                ["metadata", "audit"],
+                ("metadata", "audit"),
+                {"metadata", "audit"},
+                frozenset({"metadata", "audit"}),
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, collection=collection):
+                memory = WorkingMemory.from_dict(
+                    {"core": {"k": 1}, "_hidden_buffers": collection}
+                )
+                assert memory._hidden_buffers == frozenset({"metadata", "audit"})
+                assert memory.get("core", "k") == 1
 
     def test_validation_happens_before_construction(self):
         """A malformed body must not leave a half-built instance behind: the

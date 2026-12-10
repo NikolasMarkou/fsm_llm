@@ -29,9 +29,8 @@ def _warnings_of(fn) -> tuple[object, list[str]]:
 
 
 class TestCosineSimilarity:
-    @pytest.mark.parametrize(
-        ("a", "b", "expected"),
-        [
+    def test_values(self, subtests):
+        for a, b, expected in [
             ([1.0, 0.0], [1.0, 0.0], 1.0),
             ([1.0, 0.0], [0.0, 1.0], 0.0),
             ([1.0, 0.0], [-1.0, 0.0], -1.0),
@@ -39,10 +38,9 @@ class TestCosineSimilarity:
             ([1.0, 1.0], [0.0, 0.0], 0.0),
             ([], [], 0.0),
             ([3.0, 4.0], [6.0, 8.0], 1.0),
-        ],
-    )
-    def test_values(self, a, b, expected):
-        assert llm.cosine_similarity(a, b) == pytest.approx(expected)
+        ]:
+            with subtests.test(a=a, b=b, expected=expected):
+                assert llm.cosine_similarity(a, b) == pytest.approx(expected)
 
     def test_different_widths_score_zero_with_one_warning(self):
         score, captured = _warnings_of(

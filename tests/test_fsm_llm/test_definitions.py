@@ -146,24 +146,26 @@ def _with_rules(rules: dict[str, Any]) -> dict[str, Any]:
 class TestValidationRuleBoundsAreTypedAtLoad:
     """F-DV-02: a mistyped min_value / max_value no longer disables the check."""
 
-    @pytest.mark.parametrize("key", ["min_value", "max_value"])
-    @pytest.mark.parametrize("bad", ["eighteen", None, True, [1], {"x": 1}, "nan"])
-    def test_a_non_numeric_bound_is_refused(self, key, bad):
-        with pytest.raises(ValueError, match=key):
-            FieldExtractionConfig(
-                field_name="age",
-                extraction_instructions="the age",
-                validation_rules={key: bad},
-            )
+    def test_a_non_numeric_bound_is_refused(self, subtests):
+        for key in ["min_value", "max_value"]:
+            for bad in ["eighteen", None, True, [1], {"x": 1}, "nan"]:
+                with subtests.test(key=key, bad=bad):
+                    with pytest.raises(ValueError, match=key):
+                        FieldExtractionConfig(
+                            field_name="age",
+                            extraction_instructions="the age",
+                            validation_rules={key: bad},
+                        )
 
-    @pytest.mark.parametrize("good", [18, 18.5, "18", "-0.5", 0])
-    def test_a_numeric_bound_still_loads(self, good):
-        config = FieldExtractionConfig(
-            field_name="age",
-            extraction_instructions="the age",
-            validation_rules={"min_value": good, "max_value": good},
-        )
-        assert config.validation_rules == {"min_value": good, "max_value": good}
+    def test_a_numeric_bound_still_loads(self, subtests):
+        for good in [18, 18.5, "18", "-0.5", 0]:
+            with subtests.test(good=good):
+                config = FieldExtractionConfig(
+                    field_name="age",
+                    extraction_instructions="the age",
+                    validation_rules={"min_value": good, "max_value": good},
+                )
+                assert config.validation_rules == {"min_value": good, "max_value": good}
 
     def test_loader_and_validator_agree_on_the_bad_bound(self):
         data = _with_rules({"min_value": "eighteen"})
@@ -243,11 +245,12 @@ class TestFsmIdIgnoresDefaults:
     every optional field added to the models (``completion``) re-ided every
     FSM. It now hashes ``model_dump(exclude_defaults=True)``."""
 
-    @pytest.mark.parametrize("path", sorted(_E1F63A9_IDS))
-    def test_example_ids_did_not_move_with_the_new_fields(self, path: str):
-        raw = json.loads((_REPO / path).read_text(encoding="utf-8"))
-        _, fsm_id = API.process_fsm_definition(raw)
-        assert fsm_id == _E1F63A9_IDS[path]
+    def test_example_ids_did_not_move_with_the_new_fields(self, subtests):
+        for path in sorted(_E1F63A9_IDS):
+            with subtests.test(path=path):
+                raw = json.loads((_REPO / path).read_text(encoding="utf-8"))
+                _, fsm_id = API.process_fsm_definition(raw)
+                assert fsm_id == _E1F63A9_IDS[path]
 
     def test_an_explicit_default_and_an_omitted_field_hash_the_same(self):
         omitted = _tool_fsm()
@@ -410,15 +413,16 @@ class TestDeeplyNestedDataNeverRaisesRecursionError:
 
         assert result.is_valid, result.errors
 
-    @pytest.mark.parametrize("seed", range(40))
     def test_the_iterative_walk_equals_the_recursive_one_on_shallow_trees(
-        self, seed: int
+        self, subtests
     ):
-        tree = _random_tree(random.Random(seed), depth=5)
+        for seed in range(40):
+            with subtests.test(seed=seed):
+                tree = _random_tree(random.Random(seed), depth=5)
 
-        assert [id(m) for m in _models_in(tree)] == [
-            id(m) for m in _recursive_models_in(tree)
-        ]
+                assert [id(m) for m in _models_in(tree)] == [
+                    id(m) for m in _recursive_models_in(tree)
+                ]
 
     def test_a_cycle_ends_and_a_shared_container_is_walked_once(self):
         first, second = _Model(n=1), _Model(n=2)

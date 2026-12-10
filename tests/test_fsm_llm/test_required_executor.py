@@ -300,41 +300,53 @@ class TestTheListForm:
             )
         assert results[0] == results[1]
 
-    @pytest.mark.parametrize("build", [_build_api, _build_manager, _build_pipeline])
-    def test_two_executors_of_one_kind_collide(self, build):
-        with pytest.raises(NameCollisionError):
-            build([ex.ConversationExecutor(), ex.ConversationExecutor()])
+    def test_two_executors_of_one_kind_collide(self, subtests):
+        for build in [_build_api, _build_manager, _build_pipeline]:
+            with subtests.test(build=build):
+                with pytest.raises(NameCollisionError):
+                    build([ex.ConversationExecutor(), ex.ConversationExecutor()])
 
-    @pytest.mark.parametrize("build", [_build_api, _build_manager, _build_pipeline])
-    def test_an_executor_with_no_kind_is_refused_with_its_index(self, build):
-        with pytest.raises(TypeError, match=r"executors\[1\].*kind"):
-            build([ex.ConversationExecutor(), ex.StateExecutor()])
+    def test_an_executor_with_no_kind_is_refused_with_its_index(self, subtests):
+        for build in [_build_api, _build_manager, _build_pipeline]:
+            with subtests.test(build=build):
+                with pytest.raises(TypeError, match=r"executors\[1\].*kind"):
+                    build([ex.ConversationExecutor(), ex.StateExecutor()])
 
-    @pytest.mark.parametrize("bad", ["", "  ", 3, None])
-    def test_a_kind_that_is_not_a_name_is_refused(self, bad):
-        executor = ex.StateExecutor()
-        executor.kind = bad  # type: ignore[assignment]
-        with pytest.raises(TypeError, match=r"executors\[0\].*kind"):
-            ex.check_executors([executor])
+    def test_a_kind_that_is_not_a_name_is_refused(self, subtests):
+        for bad in ["", "  ", 3, None]:
+            with subtests.test(bad=bad):
+                executor = ex.StateExecutor()
+                executor.kind = bad  # type: ignore[assignment]
+                with pytest.raises(TypeError, match=r"executors\[0\].*kind"):
+                    ex.check_executors([executor])
 
-    @pytest.mark.parametrize("build", [_build_api, _build_manager, _build_pipeline])
-    def test_an_unknown_kind_in_a_list_is_a_value_error(self, build):
-        executor = ex.StateExecutor()
-        executor.kind = "completon"
-        with pytest.raises(ValueError, match="unknown state kind 'completon'"):
-            build([executor])
+    def test_an_unknown_kind_in_a_list_is_a_value_error(self, subtests):
+        for build in [_build_api, _build_manager, _build_pipeline]:
+            with subtests.test(build=build):
+                executor = ex.StateExecutor()
+                executor.kind = "completon"
+                with pytest.raises(ValueError, match="unknown state kind 'completon'"):
+                    build([executor])
 
-    @pytest.mark.parametrize("build", [_build_api, _build_manager, _build_pipeline])
-    def test_an_entry_that_is_not_an_executor_is_refused(self, build):
-        with pytest.raises(TypeError, match=r"executors\[0\] must be a StateExecutor"):
-            build([("conversation", ex.ConversationExecutor())])
-        with pytest.raises(TypeError, match=r"executors\[0\] must be a StateExecutor"):
-            build([ex.ConversationExecutor])  # the class, not an instance
+    def test_an_entry_that_is_not_an_executor_is_refused(self, subtests):
+        for build in [_build_api, _build_manager, _build_pipeline]:
+            with subtests.test(build=build):
+                with pytest.raises(
+                    TypeError, match=r"executors\[0\] must be a StateExecutor"
+                ):
+                    build([("conversation", ex.ConversationExecutor())])
+                with pytest.raises(
+                    TypeError, match=r"executors\[0\] must be a StateExecutor"
+                ):
+                    build([ex.ConversationExecutor])  # the class, not an instance
 
-    @pytest.mark.parametrize("bad", ["conversation", b"x", 5, {1, 2}, object()])
-    def test_a_value_that_is_neither_a_mapping_nor_a_list_is_refused(self, bad):
-        with pytest.raises(TypeError, match="mapping of kind name to StateExecutor"):
-            ex.check_executors(bad)
+    def test_a_value_that_is_neither_a_mapping_nor_a_list_is_refused(self, subtests):
+        for bad in ["conversation", b"x", 5, {1, 2}, object()]:
+            with subtests.test(bad=bad):
+                with pytest.raises(
+                    TypeError, match="mapping of kind name to StateExecutor"
+                ):
+                    ex.check_executors(bad)
 
     def test_a_refused_list_leaves_the_module_table_alone(self):
         before = dict(ex._EXECUTORS.items())

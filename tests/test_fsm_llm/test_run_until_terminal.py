@@ -1007,25 +1007,31 @@ class TestRunStream:
 
 
 class TestRunArguments:
-    @pytest.mark.parametrize("max_steps", [0, -1, 1.5, True, "3", None])
-    def test_invalid_max_steps_raises_value_error(self, max_steps):
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
+    def test_invalid_max_steps_raises_value_error(self, subtests):
+        for max_steps in [0, -1, 1.5, True, "3", None]:
+            with subtests.test(max_steps=max_steps):
+                api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
 
-        with pytest.raises(ValueError, match="max_steps"):
-            api.run_until_terminal(conv_id, max_steps=max_steps)
-        with pytest.raises(ValueError, match="max_steps"):
-            api.run_until_terminal_stream(conv_id, max_steps=max_steps)
-        assert api.get_current_state(conv_id) == "collect"
+                with pytest.raises(ValueError, match="max_steps"):
+                    api.run_until_terminal(conv_id, max_steps=max_steps)
+                with pytest.raises(ValueError, match="max_steps"):
+                    api.run_until_terminal_stream(conv_id, max_steps=max_steps)
+                assert api.get_current_state(conv_id) == "collect"
 
-    @pytest.mark.parametrize("max_seconds", [0, 0.0, -1.0, float("nan")])
-    def test_invalid_max_seconds_raises_value_error(self, max_seconds):
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
+    def test_invalid_max_seconds_raises_value_error(self, subtests):
+        for max_seconds in [0, 0.0, -1.0, float("nan")]:
+            with subtests.test(max_seconds=max_seconds):
+                api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
 
-        with pytest.raises(ValueError, match="max_seconds"):
-            api.run_until_terminal(conv_id, max_steps=1, max_seconds=max_seconds)
-        with pytest.raises(ValueError, match="max_seconds"):
-            api.run_until_terminal_stream(conv_id, max_steps=1, max_seconds=max_seconds)
-        assert api.get_current_state(conv_id) == "collect"
+                with pytest.raises(ValueError, match="max_seconds"):
+                    api.run_until_terminal(
+                        conv_id, max_steps=1, max_seconds=max_seconds
+                    )
+                with pytest.raises(ValueError, match="max_seconds"):
+                    api.run_until_terminal_stream(
+                        conv_id, max_steps=1, max_seconds=max_seconds
+                    )
+                assert api.get_current_state(conv_id) == "collect"
 
     def test_max_steps_is_required(self):
         api, conv_id = _start(_trip_fsm(), _ScriptedLLM())
@@ -1137,17 +1143,20 @@ class TestSecondsExemptStates:
 
         assert reads == []
 
-    @pytest.mark.parametrize("states", ["plan", b"plan", [1], {None}, 5])
-    def test_invalid_states_raise_value_error(self, states):
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
+    def test_invalid_states_raise_value_error(self, subtests):
+        for states in ["plan", b"plan", [1], {None}, 5]:
+            with subtests.test(states=states):
+                api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
 
-        with pytest.raises(ValueError, match="seconds_exempt_states"):
-            api.run_until_terminal(conv_id, max_steps=5, seconds_exempt_states=states)
-        with pytest.raises(ValueError, match="seconds_exempt_states"):
-            api.run_until_terminal_stream(
-                conv_id, max_steps=5, seconds_exempt_states=states
-            )
-        assert api.get_current_state(conv_id) == "collect"
+                with pytest.raises(ValueError, match="seconds_exempt_states"):
+                    api.run_until_terminal(
+                        conv_id, max_steps=5, seconds_exempt_states=states
+                    )
+                with pytest.raises(ValueError, match="seconds_exempt_states"):
+                    api.run_until_terminal_stream(
+                        conv_id, max_steps=5, seconds_exempt_states=states
+                    )
+                assert api.get_current_state(conv_id) == "collect"
 
 
 _INTENTS = {
@@ -1514,20 +1523,28 @@ class TestSecondsBudgetAfterTheHook:
 class TestMaxSecondsType:
     """Review concern 5: ``max_seconds`` is checked like ``max_steps``."""
 
-    @pytest.mark.parametrize("max_seconds", [True, False, "5", [1], 1 + 2j])
-    def test_non_numbers_and_bools_raise_value_error(self, max_seconds):
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
+    def test_non_numbers_and_bools_raise_value_error(self, subtests):
+        for max_seconds in [True, False, "5", [1], 1 + 2j]:
+            with subtests.test(max_seconds=max_seconds):
+                api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
 
-        with pytest.raises(ValueError, match="max_seconds"):
-            api.run_until_terminal(conv_id, max_steps=1, max_seconds=max_seconds)
-        with pytest.raises(ValueError, match="max_seconds"):
-            api.run_until_terminal_stream(conv_id, max_steps=1, max_seconds=max_seconds)
-        assert api.get_current_state(conv_id) == "collect"
+                with pytest.raises(ValueError, match="max_seconds"):
+                    api.run_until_terminal(
+                        conv_id, max_steps=1, max_seconds=max_seconds
+                    )
+                with pytest.raises(ValueError, match="max_seconds"):
+                    api.run_until_terminal_stream(
+                        conv_id, max_steps=1, max_seconds=max_seconds
+                    )
+                assert api.get_current_state(conv_id) == "collect"
 
-    @pytest.mark.parametrize("max_seconds", [5, 0.5, float("inf"), None])
-    def test_numbers_and_none_are_accepted(self, max_seconds):
-        api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
+    def test_numbers_and_none_are_accepted(self, subtests):
+        for max_seconds in [5, 0.5, float("inf"), None]:
+            with subtests.test(max_seconds=max_seconds):
+                api, conv_id = _start(_trip_fsm(), _ScriptedLLM({"city": "Paris"}))
 
-        results = api.run_until_terminal(conv_id, max_steps=5, max_seconds=max_seconds)
+                results = api.run_until_terminal(
+                    conv_id, max_steps=5, max_seconds=max_seconds
+                )
 
-        assert results[-1].ended is True
+                assert results[-1].ended is True

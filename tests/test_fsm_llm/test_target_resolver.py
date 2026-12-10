@@ -113,16 +113,17 @@ class TestTheSeam:
 
 
 class TestTheRegistryResolves:
-    @pytest.mark.parametrize("kind", ["fsm", "strategy", "procedure"])
-    def test_a_body_kind_resolves_to_its_definition_and_both_identities(self, kind):
-        registry = ExecutableRegistry()
-        executable = registry.add_document(_doc(kind))
-        target = registry.resolve_target("demo")
-        assert target is not None and target.mode == "frame"
-        instance = executable.instantiate()
-        assert target.definition == instance.definition
-        assert target.template_identity == executable.template_identity
-        assert target.instance_identity == instance.instance_identity
+    def test_a_body_kind_resolves_to_its_definition_and_both_identities(self, subtests):
+        for kind in ["fsm", "strategy", "procedure"]:
+            with subtests.test(kind=kind):
+                registry = ExecutableRegistry()
+                executable = registry.add_document(_doc(kind))
+                target = registry.resolve_target("demo")
+                assert target is not None and target.mode == "frame"
+                instance = executable.instantiate()
+                assert target.definition == instance.definition
+                assert target.template_identity == executable.template_identity
+                assert target.instance_identity == instance.instance_identity
 
     def test_the_identities_equal_those_of_a_run(self):
         """The same id through the resolver and through a run report one pair."""
@@ -152,18 +153,19 @@ class TestTheRegistryResolves:
         registry.register(_Pattern(kind))
         assert registry.resolve_target("probe.pattern") is None
 
-    @pytest.mark.parametrize("kind", ["fsm", "strategy", "procedure"])
-    def test_a_deprecated_executable_resolves_to_nothing(self, kind):
+    def test_a_deprecated_executable_resolves_to_nothing(self, subtests):
         """D-044 (2), review iter1 note 10: selection refuses a deprecated strategy, so a call
         target is refused the same way (`failed/unknown_target`). Kills: a resolver that ignores
         the lifecycle."""
-        registry = ExecutableRegistry()
-        registry.add_document(_doc(kind, lifecycle="deprecated"))
-        assert registry.get("demo") is not None
-        assert registry.resolve_target("demo") is None
-        live = ExecutableRegistry()
-        live.add_document(_doc(kind, lifecycle="verified"))
-        assert live.resolve_target("demo") is not None
+        for kind in ["fsm", "strategy", "procedure"]:
+            with subtests.test(kind=kind):
+                registry = ExecutableRegistry()
+                registry.add_document(_doc(kind, lifecycle="deprecated"))
+                assert registry.get("demo") is not None
+                assert registry.resolve_target("demo") is None
+                live = ExecutableRegistry()
+                live.add_document(_doc(kind, lifecycle="verified"))
+                assert live.resolve_target("demo") is not None
 
     def test_an_unknown_id_resolves_to_nothing(self):
         assert ExecutableRegistry().resolve_target("no.such.id") is None

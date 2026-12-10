@@ -1036,12 +1036,13 @@ class TestFieldExtractionTypedSchemaOnTheWire:
             interface.extract_field(_aiter1_field_request(field_type))
             return mock_comp.call_args[1]
 
-    @pytest.mark.parametrize("field_type", ["str", "int", "float", "bool", "list"])
-    def test_ollama_value_type_forbids_object(self, field_type):
-        params = self._run(OLLAMA_MODEL, field_type)
-        schema = params["response_format"]["json_schema"]["schema"]
-        value_type = schema["properties"]["value"]["type"]
-        assert "object" not in value_type
+    def test_ollama_value_type_forbids_object(self, subtests):
+        for field_type in ["str", "int", "float", "bool", "list"]:
+            with subtests.test(field_type=field_type):
+                params = self._run(OLLAMA_MODEL, field_type)
+                schema = params["response_format"]["json_schema"]["schema"]
+                value_type = schema["properties"]["value"]["type"]
+                assert "object" not in value_type
 
     def test_ollama_dict_field_still_allows_object(self):
         params = self._run(OLLAMA_MODEL, "dict")
@@ -1101,40 +1102,43 @@ _BAD_CONFIDENCES = ['"high"', "null", '{"x": 1}', '"95%"', '"0.9,"']
 
 
 class TestFieldExtractionUncoercibleConfidence:
-    @pytest.mark.parametrize("bad", _BAD_CONFIDENCES)
-    def test_primary_rung_keeps_the_value_at_half_confidence(self, bad):
-        out = _extract_field(
-            f'{{"field_name": "name", "value": "Bob", "confidence": {bad}}}'
-        )
-        assert out.value == "Bob"
-        assert out.confidence == 0.5
-        assert out.is_valid
+    def test_primary_rung_keeps_the_value_at_half_confidence(self, subtests):
+        for bad in _BAD_CONFIDENCES:
+            with subtests.test(bad=bad):
+                out = _extract_field(
+                    f'{{"field_name": "name", "value": "Bob", "confidence": {bad}}}'
+                )
+                assert out.value == "Bob"
+                assert out.confidence == 0.5
+                assert out.is_valid
 
-    @pytest.mark.parametrize("bad", _BAD_CONFIDENCES)
-    def test_embedded_json_rung_keeps_the_value_at_half_confidence(self, bad):
-        # A prose prefix skips the primary rung; the embedded-JSON rung runs.
-        out = _extract_field(
-            f'Sure: {{"field_name": "name", "value": "Bob", "confidence": {bad}}} ok'
-        )
-        assert out.value == "Bob"
-        assert out.confidence == 0.5
-        assert out.is_valid
+    def test_embedded_json_rung_keeps_the_value_at_half_confidence(self, subtests):
+        for bad in _BAD_CONFIDENCES:
+            with subtests.test(bad=bad):
+                # A prose prefix skips the primary rung; the embedded-JSON rung runs.
+                out = _extract_field(
+                    f'Sure: {{"field_name": "name", "value": "Bob", "confidence": {bad}}} ok'
+                )
+                assert out.value == "Bob"
+                assert out.confidence == 0.5
+                assert out.is_valid
 
-    @pytest.mark.parametrize("bad", _BAD_CONFIDENCES)
-    def test_a_thresholded_field_rejects_the_unscored_value(self, bad):
-        out = _extract_field(
-            f'{{"field_name": "name", "value": "Bob", "confidence": {bad}}}'
-        )
-        checked = ConversationPass1._validate_field_extraction(
-            out,
-            FieldExtractionConfig(
-                field_name="name",
-                field_type="str",
-                extraction_instructions="the name",
-                confidence_threshold=0.9,
-            ),
-        )
-        assert not checked.is_valid
+    def test_a_thresholded_field_rejects_the_unscored_value(self, subtests):
+        for bad in _BAD_CONFIDENCES:
+            with subtests.test(bad=bad):
+                out = _extract_field(
+                    f'{{"field_name": "name", "value": "Bob", "confidence": {bad}}}'
+                )
+                checked = ConversationPass1._validate_field_extraction(
+                    out,
+                    FieldExtractionConfig(
+                        field_name="name",
+                        field_type="str",
+                        extraction_instructions="the name",
+                        confidence_threshold=0.9,
+                    ),
+                )
+                assert not checked.is_valid
 
     def test_a_normal_confidence_is_unchanged(self):
         out = _extract_field(
@@ -1316,18 +1320,23 @@ class TestUnstructuredNumberRungSharesThePipelineRules:
             response, request
         )
 
-    @pytest.mark.parametrize(
-        ("text", "field_type", "value"),
-        [("7", "int", 7), ("2.5", "float", 2.5), ("3", "float", 3.0)],
-    )
-    def test_plain_numbers_are_kept(self, text, field_type, value):
-        out = self._extract(text, field_type)
-        assert out.is_valid and out.value == value
+    def test_plain_numbers_are_kept(self, subtests):
+        for text, field_type, value in [
+            ("7", "int", 7),
+            ("2.5", "float", 2.5),
+            ("3", "float", 3.0),
+        ]:
+            with subtests.test(text=text, field_type=field_type, value=value):
+                out = self._extract(text, field_type)
+                assert out.is_valid and out.value == value
 
-    @pytest.mark.parametrize(
-        ("text", "field_type"),
-        [("nan", "float"), ("inf", "float"), ("1e999", "float"), ("3.7", "int")],
-    )
-    def test_non_finite_and_non_integral_text_gives_no_value(self, text, field_type):
-        out = self._extract(text, field_type)
-        assert out.value is None and out.is_valid is False
+    def test_non_finite_and_non_integral_text_gives_no_value(self, subtests):
+        for text, field_type in [
+            ("nan", "float"),
+            ("inf", "float"),
+            ("1e999", "float"),
+            ("3.7", "int"),
+        ]:
+            with subtests.test(text=text, field_type=field_type):
+                out = self._extract(text, field_type)
+                assert out.value is None and out.is_valid is False

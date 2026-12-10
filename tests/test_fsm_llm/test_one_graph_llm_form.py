@@ -132,16 +132,18 @@ class TestTheOldFieldName:
         assert "'completion'" in text and _REFUSAL in text
         assert "fsm-llm-validate --upgrade" in text
 
-    @pytest.mark.parametrize("version", ["5.0", "5.1", "6.0"])
-    def test_refused_under_5_0_and_above(self, version: str):
-        with pytest.raises(ValidationError, match=_REFUSAL):
-            FSMDefinition(**_legacy(version))
+    def test_refused_under_5_0_and_above(self, subtests):
+        for version in ["5.0", "5.1", "6.0"]:
+            with subtests.test(version=version):
+                with pytest.raises(ValidationError, match=_REFUSAL):
+                    FSMDefinition(**_legacy(version))
 
-    @pytest.mark.parametrize("version", ["1.3.0", "x", ""])
-    def test_refused_under_a_version_that_does_not_parse(self, version: str):
+    def test_refused_under_a_version_that_does_not_parse(self, subtests):
         """An unknown version is not 'below 5.0': nothing is read as an old file."""
-        with pytest.raises(ValidationError):
-            FSMDefinition(**_legacy(version))
+        for version in ["1.3.0", "x", ""]:
+            with subtests.test(version=version):
+                with pytest.raises(ValidationError):
+                    FSMDefinition(**_legacy(version))
 
     def test_a_state_built_directly_is_refused_too(self):
         """Pydantic would drop the unknown key and build a state with no work to do."""
@@ -158,13 +160,16 @@ class TestTheOldFieldName:
         with pytest.raises(Exception, match=_REFUSAL):
             API.from_definition(_legacy(None), llm_interface=_ScriptedLLM())
 
-    @pytest.mark.parametrize("version", ["4.0", "4.1", "4.3", "4.4"])
-    def test_the_reader_loads_a_4_x_definition_as_llm(self, version: str):
-        definition = FSMDefinition(**_legacy(version))
-        state = definition.states["call_model"]
-        assert isinstance(state.llm, LLMStateConfig) and state.kind == "llm"
-        assert definition.version == version  # the reader changes no version
-        assert "completion" not in definition.model_dump()["states"]["call_model"]
+    def test_the_reader_loads_a_4_x_definition_as_llm(self, subtests):
+        for version in ["4.0", "4.1", "4.3", "4.4"]:
+            with subtests.test(version=version):
+                definition = FSMDefinition(**_legacy(version))
+                state = definition.states["call_model"]
+                assert isinstance(state.llm, LLMStateConfig) and state.kind == "llm"
+                assert definition.version == version  # the reader changes no version
+                assert (
+                    "completion" not in definition.model_dump()["states"]["call_model"]
+                )
 
     def test_the_reader_copies_and_keeps_the_key_order(self):
         raw = _legacy("4.4")

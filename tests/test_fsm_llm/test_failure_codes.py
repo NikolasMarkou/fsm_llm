@@ -53,9 +53,8 @@ def _code(exc: BaseException, *, tools: bool = False) -> LlmFailureCode:
 
 
 class TestRealLitellmClasses:
-    @pytest.mark.parametrize(
-        ("name", "status", "code"),
-        [
+    def test_each_class_maps_to_its_code(self, subtests) -> None:
+        for name, status, code in [
             ("Timeout", 408, LlmFailureCode.TIMEOUT),
             ("APIConnectionError", 500, LlmFailureCode.TRANSPORT),
             ("ContentPolicyViolationError", 400, LlmFailureCode.CONTENT_REFUSED),
@@ -67,14 +66,11 @@ class TestRealLitellmClasses:
             ("NotFoundError", 404, LlmFailureCode.HTTP_ERROR),
             ("InternalServerError", 500, LlmFailureCode.HTTP_ERROR),
             ("ServiceUnavailableError", 503, LlmFailureCode.HTTP_ERROR),
-        ],
-    )
-    def test_each_class_maps_to_its_code(
-        self, name: str, status: int, code: LlmFailureCode
-    ) -> None:
-        exc = _real(name)
-        assert exc.status_code == status  # type: ignore[attr-defined]
-        assert _code(exc) is code
+        ]:
+            with subtests.test(name=name, status=status, code=code):
+                exc = _real(name)
+                assert exc.status_code == status  # type: ignore[attr-defined]
+                assert _code(exc) is code
 
     def test_the_classes_the_order_depends_on_still_have_their_shape(self) -> None:
         # the premise of D-010: a pin refresh that changes it must fail here, not in a log
@@ -96,9 +92,10 @@ class TestRawHttpxErrors:
     """Review 7 of plan 3f4530d3: litellm usually wraps a transport failure, but a raw httpx error
     that reaches the mapper is still a transport failure or a timeout, never ``unknown``."""
 
-    @pytest.mark.parametrize(
-        ("name", "code"),
-        [
+    def test_each_real_httpx_class_maps_to_its_code(self, subtests) -> None:
+        """Kills: a mapper that knows only litellm's classes (these were ``unknown``) and one that
+        puts an httpx timeout in the transport bucket (the timeout names come first)."""
+        for name, code in [
             ("ConnectError", LlmFailureCode.TRANSPORT),
             ("ReadError", LlmFailureCode.TRANSPORT),
             ("WriteError", LlmFailureCode.TRANSPORT),
@@ -110,14 +107,9 @@ class TestRawHttpxErrors:
             ("ReadTimeout", LlmFailureCode.TIMEOUT),
             ("WriteTimeout", LlmFailureCode.TIMEOUT),
             ("PoolTimeout", LlmFailureCode.TIMEOUT),
-        ],
-    )
-    def test_each_real_httpx_class_maps_to_its_code(
-        self, name: str, code: LlmFailureCode
-    ) -> None:
-        """Kills: a mapper that knows only litellm's classes (these were ``unknown``) and one that
-        puts an httpx timeout in the transport bucket (the timeout names come first)."""
-        assert _code(getattr(httpx, name)("down")) is code
+        ]:
+            with subtests.test(name=name, code=code):
+                assert _code(getattr(httpx, name)("down")) is code
 
     def test_a_raw_httpx_error_under_a_wrapper_maps_through_its_cause(self) -> None:
         wrapper = LLMResponseError("Failed to generate response")
@@ -137,9 +129,8 @@ class TestOrderAndFallbacks:
         assert _code(ValueError("rate limit exceeded, 429")) is LlmFailureCode.UNKNOWN
         assert _code(RuntimeError("context length exceeded")) is LlmFailureCode.UNKNOWN
 
-    @pytest.mark.parametrize(
-        ("exc", "code"),
-        [
+    def test_builtin_and_httpx_errors(self, subtests) -> None:
+        for exc, code in [
             (TimeoutError("slow"), LlmFailureCode.TIMEOUT),
             (TimeoutError(), LlmFailureCode.TIMEOUT),
             (httpx.ReadTimeout("slow"), LlmFailureCode.TIMEOUT),
@@ -147,12 +138,9 @@ class TestOrderAndFallbacks:
             (OSError("unreachable"), LlmFailureCode.TRANSPORT),
             (ValueError("bug"), LlmFailureCode.UNKNOWN),
             (KeyError("k"), LlmFailureCode.UNKNOWN),
-        ],
-    )
-    def test_builtin_and_httpx_errors(
-        self, exc: BaseException, code: LlmFailureCode
-    ) -> None:
-        assert _code(exc) is code
+        ]:
+            with subtests.test(exc=exc, code=code):
+                assert _code(exc) is code
 
     def test_an_integer_status_of_400_or_more_is_an_http_error(self) -> None:
         class Odd(Exception):
@@ -160,14 +148,16 @@ class TestOrderAndFallbacks:
 
         assert _code(Odd()) is LlmFailureCode.HTTP_ERROR
 
-    @pytest.mark.parametrize("status", [200, 399, True, "502", None, 502.0])
-    def test_any_other_status_is_not(self, status: Any) -> None:
-        class Odd(Exception):
-            pass
+    def test_any_other_status_is_not(self, subtests) -> None:
+        for status in [200, 399, True, "502", None, 502.0]:
+            with subtests.test(status=status):
 
-        odd = Odd()
-        odd.status_code = status  # type: ignore[attr-defined]
-        assert _code(odd) is LlmFailureCode.UNKNOWN
+                class Odd(Exception):
+                    pass
+
+                odd = Odd()
+                odd.status_code = status  # type: ignore[attr-defined]
+                assert _code(odd) is LlmFailureCode.UNKNOWN
 
     def test_a_cancelled_call_is_cancelled(self) -> None:
         assert _code(asyncio.CancelledError()) is LlmFailureCode.CANCELLED

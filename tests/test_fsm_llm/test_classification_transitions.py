@@ -629,43 +629,47 @@ class TestAmbiguousTransitionExceptionDiscipline:
         assert stored["fallback"] is True
         assert str(exc) in stored["error"]
 
-    @pytest.mark.parametrize(
-        "exc",
-        [
-            AttributeError("no such attr"),
-            ZeroDivisionError("division by zero"),
-            ValueError("bad payload"),
-            RuntimeError("bug in a custom interface"),
-            KeyError("missing"),
-            TypeError("bad type"),
-        ],
-        ids=[
-            "AttributeError",
-            "ZeroDivisionError",
-            "ValueError",
-            "RuntimeError",
-            "KeyError",
-            "TypeError",
-        ],
-    )
-    def test_programming_errors_propagate_out_of_converse(self, exc):
+    def test_programming_errors_propagate_out_of_converse(self, subtests):
         """Not swallowed into a stay. ``FSMManager.process_message`` wraps any
         non-FSMError into ``FSMError`` (``engine/fsm/turns.py`` ``raise FSMError(...) from e``),
         so the public surface is an ``FSMError`` whose ``__cause__`` is the
         original programming error.
         """
-        api, conv_id, patcher, exc = _api_with_failing_classifier(exc)
-        with patcher as mock_cls:
-            mock_cls.return_value.classify.side_effect = exc
-            with pytest.raises(FSMError) as info:
-                api.converse("which one?", conv_id)
+        for case_id, exc in zip(
+            [
+                "AttributeError",
+                "ZeroDivisionError",
+                "ValueError",
+                "RuntimeError",
+                "KeyError",
+                "TypeError",
+            ],
+            [
+                AttributeError("no such attr"),
+                ZeroDivisionError("division by zero"),
+                ValueError("bad payload"),
+                RuntimeError("bug in a custom interface"),
+                KeyError("missing"),
+                TypeError("bad type"),
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, exc=exc):
+                api, conv_id, patcher, exc = _api_with_failing_classifier(exc)
+                with patcher as mock_cls:
+                    mock_cls.return_value.classify.side_effect = exc
+                    with pytest.raises(FSMError) as info:
+                        api.converse("which one?", conv_id)
 
-        assert info.value.__cause__ is exc
-        assert mock_cls.return_value.classify.called
-        assert api.get_current_state(conv_id) == "start"
-        instance = api.fsm_manager.instances[conv_id]
-        # No fallback marker: the failure was not degraded to a stay.
-        assert METADATA_KEY_TRANSITION_CLASSIFICATION not in instance.context.metadata
+                assert info.value.__cause__ is exc
+                assert mock_cls.return_value.classify.called
+                assert api.get_current_state(conv_id) == "start"
+                instance = api.fsm_manager.instances[conv_id]
+                # No fallback marker: the failure was not degraded to a stay.
+                assert (
+                    METADATA_KEY_TRANSITION_CLASSIFICATION
+                    not in instance.context.metadata
+                )
 
     def test_construction_failure_degrades_to_stay(self):
         """A ``Classifier(...)`` CONSTRUCTION failure of the classifier's own
@@ -2257,17 +2261,20 @@ class TestStep12Renames:
             warnings.simplefilter("error", DeprecationWarning)
             assert api.cleanup_stale_conversations(max_idle_seconds=3600) == []
 
-    @pytest.mark.parametrize(
-        ("confidence", "expected"),
-        [(0.0, True), (0.59, True), (0.6, False), (1.0, False)],
-    )
-    def test_is_below_default_threshold(self, confidence, expected):
-        import warnings
+    def test_is_below_default_threshold(self, subtests):
+        for confidence, expected in [
+            (0.0, True),
+            (0.59, True),
+            (0.6, False),
+            (1.0, False),
+        ]:
+            with subtests.test(confidence=confidence, expected=expected):
+                import warnings
 
-        result = _step12_result(confidence)
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", DeprecationWarning)
-            assert result.is_below_default_threshold is expected
+                result = _step12_result(confidence)
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error", DeprecationWarning)
+                    assert result.is_below_default_threshold is expected
 
     def test_classifier_method_keeps_its_name_without_warning(self):
         import warnings
@@ -2528,16 +2535,21 @@ class TestClassifierSoftFailsOnlyOnItsOwnErrors:
     TypeError, KeyError, RuntimeError and OSError, so those bugs in a custom
     interface became a silent stay or a skipped field."""
 
-    @pytest.mark.parametrize("fsm", [_tie_fsm, _classifying_fsm])
-    @pytest.mark.parametrize("error", _BUGS, ids=lambda e: type(e).__name__)
-    def test_a_bug_in_a_custom_complete_fails_the_turn(self, fsm, error):
-        api = API.from_definition(fsm(), llm_interface=_Custom(_raising(error)))
-        conv_id, _ = api.start_conversation()
-        start_state = api.get_current_state(conv_id)
-        with pytest.raises((FSMError, type(error))) as caught:
-            api.converse("I want to buy it", conv_id)
-        assert type(error) in _chain(caught.value)
-        assert api.get_current_state(conv_id) == start_state
+    def test_a_bug_in_a_custom_complete_fails_the_turn(self, subtests):
+        for fsm in [_tie_fsm, _classifying_fsm]:
+            for error in _BUGS:
+                with subtests.test(
+                    msg=str((lambda e: type(e).__name__)(error)), fsm=fsm, error=error
+                ):
+                    api = API.from_definition(
+                        fsm(), llm_interface=_Custom(_raising(error))
+                    )
+                    conv_id, _ = api.start_conversation()
+                    start_state = api.get_current_state(conv_id)
+                    with pytest.raises((FSMError, type(error))) as caught:
+                        api.converse("I want to buy it", conv_id)
+                    assert type(error) in _chain(caught.value)
+                    assert api.get_current_state(conv_id) == start_state
 
     @pytest.mark.parametrize("fsm", [_tie_fsm, _classifying_fsm])
     def test_an_unreadable_reply_still_fails_soft(self, fsm):
@@ -2572,13 +2584,14 @@ class TestBlankClassificationModelCountsAsUnset:
         pipe._classifier_cache_lock = threading.Lock()
         return pipe
 
-    @pytest.mark.parametrize("blank", ["   ", "\t\n", " ", "", None])
-    def test_blank_model_uses_the_conversation_interface(self, blank):
-        llm = _Custom(_outage)
-        classifier = self._pipeline(llm)._get_classifier(
-            _schema("a", "b"), None, model=blank
-        )
-        assert classifier._llm is llm
+    def test_blank_model_uses_the_conversation_interface(self, subtests):
+        for blank in ["   ", "\t\n", " ", "", None]:
+            with subtests.test(blank=blank):
+                llm = _Custom(_outage)
+                classifier = self._pipeline(llm)._get_classifier(
+                    _schema("a", "b"), None, model=blank
+                )
+                assert classifier._llm is llm
 
     def test_blank_model_shares_the_cache_entry_of_no_model(self):
         pipe = self._pipeline(_Custom(_outage))

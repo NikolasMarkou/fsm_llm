@@ -385,12 +385,13 @@ class TestWindowsBrokenPipe:
 
 
 class TestSmallHelpers:
-    @pytest.mark.parametrize("text", ["0", "-1", "nan", "inf", "-inf", "x", ""])
     def test_positive_seconds_refuses_what_is_not_a_finite_positive_number(
-        self, text: str
+        self, subtests
     ) -> None:
-        with pytest.raises(argparse.ArgumentTypeError):
-            cli_support.positive_seconds(text)
+        for text in ["0", "-1", "nan", "inf", "-inf", "x", ""]:
+            with subtests.test(text=text):
+                with pytest.raises(argparse.ArgumentTypeError):
+                    cli_support.positive_seconds(text)
 
     def test_positive_seconds_accepts_a_positive_number(self) -> None:
         assert cli_support.positive_seconds("0.5") == 0.5

@@ -671,17 +671,25 @@ class TestFieldPromptHasNoSpecialUserMessage:
             dynamic_context={"task": "compute the sum of 2 and 3"},
         )
 
-    @pytest.mark.parametrize(
-        "message", ["Continue.", "  Continue.  ", "continue", "Continue reasoning."]
-    )
-    def test_prompt_differs_from_another_message_only_in_the_text(self, message):
-        other = "Proceed!"
-        prompt = self._build(message)
-        emitted = FieldExtractionPromptBuilder()._sanitize_text_for_prompt(message)
-        line = f"User message: {emitted}\n"
+    def test_prompt_differs_from_another_message_only_in_the_text(self, subtests):
+        for message in [
+            "Continue.",
+            "  Continue.  ",
+            "continue",
+            "Continue reasoning.",
+        ]:
+            with subtests.test(message=message):
+                other = "Proceed!"
+                prompt = self._build(message)
+                emitted = FieldExtractionPromptBuilder()._sanitize_text_for_prompt(
+                    message
+                )
+                line = f"User message: {emitted}\n"
 
-        assert prompt.count(line) == 1
-        assert prompt.replace(line, f"User message: {other}\n") == self._build(other)
+                assert prompt.count(line) == 1
+                assert prompt.replace(line, f"User message: {other}\n") == self._build(
+                    other
+                )
 
     def test_continue_message_gets_no_note(self):
         prompt = self._build("Continue.")
@@ -1440,28 +1448,33 @@ _SITES = ["sync", "stream", "greeting"]
 
 
 class TestContextScopeReachesPass2Prompt:
-    @pytest.mark.parametrize("site", _SITES)
-    def test_key_outside_read_keys_is_absent_from_prompt(self, site):
-        h = _ScopeHarness(_scoped_fsm(["shown"]), {"shown": SHOWN, "hidden": HIDDEN})
-        prompt = h.prompt(site)
-        assert HIDDEN not in prompt
-        assert SHOWN in prompt
+    def test_key_outside_read_keys_is_absent_from_prompt(self, subtests):
+        for site in _SITES:
+            with subtests.test(site=site):
+                h = _ScopeHarness(
+                    _scoped_fsm(["shown"]), {"shown": SHOWN, "hidden": HIDDEN}
+                )
+                prompt = h.prompt(site)
+                assert HIDDEN not in prompt
+                assert SHOWN in prompt
 
-    @pytest.mark.parametrize("site", _SITES)
-    def test_unscoped_state_still_shows_every_key(self, site):
-        h = _ScopeHarness(
-            _scoped_fsm(None, with_scope=False),
-            {"shown": SHOWN, "hidden": HIDDEN},
-        )
-        prompt = h.prompt(site)
-        assert HIDDEN in prompt
-        assert SHOWN in prompt
+    def test_unscoped_state_still_shows_every_key(self, subtests):
+        for site in _SITES:
+            with subtests.test(site=site):
+                h = _ScopeHarness(
+                    _scoped_fsm(None, with_scope=False),
+                    {"shown": SHOWN, "hidden": HIDDEN},
+                )
+                prompt = h.prompt(site)
+                assert HIDDEN in prompt
+                assert SHOWN in prompt
 
-    @pytest.mark.parametrize("site", _SITES)
-    def test_scope_without_read_keys_is_unscoped(self, site):
-        h = _ScopeHarness(_scoped_fsm([]), {"shown": SHOWN, "hidden": HIDDEN})
-        prompt = h.prompt(site)
-        assert HIDDEN in prompt
+    def test_scope_without_read_keys_is_unscoped(self, subtests):
+        for site in _SITES:
+            with subtests.test(site=site):
+                h = _ScopeHarness(_scoped_fsm([]), {"shown": SHOWN, "hidden": HIDDEN})
+                prompt = h.prompt(site)
+                assert HIDDEN in prompt
 
     @pytest.mark.parametrize("site", _SITES)
     def test_secret_named_key_inside_read_keys_is_still_dropped(self, site):
@@ -1474,11 +1487,12 @@ class TestContextScopeReachesPass2Prompt:
         assert HIDDEN not in prompt
         assert SHOWN in prompt
 
-    @pytest.mark.parametrize("site", _SITES)
-    def test_read_keys_naming_absent_keys_do_not_break_the_prompt(self, site):
-        h = _ScopeHarness(_scoped_fsm(["not_yet_set"]), {"hidden": HIDDEN})
-        prompt = h.prompt(site)
-        assert HIDDEN not in prompt
+    def test_read_keys_naming_absent_keys_do_not_break_the_prompt(self, subtests):
+        for site in _SITES:
+            with subtests.test(site=site):
+                h = _ScopeHarness(_scoped_fsm(["not_yet_set"]), {"hidden": HIDDEN})
+                prompt = h.prompt(site)
+                assert HIDDEN not in prompt
 
     def test_builder_context_arg_is_optional_and_defaults_to_none(self):
         import inspect

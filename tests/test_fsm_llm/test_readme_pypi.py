@@ -277,9 +277,8 @@ class TestDefectsAreCaught:
         assert readme.count(old) >= 1, f"the mutant anchor {old!r} is gone"
         return readme.replace(old, new)
 
-    @pytest.mark.parametrize(
-        ("old", "new", "expect"),
-        [
+    def test_a_defect_is_reported(self, readme, subtests):
+        for old, new, expect in [
             (
                 "https://raw.githubusercontent.com/NikolasMarkou/fsm_llm/main/images/fsm-llm-logo-1.png",
                 "./images/fsm-llm-logo-1.png",
@@ -320,11 +319,10 @@ class TestDefectsAreCaught:
             ("## License", "!!! note\n    x\n\n## License", "admonition"),
             ("## License", '{% include "x.md" %}\n\n## License', "Jinja"),
             (SITE_URL, "https://example.org/", "no link to the docs site"),
-        ],
-    )
-    def test_a_defect_is_reported(self, readme, old, new, expect):
-        problems = _readme_problems(self._mutate(readme, old, new))
-        assert any(expect in p for p in problems), problems
+        ]:
+            with subtests.test(old=old, new=new, expect=expect):
+                problems = _readme_problems(self._mutate(readme, old, new))
+                assert any(expect in p for p in problems), problems
 
     def test_the_full_fsm_block_removed(self, readme):
         mutated = readme.replace('"initial_state"', '"start_state"')
@@ -583,12 +581,13 @@ class TestInstallFromPyPI:
 
 
 class TestRootFilesAndDocsRules:
-    @pytest.mark.parametrize("name", ["README.md", "CONTRIBUTING.md", "SECURITY.md"])
-    def test_a_root_file_has_no_relative_docs_link(self, name):
-        text = _outside_fences((ROOT / name).read_text(encoding="utf-8"))
-        assert not _RELATIVE_ROOT_LINK.search(text), name
-        for target in _links(text):
-            assert target.startswith(("https://", "#")), (name, target)
+    def test_a_root_file_has_no_relative_docs_link(self, subtests):
+        for name in ["README.md", "CONTRIBUTING.md", "SECURITY.md"]:
+            with subtests.test(name=name):
+                text = _outside_fences((ROOT / name).read_text(encoding="utf-8"))
+                assert not _RELATIVE_ROOT_LINK.search(text), name
+                for target in _links(text):
+                    assert target.startswith(("https://", "#")), (name, target)
 
     def test_no_emoji_in_the_readme_or_the_docs(self):
         files = [README, *sorted((ROOT / "docs").rglob("*.md"))]
@@ -600,9 +599,8 @@ class TestRootFilesAndDocsRules:
         }
         assert not hits, hits
 
-    @pytest.mark.parametrize(
-        ("text", "found"),
-        [
+    def test_the_emoji_rule_recognises_emoji_and_spares_arrows(self, subtests):
+        for text, found in [
             ("done ✅", True),
             ("ship it \U0001f680", True),
             ("warn ⚠️", True),
@@ -610,18 +608,16 @@ class TestRootFilesAndDocsRules:
             ("a → b and ⇒ c", False),
             ("─│├└ tree", False),
             ("plain ASCII only", False),
-        ],
-    )
-    def test_the_emoji_rule_recognises_emoji_and_spares_arrows(self, text, found):
-        assert bool(_emoji_in(text)) is found
+        ]:
+            with subtests.test(text=text, found=found):
+                assert bool(_emoji_in(text)) is found
 
 
 class TestInstallDefectsAreCaught:
     """Each install rule fires on an edited copy of the real README."""
 
-    @pytest.mark.parametrize(
-        ("old", "new", "expect"),
-        [
+    def test_an_install_defect_is_reported(self, readme, subtests):
+        for old, new, expect in [
             ("pip install llm-fsm\n", "pip install fsm-llm-x\n", "pip install llm-fsm"),
             ('pip install "llm-fsm[', 'pip install "other[', "llm-fsm[extra]"),
             ("pip uninstall fsm-llm", "pip install llm-fsm", "pip uninstall fsm-llm"),
@@ -648,12 +644,13 @@ class TestInstallDefectsAreCaught:
                 "Install from a clone.\n\n## Quick Start",
                 "clone-install",
             ),
-        ],
-    )
-    def test_an_install_defect_is_reported(self, readme, old, new, expect):
-        assert readme.count(old) >= 1, f"the mutant anchor {old!r} is gone"
-        problems = _install_problems(readme.replace(old, new), _project_extras())
-        assert any(expect in p for p in problems), problems
+        ]:
+            with subtests.test(old=old, new=new, expect=expect):
+                assert readme.count(old) >= 1, f"the mutant anchor {old!r} is gone"
+                problems = _install_problems(
+                    readme.replace(old, new), _project_extras()
+                )
+                assert any(expect in p for p in problems), problems
 
     def test_an_emoji_is_reported(self, readme):
         assert _emoji_in(readme.replace("## License", "## License ✅")) == ["✅"]

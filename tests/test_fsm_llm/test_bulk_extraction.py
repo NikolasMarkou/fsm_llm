@@ -452,11 +452,12 @@ def _bulk(reply: str):
 
 
 class TestBulkExtractionUncoercibleConfidence:
-    @pytest.mark.parametrize("bad", ['"high"', "null", '{"x": 1}', '"0.9x"'])
-    def test_uncoercible_confidence_keeps_the_data_at_default(self, bad):
-        out = _bulk(f'{{"extracted_data": {{"a": 1}}, "confidence": {bad}}}')
-        assert out.extracted_data == {"a": 1}
-        assert out.confidence == 1.0
+    def test_uncoercible_confidence_keeps_the_data_at_default(self, subtests):
+        for bad in ['"high"', "null", '{"x": 1}', '"0.9x"']:
+            with subtests.test(bad=bad):
+                out = _bulk(f'{{"extracted_data": {{"a": 1}}, "confidence": {bad}}}')
+                assert out.extracted_data == {"a": 1}
+                assert out.confidence == 1.0
 
     def test_numeric_confidence_is_still_honoured_and_clamped(self):
         out = _bulk('{"extracted_data": {"a": 1}, "confidence": 0.4}')
@@ -903,46 +904,44 @@ def _grounded(message: str, value: str) -> tuple[dict, bool]:
 
 
 class TestGroundingIsAWholeTokenTest:
-    @pytest.mark.parametrize(
-        ("message", "value"),
-        [
+    def test_a_value_inside_an_unrelated_word_grounds_nothing(self, subtests):
+        for message, value in [
             ("bored now", "red"),
             ("my creditcard is fine", "red"),
             ("my creditcard is fine", "credit"),
             ("I read the terms and agree", "red"),
             ("I have 1500 items", "500"),
-        ],
-    )
-    def test_a_value_inside_an_unrelated_word_grounds_nothing(self, message, value):
-        rejected, block = _grounded(message, value)
-        assert rejected == {}
-        assert block is False
+        ]:
+            with subtests.test(message=message, value=value):
+                rejected, block = _grounded(message, value)
+                assert rejected == {}
+                assert block is False
 
-    @pytest.mark.parametrize(
-        ("message", "value"),
-        [
+    def test_a_whole_token_still_grounds_the_correction(self, subtests):
+        """GUARD: green on HEAD and after."""
+        for message, value in [
             ("no, actually make it red", "red"),
             ("make it red.", "red"),
             ("make it 500", "500"),
             ("Make it RED!", "red"),
-        ],
-    )
-    def test_a_whole_token_still_grounds_the_correction(self, message, value):
-        """GUARD: green on HEAD and after."""
-        rejected, block = _grounded(message, value)
-        assert rejected == {"favorite_color": value}
-        assert block is True
+        ]:
+            with subtests.test(message=message, value=value):
+                rejected, block = _grounded(message, value)
+                assert rejected == {"favorite_color": value}
+                assert block is True
 
-    @pytest.mark.parametrize(
-        ("message", "value"),
-        [("make it 5", "5"), ("it is 42", "42"), ("we are in the US", "US")],
-    )
-    def test_a_value_shorter_than_three_characters_never_grounds(self, message, value):
+    def test_a_value_shorter_than_three_characters_never_grounds(self, subtests):
         """The accepted cost of D-049: a real 1-2 character correction
         produces no block."""
-        rejected, block = _grounded(message, value)
-        assert rejected == {}
-        assert block is False
+        for message, value in [
+            ("make it 5", "5"),
+            ("it is 42", "42"),
+            ("we are in the US", "US"),
+        ]:
+            with subtests.test(message=message, value=value):
+                rejected, block = _grounded(message, value)
+                assert rejected == {}
+                assert block is False
 
 
 _FAILED_LINE = "re-extraction of the user's latest message failed"

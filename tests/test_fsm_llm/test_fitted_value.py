@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import pytest
-
 from fsm_llm.engine.kinds.call_records import (
     _cut_text,
     branch_value_limit,
@@ -54,11 +52,12 @@ class TestFittedValue:
             3
         )
 
-    @pytest.mark.parametrize("fill", ["x", "\x01", "中"])
-    def test_the_result_always_fits(self, fill):
-        for limit in (200, 15_497, 333_205):
-            cut, _ = fitted_value({"k": [fill * 500_000]}, limit)
-            assert _size(cut) <= limit
+    def test_the_result_always_fits(self, subtests):
+        for fill in ["x", "\x01", "中"]:
+            with subtests.test(fill=fill):
+                for limit in (200, 15_497, 333_205):
+                    cut, _ = fitted_value({"k": [fill * 500_000]}, limit)
+                    assert _size(cut) <= limit
 
     def test_cut_text_keeps_the_end(self):
         text = "a" * 50_000 + "\nAnswer: 42"

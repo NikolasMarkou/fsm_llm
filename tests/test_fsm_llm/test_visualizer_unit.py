@@ -679,17 +679,18 @@ class TestWholeRenderBoxAlignment:
     one section builder and not its twins cannot pass.
     """
 
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    def test_every_box_in_the_render_is_internally_uniform(self, style):
-        _, data = _long_id_fsm_data()
-        output = visualize_fsm_ascii(data, style=style)
+    def test_every_box_in_the_render_is_internally_uniform(self, subtests):
+        for style in ["full", "compact", "minimal"]:
+            with subtests.test(style=style):
+                _, data = _long_id_fsm_data()
+                output = visualize_fsm_ascii(data, style=style)
 
-        for box in _bordered_boxes(output):
-            widths = {len(line) for line in box}
-            assert len(widths) == 1, (
-                f"ragged box in style={style!r}, widths={sorted(widths)}:\n"
-                + "\n".join(f"{len(line):>4} {line}" for line in box)
-            )
+                for box in _bordered_boxes(output):
+                    widths = {len(line) for line in box}
+                    assert len(widths) == 1, (
+                        f"ragged box in style={style!r}, widths={sorted(widths)}:\n"
+                        + "\n".join(f"{len(line):>4} {line}" for line in box)
+                    )
 
     @pytest.mark.parametrize("style", ["full", "compact"])
     def test_every_section_box_is_exactly_the_border_width(self, style):
@@ -887,16 +888,17 @@ class TestMissingInitialStateIsDiagnosable:
         message = str(exc_info.value)
         assert "'a'" in message and "'b'" in message, message
 
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    def test_every_style_gets_the_contextual_error(self, style):
+    def test_every_style_gets_the_contextual_error(self, subtests):
         """The first raise is in `calculate_depths`, which runs for EVERY style --
         not in the STATES section, which only `full` builds. A guard placed in
         `build_states_section` would leave these two styles still raising KeyError.
         """
-        data = {"name": "Ghost", "initial_state": "ghost", "states": {}}
+        for style in ["full", "compact", "minimal"]:
+            with subtests.test(style=style):
+                data = {"name": "Ghost", "initial_state": "ghost", "states": {}}
 
-        with pytest.raises(ValueError, match="initial_state"):
-            visualize_fsm_ascii(data, style=style)
+                with pytest.raises(ValueError, match="initial_state"):
+                    visualize_fsm_ascii(data, style=style)
 
     def test_a_well_formed_fsm_is_unaffected(self):
         """Over-correction guard: the new check must not reject valid input."""
@@ -938,31 +940,35 @@ class TestDanglingTransitionTargetIsDiagnosable:
     consults either. See decisions.md D-013.
     """
 
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    def test_every_style_names_both_the_source_and_the_target(self, style):
+    def test_every_style_names_both_the_source_and_the_target(self, subtests):
         """The first raise is `calculate_depths`' `state_metrics[target]["depth"]`,
         which runs for EVERY style -- confirmed by probe, not by reading.
         """
-        with pytest.raises(ValueError) as exc_info:
-            visualize_fsm_ascii(_dangling_target_fsm_data(), style=style)
+        for style in ["full", "compact", "minimal"]:
+            with subtests.test(style=style):
+                with pytest.raises(ValueError) as exc_info:
+                    visualize_fsm_ascii(_dangling_target_fsm_data(), style=style)
 
-        message = str(exc_info.value)
-        assert "'a'" in message, "the source state must be named: " + message
-        assert "'nowhere'" in message, "the missing target must be named: " + message
+                message = str(exc_info.value)
+                assert "'a'" in message, "the source state must be named: " + message
+                assert "'nowhere'" in message, (
+                    "the missing target must be named: " + message
+                )
 
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    def test_it_is_a_value_error_not_a_key_error(self, style):
+    def test_it_is_a_value_error_not_a_key_error(self, subtests):
         """`KeyError` is a subclass of `LookupError`, not of `ValueError`, so this
         assertion is genuinely falsified by the un-fixed source.
         """
-        with pytest.raises(ValueError):
-            visualize_fsm_ascii(_dangling_target_fsm_data(), style=style)
+        for style in ["full", "compact", "minimal"]:
+            with subtests.test(style=style):
+                with pytest.raises(ValueError):
+                    visualize_fsm_ascii(_dangling_target_fsm_data(), style=style)
 
-        with pytest.raises(Exception) as exc_info:
-            visualize_fsm_ascii(_dangling_target_fsm_data(), style=style)
-        assert not isinstance(exc_info.value, KeyError), (
-            "the bare KeyError is still escaping"
-        )
+                with pytest.raises(Exception) as exc_info:
+                    visualize_fsm_ascii(_dangling_target_fsm_data(), style=style)
+                assert not isinstance(exc_info.value, KeyError), (
+                    "the bare KeyError is still escaping"
+                )
 
     def test_cli_path_gets_the_contextual_message(self, tmp_path):
         """`visualize_fsm_from_file` swallows everything into `f"Error: {e}"`, so the
@@ -1076,35 +1082,37 @@ class TestTruncationIsVisibleAndUnambiguous:
             },
         }
 
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    def test_two_same_prefix_states_do_not_render_identically(self, style):
+    def test_two_same_prefix_states_do_not_render_identically(self, subtests):
         """The defect, stated directly. Under a head-only slice both ids became
         `...pending_manual_review` and the diagram showed one node where the FSM
         has two."""
-        output = visualize_fsm_ascii(self._same_prefix_fsm(), style=style)
+        for style in ["full", "compact", "minimal"]:
+            with subtests.test(style=style):
+                output = visualize_fsm_ascii(self._same_prefix_fsm(), style=style)
 
-        rows = [
-            line
-            for line in output.splitlines()
-            if line.startswith("│ ") and "review" in line
-        ]
-        duplicates = {row for row in rows if rows.count(row) > 1}
-        assert not duplicates, (
-            f"style={style!r}: distinct states render as identical rows, so the "
-            f"diagram is ambiguous:\n" + "\n".join(sorted(duplicates))
-        )
+                rows = [
+                    line
+                    for line in output.splitlines()
+                    if line.startswith("│ ") and "review" in line
+                ]
+                duplicates = {row for row in rows if rows.count(row) > 1}
+                assert not duplicates, (
+                    f"style={style!r}: distinct states render as identical rows, so the "
+                    f"diagram is ambiguous:\n" + "\n".join(sorted(duplicates))
+                )
 
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    def test_both_distinguishing_suffixes_survive(self, style):
+    def test_both_distinguishing_suffixes_survive(self, subtests):
         """Stronger than 'the rows differ': the part that actually tells the two
         states apart must be present, not merely some incidental difference."""
-        output = visualize_fsm_ascii(self._same_prefix_fsm(), style=style)
+        for style in ["full", "compact", "minimal"]:
+            with subtests.test(style=style):
+                output = visualize_fsm_ascii(self._same_prefix_fsm(), style=style)
 
-        for marker in ("ALPHA", "BRAVO"):
-            assert marker in output, (
-                f"style={style!r}: {marker} appears nowhere, so the reader "
-                "cannot tell the two states apart at all"
-            )
+                for marker in ("ALPHA", "BRAVO"):
+                    assert marker in output, (
+                        f"style={style!r}: {marker} appears nowhere, so the reader "
+                        "cannot tell the two states apart at all"
+                    )
 
     def test_shortening_leaves_a_visible_marker(self):
         """A truncation the reader cannot see is a truncation the reader will
@@ -1676,21 +1684,22 @@ class TestMermaidExport:
         )
         _assert_well_formed_mermaid(text)
 
-    @pytest.mark.parametrize("keyword", ["end", "End", "state", "note", "direction"])
-    def test_a_keyword_state_id_is_never_a_bare_id(self, keyword):
-        data = _linear_fsm_data()
-        data["states"][keyword] = data["states"].pop("end")
-        data["states"]["start"]["transitions"][0]["target_state"] = keyword
-        lines = to_mermaid(build_fsm_graph(data)).split("\n")
+    def test_a_keyword_state_id_is_never_a_bare_id(self, subtests):
+        for keyword in ["end", "End", "state", "note", "direction"]:
+            with subtests.test(keyword=keyword):
+                data = _linear_fsm_data()
+                data["states"][keyword] = data["states"].pop("end")
+                data["states"]["start"]["transitions"][0]["target_state"] = keyword
+                lines = to_mermaid(build_fsm_graph(data)).split("\n")
 
-        assert f'    state "{keyword}" as state_1' in lines
-        assert "    start --> state_1 : P100 Finish" in lines
-        edges = [ln.split(" : ")[0].split() for ln in lines if "-->" in ln]
-        assert edges == [
-            ["[*]", "-->", "start"],
-            ["start", "-->", "state_1"],
-            ["state_1", "-->", "[*]"],
-        ]
+                assert f'    state "{keyword}" as state_1' in lines
+                assert "    start --> state_1 : P100 Finish" in lines
+                edges = [ln.split(" : ")[0].split() for ln in lines if "-->" in ln]
+                assert edges == [
+                    ["[*]", "-->", "start"],
+                    ["start", "-->", "state_1"],
+                    ["state_1", "-->", "[*]"],
+                ]
 
     def test_renderer_reads_only_the_graph(self):
         graph = FSMGraph(
@@ -1985,10 +1994,11 @@ class TestMalformedInputHasOneExitContract:
         assert "Could not generate diagram" not in out
         assert main(path, style) == 1
 
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    def test_a_good_definition_never_prints_the_fallback_line(self, style):
-        out = visualize_fsm_ascii(_fsm("a", a=("b",), b=()), style)
-        assert "Could not generate diagram" not in out
+    def test_a_good_definition_never_prints_the_fallback_line(self, subtests):
+        for style in ["full", "compact", "minimal"]:
+            with subtests.test(style=style):
+                out = visualize_fsm_ascii(_fsm("a", a=("b",), b=()), style)
+                assert "Could not generate diagram" not in out
 
 
 class TestOneRawFsmJsonReader:
@@ -2016,9 +2026,8 @@ class TestOneRawFsmJsonReader:
 class TestBuildFsmGraphRefusesMalformedShapes:
     """Review concern 6: the documented ``ValueError``, not ``AttributeError``."""
 
-    @pytest.mark.parametrize(
-        ("definition", "message"),
-        [
+    def test_malformed_shape_is_a_value_error(self, subtests):
+        for definition, message in [
             (
                 {"name": "n", "initial_state": "a", "states": {"a": "oops"}},
                 "State 'a' must be a mapping",
@@ -2068,15 +2077,15 @@ class TestBuildFsmGraphRefusesMalformedShapes:
                 },
                 "'target_state' of a transition of state 'a' must be text, got dict",
             ),
-        ],
-    )
-    def test_malformed_shape_is_a_value_error(self, definition, message):
-        with pytest.raises(ValueError, match=message):
-            build_fsm_graph(definition)
+        ]:
+            with subtests.test(definition=definition, message=message):
+                with pytest.raises(ValueError, match=message):
+                    build_fsm_graph(definition)
 
-    @pytest.mark.parametrize(
-        ("states", "message"),
-        [
+    def test_falsy_or_non_list_shapes_are_refused_by_both_entry_points(self, subtests):
+        """C3: ``or []`` and ``or {}`` let a falsy non-list shape through (and a
+        non-list ``conditions`` was an ``AttributeError`` in the ASCII layout)."""
+        for states, message in [
             ([], "'states' must be a mapping"),
             (None, "'states' must be a mapping"),
             ({"a": {"transitions": {}}}, "'transitions' of state 'a' must be a list"),
@@ -2101,18 +2110,13 @@ class TestBuildFsmGraphRefusesMalformedShapes:
                 {"a": {"transitions": [{"target_state": {"a": 1}}]}},
                 "'target_state' of a transition of state 'a' must be text, got dict",
             ),
-        ],
-    )
-    def test_falsy_or_non_list_shapes_are_refused_by_both_entry_points(
-        self, states, message
-    ):
-        """C3: ``or []`` and ``or {}`` let a falsy non-list shape through (and a
-        non-list ``conditions`` was an ``AttributeError`` in the ASCII layout)."""
-        definition = {"name": "n", "initial_state": "a", "states": states}
-        with pytest.raises(ValueError, match=message):
-            build_fsm_graph(definition)
-        with pytest.raises(ValueError, match=message):
-            visualize_fsm_ascii(definition)
+        ]:
+            with subtests.test(states=states, message=message):
+                definition = {"name": "n", "initial_state": "a", "states": states}
+                with pytest.raises(ValueError, match=message):
+                    build_fsm_graph(definition)
+                with pytest.raises(ValueError, match=message):
+                    visualize_fsm_ascii(definition)
 
     def test_explicit_null_transitions_still_mean_terminal(self):
         graph = build_fsm_graph(
@@ -2155,53 +2159,51 @@ class TestAsciiStylesRefuseNonTextFields:
         data["states"]["a"]["transitions"][0]["description"] = 123
         return data, "'description' of a transition of state 'a' must be text, got int"
 
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    @pytest.mark.parametrize(
-        "where",
-        [
-            "description",
-            "purpose",
-            "persona",
-            "state_description",
-            "state_purpose",
-            "transition",
-        ],
-    )
-    def test_non_text_field_is_a_value_error_naming_it(self, style, where):
-        data, message = self._poisoned(where)
-        with pytest.raises(ValueError, match=message):
-            visualize_fsm_ascii(data, style)
+    def test_non_text_field_is_a_value_error_naming_it(self, subtests):
+        for style in ["full", "compact", "minimal"]:
+            for where in [
+                "description",
+                "purpose",
+                "persona",
+                "state_description",
+                "state_purpose",
+                "transition",
+            ]:
+                with subtests.test(style=style, where=where):
+                    data, message = self._poisoned(where)
+                    with pytest.raises(ValueError, match=message):
+                        visualize_fsm_ascii(data, style)
 
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    def test_none_and_absent_fields_still_render(self, style):
-        data = self._definition(description=None, purpose=None, persona=None)
-        data["states"]["a"]["description"] = None
-        data["states"]["a"]["purpose"] = None
-        data["states"]["a"]["transitions"][0]["description"] = None
-        del data["states"]["b"]["purpose"]
-        assert "a" in visualize_fsm_ascii(data, style)
+    def test_none_and_absent_fields_still_render(self, subtests):
+        for style in ["full", "compact", "minimal"]:
+            with subtests.test(style=style):
+                data = self._definition(description=None, purpose=None, persona=None)
+                data["states"]["a"]["description"] = None
+                data["states"]["a"]["purpose"] = None
+                data["states"]["a"]["transitions"][0]["description"] = None
+                del data["states"]["b"]["purpose"]
+                assert "a" in visualize_fsm_ascii(data, style)
 
-    @pytest.mark.parametrize("style", ["full", "compact", "minimal"])
-    def test_text_fields_render(self, style):
-        data = self._definition(description="d", purpose="p", persona="x")
-        assert visualize_fsm_ascii(data, style)
+    def test_text_fields_render(self, subtests):
+        for style in ["full", "compact", "minimal"]:
+            with subtests.test(style=style):
+                data = self._definition(description="d", purpose="p", persona="x")
+                assert visualize_fsm_ascii(data, style)
 
     def test_null_version_prints_not_available(self):
         out = visualize_fsm_ascii(self._definition(version=None))
         assert "Version: N/A" in out
         assert "Version: None" not in out
 
-    @pytest.mark.parametrize(
-        ("version", "printed"),
-        [
+    def test_version_prints_as_before(self, subtests):
+        for version, printed in [
             (4.3, "Version: 4.3"),
             ("4.3", "Version: 4.3"),
             (0, "Version: 0"),
             ("0", "Version: 0"),
-        ],
-    )
-    def test_version_prints_as_before(self, version, printed):
-        assert printed in visualize_fsm_ascii(self._definition(version=version))
+        ]:
+            with subtests.test(version=version, printed=printed):
+                assert printed in visualize_fsm_ascii(self._definition(version=version))
 
     def test_missing_version_prints_not_available(self):
         assert "Version: N/A" in visualize_fsm_ascii(self._definition())

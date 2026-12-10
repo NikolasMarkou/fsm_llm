@@ -23,10 +23,11 @@ class TestWilsonCI:
     def test_n_zero_returns_vacuous_interval(self):
         assert wilson_ci(0, 0) == (0.0, 1.0)
 
-    @pytest.mark.parametrize(("k", "n"), [(5, 4), (-1, 4), (0, -1)])
-    def test_impossible_counts_raise(self, k: int, n: int):
-        with pytest.raises(ValueError):
-            wilson_ci(k, n)
+    def test_impossible_counts_raise(self, subtests):
+        for k, n in [(5, 4), (-1, 4), (0, -1)]:
+            with subtests.test(k=k, n=n):
+                with pytest.raises(ValueError):
+                    wilson_ci(k, n)
 
     def test_wider_z_gives_wider_interval(self):
         lo95, hi95 = wilson_ci(10, 20)
@@ -53,22 +54,29 @@ class TestPassRate:
 class TestBelowPercent:
     """``--fail-under`` must compare exactly: float division misreads these."""
 
-    @pytest.mark.parametrize(
-        ("k", "n", "percent"),
-        [(57, 100, 57), (116, 200, 58), (29, 50, 58), (573, 1000, 57.3), (1, 1, 100)],
-    )
-    def test_exact_threshold_is_not_below(self, k, n, percent):
-        assert below_percent(k, n, percent) is False
+    def test_exact_threshold_is_not_below(self, subtests):
+        for k, n, percent in [
+            (57, 100, 57),
+            (116, 200, 58),
+            (29, 50, 58),
+            (573, 1000, 57.3),
+            (1, 1, 100),
+        ]:
+            with subtests.test(k=k, n=n, percent=percent):
+                assert below_percent(k, n, percent) is False
 
     def test_float_division_would_misfire_here(self):
         assert 57 / 100 * 100 < 57 and 116 / 200 * 100 < 58  # why ints are used
 
-    @pytest.mark.parametrize(
-        ("k", "n", "percent"),
-        [(56, 100, 57), (115, 200, 58), (572, 1000, 57.3), (99, 100, 100)],
-    )
-    def test_one_short_is_below(self, k, n, percent):
-        assert below_percent(k, n, percent) is True
+    def test_one_short_is_below(self, subtests):
+        for k, n, percent in [
+            (56, 100, 57),
+            (115, 200, 58),
+            (572, 1000, 57.3),
+            (99, 100, 100),
+        ]:
+            with subtests.test(k=k, n=n, percent=percent):
+                assert below_percent(k, n, percent) is True
 
     def test_empty_counts_as_zero_percent(self):
         assert below_percent(0, 0, 0) is False

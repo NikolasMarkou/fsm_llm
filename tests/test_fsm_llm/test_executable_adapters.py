@@ -182,39 +182,42 @@ def _without_handle(result: RunResult) -> dict[str, Any]:
 
 
 class TestEachKind:
-    @pytest.mark.parametrize("kind", ["fsm", "strategy", "procedure"])
-    def test_a_scripted_run_is_ok_and_carries_both_identities(self, kind: str) -> None:
-        document = _doc(kind)
-        exe = ExecutableRegistry().add_document(document)
-        result = exe.run({"topic": "t"}, context=_context())
-        assert (result.status, result.reason, result.success) == (
-            Status.OK,
-            None,
-            True,
-        )
-        assert result.answer == ("42" if kind == "strategy" else "r")
-        assert result.outputs == (
-            {"final_solution": "42"} if kind == "strategy" else {"result": "42"}
-        )
-        envelope = parse_executable(document)
-        assert (
-            result.identity.template_identity == identity_of(envelope).template_identity
-        )
-        assert result.identity.template_identity == exe.template_identity
-        assert result.identity.instance_identity == definition_digest(
-            FSMDefinition(**document["body"]["fsm"])
-        )
-        assert isinstance(result.handle, str) and result.handle
-        assert result.detail["kind"] == kind
-        assert result.detail["final_state"] == "b"
+    def test_a_scripted_run_is_ok_and_carries_both_identities(self, subtests) -> None:
+        for kind in ["fsm", "strategy", "procedure"]:
+            with subtests.test(kind=kind):
+                document = _doc(kind)
+                exe = ExecutableRegistry().add_document(document)
+                result = exe.run({"topic": "t"}, context=_context())
+                assert (result.status, result.reason, result.success) == (
+                    Status.OK,
+                    None,
+                    True,
+                )
+                assert result.answer == ("42" if kind == "strategy" else "r")
+                assert result.outputs == (
+                    {"final_solution": "42"} if kind == "strategy" else {"result": "42"}
+                )
+                envelope = parse_executable(document)
+                assert (
+                    result.identity.template_identity
+                    == identity_of(envelope).template_identity
+                )
+                assert result.identity.template_identity == exe.template_identity
+                assert result.identity.instance_identity == definition_digest(
+                    FSMDefinition(**document["body"]["fsm"])
+                )
+                assert isinstance(result.handle, str) and result.handle
+                assert result.detail["kind"] == kind
+                assert result.detail["final_state"] == "b"
 
-    @pytest.mark.parametrize("kind", ["fsm", "strategy", "procedure"])
-    def test_run_equals_arun(self, kind: str) -> None:
-        exe = ExecutableRegistry().add_document(_doc(kind))
-        sync = exe.run({"topic": "t"}, context=_context())
-        asynchronous = asyncio.run(exe.arun({"topic": "t"}, context=_context()))
-        assert _without_handle(sync) == _without_handle(asynchronous)
-        assert sync.handle != asynchronous.handle  # two conversations
+    def test_run_equals_arun(self, subtests) -> None:
+        for kind in ["fsm", "strategy", "procedure"]:
+            with subtests.test(kind=kind):
+                exe = ExecutableRegistry().add_document(_doc(kind))
+                sync = exe.run({"topic": "t"}, context=_context())
+                asynchronous = asyncio.run(exe.arun({"topic": "t"}, context=_context()))
+                assert _without_handle(sync) == _without_handle(asynchronous)
+                assert sync.handle != asynchronous.handle  # two conversations
 
     def test_a_strategy_maps_results_and_skips_absent_keys(self) -> None:
         # ``kept`` reads a key the body never writes: copied only when not None (the engine's rule)

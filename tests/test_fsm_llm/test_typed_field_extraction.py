@@ -71,30 +71,37 @@ class TestShape:
         )
         assert field["context_keys"] == ["b", "a", "c"]
 
-    @pytest.mark.parametrize("field_type", list(get_args(TypedFieldType)))
-    def test_supported_types(self, field_type):
-        field = typed_field_extraction("item", field_type, "x", context_keys=["n"])
-        assert FieldExtractionConfig.model_validate(field).field_type == field_type
+    def test_supported_types(self, subtests):
+        for field_type in list(get_args(TypedFieldType)):
+            with subtests.test(field_type=field_type):
+                field = typed_field_extraction(
+                    "item", field_type, "x", context_keys=["n"]
+                )
+                assert (
+                    FieldExtractionConfig.model_validate(field).field_type == field_type
+                )
 
     def test_typed_field_type_is_the_agent_set(self):
         assert set(get_args(TypedFieldType)) == {"str", "float", "list", "bool", "any"}
 
 
 class TestRefusals:
-    @pytest.mark.parametrize("field_type", ["dict", "int", "string"])
-    def test_other_types_rejected(self, field_type):
-        with pytest.raises(ValueError, match="unsupported"):
-            typed_field_extraction(
-                "item",
-                field_type,  # type: ignore[arg-type]
-                "x",
-                context_keys=["n"],
-            )
+    def test_other_types_rejected(self, subtests):
+        for field_type in ["dict", "int", "string"]:
+            with subtests.test(field_type=field_type):
+                with pytest.raises(ValueError, match="unsupported"):
+                    typed_field_extraction(
+                        "item",
+                        field_type,  # type: ignore[arg-type]
+                        "x",
+                        context_keys=["n"],
+                    )
 
-    @pytest.mark.parametrize("name", sorted(EXTRACTION_ENVELOPE_KEYS))
-    def test_envelope_named_field_rejected(self, name):
-        with pytest.raises(ValueError, match="envelope"):
-            typed_field_extraction(name, "str", "x", context_keys=["n"])
+    def test_envelope_named_field_rejected(self, subtests):
+        for name in sorted(EXTRACTION_ENVELOPE_KEYS):
+            with subtests.test(name=name):
+                with pytest.raises(ValueError, match="envelope"):
+                    typed_field_extraction(name, "str", "x", context_keys=["n"])
 
     def test_envelope_keys_are_the_reply_envelope_names(self):
         assert EXTRACTION_ENVELOPE_KEYS == {
@@ -110,12 +117,13 @@ class TestRefusals:
         with pytest.raises(ValueError, match="at least one context key"):
             typed_field_extraction("city", "str", "x", context_keys=keys)
 
-    @pytest.mark.parametrize("keys", ["task", b"task", None, ["task", 1]])
-    def test_non_collection_context_keys_rejected(self, keys):
-        # A bare str was taken as its characters ('t', 'a', 's', 'k'), and
-        # None raised TypeError instead of the documented ValueError.
-        with pytest.raises(ValueError, match="context_keys"):
-            typed_field_extraction("city", "str", "x", context_keys=keys)
+    def test_non_collection_context_keys_rejected(self, subtests):
+        for keys in ["task", b"task", None, ["task", 1]]:
+            with subtests.test(keys=keys):
+                # A bare str was taken as its characters ('t', 'a', 's', 'k'), and
+                # None raised TypeError instead of the documented ValueError.
+                with pytest.raises(ValueError, match="context_keys"):
+                    typed_field_extraction("city", "str", "x", context_keys=keys)
 
     @pytest.mark.parametrize("key", ["_secret", "system_x", "internal_y", "__z"])
     def test_internal_context_key_rejected(self, key):
@@ -367,11 +375,12 @@ class TestStrictBoolCoercion:
         out = self._rung(text)
         assert out.is_valid is True and out.value is False
 
-    @pytest.mark.parametrize("text", ["maybe", "yeah", "sure", "affirmative", "nope"])
-    def test_llm_rung_unknown_word_is_invalid(self, text):
-        out = self._rung(text)
-        assert out.is_valid is False
-        assert out.value is None
+    def test_llm_rung_unknown_word_is_invalid(self, subtests):
+        for text in ["maybe", "yeah", "sure", "affirmative", "nope"]:
+            with subtests.test(text=text):
+                out = self._rung(text)
+                assert out.is_valid is False
+                assert out.value is None
 
 
 # --------------------------------------------------------------
