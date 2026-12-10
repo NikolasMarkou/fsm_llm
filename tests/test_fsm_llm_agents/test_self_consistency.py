@@ -330,7 +330,7 @@ class TestPrivatePrimitives:
 
         body = _PRIMITIVES[SAMPLE_TOOL].bind(agent)
         assert isinstance(body, partial)
-        assert body.keywords["create_api"].keywords == {"with_extras": False}
+        assert body.keywords["create_api"] == agent._create_api
 
 
 class TestSelfConsistencySampleTemperatures:

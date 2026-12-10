@@ -195,7 +195,7 @@ def _bind_sample(agent: Agent) -> _Body:
     return partial(
         take_sample,
         # the one API seam, without the graph's own tools and approver: a sample is a plain FSM run
-        create_api=partial(agent._create_api, with_extras=False),
+        create_api=agent._create_api,
         seed=filter_caller_inputs(
             scope.get(RUN_SEED),
             side=InputSide.IN_PROCESS,

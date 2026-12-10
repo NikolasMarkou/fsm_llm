@@ -8,7 +8,7 @@ Interface contract (a mixin of ``Agent``: it reads ``config``, ``tools``, ``enve
 - ``_run_context(ceiling, graph_kwargs) -> RunContext``: the ``RunContext`` of one run: the agent's settings over the cancel token
   and the shared ledger of the context it was given; *graph_kwargs* is the ONE ``graph_api_kwargs(agent)`` of the run (its
   private registry and its catalog must be the same objects the run's ``API`` is given).
-- ``_create_api(fsm_def, *, with_extras=False) -> API``: an ``API`` for a FSM a private primitive runs of its own.
+- ``_create_api(fsm_def) -> API``: an ``API`` for a FSM a private primitive runs of its own.
 - ``_refuse_prompt_cache_with_injected_interface()``: ``AgentError`` when ``enable_prompt_cache`` meets an injected
   ``llm_interface``.
 - ``_handler_seconds(value)``: the ``handler_timeout`` a run's ``API`` is given.
@@ -141,13 +141,9 @@ class AgentRunContext:
             exempt |= NativeFCStates.SECONDS_EXEMPT
         return frozenset(exempt & set(states))
 
-    def _create_api(self, fsm_def: dict[str, Any], *, with_extras: bool = False) -> API:
+    def _create_api(self, fsm_def: dict[str, Any]) -> API:
         """An ``API`` for a FSM a private primitive runs of its own (a sample): the agent's interface or
-        model settings, never the graph's tools and approver. ``with_extras`` is the keyword of
-        the former ``_create_api`` that ``pattern_primitives`` passes; here the extras
-        are always left out, so ``True`` is an ``AgentError`` rather than a silent no-op."""
-        if with_extras:
-            raise AgentError("Agent builds no API with the graph's tools and approver")
+        model settings, never the graph's tools and approver."""
         self._refuse_prompt_cache_with_injected_interface()
         if self._context:  # a cancelled context starts nothing, not even a greeting
             self._context.cancel.raise_if_cancelled()
