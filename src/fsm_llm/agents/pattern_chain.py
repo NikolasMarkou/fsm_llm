@@ -21,7 +21,7 @@ Interface contract (callers: ``pattern_inputs.pattern_fsm``, ``pattern_callables
   dict`` raises ``InstantiationError`` for texts the FSM definition refuses (too long, empty where a
   text is required).
 - ``gate_tool_name(index) -> str``: the name of the gate tool of step ``index``.
-- ``keep_gate_turn(api, conversation_id, *, raise_errors)`` (before every core step) and
+- ``keep_gate_turn(api, conversation_id)`` (before every core step) and
   ``chain_cut_off(api, conversation_id, last) -> dict`` (after the run): see the functions.
 
 Operator text (names, prompts) never passes through the expander: it is put in AFTER the expansion,
@@ -41,11 +41,9 @@ from fsm_llm.agents.fsm_definitions._loop import _field
 from fsm_llm.agents.prompts import build_chain_step_field_instructions
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
-    DEFAULT_CALL_RESULT_KEY,
     FSMDefinition,
 )
 from fsm_llm.core.definitions.executable import InstantiationError
-from fsm_llm.handlers import HandlerExecutionError
 
 __all__ = [
     "CHAIN_DERIVED_OPTIONS",
@@ -207,15 +205,13 @@ def _raw(api: Any, conversation_id: str) -> dict[str, Any]:
     return raw or {}
 
 
-def keep_gate_turn(api: Any, conversation_id: str, *, raise_errors: bool) -> None:
+def keep_gate_turn(api: Any, conversation_id: str) -> None:
     """Before a core step: keep what the turn that entered a gate state recorded.
 
     A gate splits what was one turn (the step's extraction, then the next state's reply) into several,
     and the engine clears the cut-off record at the start of every turn, so the record of the entering
     turn is kept under an internal key until a step begins outside a gate state. A gate takes two core
-    steps (one decides, one leaves): the second records nothing and must not erase it. With
-    ``raise_errors`` (the host asked for ``handler_error_mode="raise"``) a gate whose function did not
-    complete raises ``HandlerExecutionError``, which fails the run as the raising gate handler did.
+    steps (one decides, one leaves): the second records nothing and must not erase it.
     """
     state = api.fsm_definition.states.get(api.get_current_state(conversation_id))
     gate = state is not None and state.call is not None
@@ -224,16 +220,6 @@ def keep_gate_turn(api: Any, conversation_id: str, *, raise_errors: bool) -> Non
     record = (raw.get(CONTEXT_KEY_CUT_OFF) or held) if gate else {}
     if record != held:
         api.update_context(conversation_id, {_GATE_CUT_OFF: dict(record)})
-    if not (gate and raise_errors):
-        return
-    ended = raw.get(DEFAULT_CALL_RESULT_KEY) or {}
-    if ended.get("state") == state.id and ended.get("status") in ("failed", "aborted"):
-        raise HandlerExecutionError(
-            state.call.target,
-            RuntimeError(
-                f"the validation function did not complete ({ended.get('reason')})"
-            ),
-        )
 
 
 def chain_cut_off(

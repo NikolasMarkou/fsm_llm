@@ -450,7 +450,7 @@ def graph_upkeep(
             drop_record_value(api, conversation_id, primitives)
             failed = failed_critical_call(api, conversation_id, primitives, scope)
         if gates:
-            keep_gate_turn(api, conversation_id, raise_errors=False)
+            keep_gate_turn(api, conversation_id)
         else:
             carry_cut_off(api, conversation_id, step)
         if failed:
