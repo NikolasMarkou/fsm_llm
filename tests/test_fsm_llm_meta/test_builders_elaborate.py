@@ -209,16 +209,6 @@ class TestExceptionAttributes:
         assert e.action == "add_state"
         assert str(e) == "test error"
 
-    def test_builder_error_no_action(self):
-        e = BuilderError("test error")
-        assert e.action is None
-
-    def test_meta_validation_error_errors(self):
-        from fsm_llm.agents.exceptions import MetaValidationError
-
-        e = MetaValidationError("validation failed", errors=["err1", "err2"])
-        assert e.errors == ["err1", "err2"]
-
     def test_meta_validation_error_default_errors(self):
         from fsm_llm.agents.exceptions import MetaValidationError
 

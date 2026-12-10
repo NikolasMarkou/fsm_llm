@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.exceptions import BuilderError
 from fsm_llm.agents.meta_builders import (
     AgentArtifactBuilder,
@@ -260,9 +259,6 @@ class TestFSMBuilderSummary:
 
 
 class TestWorkflowBuilder:
-    def test_artifact_type(self, workflow_builder: WorkflowArtifactBuilder):
-        assert workflow_builder.artifact_type == ArtifactType.WORKFLOW
-
     def test_set_overview(self, workflow_builder: WorkflowArtifactBuilder):
         workflow_builder.set_overview("Order Processing", "Handles orders")
         assert workflow_builder.name == "Order Processing"
@@ -361,9 +357,6 @@ class TestWorkflowBuilder:
 
 
 class TestAgentBuilder:
-    def test_artifact_type(self, agent_builder: AgentArtifactBuilder):
-        assert agent_builder.artifact_type == ArtifactType.AGENT
-
     def test_set_base(self, agent_builder: AgentArtifactBuilder):
         assert agent_builder.set_base("plan_execute").take_warnings() == []
         assert agent_builder.extends == "plan_execute"

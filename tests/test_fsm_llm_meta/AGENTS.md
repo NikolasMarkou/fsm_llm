@@ -69,7 +69,6 @@ LLM isolation methods used:
 | `test_design_docs.py` | The sentences of the one-shot builder (cannot take another message, no refine, `resume_name` answered 400, a `progress` that is always null, an unbuilt command, the old `is_valid` description) are gone from the docs, the page and the source texts, and the measured rate is quoted as 7 of 15 with the 27b-only note |
 | `test_live_design.py`, `test_live_edit.py` | Live checks of the design chat and of the op lane against a real local model (`real_llm`, opt-in through `FSM_LLM_LIVE_DESIGN_MODEL` and `FSM_LLM_LIVE_EDIT_MODEL`, also scripts) |
 | `test_agent_adopt.py` | `MetaBuilderAgent.adopt` and `get_draft` (the seam of the design session) |
-| `test_handlers.py`, `test_handlers_elaborate.py` | Import smoke test, one per file; the handlers module was removed, only the `fsm_llm.agents.meta_builder` import is checked |
 | `__init__.py` | Package marker, empty |
 
 ## Public interface

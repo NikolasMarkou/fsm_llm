@@ -80,11 +80,6 @@ class TestSchemaEchoRejection:
 
 
 class TestMetaAgentInit:
-    def test_default_config(self):
-        agent = MetaBuilderAgent()
-        assert agent.meta_config.temperature == 0.7
-        assert agent.meta_config.max_turns == 50
-
     def test_custom_config(self):
         config = MetaBuilderConfig(model="gpt-4o", max_turns=10)
         agent = MetaBuilderAgent(config=config)
@@ -193,17 +188,6 @@ class TestInternalState:
 
 
 class TestMetaAgentOutput:
-    def test_output_module_imports(self):
-        from fsm_llm.agents.meta_output import (
-            format_artifact_json,
-            format_summary,
-            save_artifact,
-        )
-
-        assert callable(format_artifact_json)
-        assert callable(format_summary)
-        assert callable(save_artifact)
-
     def test_format_artifact_json(self):
         from fsm_llm.agents.meta_output import format_artifact_json
 

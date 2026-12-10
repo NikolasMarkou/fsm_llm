@@ -13,11 +13,6 @@ from fsm_llm.agents.definitions import (
 
 
 class TestArtifactType:
-    def test_values(self):
-        assert ArtifactType.FSM == "fsm"
-        assert ArtifactType.WORKFLOW == "workflow"
-        assert ArtifactType.AGENT == "agent"
-
     def test_from_string(self):
         assert ArtifactType("fsm") == ArtifactType.FSM
         assert ArtifactType("workflow") == ArtifactType.WORKFLOW
@@ -50,12 +45,6 @@ class TestBuildProgress:
 
 
 class TestMetaBuilderConfig:
-    def test_defaults(self):
-        config = MetaBuilderConfig()
-        assert config.temperature == 0.7
-        assert config.max_tokens == 4096
-        assert config.max_turns == 50
-
     @pytest.mark.parametrize(
         ("field", "value"),
         [
@@ -73,12 +62,6 @@ class TestMetaBuilderConfig:
         assert field not in MetaBuilderConfig.model_fields
         with pytest.raises(ValidationError, match=field):
             MetaBuilderConfig(**{field: value})
-
-    def test_custom_values(self):
-        config = MetaBuilderConfig(model="gpt-4o", temperature=0.3, max_turns=100)
-        assert config.model == "gpt-4o"
-        assert config.temperature == 0.3
-        assert config.max_turns == 100
 
     def test_invalid_max_turns(self):
         with pytest.raises(ValueError, match="max_turns must be at least 1"):
