@@ -48,8 +48,8 @@ def run_agent_task(agent: Agent, task: str, task_id: int) -> dict:
             "task": task,
             "answer": result.answer[:200],
             "success": result.success,
-            "tools_used": result.tools_used,
-            "iterations": result.iterations_used,
+            "tools_used": result.detail["tools_used"],
+            "iterations": result.detail["iterations_used"],
             "time": elapsed,
         }
     except Exception as e:

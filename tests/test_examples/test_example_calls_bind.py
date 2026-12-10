@@ -17,8 +17,8 @@ example is executed):
   too;
 - keywords forwarded through ``**kwargs``: ``API.from_file`` and
   ``API.from_definition`` forward to ``API.__init__``; ``create_agent`` to the
-  pattern's constructor; an agent constructor's leftover keywords go through
-  ``BaseAgent``'s own denylist (``reject_misplaced_kwargs``); a keyword that
+  pattern's constructor; a direct ``Agent("<pattern>", ...)`` call and the leftover keywords of an agent go through
+  the file's own options (``pattern_keywords``); a keyword that
   lands in ``API.__init__``'s ``**llm_kwargs`` may not be one the LLM layer
   ignores (``RESERVED_LLM_CALL_KWARGS``), so renaming ``model`` is caught.
 
@@ -43,8 +43,8 @@ import pytest
 
 from fsm_llm import API
 from fsm_llm.agents import Agent, create_agent
-from fsm_llm.agents.base import BaseAgent, reject_misplaced_kwargs
 from fsm_llm.constants import RESERVED_LLM_CALL_KWARGS
+from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS
 
 pytestmark = pytest.mark.examples
@@ -86,6 +86,10 @@ def _agent_keyword_problems(pattern: str, keywords: set[str]) -> list[str]:
         text = str(error)
         # a keyword the pattern requires and the call lacks is checked by the constructor itself
         return [text] if "unexpected keyword" in text else []
+    except AgentError:
+        # a name the file knows whose placeholder value (``None``: the binder reads names, not values) the
+        # file's own limit check refuses: the name binds
+        return []
     return []
 
 
@@ -355,6 +359,14 @@ class _Checker:
             return []
         if _is_api_factory(target):
             return self._bind_and_forward(API, 0, leftover | {"fsm_definition"}, call)
+        if target is Agent:
+            # a direct `Agent("<pattern>", ...)` call: its leftover keywords are the options and own keywords of
+            # the file, which the file says (plan f2de25c6 step 6.3, D-040: the binder checked `create_agent`
+            # calls only, so a wrong option name of a direct call bound)
+            pattern_id = _literal_pattern(call)
+            if pattern_id is None:
+                return []
+            return _agent_keyword_problems(pattern_id, leftover)
         if target is create_agent:
             pattern_id = _literal_pattern(call)
             pattern = _built_class(pattern_id)
@@ -365,20 +377,6 @@ class _Checker:
                 # the file says which ones exist (plan f2de25c6 step 5.1)
                 return _agent_keyword_problems(str(pattern_id), leftover)
             return self._bind_and_forward(pattern, 0, leftover, call)
-        if inspect.isclass(target) and issubclass(target, BaseAgent):
-            named = {
-                p
-                for cls in target.__mro__
-                if "__init__" in vars(cls)
-                for p in inspect.signature(vars(cls)["__init__"]).parameters
-            }
-            try:
-                reject_misplaced_kwargs(
-                    target.__name__, dict.fromkeys(leftover - named)
-                )
-            except TypeError as error:
-                return [str(error)]
-            return self._forward(API, leftover - named, call)
         return []
 
     def _bind_and_forward(
@@ -544,6 +542,18 @@ class TestExampleCallsBind:
                 "unexpected keyword arguments ['config']",
             ),
             (
+                # the same wrong option on a DIRECT `Agent("<id>", ...)` call, which the examples make (step 6.3):
+                # red before the binder asked the file for the keywords of a direct call
+                "from fsm_llm.agents import Agent\n"
+                "agent = Agent('debate', num_rounds=2)\n",
+                "unexpected keyword arguments ['num_rounds']",
+            ),
+            (
+                "from fsm_llm.agents import Agent, ToolRegistry\n"
+                "agent = Agent('react', ToolRegistry(), config=None)\n",
+                "unexpected keyword arguments ['config']",
+            ),
+            (
                 "from fsm_llm.workflows import WorkflowEngine\n"
                 "def build():\n    engine = WorkflowEngine()\n    return engine\n"
                 "def main():\n    engine = build()\n    engine.no_such()\n",
@@ -569,6 +579,8 @@ class TestExampleCallsBind:
             "from fsm_llm import API\napi = API('f')\napi = object()\napi.no_such()\n",
             # A local class shadows nothing from the package.
             "class API:\n    pass\napi = API()\napi.no_such()\n",
+            # A pattern that is no literal is not asked of a file.
+            "from fsm_llm.agents import Agent\nname = 'debate'\nAgent(name, num_rounds=2)\n",
             # A function-local name hides the module-level one.
             "from fsm_llm import API\napi = API('f')\n"
             "def main():\n    api = object()\n    api.no_such()\n",

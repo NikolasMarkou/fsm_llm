@@ -180,7 +180,7 @@ def main() -> None:
         and review_result.answer is not None
         and len(str(review_result.answer)) > 10,
         "review_score": review_result is not None
-        and float(review_result.final_context.get("quality_score", 0) or 0) > 0,
+        and float(review_result.outputs.get("quality_score", 0) or 0) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

@@ -46,8 +46,8 @@ def run_debate(agent: Agent, task: str, label: str) -> dict:
             "label": label,
             "verdict": result.answer,
             "success": result.success,
-            "iterations": result.iterations_used,
-            "rounds": len(result.final_context.get("debate_rounds", [])),
+            "iterations": result.detail["iterations_used"],
+            "rounds": len(result.outputs.get("debate_rounds", [])),
         }
     except Exception as e:
         return {
