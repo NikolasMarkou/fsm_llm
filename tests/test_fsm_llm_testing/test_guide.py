@@ -13,8 +13,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
-
 _GUIDE = Path(__file__).resolve().parents[2] / "docs" / "testing.md"
 _RUNNABLE = re.compile(r"```python\n(.*?)```", re.DOTALL)
 _ALL_FENCES = re.compile(r"```([A-Za-z]*)([^\n]*)\n")
@@ -57,14 +55,12 @@ class TestGuideIsExecutable:
         missing = [name for name in public.__all__ if name not in text]
         assert missing == []
 
-    @pytest.mark.parametrize(
-        "needle",
-        [
+    def test_the_guide_covers_the_notes_it_promises(self, subtests):
+        for needle in [
             "register_assert_rewrite",
             "deep-copy",
             "tests.conftest",
             "python -O",
-        ],
-    )
-    def test_the_guide_covers_the_notes_it_promises(self, needle):
-        assert needle in _GUIDE.read_text(encoding="utf-8")
+        ]:
+            with subtests.test(needle=needle):
+                assert needle in _GUIDE.read_text(encoding="utf-8")

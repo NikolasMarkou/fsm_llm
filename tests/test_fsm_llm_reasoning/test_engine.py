@@ -8,8 +8,6 @@ import importlib.util
 import json
 from typing import Any
 
-import pytest
-
 from fsm_llm.logging import logger
 from fsm_llm.reasoning import __main__ as cli
 from fsm_llm.reasoning.constants import ContextKeys, ReasoningType
@@ -128,9 +126,13 @@ class TestTheChoicePrimitive:
             "name": "deductive",
         }
 
-    @pytest.mark.parametrize("value", [None, "", "reasoning.nope", 3, ["x"]])
-    def test_anything_else_is_the_fallback(self, value):
-        assert self._select(recommended_reasoning_type=value)["name"] == "analytical"
+    def test_anything_else_is_the_fallback(self, subtests):
+        for value in [None, "", "reasoning.nope", 3, ["x"]]:
+            with subtests.test(value=value):
+                assert (
+                    self._select(recommended_reasoning_type=value)["name"]
+                    == "analytical"
+                )
 
     def test_the_orchestrator_hands_it_no_model_strategy(self):
         inputs = load_fsm("orchestrator")["states"]["select"]["call"]["inputs"]
@@ -280,8 +282,7 @@ class TestExtractFinalSolutionKeys:
 class TestDeadCodeRemoved:
     """The engine's former helpers stay deleted."""
 
-    @pytest.mark.parametrize(
-        "name", ["handlers", "engine_handlers", "choice", "definitions"]
-    )
-    def test_the_module_is_gone(self, name):
-        assert importlib.util.find_spec(f"fsm_llm.reasoning.{name}") is None
+    def test_the_module_is_gone(self, subtests):
+        for name in ["handlers", "engine_handlers", "choice", "definitions"]:
+            with subtests.test(name=name):
+                assert importlib.util.find_spec(f"fsm_llm.reasoning.{name}") is None

@@ -478,11 +478,12 @@ class TestSerializeRefusesASilentLoss:
         error = self._refuses(_single(step), _registry())
         assert error.workflow_id == "wf"
 
-    @pytest.mark.parametrize("bad", [{}, ["act"], object()])
-    def test_a_registry_that_is_not_a_registry_is_refused(self, bad: Any):
-        workflow = _single(AutoStep(step_id="a", name="A", next_step_id=""))
-        with pytest.raises(WorkflowDefinitionError, match="callables"):
-            workflow.serialize(callables=bad)
+    def test_a_registry_that_is_not_a_registry_is_refused(self, subtests):
+        for bad in [{}, ["act"], object()]:
+            with subtests.test(bad=bad):
+                workflow = _single(AutoStep(step_id="a", name="A", next_step_id=""))
+                with pytest.raises(WorkflowDefinitionError, match="callables"):
+                    workflow.serialize(callables=bad)
 
     def test_a_registry_of_another_namespace_is_refused(self):
         workflow = _single(AutoStep(step_id="a", name="A", next_step_id=""))

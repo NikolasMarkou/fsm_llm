@@ -113,22 +113,23 @@ class TestTheSource:
             assert ident in launchable
             assert isinstance(exe, Executable)
 
-    @pytest.mark.parametrize("name", sorted(STRATEGY_ORDER))
-    def test_a_strategy_declares_its_table_row(self, name: str) -> None:
-        exe = _registry().get(strategy_id(name))
-        spec = strategy_facts(name)
-        assert isinstance(exe, FsmBodyExecutable)
-        assert Capability.STRATEGY in exe.capabilities
-        decl = exe.envelope.body.strategy  # type: ignore[union-attr]
-        assert (list(decl.aliases), decl.results, decl.solution_key) == (
-            list(spec["aliases"]),
-            spec["results"],
-            spec["solution_key"],
-        )
-        assert exe.contract.outputs == []
-        assert exe.contract.inputs == list(INPUTS)
-        # the body is the engine's own FSM, not a copy that can drift
-        assert exe.envelope.body.fsm == get_reasoning_fsm(name)
+    def test_a_strategy_declares_its_table_row(self, subtests) -> None:
+        for name in sorted(STRATEGY_ORDER):
+            with subtests.test(name=name):
+                exe = _registry().get(strategy_id(name))
+                spec = strategy_facts(name)
+                assert isinstance(exe, FsmBodyExecutable)
+                assert Capability.STRATEGY in exe.capabilities
+                decl = exe.envelope.body.strategy  # type: ignore[union-attr]
+                assert (list(decl.aliases), decl.results, decl.solution_key) == (
+                    list(spec["aliases"]),
+                    spec["results"],
+                    spec["solution_key"],
+                )
+                assert exe.contract.outputs == []
+                assert exe.contract.inputs == list(INPUTS)
+                # the body is the engine's own FSM, not a copy that can drift
+                assert exe.envelope.body.fsm == get_reasoning_fsm(name)
 
     def test_no_strategy_needs_a_handler_and_one_carries_a_primitive(self) -> None:
         registry = _registry()
@@ -185,22 +186,23 @@ class TestTheSource:
 
 
 class TestStrategiesRunStandalone:
-    @pytest.mark.parametrize("name", sorted(STRATEGY_ORDER))
     def test_each_strategy_ends_ok_with_its_solution_and_both_identities(
-        self, name: str
+        self, subtests
     ) -> None:
-        exe = _registry().get(strategy_id(name))
-        llm = _llm(name)
-        result = exe.run(INPUTS, context=RunContext(llm_interface=llm))
-        solution_key = strategy_facts(name)["solution_key"]
-        assert result.status is Status.OK, (result.reason, result.detail)
-        assert solution_key in result.outputs
-        assert set(result.outputs) <= set(strategy_facts(name)["results"])
-        assert result.outputs[solution_key] is not None
-        assert result.identity.template_identity == exe.template_identity
-        assert result.identity.instance_identity  # a strategy body is static
-        assert result.handle
-        assert llm.unexpected == []
+        for name in sorted(STRATEGY_ORDER):
+            with subtests.test(name=name):
+                exe = _registry().get(strategy_id(name))
+                llm = _llm(name)
+                result = exe.run(INPUTS, context=RunContext(llm_interface=llm))
+                solution_key = strategy_facts(name)["solution_key"]
+                assert result.status is Status.OK, (result.reason, result.detail)
+                assert solution_key in result.outputs
+                assert set(result.outputs) <= set(strategy_facts(name)["results"])
+                assert result.outputs[solution_key] is not None
+                assert result.identity.template_identity == exe.template_identity
+                assert result.identity.instance_identity  # a strategy body is static
+                assert result.handle
+                assert llm.unexpected == []
 
     def test_a_calculator_run_computes_through_its_primitive(self) -> None:
         result = (

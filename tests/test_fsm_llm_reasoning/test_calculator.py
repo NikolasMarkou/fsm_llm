@@ -16,9 +16,8 @@ from fsm_llm.reasoning.calculator import (
 )
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
+def test_evaluates(subtests):
+    for text, expected in [
         ("2 + 3", 5),
         ("0.15 * 240", 36),  # an integer-valued float is the int, not "36.0"
         ("10 / 2", 5),
@@ -42,12 +41,11 @@ from fsm_llm.reasoning.calculator import (
         ("2 ** 52 * 1.0", 2**52),  # an integer-valued float below 2**53: the int
         ("2 ** 53 * 1.0", 2.0**53),  # from 2**53 up it stays a float
         ("1e23", 1e23),
-    ],
-)
-def test_evaluates(text, expected):
-    value = evaluate_expression(text)
-    assert value == expected
-    assert type(value) is type(expected)
+    ]:
+        with subtests.test(text=text, expected=expected):
+            value = evaluate_expression(text)
+            assert value == expected
+            assert type(value) is type(expected)
 
 
 # Every input ends in a value or a ValueError (``;`` separates the plain ones).
@@ -107,15 +105,14 @@ def test_refusals_are_value_errors(text):
         evaluate_expression(text)
 
 
-@pytest.mark.parametrize(
-    "value", [None, 5, 5.0, ["1+1"], {"a": 1}, b"1+1", True, "", "  "]
-)
-def test_a_non_text_value_is_no_expression(value):
-    with pytest.raises(ValueError, match="no expression"):
-        evaluate_expression(value)
-    assert calculate(value) == (None, "no expression")
-    assert calculate("(1 + 2) * 3") == (9, None)
-    assert calculate("10 / 0") == (None, "division by zero")
+def test_a_non_text_value_is_no_expression(subtests):
+    for value in [None, 5, 5.0, ["1+1"], {"a": 1}, b"1+1", True, "", "  "]:
+        with subtests.test(value=value):
+            with pytest.raises(ValueError, match="no expression"):
+                evaluate_expression(value)
+            assert calculate(value) == (None, "no expression")
+            assert calculate("(1 + 2) * 3") == (9, None)
+            assert calculate("10 / 0") == (None, "division by zero")
 
 
 def test_messages_are_fixed_text_not_python_text():

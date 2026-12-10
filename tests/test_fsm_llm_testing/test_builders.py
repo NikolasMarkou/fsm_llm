@@ -206,9 +206,8 @@ class TestHashEmbed:
 
 
 class TestExports:
-    @pytest.mark.parametrize(
-        "name",
-        [
+    def test_public_with_an_interface_contract(self, subtests) -> None:
+        for name in [
             "ScriptedLLM",
             "UnscriptedCallError",
             "final_reply",
@@ -216,8 +215,9 @@ class TestExports:
             "malformed_reply",
             "state_in_prompt",
             "hash_embed",
-        ],
-    )
-    def test_public_with_an_interface_contract(self, name: str) -> None:
-        assert name in public.__all__
-        assert "Interface contract" in (inspect.getdoc(getattr(public, name)) or "")
+        ]:
+            with subtests.test(name=name):
+                assert name in public.__all__
+                assert "Interface contract" in (
+                    inspect.getdoc(getattr(public, name)) or ""
+                )

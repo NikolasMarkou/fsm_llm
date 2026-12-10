@@ -51,13 +51,18 @@ ENVELOPE_ROWS = [
 
 
 class TestEveryRunTypeYieldsTheEnvelope:
-    @pytest.mark.parametrize(("name", "build"), ENVELOPE_ROWS)
-    def test_the_projection_is_a_run_result(self, name, build):
-        produced = build()
-        result = produced.run_result() if hasattr(produced, "run_result") else produced
-        assert isinstance(result, RunResult), name
-        assert isinstance(result.identity, Identity), name
-        assert result.success == (result.status is Status.OK), name
+    def test_the_projection_is_a_run_result(self, subtests):
+        for name, build in ENVELOPE_ROWS:
+            with subtests.test(name=name, build=build):
+                produced = build()
+                result = (
+                    produced.run_result()
+                    if hasattr(produced, "run_result")
+                    else produced
+                )
+                assert isinstance(result, RunResult), name
+                assert isinstance(result.identity, Identity), name
+                assert result.success == (result.status is Status.OK), name
 
 
 WORKFLOW_TABLE = [
@@ -74,12 +79,15 @@ class TestWorkflowInstanceRunResult:
     def test_the_table_covers_every_workflow_status(self):
         assert {row[0] for row in WORKFLOW_TABLE} == set(WorkflowStatus)
 
-    @pytest.mark.parametrize(("workflow_status", "status", "reason"), WORKFLOW_TABLE)
-    def test_status_and_reason(self, workflow_status, status, reason):
-        result = _instance(workflow_status).run_result()
-        assert result.status is status
-        assert result.reason is reason
-        assert result.success is (status is Status.OK)
+    def test_status_and_reason(self, subtests):
+        for workflow_status, status, reason in WORKFLOW_TABLE:
+            with subtests.test(
+                workflow_status=workflow_status, status=status, reason=reason
+            ):
+                result = _instance(workflow_status).run_result()
+                assert result.status is status
+                assert result.reason is reason
+                assert result.success is (status is Status.OK)
 
     def test_the_handle_is_the_instance_id(self):
         assert _instance(WorkflowStatus.RUNNING).run_result().handle == "inst-1"
@@ -173,23 +181,22 @@ class TestSynthesisProjection:
             "reason": reason,
         }
 
-    @pytest.mark.parametrize(
-        ("wire", "status"),
-        [
+    def test_every_status_string(self, subtests):
+        for wire, status in [
             (STATUS_OK, Status.OK),
             (STATUS_FAILED, Status.FAILED),
             (STATUS_ABORTED, Status.ABORTED),
             (STATUS_RUNNING, Status.RUNNING),
-        ],
-    )
-    def test_every_status_string(self, wire, status):
-        assert synthesis_run_result(self._dict(wire)).status is status
+        ]:
+            with subtests.test(wire=wire, status=status):
+                assert synthesis_run_result(self._dict(wire)).status is status
 
-    @pytest.mark.parametrize("code", REASONS)
-    def test_every_reason_code(self, code):
-        result = synthesis_run_result(self._dict("failed", code))
-        assert result.reason is Reason(code)
-        assert result.success is False
+    def test_every_reason_code(self, subtests):
+        for code in REASONS:
+            with subtests.test(code=code):
+                result = synthesis_run_result(self._dict("failed", code))
+                assert result.reason is Reason(code)
+                assert result.success is False
 
     def test_the_run_that_has_not_picked_a_procedure_has_no_identity(self):
         result = synthesis_run_result(self._dict("running", None, None, None))

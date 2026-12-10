@@ -600,32 +600,33 @@ class TestRemovedWorkflowLegacy:
             WorkflowEngine(handler_system=object())
         assert not hasattr(WorkflowEngine(), "handler_system")
 
-    @pytest.mark.parametrize("first", [object(), None, 5])
-    def test_engine_takes_no_positional_argument(self, first):
-        # Plan 07ad3f8c step 22.2. RED on the parent: the old positional
-        # handler_system bound to max_concurrent_workflows and failed only
-        # inside start ("'>=' not supported").
-        args = (first,)
-        with pytest.raises(TypeError):
-            WorkflowEngine(*args)
-        engine = WorkflowEngine(max_concurrent_workflows=3, max_completed_instances=1)
-        assert engine.max_concurrent_workflows == 3
+    def test_engine_takes_no_positional_argument(self, subtests):
+        for first in [object(), None, 5]:
+            with subtests.test(first=first):
+                # Plan 07ad3f8c step 22.2. RED on the parent: the old positional
+                # handler_system bound to max_concurrent_workflows and failed only
+                # inside start ("'>=' not supported").
+                args = (first,)
+                with pytest.raises(TypeError):
+                    WorkflowEngine(*args)
+                engine = WorkflowEngine(
+                    max_concurrent_workflows=3, max_completed_instances=1
+                )
+                assert engine.max_concurrent_workflows == 3
 
-    @pytest.mark.parametrize(
-        "module",
-        [
+    def test_max_step_depth_is_gone(self, subtests):
+        for module in [
             "fsm_llm.workflows",
             "fsm_llm.workflows.constants",
             "fsm_llm.workflows.engine",
-        ],
-    )
-    def test_max_step_depth_is_gone(self, module):
-        import importlib
+        ]:
+            with subtests.test(module=module):
+                import importlib
 
-        mod = importlib.import_module(module)
-        assert not hasattr(mod, "MAX_STEP_DEPTH")
-        assert "MAX_STEP_DEPTH" not in getattr(mod, "__all__", ())
-        assert mod.DEFAULT_MAX_STEPS == 1000
+                mod = importlib.import_module(module)
+                assert not hasattr(mod, "MAX_STEP_DEPTH")
+                assert "MAX_STEP_DEPTH" not in getattr(mod, "__all__", ())
+                assert mod.DEFAULT_MAX_STEPS == 1000
 
     @pytest.mark.parametrize(
         ("name", "public"),
@@ -647,22 +648,20 @@ class TestRemovedWorkflowLegacy:
         assert not hasattr(engine, name)
         assert hasattr(constants, public)
 
-    @pytest.mark.parametrize(
-        "method",
-        [
+    def test_engine_methods_take_no_depth(self, subtests):
+        for method in [
             "_execute_workflow_step",
             "_handle_successful_step",
             "_handle_failed_step",
             "_transition_to_state",
-        ],
-    )
-    def test_engine_methods_take_no_depth(self, method):
-        import inspect
+        ]:
+            with subtests.test(method=method):
+                import inspect
 
-        assert (
-            "_depth"
-            not in inspect.signature(getattr(WorkflowEngine, method)).parameters
-        )
+                assert (
+                    "_depth"
+                    not in inspect.signature(getattr(WorkflowEngine, method)).parameters
+                )
 
 
 # ---------------------------------------------------------------

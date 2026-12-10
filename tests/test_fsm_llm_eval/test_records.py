@@ -89,17 +89,15 @@ class TestTimeAndGit:
 
 
 class TestModelSlug:
-    @pytest.mark.parametrize(
-        ("model", "slug"),
-        [
+    def test_old_eval_rule(self, subtests):
+        for model, slug in [
             ("ollama_chat/qwen3.5:4b", "qwen3.5-4b"),
             ("ollama_chat/qwen3.5:9b-q8_0", "qwen3.5-9b-q8_0"),
             ("gpt-4o-mini", "gpt-4o-mini"),
             ("openrouter/meta/llama:70b", "llama-70b"),
-        ],
-    )
-    def test_old_eval_rule(self, model: str, slug: str):
-        assert model_slug(model) == slug
+        ]:
+            with subtests.test(model=model, slug=slug):
+                assert model_slug(model) == slug
 
 
 class TestMakeRunDir:

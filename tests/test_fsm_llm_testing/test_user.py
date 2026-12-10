@@ -414,10 +414,11 @@ class TestConstruction:
         with pytest.raises(re.error):
             ScriptedUser(rules=[("(", "x")])
 
-    @pytest.mark.parametrize("value", [True, 2.5, "3", None])
-    def test_a_non_int_max_turns_is_refused(self, value: Any) -> None:
-        with pytest.raises(TypeError, match="max_turns"):
-            ScriptedUser(max_turns=value)
+    def test_a_non_int_max_turns_is_refused(self, subtests) -> None:
+        for value in [True, 2.5, "3", None]:
+            with subtests.test(value=value):
+                with pytest.raises(TypeError, match="max_turns"):
+                    ScriptedUser(max_turns=value)
 
     def test_a_negative_max_turns_is_refused(self) -> None:
         with pytest.raises(ValueError, match="max_turns"):

@@ -65,20 +65,21 @@ class TestValidateSolution:
             result[ContextKeys.VALIDATION_CHECKS]["has_insights"] is True
         )  # relaxed for simple
 
-    @pytest.mark.parametrize("answer", [0, 0.0, False])
-    def test_a_zero_or_false_answer_is_a_solution(self, answer):
+    def test_a_zero_or_false_answer_is_a_solution(self, subtests):
         """Review pass 15 W4: `bool(solution)` took 0 and False for "no
         solution", so "5 - 5 = 0" burned every retry."""
-        ctx = {
-            ContextKeys.PROPOSED_SOLUTION: answer,
-            ContextKeys.PROBLEM_TYPE: "arithmetic",
-            ContextKeys.RETRY_COUNT: 0,
-        }
-        result = validate_solution(ctx)
+        for answer in [0, 0.0, False]:
+            with subtests.test(answer=answer):
+                ctx = {
+                    ContextKeys.PROPOSED_SOLUTION: answer,
+                    ContextKeys.PROBLEM_TYPE: "arithmetic",
+                    ContextKeys.RETRY_COUNT: 0,
+                }
+                result = validate_solution(ctx)
 
-        assert result[ContextKeys.VALIDATION_CHECKS]["has_solution"] is True
-        assert result[ContextKeys.VALIDATION_RESULT] is True
-        assert result[ContextKeys.RETRY_COUNT] == 0
+                assert result[ContextKeys.VALIDATION_CHECKS]["has_solution"] is True
+                assert result[ContextKeys.VALIDATION_RESULT] is True
+                assert result[ContextKeys.RETRY_COUNT] == 0
 
     @pytest.mark.parametrize("missing", [None, ""])
     def test_only_none_or_an_empty_string_is_no_solution(self, missing):
@@ -137,18 +138,23 @@ class TestNonStrProblemStatement:
     """A non-str problem_statement reads as empty (the validator is critical,
     D-058, so a raise would stop the solve), as a non-str problem_type does."""
 
-    @pytest.mark.parametrize("statement", [42, 3.5, None, ["a b"], {"a": 1}])
-    def test_the_validator_reads_it_as_empty(self, statement):
-        context = {
-            ContextKeys.PROPOSED_SOLUTION: "x" * 50,
-            ContextKeys.KEY_INSIGHTS: ["i"],
-        }
-        expected = validate_solution({**context, ContextKeys.PROBLEM_STATEMENT: ""})
-        result = validate_solution(
-            {**context, ContextKeys.PROBLEM_STATEMENT: statement}
-        )
-        assert result == expected
-        assert result[ContextKeys.VALIDATION_CHECKS]["addresses_problem"] is True
+    def test_the_validator_reads_it_as_empty(self, subtests):
+        for statement in [42, 3.5, None, ["a b"], {"a": 1}]:
+            with subtests.test(statement=statement):
+                context = {
+                    ContextKeys.PROPOSED_SOLUTION: "x" * 50,
+                    ContextKeys.KEY_INSIGHTS: ["i"],
+                }
+                expected = validate_solution(
+                    {**context, ContextKeys.PROBLEM_STATEMENT: ""}
+                )
+                result = validate_solution(
+                    {**context, ContextKeys.PROBLEM_STATEMENT: statement}
+                )
+                assert result == expected
+                assert (
+                    result[ContextKeys.VALIDATION_CHECKS]["addresses_problem"] is True
+                )
 
 
 class TestTheRetryLimit:
@@ -244,14 +250,16 @@ _SELECTED = {ContextKeys.REASONING_TYPE_SELECTED: ReasoningType.SIMPLE_CALCULATO
 class TestExecuteCalculation:
     """The calculator: no model call, two keys written, never raises."""
 
-    @pytest.mark.parametrize(
-        ("expression", "value"),
-        [("0.15 * 240", 36), ("5 - 5", 0), ("2 ** 100", 2**100)],
-    )
-    def test_writes_the_result_and_clears_the_error(self, expression, value):
-        out = execute_calculation({_EXPR: expression, _ERROR: "stale"})
-        assert out == {_RESULT: value, _ERROR: None}
-        assert type(out[_RESULT]) is type(value)
+    def test_writes_the_result_and_clears_the_error(self, subtests):
+        for expression, value in [
+            ("0.15 * 240", 36),
+            ("5 - 5", 0),
+            ("2 ** 100", 2**100),
+        ]:
+            with subtests.test(expression=expression, value=value):
+                out = execute_calculation({_EXPR: expression, _ERROR: "stale"})
+                assert out == {_RESULT: value, _ERROR: None}
+                assert type(out[_RESULT]) is type(value)
 
     @pytest.mark.parametrize(
         "context",
@@ -275,12 +283,15 @@ class TestTheFinalAnswerOfACalculatorSolve:
     """Entering ``final_answer`` a calculator run answers with its result or its refusal,
     never with the model's copy; any other solve writes its answer in that state."""
 
-    @pytest.mark.parametrize(
-        ("result", "text"), [(36, "36"), (0, "0"), (2**100, str(2**100)), (0.5, "0.5")]
-    )
-    def test_the_result_is_the_final_solution(self, result, text):
-        context = {**_SELECTED, _RESULT: result, ContextKeys.FINAL_SOLUTION: "35"}
-        assert _final_solution(context) == text
+    def test_the_result_is_the_final_solution(self, subtests):
+        for result, text in [(36, "36"), (0, "0"), (2**100, str(2**100)), (0.5, "0.5")]:
+            with subtests.test(result=result, text=text):
+                context = {
+                    **_SELECTED,
+                    _RESULT: result,
+                    ContextKeys.FINAL_SOLUTION: "35",
+                }
+                assert _final_solution(context) == text
 
     def test_a_refusal_is_the_final_solution(self):
         context = {
@@ -292,18 +303,16 @@ class TestTheFinalAnswerOfACalculatorSolve:
             "The calculation could not be completed: division by zero"
         )
 
-    @pytest.mark.parametrize(
-        "context",
-        [
+    def test_nothing_else_is_set(self, subtests):
+        """``set`` of null drops the key, so ``final_answer`` extracts it itself."""
+        for context in [
             {},
             {ContextKeys.REASONING_TYPE_SELECTED: "analytical", _RESULT: 5},
             dict(_SELECTED),
             {**_SELECTED, _RESULT: None},
-        ],
-    )
-    @pytest.mark.parametrize("written", [None, "the model's text"])
-    def test_nothing_else_is_set(self, context, written):
-        """``set`` of null drops the key, so ``final_answer`` extracts it itself."""
-        if written is not None:
-            context = {**context, ContextKeys.FINAL_SOLUTION: written}
-        assert _final_solution(context) is None
+        ]:
+            for written in [None, "the model's text"]:
+                with subtests.test(context=context, written=written):
+                    if written is not None:
+                        context = {**context, ContextKeys.FINAL_SOLUTION: written}
+                    assert _final_solution(context) is None

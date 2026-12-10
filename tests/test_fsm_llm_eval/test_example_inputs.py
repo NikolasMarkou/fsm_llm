@@ -102,34 +102,38 @@ _GATED = {
 
 
 class TestTableMatchesTheExamples:
-    @pytest.mark.parametrize("name", _NAMES)
-    def test_every_script_names_an_interactive_example(self, name):
-        path = _script_path(name)
-        assert path.is_file(), f"{name}: no {path.name}"
-        tree = _tree(name)
-        assert _input_calls(tree) or _uses_run_interactive(tree), (
-            f"{name} never reads stdin; its script is dead"
-        )
+    def test_every_script_names_an_interactive_example(self, subtests):
+        for name in _NAMES:
+            with subtests.test(name=name):
+                path = _script_path(name)
+                assert path.is_file(), f"{name}: no {path.name}"
+                tree = _tree(name)
+                assert _input_calls(tree) or _uses_run_interactive(tree), (
+                    f"{name} never reads stdin; its script is dead"
+                )
 
     def test_every_interactive_example_has_a_script(self):
         assert sorted(set(_all_interactive_scripts()) - set(EXAMPLE_INPUTS)) == []
 
-    @pytest.mark.parametrize("name", _NAMES)
-    def test_script_has_no_blank_line(self, name):
-        assert all(line.strip() for line in _lines(name))
+    def test_script_has_no_blank_line(self, subtests):
+        for name in _NAMES:
+            with subtests.test(name=name):
+                assert all(line.strip() for line in _lines(name))
 
 
 class TestLoopExamplesEndOnTheirExitCommand:
-    @pytest.mark.parametrize("name", _LOOPS)
-    def test_loop_script_ends_on_quit_after_a_turn(self, name):
-        lines = _lines(name)
-        assert lines[-1].strip().lower() in _QUIT
-        assert len(lines) >= 2
+    def test_loop_script_ends_on_quit_after_a_turn(self, subtests):
+        for name in _LOOPS:
+            with subtests.test(name=name):
+                lines = _lines(name)
+                assert lines[-1].strip().lower() in _QUIT
+                assert len(lines) >= 2
 
-    @pytest.mark.parametrize("name", _BUILDER)
-    def test_builder_script_has_no_quit_line(self, name):
+    def test_builder_script_has_no_quit_line(self, subtests):
         """run_interactive reads to EOF and sends every line to the builder."""
-        assert all(line.strip().lower() not in _QUIT for line in _lines(name))
+        for name in _BUILDER:
+            with subtests.test(name=name):
+                assert all(line.strip().lower() not in _QUIT for line in _lines(name))
 
     def test_both_shapes_exist(self):
         assert len(_BUILDER) == 3

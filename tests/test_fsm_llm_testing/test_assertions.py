@@ -129,10 +129,11 @@ class TestAssertState:
         )
         assert "snapshot" in message
 
-    @pytest.mark.parametrize("source", [None, "run", 3, ("only-one",), (object(), "x")])
-    def test_a_bad_source_is_a_type_error(self, source: Any) -> None:
-        with pytest.raises(TypeError, match="ConversationRun or an"):
-            assert_state(source, "a")
+    def test_a_bad_source_is_a_type_error(self, subtests) -> None:
+        for source in [None, "run", 3, ("only-one",), (object(), "x")]:
+            with subtests.test(source=source):
+                with pytest.raises(TypeError, match="ConversationRun or an"):
+                    assert_state(source, "a")
 
     def test_a_bare_api_is_not_a_source(self) -> None:
         api, _ = _greeter()
@@ -295,12 +296,10 @@ class TestAssertPath:
     def test_no_steps_is_the_empty_path_not_a_crash(self) -> None:
         assert_path((), [])
 
-    @pytest.mark.parametrize(
-        "expected",
-        [["greeting", "farewell"], ["conversation"], ["greeting"], []],
-    )
-    def test_a_subsequence_passes_when_not_exact(self, expected: list[str]) -> None:
-        assert_path(_driven(), expected, exact=False)
+    def test_a_subsequence_passes_when_not_exact(self, subtests) -> None:
+        for expected in [["greeting", "farewell"], ["conversation"], ["greeting"], []]:
+            with subtests.test(expected=expected):
+                assert_path(_driven(), expected, exact=False)
 
     def test_a_subsequence_must_keep_the_order(self) -> None:
         message = _fails(assert_path, _driven(), ["farewell", "greeting"], exact=False)
@@ -323,21 +322,23 @@ class TestAssertPath:
         message = _fails(assert_path, ["a", "b"], ["a", "a"], exact=False)
         assert "item 1" in message
 
-    @pytest.mark.parametrize("expected", ["abc", b"abc", 3, None])
-    def test_expected_must_be_a_sequence_of_ids_not_a_string(
-        self, expected: Any
-    ) -> None:
-        with pytest.raises(TypeError, match="expected is a sequence of state ids"):
-            assert_path(["a"], expected)
+    def test_expected_must_be_a_sequence_of_ids_not_a_string(self, subtests) -> None:
+        for expected in ["abc", b"abc", 3, None]:
+            with subtests.test(expected=expected):
+                with pytest.raises(
+                    TypeError, match="expected is a sequence of state ids"
+                ):
+                    assert_path(["a"], expected)
 
     def test_an_id_in_expected_must_be_a_string(self) -> None:
         with pytest.raises(TypeError, match="a state id is a string"):
             assert_path(["a"], ["a", 1])  # type: ignore[list-item]
 
-    @pytest.mark.parametrize("source", ["abc", None, 7, ["a", 1], [object()]])
-    def test_a_bad_source_is_a_type_error(self, source: Any) -> None:
-        with pytest.raises(TypeError, match="assert_path"):
-            assert_path(source, ["a"])
+    def test_a_bad_source_is_a_type_error(self, subtests) -> None:
+        for source in ["abc", None, 7, ["a", 1], [object()]]:
+            with subtests.test(source=source):
+                with pytest.raises(TypeError, match="assert_path"):
+                    assert_path(source, ["a"])
 
     def test_exact_is_keyword_only(self) -> None:
         assert inspect.signature(assert_path).parameters["exact"].kind is (
@@ -419,22 +420,18 @@ class TestAssertResult:
         message = _fails(assert_result, result, status="ok", reason="push_failed")
         assert message.startswith("status:")
 
-    @pytest.mark.parametrize(
-        "field, typo, vocabulary",
-        [
+    def test_a_typo_raises_value_error_listing_the_vocabulary(self, subtests) -> None:
+        for field, typo, vocabulary in [
             ("kind", "finale", "['calls', 'final', 'malformed']"),
             ("status", "okay", "['ok', 'failed', 'aborted', 'running', 'abstained']"),
             ("reason", "budget", "'budget_spent'"),
-        ],
-    )
-    def test_a_typo_raises_value_error_listing_the_vocabulary(
-        self, field: str, typo: str, vocabulary: str
-    ) -> None:
-        with pytest.raises(ValueError) as raised:
-            assert_result({"kind": "final"}, **{field: typo})
+        ]:
+            with subtests.test(field=field, typo=typo, vocabulary=vocabulary):
+                with pytest.raises(ValueError) as raised:
+                    assert_result({"kind": "final"}, **{field: typo})
 
-        assert typo in str(raised.value)
-        assert vocabulary in str(raised.value)
+                assert typo in str(raised.value)
+                assert vocabulary in str(raised.value)
 
     def test_a_typo_raises_even_when_the_result_would_fail_anyway(self) -> None:
         with pytest.raises(ValueError, match="Invalid completion kind"):
@@ -489,12 +486,11 @@ class TestAssertResult:
             "kind: expected 'calls', got 'final'"
         )
 
-    @pytest.mark.parametrize("result", [[("kind", "final")], "final", 3])
-    def test_neither_a_mapping_nor_a_response_is_a_type_error(
-        self, result: Any
-    ) -> None:
-        with pytest.raises(TypeError, match="result mapping"):
-            assert_result(result, kind="final")
+    def test_neither_a_mapping_nor_a_response_is_a_type_error(self, subtests) -> None:
+        for result in [[("kind", "final")], "final", 3]:
+            with subtests.test(result=result):
+                with pytest.raises(TypeError, match="result mapping"):
+                    assert_result(result, kind="final")
 
     def test_kind_status_and_reason_are_keyword_only(self) -> None:
         parameters = inspect.signature(assert_result).parameters
@@ -807,21 +803,19 @@ class TestPathRecorder:
 
 
 class TestExports:
-    @pytest.mark.parametrize(
-        "name",
-        [
+    def test_public_with_an_interface_contract(self, subtests) -> None:
+        for name in [
             "assert_state",
             "assert_context",
             "assert_path",
             "assert_result",
             "PathRecorder",
-        ],
-    )
-    def test_public_with_an_interface_contract(self, name: str) -> None:
-        assert name in public.__all__
-        item = getattr(public, name)
-        assert item.__module__ == "fsm_llm.testing.assertions"
-        assert "Interface contract" in (inspect.getdoc(item) or "")
+        ]:
+            with subtests.test(name=name):
+                assert name in public.__all__
+                item = getattr(public, name)
+                assert item.__module__ == "fsm_llm.testing.assertions"
+                assert "Interface contract" in (inspect.getdoc(item) or "")
 
     def test_the_source_is_positional_only_everywhere(self) -> None:
         for function in (assert_state, assert_context, assert_path):

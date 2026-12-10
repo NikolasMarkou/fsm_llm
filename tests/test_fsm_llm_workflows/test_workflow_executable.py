@@ -1487,9 +1487,10 @@ class TestComposedDepth:
 
 
 class TestFactory:
-    @pytest.mark.parametrize(
-        "step",
-        [
+    def test_a_registry_refuses_a_pausing_step_with_one_capped_line(
+        self, subtests
+    ) -> None:
+        for step in [
             {
                 "type": "WaitEventStep",
                 "step_id": "w",
@@ -1515,16 +1516,13 @@ class TestFactory:
                     "next_step_id": "",
                 },
             },
-        ],
-    )
-    def test_a_registry_refuses_a_pausing_step_with_one_capped_line(
-        self, step: dict[str, Any]
-    ) -> None:
-        document = _document({"w": step})
-        with pytest.raises(ExecutableDocumentError) as caught:
-            ExecutableRegistry().add_document(document)
-        assert (
-            len(caught.value.problems) == 1
-            and "cannot pause" in caught.value.problems[0]
-        )
-        assert len(str(caught.value)) < 400
+        ]:
+            with subtests.test(step=step):
+                document = _document({"w": step})
+                with pytest.raises(ExecutableDocumentError) as caught:
+                    ExecutableRegistry().add_document(document)
+                assert (
+                    len(caught.value.problems) == 1
+                    and "cannot pause" in caught.value.problems[0]
+                )
+                assert len(str(caught.value)) < 400

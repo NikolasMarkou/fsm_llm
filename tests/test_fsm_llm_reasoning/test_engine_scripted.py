@@ -1077,45 +1077,49 @@ class TestMalformedClassifierValues:
     """Review pass 16 C1 (D-060): a badly shaped classifier value from the model never fails
     the solve; a recommendation that is no strategy name runs ``analytical``."""
 
-    @pytest.mark.parametrize(
-        ("overrides", "classified"),
-        [
-            # Seen live (e1f63a9 P2_t1): a str for an (any) list field.
-            (
-                {ContextKeys.ALTERNATIVE_APPROACHES: '["cost first", "ratio"]'},
-                "deductive",
-            ),
-            (
-                {ContextKeys.ALTERNATIVE_APPROACHES: [{"name": "x"}, "inductive"]},
-                "deductive",
-            ),
-            ({ContextKeys.ALTERNATIVE_APPROACHES: 3}, "deductive"),
-            (
-                {ContextKeys.RECOMMENDED_REASONING_TYPE: ["deductive", "x"]},
-                "analytical",
-            ),
-            ({ContextKeys.RECOMMENDED_REASONING_TYPE: ""}, "analytical"),
-            ({ContextKeys.STRATEGY_JUSTIFICATION: ["a", "b"]}, "deductive"),
-            ({ContextKeys.PROBLEM_DOMAIN: {"primary": "logic"}}, "deductive"),
-        ],
-        ids=[
-            "alternatives-str",
-            "alternatives-dicts",
-            "alternatives-number",
-            "intent-list-is-unknown",
-            "intent-empty-is-fallback",
-            "justification-list",
-            "domain-dict",
-        ],
-    )
-    def test_a_malformed_value_still_solves(self, overrides, classified):
-        llm = _ScriptedLLM({**_VALID_SCRIPT, **overrides})
-        solution, trace_info = _engine(llm).solve_problem(_PROBLEM)
-        context = trace_info["final_context"]
+    def test_a_malformed_value_still_solves(self, subtests):
+        for case_id, (overrides, classified) in zip(
+            [
+                "alternatives-str",
+                "alternatives-dicts",
+                "alternatives-number",
+                "intent-list-is-unknown",
+                "intent-empty-is-fallback",
+                "justification-list",
+                "domain-dict",
+            ],
+            [
+                # Seen live (e1f63a9 P2_t1): a str for an (any) list field.
+                (
+                    {ContextKeys.ALTERNATIVE_APPROACHES: '["cost first", "ratio"]'},
+                    "deductive",
+                ),
+                (
+                    {ContextKeys.ALTERNATIVE_APPROACHES: [{"name": "x"}, "inductive"]},
+                    "deductive",
+                ),
+                ({ContextKeys.ALTERNATIVE_APPROACHES: 3}, "deductive"),
+                (
+                    {ContextKeys.RECOMMENDED_REASONING_TYPE: ["deductive", "x"]},
+                    "analytical",
+                ),
+                ({ContextKeys.RECOMMENDED_REASONING_TYPE: ""}, "analytical"),
+                ({ContextKeys.STRATEGY_JUSTIFICATION: ["a", "b"]}, "deductive"),
+                ({ContextKeys.PROBLEM_DOMAIN: {"primary": "logic"}}, "deductive"),
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, overrides=overrides, classified=classified):
+                llm = _ScriptedLLM({**_VALID_SCRIPT, **overrides})
+                solution, trace_info = _engine(llm).solve_problem(_PROBLEM)
+                context = trace_info["final_context"]
 
-        assert solution == _VALID_SCRIPT["final_solution"]
-        assert context[ContextKeys.CLASSIFIED_PROBLEM_TYPE] == f"reasoning.{classified}"
-        assert context[ContextKeys.REASONING_TYPE_SELECTED] == classified
+                assert solution == _VALID_SCRIPT["final_solution"]
+                assert (
+                    context[ContextKeys.CLASSIFIED_PROBLEM_TYPE]
+                    == f"reasoning.{classified}"
+                )
+                assert context[ContextKeys.REASONING_TYPE_SELECTED] == classified
 
     def test_well_shaped_values_pass_unchanged(self):
         _solution, trace_info = _engine(_ScriptedLLM(_VALID_SCRIPT)).solve_problem(
@@ -1232,45 +1236,50 @@ class TestNonStrProblemType:
     model value) reads as "" in the validator and the retry limiter, so the
     solve finishes instead of failing on `.lower()`."""
 
-    @pytest.mark.parametrize("problem_type", _NON_STR_VALUES, ids=_NON_STR_IDS)
-    def test_a_caller_non_str_problem_type_solves(self, problem_type):
-        solution, trace_info = _engine(_ScriptedLLM(_VALID_SCRIPT)).solve_problem(
-            _PROBLEM, {ContextKeys.PROBLEM_TYPE: problem_type}
-        )
-        context = trace_info["final_context"]
+    def test_a_caller_non_str_problem_type_solves(self, subtests):
+        for case_id, problem_type in zip(_NON_STR_IDS, _NON_STR_VALUES, strict=True):
+            with subtests.test(msg=case_id, problem_type=problem_type):
+                solution, trace_info = _engine(
+                    _ScriptedLLM(_VALID_SCRIPT)
+                ).solve_problem(_PROBLEM, {ContextKeys.PROBLEM_TYPE: problem_type})
+                context = trace_info["final_context"]
 
-        assert solution == _VALID_SCRIPT["final_solution"]
-        assert context[ContextKeys.VALIDATION_RESULT] is True
+                assert solution == _VALID_SCRIPT["final_solution"]
+                assert context[ContextKeys.VALIDATION_RESULT] is True
 
-    @pytest.mark.parametrize("problem_type", _NON_STR_VALUES, ids=_NON_STR_IDS)
-    def test_the_validator_reads_it_as_empty(self, problem_type):
-        context = {
-            ContextKeys.PROPOSED_SOLUTION: "x",
-            ContextKeys.PROBLEM_TYPE: problem_type,
-        }
+    def test_the_validator_reads_it_as_empty(self, subtests):
+        for case_id, problem_type in zip(_NON_STR_IDS, _NON_STR_VALUES, strict=True):
+            with subtests.test(msg=case_id, problem_type=problem_type):
+                context = {
+                    ContextKeys.PROPOSED_SOLUTION: "x",
+                    ContextKeys.PROBLEM_TYPE: problem_type,
+                }
 
-        result = primitives.validate_solution(context)
+                result = primitives.validate_solution(context)
 
-        assert result[ContextKeys.VALIDATION_RESULT] is False
-        assert result[ContextKeys.MAX_RETRIES_REACHED] is False
+                assert result[ContextKeys.VALIDATION_RESULT] is False
+                assert result[ContextKeys.MAX_RETRIES_REACHED] is False
 
 
 class TestTheModelStrategyNeverChooses:
     """The classification runs after ``strategy_selection`` whatever the caller preset, so the
     model's ``reasoning_strategy`` (any shape) chooses nothing."""
 
-    @pytest.mark.parametrize(
-        "strategy", [*_NON_STR_VALUES, "creative"], ids=[*_NON_STR_IDS, "a-name"]
-    )
-    def test_the_classified_strategy_runs(self, strategy):
-        llm = _ScriptedLLM({**_VALID_SCRIPT, ContextKeys.REASONING_STRATEGY: strategy})
-        _solution, trace_info = _engine(llm).solve_problem(
-            _PROBLEM, {ContextKeys.PROBLEM_TYPE: "logic puzzle"}
-        )
-        context = trace_info["final_context"]
+    def test_the_classified_strategy_runs(self, subtests):
+        for case_id, strategy in zip(
+            [*_NON_STR_IDS, "a-name"], [*_NON_STR_VALUES, "creative"], strict=True
+        ):
+            with subtests.test(msg=case_id, strategy=strategy):
+                llm = _ScriptedLLM(
+                    {**_VALID_SCRIPT, ContextKeys.REASONING_STRATEGY: strategy}
+                )
+                _solution, trace_info = _engine(llm).solve_problem(
+                    _PROBLEM, {ContextKeys.PROBLEM_TYPE: "logic puzzle"}
+                )
+                context = trace_info["final_context"]
 
-        assert [r.call_type for r in llm.completions] == ["classification"]
-        assert context[ContextKeys.REASONING_TYPE_SELECTED] == "deductive"
+                assert [r.call_type for r in llm.completions] == ["classification"]
+                assert context[ContextKeys.REASONING_TYPE_SELECTED] == "deductive"
 
 
 class _InterruptingLLM(_ScriptedLLM):

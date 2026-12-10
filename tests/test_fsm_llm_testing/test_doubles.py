@@ -596,14 +596,15 @@ def _outcome(call: Any) -> tuple[Any, ...]:
 
 
 class TestAsyncDefaults:
-    @pytest.mark.parametrize("name", sorted(_TWINS))
     async def test_a_sync_only_interface_runs_on_a_worker_thread(
-        self, name: str
+        self, subtests
     ) -> None:
-        llm, request = _SyncOnly(), _TWINS[name]()
-        result = await getattr(llm, f"a{name}")(request)
-        assert llm.threads[name] != threading.get_ident()
-        assert result == getattr(_SyncOnly(), name)(request)
+        for name in sorted(_TWINS):
+            with subtests.test(name=name):
+                llm, request = _SyncOnly(), _TWINS[name]()
+                result = await getattr(llm, f"a{name}")(request)
+                assert llm.threads[name] != threading.get_ident()
+                assert result == getattr(_SyncOnly(), name)(request)
 
     async def test_the_stream_default_steps_on_workers_and_closes_on_early_exit(
         self,
@@ -619,14 +620,15 @@ class TestAsyncDefaults:
         await stream.aclose()
         assert llm.closed.is_set()  # the sync generator ran its finally
 
-    @pytest.mark.parametrize("name", sorted(_TWINS))
-    def test_in_sync_mode_a_default_runs_the_sync_method_inline(
-        self, name: str
-    ) -> None:
-        llm, request = _SyncOnly(), _TWINS[name]()
-        result = run_sync(getattr(llm, f"a{name}")(request))  # no event loop here
-        assert llm.threads[name] == threading.get_ident()
-        assert result == getattr(_SyncOnly(), name)(request)
+    def test_in_sync_mode_a_default_runs_the_sync_method_inline(self, subtests) -> None:
+        for name in sorted(_TWINS):
+            with subtests.test(name=name):
+                llm, request = _SyncOnly(), _TWINS[name]()
+                result = run_sync(
+                    getattr(llm, f"a{name}")(request)
+                )  # no event loop here
+                assert llm.threads[name] == threading.get_ident()
+                assert result == getattr(_SyncOnly(), name)(request)
 
     def test_in_sync_mode_the_stream_default_is_read_inline_and_closed(self) -> None:
         llm = _SyncOnly()

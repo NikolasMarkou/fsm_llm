@@ -411,51 +411,56 @@ if __name__ == "__main__":
 
 
 class TestReferencedStatesAreValidated:
-    @pytest.mark.parametrize(
-        "make_step",
-        [
-            lambda: auto_step("s", "S", next_step_id="nope"),
-            lambda: auto_step("s", "S", next_step_id="", error_step_id="nope"),
-            lambda: api_step("s", "S", print, "", "nope"),
-            lambda: condition_step("s", "S", bool, "", "nope"),
-            lambda: condition_step("s", "S", bool, "", "", error_step_id="nope"),
-            lambda: llm_step("s", "S", _Gen(), "p", next_step_id="nope"),
-            lambda: timer_step("s", "S", 1, "nope"),
-            lambda: parallel_step("s", "S", [], next_step_id="", error_step_id="nope"),
-            lambda: wait_event_step("s", "S", "e", success_step_id="nope"),
-            lambda: wait_event_step(
-                "s",
-                "S",
-                "e",
-                success_step_id="",
-                timeout_seconds=1,
-                timeout_step_id="nope",
-            ),
-            lambda: switch_step("s", "S", "k", cases={"a": "nope"}),
-            lambda: switch_step("s", "S", "k", cases={}, default_step_id="nope"),
-            lambda: retry_step("s", "S", auto_step("i", "I", next_step_id="nope")),
-        ],
-        ids=[
-            "auto-next",
-            "auto-error",
-            "api-failure",
-            "condition-false",
-            "condition-error",
-            "llm-next",
-            "timer",
-            "parallel-error",
-            "wait-success",
-            "wait-timeout",
-            "switch-case",
-            "switch-default",
-            "retry-inner",
-        ],
-    )
-    def test_unknown_state_is_reported(self, make_step):
-        wf = _single(make_step())
-        with pytest.raises(WorkflowValidationError) as err:
-            wf.validate_structure()
-        assert any("unknown state: 'nope'" in e for e in err.value.validation_errors)
+    def test_unknown_state_is_reported(self, subtests):
+        for case_id, make_step in zip(
+            [
+                "auto-next",
+                "auto-error",
+                "api-failure",
+                "condition-false",
+                "condition-error",
+                "llm-next",
+                "timer",
+                "parallel-error",
+                "wait-success",
+                "wait-timeout",
+                "switch-case",
+                "switch-default",
+                "retry-inner",
+            ],
+            [
+                lambda: auto_step("s", "S", next_step_id="nope"),
+                lambda: auto_step("s", "S", next_step_id="", error_step_id="nope"),
+                lambda: api_step("s", "S", print, "", "nope"),
+                lambda: condition_step("s", "S", bool, "", "nope"),
+                lambda: condition_step("s", "S", bool, "", "", error_step_id="nope"),
+                lambda: llm_step("s", "S", _Gen(), "p", next_step_id="nope"),
+                lambda: timer_step("s", "S", 1, "nope"),
+                lambda: parallel_step(
+                    "s", "S", [], next_step_id="", error_step_id="nope"
+                ),
+                lambda: wait_event_step("s", "S", "e", success_step_id="nope"),
+                lambda: wait_event_step(
+                    "s",
+                    "S",
+                    "e",
+                    success_step_id="",
+                    timeout_seconds=1,
+                    timeout_step_id="nope",
+                ),
+                lambda: switch_step("s", "S", "k", cases={"a": "nope"}),
+                lambda: switch_step("s", "S", "k", cases={}, default_step_id="nope"),
+                lambda: retry_step("s", "S", auto_step("i", "I", next_step_id="nope")),
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, make_step=make_step):
+                wf = _single(make_step())
+                with pytest.raises(WorkflowValidationError) as err:
+                    wf.validate_structure()
+                assert any(
+                    "unknown state: 'nope'" in e for e in err.value.validation_errors
+                )
 
     def test_terminal_markers_are_not_references(self):
         wf = create_workflow("wf", "wf")

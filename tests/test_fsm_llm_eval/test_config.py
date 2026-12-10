@@ -67,9 +67,8 @@ class TestLayering:
 
 
 class TestValidation:
-    @pytest.mark.parametrize(
-        "layer",
-        [
+    def test_bad_layers_raise_config_error(self, subtests):
+        for layer in [
             {"wrokers": 2},
             {"workers": 0},
             {"timeout": 0},
@@ -77,11 +76,10 @@ class TestValidation:
             {"fail_under": -1},
             {"example_timeouts": {"a/x": 0}},
             {"workers": "many"},
-        ],
-    )
-    def test_bad_layers_raise_config_error(self, layer):
-        with pytest.raises(EvalConfigError):
-            merge_config(layer)
+        ]:
+            with subtests.test(layer=layer):
+                with pytest.raises(EvalConfigError):
+                    merge_config(layer)
 
     def test_load_rejects_unknown_key_naming_the_file(self, tmp_path: Path):
         path = _write_json(tmp_path / "bad.json", {"modle": "x"})
@@ -137,9 +135,8 @@ class TestLLMSettings:
         )
         assert config.llm_kwargs == {"api_base": "http://b", "max_history_size": 3}
 
-    @pytest.mark.parametrize(
-        "key",
-        [
+    def test_reserved_llm_kwargs_rejected(self, subtests):
+        for key in [
             "model",
             "temperature",
             "max_tokens",
@@ -148,11 +145,10 @@ class TestLLMSettings:
             "handlers",
             "transition_config",
             "session_store",
-        ],
-    )
-    def test_reserved_llm_kwargs_rejected(self, key):
-        with pytest.raises(EvalConfigError, match="llm_kwargs may not set"):
-            merge_config({"llm_kwargs": {key: 1}})
+        ]:
+            with subtests.test(key=key):
+                with pytest.raises(EvalConfigError, match="llm_kwargs may not set"):
+                    merge_config({"llm_kwargs": {key: 1}})
 
     def test_max_tokens_must_be_positive(self):
         with pytest.raises(EvalConfigError):
