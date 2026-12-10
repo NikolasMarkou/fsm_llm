@@ -11,8 +11,6 @@ import copy
 
 import pytest
 
-from fsm_llm.agents import AgentResult
-from fsm_llm.agents.constants import StopReason
 from fsm_llm.agents.definitions import MetaBuilderResult
 from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.codes import Reason, Status
@@ -41,7 +39,6 @@ def _instance(status: WorkflowStatus, **kw) -> WorkflowInstance:
 
 
 ENVELOPE_ROWS = [
-    ("AgentResult", lambda: AgentResult(answer="a", stop_reason=StopReason.ANSWERED)),
     ("MetaBuilderResult", lambda: MetaBuilderResult(artifact_type="fsm")),
     ("WorkflowInstance", lambda: _instance(WorkflowStatus.COMPLETED).run_result()),
     (

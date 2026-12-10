@@ -1,6 +1,7 @@
 """``MetaBuilderConfig`` and ``MetaBuilderResult`` are standalone models (plan f2de25c6 step 5.3, D-016).
 
-They were subclasses of ``AgentConfig`` and ``AgentResult`` (kept alive for the meta-builder alone). Each
+They were subclasses of the agent config and result models (kept alive for the meta-builder alone; those models
+are gone, plan f2de25c6 step 6). Each
 silent-degradation path of the change has a row here, red on the parent commit (``ad7ce992``):
 
 - a setting of an ``Agent`` that the meta-builder never reads is refused BY NAME, whatever its value
@@ -8,19 +9,19 @@ silent-degradation path of the change has a row here, red on the parent commit (
   off their default);
 - ``create_agent("meta_builder", instructions=...)`` and the other settings of an ``Agent`` are a
   ``TypeError`` naming the keyword (the parent forwarded them to the provider);
-- a plain ``AgentConfig`` is no ``MetaBuilderConfig`` (the parent converted it, dropping what it did not read);
+- the settings object of another builder is no ``MetaBuilderConfig`` (the parent converted it, dropping what it did not read);
 - ``MetaBuilderResult`` carries no trace, structured output, stop reason or reason of an agent run.
 """
 
 from __future__ import annotations
+
+from types import SimpleNamespace
 
 import pytest
 from pydantic import BaseModel, ValidationError
 
 from fsm_llm.agents import MetaBuilderAgent, create_agent
 from fsm_llm.agents.definitions import (
-    AgentConfig,
-    AgentResult,
     ArtifactType,
     MetaBuilderConfig,
     MetaBuilderResult,
@@ -57,8 +58,7 @@ _DEFAULT_OF = {
 
 class TestTheModelsAreStandalone:
     def test_neither_is_a_subclass_of_the_agent_models(self):
-        assert not issubclass(MetaBuilderConfig, AgentConfig)
-        assert not issubclass(MetaBuilderResult, AgentResult)
+        assert not issubclass(MetaBuilderResult, RunResult)
         assert issubclass(MetaBuilderConfig, BaseModel)
         assert issubclass(MetaBuilderResult, BaseModel)
 
@@ -122,7 +122,7 @@ def _a_non_default(name: str):
 
 
 class TestTheSettingsItKeepsKeepTheirRules:
-    """The rules of the four shared settings are the ones of ``AgentConfig`` (one function each)."""
+    """The rules of the four shared settings are the ones of an ``Agent`` (one function each)."""
 
     @pytest.mark.parametrize("name", ["temperature", "max_tokens", "timeout_seconds"])
     def test_a_bool_is_not_a_number(self, name):
@@ -174,19 +174,19 @@ class TestTheAgentRefusesWhatItDoesNotRead:
     @pytest.mark.parametrize(
         "name", ["model", "temperature", "max_tokens", "timeout_seconds"]
     )
-    def test_a_setting_of_the_config_points_at_the_config_not_at_agentconfig(
-        self, name
-    ):
+    def test_a_setting_of_the_config_points_at_the_meta_builder_config(self, name):
         with pytest.raises(TypeError) as info:
             MetaBuilderAgent(**{name: 1})
         assert name in str(info.value)
         assert "MetaBuilderConfig" in str(info.value)
-        assert "AgentConfig" not in str(info.value)
+        assert "AgentConfig" not in str(
+            info.value
+        )  # the name of the removed models is no longer spoken
 
-    def test_a_plain_agent_config_is_refused_not_converted(self):
-        # built once and passed by name: a step that rewrites inline ``config=AgentConfig(...)`` calls
+    def test_a_settings_object_of_another_kind_is_refused_not_converted(self):
+        # built once and passed by name: a step that rewrites inline ``config=...(...)`` calls
         # onto ``Agent`` keywords must leave this row alone (it would turn it into another test)
-        plain = AgentConfig(model="x")
+        plain = SimpleNamespace(model="x")
         with pytest.raises(TypeError, match="MetaBuilderConfig"):
             MetaBuilderAgent(config=plain)
         with pytest.raises(TypeError, match="MetaBuilderConfig"):
@@ -220,7 +220,7 @@ class TestTheResult:
         "name", ["trace", "structured_output", "stop_reason", "reason", "success"]
     )
     def test_a_field_of_an_agent_result_is_refused(self, name):
-        # a value the AgentResult field accepts, so the refusal is the model's and not a type error
+        # a value the old field accepted, so the refusal is the model's and not a type error
         value = {} if name == "trace" else None
         with pytest.raises(ValidationError, match=name):
             MetaBuilderResult(**{name: value})

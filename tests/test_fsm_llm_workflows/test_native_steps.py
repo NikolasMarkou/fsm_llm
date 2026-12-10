@@ -378,25 +378,20 @@ class TestAgentStepIsNative:
         assert result.success is True and result.data["agent_answer"] == "sync answer"
         assert agent.threads == ["agent26_0"]
 
-    async def test_a_base_agent_with_the_default_arun_keeps_the_executor_route(
+    async def test_an_agent_with_no_arun_of_its_own_keeps_the_executor_route(
         self,
     ) -> None:
-        """The default ``BaseAgent.arun`` (X6.1, D-065) is NOT native: ``AgentStep`` still runs its
-        ``run`` in the step executor. Kills: the default treated as native (``arun`` is awaited, which
-        runs ``run`` on the default executor and the recorded thread name is not ``agent27``)."""
+        """A host agent that has only a sync ``run`` (X6.1, D-065) is NOT native: ``AgentStep`` still runs
+        its ``run`` in the step executor. Kills: such an agent treated as native (``arun`` is awaited,
+        which runs ``run`` on the default executor and the recorded thread name is not ``agent27``)."""
         from concurrent.futures import ThreadPoolExecutor
-
-        from fsm_llm.agents.base import BaseAgent
 
         threads: list[str] = []
 
-        class Plain(BaseAgent):
+        class Plain:
             def run(self, task, initial_context=None):
                 threads.append(threading.current_thread().name)
                 return RunResult(status=Status.OK, answer="plain answer")
-
-            def _register_handlers(self, api):
-                pass
 
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="agent27")
         token = _STEP_EXECUTOR.set(executor)

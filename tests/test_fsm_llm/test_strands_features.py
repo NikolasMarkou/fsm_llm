@@ -19,7 +19,6 @@ from fsm_llm import (
     SessionState,
     WorkingMemory,
 )
-from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
     ResponseGenerationRequest,
     ResponseGenerationResponse,
@@ -204,22 +203,17 @@ class TestSchemaEnforcedOutput:
 
     def test_agent_sets_output_response_format_in_context(self):
         """When output_schema is set, agents store response_format in context."""
-        from fsm_llm.agents.base import BaseAgent
-        from fsm_llm.agents.definitions import AgentConfig, AgentResult
-
-        class DummyAgent(BaseAgent):
-            def run(self, task, initial_context=None):
-                return AgentResult(answer="done", status=Status.OK)
-
-            def _register_handlers(self, api):
-                pass
+        from fsm_llm.agents import Agent
+        from fsm_llm.tools import ToolRegistry
 
         class MyOutput(BaseModel):
             summary: str
             score: float
 
-        agent = DummyAgent(config=AgentConfig(output_schema=MyOutput))
-        context = agent._init_context("test task")
+        tools = ToolRegistry()
+        tools.register_function(lambda params: "ok", name="t", description="a tool")
+        agent = Agent("react", tools, model="m", output_schema=MyOutput)
+        context = agent._seed("test task", {})
 
         assert "_output_response_format" in context
         fmt = context["_output_response_format"]

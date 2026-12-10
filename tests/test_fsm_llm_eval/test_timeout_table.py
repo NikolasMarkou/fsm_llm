@@ -40,7 +40,7 @@ class _Budget:
     example: str
     category: str
     seconds: float
-    literal: bool  # False: AgentConfig's default, no timeout_seconds in the call
+    literal: bool  # False: the default of an Agent, no timeout_seconds in the call
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,7 @@ def _scan() -> _Scan:
                     continue
                 func = node.func
                 name = func.id if isinstance(func, ast.Name) else None
-                if name not in ("Agent", "AgentConfig"):
+                if name != "Agent":
                     continue
                 value = next(
                     (k.value for k in node.keywords if k.arg == "timeout_seconds"),
