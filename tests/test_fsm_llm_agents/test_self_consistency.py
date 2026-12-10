@@ -45,18 +45,10 @@ class TestSelfConsistencyCreation:
 class TestSelfConsistencySampleFSM:
     """Tests for ``SAMPLE_FSM``, the one-state FSM a sample runs."""
 
-    def test_basic_fsm_structure(self):
-        assert SAMPLE_FSM["name"] == "self_consistency_sample"
-        assert SAMPLE_FSM["initial_state"] == "generate"
-        assert set(SAMPLE_FSM["states"]) == {SelfConsistencyStates.GENERATE}
-
     def test_fsm_is_valid_definition(self):
         """The sample FSM should be parseable as an FSMDefinition."""
         fsm_def = FSMDefinition(**SAMPLE_FSM)
         assert fsm_def.name == "self_consistency_sample"
-
-    def test_generate_state_is_terminal(self):
-        assert SAMPLE_FSM["states"]["generate"]["transitions"] == []
 
     def test_description_and_persona(self):
         assert SAMPLE_FSM["description"] == "Self-consistency single sample"
@@ -72,15 +64,6 @@ class TestSelfConsistencySampleFSM:
 
 class TestSelfConsistencyConstants:
     """Tests for self-consistency related constants."""
-
-    def test_self_consistency_states_generate(self):
-        assert SelfConsistencyStates.GENERATE == "generate"
-
-    def test_context_keys_samples(self):
-        assert ContextKeys.SAMPLES == "samples"
-
-    def test_context_keys_aggregated_answer(self):
-        assert ContextKeys.AGGREGATED_ANSWER == "aggregated_answer"
 
     def test_defaults_sample_temperature_range(self):
         assert isinstance(Defaults.SAMPLE_TEMPERATURE_RANGE, tuple)

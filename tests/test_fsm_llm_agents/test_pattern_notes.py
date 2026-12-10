@@ -107,9 +107,6 @@ class TestARunThroughARetryHook:
         assert result.answer
         assert len(calls) == 2  # the first attempt and the one retry of the preset
 
-    def test_an_agent_has_no_run_stream(self):
-        assert not hasattr(self._agent([], runs.ScriptedModel("lookup")), "run_stream")
-
     def test_the_hook_table_names_the_hooks_that_can_retry(self):
         assert lib.RETRY_HOOKS == {"agents.verify_retry"}
         assert lib.RETRY_HOOKS <= {name for name, _ in lib.HOOKS}

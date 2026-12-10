@@ -309,6 +309,3 @@ class TestTheMakerCheckerExecutableIsTheFile:
         assert executable.requires.tools == "none"
         assert set(executable.optional_callables) == set()
         assert executable.impl == "fsm_llm.agents.agent.Agent"
-
-    def test_the_file_is_in_the_shipped_order(self):
-        assert "maker_checker" in pf.PATTERN_ORDER

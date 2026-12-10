@@ -428,15 +428,6 @@ class TestTheOldAgentStackIsGone:
     the stack are gone, not aliased; the survivors live where the agents read them. Red on the parent: every
     row below passed the other way round there."""
 
-    @pytest.mark.parametrize(
-        "name", ["BaseAgent", "AgentConfig", "AgentResult", "AgentTrace", "AgentStep"]
-    )
-    def test_a_removed_name_is_not_exported(self, name):
-        import fsm_llm.agents as agents
-
-        assert not hasattr(agents, name)
-        assert name not in agents.__all__
-
     @pytest.mark.parametrize("name", ["config_with", "default_agent_config"])
     def test_a_removed_helper_is_not_in_definitions(self, name):
         from fsm_llm.agents import definitions

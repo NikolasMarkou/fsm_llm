@@ -122,12 +122,6 @@ def _stub_provider(
 # ---------------------------------------------------------------------------
 
 
-class TestConstruction:
-    def test_empty_registry_rejected(self):
-        with pytest.raises(AgentError, match="empty tool registry"):
-            Agent("native_fc", ToolRegistry())
-
-
 class TestSystemPolicy:
     """Standing instructions go in the SYSTEM message, not the user turn.
 

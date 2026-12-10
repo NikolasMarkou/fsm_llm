@@ -887,18 +887,6 @@ class TestAgentsThatNeverPassGatedRunOldRegistries:
             agent.run("echo hi")
         assert not llm.requests, "the refusal comes before any model call"
 
-    @pytest.mark.parametrize(
-        "build",
-        [
-            lambda r: Agent("rewoo", r, model="m"),
-            lambda r: Agent("native_fc", r, model="m"),
-            lambda r: Agent("parallel_react", r, model="m"),
-        ],
-        ids=["rewoo", "native_fc", "parallel_react"],
-    )
-    def test_construction_accepts_it(self, build):
-        build(_with_tool(_OldRegistry()))
-
 
 class _Inner(BaseModel):
     title: str

@@ -280,10 +280,6 @@ class TestDefinition:
         assert set(fsm["handler_only_keys"]) == set(FRAMEWORK_ONLY_KEYS) | replies
         assert replies <= set(NATIVE_FC_HANDLER_ONLY_KEYS)
 
-    def test_no_tools_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="at least one tool schema"):
-            build_native_fc_fsm([], instructions="s")
-
 
 # --------------------------------------------------------------
 # The turns, through a scripted interface

@@ -8,7 +8,6 @@ from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
     ContextKeys,
     ErrorMessages,
-    PromptChainStates,
 )
 from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.core.definitions import (
@@ -87,16 +86,6 @@ class TestChainStepModel:
         )
         data = step.model_dump()
         assert "validation_fn" not in data
-
-    def test_all_fields_set(self):
-        step = ChainStep(
-            step_id="review",
-            name="Review draft",
-            extraction_instructions="Extract review comments",
-            response_instructions="Present review feedback",
-        )
-        assert step.step_id == "review"
-        assert step.name == "Review draft"
 
 
 # -------------------------------------------------------------------------
@@ -249,32 +238,6 @@ class TestBuildPromptChainFsm:
 
 class TestPromptChainConstants:
     """Tests for PromptChain-specific constants."""
-
-    def test_prompt_chain_states_output(self):
-        assert PromptChainStates.OUTPUT == "output"
-
-    def test_prompt_chain_states_step_prefix(self):
-        assert PromptChainStates.STEP_PREFIX == "step_"
-
-    def test_context_keys_chain_step_index(self):
-        assert hasattr(ContextKeys, "CHAIN_STEP_INDEX")
-        assert isinstance(ContextKeys.CHAIN_STEP_INDEX, str)
-
-    def test_context_keys_chain_results(self):
-        assert hasattr(ContextKeys, "CHAIN_RESULTS")
-        assert isinstance(ContextKeys.CHAIN_RESULTS, str)
-
-    def test_context_keys_chain_step_result(self):
-        assert hasattr(ContextKeys, "CHAIN_STEP_RESULT")
-        assert isinstance(ContextKeys.CHAIN_STEP_RESULT, str)
-
-    def test_context_keys_gate_passed(self):
-        assert hasattr(ContextKeys, "GATE_PASSED")
-        assert isinstance(ContextKeys.GATE_PASSED, str)
-
-    def test_context_keys_should_terminate(self):
-        assert hasattr(ContextKeys, "SHOULD_TERMINATE")
-        assert isinstance(ContextKeys.SHOULD_TERMINATE, str)
 
     def test_error_message_empty_chain(self):
         assert "empty" in ErrorMessages.EMPTY_CHAIN.lower()

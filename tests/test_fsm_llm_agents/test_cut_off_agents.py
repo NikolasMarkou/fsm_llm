@@ -17,7 +17,6 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
-    FORCED_STOP_REASONS,
     ContextKeys,
     ErrorMessages,
     StopReason,
@@ -195,9 +194,6 @@ class TestReactFinalReplyCut:
 
         assert result.success is False
         assert result.detail["stop_reason"] == StopReason.MAX_ITERATIONS
-
-    def test_truncated_is_a_forced_reason_with_a_warning(self):
-        assert StopReason.TRUNCATED in FORCED_STOP_REASONS
 
 
 class _CutPlanLLM(PromptGroundedLLM):

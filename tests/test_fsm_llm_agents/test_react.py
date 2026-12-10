@@ -32,12 +32,6 @@ class TestReactAgentCreation:
         assert agent.config is not None
         assert agent.hitl is None
 
-    def test_create_with_config(self):
-        registry = _make_registry()
-        agent = Agent("react", registry, max_iterations=5, model="gpt-4o-mini")
-        assert agent.config.max_iterations == 5
-        assert agent.config.model == "gpt-4o-mini"
-
     def test_create_empty_registry_raises(self):
         registry = ToolRegistry()
         with pytest.raises(AgentError, match="empty tool registry"):

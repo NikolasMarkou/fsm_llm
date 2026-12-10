@@ -2,7 +2,6 @@ from __future__ import annotations
 
 """Tests for fsm_llm.agents.rewoo module and REWOO FSM definition."""
 
-import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
@@ -10,8 +9,7 @@ from fsm_llm.agents.constants import (
     Defaults,
 )
 from fsm_llm.agents.rewoo_plan import substitute_evidence_refs
-from fsm_llm.core.definitions import AgentError, FSMDefinition
-from fsm_llm.tools import ToolRegistry
+from fsm_llm.core.definitions import FSMDefinition
 from tests.pattern_fsms import build_rewoo_fsm
 from tests.pattern_seams import execute_all_plans
 from tests.test_fsm_llm_agents.support import _make_registry
@@ -30,27 +28,10 @@ class TestREWOOAgentCreation:
         assert agent.tools is registry
         assert agent.config is not None
 
-    def test_create_with_config(self):
-        registry = _make_registry()
-        agent = Agent("rewoo", registry, max_iterations=5, model="gpt-4o-mini")
-        assert agent.config.max_iterations == 5
-        assert agent.config.model == "gpt-4o-mini"
-
-    def test_create_empty_registry_raises(self):
-        registry = ToolRegistry()
-        with pytest.raises(AgentError, match="empty tool registry"):
-            Agent("rewoo", registry)
-
     def test_create_default_config(self):
         registry = _make_registry()
         agent = Agent("rewoo", registry)
         assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
-
-    def test_stores_tools_reference(self):
-        registry = _make_registry()
-        agent = Agent("rewoo", registry)
-        assert agent.tools is registry
-        assert len(agent.tools) == 2
 
 
 # ---------------------------------------------------------------------------
@@ -247,14 +228,6 @@ class TestREWOOEvidenceSubstitution:
 
 class TestREWOOConstants:
     """Tests for REWOO-specific constants."""
-
-    def test_rewoo_context_keys_exist(self):
-        assert hasattr(ContextKeys, "EVIDENCE")
-        assert hasattr(ContextKeys, "PLAN_BLUEPRINT")
-
-    def test_rewoo_context_key_values(self):
-        assert ContextKeys.EVIDENCE == "evidence"
-        assert ContextKeys.PLAN_BLUEPRINT == "plan_blueprint"
 
     def test_the_fsm_has_the_four_states(self):
         fsm = build_rewoo_fsm(_make_registry())

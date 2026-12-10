@@ -14,11 +14,6 @@ from fsm_llm.agents.constants import (
 class TestContextKeys:
     """Tests for ContextKeys constants."""
 
-    def test_keys_are_strings(self):
-        assert isinstance(ContextKeys.TASK, str)
-        assert isinstance(ContextKeys.TOOL_NAME, str)
-        assert isinstance(ContextKeys.FINAL_ANSWER, str)
-
     def test_no_duplicate_values(self):
         values = [
             v

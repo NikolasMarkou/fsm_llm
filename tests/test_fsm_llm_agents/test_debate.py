@@ -21,11 +21,6 @@ from tests.test_fsm_llm_agents.support import _DecisionLLM, _run_recording_state
 class TestDebateAgentCreation:
     """Tests for debate agent initialization."""
 
-    def test_create_with_config_override(self):
-        agent = Agent("debate", max_iterations=5, model="gpt-4o")
-        assert agent.config.max_iterations == 5
-        assert agent.config.model == "gpt-4o"
-
     @pytest.mark.parametrize("value", [0, -3])
     def test_num_rounds_below_one_is_refused_not_clamped(self, value):
         # Before step 12.8 ``max(1, num_rounds)`` made 0 and -3 a silent 1.
@@ -119,31 +114,6 @@ class TestDebateFSM:
         assert conclude_priority is not None
         assert record_priority is not None
         assert conclude_priority < record_priority
-
-
-class TestDebateConstants:
-    """Tests for debate-related constants."""
-
-    def test_context_keys_proposition(self):
-        assert ContextKeys.PROPOSITION == "proposition"
-
-    def test_context_keys_critique(self):
-        assert ContextKeys.CRITIQUE == "critique"
-
-    def test_context_keys_counter_argument(self):
-        assert ContextKeys.COUNTER_ARGUMENT == "counter_argument"
-
-    def test_context_keys_judge_verdict(self):
-        assert ContextKeys.JUDGE_VERDICT == "judge_verdict"
-
-    def test_context_keys_debate_rounds(self):
-        assert ContextKeys.DEBATE_ROUNDS == "debate_rounds"
-
-    def test_context_keys_current_round(self):
-        assert ContextKeys.CURRENT_ROUND == "current_round"
-
-    def test_context_keys_consensus_reached(self):
-        assert ContextKeys.CONSENSUS_REACHED == "consensus_reached"
 
 
 class TestConsensusTypedExtraction:

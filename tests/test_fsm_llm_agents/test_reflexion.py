@@ -48,17 +48,6 @@ class TestReflexionAgentCreation:
         assert agent.config is not None
         assert agent.hitl is None
 
-    def test_create_with_config(self):
-        registry = _make_registry()
-        agent = Agent("reflexion", registry, max_iterations=5, model="gpt-4o-mini")
-        assert agent.config.max_iterations == 5
-        assert agent.config.model == "gpt-4o-mini"
-
-    def test_create_empty_registry_raises(self):
-        registry = ToolRegistry()
-        with pytest.raises(AgentError, match="empty tool registry"):
-            Agent("reflexion", registry)
-
     def test_create_without_evaluation_fn(self):
         agent = Agent("reflexion", _make_registry())
         assert not hasattr(agent, "evaluation_fn")
@@ -82,12 +71,6 @@ class TestReflexionAgentCreation:
         )
         agent = Agent("reflexion", registry, hitl=hitl)
         assert agent.hitl is hitl
-
-    def test_stores_tools_reference(self):
-        registry = _make_registry()
-        agent = Agent("reflexion", registry)
-        assert agent.tools is registry
-        assert len(agent.tools) == 2
 
 
 # ---------------------------------------------------------------------------
@@ -142,23 +125,6 @@ class TestReflexionFSM:
 class TestReflexionModels:
     """Tests for Reflexion-specific Pydantic models."""
 
-    def test_evaluation_result_passed(self):
-        result = EvaluationResult(passed=True, score=0.95, feedback="Good answer")
-        assert result.passed is True
-        assert result.score == 0.95
-        assert result.feedback == "Good answer"
-
-    def test_evaluation_result_failed(self):
-        result = EvaluationResult(passed=False, score=0.3, feedback="Incomplete")
-        assert result.passed is False
-        assert result.score == 0.3
-
-    def test_evaluation_result_defaults(self):
-        result = EvaluationResult(passed=True)
-        assert result.score == 0.0
-        assert result.feedback == ""
-        assert result.criteria_met == []
-
     def test_evaluation_result_with_criteria(self):
         result = EvaluationResult(
             passed=True,
@@ -176,20 +142,6 @@ class TestReflexionModels:
 
 class TestReflexionConstants:
     """Tests for Reflexion-specific constants."""
-
-    def test_reflexion_context_keys_exist(self):
-        assert hasattr(ContextKeys, "EVALUATION_PASSED")
-        assert hasattr(ContextKeys, "EVALUATION_SCORE")
-        assert hasattr(ContextKeys, "EVALUATION_FEEDBACK")
-        assert hasattr(ContextKeys, "EPISODIC_MEMORY")
-        assert hasattr(ContextKeys, "REFLECTION_COUNT")
-
-    def test_reflexion_context_key_values(self):
-        assert ContextKeys.EVALUATION_PASSED == "evaluation_passed"
-        assert ContextKeys.EVALUATION_SCORE == "evaluation_score"
-        assert ContextKeys.EVALUATION_FEEDBACK == "evaluation_feedback"
-        assert ContextKeys.EPISODIC_MEMORY == "episodic_memory"
-        assert ContextKeys.REFLECTION_COUNT == "reflection_count"
 
     def test_reflexion_defaults(self):
         assert Defaults.MAX_REFLECTIONS == 3

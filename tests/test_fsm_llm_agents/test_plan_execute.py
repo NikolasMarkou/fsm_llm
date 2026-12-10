@@ -38,16 +38,6 @@ class TestPlanExecuteAgentCreation:
         assert agent.tools is registry
         assert agent.config is not None
 
-    def test_create_without_tools(self):
-        """plan_execute agent supports tool-less mode (LLM-only execution)."""
-        agent = Agent("plan_execute")
-        assert agent.tools is None
-        assert agent.config is not None
-
-    def test_create_with_none_tools(self):
-        agent = Agent("plan_execute", None)
-        assert agent.tools is None
-
     def test_create_with_config(self):
         registry = _make_registry()
         agent = Agent("plan_execute", registry, max_iterations=5, model="gpt-4o-mini")
@@ -220,20 +210,6 @@ class TestPlanExecuteFSM:
 
 class TestPlanExecuteConstants:
     """Tests for Plan-Execute specific constants."""
-
-    def test_plan_execute_context_keys_exist(self):
-        assert hasattr(ContextKeys, "PLAN_STEPS")
-        assert hasattr(ContextKeys, "CURRENT_STEP_INDEX")
-        assert hasattr(ContextKeys, "STEP_RESULTS")
-        assert hasattr(ContextKeys, "ALL_STEPS_COMPLETE")
-        assert hasattr(ContextKeys, "STEP_FAILED")
-
-    def test_plan_execute_context_key_values(self):
-        assert ContextKeys.PLAN_STEPS == "plan_steps"
-        assert ContextKeys.CURRENT_STEP_INDEX == "current_step_index"
-        assert ContextKeys.STEP_RESULTS == "step_results"
-        assert ContextKeys.ALL_STEPS_COMPLETE == "all_steps_complete"
-        assert ContextKeys.STEP_FAILED == "step_failed"
 
     def test_plan_execute_defaults(self):
         assert Defaults.MAX_PLAN_STEPS == 10

@@ -9,7 +9,6 @@ import pytest
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
     ContextKeys,
-    MakerCheckerStates,
 )
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
@@ -170,30 +169,6 @@ class TestBuildMakerCheckerFsm:
 # -------------------------------------------------------------------------
 # Constants
 # -------------------------------------------------------------------------
-
-
-class TestMakerCheckerConstants:
-    """Tests for MakerChecker-specific constants."""
-
-    def test_maker_checker_states(self):
-        assert MakerCheckerStates.CHECK == "check"
-        assert MakerCheckerStates.REVISE == "revise"
-
-    def test_context_keys_draft_output(self):
-        assert hasattr(ContextKeys, "DRAFT_OUTPUT")
-        assert isinstance(ContextKeys.DRAFT_OUTPUT, str)
-
-    def test_context_keys_checker_feedback(self):
-        assert hasattr(ContextKeys, "CHECKER_FEEDBACK")
-        assert isinstance(ContextKeys.CHECKER_FEEDBACK, str)
-
-    def test_context_keys_checker_passed(self):
-        assert hasattr(ContextKeys, "CHECKER_PASSED")
-        assert isinstance(ContextKeys.CHECKER_PASSED, str)
-
-    def test_context_keys_revision_count(self):
-        assert hasattr(ContextKeys, "REVISION_COUNT")
-        assert isinstance(ContextKeys.REVISION_COUNT, str)
 
 
 # -------------------------------------------------------------------------

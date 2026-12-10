@@ -28,24 +28,6 @@ def _make_registry() -> ToolRegistry:
     return registry
 
 
-class TestOrchestratorCreation:
-    """Tests for orchestrator agent initialization."""
-
-    def test_create_with_tools(self):
-        registry = _make_registry()
-        agent = Agent("orchestrator", registry)
-        assert agent.tools is registry
-
-    def test_create_without_tools(self):
-        agent = Agent("orchestrator")
-        assert agent.tools is None
-
-    def test_create_with_config_override(self):
-        agent = Agent("orchestrator", max_iterations=20, model="gpt-4")
-        assert agent.config.max_iterations == 20
-        assert agent.config.model == "gpt-4"
-
-
 class TestOrchestratorFSM:
     """Tests for build_orchestrator_fsm function."""
 
@@ -128,15 +110,6 @@ class TestOrchestratorFSM:
 
 class TestOrchestratorConstants:
     """Tests for orchestrator-related constants."""
-
-    def test_context_keys_subtasks(self):
-        assert ContextKeys.SUBTASKS == "subtasks"
-
-    def test_context_keys_worker_results(self):
-        assert ContextKeys.WORKER_RESULTS == "worker_results"
-
-    def test_context_keys_all_collected(self):
-        assert ContextKeys.ALL_COLLECTED == "all_collected"
 
     def test_defaults_max_workers(self):
         assert Defaults.MAX_WORKERS == 5

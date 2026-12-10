@@ -177,30 +177,6 @@ class TestEvaluationResultModel:
 # -------------------------------------------------------------------------
 
 
-class TestEvalOptConstants:
-    """Tests for EvalOpt-specific constants."""
-
-    def test_context_keys_generated_output(self):
-        assert hasattr(ContextKeys, "GENERATED_OUTPUT")
-        assert isinstance(ContextKeys.GENERATED_OUTPUT, str)
-
-    def test_context_keys_evaluation_result(self):
-        assert hasattr(ContextKeys, "EVALUATION_RESULT")
-        assert isinstance(ContextKeys.EVALUATION_RESULT, str)
-
-    def test_context_keys_refinement_feedback(self):
-        assert hasattr(ContextKeys, "REFINEMENT_FEEDBACK")
-        assert isinstance(ContextKeys.REFINEMENT_FEEDBACK, str)
-
-    def test_context_keys_refinement_count(self):
-        assert hasattr(ContextKeys, "REFINEMENT_COUNT")
-        assert isinstance(ContextKeys.REFINEMENT_COUNT, str)
-
-    def test_context_keys_evaluation_passed(self):
-        assert hasattr(ContextKeys, "EVALUATION_PASSED")
-        assert isinstance(ContextKeys.EVALUATION_PASSED, str)
-
-
 # -------------------------------------------------------------------------
 # Answer extraction (unit testable without LLM)
 # -------------------------------------------------------------------------

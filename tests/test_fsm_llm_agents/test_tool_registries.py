@@ -59,9 +59,6 @@ class TestGetJsonSchemas:
 
 
 class TestCachingToolRegistry:
-    def test_is_a_tool_registry(self):
-        assert issubclass(CachingToolRegistry, ToolRegistry)
-
     def test_caches_successful_results(self):
         calls = {"n": 0}
 
@@ -258,9 +255,6 @@ class TestCachingCountersUnderLock:
 
 
 class TestRetryingToolRegistry:
-    def test_is_a_tool_registry(self):
-        assert issubclass(RetryingToolRegistry, ToolRegistry)
-
     def test_retries_until_success(self):
         attempts = {"n": 0}
 

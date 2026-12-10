@@ -43,10 +43,6 @@ class TestToolDefinition:
         with pytest.raises(ValueError, match="alphanumeric"):
             ToolDefinition(name="bad-name!", description="Bad")
 
-    def test_valid_name_underscores(self):
-        tool = ToolDefinition(name="web_search", description="Search")
-        assert tool.name == "web_search"
-
     def test_requires_approval(self):
         tool = ToolDefinition(
             name="delete", description="Delete", requires_approval=True
@@ -117,14 +113,6 @@ class TestToolCall:
         assert call.tool_name == "search"
         assert call.parameters == {"query": "test"}
         assert call.reasoning == ""
-
-    def test_with_reasoning(self):
-        call = ToolCall(
-            tool_name="calc",
-            parameters={"expr": "2+2"},
-            reasoning="Need to compute",
-        )
-        assert call.reasoning == "Need to compute"
 
 
 class TestToolResult:

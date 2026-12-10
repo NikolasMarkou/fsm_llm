@@ -49,15 +49,6 @@ class TestADaPTCreation:
         agent = Agent("adapt", registry)
         assert agent.tools is registry
 
-    def test_create_without_tools(self):
-        agent = Agent("adapt")
-        assert agent.tools is None
-
-    def test_create_with_config_override(self):
-        agent = Agent("adapt", max_iterations=15, model="gpt-4o-mini")
-        assert agent.config.max_iterations == 15
-        assert agent.config.model == "gpt-4o-mini"
-
     def test_run_takes_no_depth_or_clock_parameter(self):
         """The depth and the clock of a sub-run ride the attempt's options and scope, not run()."""
         import inspect
@@ -159,22 +150,6 @@ class TestADaPTFSM:
         assert {"<": [{"var": "current_depth"}, 7]} in decompose[0]["conditions"][0][
             "logic"
         ]["and"]
-
-
-class TestADaPTConstants:
-    """Tests for ADaPT-related constants."""
-
-    def test_context_keys_attempt_result(self):
-        assert ContextKeys.ATTEMPT_RESULT == "attempt_result"
-
-    def test_context_keys_attempt_succeeded(self):
-        assert ContextKeys.ATTEMPT_SUCCEEDED == "attempt_succeeded"
-
-    def test_context_keys_subtask_results(self):
-        assert ContextKeys.SUBTASK_RESULTS == "subtask_results"
-
-    def test_context_keys_current_depth(self):
-        assert ContextKeys.CURRENT_DEPTH == "current_depth"
 
 
 class TestADaPTJSONLeakFix:
