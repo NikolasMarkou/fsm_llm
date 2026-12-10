@@ -74,10 +74,6 @@ def _make_context(data=None):
 # ---------------------------------------------------------------------------
 
 
-class TestTransitionEvaluatorConfig:
-    """Test configuration defaults and customisation."""
-
-
 class TestDeterministicTransitions:
     """Single clear winner should yield DETERMINISTIC."""
 

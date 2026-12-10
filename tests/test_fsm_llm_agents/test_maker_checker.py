@@ -24,15 +24,6 @@ from tests.pattern_fsms import build_maker_checker_fsm
 from tests.test_fsm_llm_agents.support import _run_recording_states
 
 # -------------------------------------------------------------------------
-# maker_checker agent creation
-# -------------------------------------------------------------------------
-
-
-class TestMakerCheckerCreation:
-    """Tests for maker_checker agent initialization."""
-
-
-# -------------------------------------------------------------------------
 # Maker-Checker FSM definition
 # -------------------------------------------------------------------------
 
