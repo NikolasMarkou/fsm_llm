@@ -67,13 +67,12 @@ _MODEL_CASES = [
 
 
 class TestRequestStringBounds:
-    @pytest.mark.parametrize("build,limit", _MODEL_CASES)
-    def test_a_value_at_the_limit_is_accepted_and_one_over_is_refused(
-        self, build, limit
-    ):
-        build("x" * limit)
-        with pytest.raises(ValidationError):
-            build("x" * (limit + 1))
+    def test_a_value_at_the_limit_is_accepted_and_one_over_is_refused(self, subtests):
+        for build, limit in _MODEL_CASES:
+            with subtests.test(build=build, limit=limit):
+                build("x" * limit)
+                with pytest.raises(ValidationError):
+                    build("x" * (limit + 1))
 
     @pytest.mark.parametrize(
         "url,body,limit",

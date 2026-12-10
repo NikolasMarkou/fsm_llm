@@ -744,29 +744,31 @@ class TestOutcomes:
         assert any("Orphaned" in e for e in result.errors)
         assert len(llm.requests) == 2
 
-    @pytest.mark.parametrize(
-        "size", [8, 25, 50, 64]
-    )  # 64 is the longest id an op takes
-    def test_the_repair_turn_of_a_redundant_gate_names_the_target_whole(self, size):
-        # Plan fbd481b2 step 9.1 (pass 4, concern 1): the repair turn the MODEL reads, with ids
-        # that used to push the clause past the 300 characters repair_message kept per line
-        source, target = "s" * size, "t" * size
-        spec = json.loads(
-            json.dumps(CLEAN).replace("ask_day", source).replace("done", target)
-        )
-        open_edge = {
-            "op": "add_transition",
-            "from_state": source,
-            "target_state": target,
-            "description": "Anything",
-        }
-        gate = {"op": "update_state", "state_id": source}
-        edit, llm = lane(reply([open_edge]), reply([gate]))
-        edit.edit(spec, "let the user go on any time", max_rounds=1)
-        turn = _text(llm.requests[1], -1)
-        (line,) = [x for x in turn.splitlines() if x.startswith("redundant-gate")]
-        assert f"remove the edge to '{target}' that has no condition" in line
-        assert line.endswith("no longer collected)")
+    def test_the_repair_turn_of_a_redundant_gate_names_the_target_whole(self, subtests):
+        # 64 is the longest id an op takes
+        for size in [8, 25, 50, 64]:
+            with subtests.test(size=size):
+                # Plan fbd481b2 step 9.1 (pass 4, concern 1): the repair turn the MODEL reads, with ids
+                # that used to push the clause past the 300 characters repair_message kept per line
+                source, target = "s" * size, "t" * size
+                spec = json.loads(
+                    json.dumps(CLEAN).replace("ask_day", source).replace("done", target)
+                )
+                open_edge = {
+                    "op": "add_transition",
+                    "from_state": source,
+                    "target_state": target,
+                    "description": "Anything",
+                }
+                gate = {"op": "update_state", "state_id": source}
+                edit, llm = lane(reply([open_edge]), reply([gate]))
+                edit.edit(spec, "let the user go on any time", max_rounds=1)
+                turn = _text(llm.requests[1], -1)
+                (line,) = [
+                    x for x in turn.splitlines() if x.startswith("redundant-gate")
+                ]
+                assert f"remove the edge to '{target}' that has no condition" in line
+                assert line.endswith("no longer collected)")
 
     def test_a_first_round_of_only_duplicates_is_still_unchanged(self):
         edit, _ = lane(reply([DUPLICATE]))

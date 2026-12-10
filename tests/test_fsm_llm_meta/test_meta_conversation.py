@@ -775,21 +775,19 @@ class TestCollectReplyEndsWithTheBuildPrompt:
         reply = agent.send("actually make it a research agent with web search")
         assert reply == f"{_NO_PROMPT}\n{_SENTENCE}"
 
-    @pytest.mark.parametrize(
-        "reply",
-        [
+    def test_a_reply_that_already_ends_with_it_is_unchanged(self, subtests):
+        for reply in [
             f"Noted. {_SENTENCE}",
             f"Noted. {_SENTENCE}  \n",
             "Noted. Say 'build it' when you're ready!",
             "Noted. Say ‘build it’ when you’re ready.",
             "Noted. **Say 'build it' when you're ready.**",
             "Noted. say 'build it' when you're  ready",
-        ],
-    )
-    def test_a_reply_that_already_ends_with_it_is_unchanged(self, reply):
-        llm = ScriptedMetaLLM(intents=["fsm"], replies=[reply])
-        agent = MetaBuilderAgent(llm_interface=llm)
-        assert agent.start("I want a support chatbot") == reply
+        ]:
+            with subtests.test(reply=reply):
+                llm = ScriptedMetaLLM(intents=["fsm"], replies=[reply])
+                agent = MetaBuilderAgent(llm_interface=llm)
+                assert agent.start("I want a support chatbot") == reply
 
     def test_never_doubled_over_a_session(self):
         llm = ScriptedMetaLLM(
@@ -865,28 +863,31 @@ def _assemble(text: str) -> tuple[str, list[str]]:
 class TestBuildReplyReadsTheCoreJsonLadder:
     """F-AM-03 + F-XD-20: the reply is read by ``extract_json_from_text``."""
 
-    @pytest.mark.parametrize(
-        "reply",
-        [
-            _GOOD_JSON,
-            f"Sure, {{here}} you go:\n```json\n{_GOOD_JSON}\n```",
-            f"{_GOOD_JSON} {json.dumps({'extra': 1})}",
-            f"{_GOOD_JSON}\nLet me know if {{anything}} is wrong.",
-        ],
-        ids=["bare", "braces-before-fence", "two-objects", "braces-after"],
-    )
-    def test_a_good_spec_in_prose_is_a_valid_build(self, reply):
-        assert _assemble(reply) == ("valid", [])
+    def test_a_good_spec_in_prose_is_a_valid_build(self, subtests):
+        for case_id, reply in zip(
+            ["bare", "braces-before-fence", "two-objects", "braces-after"],
+            [
+                _GOOD_JSON,
+                f"Sure, {{here}} you go:\n```json\n{_GOOD_JSON}\n```",
+                f"{_GOOD_JSON} {json.dumps({'extra': 1})}",
+                f"{_GOOD_JSON}\nLet me know if {{anything}} is wrong.",
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, reply=reply):
+                assert _assemble(reply) == ("valid", [])
 
-    @pytest.mark.parametrize(
-        "reply",
-        ["I could not do that.", 'I think the "message": "hello" is fine', "[1, 2]"],
-    )
-    def test_text_with_no_spec_is_an_invalid_build(self, reply):
+    def test_text_with_no_spec_is_an_invalid_build(self, subtests):
         """Core's last rung may read a phantom ``{"message": ...}``: still invalid."""
-        outcome, errors = _assemble(reply)
-        assert outcome == "invalid"
-        assert errors
+        for reply in [
+            "I could not do that.",
+            'I think the "message": "hello" is fine',
+            "[1, 2]",
+        ]:
+            with subtests.test(reply=reply):
+                outcome, errors = _assemble(reply)
+                assert outcome == "invalid"
+                assert errors
 
 
 class TestAFailedStartLeavesTheSessionUsable:
@@ -997,38 +998,44 @@ _MALFORMED_IDS = [f"{kind}-{field}" for kind, _, field in _MALFORMED]
 
 
 class TestMalformedBuildReplyIsAValidationError:
-    @pytest.mark.parametrize(("kind", "reply", "field"), _MALFORMED, ids=_MALFORMED_IDS)
-    def test_send_lands_in_build_failed_and_the_session_stays_usable(
-        self, kind, reply, field
-    ):
-        llm = ScriptedMetaLLM(intents=[kind], builds=[json.dumps(reply), _GOOD[kind]])
-        agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("something to build")
+    def test_send_lands_in_build_failed_and_the_session_stays_usable(self, subtests):
+        for case_id, (kind, reply, field) in zip(
+            _MALFORMED_IDS, _MALFORMED, strict=True
+        ):
+            with subtests.test(msg=case_id, kind=kind, reply=reply, field=field):
+                llm = ScriptedMetaLLM(
+                    intents=[kind], builds=[json.dumps(reply), _GOOD[kind]]
+                )
+                agent = MetaBuilderAgent(llm_interface=llm)
+                agent.start("something to build")
 
-        failed = agent.send("build it")
-        assert failed.startswith("I couldn't complete the build yet:")
-        assert f"Build reply field '{field}'" in failed
-        assert _state(agent) == S.BUILD_FAILED
-        assert not agent.is_complete()
-        assert _data(agent)[K.BUILD_OUTCOME] == MetaBuildOutcome.MALFORMED
+                failed = agent.send("build it")
+                assert failed.startswith("I couldn't complete the build yet:")
+                assert f"Build reply field '{field}'" in failed
+                assert _state(agent) == S.BUILD_FAILED
+                assert not agent.is_complete()
+                assert _data(agent)[K.BUILD_OUTCOME] == MetaBuildOutcome.MALFORMED
 
-        # A detail is a collect turn (no build call) ...
-        assert agent.send("add more detail please") == SCRIPTED_REPLY
-        assert _state(agent) == S.COLLECT
-        assert len(llm.build_requests()) == 1
-        # ... and the next build is a fresh model call that can succeed.
-        assert agent.send("build it").startswith("Build complete!")
-        assert agent.is_complete() and _state(agent) == S.DONE
-        assert agent.get_result().is_valid
+                # A detail is a collect turn (no build call) ...
+                assert agent.send("add more detail please") == SCRIPTED_REPLY
+                assert _state(agent) == S.COLLECT
+                assert len(llm.build_requests()) == 1
+                # ... and the next build is a fresh model call that can succeed.
+                assert agent.send("build it").startswith("Build complete!")
+                assert agent.is_complete() and _state(agent) == S.DONE
+                assert agent.get_result().is_valid
 
-    @pytest.mark.parametrize(("kind", "reply", "field"), _MALFORMED, ids=_MALFORMED_IDS)
-    def test_run_raises_its_documented_error(self, kind, reply, field):
-        llm = ScriptedMetaLLM(intents=[kind], builds=[json.dumps(reply)])
-        agent = MetaBuilderAgent(llm_interface=llm)
-        with pytest.raises(MetaValidationError) as excinfo:
-            agent.run("something to build")
-        assert any(f"'{field}'" in e for e in excinfo.value.errors)
-        assert not agent.is_complete()
+    def test_run_raises_its_documented_error(self, subtests):
+        for case_id, (kind, reply, field) in zip(
+            _MALFORMED_IDS, _MALFORMED, strict=True
+        ):
+            with subtests.test(msg=case_id, kind=kind, reply=reply, field=field):
+                llm = ScriptedMetaLLM(intents=[kind], builds=[json.dumps(reply)])
+                agent = MetaBuilderAgent(llm_interface=llm)
+                with pytest.raises(MetaValidationError) as excinfo:
+                    agent.run("something to build")
+                assert any(f"'{field}'" in e for e in excinfo.value.errors)
+                assert not agent.is_complete()
 
     def test_an_assembly_bug_routes_to_build_failed_too(self, monkeypatch):
         """Anything the handler raises (here a planted bug) is a failed build
@@ -1134,20 +1141,18 @@ class TestReclassificationKeepsThePreviousType:
         assert _state(agent) == S.COLLECT
         return agent
 
-    @pytest.mark.parametrize(
-        "switch_answer",
-        [
+    def test_a_fallback_or_low_confidence_switch_keeps_the_type(self, subtests):
+        for switch_answer in [
             ("fsm", 0.1),  # pass 6 P2: a low-confidence fsm flipped the type
             ("workflow", 0.1),
             META_UNKNOWN_ARTIFACT_TYPE,
             ("nonsense", 0.9),  # unknown intent -> the fallback
             LLMResponseError("classifier down"),
-        ],
-    )
-    def test_a_fallback_or_low_confidence_switch_keeps_the_type(self, switch_answer):
-        agent = self._agent_session(switch_answer)
-        assert agent.get_internal_state()["artifact_type"] == "agent"
-        assert K.PREVIOUS_ARTIFACT_TYPE not in _data(agent)
+        ]:
+            with subtests.test(switch_answer=switch_answer):
+                agent = self._agent_session(switch_answer)
+                assert agent.get_internal_state()["artifact_type"] == "agent"
+                assert K.PREVIOUS_ARTIFACT_TYPE not in _data(agent)
 
     def test_a_confident_switch_changes_the_type(self):
         agent = self._agent_session(("fsm", 0.95))
@@ -1175,19 +1180,18 @@ class TestReclassificationKeepsThePreviousType:
 
 
 class TestStartNeverBuilds:
-    @pytest.mark.parametrize(
-        "message", ["ok", "build it", "Build a quiz bot and just generate it"]
-    )
-    def test_start_classifies_and_collects_only(self, message):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_GOOD_FSM])
-        agent = MetaBuilderAgent(llm_interface=llm)
-        reply = agent.start(message)
-        assert reply == SCRIPTED_REPLY
-        assert llm.build_requests() == []
-        assert _state(agent) == S.COLLECT
-        assert not agent.is_complete()
-        # The next trigger builds.
-        assert agent.send("build it").startswith("Build complete!")
+    def test_start_classifies_and_collects_only(self, subtests):
+        for message in ["ok", "build it", "Build a quiz bot and just generate it"]:
+            with subtests.test(message=message):
+                llm = ScriptedMetaLLM(intents=["fsm"], builds=[_GOOD_FSM])
+                agent = MetaBuilderAgent(llm_interface=llm)
+                reply = agent.start(message)
+                assert reply == SCRIPTED_REPLY
+                assert llm.build_requests() == []
+                assert _state(agent) == S.COLLECT
+                assert not agent.is_complete()
+                # The next trigger builds.
+                assert agent.send("build it").startswith("Build complete!")
 
     def test_the_monitor_start_route_returns_no_artifact_and_send_works(
         self, monkeypatch
@@ -1228,9 +1232,8 @@ class TestStartNeverBuilds:
 
 
 class TestBuildPromptNeverDoubled:
-    @pytest.mark.parametrize(
-        "reply",
-        [
+    def test_a_reply_carrying_the_sentence_is_unchanged(self, subtests):
+        for reply in [
             "Great. Say 'build it' when you're ready.",
             'Great. Say "build it" when you\'re ready.',
             "Great. Say “build it” when you’re ready.",
@@ -1239,23 +1242,20 @@ class TestBuildPromptNeverDoubled:
             "Great. **Say 'build it' when you're ready.**",
             "Say 'build it' when you're ready.\n\nAlso, which tools should it use?",
             'Say "build it" when you\'re ready. Which tools should it use?',
-        ],
-    )
-    def test_a_reply_carrying_the_sentence_is_unchanged(self, reply):
-        assert _with_build_prompt(reply) == reply
+        ]:
+            with subtests.test(reply=reply):
+                assert _with_build_prompt(reply) == reply
 
-    @pytest.mark.parametrize(
-        "reply",
-        [
+    def test_a_reply_without_it_gets_it_once_as_the_last_line(self, subtests):
+        for reply in [
             "Which tools should it use?",
             "Say 'build' when you're ready.",  # not the sentence
             "",
-        ],
-    )
-    def test_a_reply_without_it_gets_it_once_as_the_last_line(self, reply):
-        out = _with_build_prompt(reply)
-        assert out.endswith(META_BUILD_PROMPT)
-        assert out.count("build it") == 1
+        ]:
+            with subtests.test(reply=reply):
+                out = _with_build_prompt(reply)
+                assert out.endswith(META_BUILD_PROMPT)
+                assert out.count("build it") == 1
 
     def test_the_canned_fallback_ends_with_the_one_sentence(self):
         from fsm_llm.core.definitions import LLMResponseError
@@ -1268,22 +1268,19 @@ class TestBuildPromptNeverDoubled:
 
 
 class TestKeywordHints:
-    @pytest.mark.parametrize(
-        ("message", "switch"),
-        [
+    def test_switch_words_match_whole_words(self, subtests):
+        for message, switch in [
             ("we exchange data with the CRM", False),
             ("not again, add a farewell state", False),
             ("change the name to Helper", True),
             ("No, it should be a workflow", True),
             ("actually make it a workflow", True),
-        ],
-    )
-    def test_switch_words_match_whole_words(self, message, switch):
-        assert MetaBuilderAgent._is_type_switch(message.lower()) is switch
+        ]:
+            with subtests.test(message=message, switch=switch):
+                assert MetaBuilderAgent._is_type_switch(message.lower()) is switch
 
-    @pytest.mark.parametrize(
-        ("message", "build"),
-        [
+    def test_build_trigger_with_a_negation_guard(self, subtests):
+        for message, build in [
             ("don't build it yet, I want to add a scoring state", False),
             ("Don’t build it yet", False),
             ("do not build", False),
@@ -1292,11 +1289,10 @@ class TestKeywordHints:
             ("great, build it", True),
             ("rebuild it", True),
             ("ok", True),
-        ],
-    )
-    def test_build_trigger_with_a_negation_guard(self, message, build):
-        normalized = " ".join(message.replace("’", "'").split()).lower()
-        assert MetaBuilderAgent._is_build_trigger(normalized) is build
+        ]:
+            with subtests.test(message=message, build=build):
+                normalized = " ".join(message.replace("’", "'").split()).lower()
+                assert MetaBuilderAgent._is_build_trigger(normalized) is build
 
     def test_a_negated_build_phrase_in_a_session_does_not_build(self):
         llm = ScriptedMetaLLM(intents=["fsm"], builds=[_GOOD_FSM])
@@ -1306,19 +1302,17 @@ class TestKeywordHints:
         assert llm.build_requests() == []
         assert _state(agent) == S.COLLECT
 
-    @pytest.mark.parametrize(
-        ("text", "kind"),
-        [
+    def test_type_aliases(self, subtests):
+        for text, kind in [
             ("agent", ArtifactType.AGENT),
             ("an agent", ArtifactType.AGENT),
             ("two agents", ArtifactType.AGENT),
             ("a workflow", ArtifactType.WORKFLOW),
             ("a toolkit for robots", ArtifactType.FSM),  # no "tool", no "bot"
             ("a data processing job", ArtifactType.WORKFLOW),
-        ],
-    )
-    def test_type_aliases(self, text, kind):
-        assert MetaBuilderAgent._detect_type_fallback(text) == kind
+        ]:
+            with subtests.test(text=text, kind=kind):
+                assert MetaBuilderAgent._detect_type_fallback(text) == kind
 
     def test_start_agent_with_the_classifier_down_is_an_agent(self):
         llm = ScriptedMetaLLM(intents=[LLMResponseError("classifier down")])
@@ -1346,34 +1340,30 @@ class TestNegationGovernsOnlyItsBuildPhrase:
     negation now blocks the phrase only when it governs it.
     """
 
-    @pytest.mark.parametrize(
-        "message",
-        [
+    def test_pass9_false_negatives_build_again(self, subtests):
+        for message in [
             "it's not perfect but build it",
             "please don't change anything and build it",
             "not a problem build it",
             "don't forget to build it",
             "why not build it",
-        ],
-    )
-    def test_pass9_false_negatives_build_again(self, message):
-        normalized = " ".join(message.split()).lower()
-        assert MetaBuilderAgent._is_build_trigger(normalized) is True
+        ]:
+            with subtests.test(message=message):
+                normalized = " ".join(message.split()).lower()
+                assert MetaBuilderAgent._is_build_trigger(normalized) is True
 
-    @pytest.mark.parametrize(
-        "message",
-        [
+    def test_a_governing_negation_still_blocks(self, subtests):
+        for message in [
             "don't build it yet",
             "do not build",
             "do not build it",
             "do not ever build it",
             "never build it",
             "please don't just rebuild it",
-        ],
-    )
-    def test_a_governing_negation_still_blocks(self, message):
-        normalized = " ".join(message.split()).lower()
-        assert MetaBuilderAgent._is_build_trigger(normalized) is False
+        ]:
+            with subtests.test(message=message):
+                normalized = " ".join(message.split()).lower()
+                assert MetaBuilderAgent._is_build_trigger(normalized) is False
 
     def test_a_session_builds_on_a_message_with_an_earlier_negation(self):
         llm = ScriptedMetaLLM(intents=["fsm"], builds=[_GOOD_FSM])

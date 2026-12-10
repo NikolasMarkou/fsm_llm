@@ -294,11 +294,12 @@ class TestStrictRefusals:
         for bad in ([1], "s", None, 3):
             assert "not a JSON object" in _refused(bad)
 
-    @pytest.mark.parametrize("tag", [None, "fsm-llm/other", 1, "", ["x"]])
-    def test_a_foreign_or_missing_format_tag(self, tag):
-        document = _doc()
-        document["format"] = tag
-        assert "not a design session file" in _refused(document)
+    def test_a_foreign_or_missing_format_tag(self, subtests):
+        for tag in [None, "fsm-llm/other", 1, "", ["x"]]:
+            with subtests.test(tag=tag):
+                document = _doc()
+                document["format"] = tag
+                assert "not a design session file" in _refused(document)
 
     def test_a_tag_is_named_defanged_and_cut(self):
         document = _doc()
@@ -307,23 +308,26 @@ class TestStrictRefusals:
         assert "[" not in text.split("tag is")[1] and "<" not in text
         assert len(text) < 200
 
-    @pytest.mark.parametrize("version", [None, 0, 2, 99, "1", 1.5, True, [1]])
-    def test_another_format_version_is_refused_never_upgraded(self, version):
-        document = _doc()
-        document["format_version"] = version
-        assert "this build reads version 1" in _refused(document)
+    def test_another_format_version_is_refused_never_upgraded(self, subtests):
+        for version in [None, 0, 2, 99, "1", 1.5, True, [1]]:
+            with subtests.test(version=version):
+                document = _doc()
+                document["format_version"] = version
+                assert "this build reads version 1" in _refused(document)
 
-    @pytest.mark.parametrize("kind", [None, "robot", "", 3, ["fsm"]])
-    def test_an_unknown_kind(self, kind):
-        document = _doc()
-        document["kind"] = kind
-        assert "its kind is" in _refused(document)
+    def test_an_unknown_kind(self, subtests):
+        for kind in [None, "robot", "", 3, ["fsm"]]:
+            with subtests.test(kind=kind):
+                document = _doc()
+                document["kind"] = kind
+                assert "its kind is" in _refused(document)
 
-    @pytest.mark.parametrize("versions", [None, [], "x", {}, 3])
-    def test_no_versions(self, versions):
-        document = _doc()
-        document["versions"] = versions
-        assert "holds no versions" in _refused(document)
+    def test_no_versions(self, subtests):
+        for versions in [None, [], "x", {}, 3]:
+            with subtests.test(versions=versions):
+                document = _doc()
+                document["versions"] = versions
+                assert "holds no versions" in _refused(document)
 
     def test_more_versions_than_the_cap(self):
         text = _refused(_doc(3), cap=2)
@@ -334,56 +338,58 @@ class TestStrictRefusals:
         document["versions"] = document["versions"] * 5000
         assert "5000 versions" in _refused(document)
 
-    @pytest.mark.parametrize(
-        "numbers", [[1, 3], [2, 1], [1, 1], [0, 1], [-1, 0]], ids=str
-    )
-    def test_version_numbers_must_be_consecutive_and_positive(self, numbers):
-        document = _doc(2)
-        for row, number in zip(document["versions"], numbers, strict=True):
-            row["number"] = number
-        _refused(document)
+    def test_version_numbers_must_be_consecutive_and_positive(self, subtests):
+        for numbers in [[1, 3], [2, 1], [1, 1], [0, 1], [-1, 0]]:
+            with subtests.test(msg=str(str(numbers)), numbers=numbers):
+                document = _doc(2)
+                for row, number in zip(document["versions"], numbers, strict=True):
+                    row["number"] = number
+                _refused(document)
 
-    @pytest.mark.parametrize("number", [None, "1", 1.0, True, [1], {}])
-    def test_a_version_number_must_be_a_whole_number(self, number):
-        document = _doc(1)
-        document["versions"][0]["number"] = number
-        assert "a version number must be a whole number" in _refused(document)
+    def test_a_version_number_must_be_a_whole_number(self, subtests):
+        for number in [None, "1", 1.0, True, [1], {}]:
+            with subtests.test(number=number):
+                document = _doc(1)
+                document["versions"][0]["number"] = number
+                assert "a version number must be a whole number" in _refused(document)
 
     def test_a_version_that_is_not_an_object(self):
         document = _doc(1)
         document["versions"] = ["x"]
         assert "a version is not an object" in _refused(document)
 
-    @pytest.mark.parametrize("source", [None, "hack", "", 3, ["build"]])
-    def test_an_unknown_source(self, source):
-        document = _doc(1)
-        document["versions"][0]["source"] = source
-        assert "has the source" in _refused(document)
+    def test_an_unknown_source(self, subtests):
+        for source in [None, "hack", "", 3, ["build"]]:
+            with subtests.test(source=source):
+                document = _doc(1)
+                document["versions"][0]["source"] = source
+                assert "has the source" in _refused(document)
 
-    @pytest.mark.parametrize("artifact", [None, [], "x", 3])
-    def test_a_version_with_no_document(self, artifact):
-        document = _doc(1)
-        document["versions"][0]["artifact"] = artifact
-        assert "has no document" in _refused(document)
+    def test_a_version_with_no_document(self, subtests):
+        for artifact in [None, [], "x", 3]:
+            with subtests.test(artifact=artifact):
+                document = _doc(1)
+                document["versions"][0]["artifact"] = artifact
+                assert "has no document" in _refused(document)
 
-    @pytest.mark.parametrize(
-        "lines", ["text", [1], [["x"]], ["a"] * 9, {"a": 1}, [None]]
-    )
-    def test_request_lines_must_be_a_short_list_of_texts(self, lines):
-        document = _doc(1)
-        document["versions"][0]["requirements"] = lines
-        assert "request lines" in _refused(document)
+    def test_request_lines_must_be_a_short_list_of_texts(self, subtests):
+        for lines in ["text", [1], [["x"]], ["a"] * 9, {"a": 1}, [None]]:
+            with subtests.test(lines=lines):
+                document = _doc(1)
+                document["versions"][0]["requirements"] = lines
+                assert "request lines" in _refused(document)
 
     def test_a_change_that_is_not_text(self):
         document = _doc(1)
         document["versions"][0]["change"] = 3
         assert "change is not text" in _refused(document)
 
-    @pytest.mark.parametrize("current", [None, 9, 0, "1", True, 1.5])
-    def test_the_current_version_must_be_one_of_the_versions(self, current):
-        document = _doc(2)
-        document["current"] = current
-        _refused(document)
+    def test_the_current_version_must_be_one_of_the_versions(self, subtests):
+        for current in [None, 9, 0, "1", True, 1.5]:
+            with subtests.test(current=current):
+                document = _doc(2)
+                document["current"] = current
+                _refused(document)
 
     def test_every_refusal_is_one_plain_line(self):
         for mutate in (
@@ -659,20 +665,21 @@ class TestHistoryRevisionAndRestore:
         assert history.can_undo and history.can_redo
         assert history.revision > before
 
-    @pytest.mark.parametrize(
-        "numbers",
-        [[], [1, 3], [3, 2], [1, 2, 3, 4, 5, 6]],
-        ids=["empty", "gap", "backward", "over the cap"],
-    )
-    def test_restore_refuses_a_bad_list_and_changes_nothing(self, numbers):
-        history = self._history()
-        keep = history.versions
-        revision = history.revision
-        with pytest.raises(ValueError):
-            history.restore(
-                [_version(n) for n in numbers], numbers[0] if numbers else 1
-            )
-        assert history.versions == keep and history.revision == revision
+    def test_restore_refuses_a_bad_list_and_changes_nothing(self, subtests):
+        for case_id, numbers in zip(
+            ["empty", "gap", "backward", "over the cap"],
+            [[], [1, 3], [3, 2], [1, 2, 3, 4, 5, 6]],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, numbers=numbers):
+                history = self._history()
+                keep = history.versions
+                revision = history.revision
+                with pytest.raises(ValueError):
+                    history.restore(
+                        [_version(n) for n in numbers], numbers[0] if numbers else 1
+                    )
+                assert history.versions == keep and history.revision == revision
 
     def test_restore_refuses_a_cursor_that_is_not_a_version_and_a_non_version(self):
         history = self._history()

@@ -247,10 +247,11 @@ class TestThePorts:
         reply = session.try_run()
         assert reply.kind is ReplyKind.REFUSED and "no messages" in reply.text
 
-    @pytest.mark.parametrize("status", ["failed", "error", "timeout"])
-    def test_a_run_that_went_wrong_is_still_a_command_that_ran(self, status):
-        session, _, _ = _fsm_session(port=FakePort(_failed(status=status)))
-        assert session.try_run().kind is ReplyKind.COMMAND
+    def test_a_run_that_went_wrong_is_still_a_command_that_ran(self, subtests):
+        for status in ["failed", "error", "timeout"]:
+            with subtests.test(status=status):
+                session, _, _ = _fsm_session(port=FakePort(_failed(status=status)))
+                assert session.try_run().kind is ReplyKind.COMMAND
 
     def test_the_default_fsm_port_runs_over_the_sessions_model(self, monkeypatch):
         made: list[tuple[Any, dict[str, Any]]] = []

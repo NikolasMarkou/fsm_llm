@@ -240,9 +240,8 @@ class TestRefusals:
         assert report.status == "refused"
         assert "synthesize" in report.error and "SynthesizeExecutor" in report.error
 
-    @pytest.mark.parametrize(
-        ("kwargs", "word"),
-        [
+    def test_a_bad_request_is_refused_with_a_reason(self, subtests):
+        for kwargs, word in [
             ({"messages": ["x"] * (MAX_MESSAGES + 1)}, "at most"),
             ({"messages": [" "]}, "blank"),
             ({"messages": [3]}, "string"),
@@ -253,11 +252,10 @@ class TestRefusals:
             ({"inputs": {"1bad": "v"}}, "input name"),
             ({"inputs": {"_internal": "v"}}, "internal"),
             ({"inputs": {"k": 3}}, "text"),
-        ],
-    )
-    def test_a_bad_request_is_refused_with_a_reason(self, kwargs, word):
-        report = _run(**kwargs)
-        assert report.status == "refused" and word in report.error
+        ]:
+            with subtests.test(kwargs=kwargs, word=word):
+                report = _run(**kwargs)
+                assert report.status == "refused" and word in report.error
 
     def test_the_message_cap_is_the_documented_twelve(self):
         assert MAX_MESSAGES == 12

@@ -566,10 +566,11 @@ class TestRunsThroughCore:
         assert agent._api is not None
         assert agent._api.llm_interface.timeout == 42.0
 
-    @pytest.mark.parametrize("kwarg", ["model", "temperature", "max_tokens", "hitl"])
-    def test_config_owned_and_misplaced_kwargs_are_refused(self, kwarg):
-        with pytest.raises(TypeError, match=kwarg):
-            MetaBuilderAgent(**{kwarg: 1})
+    def test_config_owned_and_misplaced_kwargs_are_refused(self, subtests):
+        for kwarg in ["model", "temperature", "max_tokens", "hitl"]:
+            with subtests.test(kwarg=kwarg):
+                with pytest.raises(TypeError, match=kwarg):
+                    MetaBuilderAgent(**{kwarg: 1})
 
     def test_module_has_no_direct_litellm_use(self):
         from pathlib import Path
@@ -636,21 +637,34 @@ def _trigger(message: str) -> bool:
 class TestTriggersTolerateTrailingPunctuation:
     """F-AM-01: "Done." builds as "done" does."""
 
-    @pytest.mark.parametrize(
-        "message",
-        ["Done.", "ok!", "make it.", "go!", "ship it!", "finish.", "approve.",
-         "Yes!!", "lgtm...", "ok ?", "build now!"],
-    )  # fmt: skip
-    def test_a_trigger_with_trailing_punctuation_builds(self, message):
-        assert _trigger(message)
+    def test_a_trigger_with_trailing_punctuation_builds(self, subtests):
+        for message in [
+            "Done.",
+            "ok!",
+            "make it.",
+            "go!",
+            "ship it!",
+            "finish.",
+            "approve.",
+            "Yes!!",
+            "lgtm...",
+            "ok ?",
+            "build now!",
+        ]:
+            with subtests.test(message=message):
+                assert _trigger(message)
 
-    @pytest.mark.parametrize(
-        "message",
-        ["don't build it yet", "done with the first state, thanks.", "no.",
-         "okay then", "go on and add a state.", "yes, but add a state!"],
-    )  # fmt: skip
-    def test_punctuation_does_not_turn_other_messages_into_triggers(self, message):
-        assert not _trigger(message)
+    def test_punctuation_does_not_turn_other_messages_into_triggers(self, subtests):
+        for message in [
+            "don't build it yet",
+            "done with the first state, thanks.",
+            "no.",
+            "okay then",
+            "go on and add a state.",
+            "yes, but add a state!",
+        ]:
+            with subtests.test(message=message):
+                assert not _trigger(message)
 
 
 _AGENT_MODULE_OF = {

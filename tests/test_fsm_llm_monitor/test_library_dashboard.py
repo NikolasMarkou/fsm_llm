@@ -74,22 +74,20 @@ class TestEveryRouteThePageCallsExists:
         ]
         assert missing == []
 
-    @pytest.mark.parametrize(
-        ("method", "path"),
-        [
+    def test_the_library_calls_use_the_method_of_their_route(self, subtests):
+        for method, path in [
             ("GET", "/api/library"),
             ("POST", "/api/library"),
             ("POST", "/api/fsm/validate"),
             ("POST", "/api/fsm/launch"),
             ("GET", "/api/builder/result/{session_id}"),
-        ],
-    )
-    def test_the_library_calls_use_the_method_of_their_route(self, method, path):
-        assert any(
-            r.path == path and method in getattr(r, "methods", ())
-            for r in app.routes
-            if hasattr(r, "path")
-        )
+        ]:
+            with subtests.test(method=method, path=path):
+                assert any(
+                    r.path == path and method in getattr(r, "methods", ())
+                    for r in app.routes
+                    if hasattr(r, "path")
+                )
 
 
 class TestTheKeysThePageReadsAreTheKeysTheRoutesSend:
@@ -230,12 +228,13 @@ class TestMarkupAndClickTableAgree:
 class TestNoPythonDslAdvice:
     """The page told a user who does not write Python to build a spec with a Python DSL."""
 
-    @pytest.mark.parametrize("path", _JS_FILES, ids=lambda p: p.name)
-    def test_no_script_names_the_python_dsl_or_api_as_the_way_out(self, path):
-        text = path.read_text(encoding="utf-8")
-        assert "Python DSL" not in text
-        assert "Python API" not in text
-        assert "fsm_llm.workflows" not in text and "fsm_llm.agents" not in text
+    def test_no_script_names_the_python_dsl_or_api_as_the_way_out(self, subtests):
+        for path in _JS_FILES:
+            with subtests.test(msg=str((lambda p: p.name)(path)), path=path):
+                text = path.read_text(encoding="utf-8")
+                assert "Python DSL" not in text
+                assert "Python API" not in text
+                assert "fsm_llm.workflows" not in text and "fsm_llm.agents" not in text
 
     def test_the_launch_control_of_a_spec_says_so(self):
         assert "This draft is not valid yet" in _BUILDER

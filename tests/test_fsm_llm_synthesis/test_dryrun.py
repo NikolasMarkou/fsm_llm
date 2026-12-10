@@ -105,9 +105,8 @@ X = _var("x")
 
 
 class TestReported:
-    @pytest.mark.parametrize(
-        ("name", "logic", "fields", "classify"),
-        [
+    def test_a_dead_edge_and_its_cut_off_terminal(self, subtests):
+        for name, logic, fields, classify in [
             ("bool-gated-on-a-string", {"==": [_var("ok"), "yes"]}, BOOL, ()),
             ("bool-is-not-a-number-string", {"===": [_var("ok"), "true"]}, BOOL, ()),
             (
@@ -137,12 +136,15 @@ class TestReported:
                 (),
             ),
             ("a-key-both-present-and-missing", {"missing": ["x"]}, (), ()),
-        ],
-    )
-    def test_a_dead_edge_and_its_cut_off_terminal(self, name, logic, fields, classify):
-        requires = ("x",) if name == "a-key-both-present-and-missing" else ()
-        definition = _two(logic, fields=fields, classify=classify, requires=requires)
-        assert _found(definition) == DEAD, name
+        ]:
+            with subtests.test(
+                name=name, logic=logic, fields=fields, classify=classify
+            ):
+                requires = ("x",) if name == "a-key-both-present-and-missing" else ()
+                definition = _two(
+                    logic, fields=fields, classify=classify, requires=requires
+                )
+                assert _found(definition) == DEAD, name
 
     def test_a_chain_with_no_firing_edge_to_the_terminal(self):
         definition = _fsm(
@@ -189,9 +191,8 @@ class TestReported:
 
 
 class TestSilent:
-    @pytest.mark.parametrize(
-        ("name", "logic", "fields", "classify"),
-        [
+    def test_a_fireable_edge_is_not_reported(self, subtests):
+        for name, logic, fields, classify in [
             ("bool-gated-on-a-bool", {"==": [_var("ok"), True]}, BOOL, ()),
             ("bool-loose-one", {"==": [_var("ok"), 1]}, BOOL, ()),
             ("interval", {"and": [{">": [X, 5]}, {"<": [X, 6]}]}, (), ()),
@@ -211,15 +212,15 @@ class TestSilent:
             ("truthy", {"!!": X}, (), ()),
             ("if", {"if": [{"==": [X, 1]}, True, False]}, (), ()),
             ("var-default", {"==": [{"var": ["x", 5]}, 5]}, (), ()),
-        ],
-    )
-    def test_a_fireable_edge_is_not_reported(self, name, logic, fields, classify):
-        definition = _two(logic, fields=fields, classify=classify)
-        assert _found(definition) == set(), name
+        ]:
+            with subtests.test(
+                name=name, logic=logic, fields=fields, classify=classify
+            ):
+                definition = _two(logic, fields=fields, classify=classify)
+                assert _found(definition) == set(), name
 
-    @pytest.mark.parametrize(
-        "logic",
-        [
+    def test_logic_outside_the_fragment_is_unknown_not_rejected(self, subtests):
+        for logic in [
             {"==": [{"+": [_var("ok"), 1]}, 7]},  # arithmetic
             {"==": [{"cat": [_var("ok"), "a"]}, "never"]},
             {">": [_var("ok"), "b"]},  # string ordering
@@ -231,11 +232,10 @@ class TestSilent:
             {"missing_some": [1, ["ok"]]},
             {"has_context": "ok"},
             {"==": [{"if": [True, _var("ok"), 3]}, "yes"]},
-        ],
-    )
-    def test_logic_outside_the_fragment_is_unknown_not_rejected(self, logic):
-        definition = _two(logic, fields=BOOL)
-        assert _found(definition) == set()
+        ]:
+            with subtests.test(logic=logic):
+                definition = _two(logic, fields=BOOL)
+                assert _found(definition) == set()
 
     def test_a_pool_product_over_the_cap_is_unknown(self):
         keys = [f"k{i}" for i in range(4)]
@@ -954,26 +954,26 @@ class TestExamplesProbe:
         )  # 17 before research_write_send was deleted (plan 984b4c50)
         assert {n: r for n, r in rows.items() if r} == _PROBE
 
-    @pytest.mark.parametrize(
-        ("name", "state", "key"),
-        [
+    def test_the_evaluator_agrees_the_low_priority_edge_never_wins(self, subtests):
+        for name, state, key in [
             ("book_recommendation", "check_engagement", "engagement_level"),
             ("product_recommendation", "device_type_selection", "device_type"),
             ("product_recommendation", "smartphone_budget", "budget"),
-        ],
-    )
-    def test_the_evaluator_agrees_the_low_priority_edge_never_wins(
-        self, name, state, key
-    ):
-        definition = dict(_clean_examples())[f"examples/intermediate/{name}/fsm.json"]
-        winners = set()
-        for value in ("low", "high", "x", 1, True, "0"):
-            result = TransitionEvaluator().evaluate_transitions(
-                definition.states[state], FSMContext(data={key: value})
-            )
-            winners.add(result.deterministic_transition)
-        first = min(definition.states[state].transitions, key=lambda t: t.priority)
-        assert winners == {first.target_state}
+        ]:
+            with subtests.test(name=name, state=state, key=key):
+                definition = dict(_clean_examples())[
+                    f"examples/intermediate/{name}/fsm.json"
+                ]
+                winners = set()
+                for value in ("low", "high", "x", 1, True, "0"):
+                    result = TransitionEvaluator().evaluate_transitions(
+                        definition.states[state], FSMContext(data={key: value})
+                    )
+                    winners.add(result.deterministic_transition)
+                first = min(
+                    definition.states[state].transitions, key=lambda t: t.priority
+                )
+                assert winners == {first.target_state}
 
     def test_the_two_shadowed_stay_edges_are_the_ones_g4_already_reports(self):
         for name in ("basic/form_filling", "basic/simple_greeting"):

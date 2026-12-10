@@ -1235,39 +1235,47 @@ class TestStillMovesOn:
         assert reply.kind is ReplyKind.EDIT
         assert "Still open: state 'mid' only narrates and still moves on" in reply.text
 
-    @pytest.mark.parametrize("length", [8, 60, 61, 64])
     def test_the_line_is_told_for_a_state_id_of_any_length_the_lane_accepts(
-        self, length
+        self, subtests
     ):
-        # Plan fbd481b2 step 10.1 (pass 5): the suggestions name a state cut at 60 characters, and
-        # the lines matched findings to them by the raw id, so a 61 to 64 character id lost its line.
-        sid = "m" * length
-        build = _fsm_reply(
-            ("start", (), True),
-            (sid, ("opinion",), True),
-            ("end", (), True),
-            edges=[_go("start", sid), _go(sid, "end", "opinion")],
-        )
-        flatten = [
-            {
-                "op": "update_state",
-                "state_id": sid,
-                "extraction_instructions": "",
-                "required_context_keys": [],
-            },
-            {"op": "remove_transition", "from_state": sid, "target_state": "end"},
-            {
-                "op": "add_transition",
-                "from_state": sid,
-                "target_state": "end",
-                "description": "go on",
-            },
-        ]
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[build, _ops(*flatten)])
-        reply = _built(llm).send("the middle state does not need the opinion")
-        assert reply.kind is ReplyKind.EDIT
-        assert "Still open: state '" in reply.text and "only narrates" in reply.text
-        assert "(/fix 1)" in reply.text
+        for length in [8, 60, 61, 64]:
+            with subtests.test(length=length):
+                # Plan fbd481b2 step 10.1 (pass 5): the suggestions name a state cut at 60 characters, and
+                # the lines matched findings to them by the raw id, so a 61 to 64 character id lost its line.
+                sid = "m" * length
+                build = _fsm_reply(
+                    ("start", (), True),
+                    (sid, ("opinion",), True),
+                    ("end", (), True),
+                    edges=[_go("start", sid), _go(sid, "end", "opinion")],
+                )
+                flatten = [
+                    {
+                        "op": "update_state",
+                        "state_id": sid,
+                        "extraction_instructions": "",
+                        "required_context_keys": [],
+                    },
+                    {
+                        "op": "remove_transition",
+                        "from_state": sid,
+                        "target_state": "end",
+                    },
+                    {
+                        "op": "add_transition",
+                        "from_state": sid,
+                        "target_state": "end",
+                        "description": "go on",
+                    },
+                ]
+                llm = ScriptedMetaLLM(intents=["fsm"], builds=[build, _ops(*flatten)])
+                reply = _built(llm).send("the middle state does not need the opinion")
+                assert reply.kind is ReplyKind.EDIT
+                assert (
+                    "Still open: state '" in reply.text
+                    and "only narrates" in reply.text
+                )
+                assert "(/fix 1)" in reply.text
 
     def test_moving_the_open_edge_of_a_narration_state_is_not_told_again(self):
         # Plan fbd481b2 step 9.1 (pass 4, concern 3): `mid` only narrated in version 1 already; an

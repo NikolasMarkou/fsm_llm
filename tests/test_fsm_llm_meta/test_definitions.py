@@ -45,23 +45,21 @@ class TestBuildProgress:
 
 
 class TestMetaBuilderConfig:
-    @pytest.mark.parametrize(
-        ("field", "value"),
-        [
-            ("build_temperature", 0.3),
-            ("build_max_iterations", 25),
-            ("build_timeout_seconds", 120.0),
-        ],
-    )
-    def test_removed_build_fields_are_rejected(self, field, value):
+    def test_removed_build_fields_are_rejected(self, subtests):
         """D-012 of plan 944e2692: the three unread build_* fields are removed;
         the config is extra="forbid", so an old caller gets an error naming
         the key (the parent commit accepted them)."""
-        from pydantic import ValidationError
+        for field, value in [
+            ("build_temperature", 0.3),
+            ("build_max_iterations", 25),
+            ("build_timeout_seconds", 120.0),
+        ]:
+            with subtests.test(field=field, value=value):
+                from pydantic import ValidationError
 
-        assert field not in MetaBuilderConfig.model_fields
-        with pytest.raises(ValidationError, match=field):
-            MetaBuilderConfig(**{field: value})
+                assert field not in MetaBuilderConfig.model_fields
+                with pytest.raises(ValidationError, match=field):
+                    MetaBuilderConfig(**{field: value})
 
     def test_invalid_max_turns(self):
         with pytest.raises(ValueError, match="max_turns must be at least 1"):

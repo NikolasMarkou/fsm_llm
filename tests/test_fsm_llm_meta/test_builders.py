@@ -589,43 +589,40 @@ class TestFluentMutators:
 
 
 class TestStrictBuild:
-    @pytest.mark.parametrize(
-        "make", [FSMArtifactBuilder, WorkflowArtifactBuilder, AgentArtifactBuilder]
-    )
-    def test_incomplete_raises_build_error(self, make):
-        from fsm_llm import BuildError
+    def test_incomplete_raises_build_error(self, subtests):
+        for make in [FSMArtifactBuilder, WorkflowArtifactBuilder, AgentArtifactBuilder]:
+            with subtests.test(make=make):
+                from fsm_llm import BuildError
 
-        builder = make()
-        expected = builder.validate_complete()
-        assert expected
-        with pytest.raises(BuildError) as exc:
-            builder.build()
-        assert exc.value.errors == expected
+                builder = make()
+                expected = builder.validate_complete()
+                assert expected
+                with pytest.raises(BuildError) as exc:
+                    builder.build()
+                assert exc.value.errors == expected
 
-    @pytest.mark.parametrize(
-        "make", [_complete_fsm, _complete_workflow, _complete_agent]
-    )
-    def test_complete_returns_dict_equal_to_to_dict(self, make):
-        builder = make()
-        assert builder.validate_complete() == []
-        assert builder.build() == builder.to_dict()
+    def test_complete_returns_dict_equal_to_to_dict(self, subtests):
+        for make in [_complete_fsm, _complete_workflow, _complete_agent]:
+            with subtests.test(make=make):
+                builder = make()
+                assert builder.validate_complete() == []
+                assert builder.build() == builder.to_dict()
 
-    @pytest.mark.parametrize(
-        "make", [_complete_fsm, _complete_workflow, _complete_agent]
-    )
-    def test_build_twice_is_isolated(self, make):
-        builder = make()
-        first = builder.build()
-        second = builder.build()
-        assert first == second
-        assert first is not second
-        first["name"] = "mutated"
-        for value in first.values():
-            if isinstance(value, dict):
-                value["poison"] = True
-            elif isinstance(value, list):
-                value.append("poison")
-        assert builder.build() == second
+    def test_build_twice_is_isolated(self, subtests):
+        for make in [_complete_fsm, _complete_workflow, _complete_agent]:
+            with subtests.test(make=make):
+                builder = make()
+                first = builder.build()
+                second = builder.build()
+                assert first == second
+                assert first is not second
+                first["name"] = "mutated"
+                for value in first.values():
+                    if isinstance(value, dict):
+                        value["poison"] = True
+                    elif isinstance(value, list):
+                        value.append("poison")
+                assert builder.build() == second
 
     def test_builder_mutation_after_build_does_not_change_product(self):
         builder = _complete_fsm()

@@ -480,16 +480,17 @@ def test_the_trigger_table_covers_every_code_exactly_once():
     assert not (set(CATALOG_TRIGGERS) & (set(FSM_TRIGGERS) | set(DIRECT)))
 
 
-@pytest.mark.parametrize("code", sorted(CATALOG_TRIGGERS))
-def test_a_role_the_catalog_cannot_back_gets_a_suggestion_for_its_code(code):
-    check = DraftCheck("fsm", _catalog_report(CATALOG_TRIGGERS[code]()))
-    assert code in {f.code for f in check.findings}, (
-        "the document must trigger the code"
-    )
-    suggestions = [s for s in suggestions_from(check) if s.code == code]
-    assert suggestions
-    _assert_well_formed(suggestions[0], code)
-    assert suggestions[0].change.startswith("In ")
+def test_a_role_the_catalog_cannot_back_gets_a_suggestion_for_its_code(subtests):
+    for code in sorted(CATALOG_TRIGGERS):
+        with subtests.test(code=code):
+            check = DraftCheck("fsm", _catalog_report(CATALOG_TRIGGERS[code]()))
+            assert code in {f.code for f in check.findings}, (
+                "the document must trigger the code"
+            )
+            suggestions = [s for s in suggestions_from(check) if s.code == code]
+            assert suggestions
+            _assert_well_formed(suggestions[0], code)
+            assert suggestions[0].change.startswith("In ")
 
 
 @pytest.fixture(scope="module")
@@ -497,15 +498,18 @@ def registry():
     return default_registry()
 
 
-@pytest.mark.parametrize("code", sorted(FSM_TRIGGERS))
-def test_an_fsm_with_the_defect_gets_a_suggestion_for_its_code(code):
-    check = check_draft("fsm", FSM_TRIGGERS[code]())
-    assert code in {f.code for f in check.findings}, (
-        "the document must trigger the code"
-    )
-    suggestions = [s for s in suggestions_from(check) if s.code == code]
-    assert suggestions  # a document-level code may carry several findings, so several
-    _assert_well_formed(suggestions[0], code)
+def test_an_fsm_with_the_defect_gets_a_suggestion_for_its_code(subtests):
+    for code in sorted(FSM_TRIGGERS):
+        with subtests.test(code=code):
+            check = check_draft("fsm", FSM_TRIGGERS[code]())
+            assert code in {f.code for f in check.findings}, (
+                "the document must trigger the code"
+            )
+            suggestions = [s for s in suggestions_from(check) if s.code == code]
+            assert (
+                suggestions
+            )  # a document-level code may carry several findings, so several
+            _assert_well_formed(suggestions[0], code)
 
 
 def test_a_narration_state_is_a_note_not_a_repair():
@@ -547,23 +551,26 @@ def _hold_fsm(source: str, target: str) -> dict[str, Any]:
     )
 
 
-@pytest.mark.parametrize("size", [8, 25, 60, 70])
-def test_a_redundant_gate_change_names_the_target_and_is_not_cut_for_long_ids(size):
+def test_a_redundant_gate_change_names_the_target_and_is_not_cut_for_long_ids(subtests):
     """Plan fbd481b2 step 8.1 (pass 3, concern 1): step 7.1 made the text longer than the 300
     characters a suggestion keeps, so the change never named the target and ended mid-word.
     The hint (the edge to remove) comes first and the sentence is whole for ids up to 70 (the
     state a suggestion names is itself cut at 60 characters, ``checks._WHERE_CHARS``)."""
-    source, target = "s" * size, "t" * size
-    check = check_draft("fsm", _hold_fsm(source, target))
-    (suggestion,) = [s for s in suggestions_from(check) if s.code == "redundant-gate"]
-    change = suggestion.change
-    assert f"'{target}'" in change and f"'{source[:60]}'" in change
-    assert "remove_transition" in change and "no condition" in change
-    assert "no longer collected" in change
-    assert len(change) < 300 and change.endswith("collected.")
-    # and it reaches the model whole through /fix
-    sent = change_for([suggestion], [suggestion.number])
-    assert f"'{target}'" in sent and sent.endswith("collected.")
+    for size in [8, 25, 60, 70]:
+        with subtests.test(size=size):
+            source, target = "s" * size, "t" * size
+            check = check_draft("fsm", _hold_fsm(source, target))
+            (suggestion,) = [
+                s for s in suggestions_from(check) if s.code == "redundant-gate"
+            ]
+            change = suggestion.change
+            assert f"'{target}'" in change and f"'{source[:60]}'" in change
+            assert "remove_transition" in change and "no condition" in change
+            assert "no longer collected" in change
+            assert len(change) < 300 and change.endswith("collected.")
+            # and it reaches the model whole through /fix
+            sent = change_for([suggestion], [suggestion.number])
+            assert f"'{target}'" in sent and sent.endswith("collected.")
 
 
 def test_a_redundant_gate_change_still_names_the_target_when_an_id_is_very_long():
@@ -573,50 +580,53 @@ def test_a_redundant_gate_change_still_names_the_target_when_an_id_is_very_long(
     assert f"'{target}'" in suggestion.change and len(suggestion.change) <= 300
 
 
-@pytest.mark.parametrize("size", [25, 50, 60])
-def test_a_narration_note_keeps_its_fix_whole_for_long_ids(size):
-    source, target = "s" * size, "t" * size
-    check = check_draft(
-        "fsm",
-        _fsm(
-            {
-                "a": _state("a", transitions=[_edge("a2")]),
-                "a2": _state("a2", transitions=[_edge(source)]),
-                source: _state(source, transitions=[_edge(target)]),
-                target: _state(target),
-            }
-        ),
-    )
-    found = [s for s in suggestions_from(check) if s.where == source]
-    (suggestion,) = [s for s in found if s.code == "narration-state"]
-    assert f"'{target}'" in suggestion.change
-    assert "or have this state ask a question" in suggestion.change
+def test_a_narration_note_keeps_its_fix_whole_for_long_ids(subtests):
+    for size in [25, 50, 60]:
+        with subtests.test(size=size):
+            source, target = "s" * size, "t" * size
+            check = check_draft(
+                "fsm",
+                _fsm(
+                    {
+                        "a": _state("a", transitions=[_edge("a2")]),
+                        "a2": _state("a2", transitions=[_edge(source)]),
+                        source: _state(source, transitions=[_edge(target)]),
+                        target: _state(target),
+                    }
+                ),
+            )
+            found = [s for s in suggestions_from(check) if s.where == source]
+            (suggestion,) = [s for s in found if s.code == "narration-state"]
+            assert f"'{target}'" in suggestion.change
+            assert "or have this state ask a question" in suggestion.change
 
 
-@pytest.mark.parametrize("code", sorted(EXECUTABLE_TRIGGERS))
 def test_a_workflow_or_agent_with_the_defect_gets_a_suggestion_for_its_code(
-    code, registry
+    registry, subtests
 ):
-    kind, make, kwargs = EXECUTABLE_TRIGGERS[code]
-    check = check_draft(kind, make(), registry=registry, **kwargs)
-    assert code in {f.code for f in check.findings}, (
-        "the document must trigger the code"
-    )
-    suggestions = [s for s in suggestions_from(check) if s.code == code]
-    assert suggestions
-    _assert_well_formed(suggestions[0], code)
+    for code in sorted(EXECUTABLE_TRIGGERS):
+        with subtests.test(code=code):
+            kind, make, kwargs = EXECUTABLE_TRIGGERS[code]
+            check = check_draft(kind, make(), registry=registry, **kwargs)
+            assert code in {f.code for f in check.findings}, (
+                "the document must trigger the code"
+            )
+            suggestions = [s for s in suggestions_from(check) if s.code == code]
+            assert suggestions
+            _assert_well_formed(suggestions[0], code)
 
 
-@pytest.mark.parametrize("code", DIRECT)
 def test_a_code_no_document_can_produce_gets_a_suggestion_when_the_finding_is_built(
-    code,
+    subtests,
 ):
-    report = CheckReport(
-        "N", (CheckFinding("error", code, "s1", "the message of the finding"),)
-    )
-    (suggestion,) = suggestions_from(DraftCheck("fsm", report))
-    _assert_well_formed(suggestion, code)
-    assert suggestion.where == "s1" and "s1" in suggestion.change
+    for code in DIRECT:
+        with subtests.test(code=code):
+            report = CheckReport(
+                "N", (CheckFinding("error", code, "s1", "the message of the finding"),)
+            )
+            (suggestion,) = suggestions_from(DraftCheck("fsm", report))
+            _assert_well_formed(suggestion, code)
+            assert suggestion.where == "s1" and "s1" in suggestion.change
 
 
 def _assert_well_formed(s: Suggestion, code: str) -> None:
@@ -693,10 +703,13 @@ class TestNumberingAndOrder:
         got = suggestions_from(_check(*findings), cap=2)
         assert got[0].where == "e" and got[0].number == 1
 
-    @pytest.mark.parametrize("cap", [0, -1, True, 2.5])
-    def test_a_bad_cap_is_refused(self, cap):
-        with pytest.raises(ValueError, match="cap must be an int of at least 1"):
-            suggestions_from(_check(_finding()), cap=cap)  # type: ignore[arg-type]
+    def test_a_bad_cap_is_refused(self, subtests):
+        for cap in [0, -1, True, 2.5]:
+            with subtests.test(cap=cap):
+                with pytest.raises(
+                    ValueError, match="cap must be an int of at least 1"
+                ):
+                    suggestions_from(_check(_finding()), cap=cap)  # type: ignore[arg-type]
 
     def test_no_findings_no_suggestions(self):
         assert suggestions_from(_check()) == ()
@@ -823,9 +836,8 @@ class TestFixText:
         )
         assert "state 'n'" in change_for(got, [2])
 
-    @pytest.mark.parametrize(
-        ("which", "message"),
-        [
+    def test_a_bad_choice_is_refused_with_a_plain_message(self, subtests):
+        for which, message in [
             ([5], "there is no suggestion 5"),
             ([0], "there is no suggestion 0"),
             ([], "choose at least one"),
@@ -833,12 +845,11 @@ class TestFixText:
             ([True], "whole number"),
             ("some", "say 'all'"),
             ("ALL", "say 'all'"),
-        ],
-    )
-    def test_a_bad_choice_is_refused_with_a_plain_message(self, which, message):
-        got = suggestions_from(_check(_finding(where="a"), _finding(where="b")))
-        with pytest.raises(ValueError, match=message):
-            change_for(got, which)
+        ]:
+            with subtests.test(which=which, message=message):
+                got = suggestions_from(_check(_finding(where="a"), _finding(where="b")))
+                with pytest.raises(ValueError, match=message):
+                    change_for(got, which)
 
     def test_nothing_to_fix_is_refused(self):
         with pytest.raises(ValueError, match="nothing to fix"):

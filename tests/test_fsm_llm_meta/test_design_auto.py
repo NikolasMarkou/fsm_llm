@@ -181,18 +181,21 @@ def _writer_request(llm: CountingLLM) -> Any:
 
 
 class TestCount:
-    @pytest.mark.parametrize("count", [1, 2, 3, AUTO_MAX])
-    def test_a_count_in_range_is_fine(self, count):
-        assert count_refusal(count) == ""
+    def test_a_count_in_range_is_fine(self, subtests):
+        for count in [1, 2, 3, AUTO_MAX]:
+            with subtests.test(count=count):
+                assert count_refusal(count) == ""
 
-    @pytest.mark.parametrize("count", [0, -1, AUTO_MAX + 1, 99])
-    def test_a_count_out_of_range_names_the_cap(self, count):
-        text = count_refusal(count)
-        assert str(AUTO_MAX) in text and "1" in text
+    def test_a_count_out_of_range_names_the_cap(self, subtests):
+        for count in [0, -1, AUTO_MAX + 1, 99]:
+            with subtests.test(count=count):
+                text = count_refusal(count)
+                assert str(AUTO_MAX) in text and "1" in text
 
-    @pytest.mark.parametrize("count", [True, False, "3", 2.0, None, [2]])
-    def test_a_count_that_is_not_a_whole_number_is_refused(self, count):
-        assert count_refusal(count) != ""
+    def test_a_count_that_is_not_a_whole_number_is_refused(self, subtests):
+        for count in [True, False, "3", 2.0, None, [2]]:
+            with subtests.test(count=count):
+                assert count_refusal(count) != ""
 
     def test_the_default_is_inside_the_cap_and_the_budget_is_below_one_monitor_request(
         self,
@@ -281,9 +284,8 @@ class TestShortestRoute:
     def test_no_ending_is_none(self):
         assert shortest_route(self._doc({"a": ["b"], "b": ["a"]})) is None
 
-    @pytest.mark.parametrize(
-        "doc",
-        [
+    def test_a_document_that_is_not_an_fsm_is_none_and_never_raises(self, subtests):
+        for doc in [
             None,
             [],
             {},
@@ -291,10 +293,9 @@ class TestShortestRoute:
             {"initial_state": "a", "states": {"a": 3}},
             {"initial_state": "x", "states": {"a": {}}},
             "text",
-        ],
-    )
-    def test_a_document_that_is_not_an_fsm_is_none_and_never_raises(self, doc):
-        assert shortest_route(doc) is None
+        ]:
+            with subtests.test(doc=doc):
+                assert shortest_route(doc) is None
 
     def test_the_session_gives_the_writer_the_count_of_its_draft(self):
         session, llm, _ = _session(THREE)
@@ -802,13 +803,14 @@ class TestRefusals:
         assert reply.kind is ReplyKind.REFUSED and "so it is not run" in reply.text
         assert _sent(llm) == before and port.calls == []
 
-    @pytest.mark.parametrize("count", [0, AUTO_MAX + 1, True, "3", None])
-    def test_a_bad_count_is_refused_with_no_call(self, count):
-        session, llm, port = _session(THREE)
-        before = _sent(llm)
-        reply = session.try_auto(count)  # type: ignore[arg-type]
-        assert reply.kind is ReplyKind.REFUSED
-        assert _sent(llm) == before and port.calls == []
+    def test_a_bad_count_is_refused_with_no_call(self, subtests):
+        for count in [0, AUTO_MAX + 1, True, "3", None]:
+            with subtests.test(count=count):
+                session, llm, port = _session(THREE)
+                before = _sent(llm)
+                reply = session.try_auto(count)  # type: ignore[arg-type]
+                assert reply.kind is ReplyKind.REFUSED
+                assert _sent(llm) == before and port.calls == []
 
     def test_an_outage_of_the_writer_is_a_plain_refusal_and_keeps_nothing(self):
         session, llm, port = _session(
@@ -822,23 +824,22 @@ class TestRefusals:
         assert len(llm.builds) == 0  # both tries were made
         assert port.calls == [] and reply.design["run"] is None
 
-    @pytest.mark.parametrize(
-        "answer",
-        [
+    def test_an_unreadable_or_empty_answer_is_the_same_refusal(self, subtests):
+        for answer in [
             "not json at all",
             "{}",
             '{"scenarios": []}',
             _writer(("nope", ["a"])),
             '{"scenarios": "x"}',
-        ],
-    )
-    def test_an_unreadable_or_empty_answer_is_the_same_refusal(self, answer):
-        session, _, port = _session(answer, answer)
-        reply = session.try_auto()
-        assert (
-            reply.kind is ReplyKind.REFUSED and "no usable user scripts" in reply.text
-        )
-        assert port.calls == [] and reply.design["run"] is None
+        ]:
+            with subtests.test(answer=answer):
+                session, _, port = _session(answer, answer)
+                reply = session.try_auto()
+                assert (
+                    reply.kind is ReplyKind.REFUSED
+                    and "no usable user scripts" in reply.text
+                )
+                assert port.calls == [] and reply.design["run"] is None
 
     def test_a_first_answer_with_no_usable_script_gets_one_more_try(self):
         session, llm, port = _session("not json", THREE)

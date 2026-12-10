@@ -86,10 +86,11 @@ class TestThePromptRule:
         assert _MODEL_SETTING_KEYS == {"model", "prompt_config"}
         assert "Never set model or prompt_config" in CLASSIFICATION_RULE
 
-    @pytest.mark.parametrize("value", [1, "yes", None])
-    def test_the_flag_must_be_a_bool(self, value):
-        with pytest.raises(SynthesisError, match="allow_classification"):
-            SynthesisPolicy(allow_classification=value)
+    def test_the_flag_must_be_a_bool(self, subtests):
+        for value in [1, "yes", None]:
+            with subtests.test(value=value):
+                with pytest.raises(SynthesisError, match="allow_classification"):
+                    SynthesisPolicy(allow_classification=value)
 
 
 class TestG5ReadsNothingOfIt:

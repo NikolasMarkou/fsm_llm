@@ -177,14 +177,15 @@ def _assert_round_trips(kind: str, doc: dict[str, Any], registry=None) -> Decomp
 
 
 class TestRoundTripOverWhatTheBuilderWrote:
-    @pytest.mark.parametrize("name", ["pizza", "appt", "ticket"])
-    def test_probe_corpus_fsm(self, name):
-        result = _assert_round_trips("fsm", _load(DESIGN / f"{name}.json"))
-        assert result.kind == "fsm"
-        assert (
-            result.spec["states"][0]["state_id"]
-            == _load(DESIGN / f"{name}.json")["initial_state"]
-        )
+    def test_probe_corpus_fsm(self, subtests):
+        for name in ["pizza", "appt", "ticket"]:
+            with subtests.test(name=name):
+                result = _assert_round_trips("fsm", _load(DESIGN / f"{name}.json"))
+                assert result.kind == "fsm"
+                assert (
+                    result.spec["states"][0]["state_id"]
+                    == _load(DESIGN / f"{name}.json")["initial_state"]
+                )
 
     def test_probe_corpus_workflow_is_byte_equal_after_a_rebuild(self):
         doc = _load(DESIGN / "wf.json")
@@ -203,11 +204,10 @@ class TestRoundTripOverWhatTheBuilderWrote:
         assert result.spec["options"] == {"max_replans": 2}
         assert "carried out" not in result.spec["task_template"]
 
-    @pytest.mark.parametrize(
-        "path", sorted(BUILDS.glob("*.json")), ids=lambda p: p.stem
-    )
-    def test_real_builds_of_the_meta_builder(self, path):
-        _assert_round_trips("fsm", _load(path))
+    def test_real_builds_of_the_meta_builder(self, subtests):
+        for path in sorted(BUILDS.glob("*.json")):
+            with subtests.test(msg=str((lambda p: p.stem)(path)), path=path):
+                _assert_round_trips("fsm", _load(path))
 
     def test_every_shipped_example_fsm_is_read_without_raising(self):
         paths = sorted(
@@ -262,25 +262,27 @@ GATES = [
 
 
 class TestRoundTripOverCompiledSpecs:
-    @pytest.mark.parametrize(
-        "when", GATES, ids=lambda w: f"{w['key']}-{w['op']}-{w['value']}"
-    )
-    def test_every_gate_op_comes_back_as_written(self, when):
-        spec = _fsm_spec(
-            states=[
-                _state(
-                    "start",
-                    extraction_instructions="Read it.",
-                    required_context_keys=[when["key"]],
-                ),
-                _state("done"),
-            ],
-            transitions=[_edge("start", "done", when)],
-        )
-        doc = _build("fsm", spec)
-        result = _assert_round_trips("fsm", doc)
-        assert result.spec == spec
-        assert result.spec["transitions"][0]["when"] == when
+    def test_every_gate_op_comes_back_as_written(self, subtests):
+        for when in GATES:
+            with subtests.test(
+                msg=str((lambda w: f"{w['key']}-{w['op']}-{w['value']}")(when)),
+                when=when,
+            ):
+                spec = _fsm_spec(
+                    states=[
+                        _state(
+                            "start",
+                            extraction_instructions="Read it.",
+                            required_context_keys=[when["key"]],
+                        ),
+                        _state("done"),
+                    ],
+                    transitions=[_edge("start", "done", when)],
+                )
+                doc = _build("fsm", spec)
+                result = _assert_round_trips("fsm", doc)
+                assert result.spec == spec
+                assert result.spec["transitions"][0]["when"] == when
 
     def test_a_bool_key_stays_a_bool_extraction(self):
         spec = _fsm_spec(
@@ -432,22 +434,21 @@ def _refused(kind: str, doc: Any, *words: str) -> Decompiled:
 
 
 class TestFsmRefusals:
-    @pytest.mark.parametrize(
-        ("field", "value"),
-        [
+    def test_a_state_of_another_kind(self, subtests):
+        for field, value in [
             ("call", {"target": "x"}),
             ("synthesize", {"goal": "g", "return_keys": ["a"]}),
             ("llm", {"tools": []}),
-        ],
-    )
-    def test_a_state_of_another_kind(self, field, value):
-        doc = _fsm_doc()
-        doc["states"]["ask"][field] = value
-        _refused("fsm", doc, "state 'ask' is a " + field + " state", "cannot write")
+        ]:
+            with subtests.test(field=field, value=value):
+                doc = _fsm_doc()
+                doc["states"]["ask"][field] = value
+                _refused(
+                    "fsm", doc, "state 'ask' is a " + field + " state", "cannot write"
+                )
 
-    @pytest.mark.parametrize(
-        "logic",
-        [
+    def test_hand_written_json_logic(self, subtests):
+        for logic in [
             {"and": [{"==": [{"var": "day"}, "x"]}, {"==": [{"var": "size"}, "y"]}]},
             {"==": [{"var": "day"}, {"var": "size"}]},
             {"==": [1, {"var": "day"}]},
@@ -455,13 +456,14 @@ class TestFsmRefusals:
             {"!!": [{"var": "day"}]},
             {"in": [{"var": "day"}, [1, 2]]},
             {">": [{"var": "day"}, "5"]},
-        ],
-    )
-    def test_hand_written_json_logic(self, logic):
-        doc = _fsm_doc()
-        doc["states"]["ask"]["transitions"][0]["conditions"][0]["logic"] = logic
-        reason = _refused("fsm", doc, "state 'ask' edge 0").editable_reason
-        assert "when grammar" in reason or "operand" in reason or "gate" in reason
+        ]:
+            with subtests.test(logic=logic):
+                doc = _fsm_doc()
+                doc["states"]["ask"]["transitions"][0]["conditions"][0]["logic"] = logic
+                reason = _refused("fsm", doc, "state 'ask' edge 0").editable_reason
+                assert (
+                    "when grammar" in reason or "operand" in reason or "gate" in reason
+                )
 
     def test_the_closed_grammar_is_named_in_the_reason(self):
         doc = _fsm_doc()
@@ -496,26 +498,24 @@ class TestFsmRefusals:
         }
         _refused("fsm", doc, "a == gate whose operand is not text")
 
-    @pytest.mark.parametrize(
-        ("where", "field", "word"),
-        [
+    def test_a_field_outside_the_spec(self, subtests):
+        for where, field, word in [
             ("state", "context_scope", "state 'ask' uses the field 'context_scope'"),
             ("state", "classification_extractions", "'classification_extractions'"),
             ("edge", "intent", "state 'start' edge 0 uses the field 'intent'"),
             ("top", "handler_only_keys", "the top-level field 'handler_only_keys'"),
             ("entry", "model", "field_extractions entry the builder does not write"),
-        ],
-    )
-    def test_a_field_outside_the_spec(self, where, field, word):
-        doc = _fsm_doc()
-        target = {
-            "state": doc["states"]["ask"],
-            "edge": doc["states"]["start"]["transitions"][0],
-            "top": doc,
-            "entry": doc["states"]["start"]["field_extractions"][0],
-        }[where]
-        target[field] = ["x"]
-        _refused("fsm", doc, word)
+        ]:
+            with subtests.test(where=where, field=field, word=word):
+                doc = _fsm_doc()
+                target = {
+                    "state": doc["states"]["ask"],
+                    "edge": doc["states"]["start"]["transitions"][0],
+                    "top": doc,
+                    "entry": doc["states"]["start"]["field_extractions"][0],
+                }[where]
+                target[field] = ["x"]
+                _refused("fsm", doc, word)
 
     def test_a_dangling_target_and_a_missing_initial_state(self):
         doc = _fsm_doc()
@@ -720,23 +720,25 @@ class TestNothingRaises:
         },
     ]
 
-    @pytest.mark.parametrize("kind", ["fsm", "workflow", "agent"])
-    def test_junk_documents(self, kind):
-        for doc in self.JUNK:
-            result = decompile(kind, doc)
-            assert isinstance(result, Decompiled)
-            assert not result.editable and result.editable_reason
+    def test_junk_documents(self, subtests):
+        for kind in ["fsm", "workflow", "agent"]:
+            with subtests.test(kind=kind):
+                for doc in self.JUNK:
+                    result = decompile(kind, doc)
+                    assert isinstance(result, Decompiled)
+                    assert not result.editable and result.editable_reason
 
     def test_a_document_that_is_not_json(self):
         assert not decompile("fsm", {"states": {"a": {}}, "x": object()}).editable
 
-    @pytest.mark.parametrize("kind", ["", "nope", None, 7])
-    def test_an_unknown_kind_is_a_refusal(self, kind):
-        result = decompile(kind, _fsm_doc())
-        assert (
-            not result.editable
-            and "is not one of fsm, workflow, agent" in result.editable_reason
-        )
+    def test_an_unknown_kind_is_a_refusal(self, subtests):
+        for kind in ["", "nope", None, 7]:
+            with subtests.test(kind=kind):
+                result = decompile(kind, _fsm_doc())
+                assert (
+                    not result.editable
+                    and "is not one of fsm, workflow, agent" in result.editable_reason
+                )
 
     def test_a_bug_inside_is_a_refusal_not_a_crash(self, monkeypatch):
         def boom(*args, **kwargs):
@@ -775,16 +777,17 @@ def _padded(kind: str, extra: int) -> dict[str, Any]:
 
 
 class TestSizeCap:
-    @pytest.mark.parametrize("kind", ["fsm", "workflow", "agent"])
-    def test_exactly_at_the_cap_is_editable_and_one_over_is_not(self, kind):
-        at = decompile(kind, _padded(kind, 0))
-        assert at.editable, at.editable_reason
-        assert len(at.spec_text) <= CAP
-        over = decompile(kind, _padded(kind, 1))
-        assert not over.editable
-        assert f"{CAP + 1} characters" in over.editable_reason
-        assert f"at most {CAP}" in over.editable_reason
-        assert "cut its tail" in over.editable_reason
+    def test_exactly_at_the_cap_is_editable_and_one_over_is_not(self, subtests):
+        for kind in ["fsm", "workflow", "agent"]:
+            with subtests.test(kind=kind):
+                at = decompile(kind, _padded(kind, 0))
+                assert at.editable, at.editable_reason
+                assert len(at.spec_text) <= CAP
+                over = decompile(kind, _padded(kind, 1))
+                assert not over.editable
+                assert f"{CAP + 1} characters" in over.editable_reason
+                assert f"at most {CAP}" in over.editable_reason
+                assert "cut its tail" in over.editable_reason
 
     def test_the_cap_is_the_refine_constant_and_not_a_literal(self, monkeypatch):
         doc = _fsm_doc()

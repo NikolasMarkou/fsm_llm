@@ -55,9 +55,8 @@ class TestRunTrace:
         with pytest.raises(dataclasses.FrozenInstanceError):
             _trace().steps = 3  # type: ignore[misc]
 
-    @pytest.mark.parametrize(
-        "bad",
-        [
+    def test_a_wrong_shape_is_refused(self, subtests):
+        for bad in [
             {"mode": "fast"},
             {"status": "running"},
             {"outcome": "maybe"},
@@ -72,11 +71,10 @@ class TestRunTrace:
             {"steps": 1.5},
             {"reason": 5},
             {"stuck": 5},
-        ],
-    )
-    def test_a_wrong_shape_is_refused(self, bad: dict[str, Any]):
-        with pytest.raises((TypeError, ValueError)):
-            _trace(**bad)
+        ]:
+            with subtests.test(bad=bad):
+                with pytest.raises((TypeError, ValueError)):
+                    _trace(**bad)
 
     def test_every_closed_type_name_is_accepted(self):
         names = (*TRACE_KINDS.values(), "other")
@@ -95,10 +93,11 @@ class TestRunTrace:
         assert t.reason == "x" * 80
         assert t.stuck == "line break"
 
-    @pytest.mark.parametrize("row", [None, [], "x", 5, {}, {"v": 1}, {"digest": D1}])
-    def test_from_row_refuses_anything_that_is_not_a_trace_row(self, row: Any):
-        with pytest.raises((TypeError, ValueError)):
-            RunTrace.from_row(row)
+    def test_from_row_refuses_anything_that_is_not_a_trace_row(self, subtests):
+        for row in [None, [], "x", 5, {}, {"v": 1}, {"digest": D1}]:
+            with subtests.test(row=row):
+                with pytest.raises((TypeError, ValueError)):
+                    RunTrace.from_row(row)
 
     def test_from_row_refuses_another_version(self):
         row = _trace().to_row()
@@ -276,23 +275,21 @@ class TestRecorder:
         )
         assert got[0].mode == "run" and got[0].states == ()
 
-    @pytest.mark.parametrize(
-        "event",
-        [
+    def test_a_malformed_event_never_raises(self, subtests):
+        for event in [
             ("nonsense", {"digest": D1}),
             ("stepped", {}),
             ("popped", {}),
             ("popped", {"digest": None, "status": "ok"}),
             ("pushed", {"digest": D1, "step": "x"}),
             ("stepped", {"digest": D1, "step": "x", "state": 7, "keys": 5}),
-        ],
-    )
-    def test_a_malformed_event_never_raises(self, event: tuple[str, dict[str, Any]]):
-        got: list[RunTrace] = []
-        rec = TraceRecorder(got.append)
-        rec(event[0], dict(event[1]))
-        rec(event[0], {"conv": "c1", **event[1]})
-        assert all(isinstance(t, RunTrace) for t in got)
+        ]:
+            with subtests.test(event=event):
+                got: list[RunTrace] = []
+                rec = TraceRecorder(got.append)
+                rec(event[0], dict(event[1]))
+                rec(event[0], {"conv": "c1", **event[1]})
+                assert all(isinstance(t, RunTrace) for t in got)
 
     def test_unfinished_runs_are_bounded(self):
         got: list[RunTrace] = []

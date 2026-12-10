@@ -209,19 +209,25 @@ class TestRefineKeepsTheBuildRules:
 
 
 class TestAFailedRefineLeavesTheBuildAlone:
-    @pytest.mark.parametrize(
-        "second",
-        [_bad(2), json.dumps({"type": "object", "properties": {}, "required": []}), ""],
-    )
-    def test_an_invalid_or_malformed_reply_does_not_replace_the_artifact(self, second):
-        llm = ScriptedMetaLLM(intents=["fsm"] * 2, builds=[_clean(), second])
-        agent = _built(llm)
-        before = agent.get_result()
-        api = agent._api
-        reply = agent.refine("change it")
-        assert reply.startswith("The change was not applied; the build is unchanged:")
-        assert agent.get_result().artifact == before.artifact
-        assert agent._api is api and agent.is_complete()
+    def test_an_invalid_or_malformed_reply_does_not_replace_the_artifact(
+        self, subtests
+    ):
+        for second in [
+            _bad(2),
+            json.dumps({"type": "object", "properties": {}, "required": []}),
+            "",
+        ]:
+            with subtests.test(second=second):
+                llm = ScriptedMetaLLM(intents=["fsm"] * 2, builds=[_clean(), second])
+                agent = _built(llm)
+                before = agent.get_result()
+                api = agent._api
+                reply = agent.refine("change it")
+                assert reply.startswith(
+                    "The change was not applied; the build is unchanged:"
+                )
+                assert agent.get_result().artifact == before.artifact
+                assert agent._api is api and agent.is_complete()
 
     def test_an_outage_is_a_reply_not_an_exception_and_the_session_stays_usable(self):
         llm = ScriptedMetaLLM(

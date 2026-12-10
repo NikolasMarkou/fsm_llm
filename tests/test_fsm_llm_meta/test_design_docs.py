@@ -206,9 +206,11 @@ _STALE = [
 ]
 
 
-@pytest.mark.parametrize(("rel", "sentence"), _STALE)
-def test_the_stale_sentence_is_gone(rel: str, sentence: str) -> None:
-    assert sentence not in _text(rel), f"{rel} still says: {sentence}"
+def test_the_stale_sentence_is_gone(subtests) -> None:
+    for param_set in _STALE:
+        rel, sentence = param_set.values
+        with subtests.test(msg=param_set.id, rel=rel, sentence=sentence):
+            assert sentence not in _text(rel), f"{rel} still says: {sentence}"
 
 
 @pytest.mark.parametrize("rel", ["docs/cli.md", "docs/api_reference.md"])
@@ -247,20 +249,18 @@ def test_every_command_of_the_monitor_route_is_in_the_api_page() -> None:
     assert not missing, f"docs/api_reference.md does not document {missing}"
 
 
-@pytest.mark.parametrize(
-    "route",
-    [
+def test_every_design_route_is_in_the_api_page(subtests) -> None:
+    for route in [
         "POST /api/builder/start",
         "POST /api/builder/command",
         "GET /api/builder/progress/{session_id}",
         "GET /api/builder/sessions",
         "GET /api/library/{name}",
-    ],
-)
-def test_every_design_route_is_in_the_api_page(route: str) -> None:
-    assert f"`{route}`" in _text("docs/api_reference.md") or route in _text(
-        "docs/api_reference.md"
-    )
+    ]:
+        with subtests.test(route=route):
+            assert f"`{route}`" in _text("docs/api_reference.md") or route in _text(
+                "docs/api_reference.md"
+            )
 
 
 # ------------------------------------------------------------------ the measured rate

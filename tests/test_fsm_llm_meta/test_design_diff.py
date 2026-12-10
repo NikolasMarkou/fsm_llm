@@ -130,15 +130,14 @@ def _fields(change: Change) -> dict[str, str]:
 
 
 class TestNoChange:
-    @pytest.mark.parametrize(
-        ("kind", "make"), [("fsm", _fsm), ("workflow", _wf), ("agent", _agent)]
-    )
-    def test_an_unchanged_pair_reads_no_change(self, kind, make):
-        d = diff_artifacts(kind, make(), make())
-        assert d.is_empty
-        assert d.changes == ()
-        assert d.render() == "No change."
-        assert d.render() == NO_CHANGE_TEXT
+    def test_an_unchanged_pair_reads_no_change(self, subtests):
+        for kind, make in [("fsm", _fsm), ("workflow", _wf), ("agent", _agent)]:
+            with subtests.test(kind=kind, make=make):
+                d = diff_artifacts(kind, make(), make())
+                assert d.is_empty
+                assert d.changes == ()
+                assert d.render() == "No change."
+                assert d.render() == NO_CHANGE_TEXT
 
     def test_key_order_is_not_a_change(self):
         a = _fsm()
@@ -198,23 +197,21 @@ class TestMutantStates:
         assert [c.op for c in diff_artifacts("fsm", a, b).changes] == ["added"]
         assert [c.op for c in diff_artifacts("fsm", b, a).changes] == ["removed"]
 
-    @pytest.mark.parametrize(
-        "field",
-        [
+    def test_changed_state_text_field_is_named(self, subtests):
+        for field in [
             "description",
             "purpose",
             "extraction_instructions",
             "response_instructions",
-        ],
-    )
-    def test_changed_state_text_field_is_named(self, field):
-        a, b = _fsm(), _fsm()
-        b["states"]["start"][field] = "NEWTEXT"
-        d = diff_artifacts("fsm", a, b)
-        change = _one(d, "state", "changed", "start")
-        assert list(_fields(change)) == [field]
-        assert "NEWTEXT" in _fields(change)[field]
-        assert len(d.changes) == 1
+        ]:
+            with subtests.test(field=field):
+                a, b = _fsm(), _fsm()
+                b["states"]["start"][field] = "NEWTEXT"
+                d = diff_artifacts("fsm", a, b)
+                change = _one(d, "state", "changed", "start")
+                assert list(_fields(change)) == [field]
+                assert "NEWTEXT" in _fields(change)[field]
+                assert len(d.changes) == 1
 
     def test_only_the_changed_field_is_named(self):
         a, b = _fsm(), _fsm()
@@ -355,15 +352,16 @@ class TestMutantInitialAndHeader:
         assert len(d.changes) == 1
         assert "'start' -> 'ask'" in d.render()
 
-    @pytest.mark.parametrize("field", ["name", "description", "persona"])
-    def test_changed_header_field(self, field):
-        a, b = _fsm(), _fsm()
-        b[field] = "NEWVALUE"
-        d = diff_artifacts("fsm", a, b)
-        change = _one(d, "header", "changed", "document")
-        assert set(_fields(change)) == {field}
-        assert "NEWVALUE" in _fields(change)[field]
-        assert len(d.changes) == 1
+    def test_changed_header_field(self, subtests):
+        for field in ["name", "description", "persona"]:
+            with subtests.test(field=field):
+                a, b = _fsm(), _fsm()
+                b[field] = "NEWVALUE"
+                d = diff_artifacts("fsm", a, b)
+                change = _one(d, "header", "changed", "document")
+                assert set(_fields(change)) == {field}
+                assert "NEWVALUE" in _fields(change)[field]
+                assert len(d.changes) == 1
 
 
 class TestOrderAndBounds:

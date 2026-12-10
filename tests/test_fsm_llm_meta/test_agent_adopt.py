@@ -118,25 +118,26 @@ class TestGetDraft:
 
 
 class TestAdoptRoundTrip:
-    @pytest.mark.parametrize("kind", ["fsm", "workflow", "agent"])
-    def test_a_draft_adopted_on_an_empty_agent_reads_back_equal(self, kind):
-        draft = _draft_of(_REPLIES[kind], kind, f"a {kind} for something")
-        agent = _agent(ScriptedMetaLLM())
-        assert not agent.is_complete()
-        agent.adopt(
-            draft.artifact,
-            artifact_type=draft.artifact_type,
-            spec=draft.spec,
-            requirements=draft.requirements,
-            warnings=draft.warnings,
-            is_valid=draft.is_valid,
-        )
-        assert agent.is_complete()
-        assert agent.get_draft() == draft
-        result = agent.get_result()
-        assert result.artifact == draft.artifact and result.is_valid
-        assert result.artifact_type is draft.artifact_type
-        assert agent.get_internal_state()["phase"] == "complete"
+    def test_a_draft_adopted_on_an_empty_agent_reads_back_equal(self, subtests):
+        for kind in ["fsm", "workflow", "agent"]:
+            with subtests.test(kind=kind):
+                draft = _draft_of(_REPLIES[kind], kind, f"a {kind} for something")
+                agent = _agent(ScriptedMetaLLM())
+                assert not agent.is_complete()
+                agent.adopt(
+                    draft.artifact,
+                    artifact_type=draft.artifact_type,
+                    spec=draft.spec,
+                    requirements=draft.requirements,
+                    warnings=draft.warnings,
+                    is_valid=draft.is_valid,
+                )
+                assert agent.is_complete()
+                assert agent.get_draft() == draft
+                result = agent.get_result()
+                assert result.artifact == draft.artifact and result.is_valid
+                assert result.artifact_type is draft.artifact_type
+                assert agent.get_internal_state()["phase"] == "complete"
 
     def test_adopt_replaces_the_draft_of_a_real_build(self):
         llm = ScriptedMetaLLM(intents=["fsm"], builds=[_clean()])
@@ -246,21 +247,19 @@ class TestAdoptRefusals:
             agent.adopt({"name": "x"}, artifact_type="spreadsheet")
         assert agent.get_draft() == draft
 
-    @pytest.mark.parametrize(
-        "kwargs",
-        [
+    def test_bad_lines_and_specs_are_refused_with_the_session_unchanged(self, subtests):
+        for kwargs in [
             {"requirements": [3]},
             {"warnings": [None]},
             {"requirements": ["r"] * (MetaDefaults.ADOPT_MAX_ITEMS + 1)},
             {"warnings": ["w"] * (MetaDefaults.ADOPT_MAX_ITEMS + 1)},
             {"spec": 5},
-        ],
-    )
-    def test_bad_lines_and_specs_are_refused_with_the_session_unchanged(self, kwargs):
-        agent, draft = self._seeded()
-        with pytest.raises(MetaBuilderError):
-            agent.adopt({"name": "x"}, artifact_type="fsm", **kwargs)
-        assert agent.get_draft() == draft
+        ]:
+            with subtests.test(kwargs=kwargs):
+                agent, draft = self._seeded()
+                with pytest.raises(MetaBuilderError):
+                    agent.adopt({"name": "x"}, artifact_type="fsm", **kwargs)
+                assert agent.get_draft() == draft
 
     def test_an_artifact_that_is_not_json_is_refused(self):
         agent, draft = self._seeded()

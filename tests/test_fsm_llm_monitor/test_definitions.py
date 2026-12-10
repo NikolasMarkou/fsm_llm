@@ -461,9 +461,8 @@ class TestBuilderStartRequestBounds:
 
 
 class TestConfig:
-    @pytest.mark.parametrize(
-        "kwargs",
-        [
+    def test_invalid_values_rejected(self, subtests):
+        for kwargs in [
             {"refresh_interval": 0},
             {"refresh_interval": -1},
             {"refresh_interval": float("nan")},
@@ -471,22 +470,22 @@ class TestConfig:
             {"max_events": -5},
             {"max_log_lines": 0},
             {"log_level": "LOUD"},
-        ],
-    )
-    def test_invalid_values_rejected(self, kwargs):
-        with pytest.raises(ValueError):
-            MonitorConfig(**kwargs)
+        ]:
+            with subtests.test(kwargs=kwargs):
+                with pytest.raises(ValueError):
+                    MonitorConfig(**kwargs)
 
     def test_log_level_normalised(self):
         assert MonitorConfig(log_level="debug").log_level == "DEBUG"
 
-    @pytest.mark.parametrize("kwarg", ["max_instance", "bogus", "Max_Events"])
-    def test_an_unknown_keyword_raises(self, kwarg):
+    def test_an_unknown_keyword_raises(self, subtests):
         """A typo of a field is refused, never a silent no-op (step 1, B2)."""
-        with pytest.raises(ValueError):
-            MonitorConfig(**{kwarg: 1})
-        with pytest.raises(ValueError):
-            MonitorConfig.model_validate({kwarg: 1})
+        for kwarg in ["max_instance", "bogus", "Max_Events"]:
+            with subtests.test(kwarg=kwarg):
+                with pytest.raises(ValueError):
+                    MonitorConfig(**{kwarg: 1})
+                with pytest.raises(ValueError):
+                    MonitorConfig.model_validate({kwarg: 1})
 
     def test_setting_config_resizes_global_buffers(self):
         mgr = _manager()

@@ -284,27 +284,35 @@ class TestTheBuildersHooks:
 
 
 class TestAStageIsNeverFreeText:
-    @pytest.mark.parametrize("stage", ["", "Build", "run now", "x" * 40, None, 3])
-    def test_a_stage_outside_the_vocabulary_is_refused(self, stage):
-        holder = Progress()
-        with pytest.raises(ValueError):
-            holder.call(stage).__enter__()
-        with holder.call("build"), pytest.raises(ValueError):
-            holder.stage(stage)
+    def test_a_stage_outside_the_vocabulary_is_refused(self, subtests):
+        for stage in ["", "Build", "run now", "x" * 40, None, 3]:
+            with subtests.test(stage=stage):
+                holder = Progress()
+                with pytest.raises(ValueError):
+                    holder.call(stage).__enter__()
+                with holder.call("build"), pytest.raises(ValueError):
+                    holder.stage(stage)
 
-    @pytest.mark.parametrize("word", ["", "step", "round now", "[END]", None])
-    def test_a_word_outside_the_two_is_refused(self, word):
-        with Progress().call("build"), pytest.raises(ValueError):
-            Progress().stage("repair", k=1, n=2, word=word)
+    def test_a_word_outside_the_two_is_refused(self, subtests):
+        for word in ["", "step", "round now", "[END]", None]:
+            with subtests.test(word=word):
+                with Progress().call("build"), pytest.raises(ValueError):
+                    Progress().stage("repair", k=1, n=2, word=word)
 
-    @pytest.mark.parametrize(
-        ("k", "n"),
-        [("1", 2), (1, "2"), (True, 2), (1.5, 2), (-1, 2), (1, None), (None, 2)],
-    )
-    def test_a_detail_is_two_whole_numbers_or_nothing(self, k, n):
-        holder = Progress()
-        with holder.call("build"), pytest.raises(ValueError):
-            holder.stage("repair", k=k, n=n)
+    def test_a_detail_is_two_whole_numbers_or_nothing(self, subtests):
+        for k, n in [
+            ("1", 2),
+            (1, "2"),
+            (True, 2),
+            (1.5, 2),
+            (-1, 2),
+            (1, None),
+            (None, 2),
+        ]:
+            with subtests.test(k=k, n=n):
+                holder = Progress()
+                with holder.call("build"), pytest.raises(ValueError):
+                    holder.stage("repair", k=k, n=n)
 
     def test_the_labels_cover_the_vocabulary_and_nothing_else(self):
         assert set(LABELS) == set(STAGES)

@@ -340,14 +340,15 @@ class TestRefusals:
         assert reply.kind is ReplyKind.REFUSED and reply.text == text
         assert llm.calls == calls
 
-    @pytest.mark.parametrize("numbers", [[3], [0], [], [True], ["1"], [1.5]])
-    def test_a_bad_number_is_refused_in_plain_words_with_no_model_call(self, numbers):
-        session, llm = _hollow_session()
-        calls = llm.calls
-        reply = session.fix(numbers)
-        assert reply.kind is ReplyKind.REFUSED and reply.text
-        assert "Traceback" not in reply.text and llm.calls == calls
-        assert session.current is not None and session.current.number == 1
+    def test_a_bad_number_is_refused_in_plain_words_with_no_model_call(self, subtests):
+        for numbers in [[3], [0], [], [True], ["1"], [1.5]]:
+            with subtests.test(numbers=numbers):
+                session, llm = _hollow_session()
+                calls = llm.calls
+                reply = session.fix(numbers)
+                assert reply.kind is ReplyKind.REFUSED and reply.text
+                assert "Traceback" not in reply.text and llm.calls == calls
+                assert session.current is not None and session.current.number == 1
 
     def test_the_refusal_of_an_unknown_number_names_the_range(self):
         session, _ = _hollow_session()

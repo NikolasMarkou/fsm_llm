@@ -213,9 +213,8 @@ class TestSemantics:
 
 
 class TestStrictEquality:
-    @pytest.mark.parametrize(
-        ("have", "want", "passes"),
-        [
+    def test_test_is_json_equality_not_python_equality(self, subtests):
+        for have, want, passes in [
             (True, 1, False),
             (1, True, False),
             (0, False, False),
@@ -233,16 +232,15 @@ class TestStrictEquality:
             ({"a": 1}, {"a": True}, False),
             ([1, 2], [1, 2, 3], False),
             ([], {}, False),
-        ],
-    )
-    def test_test_is_json_equality_not_python_equality(self, have, want, passes):
-        doc = _doc()
-        doc["states"]["a"]["probe"] = have
-        ops = [{"op": "test", "path": "/states/a/probe", "value": want}]
-        if passes:
-            assert _run(doc, ops) == doc
-        else:
-            assert _code(doc, ops) == "test-failed"
+        ]:
+            with subtests.test(have=have, want=want, passes=passes):
+                doc = _doc()
+                doc["states"]["a"]["probe"] = have
+                ops = [{"op": "test", "path": "/states/a/probe", "value": want}]
+                if passes:
+                    assert _run(doc, ops) == doc
+                else:
+                    assert _code(doc, ops) == "test-failed"
 
     def test_a_deep_target_is_compared_without_recursion(self):
         deep = _nest(MAX_PATCH_DEPTH)
@@ -340,9 +338,8 @@ class TestShapeAndPointers:
     def test_move_and_copy_are_refused(self, op):
         assert _code(_doc(), [op]) == "op-not-allowed"
 
-    @pytest.mark.parametrize(
-        "op",
-        [
+    def test_an_op_has_exactly_op_path_and_value_where_needed(self, subtests):
+        for op in [
             {"op": "add", "path": "/states/a/x"},  # value missing
             {"op": "replace", "path": "/states/a/x"},
             {"op": "test", "path": "/states/a/x"},
@@ -353,18 +350,20 @@ class TestShapeAndPointers:
             "add",
             ["add", "/states/a/x", 1],
             None,
-        ],
-    )
-    def test_an_op_has_exactly_op_path_and_value_where_needed(self, op):
-        assert _code(_doc(), [op]) in ("op-shape", "op-not-allowed", "bad-pointer")
+        ]:
+            with subtests.test(op=op):
+                assert _code(_doc(), [op]) in (
+                    "op-shape",
+                    "op-not-allowed",
+                    "bad-pointer",
+                )
 
     def test_ops_must_be_a_list(self):
         for ops in (None, {}, "x", ({"op": "remove", "path": "/states/a/x"},)):
             assert _code(_doc(), ops) == "op-shape"
 
-    @pytest.mark.parametrize(
-        "path",
-        [
+    def test_a_bad_pointer_is_refused(self, subtests):
+        for path in [
             "",  # the whole document
             "states/a/purpose",  # no leading slash
             "/states/a//purpose",
@@ -379,22 +378,23 @@ class TestShapeAndPointers:
             7,
             None,
             ["states"],
-        ],
-    )
-    def test_a_bad_pointer_is_refused(self, path):
-        op = {"op": "add", "path": path, "value": 1}
-        assert _code(_doc(), [op]) == "bad-pointer"
+        ]:
+            with subtests.test(path=path):
+                op = {"op": "add", "path": path, "value": 1}
+                assert _code(_doc(), [op]) == "bad-pointer"
 
     def test_twelve_tokens_are_the_most(self):
         path = "/states/a/" + "/".join(["k"] * 9)  # 12 tokens
         assert _code(_doc(), [{"op": "add", "path": path, "value": 1}]) == "no-target"
 
-    @pytest.mark.parametrize(
-        "token", ["01", "-0", "-1", "+1", "1.0", "1e2", "٣", "²", "x"]
-    )
-    def test_a_bad_array_index_is_refused(self, token):
-        path = f"/states/a/transitions/{token}"
-        assert _code(_doc(), [{"op": "add", "path": path, "value": {}}]) == "bad-index"
+    def test_a_bad_array_index_is_refused(self, subtests):
+        for token in ["01", "-0", "-1", "+1", "1.0", "1e2", "٣", "²", "x"]:
+            with subtests.test(token=token):
+                path = f"/states/a/transitions/{token}"
+                assert (
+                    _code(_doc(), [{"op": "add", "path": path, "value": {}}])
+                    == "bad-index"
+                )
 
     def test_index_digits_are_capped_before_any_conversion(self):
         big = "1" * 10_000

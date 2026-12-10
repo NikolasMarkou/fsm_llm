@@ -150,12 +150,11 @@ class TestDraftNames:
             "task_template",
         }
 
-    @pytest.mark.parametrize(
-        "spec", [None, [], "x", {"states": "no"}, {"states": [1, None]}]
-    )
-    def test_a_spec_that_is_not_a_spec_has_no_names_and_never_raises(self, spec):
-        for kind in ("fsm", "workflow", "agent", "other"):
-            assert isinstance(draft_names(kind, spec), DraftNames)
+    def test_a_spec_that_is_not_a_spec_has_no_names_and_never_raises(self, subtests):
+        for spec in [None, [], "x", {"states": "no"}, {"states": [1, None]}]:
+            with subtests.test(spec=spec):
+                for kind in ("fsm", "workflow", "agent", "other"):
+                    assert isinstance(draft_names(kind, spec), DraftNames)
 
 
 class TestPromptAndParse:
@@ -209,22 +208,19 @@ class TestPromptAndParse:
         item = IDEAS_FORMAT["json_schema"]["schema"]["properties"]["ideas"]["items"]
         assert item["required"] == ["idea", "why", "refs"]
 
-    @pytest.mark.parametrize(
-        "text",
-        [
+    def test_a_list_is_found_in_a_dict_a_fence_or_prose(self, subtests):
+        for text in [
             '{"ideas": [{"idea": "a"}]}',
             '```json\n{"ideas": [{"idea": "a"}]}\n```',
             'Here you go: {"ideas": [{"idea": "a"}]}',
-        ],
-    )
-    def test_a_list_is_found_in_a_dict_a_fence_or_prose(self, text):
-        assert parse_ideas(text) == [{"idea": "a"}]
+        ]:
+            with subtests.test(text=text):
+                assert parse_ideas(text) == [{"idea": "a"}]
 
-    @pytest.mark.parametrize(
-        "text", ["", "no json", '{"ideas": "x"}', '{"other": []}', None, 3]
-    )
-    def test_a_reply_with_no_list_is_none(self, text):
-        assert parse_ideas(text) is None
+    def test_a_reply_with_no_list_is_none(self, subtests):
+        for text in ["", "no json", '{"ideas": "x"}', '{"other": []}', None, 3]:
+            with subtests.test(text=text):
+                assert parse_ideas(text) is None
 
 
 class TestFilter:
@@ -270,9 +266,8 @@ class TestFilter:
     def test_a_state_field_name_is_not_an_unknown_name(self):
         assert _kept([_item("Shorten the response_instructions of ask")]).ideas
 
-    @pytest.mark.parametrize(
-        "text",
-        [
+    def test_an_idea_promising_what_the_builder_cannot_build_is_dropped(self, subtests):
+        for text in [
             "Send a confirmation email to the customer",
             "Send an SMS when the order is ready",
             "Send a text message with the total",
@@ -287,11 +282,10 @@ class TestFilter:
             "Integrate the chat with the shop",
             "Require a login first",
             "Ask for a password",
-        ],
-    )
-    def test_an_idea_promising_what_the_builder_cannot_build_is_dropped(self, text):
-        result = _kept([_item(text)])
-        assert not result.ideas and result.reasons == {"unbuildable": 1}
+        ]:
+            with subtests.test(text=text):
+                result = _kept([_item(text)])
+                assert not result.ideas and result.reasons == {"unbuildable": 1}
 
     def test_the_reason_is_checked_for_a_promise_too(self):
         assert _kept([_item("Confirm the size", "so we can email it")]).reasons == {
@@ -370,9 +364,8 @@ class TestFilter:
         for text in (shown.text, shown.why):
             assert not any(c in text for c in "<>[]`\x1b")
 
-    @pytest.mark.parametrize(
-        "item",
-        [
+    def test_a_malformed_item_is_dropped_and_never_raises(self, subtests):
+        for item in [
             None,
             "text",
             3,
@@ -383,19 +376,19 @@ class TestFilter:
             {"idea": "ok", "refs": "ask"},
             {"idea": "ok", "refs": [1]},
             {"idea": "ok", "refs": ["a"] * 9},
-        ],
-    )
-    def test_a_malformed_item_is_dropped_and_never_raises(self, item):
-        result = _kept([item])
-        assert (
-            not result.ideas
-            and result.dropped == 1
-            and result.reasons == {"malformed": 1}
-        )
+        ]:
+            with subtests.test(item=item):
+                result = _kept([item])
+                assert (
+                    not result.ideas
+                    and result.dropped == 1
+                    and result.reasons == {"malformed": 1}
+                )
 
-    @pytest.mark.parametrize("raw", [None, "x", {}, 3])
-    def test_a_raw_value_that_is_not_a_list_has_no_ideas(self, raw):
-        assert _kept(raw).ideas == () and _kept(raw).dropped == 0
+    def test_a_raw_value_that_is_not_a_list_has_no_ideas(self, subtests):
+        for raw in [None, "x", {}, 3]:
+            with subtests.test(raw=raw):
+                assert _kept(raw).ideas == () and _kept(raw).dropped == 0
 
     def test_a_long_list_is_not_worked_through(self):
         raw = [_item(f"Idea number {n} zz{n}") for n in range(100)]
@@ -528,15 +521,20 @@ class TestSuggestMore:
         assert [i["number"] for i in reply.design["ideas"]] == [1]
         assert session.current is not None and session.current.number == 1
 
-    @pytest.mark.parametrize(
-        "answer", ["no json at all", '{"ideas": "x"}', "", "[]x", '[{"idea": "a"}]']
-    )
-    def test_an_answer_with_no_list_is_refused_and_changes_nothing(self, answer):
-        session, _ = _session(answer)
-        reply = session.suggest_more()
-        assert reply.kind is ReplyKind.REFUSED
-        assert "could not be read as a list of ideas" in reply.text
-        assert reply.design["ideas"] == []
+    def test_an_answer_with_no_list_is_refused_and_changes_nothing(self, subtests):
+        for answer in [
+            "no json at all",
+            '{"ideas": "x"}',
+            "",
+            "[]x",
+            '[{"idea": "a"}]',
+        ]:
+            with subtests.test(answer=answer):
+                session, _ = _session(answer)
+                reply = session.suggest_more()
+                assert reply.kind is ReplyKind.REFUSED
+                assert "could not be read as a list of ideas" in reply.text
+                assert reply.design["ideas"] == []
 
     def test_before_a_build_it_is_refused_with_no_call(self):
         llm = CountingLLM(intents=["fsm"])
@@ -630,14 +628,15 @@ class TestApplyIdea:
         rows = session.apply_idea(1).design["versions"]
         assert [r["source"] for r in rows] == ["build", "idea"]
 
-    @pytest.mark.parametrize("number", [0, -1, 2, 99, True, "1", None, 1.0])
-    def test_a_bad_number_is_refused_with_no_model_call(self, number):
-        session, llm = _session(_reply(GOOD))
-        session.suggest_more()
-        calls = llm.calls
-        reply = session.apply_idea(number)  # type: ignore[arg-type]
-        assert reply.kind is ReplyKind.REFUSED
-        assert llm.calls == calls and session.current.number == 1  # type: ignore[union-attr]
+    def test_a_bad_number_is_refused_with_no_model_call(self, subtests):
+        for number in [0, -1, 2, 99, True, "1", None, 1.0]:
+            with subtests.test(number=number):
+                session, llm = _session(_reply(GOOD))
+                session.suggest_more()
+                calls = llm.calls
+                reply = session.apply_idea(number)  # type: ignore[arg-type]
+                assert reply.kind is ReplyKind.REFUSED
+                assert llm.calls == calls and session.current.number == 1  # type: ignore[union-attr]
 
     def test_with_no_ideas_asked_it_says_to_ask_first(self):
         session, llm = _session()

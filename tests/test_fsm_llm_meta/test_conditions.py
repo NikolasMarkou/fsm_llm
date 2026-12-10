@@ -59,37 +59,38 @@ _EXACT = [
 
 
 class TestCompileWhen:
-    @pytest.mark.parametrize(
-        ("when", "logic"), _EXACT, ids=[w["op"] for w, _ in _EXACT]
-    )
-    def test_every_op_compiles_to_the_exact_loader_valid_condition(self, when, logic):
-        condition = compile_when(when)
-        assert condition["logic"] == logic
-        assert condition["requires_context_keys"] == [when["key"]]
-        assert condition["description"].startswith(when["key"])
-        # the loader accepts it: description, keys and an allow-listed operator
-        FSMDefinition.model_validate(
-            {
-                "name": "n",
-                "description": "d",
-                "initial_state": "a",
-                "states": {
-                    "a": {
-                        "id": "a",
+    def test_every_op_compiles_to_the_exact_loader_valid_condition(self, subtests):
+        for case_id, (when, logic) in zip(
+            [w["op"] for w, _ in _EXACT], _EXACT, strict=True
+        ):
+            with subtests.test(msg=case_id, when=when, logic=logic):
+                condition = compile_when(when)
+                assert condition["logic"] == logic
+                assert condition["requires_context_keys"] == [when["key"]]
+                assert condition["description"].startswith(when["key"])
+                # the loader accepts it: description, keys and an allow-listed operator
+                FSMDefinition.model_validate(
+                    {
+                        "name": "n",
                         "description": "d",
-                        "purpose": "p",
-                        "transitions": [
-                            {
-                                "target_state": "b",
-                                "description": "t",
-                                "conditions": [condition],
-                            }
-                        ],
-                    },
-                    "b": {"id": "b", "description": "d", "purpose": "p"},
-                },
-            }
-        )
+                        "initial_state": "a",
+                        "states": {
+                            "a": {
+                                "id": "a",
+                                "description": "d",
+                                "purpose": "p",
+                                "transitions": [
+                                    {
+                                        "target_state": "b",
+                                        "description": "t",
+                                        "conditions": [condition],
+                                    }
+                                ],
+                            },
+                            "b": {"id": "b", "description": "d", "purpose": "p"},
+                        },
+                    }
+                )
 
     def test_exists_is_the_required_key_alone_and_ignores_its_value(self):
         bare = compile_when({"key": "email", "op": "exists", "value": ""})
@@ -139,27 +140,32 @@ class TestCompileWhen:
             "==": [{"var": "a"}, "7"]
         }
 
-    @pytest.mark.parametrize("op", ["==", "!=", ">", ">=", "<", "<=", "in"])
-    @pytest.mark.parametrize("value", ["", "   ", None, True, ["a"], {"a": 1}])
-    def test_every_op_with_a_missing_or_wrong_typed_value_is_refused(self, op, value):
-        with pytest.raises(ConditionError, match=f"op '{op}' needs a value"):
-            compile_when({"key": "a", "op": op, "value": value})
+    def test_every_op_with_a_missing_or_wrong_typed_value_is_refused(self, subtests):
+        for op in ["==", "!=", ">", ">=", "<", "<=", "in"]:
+            for value in ["", "   ", None, True, ["a"], {"a": 1}]:
+                with subtests.test(op=op, value=value):
+                    with pytest.raises(
+                        ConditionError, match=f"op '{op}' needs a value"
+                    ):
+                        compile_when({"key": "a", "op": op, "value": value})
 
-    @pytest.mark.parametrize("op", ["==", "!=", ">", ">=", "<", "<="])
     def test_a_missing_value_says_exists_needs_none_and_the_default_edge_is_ungated(
-        self, op
+        self, subtests
     ):
-        with pytest.raises(ConditionError) as raised:
-            compile_when({"key": "a", "op": op, "value": ""})
-        text = str(raised.value)
-        assert "exists takes no value" in text
-        assert "an edge with no when (the default, tried last)" in text
+        for op in ["==", "!=", ">", ">=", "<", "<="]:
+            with subtests.test(op=op):
+                with pytest.raises(ConditionError) as raised:
+                    compile_when({"key": "a", "op": op, "value": ""})
+                text = str(raised.value)
+                assert "exists takes no value" in text
+                assert "an edge with no when (the default, tried last)" in text
 
-    @pytest.mark.parametrize("value", ["", " , ,", None])
-    def test_in_without_members_says_value_is_a_comma_list(self, value):
-        with pytest.raises(ConditionError) as raised:
-            compile_when({"key": "a", "op": "in", "value": value})
-        assert "comma separated list of the allowed values" in str(raised.value)
+    def test_in_without_members_says_value_is_a_comma_list(self, subtests):
+        for value in ["", " , ,", None]:
+            with subtests.test(value=value):
+                with pytest.raises(ConditionError) as raised:
+                    compile_when({"key": "a", "op": "in", "value": value})
+                assert "comma separated list of the allowed values" in str(raised.value)
 
     def test_an_empty_key_says_a_state_must_collect_it(self):
         with pytest.raises(BuilderError) as raised:
@@ -200,24 +206,34 @@ class TestCompileWhen:
         text = MetaBuilderAgent._repair_text(data)
         assert "every state except the first must be the target of some edge" in text
 
-    @pytest.mark.parametrize("op", [">", ">=", "<", "<="])
-    @pytest.mark.parametrize(
-        "value", ["many", "1e3", "inf", "nan", "1_000", "5 6", "--1", "٣", "0x10"]
-    )
-    def test_an_ordered_op_with_a_non_number_is_refused(self, op, value):
-        with pytest.raises(ConditionError, match=f"op '{op}' needs a number"):
-            compile_when({"key": "a", "op": op, "value": value})
+    def test_an_ordered_op_with_a_non_number_is_refused(self, subtests):
+        for op in [">", ">=", "<", "<="]:
+            for value in [
+                "many",
+                "1e3",
+                "inf",
+                "nan",
+                "1_000",
+                "5 6",
+                "--1",
+                "٣",
+                "0x10",
+            ]:
+                with subtests.test(op=op, value=value):
+                    with pytest.raises(
+                        ConditionError, match=f"op '{op}' needs a number"
+                    ):
+                        compile_when({"key": "a", "op": op, "value": value})
 
     def test_in_with_an_empty_list_is_refused(self):
         with pytest.raises(ConditionError, match="at least one value"):
             compile_when({"key": "a", "op": "in", "value": " , ,"})
 
-    @pytest.mark.parametrize(
-        "op", ["", "=", "===", "and", "or", "!", "var", "regex", "EXISTS", None, 3]
-    )
-    def test_an_op_outside_the_list_is_refused(self, op):
-        with pytest.raises(ConditionError, match="is not one of"):
-            compile_when({"key": "a", "op": op, "value": "x"})
+    def test_an_op_outside_the_list_is_refused(self, subtests):
+        for op in ["", "=", "===", "and", "or", "!", "var", "regex", "EXISTS", None, 3]:
+            with subtests.test(op=op):
+                with pytest.raises(ConditionError, match="is not one of"):
+                    compile_when({"key": "a", "op": op, "value": "x"})
 
     def test_an_over_long_value_is_refused(self):
         with pytest.raises(ConditionError, match="over 200 characters"):
@@ -234,9 +250,10 @@ class TestCompileWhen:
 
 
 class TestKeyNames:
-    @pytest.mark.parametrize("key", ["size", "Size2", "a_b", "x" * 64, "  size  "])
-    def test_a_plain_identifier_is_accepted_and_stripped(self, key):
-        assert check_context_key(key) == key.strip()
+    def test_a_plain_identifier_is_accepted_and_stripped(self, subtests):
+        for key in ["size", "Size2", "a_b", "x" * 64, "  size  "]:
+            with subtests.test(key=key):
+                assert check_context_key(key) == key.strip()
 
     @pytest.mark.parametrize(
         "key",

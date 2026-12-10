@@ -163,11 +163,12 @@ class TestAnFsmDraft:
         check_draft("fsm", doc)
         assert doc == before
 
-    @pytest.mark.parametrize("bad", [[], "text", None, 7])
-    def test_a_non_document_is_a_finding_not_a_raise(self, bad):
-        check = check_draft("fsm", bad)
-        assert not check.is_valid
-        assert [f.code for f in check.errors] == ["not-an-object"]
+    def test_a_non_document_is_a_finding_not_a_raise(self, subtests):
+        for bad in [[], "text", None, 7]:
+            with subtests.test(bad=bad):
+                check = check_draft("fsm", bad)
+                assert not check.is_valid
+                assert [f.code for f in check.errors] == ["not-an-object"]
 
     def test_an_unknown_kind_is_refused(self):
         with pytest.raises(ValueError, match="kind must be one of"):

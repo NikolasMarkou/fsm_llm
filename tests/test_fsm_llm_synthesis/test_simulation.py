@@ -252,9 +252,8 @@ class TestTheWriterPrompt:
 
 
 class TestGeneratedScenarios:
-    @pytest.mark.parametrize(
-        "reply",
-        [
+    def test_an_unusable_reply_is_none_and_the_happy_verdict_still_runs(self, subtests):
+        for reply in [
             "I would try these scenarios: missing info, off topic",
             json.dumps([{"kind": "off_topic", "turns": ["x"]}]),
             json.dumps({"scenarios": "none"}),
@@ -266,13 +265,14 @@ class TestGeneratedScenarios:
             ),
             CompletionResponse(kind="malformed", text=_reply(*_four())),
             LLMResponseError("writer down"),
-        ],
-    )
-    def test_an_unusable_reply_is_none_and_the_happy_verdict_still_runs(self, reply):
-        report, _ = _run(writer=ScriptedLLM([reply]))
+        ]:
+            with subtests.test(reply=reply):
+                report, _ = _run(writer=ScriptedLLM([reply]))
 
-        assert report.passed and report.generated == 0 and report.scenarios == ()
-        assert (report.happy["n"], report.overall["n"]) == (2, 2)
+                assert (
+                    report.passed and report.generated == 0 and report.scenarios == ()
+                )
+                assert (report.happy["n"], report.overall["n"]) == (2, 2)
 
     def test_hostile_turns_are_stripped_defanged_and_capped(self):
         hostile = [

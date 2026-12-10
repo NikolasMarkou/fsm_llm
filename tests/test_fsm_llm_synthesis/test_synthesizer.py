@@ -321,9 +321,10 @@ class TestUnparseableReplyDetail:
         text = _finding_text(cut)
         assert "cut off" in text and "parser" not in text
 
-    @pytest.mark.parametrize("reply", ["no braces at all", "} {", "[1, 2]"])
-    def test_no_object_span_gives_the_plain_text(self, reply):
-        assert "parser" not in _finding_text(reply)
+    def test_no_object_span_gives_the_plain_text(self, subtests):
+        for reply in ["no braces at all", "} {", "[1, 2]"]:
+            with subtests.test(reply=reply):
+                assert "parser" not in _finding_text(reply)
 
     def test_a_valid_object_still_runs_the_gates(self, valid_fsm):
         report = _judge(final_reply(_text(valid_fsm)), SynthesisPolicy(), (), RET)
@@ -368,19 +369,19 @@ class TestUnknownOperatorRepair:
 class TestBracketRepair:
     """D-097: a closer of the wrong kind is replaced; nothing else is invented."""
 
-    @pytest.mark.parametrize(("broken", "meant"), _SWAPS)
-    def test_a_mismatched_closer_is_replaced(self, broken, meant):
-        fixed = _repair_brackets(broken)
-        assert fixed is not None and json.loads(fixed) == meant
+    def test_a_mismatched_closer_is_replaced(self, subtests):
+        for broken, meant in _SWAPS:
+            with subtests.test(broken=broken, meant=meant):
+                fixed = _repair_brackets(broken)
+                assert fixed is not None and json.loads(fixed) == meant
 
     def test_a_valid_object_comes_back_unchanged(self):
         assert json.loads(_repair_brackets('{"a": [1, {"b": 2}]}') or "") == {
             "a": [1, {"b": 2}]
         }
 
-    @pytest.mark.parametrize(
-        "text",
-        [
+    def test_what_the_swap_cannot_fix_gives_none(self, subtests):
+        for text in [
             "no braces",
             "} {",
             '{"a": [1, 2}',  # a missing closer is never invented
@@ -390,10 +391,9 @@ class TestBracketRepair:
             '{"a": 1} and {"b": [2}',  # several objects are never merged
             '{"a": [1, 2}, "b" 3}',  # still not JSON after the swap
             '{"a": 1, ]}',
-        ],
-    )
-    def test_what_the_swap_cannot_fix_gives_none(self, text):
-        assert _repair_brackets(text) is None
+        ]:
+            with subtests.test(text=text):
+                assert _repair_brackets(text) is None
 
     def test_nothing_is_added_or_dropped(self):
         broken = '{"a": [{"b": 1], {"c": [2}]]}'
@@ -1558,20 +1558,21 @@ class TestNormaliseExtraction:
         named = _text_of(_normal(_with_seats(f"Seats: how many. {FREE}")))
         assert named == f"Seats: how many. {FREE} " + KEY_NAMING.format(key=KEY)
 
-    @pytest.mark.parametrize(
-        "make",
-        [
-            lambda: _retry(FREE.replace("number", KEY)),
-            lambda: _retry(f"Read {KEY.upper()} from the message."),
-            lambda: _retry(f"{KEY}: whole number"),
-        ],
-        ids=["lower", "upper", "leading"],
-    )
-    def test_a_state_text_that_names_the_key_is_left_alone(self, make):
+    def test_a_state_text_that_names_the_key_is_left_alone(self, subtests):
         """Guards: rewriting a text that already names the key (the digest of
         such a reply must not move)."""
-        data = make()
-        assert _normal(data) is data
+        for case_id, make in zip(
+            ["lower", "upper", "leading"],
+            [
+                lambda: _retry(FREE.replace("number", KEY)),
+                lambda: _retry(f"Read {KEY.upper()} from the message."),
+                lambda: _retry(f"{KEY}: whole number"),
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, make=make):
+                data = make()
+                assert _normal(data) is data
 
     def test_a_longer_name_does_not_count_as_naming_the_key(self):
         """Guards: a substring test (``party_size`` inside ``party_size_total``)."""
@@ -1625,16 +1626,20 @@ class TestNormaliseExtraction:
     def _at_the_cap(self) -> dict[str, Any]:
         return _retry("x" * (CAP - 10))
 
-    @pytest.mark.parametrize(
-        "case",
-        ["_ungated", "_keys_only", "_classified", "_terminal", "_at_the_cap"],
-    )
-    def test_a_state_without_a_value_gate_on_its_key_is_byte_identical(self, case):
+    def test_a_state_without_a_value_gate_on_its_key_is_byte_identical(self, subtests):
         """Guards: touching a state whose gate reads no extracted key, a key-present
         gate, a classification key, a terminal state or a text at the length cap."""
-        data = getattr(self, case)()
-        before = copy.deepcopy(data)
-        assert _normal(data) is data and data == before
+        for case in [
+            "_ungated",
+            "_keys_only",
+            "_classified",
+            "_terminal",
+            "_at_the_cap",
+        ]:
+            with subtests.test(case=case):
+                data = getattr(self, case)()
+                before = copy.deepcopy(data)
+                assert _normal(data) is data and data == before
 
     def test_the_cap_is_the_policy_text_limit_and_the_states_own(self):
         """Guards: a G5 ``text-too-long`` caused by the sentence alone."""
@@ -1659,9 +1664,9 @@ class TestNormaliseExtraction:
         once = _normal(_retry(loop=True))
         assert _normal(once) is once
 
-    @pytest.mark.parametrize(
-        "junk",
-        [
+    def test_any_other_shape_is_returned_as_it_is(self, subtests):
+        """Guards: a raise on a shape the gates must report."""
+        for junk in [
             None,
             [],
             "states",
@@ -1672,11 +1677,9 @@ class TestNormaliseExtraction:
             {"states": {"a": {"transitions": [{"conditions": [{"logic": {}}]}]}}},
             {"states": {"a": {"transitions": [{"conditions": [{"logic": "no"}]}]}}},
             {"states": {"a": {"field_extractions": "k", "extraction_instructions": 5}}},
-        ],
-    )
-    def test_any_other_shape_is_returned_as_it_is(self, junk):
-        """Guards: a raise on a shape the gates must report."""
-        assert _normal(junk) is junk
+        ]:
+            with subtests.test(junk=junk):
+                assert _normal(junk) is junk
 
     def test_a_malformed_logic_in_one_state_does_not_stop_another(self):
         data = _retry(FREE)
@@ -1745,17 +1748,18 @@ class TestNormaliseExtraction:
         report = _happy(fixed, (KEY,))
         assert report.passed, report.repair_text()
 
-    @pytest.mark.parametrize("task", TASKS, ids=lambda t: t.id)
-    def test_the_reference_children_pass_every_gate_normalised(self, task):
+    def test_the_reference_children_pass_every_gate_normalised(self, subtests):
         """Guards: a gate result that moves on a previously passing definition
         (the 16 reference hand-written children of the bench, read only)."""
-        policy = SynthesisPolicy(**POLICY)
-        child = hand_fsm(task)
-        assert run_gates(child, policy, return_keys=tuple(task.gold)).passed
-        fixed = _normal(child)
-        assert run_gates(fixed, policy, return_keys=tuple(task.gold)).passed
-        report = _happy(fixed, tuple(task.gold), policy)
-        assert report.passed, (task.id, report.repair_text())
+        for task in TASKS:
+            with subtests.test(msg=str((lambda t: t.id)(task)), task=task):
+                policy = SynthesisPolicy(**POLICY)
+                child = hand_fsm(task)
+                assert run_gates(child, policy, return_keys=tuple(task.gold)).passed
+                fixed = _normal(child)
+                assert run_gates(fixed, policy, return_keys=tuple(task.gold)).passed
+                report = _happy(fixed, tuple(task.gold), policy)
+                assert report.passed, (task.id, report.repair_text())
 
 
 class _NoWriter(ScriptedLLM):

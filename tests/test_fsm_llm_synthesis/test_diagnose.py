@@ -131,15 +131,18 @@ class TestNotProcedureFault:
         got = diagnose([_t(status=STATUS_OK, reason=None)], DEFINITION, POLICY)
         assert got == (Diagnosis(NPF, "", (), 1, 1.0),)
 
-    @pytest.mark.parametrize(
-        "reason",  # literals, not PROCEDURE_FAULT_REASONS: a mutation of it must show
-        [r for r in REASONS if r not in ("budget_spent", "return_keys_missing")],
-    )
-    def test_every_infrastructure_reason_is_never_a_fault(self, reason):
+    def test_every_infrastructure_reason_is_never_a_fault(self, subtests):
         """The trace would match extraction-miss on its other fields."""
-        for status in (STATUS_ABORTED, STATUS_FAILED):
-            got = diagnose([_t(status=status, reason=reason)], DEFINITION, POLICY)
-            assert [d.code for d in got] == [NPF]
+        # literals, not PROCEDURE_FAULT_REASONS: a mutation of it must show
+        for reason in [
+            r for r in REASONS if r not in ("budget_spent", "return_keys_missing")
+        ]:
+            with subtests.test(reason=reason):
+                for status in (STATUS_ABORTED, STATUS_FAILED):
+                    got = diagnose(
+                        [_t(status=status, reason=reason)], DEFINITION, POLICY
+                    )
+                    assert [d.code for d in got] == [NPF]
 
     @pytest.mark.parametrize("reason", ["error", "check_failed", "future_reason", None])
     def test_an_unknown_reason_fails_closed(self, reason):
@@ -441,11 +444,12 @@ class TestOutagePrecheck:
     """A recorded failure code or a foreign reason is never a procedure fault, with clean
     evidence in the same trace (plan c720601d D-016)."""
 
-    @pytest.mark.parametrize("code", sorted(c.value for c in set(LlmFailureCode)))
-    @pytest.mark.parametrize("status", [STATUS_ABORTED, STATUS_FAILED])
-    def test_every_failure_code_is_an_outage(self, code, status):
-        t = _t(status=status, failures=((code, 1),), **_EVIDENCE)
-        assert _codes([t]) == [(NPF, "")]
+    def test_every_failure_code_is_an_outage(self, subtests):
+        for code in sorted(c.value for c in set(LlmFailureCode)):
+            for status in [STATUS_ABORTED, STATUS_FAILED]:
+                with subtests.test(code=code, status=status):
+                    t = _t(status=status, failures=((code, 1),), **_EVIDENCE)
+                    assert _codes([t]) == [(NPF, "")]
 
     def test_an_unknown_code_fails_closed(self):
         t = _t(failures=(("made_up", 2),), **_EVIDENCE)
@@ -455,12 +459,12 @@ class TestOutagePrecheck:
     def test_the_same_evidence_with_no_failure_is_a_fault(self):
         assert _codes([_t(**_EVIDENCE)]) == [("malformed-extraction", "ask")]
 
-    @pytest.mark.parametrize(
-        "reason",
-        [r for r in REASONS if r not in ("budget_spent", "return_keys_missing")],
-    )
-    def test_a_foreign_reason_with_clean_evidence_is_not_a_fault(self, reason):
-        assert _codes([_t(reason=reason, **_EVIDENCE)]) == [(NPF, "")]
+    def test_a_foreign_reason_with_clean_evidence_is_not_a_fault(self, subtests):
+        for reason in [
+            r for r in REASONS if r not in ("budget_spent", "return_keys_missing")
+        ]:
+            with subtests.test(reason=reason):
+                assert _codes([_t(reason=reason, **_EVIDENCE)]) == [(NPF, "")]
 
     def test_an_outage_trace_does_not_hide_a_fault_trace(self):
         got = _codes([_t(failures=(("timeout", 1),), **_EVIDENCE), _t(**_EVIDENCE)])
@@ -547,18 +551,16 @@ class TestObservedRules:
         t = _t(keys=("age",), misses=(("ask", "anything", 9), ("ask", "zed", 9)))
         assert diagnose([t], DEFINITION, POLICY) == old
 
-    @pytest.mark.parametrize(
-        "extra",
-        [
+    def test_no_evidence_gives_the_old_result_byte_for_byte(self, subtests):
+        for extra in [
             {},
             {"misses": (("ask", "anything", 2),)},
             {"misses": (("rate", "score", 7),)},
             {"failures": (), "scopes": (("ask", "mood", 1),)},
-        ],
-    )
-    def test_no_evidence_gives_the_old_result_byte_for_byte(self, extra):
-        old = diagnose([_t()], DEFINITION, POLICY)
-        assert diagnose([_t(**extra)], DEFINITION, POLICY) == old
+        ]:
+            with subtests.test(extra=extra):
+                old = diagnose([_t()], DEFINITION, POLICY)
+                assert diagnose([_t(**extra)], DEFINITION, POLICY) == old
 
     def test_a_tainted_window_never_reaches_a_trace_or_a_rule(self):
         def ev(seq, kind, **kw):

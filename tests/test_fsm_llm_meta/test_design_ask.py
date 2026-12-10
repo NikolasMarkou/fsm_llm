@@ -20,8 +20,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import pytest
-
 from fsm_llm.agents.meta_design import ReplyKind
 from fsm_llm.agents.meta_design import ask as ask_module
 from fsm_llm.agents.meta_design import session_ask as session_ask_module
@@ -84,9 +82,10 @@ def _state(session: Any) -> tuple[Any, ...]:
 
 
 class TestRefusal:
-    @pytest.mark.parametrize("question", ["", "   ", "\n\t", None, 3, ["x"]])
-    def test_an_empty_or_non_text_question_is_refused(self, question):
-        assert "Ask a question" in ask_refusal(question)
+    def test_an_empty_or_non_text_question_is_refused(self, subtests):
+        for question in ["", "   ", "\n\t", None, 3, ["x"]]:
+            with subtests.test(question=question):
+                assert "Ask a question" in ask_refusal(question)
 
     def test_a_question_over_the_cap_names_the_cap(self):
         text = ask_refusal("q" * (ASK_QUESTION_CHARS + 1))
@@ -158,9 +157,10 @@ class TestCleanAnswer:
         out = clean_answer(HOSTILE)
         assert not any(c in out for c in "<>`\x1b") and "[CURRENT FSM END]" not in out
 
-    @pytest.mark.parametrize("text", ["", "   \n ", None, 7, ["a"], {"a": 1}])
-    def test_no_text_is_no_answer_and_never_raises(self, text):
-        assert clean_answer(text) == ""
+    def test_no_text_is_no_answer_and_never_raises(self, subtests):
+        for text in ["", "   \n ", None, 7, ["a"], {"a": 1}]:
+            with subtests.test(text=text):
+                assert clean_answer(text) == ""
 
     def test_the_words_cap_cuts_and_says_so(self):
         out = clean_answer("\n".join("word " * 10 for _ in range(30)))
@@ -389,13 +389,14 @@ class TestRefusals:
         assert reply.kind is ReplyKind.REFUSED and "no draft yet" in reply.text
         assert llm.calls == calls
 
-    @pytest.mark.parametrize("question", ["", "   ", "q" * (ASK_QUESTION_CHARS + 1)])
-    def test_a_bad_question_is_refused_with_no_call(self, question):
-        session, llm = _session(ANSWER)
-        calls = llm.calls
-        reply = session.ask(question)
-        assert reply.kind is ReplyKind.REFUSED and llm.calls == calls
-        assert session.current.number == 1  # type: ignore[union-attr]
+    def test_a_bad_question_is_refused_with_no_call(self, subtests):
+        for question in ["", "   ", "q" * (ASK_QUESTION_CHARS + 1)]:
+            with subtests.test(question=question):
+                session, llm = _session(ANSWER)
+                calls = llm.calls
+                reply = session.ask(question)
+                assert reply.kind is ReplyKind.REFUSED and llm.calls == calls
+                assert session.current.number == 1  # type: ignore[union-attr]
 
     def test_the_oversized_question_names_the_cap(self):
         session, _ = _session(ANSWER)
@@ -412,11 +413,15 @@ class TestRefusals:
         )
         assert _state(session) == before
 
-    @pytest.mark.parametrize("answer", ["", "   ", "\n\n", "\x1b\x07"])
-    def test_an_answer_with_nothing_in_it_is_refused(self, answer):
-        session, _ = _session(answer)
-        reply = session.ask(QUESTION)
-        assert reply.kind is ReplyKind.REFUSED and "no answer to read" in reply.text
+    def test_an_answer_with_nothing_in_it_is_refused(self, subtests):
+        for answer in ["", "   ", "\n\n", "\x1b\x07"]:
+            with subtests.test(answer=answer):
+                session, _ = _session(answer)
+                reply = session.ask(QUESTION)
+                assert (
+                    reply.kind is ReplyKind.REFUSED
+                    and "no answer to read" in reply.text
+                )
 
     def test_a_hostile_outage_message_is_defanged(self):
         session, _ = _session(LLMResponseError(HOSTILE))

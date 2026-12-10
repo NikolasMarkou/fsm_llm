@@ -354,22 +354,26 @@ class TestBuildRequest:
         assert schema["properties"]["extends"]["enum"] == ["plan_execute"]
         assert {"extends", "task_template"} <= set(schema["required"])
 
-    @pytest.mark.parametrize("artifact_type", list(ArtifactType))
-    def test_no_targets_means_the_plain_schema(self, artifact_type):
-        fmt = build_response_format(artifact_type)
-        assert fmt["json_schema"]["schema"] == artifact_schema(artifact_type)
-        if artifact_type != ArtifactType.FSM:  # the FSM schema has its own `op` enum
-            assert "enum" not in json.dumps(fmt)
+    def test_no_targets_means_the_plain_schema(self, subtests):
+        for artifact_type in list(ArtifactType):
+            with subtests.test(artifact_type=artifact_type):
+                fmt = build_response_format(artifact_type)
+                assert fmt["json_schema"]["schema"] == artifact_schema(artifact_type)
+                if (
+                    artifact_type != ArtifactType.FSM
+                ):  # the FSM schema has its own `op` enum
+                    assert "enum" not in json.dumps(fmt)
 
-    @pytest.mark.parametrize("artifact_type", list(ArtifactType))
-    def test_format_is_a_valid_structured_request(self, artifact_type):
-        fmt = build_response_format(artifact_type)
-        assert fmt["type"] == "json_schema"
-        assert fmt["json_schema"]["name"]
-        request = CompletionRequest(
-            messages=[{"role": "user", "content": "x"}], response_format=fmt
-        )
-        assert request.tools is None
+    def test_format_is_a_valid_structured_request(self, subtests):
+        for artifact_type in list(ArtifactType):
+            with subtests.test(artifact_type=artifact_type):
+                fmt = build_response_format(artifact_type)
+                assert fmt["type"] == "json_schema"
+                assert fmt["json_schema"]["name"]
+                request = CompletionRequest(
+                    messages=[{"role": "user", "content": "x"}], response_format=fmt
+                )
+                assert request.tools is None
 
     def test_formats_are_fresh_copies(self):
         fmt = build_response_format(ArtifactType.AGENT)
@@ -401,13 +405,14 @@ class TestBuildRequest:
             )
             assert path(mapped["format"])["enum"] == [t.id for t in targets]
 
-    @pytest.mark.parametrize("artifact_type", list(ArtifactType))
-    def test_build_prompt(self, artifact_type):
-        requirement = "A support bot that <greets> users\nand files tickets"
-        prompt = build_artifact_prompt(artifact_type, requirement)
-        assert f"Design a {artifact_type.value.upper()}" in prompt
-        assert f"<requirement>{requirement}</requirement>" in prompt
-        assert "Output ONLY a JSON object with actual values" in prompt
+    def test_build_prompt(self, subtests):
+        for artifact_type in list(ArtifactType):
+            with subtests.test(artifact_type=artifact_type):
+                requirement = "A support bot that <greets> users\nand files tickets"
+                prompt = build_artifact_prompt(artifact_type, requirement)
+                assert f"Design a {artifact_type.value.upper()}" in prompt
+                assert f"<requirement>{requirement}</requirement>" in prompt
+                assert "Output ONLY a JSON object with actual values" in prompt
 
 
 # ---------------------------------------------------------------------------

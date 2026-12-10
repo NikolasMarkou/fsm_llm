@@ -91,19 +91,23 @@ class TestTheModelsAreStandalone:
 
 
 class TestRemovedSettingsAreRefusedByName:
-    @pytest.mark.parametrize("name", _UNREAD)
-    @pytest.mark.parametrize("at_default", [False, True])
-    def test_an_unread_setting_is_refused_whatever_its_value(self, name, at_default):
-        value = _DEFAULT_OF[name] if at_default else _a_non_default(name)
-        with pytest.raises(ValidationError, match=name):
-            MetaBuilderConfig(model="m", **{name: value})
+    def test_an_unread_setting_is_refused_whatever_its_value(self, subtests):
+        for name in _UNREAD:
+            for at_default in [False, True]:
+                with subtests.test(name=name, at_default=at_default):
+                    value = _DEFAULT_OF[name] if at_default else _a_non_default(name)
+                    with pytest.raises(ValidationError, match=name):
+                        MetaBuilderConfig(model="m", **{name: value})
 
-    @pytest.mark.parametrize(
-        "name", ["build_temperature", "build_max_iterations", "build_timeout_seconds"]
-    )
-    def test_the_older_removed_build_fields_stay_refused(self, name):
-        with pytest.raises(ValidationError, match=name):
-            MetaBuilderConfig(model="m", **{name: 1})
+    def test_the_older_removed_build_fields_stay_refused(self, subtests):
+        for name in [
+            "build_temperature",
+            "build_max_iterations",
+            "build_timeout_seconds",
+        ]:
+            with subtests.test(name=name):
+                with pytest.raises(ValidationError, match=name):
+                    MetaBuilderConfig(model="m", **{name: 1})
 
 
 def _a_non_default(name: str):
@@ -124,14 +128,14 @@ def _a_non_default(name: str):
 class TestTheSettingsItKeepsKeepTheirRules:
     """The rules of the four shared settings are the ones of an ``Agent`` (one function each)."""
 
-    @pytest.mark.parametrize("name", ["temperature", "max_tokens", "timeout_seconds"])
-    def test_a_bool_is_not_a_number(self, name):
-        with pytest.raises(ValidationError, match="not a bool"):
-            MetaBuilderConfig(model="m", **{name: True})
+    def test_a_bool_is_not_a_number(self, subtests):
+        for name in ["temperature", "max_tokens", "timeout_seconds"]:
+            with subtests.test(name=name):
+                with pytest.raises(ValidationError, match="not a bool"):
+                    MetaBuilderConfig(model="m", **{name: True})
 
-    @pytest.mark.parametrize(
-        ("name", "value", "text"),
-        [
+    def test_a_bad_value_is_refused(self, subtests):
+        for name, value, text in [
             ("temperature", 2.5, "between 0.0 and 2.0"),
             ("max_tokens", 0, "at least 1"),
             ("timeout_seconds", 0, "finite positive"),
@@ -139,12 +143,11 @@ class TestTheSettingsItKeepsKeepTheirRules:
             ("timeout_seconds", float("nan"), "finite positive"),
             ("max_turns", 0, "at least 1"),
             ("model", "  ", "must not be blank"),
-        ],
-    )
-    def test_a_bad_value_is_refused(self, name, value, text):
-        kwargs = {"model": "m", name: value}
-        with pytest.raises(ValidationError, match=text):
-            MetaBuilderConfig(**kwargs)
+        ]:
+            with subtests.test(name=name, value=value, text=text):
+                kwargs = {"model": "m", name: value}
+                with pytest.raises(ValidationError, match=text):
+                    MetaBuilderConfig(**kwargs)
 
     def test_a_huge_int_limit_is_refused_and_its_message_is_short(self):
         with pytest.raises(ValidationError, match="at most") as info:
@@ -162,26 +165,26 @@ class TestTheSettingsItKeepsKeepTheirRules:
 
 
 class TestTheAgentRefusesWhatItDoesNotRead:
-    @pytest.mark.parametrize("name", _UNREAD)
-    def test_create_agent_refuses_an_unread_setting_by_name(self, name):
-        with pytest.raises(TypeError, match=name):
-            create_agent("meta_builder", **{name: _a_non_default(name)})
+    def test_create_agent_refuses_an_unread_setting_by_name(self, subtests):
+        for name in _UNREAD:
+            with subtests.test(name=name):
+                with pytest.raises(TypeError, match=name):
+                    create_agent("meta_builder", **{name: _a_non_default(name)})
 
     def test_create_agent_refuses_instructions_by_name(self):
         with pytest.raises(TypeError, match="instructions"):
             create_agent("meta_builder", instructions="Cite sources.")
 
-    @pytest.mark.parametrize(
-        "name", ["model", "temperature", "max_tokens", "timeout_seconds"]
-    )
-    def test_a_setting_of_the_config_points_at_the_meta_builder_config(self, name):
-        with pytest.raises(TypeError) as info:
-            MetaBuilderAgent(**{name: 1})
-        assert name in str(info.value)
-        assert "MetaBuilderConfig" in str(info.value)
-        assert "AgentConfig" not in str(
-            info.value
-        )  # the name of the removed models is no longer spoken
+    def test_a_setting_of_the_config_points_at_the_meta_builder_config(self, subtests):
+        for name in ["model", "temperature", "max_tokens", "timeout_seconds"]:
+            with subtests.test(name=name):
+                with pytest.raises(TypeError) as info:
+                    MetaBuilderAgent(**{name: 1})
+                assert name in str(info.value)
+                assert "MetaBuilderConfig" in str(info.value)
+                assert "AgentConfig" not in str(
+                    info.value
+                )  # the name of the removed models is no longer spoken
 
     def test_a_settings_object_of_another_kind_is_refused_not_converted(self):
         # built once and passed by name: a step that rewrites inline ``config=...(...)`` calls
@@ -216,14 +219,13 @@ class TestTheAgentRefusesWhatItDoesNotRead:
 
 
 class TestTheResult:
-    @pytest.mark.parametrize(
-        "name", ["trace", "structured_output", "stop_reason", "reason", "success"]
-    )
-    def test_a_field_of_an_agent_result_is_refused(self, name):
-        # a value the old field accepted, so the refusal is the model's and not a type error
-        value = {} if name == "trace" else None
-        with pytest.raises(ValidationError, match=name):
-            MetaBuilderResult(**{name: value})
+    def test_a_field_of_an_agent_result_is_refused(self, subtests):
+        for name in ["trace", "structured_output", "stop_reason", "reason", "success"]:
+            with subtests.test(name=name):
+                # a value the old field accepted, so the refusal is the model's and not a type error
+                value = {} if name == "trace" else None
+                with pytest.raises(ValidationError, match=name):
+                    MetaBuilderResult(**{name: value})
 
     def test_success_is_derived_from_the_status(self):
         assert MetaBuilderResult().success is True

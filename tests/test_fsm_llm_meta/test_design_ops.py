@@ -653,17 +653,18 @@ class TestRefusals:
         }
         return apply_ops(spec, [edge])
 
-    @pytest.mark.parametrize("value", [18, "18", "18.0", " 18 ", 18.0])
-    def test_a_numeric_gate_written_another_way_is_a_duplicate(self, value):
-        # the decompiled spec holds the number 18, the model answers text (A7 of plan d8354ea3)
-        spec = self._gated_spec(">=", 18)
-        result = self._again(spec, ">=", value)
-        assert result.errors == ()
-        assert result.already == (
-            "op #0 (add_transition): the edge from 'start' to 'done' with that gate "
-            "is already in the FSM; not added again",
-        )
-        assert result.applied == 0 and result.spec == spec
+    def test_a_numeric_gate_written_another_way_is_a_duplicate(self, subtests):
+        for value in [18, "18", "18.0", " 18 ", 18.0]:
+            with subtests.test(value=value):
+                # the decompiled spec holds the number 18, the model answers text (A7 of plan d8354ea3)
+                spec = self._gated_spec(">=", 18)
+                result = self._again(spec, ">=", value)
+                assert result.errors == ()
+                assert result.already == (
+                    "op #0 (add_transition): the edge from 'start' to 'done' with that gate "
+                    "is already in the FSM; not added again",
+                )
+                assert result.applied == 0 and result.spec == spec
 
     def test_an_in_gate_with_other_spacing_is_a_duplicate(self):
         spec = self._gated_spec("in", "a,b")

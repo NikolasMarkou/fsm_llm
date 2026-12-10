@@ -160,9 +160,8 @@ class TestRequestContainment:
 
 
 class TestNoCall:
-    @pytest.mark.parametrize(
-        "diagnoses",
-        [
+    def test_nothing_to_patch_makes_no_call(self, subtests):
+        for diagnoses in [
             [],
             [_diag(NPF, "", ())],
             [_diag(NPF), _diag(NPF, "qq_ask")],
@@ -170,12 +169,11 @@ class TestNoCall:
             [_diag(state="abort")],
             [_diag(state="")],
             [_diag("made-up-code")],
-        ],
-    )
-    def test_nothing_to_patch_makes_no_call(self, diagnoses):
-        llm = ScriptedLLM([])
-        assert propose_patch(diagnoses, _definition(), POLICY, llm) == []
-        assert llm.requests == []
+        ]:
+            with subtests.test(diagnoses=diagnoses):
+                llm = ScriptedLLM([])
+                assert propose_patch(diagnoses, _definition(), POLICY, llm) == []
+                assert llm.requests == []
 
     def test_every_non_npf_code_asks(self):
         for code in (c for c in DIAGNOSIS_CODES if c != NPF):
@@ -188,9 +186,8 @@ class TestNoCall:
 
 
 class TestReplies:
-    @pytest.mark.parametrize(
-        "reply",
-        [
+    def test_anything_unreadable_is_an_empty_patch(self, subtests):
+        for reply in [
             CompletionResponse(kind="final", text=GOOD, finish_reason="length"),
             CompletionResponse(kind="malformed"),
             CompletionResponse(kind="final", text=None),
@@ -204,11 +201,10 @@ class TestReplies:
             json.dumps({"patch": None}),
             "42",
             "[[[",
-        ],
-    )
-    def test_anything_unreadable_is_an_empty_patch(self, reply):
-        ops, _ = _ask(reply)
-        assert ops == []
+        ]:
+            with subtests.test(reply=reply):
+                ops, _ = _ask(reply)
+                assert ops == []
 
     def test_a_fenced_reply_is_read(self):
         assert _ask(f"```json\n{GOOD}\n```")[0] == OPS
@@ -366,9 +362,8 @@ def _fail(rig: Rig, n: int) -> None:
 
 
 class TestDecide:
-    @pytest.mark.parametrize(
-        ("parent", "child", "code"),
-        [
+    def test_the_rule_as_a_table(self, subtests):
+        for parent, child, code in [
             ((0, 0), (2, 2), "promote"),
             ((1, 0), (1, 1), "promote"),
             ((2, 1), (2, 2), "promote"),
@@ -381,10 +376,9 @@ class TestDecide:
             ((0, 2), (2, 1), "promote"),
             ((0, 2), (2, 0), "regressed"),
             ((), (), "no-improvement"),
-        ],
-    )
-    def test_the_rule_as_a_table(self, parent, child, code):
-        assert decide(parent, child) == code
+        ]:
+            with subtests.test(parent=parent, child=child, code=code):
+                assert decide(parent, child) == code
 
     def test_every_code_it_returns_is_a_promotion_code(self):
         for parent in ((0,), (1,), (2,)):

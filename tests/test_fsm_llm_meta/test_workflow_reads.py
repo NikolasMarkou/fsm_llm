@@ -259,11 +259,12 @@ class TestWhatTheModelIsAsked:
         assert "lists input too" in text
         assert "ONE earlier" not in text
 
-    @pytest.mark.parametrize(
-        "bad", [{"reads": 3}, {"reads": [1]}, {"reads": {"a": "b"}}]
-    )
     def test_a_reads_that_is_neither_text_nor_a_list_of_text_is_refused(
-        self, bad: dict[str, Any]
+        self, subtests
     ) -> None:
-        with pytest.raises(Exception, match="reads"):
-            _WorkflowSpec.model_validate({"steps": [{"id": "a", "run": "x", **bad}]})
+        for bad in [{"reads": 3}, {"reads": [1]}, {"reads": {"a": "b"}}]:
+            with subtests.test(bad=bad):
+                with pytest.raises(Exception, match="reads"):
+                    _WorkflowSpec.model_validate(
+                        {"steps": [{"id": "a", "run": "x", **bad}]}
+                    )

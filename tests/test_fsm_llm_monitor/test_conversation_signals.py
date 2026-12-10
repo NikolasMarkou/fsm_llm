@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
 from fastapi.testclient import TestClient
 
 from fsm_llm import API
@@ -68,9 +67,8 @@ class TestClassificationAndCutOff:
         assert (snap.classification_results, snap.cut_off) == (None, None)
         assert snap.transition_classification is None
 
-    @pytest.mark.parametrize(
-        ("record", "expected"),
-        [
+    def test_the_cut_off_record_is_shaped_and_capped(self, subtests):
+        for record, expected in [
             ("oops", None),
             ({"reply": "yes"}, {"reply": False, "fields": []}),
             ({"fields": "abc"}, {"reply": False, "fields": []}),
@@ -79,13 +77,12 @@ class TestClassificationAndCutOff:
                 {"reply": False, "fields": [f"f{i}" for i in range(20)]},
             ),
             ({"fields": ["x" * 300]}, {"reply": False, "fields": ["x" * 100]}),
-        ],
-    )
-    def test_the_cut_off_record_is_shaped_and_capped(self, record, expected):
-        api, cid, ctx = _started()
-        ctx.data["_cut_off"] = record
-        snap = snapshot_from_api(api, cid)
-        assert snap is not None and snap.cut_off == expected
+        ]:
+            with subtests.test(record=record, expected=expected):
+                api, cid, ctx = _started()
+                ctx.data["_cut_off"] = record
+                snap = snapshot_from_api(api, cid)
+                assert snap is not None and snap.cut_off == expected
 
     def test_the_conversation_route_carries_them(self):
         api, cid, ctx = _started()
