@@ -175,11 +175,14 @@ def _timer_row(work_dir: Path) -> dict[str, Any]:
     from fsm_llm.workflows import TimerStep, WorkflowStatus
 
     async def expire(engine: Any, instance_id: str) -> None:
+        # Wait for the END of the run, never for the end of the wait: the instance is RUNNING again as
+        # soon as the timer fires, while the step after it still runs on a worker thread, and how far
+        # it got when this poll looks depends on the platform (Windows 3.11 reads it half done).
         for _ in range(2000):
-            if engine.get_instance(instance_id).status != WorkflowStatus.WAITING:
+            if engine.get_instance(instance_id).status == WorkflowStatus.COMPLETED:
                 return
             await asyncio.sleep(0.001)
-        raise AssertionError("the zero delay timer never fired")
+        raise AssertionError("the zero delay timer never ran the workflow to its end")
 
     timer = TimerStep(step_id="pause", name="pause", delay_seconds=0, next_step_id="n")
     record = _run(_flow(timer, _note("n", "after the timer")), {}, expire)

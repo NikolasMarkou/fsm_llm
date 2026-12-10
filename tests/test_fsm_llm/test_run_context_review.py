@@ -108,12 +108,22 @@ class TestALedgerStopIsDecidedByIdentity:
         assert refused.detail["shared_budget"] == "steps"
         assert refused.detail["limit"] == 2
 
-    def test_an_agent_executable_reads_the_ledger_only_from_its_refusal(self) -> None:
+    def test_an_agent_executable_reads_the_ledger_only_from_its_refusal(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Kills M41: a run's own clock is called shared. Plan f2de25c6 step 5.1 (D-029): the pattern
         executable no longer maps an exception, the engine body returns the stop as a value and names the
-        shared ledger only when the ledger itself refused (``RunContext.ledger_detail``)."""
+        shared ledger only when the ledger itself refused (``RunContext.ledger_detail``).
+
+        The run loop reads the clock bound as ``time`` in ``fsm_llm.engine.api.run``; ``EveryReadLater`` is a
+        second later on every read, so the run's own seconds budget is spent on any platform (a real tiny
+        ``max_seconds`` is never spent on a clock that ticks every 15.6 ms, as on Windows before 3.13;
+        ``tests/AGENTS.md`` "Working here")."""
         from fsm_llm.engine.executables import ExecutableRegistry
         from tests import pattern_runs as pr
+        from tests.conftest import EveryReadLater, bind_api_clock
+
+        bind_api_clock(monkeypatch, EveryReadLater())
 
         registry = ExecutableRegistry()
         registry.load_sources()
@@ -124,7 +134,7 @@ class TestALedgerStopIsDecidedByIdentity:
             {"task": "t"},
             context=RunContext(
                 llm_interface=pr.ScriptedModel(),
-                max_seconds=1e-9,  # the run's own clock, a ledger with room
+                max_seconds=0.5,  # own clock, spent at the first read; ledger has room
                 budget=RunBudget(max_steps=99),
                 callables=objects,
             ),

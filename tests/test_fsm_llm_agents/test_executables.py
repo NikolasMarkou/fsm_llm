@@ -677,12 +677,19 @@ class TestBudgetsAndErrors:
         _exe("swarm").run({"task": TASK}, context=context)
         assert spy[0].kwargs["timeout_seconds"] == 3.0
 
-    def test_a_spent_run_clock_ends_aborted_budget_spent_as_a_value(self) -> None:
+    def test_a_spent_run_clock_ends_aborted_budget_spent_as_a_value(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from tests import pattern_runs as pr
+        from tests.conftest import EveryReadLater, bind_api_clock
 
+        # The run loop reads the clock bound as ``time`` in ``fsm_llm.engine.api.run``; ``EveryReadLater``
+        # is a second later on every read, so the budget is spent on any platform (a real tiny
+        # ``max_seconds`` is never spent on a 15.6 ms clock tick, as on Windows before Python 3.13).
+        bind_api_clock(monkeypatch, EveryReadLater())
         context = RunContext(
             llm_interface=pr.ScriptedModel(),
-            max_seconds=1e-9,
+            max_seconds=0.5,
             callables=_callables(tools=pr._tools()),
         )
         result = _exe("react").run({"task": TASK}, context=context)
@@ -897,9 +904,14 @@ class TestSharedContextStops:
         assert spent.detail["shared_budget"] == "steps" and small.steps_taken == 2
         assert spent.detail["budget"] == "steps"
 
-    def test_the_runs_own_clock_is_not_called_shared(self) -> None:
+    def test_the_runs_own_clock_is_not_called_shared(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from tests import pattern_runs as pr
+        from tests.conftest import EveryReadLater, bind_api_clock
 
+        # every read is later, so the 1e-9 s budget is spent on any platform clock
+        bind_api_clock(monkeypatch, EveryReadLater())
         context = RunContext(
             llm_interface=pr.ScriptedModel(),
             max_seconds=1e-9,

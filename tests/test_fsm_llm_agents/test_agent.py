@@ -946,7 +946,14 @@ class TestAdaptSelfConsistencyRuns:
 class TestStopsOfAdaptAndSelfConsistencyAreValues:
     """D-025: the stops the classes raise (``AgentTimeoutError``, ``RunCancelledError``) come back as values."""
 
-    def test_a_spent_clock_ends_self_consistency_as_budget_spent_seconds(self) -> None:
+    def test_a_spent_clock_ends_self_consistency_as_budget_spent_seconds(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from tests.conftest import EveryReadLater, bind_api_clock
+
+        # ``EveryReadLater`` is a second later on every read of the run loop's clock, so the budget is
+        # spent on any platform (a real ``1e-9`` s is never spent on a 15.6 ms tick, Windows before 3.13).
+        bind_api_clock(monkeypatch, EveryReadLater())
         agent = Agent(
             "self_consistency",
             num_samples=4,
