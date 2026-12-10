@@ -1,14 +1,16 @@
 """The run-hook seam as free functions, used by ``agents.agent.Agent`` (plan f2de25c6 step 4.1).
 
 The seam itself is documented in ``hooks`` (the positions ``before_run``, ``after_run`` and ``on_iteration``, what a
-factory returns and how a failure travels). This module holds the five steps every run driver repeats, so the two
-drivers cannot drift (D-011 of plan f2de25c6: ``Agent`` re-targets the seam, it does not copy it).
+factory returns and how a failure travels). This module holds the steps ``Agent`` takes around a run: the hooks of a position, the ``after_run`` chain, the
+scope of an attempt and the ``on_iteration`` hook (D-011 of plan f2de25c6: ``Agent`` re-targets the seam, it does
+not copy it).
 
 Interface contract:
 
-- ``hook_calls(hooks, at, context, *, skip=())``: a lazy iterator over the hooks of ``hooks`` bound at position
-  ``at`` (and, with *skip*, not named in it: the hooks a driver serves itself), each built from its registered factory when reached. *context* is a
-  zero-argument callable that makes the ``HookContext``; it is called once, and only when some hook is bound there.
+- ``hook_calls(hooks, at, context)``: a lazy iterator over the hooks of ``hooks`` bound at position ``at``
+  (not the ``NATIVE_HOOKS`` that ``Agent`` serves itself), each built from its registered factory when reached.
+  *context* is a zero-argument callable that makes the ``HookContext``; it is called once, and only when some hook
+  is bound there.
   ``AgentError`` for a factory result that is not callable.
 - ``run_after(calls)``: call each ``after_run`` hook in order; the first ``Retry`` ends the chain and is returned,
   ``None`` when every hook accepted. ``AgentError`` for any other value; an error of a hook propagates.
@@ -17,7 +19,7 @@ Interface contract:
   attempt's wall clock runs out).
 - ``hook_write(api, conversation_id, update)``: the one writer of an ``on_iteration`` hook. ``AgentError`` for an
   internal-prefixed key (the approval grant is one) or a secret-looking entry; the names only are shown.
-- ``iteration_hook(api, hooks, context, *, skip=())``: ``hook(conversation_id, step)`` that calls every ``on_iteration`` hook
+- ``iteration_hook(api, hooks, context)``: ``hook(conversation_id, step)`` that calls every ``on_iteration`` hook
   of *hooks* (each built from a new context, so a hook keeps nothing between steps) with the step number, a reader of
   the conversation data and ``hook_write``; ``None`` when no hook is bound there.
 """
@@ -27,7 +29,6 @@ from __future__ import annotations
 import time
 from collections.abc import (
     Callable,
-    Collection,
     Iterable,
     Iterator,
     Mapping,
@@ -40,6 +41,7 @@ from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables.namespaces import HANDLERS
 
+from .hooks import NATIVE_HOOKS
 from .seam import (
     RUN_ATTEMPT,
     RUN_DEADLINE,
@@ -68,11 +70,9 @@ def hook_calls(
     hooks: Iterable[HookBinding],
     at: str,
     context: Callable[[], HookContext],
-    *,
-    skip: Collection[str] = (),
 ) -> Iterator[Callable[..., Any]]:
     """The hooks bound at *at*, each built when reached from its registered factory (see the module text)."""
-    bound = [hook for hook in hooks if hook.at == at and hook.hook not in skip]
+    bound = [hook for hook in hooks if hook.at == at and hook.hook not in NATIVE_HOOKS]
     built = context() if bound else None
     for hook in bound:
         call = HANDLERS.resolve(hook.hook)(built, hook)
@@ -134,16 +134,14 @@ def iteration_hook(
     api: Any,
     hooks: Iterable[HookBinding],
     context: Callable[[], HookContext],
-    *,
-    skip: Collection[str] = (),
 ) -> Callable[[str, int], None] | None:
     """``hook(conversation_id, step)`` over the ``on_iteration`` hooks, or ``None`` with none bound."""
-    bound = [h for h in hooks if h.at == ON_ITERATION and h.hook not in skip]
+    bound = [h for h in hooks if h.at == ON_ITERATION and h.hook not in NATIVE_HOOKS]
     if not bound:
         return None
 
     def run(conversation_id: str, step: int) -> None:
-        for call in hook_calls(bound, ON_ITERATION, context, skip=skip):
+        for call in hook_calls(bound, ON_ITERATION, context):
             call(
                 step,
                 partial(api.get_data, conversation_id),

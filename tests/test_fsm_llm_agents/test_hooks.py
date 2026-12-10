@@ -76,7 +76,6 @@ class TestOnIterationRunsAfterTheBaseStep:
             MagicMock(),
             [],
             lambda: built.append(HookContext()) or built[-1],
-            skip=hook_lib.NATIVE_HOOKS,
         )
 
         assert hook is None

@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from fsm_llm.core.definitions.executable_pattern import HookBinding
 
 #: The two hooks ``agents.agent.Agent`` serves natively (``agent_verdict``, ``Agent._held_stop``); every other hook
-#: runs through the seam of ``run_hooks.drive`` (``skip=NATIVE_HOOKS``).
+#: runs through the seam of ``run_hooks.drive``.
 RAISE_HOOK = "agents.raise_run_ending_error"
 REWOO_CUT_OFF_HOOK = "agents.rewoo_cut_off_answer"
 NATIVE_HOOKS = frozenset({RAISE_HOOK, REWOO_CUT_OFF_HOOK})

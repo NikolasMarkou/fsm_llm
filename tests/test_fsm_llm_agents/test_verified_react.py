@@ -8,7 +8,6 @@ import pytest
 
 from fsm_llm.agents import Agent, ToolRegistry, tool
 from fsm_llm.agents.run_hooks.drive import iteration_hook
-from fsm_llm.agents.run_hooks.hooks import NATIVE_HOOKS
 
 
 @tool
@@ -35,9 +34,7 @@ def _agent(max_verify_retries=1, **settings):
 
 def _between_steps(agent, api):
     """The before-step hook the run hooks of *agent* make (``None`` with no ``on_iteration`` hook bound)."""
-    return iteration_hook(
-        api, agent.envelope.body.run.hooks, agent._hook_context, skip=NATIVE_HOOKS
-    )
+    return iteration_hook(api, agent.envelope.body.run.hooks, agent._hook_context)
 
 
 class TestConstruction:

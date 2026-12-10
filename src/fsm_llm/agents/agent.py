@@ -128,7 +128,6 @@ from fsm_llm.agents.run_hooks.drive import (
 )
 from fsm_llm.agents.run_hooks.hooks import (
     MEMORY_CALLABLE,
-    NATIVE_HOOKS,
     RAISE_HOOK,
     hook_callables,
 )
@@ -438,7 +437,6 @@ class Agent(
             self.envelope.body.run.hooks,
             BEFORE_RUN,
             self._hook_context,
-            skip=NATIVE_HOOKS,
         ):
             task = call(task)
         return task
@@ -513,7 +511,6 @@ class Agent(
                 self.envelope.body.run.hooks,
                 AFTER_RUN,
                 lambda: hooks,
-                skip=NATIVE_HOOKS,
             )
         )
 
@@ -611,9 +608,7 @@ class Agent(
                 api.register_handler(handler)
             self._register_lifecycle_handlers(api, agent_type)
             upkeep = graph_upkeep(api, envelope, hitl=self.hitl, scope=self._scope)
-            hooked = iteration_hook(
-                api, envelope.body.run.hooks, self._hook_context, skip=NATIVE_HOOKS
-            )
+            hooked = iteration_hook(api, envelope.body.run.hooks, self._hook_context)
             if hooked is None:
                 return upkeep
 
