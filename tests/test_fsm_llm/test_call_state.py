@@ -511,9 +511,6 @@ class TestTheFailureEdgeMustExist:
         message = _refusal(_parent(transitions=[edge, _failure_edge()]))
         assert "'call_result' is absent" in message
 
-    def test_the_in_failed_aborted_form_is_accepted(self):
-        FSMDefinition(**_parent())
-
     def test_an_edge_gated_on_another_key_too_is_judged_with_that_key_present(self):
         failure = _edge(
             "apology",

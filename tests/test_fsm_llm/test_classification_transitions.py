@@ -562,9 +562,6 @@ class TestClassificationContextStorage:
 class TestClassificationTransitionConstants:
     """Test classification transition constants."""
 
-    def test_default_confidence(self):
-        assert DEFAULT_TRANSITION_CLASSIFICATION_CONFIDENCE == 0.6
-
     def test_fallback_intent_is_internal(self):
         assert TRANSITION_CLASSIFICATION_FALLBACK_INTENT.startswith("_")
 

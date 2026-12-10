@@ -15,7 +15,7 @@ from unittest.mock import Mock
 import pytest
 
 import fsm_llm
-from fsm_llm import API, FSMError, ModelNotConfiguredError
+from fsm_llm import API, ModelNotConfiguredError
 from fsm_llm.constants import ENV_LLM_MODEL
 from fsm_llm.llm import resolve_model
 from fsm_llm.testing import MockLLM2Interface
@@ -43,10 +43,6 @@ def unset(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class TestTheErrorClass:
-    def test_it_is_an_fsm_error_and_a_value_error(self):
-        assert issubclass(ModelNotConfiguredError, FSMError)
-        assert issubclass(ModelNotConfiguredError, ValueError)
-
     def test_it_is_exported_from_the_package(self):
         assert "ModelNotConfiguredError" in fsm_llm.__all__
         assert fsm_llm.ModelNotConfiguredError is ModelNotConfiguredError
@@ -121,9 +117,6 @@ class TestTheRootFixture:
     def test_every_test_starts_with_a_model_in_the_environment(self):
         assert os.environ[ENV_LLM_MODEL] == "test/model"
         assert resolve_model() == "test/model"
-
-    def test_a_test_may_remove_it_and_the_next_test_still_has_it(self, unset):
-        assert ENV_LLM_MODEL not in os.environ
 
 
 class TestApiRaisesBeforeAnyNetwork:

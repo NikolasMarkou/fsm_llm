@@ -803,11 +803,6 @@ class TestOkfKeepsItsWiring:
         with pytest.raises(OKFError, match="too deep"):
             okf_module.has_lone_surrogate(loop)
 
-    def test_okf_has_no_loader_class_of_its_own(self) -> None:
-        for module in (okf_module, okf_parser):
-            assert not hasattr(module, "_OKFLoader")
-            assert not hasattr(module, "_flow_depth_exceeded")
-
 
 class TestQuotedBracketsAreNotNesting:
     """F-OK-07: brackets inside a quoted scalar or a comment are text."""

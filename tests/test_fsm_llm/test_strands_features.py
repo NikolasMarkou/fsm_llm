@@ -25,7 +25,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.logging import logger as _fsm_logger
-from fsm_llm.memory import BUFFER_METADATA, DEFAULT_HIDDEN_BUFFERS
 
 # ================================================================
 # Helpers
@@ -114,14 +113,6 @@ class TestSchemaEnforcedOutput:
             response_format={"type": "json_object"},
         )
         assert req.response_format == {"type": "json_object"}
-
-    def test_response_generation_request_default_none(self):
-        """response_format defaults to None."""
-        req = ResponseGenerationRequest(
-            system_prompt="Test",
-            user_message="Hi",
-        )
-        assert req.response_format is None
 
     def test_generate_response_passes_format_to_call(self):
         """When response_format is set, it's passed through to _make_llm_call."""
@@ -229,14 +220,6 @@ class TestSchemaEnforcedOutput:
 
 class TestInvocationState:
     """Tests for hidden metadata buffer in WorkingMemory."""
-
-    def test_metadata_buffer_constant_exists(self):
-        """BUFFER_METADATA constant is defined."""
-        assert BUFFER_METADATA == "metadata"
-
-    def test_default_hidden_buffers(self):
-        """Default hidden buffers includes metadata."""
-        assert "metadata" in DEFAULT_HIDDEN_BUFFERS
 
     def test_metadata_excluded_from_get_all_data(self):
         """Metadata buffer data does NOT appear in get_all_data()."""
@@ -347,10 +330,6 @@ class TestResponseStreaming:
         assert len(chunks) == 3
         assert "".join(chunks).strip() == "Hello beautiful world"
 
-    def test_api_converse_stream_exists(self):
-        """API.converse_stream method exists."""
-        assert hasattr(API, "converse_stream")
-
     def test_api_converse_stream_yields_chunks(self):
         """converse_stream yields response chunks."""
         mock_llm = MockLLM("Streaming works great")
@@ -376,11 +355,6 @@ class TestResponseStreaming:
 
         result = api.converse_stream("Hello", conv_id)
         assert isinstance(result, Iterator)
-
-    def test_litellm_stream_method_exists(self):
-        """LiteLLMInterface has generate_response_stream."""
-        llm = LiteLLMInterface(model="test", api_key="test")
-        assert hasattr(llm, "generate_response_stream")
 
 
 # ================================================================

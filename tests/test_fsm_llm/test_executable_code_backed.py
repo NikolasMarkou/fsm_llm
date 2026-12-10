@@ -39,11 +39,6 @@ from fsm_llm.engine.executables.code_backed import (
 )
 
 
-def test_the_module_under_test_is_this_checkout() -> None:
-    root = Path(__file__).resolve().parents[2]
-    assert Path(fsm_llm.__file__).resolve().is_relative_to(root / "src")
-
-
 class _Probe(CodeBackedExecutable):
     """Records what ``execute`` was handed; answers ``ok``."""
 

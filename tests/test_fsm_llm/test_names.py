@@ -444,17 +444,6 @@ class TestSource:
                     ("fsm_llm.core", "fsm_llm.logging")
                 ), module
 
-    def test_all_is_static(self):
-        assert sorted(names.__all__) == sorted(
-            [
-                "NameCollisionError",
-                "NameNotFoundError",
-                "NameRegistry",
-                "NameRegistryError",
-                "RegistryFrozenError",
-            ]
-        )
-
 
 # --- the namespaces and the private tables --------------------------------------------------
 

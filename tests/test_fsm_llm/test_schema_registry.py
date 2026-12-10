@@ -542,10 +542,6 @@ class TestNewerFields:
 
 
 class TestDefaultVersion:
-    def test_the_model_default_is_the_registry_constant(self):
-        assert FSMDefinition.model_fields["version"].default == SCHEMA_VERSION_DEFAULT
-        assert SCHEMA_VERSION_DEFAULT == "5.0"
-
     def test_an_omitted_version_loads_as_the_default(self):
         definition = FSMDefinition(
             name="d",

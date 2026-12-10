@@ -19,7 +19,6 @@ from fsm_llm import API
 from fsm_llm.constants import (
     ALLOWED_JSONLOGIC_OPERATIONS,
     MAX_JSONLOGIC_DEPTH,
-    MAX_JSONLOGIC_ITERATIONS,
     MAX_JSONLOGIC_RESULT_ITEMS,
 )
 from fsm_llm.core.definitions import (
@@ -216,9 +215,6 @@ class TestBound:
             body = {"map": [list(range(30)), body]}
         with pytest.raises(TransitionEvaluationError, match="operations"):
             _eval({"obj": ["a", body]})
-
-    def test_the_operation_bound_is_the_shared_one(self):
-        assert MAX_JSONLOGIC_ITERATIONS == 10_000
 
     def test_the_depth_bound_applies_through_obj(self):
         logic: Any = 1

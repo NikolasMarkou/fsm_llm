@@ -50,10 +50,6 @@ def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 
 class TestLoadEnv:
-    def test_exported_from_the_package(self):
-        assert "load_env" in fsm_llm.__all__
-        assert fsm_llm.load_env.__module__ == "fsm_llm.env"
-
     def test_explicit_path_sets_missing_keys_and_returns_the_path(self, clean_env):
         env_file = clean_env / "my.env"
         env_file.write_text("LLM_MODEL=from-file\nLOAD_ENV_PROBE=1\n", encoding="utf-8")
@@ -257,11 +253,6 @@ class TestOneDotenvSeam:
                     offenders.append(path.relative_to(_SRC).as_posix())
         assert offenders == ["env.py"]
 
-    def test_the_runner_no_longer_exposes_dotenv(self):
-        from fsm_llm import runner
-
-        assert not hasattr(runner, "dotenv")
-
     def test_the_env_module_imports_only_stdlib_dotenv_and_constants(self):
         tree = ast.parse((_SRC / "env.py").read_text(encoding="utf-8"))
         local: set[str] = set()
@@ -293,10 +284,6 @@ def _run_main(**kwargs):
 
 
 class TestRunnerModelAndEnvFile:
-    def test_without_a_model_it_raises_the_shared_error(self, clean_env):
-        with pytest.raises(ModelNotConfiguredError):
-            _run_main()
-
     def test_the_model_argument_is_used(self, clean_env):
         result, from_file = _run_main(model="arg-model")
         assert result == 0

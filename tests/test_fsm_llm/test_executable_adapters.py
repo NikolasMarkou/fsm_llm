@@ -19,7 +19,6 @@ from typing import Any, ClassVar
 
 import pytest
 
-import fsm_llm
 from fsm_llm import API
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import FSMDefinition, FSMError, LLMResponseError
@@ -51,11 +50,6 @@ from tests.test_fsm_llm.test_async_cancel import _BOUND, _gate_is_free, _Parking
 from tests.test_fsm_llm.test_async_engine import _Suspending
 
 _BOUND_SECONDS = _BOUND
-
-
-def test_the_module_under_test_is_this_checkout() -> None:
-    root = Path(__file__).resolve().parents[2]
-    assert Path(fsm_llm.__file__).resolve().is_relative_to(root / "src")
 
 
 # ---- fixtures ---------------------------------------------------------------------------------

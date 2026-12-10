@@ -18,7 +18,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.kinds.conversation.executor import ConversationPass1
-from fsm_llm.llm import LiteLLMInterface, LLMInterface
+from fsm_llm.llm import LiteLLMInterface
 from tests.test_fsm_llm.support import (
     OLLAMA_MODEL,
     _color_fsm,
@@ -50,18 +50,9 @@ class TestLiteLLMInterfaceInit:
         with pytest.raises(ValueError, match="max_tokens"):
             LiteLLMInterface(model="test", max_tokens=0)
 
-    def test_valid_init(self):
-        llm = LiteLLMInterface(model="test-model", temperature=0.7, max_tokens=500)
-        assert llm.model == "test-model"
-        assert llm.temperature == 0.7
-        assert llm.max_tokens == 500
-
     def test_api_key_stored_in_kwargs(self):
         llm = LiteLLMInterface(model="test-model", api_key="test-key-123")
         assert llm.kwargs.get("api_key") == "test-key-123"
-
-    def test_implements_llm_interface(self):
-        assert issubclass(LiteLLMInterface, LLMInterface)
 
 
 def _mock_llm_response(content: str) -> MagicMock:

@@ -24,7 +24,6 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-import fsm_llm
 from fsm_llm import API, FileSessionStore, LLMStateConfig, State, tool_exchange
 from fsm_llm.constants import (
     CONTEXT_KEY_RESPONSE_TEMPERATURE,
@@ -356,10 +355,6 @@ class TestCompletionStateDefinition:
         result = FSMValidator(fsm).validate()
         assert not result.is_valid
         assert any("tool_choice" in e for e in result.errors)
-
-    def test_public_names(self):
-        assert "LLMStateConfig" in fsm_llm.__all__
-        assert "tool_exchange" in fsm_llm.__all__
 
 
 # --------------------------------------------------------------

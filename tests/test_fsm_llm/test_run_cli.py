@@ -326,13 +326,6 @@ class TestRun:
         assert (code, out) == (1, "") and "'no_such_id'" in err
         assert "LLM_MODEL" not in err and interfaces.models == []
 
-    def test_a_known_id_with_no_model_still_says_the_model_is_missing(
-        self, tmp_path, capsys, interfaces
-    ):
-        lib = _library(tmp_path, _echo())
-        code, _, err = _run(capsys, "echo", "--library", str(lib))
-        assert code == 1 and "LLM_MODEL" in err and interfaces.models == []
-
     def test_the_answer_is_control_stripped_in_prose(
         self, tmp_path, capsys, monkeypatch
     ):

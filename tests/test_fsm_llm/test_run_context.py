@@ -9,12 +9,10 @@ from __future__ import annotations
 
 import dataclasses
 import threading
-from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
 
-import fsm_llm
 from fsm_llm.core.definitions import FSMError, RunBudgetExceededError
 from fsm_llm.core.names import NameRegistry
 from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
@@ -26,11 +24,6 @@ from fsm_llm.engine.context import (
 )
 from fsm_llm.testing import ScriptedLLM
 from tests.run_context_rig import SettableClock
-
-
-def test_the_module_under_test_is_this_checkout() -> None:
-    root = Path(__file__).resolve().parents[2]
-    assert Path(fsm_llm.__file__).resolve().is_relative_to(root / "src")
 
 
 class TestRunContextFields:

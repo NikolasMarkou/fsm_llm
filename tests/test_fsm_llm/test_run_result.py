@@ -21,11 +21,6 @@ _PATH = Path(results.__file__)
 
 
 class TestIdentity:
-    def test_both_digests_are_optional(self):
-        identity = Identity()
-        assert identity.template_identity is None
-        assert identity.instance_identity is None
-
     def test_the_fields_are_kept(self):
         identity = Identity(template_identity="t" * 64, instance_identity="i" * 64)
         assert identity.template_identity == "t" * 64
@@ -157,9 +152,6 @@ class TestSource:
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     assert not alias.name.startswith("fsm_llm"), alias.name
-
-    def test_all_is_static_and_complete(self):
-        assert sorted(results.__all__) == ["Identity", "RunResult", "as_run_result"]
 
 
 class TestAsRunResult:

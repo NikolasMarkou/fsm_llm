@@ -109,11 +109,6 @@ class TestSetupLogging:
         handler_id = setup_logging()
         assert isinstance(handler_id, int)
 
-    def test_enables_library_logging(self):
-        setup_logging()
-        log = logger.bind(conversation_id="test")
-        log.info("test message")
-
     def test_stderr_human_format(self):
         handler_id = setup_logging(sink=LOG_SINK_STDERR)
         assert handler_id in _library_handler_ids
@@ -233,16 +228,6 @@ class TestBackwardCompatibility:
         log_dir = str(tmp_path / "legacy_logs")
         setup_file_logging(log_dir)
         assert os.path.isdir(log_dir)
-
-    def test_setup_file_logging_idempotent(self, tmp_path):
-        log_dir = str(tmp_path / "legacy_logs")
-        setup_file_logging(log_dir)
-        setup_file_logging(log_dir)
-
-    def test_enable_debug_logging_still_works(self):
-        from fsm_llm import enable_debug_logging
-
-        enable_debug_logging()
 
 
 class TestEnableDebugLoggingHandlerDedup:

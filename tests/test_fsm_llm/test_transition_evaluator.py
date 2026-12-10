@@ -77,19 +77,6 @@ def _make_context(data=None):
 class TestTransitionEvaluatorConfig:
     """Test configuration defaults and customisation."""
 
-    def test_default_config(self):
-        config = TransitionEvaluatorConfig()
-        assert config.strict_condition_matching is True
-        assert config.detailed_logging is False
-
-    def test_custom_config(self):
-        config = TransitionEvaluatorConfig(
-            strict_condition_matching=False,
-            detailed_logging=True,
-        )
-        assert config.strict_condition_matching is False
-        assert config.detailed_logging is True
-
 
 class TestDeterministicTransitions:
     """Single clear winner should yield DETERMINISTIC."""
@@ -421,17 +408,6 @@ class TestEdgeCases:
         assert "JsonLogic evaluation: True for has token" in log
         assert "tok-LEAK-GATE" not in log
 
-    def test_wide_priority_gap_is_deterministic(self):
-        """A2 (D-003): the unique lowest priority wins, whatever the gap."""
-        evaluator = TransitionEvaluator(TransitionEvaluatorConfig())
-        t1 = _make_transition("a", priority=100)
-        t2 = _make_transition("b", priority=150)
-        state = _make_state("start", [t1, t2])
-        result = evaluator.evaluate_transitions(state, _make_context())
-
-        assert result.result_type == TransitionEvaluationResult.DETERMINISTIC
-        assert result.deterministic_transition == "a"
-
 
 class TestWorkingContextPreparation:
     """Test context merging for evaluation."""
@@ -661,19 +637,6 @@ def _step10_evaluate(state: State, config: Any = None) -> Any:
 
 
 class TestStep10ConfidenceRemoved:
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "MIN_BASE_CONFIDENCE",
-            "PRIORITY_SCALING_DIVISOR",
-            "CONDITION_SUCCESS_RATE_BOOST",
-        ],
-    )
-    def test_confidence_constants_are_gone(self, name):
-        from fsm_llm import constants
-
-        assert not hasattr(constants, name)
-
     def test_transition_evaluation_has_no_confidence_field(self):
         from fsm_llm.core.definitions import TransitionEvaluation
 

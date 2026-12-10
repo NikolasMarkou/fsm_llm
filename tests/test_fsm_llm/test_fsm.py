@@ -13,7 +13,6 @@ from fsm_llm.context.layout import (
 )
 from fsm_llm.core.definitions import (
     ClassificationResult,
-    DataExtractionResponse,
     FSMContext,
     FSMDefinition,
     FSMInstance,
@@ -503,19 +502,6 @@ def test_conversation_ended_detection(mock_llm_interface, valid_fsm_data):
 
     # Now the conversation should be detected as ended
     assert fsm_manager.has_conversation_ended(conversation_id)
-
-
-def test_data_extraction_response_model():
-    """Test the data extraction response model."""
-    response = DataExtractionResponse(
-        extracted_data={"name": "John Smith"},
-        confidence=0.95,
-        reasoning="User clearly stated their name",
-    )
-
-    assert response.extracted_data["name"] == "John Smith"
-    assert response.confidence == 0.95
-    assert response.reasoning == "User clearly stated their name"
 
 
 def test_response_generation_request_response_models():

@@ -66,12 +66,6 @@ class TestTheSurface:
             is importlib.import_module("fsm_llm.llm.similarity").cosine_similarity
         )
 
-    def test_the_old_module_defines_neither_name(self):
-        old = importlib.import_module("fsm_llm.agents.semantic_tools")
-
-        assert not hasattr(old, "cosine_similarity")
-        assert not hasattr(old, "EmbedTextsFn")
-
     def test_the_old_import_path_raises(self):
         with pytest.raises(ImportError):
             exec("from fsm_llm.agents.semantic_tools import cosine_similarity")

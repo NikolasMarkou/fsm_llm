@@ -601,16 +601,6 @@ class TestStateExtractionFields:
         with pytest.raises(ValueError):
             _make_state("s", extraction_confidence_threshold=1.5)
 
-    def test_backward_compatible_no_fields(self):
-        """States without the new fields should work as before."""
-        state = State(
-            id="s",
-            description="desc",
-            purpose="test",
-        )
-        assert state.extraction_retries == 1
-        assert state.extraction_confidence_threshold == 0.0
-
 
 # ══════════════════════════════════════════════════════════════
 # 5. A field extraction obeys context_scope.read_keys

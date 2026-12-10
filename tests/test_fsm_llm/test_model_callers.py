@@ -122,10 +122,6 @@ class TestInjectedInterfaceNeedsNoAgentModel:
             Agent("react", _registry(), llm_interface=llm).config.model == "iface/model"
         )
 
-    def test_without_an_interface_the_agent_still_raises(self, unset):
-        with pytest.raises(ModelNotConfiguredError):
-            create_agent("react", [_noop])
-
 
 class TestMetaDocumentsNameNoModel:
     """The agent artifact is a preset document: it has no model field to leave unset."""

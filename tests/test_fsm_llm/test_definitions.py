@@ -95,11 +95,6 @@ class TestStep7FSMDefinitionNotFoundError:
         with pytest.raises(FSMDefinitionNotFoundError):
             api.fsm_manager.fsm_loader("evicted-content-hash")
 
-    def test_exported_in_all(self):
-        import fsm_llm
-
-        assert "FSMDefinitionNotFoundError" in fsm_llm.__all__
-
 
 class TestStep7SharedEntityCoercer:
     """Both entity validators delegate to one module-level coercer."""

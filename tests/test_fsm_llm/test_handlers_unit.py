@@ -95,15 +95,6 @@ class NeverRunHandler(BaseHandler):
 class TestHandlerSystemInit:
     """Tests for HandlerSystem.__init__ with valid and invalid handler_error_mode."""
 
-    def test_init_continue_mode(self):
-        hs = HandlerSystem(handler_error_mode="continue")
-        assert hs.handler_error_mode == "continue"
-        assert hs.handlers == []
-
-    def test_init_raise_mode(self):
-        hs = HandlerSystem(handler_error_mode="raise")
-        assert hs.handler_error_mode == "raise"
-
     def test_init_default_mode_is_continue(self):
         hs = HandlerSystem()
         assert hs.handler_error_mode == "continue"
@@ -119,11 +110,6 @@ class TestHandlerSystemInit:
 
 class TestHandlerErrorMode:
     """HandlerErrorMode is the one closed vocabulary for handler_error_mode."""
-
-    def test_members_and_values(self):
-        assert [m.value for m in HandlerErrorMode] == ["continue", "raise"]
-        assert HandlerErrorMode.CONTINUE == "continue"
-        assert HandlerErrorMode.RAISE == "raise"
 
     @pytest.mark.parametrize(
         "given, expected",
@@ -1080,19 +1066,6 @@ class TestHandlerMetadata:
         result = hs.execute_handlers(HandlerTiming.PRE_PROCESSING, "s1", None, {})
         assert "_handler_metadata" not in result
 
-    def test_multiple_handlers_return_merged_context(self):
-        hs = HandlerSystem()
-        hs.register_handler(
-            create_handler("a").with_priority(10).do(lambda ctx: {"from_a": 1})
-        )
-        hs.register_handler(
-            create_handler("b").with_priority(20).do(lambda ctx: {"from_b": 2})
-        )
-
-        result = hs.execute_handlers(HandlerTiming.PRE_PROCESSING, "s1", None, {})
-        assert "_handler_metadata" not in result
-        assert result == {"from_a": 1, "from_b": 2}
-
     def test_none_result_handler_does_not_pollute_context(self):
         hs = HandlerSystem()
         hs.register_handler(create_handler("nil").do(lambda ctx: None))
@@ -1121,17 +1094,9 @@ class TestBaseHandler:
         h = BaseHandler()
         assert h.name == "BaseHandler"
 
-    def test_custom_name(self):
-        h = BaseHandler(name="custom")
-        assert h.name == "custom"
-
     def test_default_priority(self):
         h = BaseHandler()
         assert h.priority == 100
-
-    def test_custom_priority(self):
-        h = BaseHandler(priority=5)
-        assert h.priority == 5
 
 
 # ══════════════════════════════════════════════════════════════

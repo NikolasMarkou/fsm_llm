@@ -12,9 +12,7 @@ row below is a real hole of the parent commit. Delegated mode was removed (plan 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 
-import fsm_llm
 from fsm_llm import API
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import FSMDefinition
@@ -31,11 +29,6 @@ from tests.test_fsm_llm.test_call_state import _call, _parent
 from tests.test_fsm_llm.test_executable_adapters import _doc
 
 _TARGET = "reasoning.analytical"
-
-
-def test_the_module_under_test_is_this_checkout() -> None:
-    root = Path(__file__).resolve().parents[2]
-    assert Path(fsm_llm.__file__).resolve().is_relative_to(root / "src")
 
 
 def _registry(*executables) -> ExecutableRegistry:

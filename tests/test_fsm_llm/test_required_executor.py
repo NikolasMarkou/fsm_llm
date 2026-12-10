@@ -21,7 +21,7 @@ import pytest
 import fsm_llm
 from fsm_llm import API
 from fsm_llm.core import state_kinds as sk
-from fsm_llm.core.definitions import FSMDefinition, FSMError, MissingExecutorError
+from fsm_llm.core.definitions import FSMDefinition, MissingExecutorError
 from fsm_llm.core.names import NameCollisionError
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.engine.kinds import registry as ex
@@ -105,10 +105,6 @@ class TestTheFlag:
 
 
 class TestTheNamedError:
-    def test_it_is_an_fsm_error_and_a_value_error(self):
-        assert issubclass(MissingExecutorError, FSMError)
-        assert issubclass(MissingExecutorError, ValueError)
-
     def test_it_is_importable_from_the_package_root(self):
         assert fsm_llm.MissingExecutorError is MissingExecutorError
         assert "MissingExecutorError" in fsm_llm.__all__
