@@ -208,29 +208,32 @@ class TestMembers:
         with pytest.raises(ValueError, match="llm failure code"):
             LlmFailureCode.from_string("http_500")
 
-    @pytest.mark.parametrize("enum", _ENUMS)
-    def test_members_are_snake_case_with_upper_names(self, enum):
-        for member in enum:
-            assert member.name == member.name.upper()
-            assert member.value == member.name.lower()
+    def test_members_are_snake_case_with_upper_names(self, subtests):
+        for enum in _ENUMS:
+            with subtests.test(enum=enum):
+                for member in enum:
+                    assert member.name == member.name.upper()
+                    assert member.value == member.name.lower()
 
 
 class TestFromString:
-    @pytest.mark.parametrize("enum", _ENUMS)
-    def test_accepts_members_and_exact_strings(self, enum):
-        for member in enum:
-            assert enum.from_string(member) is member
-            assert enum.from_string(member.value) is member
+    def test_accepts_members_and_exact_strings(self, subtests):
+        for enum in _ENUMS:
+            with subtests.test(enum=enum):
+                for member in enum:
+                    assert enum.from_string(member) is member
+                    assert enum.from_string(member.value) is member
 
-    @pytest.mark.parametrize("enum", _ENUMS)
-    @pytest.mark.parametrize("bad", ["bogus", "", None, 3, 1.5])
-    def test_refuses_everything_else(self, enum, bad):
-        with pytest.raises(ValueError) as exc:
-            enum.from_string(bad)
-        message = str(exc.value)
-        assert repr(bad) in message
-        assert str([m.value for m in enum]) in message
-        assert f"{enum.__name__}." not in message
+    def test_refuses_everything_else(self, subtests):
+        for enum in _ENUMS:
+            for bad in ["bogus", "", None, 3, 1.5]:
+                with subtests.test(enum=enum, bad=bad):
+                    with pytest.raises(ValueError) as exc:
+                        enum.from_string(bad)
+                    message = str(exc.value)
+                    assert repr(bad) in message
+                    assert str([m.value for m in enum]) in message
+                    assert f"{enum.__name__}." not in message
 
     def test_refuses_a_near_miss(self):
         for bad in ("OK", " ok", "Ok"):
@@ -239,12 +242,13 @@ class TestFromString:
 
 
 class TestDropIn:
-    @pytest.mark.parametrize("enum", _ENUMS)
-    def test_equal_hash_and_json_like_the_plain_string(self, enum):
-        for member in enum:
-            assert member == member.value
-            assert hash(member) == hash(member.value)
-            assert json.dumps({"s": member}) == json.dumps({"s": member.value})
+    def test_equal_hash_and_json_like_the_plain_string(self, subtests):
+        for enum in _ENUMS:
+            with subtests.test(enum=enum):
+                for member in enum:
+                    assert member == member.value
+                    assert hash(member) == hash(member.value)
+                    assert json.dumps({"s": member}) == json.dumps({"s": member.value})
 
     def test_usable_as_a_dict_key_with_the_plain_string(self):
         table = {Status.OK: 1}
@@ -364,10 +368,11 @@ class TestStatusOfStopReason:
             assert isinstance(status, Status)
             assert reason is None or isinstance(reason, Reason)
 
-    @pytest.mark.parametrize("bad", ["bogus", "", "OK"])
-    def test_unknown_value_raises(self, bad):
-        with pytest.raises(ValueError, match="stop_reason"):
-            status_of_stop_reason(bad)
+    def test_unknown_value_raises(self, subtests):
+        for bad in ["bogus", "", "OK"]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValueError, match="stop_reason"):
+                    status_of_stop_reason(bad)
 
 
 class TestStatusOfToolStatus:

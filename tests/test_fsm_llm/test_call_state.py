@@ -243,15 +243,16 @@ def _bad_values() -> list[Any]:
 
 
 class TestCallRefusals:
-    @pytest.mark.parametrize("field", ["target", "on_failure", "result_key"])
-    @pytest.mark.parametrize(
-        "bad",
-        [value for value in _bad_values() if value is not None],
-        ids=lambda v: compact_param_id(v, "bad") or repr(v),
-    )
-    def test_bad_scalar_values(self, field, bad):
-        with pytest.raises(ValidationError):
-            CallStateConfig(**_call(**{field: bad}))
+    def test_bad_scalar_values(self, subtests):
+        for field in ["target", "on_failure", "result_key"]:
+            for bad in [value for value in _bad_values() if value is not None]:
+                with subtests.test(
+                    msg=str((lambda v: compact_param_id(v, "bad") or repr(v))(bad)),
+                    field=field,
+                    bad=bad,
+                ):
+                    with pytest.raises(ValidationError):
+                        CallStateConfig(**_call(**{field: bad}))
 
     @pytest.mark.parametrize("field", ["on_failure", "result_key"])
     def test_a_missing_or_none_required_scalar_is_refused(self, field):
@@ -283,46 +284,46 @@ class TestCallRefusals:
         with pytest.raises(ValidationError, match="fallback"):
             CallChoose(**_choose(fallback="somewhere.else"))
 
-    @pytest.mark.parametrize(
-        "bad", ["", "  ", "has space", ".lead", "a\nb", "x" * 129, 5, None]
-    )
-    def test_a_target_id_has_the_executable_id_shape(self, bad):
-        with pytest.raises(ValidationError):
-            CallStateConfig(**_call(target=bad))
-        with pytest.raises(ValidationError):
-            CallChoose(**_choose(targets=["fine.id", bad]))
+    def test_a_target_id_has_the_executable_id_shape(self, subtests):
+        for bad in ["", "  ", "has space", ".lead", "a\nb", "x" * 129, 5, None]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValidationError):
+                    CallStateConfig(**_call(target=bad))
+                with pytest.raises(ValidationError):
+                    CallChoose(**_choose(targets=["fine.id", bad]))
 
-    @pytest.mark.parametrize("bad", ["", "Upper", "1x", "has space", None, 5])
-    def test_a_targets_from_capability_has_a_name_shape(self, bad):
-        with pytest.raises(ValidationError):
-            CallChoose(**_choose(targets_from={"capability": bad}))
+    def test_a_targets_from_capability_has_a_name_shape(self, subtests):
+        for bad in ["", "Upper", "1x", "has space", None, 5]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValidationError):
+                    CallChoose(**_choose(targets_from={"capability": bad}))
 
     # `{"a": 1}` is a valid MAPPING since definition version 5.0 (parameter `a`, the literal 1);
     # an empty mapping stays refused (a list says "no inputs"); a STRING names the key of the
     # argument object
-    @pytest.mark.parametrize("bad", [None, 5, 1.5, True, "", {}])
-    def test_bad_input_collections(self, bad):
-        with pytest.raises(ValidationError):
-            CallStateConfig(**_call(inputs=bad))
+    def test_bad_input_collections(self, subtests):
+        for bad in [None, 5, 1.5, True, "", {}]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValidationError):
+                    CallStateConfig(**_call(inputs=bad))
 
-    @pytest.mark.parametrize("name", ["args", "plan.args", "abc", "tool_input"])
-    def test_a_string_names_the_key_of_the_argument_object(self, name):
-        config = CallStateConfig(**_call(inputs=name))
-        assert config.inputs == name and config.input_names == ()
-        assert config.input_reads == (name.split(".", 1)[0],)
-        assert CallStateConfig(**config.model_dump()) == config
+    def test_a_string_names_the_key_of_the_argument_object(self, subtests):
+        for name in ["args", "plan.args", "abc", "tool_input"]:
+            with subtests.test(name=name):
+                config = CallStateConfig(**_call(inputs=name))
+                assert config.inputs == name and config.input_names == ()
+                assert config.input_reads == (name.split(".", 1)[0],)
+                assert CallStateConfig(**config.model_dump()) == config
 
-    @pytest.mark.parametrize(
-        "bad_name",
-        [
+    def test_the_key_of_the_argument_object_is_a_public_name(self, subtests):
+        for bad_name in [
             *["", "   ", "x" * 100_000, ".a", "visits", "visits.work"],
             *["_hidden", "_hidden.a", "system_x.a", "agent_trace", "agent_trace.a"],
             *["password", "api_key.value", "session_token"],
-        ],
-    )
-    def test_the_key_of_the_argument_object_is_a_public_name(self, bad_name):
-        with pytest.raises(ValidationError, match=r"public key names"):
-            CallStateConfig(**_call(inputs=bad_name))
+        ]:
+            with subtests.test(bad_name=bad_name):
+                with pytest.raises(ValidationError, match=r"public key names"):
+                    CallStateConfig(**_call(inputs=bad_name))
 
     @pytest.mark.parametrize("name", ["call_result", "call_result.value"])
     def test_the_result_key_cannot_hold_the_argument_object(self, name):
@@ -333,22 +334,23 @@ class TestCallRefusals:
         """The string is one name: its characters are not names."""
         CallStateConfig(**_call(inputs="args", result_key="a"))
 
-    @pytest.mark.parametrize("bad", [None, 5, "", "abc", ["a"], {"a": 5}, {"a": None}])
-    def test_bad_returns_shapes(self, bad):
-        with pytest.raises(ValidationError):
-            CallStateConfig(**_call(returns=bad))
+    def test_bad_returns_shapes(self, subtests):
+        for bad in [None, 5, "", "abc", ["a"], {"a": 5}, {"a": None}]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValidationError):
+                    CallStateConfig(**_call(returns=bad))
 
-    @pytest.mark.parametrize(
-        "bad_name",
-        [
+    def test_bad_input_names(self, subtests):
+        for bad_name in [
             *[None, 5, "", "   ", "x" * 100_000, ["a"], {"a": 1}],
             *["_hidden", "system_x", "internal_x", "__dunder", "_conversation_id"],
             *["agent_trace", "password", "api_key", "session_token"],
-        ],
-    )
-    def test_bad_input_names(self, bad_name):
-        with pytest.raises(ValidationError, match=r"public key names|must hold names"):
-            CallStateConfig(**_call(inputs=["fine", bad_name]))
+        ]:
+            with subtests.test(bad_name=bad_name):
+                with pytest.raises(
+                    ValidationError, match=r"public key names|must hold names"
+                ):
+                    CallStateConfig(**_call(inputs=["fine", bad_name]))
 
     @pytest.mark.parametrize(
         "bad_name",
@@ -366,19 +368,17 @@ class TestCallRefusals:
         with pytest.raises(ValidationError, match="public key names"):
             CallStateConfig(**_call(returns={"fine": "ok", "also": bad_name}))
 
-    @pytest.mark.parametrize(
-        "bad_name", ["_hidden", "system_x", "agent_trace", "password", "", "  "]
-    )
-    def test_the_choose_key_is_a_public_name(self, bad_name):
-        with pytest.raises(ValidationError):
-            CallChoose(**_choose(key=bad_name))
+    def test_the_choose_key_is_a_public_name(self, subtests):
+        for bad_name in ["_hidden", "system_x", "agent_trace", "password", "", "  "]:
+            with subtests.test(bad_name=bad_name):
+                with pytest.raises(ValidationError):
+                    CallChoose(**_choose(key=bad_name))
 
-    @pytest.mark.parametrize(
-        "bad", ["_private", "system_x", "agent_trace", "_conversation_id", "  "]
-    )
-    def test_result_key_is_public_and_not_reserved(self, bad):
-        with pytest.raises(ValidationError):
-            CallStateConfig(**_call(result_key=bad))
+    def test_result_key_is_public_and_not_reserved(self, subtests):
+        for bad in ["_private", "system_x", "agent_trace", "_conversation_id", "  "]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValidationError):
+                    CallStateConfig(**_call(result_key=bad))
 
     def test_the_result_key_cannot_be_an_input(self):
         with pytest.raises(ValidationError, match="result_key cannot be"):
@@ -394,11 +394,12 @@ class TestCallRefusals:
         with pytest.raises(ValidationError, match="result_key cannot be"):
             CallStateConfig(**config)
 
-    @pytest.mark.parametrize("field", ["max_steps", "max_seconds"])
-    @pytest.mark.parametrize("bad", [0, -1, True, "5", float("nan"), float("inf")])
-    def test_the_budgets_are_positive_numbers(self, field, bad):
-        with pytest.raises(ValidationError):
-            CallStateConfig(**_call(**{field: bad}))
+    def test_the_budgets_are_positive_numbers(self, subtests):
+        for field in ["max_steps", "max_seconds"]:
+            for bad in [0, -1, True, "5", float("nan"), float("inf")]:
+                with subtests.test(field=field, bad=bad):
+                    with pytest.raises(ValidationError):
+                        CallStateConfig(**_call(**{field: bad}))
 
     def test_a_bool_is_not_a_step_count(self):
         with pytest.raises(ValidationError):
@@ -406,9 +407,8 @@ class TestCallRefusals:
 
 
 class TestCallStateRules:
-    @pytest.mark.parametrize(
-        "conflict",
-        [
+    def test_excluded_fields(self, subtests):
+        for conflict in [
             {"required_context_keys": ["k"]},
             {"extraction_instructions": "extract something"},
             {
@@ -436,12 +436,12 @@ class TestCallStateRules:
                     "on_failure": "apology",
                 }
             },
-        ],
-        ids=lambda c: next(iter(c)),
-    )
-    def test_excluded_fields(self, conflict):
-        with pytest.raises(ValidationError, match="call state cannot also"):
-            FSMDefinition(**_parent(**conflict))
+        ]:
+            with subtests.test(
+                msg=str((lambda c: next(iter(c)))(conflict)), conflict=conflict
+            ):
+                with pytest.raises(ValidationError, match="call state cannot also"):
+                    FSMDefinition(**_parent(**conflict))
 
     def test_needs_transitions(self):
         with pytest.raises(ValidationError, match="transition targets"):
@@ -464,20 +464,23 @@ def _gate(*, requires: list[str] | None = None, logic: Any = None) -> dict[str, 
 class TestTheFailureEdgeMustExist:
     """The loader rule of E3.1: the edges read the result and a failure edge fires."""
 
-    @pytest.mark.parametrize(
-        "edge",
-        [
-            {"target_state": "done", "description": "no conditions"},
-            {"target_state": "done", "description": "empty", "conditions": []},
-            _gate(requires=["topic"]),
-            _gate(logic={"==": [{"var": "topic"}, 1]}),
-        ],
-        ids=["bare", "empty-conditions", "other-key", "other-var"],
-    )
-    def test_an_edge_that_ignores_the_result_is_refused(self, edge):
-        message = _refusal(_parent(transitions=[edge, _failure_edge()]))
-        assert "the transition to 'done' must read the call result key" in message
-        assert "before the target has produced a result" in message
+    def test_an_edge_that_ignores_the_result_is_refused(self, subtests):
+        for case_id, edge in zip(
+            ["bare", "empty-conditions", "other-key", "other-var"],
+            [
+                {"target_state": "done", "description": "no conditions"},
+                {"target_state": "done", "description": "empty", "conditions": []},
+                _gate(requires=["topic"]),
+                _gate(logic={"==": [{"var": "topic"}, 1]}),
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, edge=edge):
+                message = _refusal(_parent(transitions=[edge, _failure_edge()]))
+                assert (
+                    "the transition to 'done' must read the call result key" in message
+                )
+                assert "before the target has produced a result" in message
 
     def test_a_missing_failure_edge_is_refused(self):
         definition = _parent(

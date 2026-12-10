@@ -700,28 +700,29 @@ class TestLegitimateProseIsNeverEatenByTheEnvelopeGuard:
     touching them.
     """
 
-    @pytest.mark.parametrize("prose", _PROSE_CONTAINING_VALID_JSON)
-    def test_prose_containing_valid_json_survives_byte_for_byte(self, prose):
-        api, conv_id = _e2e._api_returning(prose)
+    def test_prose_containing_valid_json_survives_byte_for_byte(self, subtests):
+        for prose in _PROSE_CONTAINING_VALID_JSON:
+            with subtests.test(prose=prose):
+                api, conv_id = _e2e._api_returning(prose)
 
-        reply = api.converse("how do I create a user?", conv_id)
+                reply = api.converse("how do I create a user?", conv_id)
 
-        assert reply == prose, (
-            f"envelope guard over-fired and ate a legitimate reply: {reply!r}"
-        )
+                assert reply == prose, (
+                    f"envelope guard over-fired and ate a legitimate reply: {reply!r}"
+                )
 
-    @pytest.mark.parametrize("prose", _LEGITIMATE_PROSE)
-    def test_legitimate_prose_survives_byte_for_byte(self, prose):
-        api, conv_id = _e2e._api_returning(prose)
+    def test_legitimate_prose_survives_byte_for_byte(self, subtests):
+        for prose in _LEGITIMATE_PROSE:
+            with subtests.test(prose=prose):
+                api, conv_id = _e2e._api_returning(prose)
 
-        reply = api.converse("hello", conv_id)
+                reply = api.converse("hello", conv_id)
 
-        assert reply == prose, (
-            f"envelope guard over-fired and ate a legitimate reply: {reply!r}"
-        )
+                assert reply == prose, (
+                    f"envelope guard over-fired and ate a legitimate reply: {reply!r}"
+                )
 
-    @pytest.mark.parametrize("shape", sorted(_LEAK_SHAPES))
-    def test_prose_wrapped_envelope_still_reaches_the_user(self, shape):
+    def test_prose_wrapped_envelope_still_reaches_the_user(self, subtests):
         """ACCEPTED RESIDUAL, pinned so it stays a decision and not a surprise.
 
         A schema-mismatched envelope with prose on either side, or inside a
@@ -734,13 +735,15 @@ class TestLegitimateProseIsNeverEatenByTheEnvelopeGuard:
         this test is the one to rewrite; assert the new behavior here rather
         than deleting it.
         """
-        api, conv_id = _e2e._api_returning(_LEAK_SHAPES[shape])
+        for shape in sorted(_LEAK_SHAPES):
+            with subtests.test(shape=shape):
+                api, conv_id = _e2e._api_returning(_LEAK_SHAPES[shape])
 
-        reply = api.converse("book me a room", conv_id)
+                reply = api.converse("book me a room", conv_id)
 
-        assert reply == _LEAK_SHAPES[shape], (
-            f"{shape} behavior changed; if deliberate, see D-022: {reply!r}"
-        )
+                assert reply == _LEAK_SHAPES[shape], (
+                    f"{shape} behavior changed; if deliberate, see D-022: {reply!r}"
+                )
 
 
 class TestFieldExtractionRungAcceptsProseContainingJson:
@@ -860,36 +863,35 @@ class TestMultiJsonTieBreakDivergence:
 
         assert extract_json_from_text(text) == {"intent": "buy", "confidence": 0.9}
 
-    @pytest.mark.parametrize(
-        ("text", "expected"),
-        [
-            # Single object: unchanged.
-            (
-                'The result is {"selected_transition": "greeting"} here.',
-                {"selected_transition": "greeting"},
-            ),
-            # Nested object: the OUTER object wins.  Genuinely valuable
-            # regression coverage -- a naive "accumulate and return the last"
-            # rewrite returns the INNER object here, because the inner braces
-            # are later start positions inside an already-parsed span.
-            (
-                'Some text {"outer": {"inner": "v"}, "x": 1} trailing',
-                {"outer": {"inner": "v"}, "x": 1},
-            ),
-            # Strategy 4 only (no parseable braces at all): unchanged.
-            (
-                'blah "selected_transition": "next_state" blah',
-                {"selected_transition": "next_state"},
-            ),
-        ],
-        ids=["single-object", "nested-object", "strategy-4-only"],
-    )
-    def test_existing_shapes_return_exactly_what_they_return_today(
-        self, text, expected
-    ):
-        from fsm_llm.llm.json_extraction import extract_json_from_text
+    def test_existing_shapes_return_exactly_what_they_return_today(self, subtests):
+        for case_id, (text, expected) in zip(
+            ["single-object", "nested-object", "strategy-4-only"],
+            [
+                # Single object: unchanged.
+                (
+                    'The result is {"selected_transition": "greeting"} here.',
+                    {"selected_transition": "greeting"},
+                ),
+                # Nested object: the OUTER object wins.  Genuinely valuable
+                # regression coverage -- a naive "accumulate and return the last"
+                # rewrite returns the INNER object here, because the inner braces
+                # are later start positions inside an already-parsed span.
+                (
+                    'Some text {"outer": {"inner": "v"}, "x": 1} trailing',
+                    {"outer": {"inner": "v"}, "x": 1},
+                ),
+                # Strategy 4 only (no parseable braces at all): unchanged.
+                (
+                    'blah "selected_transition": "next_state" blah',
+                    {"selected_transition": "next_state"},
+                ),
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, text=text, expected=expected):
+                from fsm_llm.llm.json_extraction import extract_json_from_text
 
-        assert extract_json_from_text(text) == expected
+                assert extract_json_from_text(text) == expected
 
 
 class TestCutOffFieldEnvelopeIsUnwrapped:
@@ -1138,14 +1140,16 @@ def _elapsed(fn, arg: str) -> float:
 
 
 class TestLinearFenceAndThink:
-    @pytest.mark.parametrize(("text", "expected"), _STRIP_CORPUS)
-    def test_strip_think_and_fences_matches_old_outputs(self, text, expected):
+    def test_strip_think_and_fences_matches_old_outputs(self, subtests):
         """The corpus pins the D-030 semantics: only a leading fence is stripped."""
-        assert strip_think_and_fences(text) == expected
+        for text, expected in _STRIP_CORPUS:
+            with subtests.test(text=text, expected=expected):
+                assert strip_think_and_fences(text) == expected
 
-    @pytest.mark.parametrize(("text", "expected"), _EXTRACT_CORPUS)
-    def test_extract_json_from_text_matches_old_outputs(self, text, expected):
-        assert extract_json_from_text(text) == expected
+    def test_extract_json_from_text_matches_old_outputs(self, subtests):
+        for text, expected in _EXTRACT_CORPUS:
+            with subtests.test(text=text, expected=expected):
+                assert extract_json_from_text(text) == expected
 
     def test_extract_json_unclosed_fence_then_spaces_is_linear(self, timing_factor):
         text = "```json" + " " * _LINEAR_N
@@ -1200,13 +1204,14 @@ class TestLinearFenceAndThink:
 
 
 class TestDictOnlyJsonContract:
-    @pytest.mark.parametrize(
-        "text",
-        ["42", "[1,2]", "true", '"hi"', "```json\n[1,2]\n```", "3.5", "[]"],
-        ids=["int", "list", "bool", "string", "fenced-list", "float", "empty-list"],
-    )
-    def test_non_dict_json_returns_none(self, text):
-        assert extract_json_from_text(text) is None
+    def test_non_dict_json_returns_none(self, subtests):
+        for case_id, text in zip(
+            ["int", "list", "bool", "string", "fenced-list", "float", "empty-list"],
+            ["42", "[1,2]", "true", '"hi"', "```json\n[1,2]\n```", "3.5", "[]"],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, text=text):
+                assert extract_json_from_text(text) is None
 
     def test_top_level_array_of_objects_is_not_recovered(self):
         """D-010: no fall-through into the interior of a valid non-object."""
@@ -1219,32 +1224,36 @@ class TestDictOnlyJsonContract:
         text = '```json\n[1,2]\n``` then {"a": 1}'
         assert extract_json_from_text(text) == {"a": 1}
 
-    @pytest.mark.parametrize("content", ["42", "[1,2]", "true"])
-    def test_classify_non_dict_json_raises_classification_error(self, content):
-        clf = _classifier()
-        with (
-            patch(
-                "fsm_llm.llm.providers.litellm.completion",
-                return_value=_fake_response(content),
-            ),
-            patch(
-                "fsm_llm.llm.providers.litellm.get_supported_openai_params",
-                return_value=[],
-            ),
-            pytest.raises(ClassificationResponseError),
-        ):
-            clf.classify("I want a phone")
+    def test_classify_non_dict_json_raises_classification_error(self, subtests):
+        for content in ["42", "[1,2]", "true"]:
+            with subtests.test(content=content):
+                clf = _classifier()
+                with (
+                    patch(
+                        "fsm_llm.llm.providers.litellm.completion",
+                        return_value=_fake_response(content),
+                    ),
+                    patch(
+                        "fsm_llm.llm.providers.litellm.get_supported_openai_params",
+                        return_value=[],
+                    ),
+                    pytest.raises(ClassificationResponseError),
+                ):
+                    clf.classify("I want a phone")
 
-    @pytest.mark.parametrize("content", ["[1,2]", "null", "42", "true", '"hi"'])
-    def test_extract_bulk_data_non_dict_json_returns_empty(self, content):
-        llm = LiteLLMInterface(model=OLLAMA_MODEL)
-        request = BulkExtractionRequest(system_prompt="extract", user_message="hi")
-        with patch(
-            "fsm_llm.llm.providers.litellm.completion",
-            return_value=_fake_response(content),
-        ):
-            result = llm.extract_bulk_data(request)
-        assert result.extracted_data == {}
+    def test_extract_bulk_data_non_dict_json_returns_empty(self, subtests):
+        for content in ["[1,2]", "null", "42", "true", '"hi"']:
+            with subtests.test(content=content):
+                llm = LiteLLMInterface(model=OLLAMA_MODEL)
+                request = BulkExtractionRequest(
+                    system_prompt="extract", user_message="hi"
+                )
+                with patch(
+                    "fsm_llm.llm.providers.litellm.completion",
+                    return_value=_fake_response(content),
+                ):
+                    result = llm.extract_bulk_data(request)
+                assert result.extracted_data == {}
 
     def test_extract_bulk_data_recovers_embedded_object(self):
         llm = LiteLLMInterface(model=OLLAMA_MODEL)
@@ -1593,18 +1602,16 @@ class TestInlineCodeFenceIsKept:
 
         assert strip_think_and_fences(_PROSE_WITH_FENCE) == _PROSE_WITH_FENCE
 
-    @pytest.mark.parametrize(
-        "text, expected",
-        [
+    def test_a_reply_that_starts_with_a_fence_is_still_stripped(self, subtests):
+        for text, expected in [
             ('```json\n{"a": 1}\n```', '{"a": 1}'),
             ('```\n{"a": 1}\n```', '{"a": 1}'),
             ('<think>x</think>```json\n{"a": 1}\n```', '{"a": 1}'),
-        ],
-    )
-    def test_a_reply_that_starts_with_a_fence_is_still_stripped(self, text, expected):
-        from fsm_llm.llm.text import strip_think_and_fences
+        ]:
+            with subtests.test(text=text, expected=expected):
+                from fsm_llm.llm.text import strip_think_and_fences
 
-        assert strip_think_and_fences(text) == expected
+                assert strip_think_and_fences(text) == expected
 
     def test_field_extraction_of_prose_with_a_fence_keeps_the_fence(self):
         response = _extract_field(_PROSE_WITH_FENCE)
@@ -1831,24 +1838,22 @@ class TestStep08D1D5:
 
     # -- D1 --------------------------------------------------------------
 
-    @pytest.mark.parametrize(
-        ("content", "expected"),
-        [
+    def test_d1_think_draft_never_returned(self, subtests):
+        for content, expected in [
             ('<think>{"message": "DRAFT"}</think>{"message": "FINAL"}', "FINAL"),
             ('<think>{"message": "DRAFT"}</think>Plain final prose.', None),
             ('<think>a\n{"message": "DRAFT"}\n</think>\n{"message": "FINAL"}', "FINAL"),
-        ],
-    )
-    def test_d1_think_draft_never_returned(self, content, expected):
-        from fsm_llm.llm import LiteLLMInterface
+        ]:
+            with subtests.test(content=content, expected=expected):
+                from fsm_llm.llm import LiteLLMInterface
 
-        llm = LiteLLMInterface(model="test", api_key="test")
-        reply = llm._parse_response_generation_response(_D1Response(content))
-        assert "DRAFT" not in reply.message
-        if expected is not None:
-            assert reply.message == expected
-        else:
-            assert reply.message == "Plain final prose."
+                llm = LiteLLMInterface(model="test", api_key="test")
+                reply = llm._parse_response_generation_response(_D1Response(content))
+                assert "DRAFT" not in reply.message
+                if expected is not None:
+                    assert reply.message == expected
+                else:
+                    assert reply.message == "Plain final prose."
 
     def test_d1_embedded_json_without_think_unchanged(self):
         """Guard (passes on the pre-step source): first-wins Strategy 3."""
@@ -2103,23 +2108,24 @@ def _d9_sanitize(text: str) -> str:
 
 class TestStep15D6D12B8:
     # -- D6 ---------------------------------------------------------------
-    @pytest.mark.parametrize(
-        "payload",
-        [
-            {"message": "", "reasoning": "INTERNAL-CHAIN user is gullible"},
-            {"message": None, "reasoning": "INTERNAL-CHAIN user is gullible"},
-            {"reasoning": "INTERNAL-CHAIN user is gullible"},
-        ],
-        ids=["empty-message", "null-message", "no-message"],
-    )
-    def test_d6_reasoning_never_shown_as_the_reply(self, payload):
-        from fsm_llm.llm.parsing import _GENERIC_FALLBACK_MESSAGE
+    def test_d6_reasoning_never_shown_as_the_reply(self, subtests):
+        for case_id, payload in zip(
+            ["empty-message", "null-message", "no-message"],
+            [
+                {"message": "", "reasoning": "INTERNAL-CHAIN user is gullible"},
+                {"message": None, "reasoning": "INTERNAL-CHAIN user is gullible"},
+                {"reasoning": "INTERNAL-CHAIN user is gullible"},
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, payload=payload):
+                from fsm_llm.llm.parsing import _GENERIC_FALLBACK_MESSAGE
 
-        result = _d_llm()._parse_response_generation_response(
-            _d_response(json.dumps(payload))
-        )
-        assert "INTERNAL-CHAIN" not in result.message
-        assert result.message == _GENERIC_FALLBACK_MESSAGE
+                result = _d_llm()._parse_response_generation_response(
+                    _d_response(json.dumps(payload))
+                )
+                assert "INTERNAL-CHAIN" not in result.message
+                assert result.message == _GENERIC_FALLBACK_MESSAGE
 
     def test_d6_structured_schema_without_message_still_returns_json(self):
         # Guard: D-020 of 2026-09-19 (caller schema is the reply) is unchanged.
@@ -2130,13 +2136,14 @@ class TestStep15D6D12B8:
         assert json.loads(result.message) == payload
 
     # -- D8 ---------------------------------------------------------------
-    @pytest.mark.parametrize("reasoning", [None, ["a", "b"], 7, {"x": 1}])
-    def test_d8_non_str_reasoning_does_not_raise_single(self, reasoning):
-        result = _d8_classifier("buy", "browse")._parse_single(
-            {"intent": "buy", "confidence": 0.9, "reasoning": reasoning}
-        )
-        assert result.intent == "buy"
-        assert result.reasoning == ""
+    def test_d8_non_str_reasoning_does_not_raise_single(self, subtests):
+        for reasoning in [None, ["a", "b"], 7, {"x": 1}]:
+            with subtests.test(reasoning=reasoning):
+                result = _d8_classifier("buy", "browse")._parse_single(
+                    {"intent": "buy", "confidence": 0.9, "reasoning": reasoning}
+                )
+                assert result.intent == "buy"
+                assert result.reasoning == ""
 
     def test_d8_non_str_reasoning_does_not_raise_multi(self):
         result = _d8_classifier("buy", "browse")._parse_multi(
@@ -2145,12 +2152,18 @@ class TestStep15D6D12B8:
         assert result.reasoning == ""
         assert [s.intent for s in result.intents] == ["buy"]
 
-    @pytest.mark.parametrize("raw", ["BUY", "Buy", " buy "])
-    def test_d8_intent_match_is_case_insensitive(self, raw):
-        clf = _d8_classifier("buy", "browse")
-        assert clf._parse_single({"intent": raw, "confidence": 0.9}).intent == "buy"
-        multi = clf._parse_multi({"intents": [{"intent": raw, "confidence": 0.9}]})
-        assert multi.intents[0].intent == "buy"
+    def test_d8_intent_match_is_case_insensitive(self, subtests):
+        for raw in ["BUY", "Buy", " buy "]:
+            with subtests.test(raw=raw):
+                clf = _d8_classifier("buy", "browse")
+                assert (
+                    clf._parse_single({"intent": raw, "confidence": 0.9}).intent
+                    == "buy"
+                )
+                multi = clf._parse_multi(
+                    {"intents": [{"intent": raw, "confidence": 0.9}]}
+                )
+                assert multi.intents[0].intent == "buy"
 
     def test_d8_exact_case_wins_and_ambiguous_case_falls_back(self):
         clf = _d8_classifier("buy", "BUY", "browse")
@@ -2283,23 +2296,24 @@ class TestStep15D6D12B8:
         )
         assert result.value == "x@y.co"
 
-    @pytest.mark.parametrize("name", ["reasoning", "confidence", "field_name"])
-    def test_envelope_named_field_never_reads_the_envelope_key(self, name):
-        # plan-2026-09-29T103145-06a5ec0a D-035: a null value for a field named
-        # after an envelope key must stay null, not become the model's
-        # explanation (or score / echoed name).
-        content = json.dumps(
-            {
-                "field_name": name,
-                "value": None,
-                "confidence": 1.0,
-                "reasoning": "meta text",
-            }
-        )
-        result = _d_llm()._parse_field_extraction_response(
-            _d_response(content), _d_field_request(name)
-        )
-        assert result.value is None
+    def test_envelope_named_field_never_reads_the_envelope_key(self, subtests):
+        for name in ["reasoning", "confidence", "field_name"]:
+            with subtests.test(name=name):
+                # plan-2026-09-29T103145-06a5ec0a D-035: a null value for a field named
+                # after an envelope key must stay null, not become the model's
+                # explanation (or score / echoed name).
+                content = json.dumps(
+                    {
+                        "field_name": name,
+                        "value": None,
+                        "confidence": 1.0,
+                        "reasoning": "meta text",
+                    }
+                )
+                result = _d_llm()._parse_field_extraction_response(
+                    _d_response(content), _d_field_request(name)
+                )
+                assert result.value is None
 
     @pytest.mark.parametrize(
         ("name", "flat_value"),
@@ -2394,13 +2408,14 @@ class TestStep15D6D12B8:
         assert any(m.startswith("WARNING|") and "stream" in m for m in messages)
 
     # -- B8 ---------------------------------------------------------------
-    @pytest.mark.parametrize("bad", ["not-an-int", None, True, 1.5, [1]])
-    def test_b8_missing_some_non_int_min_is_a_clean_error(self, bad):
-        from fsm_llm.core.definitions import TransitionEvaluationError
-        from fsm_llm.core.expressions import evaluate_logic
+    def test_b8_missing_some_non_int_min_is_a_clean_error(self, subtests):
+        for bad in ["not-an-int", None, True, 1.5, [1]]:
+            with subtests.test(bad=bad):
+                from fsm_llm.core.definitions import TransitionEvaluationError
+                from fsm_llm.core.expressions import evaluate_logic
 
-        with pytest.raises(TransitionEvaluationError, match="missing_some"):
-            evaluate_logic({"missing_some": [bad, ["a"]]}, {"a": 1})
+                with pytest.raises(TransitionEvaluationError, match="missing_some"):
+                    evaluate_logic({"missing_some": [bad, ["a"]]}, {"a": 1})
 
     def test_b8_missing_some_integral_float_min_accepted(self):
         from fsm_llm.core.expressions import evaluate_logic
@@ -2415,9 +2430,8 @@ class TestStep15D6D12B8:
         ev = TransitionEvaluator()
         assert ev._evaluate_single_condition(cond, {"a": 1}) is False
 
-    @pytest.mark.parametrize(
-        ("logic", "expected"),
-        [
+    def test_b8_in_integer_needle_on_string_haystack(self, subtests):
+        for logic, expected in [
             ({"in": [5, "hello5world"]}, True),
             ({"in": [6, "hello5world"]}, False),
             ({"contains": ["hello5world", 5]}, True),
@@ -2426,12 +2440,11 @@ class TestStep15D6D12B8:
             ({"in": [1.5, "a1.5"]}, False),
             ({"in": ["ell", "hello"]}, True),
             ({"in": [5, [5, 6]]}, True),
-        ],
-    )
-    def test_b8_in_integer_needle_on_string_haystack(self, logic, expected):
-        from fsm_llm.core.expressions import evaluate_logic
+        ]:
+            with subtests.test(logic=logic, expected=expected):
+                from fsm_llm.core.expressions import evaluate_logic
 
-        assert evaluate_logic(logic, {}) is expected
+                assert evaluate_logic(logic, {}) is expected
 
     def test_b8_mod_sign_semantics_documented(self):
         from fsm_llm.core.expressions import evaluate_logic
@@ -2495,8 +2508,9 @@ class TestBalancedJsonObjects:
 
         assert balanced_json_objects('{ oops {"a": 1} }') == []
 
-    @pytest.mark.parametrize("value", [None, 5, b"{}", ["{}"]])
-    def test_a_non_str_gives_an_empty_list(self, value):
-        from fsm_llm.llm.json_extraction import balanced_json_objects
+    def test_a_non_str_gives_an_empty_list(self, subtests):
+        for value in [None, 5, b"{}", ["{}"]]:
+            with subtests.test(value=value):
+                from fsm_llm.llm.json_extraction import balanced_json_objects
 
-        assert balanced_json_objects(value) == []
+                assert balanced_json_objects(value) == []

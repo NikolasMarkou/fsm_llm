@@ -273,13 +273,20 @@ _RESOLVABLE = {
 
 
 class TestLogicHasUnresolvableReads:
-    @pytest.mark.parametrize("name", sorted(_UNRESOLVABLE))
-    def test_unresolvable_shape_is_flagged(self, name):
-        assert definitions.logic_has_unresolvable_reads(_UNRESOLVABLE[name]) is True
+    def test_unresolvable_shape_is_flagged(self, subtests):
+        for name in sorted(_UNRESOLVABLE):
+            with subtests.test(name=name):
+                assert (
+                    definitions.logic_has_unresolvable_reads(_UNRESOLVABLE[name])
+                    is True
+                )
 
-    @pytest.mark.parametrize("name", sorted(_RESOLVABLE))
-    def test_resolvable_shape_is_not_flagged(self, name):
-        assert definitions.logic_has_unresolvable_reads(_RESOLVABLE[name]) is False
+    def test_resolvable_shape_is_not_flagged(self, subtests):
+        for name in sorted(_RESOLVABLE):
+            with subtests.test(name=name):
+                assert (
+                    definitions.logic_has_unresolvable_reads(_RESOLVABLE[name]) is False
+                )
 
     def test_malformed_logic_raises_like_its_sibling(self):
         with pytest.raises(ValueError):
@@ -570,11 +577,12 @@ def _run_case(states, options):
 
 
 class TestAnalyzeDataFlowTable:
-    @pytest.mark.parametrize("name", sorted(_FLOW_CASES))
-    def test_exact_codes(self, name):
-        states, expected, options = _FLOW_CASES[name]
-        findings = _run_case(states, options)
-        assert sorted((f.code, f.state) for f in findings) == sorted(expected)
+    def test_exact_codes(self, subtests):
+        for name in sorted(_FLOW_CASES):
+            with subtests.test(name=name):
+                states, expected, options = _FLOW_CASES[name]
+                findings = _run_case(states, options)
+                assert sorted((f.code, f.state) for f in findings) == sorted(expected)
 
     def test_every_code_has_a_case(self):
         codes = {
@@ -789,10 +797,11 @@ class TestMintedKeysHookMatchesThePipeline:
     pipeline mints for are exactly the hook's (plan 2cefeb61 D-017 item 7,
     plan d454fd62 step 48: the hand mirror is gone)."""
 
-    @pytest.mark.parametrize("name", sorted(_HAND_STATES))
-    def test_hand_state(self, name):
-        state = State(**_state("s", **_HAND_STATES[name]))
-        assert _hook_keys(state) == _pipeline_keys(state)
+    def test_hand_state(self, subtests):
+        for name in sorted(_HAND_STATES):
+            with subtests.test(name=name):
+                state = State(**_state("s", **_HAND_STATES[name]))
+                assert _hook_keys(state) == _pipeline_keys(state)
 
     def test_every_example_state(self):
         checked, drifted = 0, []
@@ -1072,11 +1081,12 @@ def _liveness(states, options):
 
 
 class TestAnalyzeLivenessTable:
-    @pytest.mark.parametrize("name", sorted(_LIVE_CASES))
-    def test_exact_codes(self, name):
-        states, expected, options = _LIVE_CASES[name]
-        findings = _liveness(states, options)
-        assert sorted((f.code, f.state) for f in findings) == sorted(expected)
+    def test_exact_codes(self, subtests):
+        for name in sorted(_LIVE_CASES):
+            with subtests.test(name=name):
+                states, expected, options = _LIVE_CASES[name]
+                findings = _liveness(states, options)
+                assert sorted((f.code, f.state) for f in findings) == sorted(expected)
 
     def test_every_code_has_a_case(self):
         codes = {c for _, expected, _ in _LIVE_CASES.values() for c, _ in expected}

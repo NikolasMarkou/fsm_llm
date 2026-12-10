@@ -180,48 +180,50 @@ class TestSynthesizeLoads:
 
 
 class TestSynthesizeRefusals:
-    @pytest.mark.parametrize("field", ["goal", "on_failure", "result_key"])
-    @pytest.mark.parametrize(
-        "bad", _bad_values(), ids=lambda v: compact_param_id(v, "bad") or repr(v)
-    )
-    def test_bad_scalar_values(self, field, bad):
-        with pytest.raises(ValidationError):
-            SynthesizeConfig(**_synth(**{field: bad}))
+    def test_bad_scalar_values(self, subtests):
+        for field in ["goal", "on_failure", "result_key"]:
+            for bad in _bad_values():
+                with subtests.test(
+                    msg=str((lambda v: compact_param_id(v, "bad") or repr(v))(bad)),
+                    field=field,
+                    bad=bad,
+                ):
+                    with pytest.raises(ValidationError):
+                        SynthesizeConfig(**_synth(**{field: bad}))
 
-    @pytest.mark.parametrize("bad", [None, 5, 1.5, True, "", "abc", {}, {"a": 1}])
-    @pytest.mark.parametrize("field", ["inputs", "return_keys"])
-    def test_bad_key_collections(self, field, bad):
-        with pytest.raises(ValidationError):
-            SynthesizeConfig(**_synth(**{field: bad}))
+    def test_bad_key_collections(self, subtests):
+        for bad in [None, 5, 1.5, True, "", "abc", {}, {"a": 1}]:
+            for field in ["inputs", "return_keys"]:
+                with subtests.test(bad=bad, field=field):
+                    with pytest.raises(ValidationError):
+                        SynthesizeConfig(**_synth(**{field: bad}))
 
-    @pytest.mark.parametrize(
-        "bad_name",
-        [
+    def test_bad_key_names(self, subtests):
+        for bad_name in [
             *[None, 5, "", "   ", "x" * 100_000, ["a"], {"a": 1}],
             *["_hidden", "system_x", "internal_x", "__dunder", "_conversation_id"],
             *["agent_trace", "password", "api_key", "session_token"],
-        ],
-    )
-    @pytest.mark.parametrize("field", ["inputs", "return_keys"])
-    def test_bad_key_names(self, field, bad_name):
-        with pytest.raises(ValidationError):
-            SynthesizeConfig(**_synth(**{field: ["fine", bad_name]}))
+        ]:
+            for field in ["inputs", "return_keys"]:
+                with subtests.test(bad_name=bad_name, field=field):
+                    with pytest.raises(ValidationError):
+                        SynthesizeConfig(**_synth(**{field: ["fine", bad_name]}))
 
     def test_return_keys_need_one(self):
         with pytest.raises(ValidationError):
             SynthesizeConfig(**_synth(return_keys=[]))
 
-    @pytest.mark.parametrize("bad", [None, 5, "", "[]", "VERIFIED", "draft", "any"])
-    def test_min_lifecycle_vocabulary(self, bad):
-        with pytest.raises(ValidationError):
-            SynthesizeConfig(**_synth(min_lifecycle=bad))
+    def test_min_lifecycle_vocabulary(self, subtests):
+        for bad in [None, 5, "", "[]", "VERIFIED", "draft", "any"]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValidationError):
+                    SynthesizeConfig(**_synth(min_lifecycle=bad))
 
-    @pytest.mark.parametrize(
-        "bad", ["_private", "system_x", "agent_trace", "_conversation_id", "  "]
-    )
-    def test_result_key_is_public_and_not_reserved(self, bad):
-        with pytest.raises(ValidationError):
-            SynthesizeConfig(**_synth(result_key=bad))
+    def test_result_key_is_public_and_not_reserved(self, subtests):
+        for bad in ["_private", "system_x", "agent_trace", "_conversation_id", "  "]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValidationError):
+                    SynthesizeConfig(**_synth(result_key=bad))
 
     @pytest.mark.parametrize("field", ["inputs", "return_keys"])
     def test_result_key_cannot_be_a_data_key(self, field):
@@ -230,9 +232,8 @@ class TestSynthesizeRefusals:
 
 
 class TestSynthesizeStateRules:
-    @pytest.mark.parametrize(
-        "conflict",
-        [
+    def test_excluded_fields(self, subtests):
+        for conflict in [
             {"required_context_keys": ["k"]},
             {"extraction_instructions": "extract something"},
             {
@@ -257,12 +258,14 @@ class TestSynthesizeStateRules:
                     "response_format_key": "_fmt",
                 }
             },
-        ],
-        ids=lambda c: next(iter(c)),
-    )
-    def test_excluded_fields(self, conflict):
-        with pytest.raises(ValidationError, match="synthesize state cannot also"):
-            FSMDefinition(**_parent(**conflict))
+        ]:
+            with subtests.test(
+                msg=str((lambda c: next(iter(c)))(conflict)), conflict=conflict
+            ):
+                with pytest.raises(
+                    ValidationError, match="synthesize state cannot also"
+                ):
+                    FSMDefinition(**_parent(**conflict))
 
     def test_needs_transitions(self):
         with pytest.raises(ValidationError, match="transition targets"):
@@ -312,21 +315,24 @@ def _gate(*, requires: list[str] | None = None, logic: Any = None) -> dict[str, 
 class TestEveryEdgeReadsTheResult:
     """An edge that does not read the result key fires before the runner ran."""
 
-    @pytest.mark.parametrize(
-        "edge",
-        [
-            {"target_state": "done", "description": "no conditions"},
-            {"target_state": "done", "description": "empty", "conditions": []},
-            _gate(requires=["topic"]),
-            _gate(logic={"==": [{"var": "topic"}, 1]}),
-            _gate(logic={"==": [{"var": "synthesis_result_x"}, 1]}),
-        ],
-        ids=["bare", "empty-conditions", "other-key", "other-var", "prefix-lookalike"],
-    )
-    def test_an_edge_that_ignores_the_result_is_refused(self, edge):
-        transitions = [edge, _synth_state()["transitions"][1]]
-        with pytest.raises(ValidationError, match=r"solve.*done.*synthesis_result"):
-            FSMDefinition(**_parent(transitions=transitions))
+    def test_an_edge_that_ignores_the_result_is_refused(self, subtests):
+        for case_id, edge in zip(
+            ["bare", "empty-conditions", "other-key", "other-var", "prefix-lookalike"],
+            [
+                {"target_state": "done", "description": "no conditions"},
+                {"target_state": "done", "description": "empty", "conditions": []},
+                _gate(requires=["topic"]),
+                _gate(logic={"==": [{"var": "topic"}, 1]}),
+                _gate(logic={"==": [{"var": "synthesis_result_x"}, 1]}),
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, edge=edge):
+                transitions = [edge, _synth_state()["transitions"][1]]
+                with pytest.raises(
+                    ValidationError, match=r"solve.*done.*synthesis_result"
+                ):
+                    FSMDefinition(**_parent(transitions=transitions))
 
     @pytest.mark.parametrize(
         "edge",
@@ -414,29 +420,32 @@ class TestEdgesAreCheckedWithTheRealEvaluator:
         ]
         FSMDefinition(**_parent(transitions=edges))
 
-    @pytest.mark.parametrize(
-        "edge",
-        [
-            _edge("done", 1, {"!": [{"var": "synthesis_result"}]}),
-            _edge("done", 1, {"!": [{"var": "synthesis_result"}]}, ["topic"]),
-            _edge("done", 1, None, ["synthesis_result"]),
-            _edge("done", 1, {"!=": [_STATUS, "failed"]}),
-            _edge("done", 1, {"!=": [_STATUS, "aborted"]}, ["synthesis_result"]),
-            _edge("done", 1, {"!=": [_STATUS, "ok"]}),
-        ],
-        ids=[
-            "negated-read",
-            "negated-read-with-topic",
-            "requires-only",
-            "not-failed",
-            "not-aborted-with-requires",
-            "not-ok",
-        ],
-    )
-    def test_an_edge_that_fires_before_a_result_is_refused(self, edge):
-        transitions = [edge, _FAILURE_EDGE]
-        with pytest.raises(ValidationError, match=r"solve.*done.*before the runner"):
-            FSMDefinition(**_parent(transitions=transitions))
+    def test_an_edge_that_fires_before_a_result_is_refused(self, subtests):
+        for case_id, edge in zip(
+            [
+                "negated-read",
+                "negated-read-with-topic",
+                "requires-only",
+                "not-failed",
+                "not-aborted-with-requires",
+                "not-ok",
+            ],
+            [
+                _edge("done", 1, {"!": [{"var": "synthesis_result"}]}),
+                _edge("done", 1, {"!": [{"var": "synthesis_result"}]}, ["topic"]),
+                _edge("done", 1, None, ["synthesis_result"]),
+                _edge("done", 1, {"!=": [_STATUS, "failed"]}),
+                _edge("done", 1, {"!=": [_STATUS, "aborted"]}, ["synthesis_result"]),
+                _edge("done", 1, {"!=": [_STATUS, "ok"]}),
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, edge=edge):
+                transitions = [edge, _FAILURE_EDGE]
+                with pytest.raises(
+                    ValidationError, match=r"solve.*done.*before the runner"
+                ):
+                    FSMDefinition(**_parent(transitions=transitions))
 
     def test_a_correct_pair_loads(self):
         FSMDefinition(**_parent(transitions=[_OK_EDGE, _FAILURE_EDGE]))
@@ -474,36 +483,36 @@ class TestEdgesAreCheckedWithTheRealEvaluator:
 
 
 class TestHostKeysMayNotCollideWithRunnerKeys:
-    @pytest.mark.parametrize(
-        "mutate, key, name",
-        [
+    def test_a_return_key_collision_is_refused(self, subtests):
+        for mutate, key, name in [
             ("handler_only", "answer", "handler_only_keys"),
             ("other_result", "second_result", "result_key"),
             ("completion_result", "tool_out", "llm"),
-        ],
-    )
-    def test_a_return_key_collision_is_refused(self, mutate, key, name):
-        definition = _parent(_synth(return_keys=["answer"]))
-        if mutate == "handler_only":
-            definition["handler_only_keys"] = ["answer"]
-        elif mutate == "other_result":
-            second = _synth_state(_synth(result_key=key, return_keys=["z"]))
-            for t in second["transitions"]:
-                t["conditions"][0]["requires_context_keys"] = [key]
-            second.update(id="second")
-            second["transitions"][0]["target_state"] = "done"
-            second["transitions"][1]["target_state"] = "apology"
-            definition["states"]["second"] = second
-            definition["states"]["solve"]["transitions"][0]["target_state"] = "second"
-            definition["states"]["solve"]["synthesize"]["return_keys"] = [key]
-        else:  # completion_result (a completion messages_key is internal-only)
-            definition["states"]["c"] = _completion_state("c", result_key=key)
-            definition["states"]["start"]["transitions"].append(
-                {"target_state": "c", "description": "c"}
-            )
-            definition["states"]["solve"]["synthesize"]["return_keys"] = [key]
-        with pytest.raises(ValidationError, match=rf"solve.*{key}.*{name}"):
-            FSMDefinition(**definition)
+        ]:
+            with subtests.test(mutate=mutate, key=key, name=name):
+                definition = _parent(_synth(return_keys=["answer"]))
+                if mutate == "handler_only":
+                    definition["handler_only_keys"] = ["answer"]
+                elif mutate == "other_result":
+                    second = _synth_state(_synth(result_key=key, return_keys=["z"]))
+                    for t in second["transitions"]:
+                        t["conditions"][0]["requires_context_keys"] = [key]
+                    second.update(id="second")
+                    second["transitions"][0]["target_state"] = "done"
+                    second["transitions"][1]["target_state"] = "apology"
+                    definition["states"]["second"] = second
+                    definition["states"]["solve"]["transitions"][0]["target_state"] = (
+                        "second"
+                    )
+                    definition["states"]["solve"]["synthesize"]["return_keys"] = [key]
+                else:  # completion_result (a completion messages_key is internal-only)
+                    definition["states"]["c"] = _completion_state("c", result_key=key)
+                    definition["states"]["start"]["transitions"].append(
+                        {"target_state": "c", "description": "c"}
+                    )
+                    definition["states"]["solve"]["synthesize"]["return_keys"] = [key]
+                with pytest.raises(ValidationError, match=rf"solve.*{key}.*{name}"):
+                    FSMDefinition(**definition)
 
     def test_an_input_may_not_name_another_states_result_key(self):
         definition = _parent(_synth(inputs=["second_result"]))

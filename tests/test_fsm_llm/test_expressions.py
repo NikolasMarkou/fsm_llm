@@ -811,32 +811,28 @@ def _level_gate_fsm(op: str) -> dict:
 
 
 class TestNumericStringInequalityAgreesWithEquality:
-    @pytest.mark.parametrize(
-        "logic",
-        [
+    def test_numeric_string_equal_pair_satisfies_the_inclusive_operator(self, subtests):
+        for logic in [
             {"<=": [1, "1.0"]},
             {">=": ["2", 2]},
             {"<=": ["1.0", 1]},
             {">=": [2, "2.0"]},
             {"<=": [1, "1.0", 2]},
-        ],
-    )
-    def test_numeric_string_equal_pair_satisfies_the_inclusive_operator(self, logic):
-        assert evaluate_logic(logic) is True
+        ]:
+            with subtests.test(logic=logic):
+                assert evaluate_logic(logic) is True
 
-    @pytest.mark.parametrize(
-        "logic",
-        [
+    def test_non_numeric_and_unequal_pairs_keep_their_old_result(self, subtests):
+        for logic in [
             {"<=": ["abc", 1]},
             {">=": [None, 1]},
             {"<=": [2, "1.0"]},
             {">=": [1, "1.5"]},
             {"<=": ["abc", "abd"]},
-        ],
-    )
-    def test_non_numeric_and_unequal_pairs_keep_their_old_result(self, logic):
-        expected = {"<=": ["abc", "abd"]} == logic
-        assert evaluate_logic(logic) is expected
+        ]:
+            with subtests.test(logic=logic):
+                expected = {"<=": ["abc", "abd"]} == logic
+                assert evaluate_logic(logic) is expected
 
     def test_equality_operator_agrees_with_the_inclusive_operators(self):
         # Re-baselined by plan-2026-09-21T203800-8a03483a/D-013 (B3), which
@@ -914,27 +910,26 @@ class TestStep09B1B4:
         assert evaluate_logic({"!=": [{"var": "x"}, {"var": "y"}]}, {}) is False
         assert evaluate_logic({"==": [{"var": "x"}, 0]}, {}) is False
 
-    @pytest.mark.parametrize(
-        ("a", "b"),
-        [(1.0, "1"), ("1", 1.0), (2, "2.00"), ("1e3", 1000), (0.5, ".5")],
-    )
-    def test_b3_eq_numeric_coercion_agrees_with_le_ge(self, a, b):
-        from fsm_llm.core.expressions import evaluate_logic
+    def test_b3_eq_numeric_coercion_agrees_with_le_ge(self, subtests):
+        for a, b in [(1.0, "1"), ("1", 1.0), (2, "2.00"), ("1e3", 1000), (0.5, ".5")]:
+            with subtests.test(a=a, b=b):
+                from fsm_llm.core.expressions import evaluate_logic
 
-        assert evaluate_logic({"<=": [a, b]}) is True
-        assert evaluate_logic({">=": [a, b]}) is True
-        assert evaluate_logic({"==": [a, b]}) is True
-        assert evaluate_logic({"!=": [a, b]}) is False
-        assert evaluate_logic({"==": [{"var": "v"}, b]}, {"v": a}) is True
+                assert evaluate_logic({"<=": [a, b]}) is True
+                assert evaluate_logic({">=": [a, b]}) is True
+                assert evaluate_logic({"==": [a, b]}) is True
+                assert evaluate_logic({"!=": [a, b]}) is False
+                assert evaluate_logic({"==": [{"var": "v"}, b]}, {"v": a}) is True
 
-    @pytest.mark.parametrize(("a", "b"), [("01", "1"), ("1", "1.0"), ("1e3", "1000")])
-    def test_b3_two_strings_are_never_numerically_coerced(self, a, b):
+    def test_b3_two_strings_are_never_numerically_coerced(self, subtests):
         """Two strings compare as strings (JS semantics): leading zeros matter."""
-        from fsm_llm.core.expressions import evaluate_logic
+        for a, b in [("01", "1"), ("1", "1.0"), ("1e3", "1000")]:
+            with subtests.test(a=a, b=b):
+                from fsm_llm.core.expressions import evaluate_logic
 
-        assert evaluate_logic({"==": [a, b]}) is False
-        assert evaluate_logic({"!=": [a, b]}) is True
-        assert evaluate_logic({"==": [{"var": "zip"}, b]}, {"zip": a}) is False
+                assert evaluate_logic({"==": [a, b]}) is False
+                assert evaluate_logic({"!=": [a, b]}) is True
+                assert evaluate_logic({"==": [{"var": "zip"}, b]}, {"zip": a}) is False
 
     def test_b3_unequal_numbers_stay_unequal(self):
         """Guard: coercion only equates numerically equal values."""
@@ -1065,9 +1060,8 @@ class TestStep09_2:
         result = _b4_evaluate(condition, {"total": 150})
         assert result.result_type == TransitionEvaluationResult.BLOCKED
 
-    @pytest.mark.parametrize(
-        ("a", "b"),
-        [
+    def test_b3_underscore_and_nonstandard_numeric_strings_not_coerced(self, subtests):
+        for a, b in [
             ("1_000", 1000),
             (1000, "1_000"),
             (" 1 ", 1),
@@ -1077,28 +1071,32 @@ class TestStep09_2:
             ("nan", float("nan")),
             ("0x10", 16),
             ("1e1_0", 1e10),
-        ],
-    )
-    def test_b3_underscore_and_nonstandard_numeric_strings_not_coerced(self, a, b):
-        from fsm_llm.core.expressions import evaluate_logic
-        from fsm_llm.core.expressions.comparison import _numeric_equal
+        ]:
+            with subtests.test(a=a, b=b):
+                from fsm_llm.core.expressions import evaluate_logic
+                from fsm_llm.core.expressions.comparison import _numeric_equal
 
-        assert _numeric_equal(a, b) is False
-        if str(a) != str(b):
-            # (`"inf" == inf` and `"nan" == nan` stay True through the older
-            # mixed str/number rule, `str(a) == str(b)`; that is not coercion.)
-            assert evaluate_logic({"==": [a, b]}) is False
-            assert evaluate_logic({"!=": [a, b]}) is True
+                assert _numeric_equal(a, b) is False
+                if str(a) != str(b):
+                    # (`"inf" == inf` and `"nan" == nan` stay True through the older
+                    # mixed str/number rule, `str(a) == str(b)`; that is not coercion.)
+                    assert evaluate_logic({"==": [a, b]}) is False
+                    assert evaluate_logic({"!=": [a, b]}) is True
 
-    @pytest.mark.parametrize(
-        ("a", "b"),
-        [("1", 1), ("-2.5", -2.5), ("+3", 3), ("1e3", 1000), (".5", 0.5), ("5.", 5)],
-    )
-    def test_b3_plain_numeric_strings_still_coerced(self, a, b):
+    def test_b3_plain_numeric_strings_still_coerced(self, subtests):
         """Guard (passes on the pre-step source)."""
-        from fsm_llm.core.expressions import evaluate_logic
+        for a, b in [
+            ("1", 1),
+            ("-2.5", -2.5),
+            ("+3", 3),
+            ("1e3", 1000),
+            (".5", 0.5),
+            ("5.", 5),
+        ]:
+            with subtests.test(a=a, b=b):
+                from fsm_llm.core.expressions import evaluate_logic
 
-        assert evaluate_logic({"==": [a, b]}) is True
+                assert evaluate_logic({"==": [a, b]}) is True
 
 
 _B93_A = {"-": [{"var": "a"}, 5]}  # arithmetic on an unset operand
@@ -1111,9 +1109,8 @@ class TestStep09_3:
     falsy; ``evaluate_logic`` returns it as None. ``_PLAIN_NUMBER_RE`` is ASCII
     (plan-2026-09-21T203800-8a03483a/D-054)."""
 
-    @pytest.mark.parametrize(
-        ("logic", "data"),
-        [
+    def test_b1_comparison_with_undefined_arithmetic_is_false(self, subtests):
+        for logic, data in [
             (
                 {"!=": [{"-": [{"var": "balance"}, {"var": "paid"}]}, 0]},
                 {"balance": 10},
@@ -1129,12 +1126,11 @@ class TestStep09_3:
             ({">": [_B93_A, -10]}, {}),
             ({"!=": [{"-": [{"+": [{"var": "a"}, 1]}, 2]}, 0]}, {}),
             ({"!=": [{"max": [_B93_A, 1]}, 0]}, {}),
-        ],
-    )
-    def test_b1_comparison_with_undefined_arithmetic_is_false(self, logic, data):
-        from fsm_llm.core.expressions import evaluate_logic
+        ]:
+            with subtests.test(logic=logic, data=data):
+                from fsm_llm.core.expressions import evaluate_logic
 
-        assert evaluate_logic(logic, data) is False
+                assert evaluate_logic(logic, data) is False
 
     def test_b1_undefined_is_falsy_in_logical_operators(self):
         from fsm_llm.core.expressions import evaluate_logic
@@ -1169,16 +1165,15 @@ class TestStep09_3:
         assert evaluate_logic({"!=": [_B93_A, 0]}, {"a": 6}) is True
         assert evaluate_logic({"==": [_B93_A, 1]}, {"a": 6}) is True
 
-    @pytest.mark.parametrize(
-        ("a", "b"), [("١٠٠٠", 1000), ("１", 1), ("٣", 3), ("1٠", 10)]
-    )
-    def test_b3_unicode_digits_not_numeric(self, a, b):
-        from fsm_llm.core.expressions import evaluate_logic
-        from fsm_llm.core.expressions.comparison import _numeric_equal
+    def test_b3_unicode_digits_not_numeric(self, subtests):
+        for a, b in [("١٠٠٠", 1000), ("１", 1), ("٣", 3), ("1٠", 10)]:
+            with subtests.test(a=a, b=b):
+                from fsm_llm.core.expressions import evaluate_logic
+                from fsm_llm.core.expressions.comparison import _numeric_equal
 
-        assert _numeric_equal(a, b) is False
-        assert evaluate_logic({"==": [a, b]}) is False
-        assert evaluate_logic({"<=": [a, b]}) is False
+                assert _numeric_equal(a, b) is False
+                assert evaluate_logic({"==": [a, b]}) is False
+                assert evaluate_logic({"<=": [a, b]}) is False
 
 
 class TestOperatorSweep:
@@ -1246,9 +1241,8 @@ class TestHugeIntOrdering:
     accepts 4300 digits) used to raise OverflowError inside ``float()``, so every
     ordering, ``!=`` and mixed ``==`` with it answered a silent wrong False."""
 
-    @pytest.mark.parametrize(
-        ("logic", "expected"),
-        [
+    def test_ordering_and_equality_with_a_huge_int(self, subtests):
+        for logic, expected in [
             ({"<": [1, _BIG]}, True),
             ({"<": [_BIG, _BIG * 10]}, True),
             ({"<": ["5", _BIG]}, True),
@@ -1259,10 +1253,9 @@ class TestHugeIntOrdering:
             ({"!=": [_BIG, "100"]}, True),
             ({"==": [_BIG, "100"]}, False),
             ({"<": [1, _BIG, _BIG * 10]}, True),
-        ],
-    )
-    def test_ordering_and_equality_with_a_huge_int(self, logic, expected):
-        assert evaluate_logic(logic) is expected
+        ]:
+            with subtests.test(logic=logic, expected=expected):
+                assert evaluate_logic(logic) is expected
 
     def test_a_gate_on_an_extracted_huge_int(self):
         assert evaluate_logic({">=": [{"var": "n"}, 18]}, {"n": _BIG}) is True
@@ -1282,17 +1275,18 @@ class TestHugeIntOrdering:
 class TestLogicRaisesOnlyTransitionEvaluationError:
     """C1: ``evaluate_logic`` is public and logs, never leaks a bare TypeError."""
 
-    @pytest.mark.parametrize("key", _FUZZ_SHAPES, ids=_shape_id)
-    def test_has_context_with_a_non_string_key_is_false(self, key):
-        for logic in (
-            {"has_context": [{"var": ""}, key]},
-            {"has_context": [{"var": "d"}, key]},
-        ):
-            try:
-                result = evaluate_logic(logic, _FUZZ_DATA)
-            except TransitionEvaluationError:
-                continue
-            assert isinstance(result, bool)
+    def test_has_context_with_a_non_string_key_is_false(self, subtests):
+        for key in _FUZZ_SHAPES:
+            with subtests.test(msg=str(_shape_id(key)), key=key):
+                for logic in (
+                    {"has_context": [{"var": ""}, key]},
+                    {"has_context": [{"var": "d"}, key]},
+                ):
+                    try:
+                        result = evaluate_logic(logic, _FUZZ_DATA)
+                    except TransitionEvaluationError:
+                        continue
+                    assert isinstance(result, bool)
 
     def test_has_context_two_argument_non_string_key_warns_and_is_false(self):
         with _captured_fsm_llm_warnings() as records:
@@ -1302,12 +1296,11 @@ class TestLogicRaisesOnlyTransitionEvaluationError:
         assert any("has_context" in r for r in records)
         assert evaluate_logic({"has_context": [{"var": ""}, "a"]}, {"a": 1}) is True
 
-    @pytest.mark.parametrize(
-        "names", [None, True, 0, 5, 1.5, _BIG, float("nan")], ids=_shape_id
-    )
-    def test_missing_some_non_list_names_raises_not_empty(self, names):
-        with pytest.raises(TransitionEvaluationError, match="missing_some"):
-            evaluate_logic({"missing_some": [1, names]}, {})
+    def test_missing_some_non_list_names_raises_not_empty(self, subtests):
+        for names in [None, True, 0, 5, 1.5, _BIG, float("nan")]:
+            with subtests.test(msg=str(_shape_id(names)), names=names):
+                with pytest.raises(TransitionEvaluationError, match="missing_some"):
+                    evaluate_logic({"missing_some": [1, names]}, {})
 
     def test_a_negated_missing_some_gate_does_not_pass_on_bad_names(self):
         """Why it raises: returning ``[]`` would read as "nothing missing"."""
@@ -1330,18 +1323,19 @@ class TestLogicRaisesOnlyTransitionEvaluationError:
             except TransitionEvaluationError:
                 pass
 
-    @pytest.mark.parametrize("a", _FUZZ_SHAPES, ids=_shape_id)
-    def test_sweep_the_comparison_functions_never_raise(self, a):
-        for b in (_BIG, -_BIG, "5", None, a):
-            for fn in (
-                comparison.less,
-                comparison.less_or_equal,
-                comparison.greater,
-                comparison.greater_or_equal,
-                comparison.soft_equals,
-                comparison.hard_equals,
-            ):
-                assert isinstance(fn(a, b), bool)
+    def test_sweep_the_comparison_functions_never_raise(self, subtests):
+        for a in _FUZZ_SHAPES:
+            with subtests.test(msg=str(_shape_id(a)), a=a):
+                for b in (_BIG, -_BIG, "5", None, a):
+                    for fn in (
+                        comparison.less,
+                        comparison.less_or_equal,
+                        comparison.greater,
+                        comparison.greater_or_equal,
+                        comparison.soft_equals,
+                        comparison.hard_equals,
+                    ):
+                        assert isinstance(fn(a, b), bool)
 
 
 class TestOrderingUsesThePlainNumberGate:
@@ -1349,17 +1343,31 @@ class TestOrderingUsesThePlainNumberGate:
     ``"inf"``, ``"1_000"`` and non-ASCII digits passed ``>=`` while ``==``
     refused them (D-048). Padding stays allowed (``" 25"``)."""
 
-    @pytest.mark.parametrize("value", ["inf", "Infinity", "-inf", "1_000", "١٠٠٠"])
-    def test_a_non_literal_string_never_passes_a_numeric_gate(self, value):
-        for op in ("<", ">", "<=", ">="):
-            assert evaluate_logic({op: [{"var": "age"}, 18]}, {"age": value}) is False
-            assert evaluate_logic({op: [18, {"var": "age"}]}, {"age": value}) is False
+    def test_a_non_literal_string_never_passes_a_numeric_gate(self, subtests):
+        for value in ["inf", "Infinity", "-inf", "1_000", "١٠٠٠"]:
+            with subtests.test(value=value):
+                for op in ("<", ">", "<=", ">="):
+                    assert (
+                        evaluate_logic({op: [{"var": "age"}, 18]}, {"age": value})
+                        is False
+                    )
+                    assert (
+                        evaluate_logic({op: [18, {"var": "age"}]}, {"age": value})
+                        is False
+                    )
 
-    @pytest.mark.parametrize("value", ["25", " 25", "25 ", "\t2.5e1\n", "+25"])
-    def test_a_padded_or_plain_number_still_orders(self, value):
-        assert evaluate_logic({">=": [{"var": "age"}, 18]}, {"age": value}) is True
-        assert evaluate_logic({"<": [18, {"var": "age"}]}, {"age": value}) is True
-        assert evaluate_logic({"<": [{"var": "age"}, 18]}, {"age": value}) is False
+    def test_a_padded_or_plain_number_still_orders(self, subtests):
+        for value in ["25", " 25", "25 ", "\t2.5e1\n", "+25"]:
+            with subtests.test(value=value):
+                assert (
+                    evaluate_logic({">=": [{"var": "age"}, 18]}, {"age": value}) is True
+                )
+                assert (
+                    evaluate_logic({"<": [18, {"var": "age"}]}, {"age": value}) is True
+                )
+                assert (
+                    evaluate_logic({"<": [{"var": "age"}, 18]}, {"age": value}) is False
+                )
 
     def test_two_non_numeric_strings_still_order_natively(self):
         assert evaluate_logic({"<": ["abc", "abd"]}) is True
@@ -1427,32 +1435,34 @@ class TestLongChainsAreLengthSafe:
     """C5: a chained comparison recursed once per argument, so a TRUE chain of
     1000 or more arguments hit ``RecursionError`` and silently became False."""
 
-    @pytest.mark.parametrize("op", ["<", "<=", ">", ">="])
-    @pytest.mark.parametrize("n", [1500, 5000])
-    def test_a_true_chain_is_true_with_no_warning(self, op, n):
-        with _captured_fsm_llm_warnings() as records:
-            assert evaluate_logic(_chain(op, n)) is True
-        assert records == []
+    def test_a_true_chain_is_true_with_no_warning(self, subtests):
+        for op in ["<", "<=", ">", ">="]:
+            for n in [1500, 5000]:
+                with subtests.test(op=op, n=n):
+                    with _captured_fsm_llm_warnings() as records:
+                        assert evaluate_logic(_chain(op, n)) is True
+                    assert records == []
 
-    @pytest.mark.parametrize("op", ["<", "<=", ">", ">="])
-    @pytest.mark.parametrize("at", [1, 4999])
-    def test_a_violation_anywhere_is_false_with_no_warning(self, op, at):
-        with _captured_fsm_llm_warnings() as records:
-            assert evaluate_logic(_chain(op, 5000, violation_at=at)) is False
-        assert records == []
+    def test_a_violation_anywhere_is_false_with_no_warning(self, subtests):
+        for op in ["<", "<=", ">", ">="]:
+            for at in [1, 4999]:
+                with subtests.test(op=op, at=at):
+                    with _captured_fsm_llm_warnings() as records:
+                        assert (
+                            evaluate_logic(_chain(op, 5000, violation_at=at)) is False
+                        )
+                    assert records == []
 
-    @pytest.mark.parametrize(
-        "fn,ascending",
-        [
+    def test_the_helpers_take_a_long_chain_directly(self, subtests):
+        for fn, ascending in [
             (comparison.less, True),
             (comparison.less_or_equal, True),
             (comparison.greater, False),
             (comparison.greater_or_equal, False),
-        ],
-    )
-    def test_the_helpers_take_a_long_chain_directly(self, fn, ascending):
-        values = list(range(6000)) if ascending else list(range(6000, 0, -1))
-        assert fn(*values) is True
+        ]:
+            with subtests.test(fn=fn, ascending=ascending):
+                values = list(range(6000)) if ascending else list(range(6000, 0, -1))
+                assert fn(*values) is True
 
     def test_numeric_strings_chain_like_numbers(self):
         assert comparison.less("1", "2", 3, " 4") is True
@@ -1497,27 +1507,31 @@ class TestArithmeticOperandsUseThePlainNumberRule:
     comparisons refuse them (D-048). A refused operand is UNDEFINED, as any
     other operand that cannot compute."""
 
-    @pytest.mark.parametrize("bad", _BAD_OPERANDS)
-    @pytest.mark.parametrize("op", sorted(_ARITHMETIC_CALLS))
-    def test_a_refused_operand_is_undefined_in_either_position(self, op, bad):
-        make = _ARITHMETIC_CALLS[op]
-        assert evaluate_logic(make(bad, 2)) is None
-        assert evaluate_logic(make(2, bad)) is None
+    def test_a_refused_operand_is_undefined_in_either_position(self, subtests):
+        for bad in _BAD_OPERANDS:
+            for op in sorted(_ARITHMETIC_CALLS):
+                with subtests.test(bad=bad, op=op):
+                    make = _ARITHMETIC_CALLS[op]
+                    assert evaluate_logic(make(bad, 2)) is None
+                    assert evaluate_logic(make(2, bad)) is None
 
-    @pytest.mark.parametrize("bad", _BAD_OPERANDS)
-    def test_a_refused_operand_never_satisfies_the_enclosing_comparison(self, bad):
-        assert evaluate_logic({">": [{"+": [bad, 1]}, 5]}) is False
-        assert evaluate_logic({"<": [{"*": [bad, 1]}, 5]}) is False
-        assert evaluate_logic({"==": [{"max": [bad, 1]}, 1]}) is False
-        assert evaluate_logic({">": [{"+": [{"var": "v"}, 1]}, 5]}, {"v": bad}) is False
+    def test_a_refused_operand_never_satisfies_the_enclosing_comparison(self, subtests):
+        for bad in _BAD_OPERANDS:
+            with subtests.test(bad=bad):
+                assert evaluate_logic({">": [{"+": [bad, 1]}, 5]}) is False
+                assert evaluate_logic({"<": [{"*": [bad, 1]}, 5]}) is False
+                assert evaluate_logic({"==": [{"max": [bad, 1]}, 1]}) is False
+                assert (
+                    evaluate_logic({">": [{"+": [{"var": "v"}, 1]}, 5]}, {"v": bad})
+                    is False
+                )
 
     def test_a_refused_unary_minus_is_undefined(self):
         assert evaluate_logic({"-": ["inf"]}) is None
         assert evaluate_logic({"-": ["١"]}) is None
 
-    @pytest.mark.parametrize(
-        "op,expected",
-        [
+    def test_a_plain_or_padded_number_string_still_computes(self, subtests):
+        for op, expected in [
             ("+", 5.0),
             ("-", 1.0),
             ("*", 6.0),
@@ -1525,12 +1539,11 @@ class TestArithmeticOperandsUseThePlainNumberRule:
             ("%", 1.0),
             ("min", 2.0),
             ("max", 3.0),
-        ],
-    )
-    def test_a_plain_or_padded_number_string_still_computes(self, op, expected):
-        make = _ARITHMETIC_CALLS[op]
-        for three in ("3", " 3 ", "\t3\n", "+3", "3.0", "3e0", ".3e1"):
-            assert evaluate_logic(make(three, 2)) == pytest.approx(expected)
+        ]:
+            with subtests.test(op=op, expected=expected):
+                make = _ARITHMETIC_CALLS[op]
+                for three in ("3", " 3 ", "\t3\n", "+3", "3.0", "3e0", ".3e1"):
+                    assert evaluate_logic(make(three, 2)) == pytest.approx(expected)
 
     def test_numbers_bools_and_the_empty_forms_keep_their_results(self):
         assert evaluate_logic({"+": [1, 2.5, True]}) == pytest.approx(4.5)
@@ -1568,19 +1581,19 @@ class TestChainsStopAtTheFirstBrokenPair:
     """C5: the loop returns at the first pair that fails (no pass over the
     rest of a long chain) for every chain operator."""
 
-    @pytest.mark.parametrize(
-        "fn,first,second",
-        [
+    def test_nothing_after_the_broken_pair_is_compared(self, subtests):
+        for fn, first, second in [
             (comparison.less, 2, 1),
             (comparison.less_or_equal, 2, 1),
             (comparison.greater, 1, 2),
             (comparison.greater_or_equal, 1, 2),
-        ],
-    )
-    def test_nothing_after_the_broken_pair_is_compared(self, fn, first, second):
-        _CountingProbe.touched = 0
-        assert fn(first, second, *[_CountingProbe() for _ in range(2000)]) is False
-        assert _CountingProbe.touched == 0
+        ]:
+            with subtests.test(fn=fn, first=first, second=second):
+                _CountingProbe.touched = 0
+                assert (
+                    fn(first, second, *[_CountingProbe() for _ in range(2000)]) is False
+                )
+                assert _CountingProbe.touched == 0
 
 
 class TestGetVarIndexing:
@@ -1593,23 +1606,22 @@ class TestGetVarIndexing:
         "keyed": {"0": "zero-key"},
     }
 
-    @pytest.mark.parametrize(
-        ("path", "expected"),
-        [
+    def test_numeric_segments_index_sequences_and_strings(self, subtests):
+        for path, expected in [
             ("code.0", "a"),
             ("code.-1", "c"),
             ("items.0", 1),
             ("items.-1", 3),
             ("items.+1", 2),
             ("keyed.0", "zero-key"),
-        ],
-    )
-    def test_numeric_segments_index_sequences_and_strings(self, path, expected):
-        assert get_var(self._DATA, path, "NF") == expected
+        ]:
+            with subtests.test(path=path, expected=expected):
+                assert get_var(self._DATA, path, "NF") == expected
 
-    @pytest.mark.parametrize("path", ["items.3", "items.-4", "code.9", "items.x"])
-    def test_an_index_out_of_range_or_not_a_number_is_not_found(self, path):
-        assert get_var(self._DATA, path, "NF") == "NF"
+    def test_an_index_out_of_range_or_not_a_number_is_not_found(self, subtests):
+        for path in ["items.3", "items.-4", "code.9", "items.x"]:
+            with subtests.test(path=path):
+                assert get_var(self._DATA, path, "NF") == "NF"
 
 
 class TestThePackageIsTheOneImportSurface:

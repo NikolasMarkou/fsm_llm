@@ -223,9 +223,8 @@ class TestRegistryCompleteness:
 
 
 class TestRegistryTiers:
-    @pytest.mark.parametrize(
-        ("key", "version"),
-        [
+    def test_tier_pin(self, subtests):
+        for key, version in [
             ("State.set", "5.0"),
             ("State.clear", "5.0"),
             ("State.say", "5.0"),
@@ -255,10 +254,9 @@ class TestRegistryTiers:
             ("FSMDefinition.version", "4.0"),
             ("Transition.priority", "4.0"),
             ("TransitionCondition.logic", "4.0"),
-        ],
-    )
-    def test_tier_pin(self, key, version):
-        assert FIELD_VERSIONS[key] == version
+        ]:
+            with subtests.test(key=key, version=version):
+                assert FIELD_VERSIONS[key] == version
 
     def test_every_synthesize_config_field_is_4_2(self):
         names = [k for k in FIELD_VERSIONS if k.startswith("SynthesizeConfig.")]
@@ -295,9 +293,8 @@ class TestRegistryTiers:
 
 
 class TestParseVersion:
-    @pytest.mark.parametrize(
-        ("text", "expected"),
-        [
+    def test_only_exact_major_dot_minor_digits_parse(self, subtests):
+        for text, expected in [
             ("4.1", (4, 1)),
             ("4.0", (4, 0)),
             ("3.0", (3, 0)),
@@ -311,10 +308,9 @@ class TestParseVersion:
             ("4.x", None),
             ("-4.1", None),
             ("٤.١", None),
-        ],
-    )
-    def test_only_exact_major_dot_minor_digits_parse(self, text, expected):
-        assert parse_version(text) == expected
+        ]:
+            with subtests.test(text=text, expected=expected):
+                assert parse_version(text) == expected
 
 
 class TestSchemaFinding:
@@ -382,9 +378,12 @@ class TestNewerFields:
         }
         assert newer_fields(FSMDefinition(**body("4.4"))) == ()
 
-    @pytest.mark.parametrize("declared", ["3.0", "v4.1", "4", "4.1.1", "9.0", "3.9"])
-    def test_an_unparseable_older_or_newer_declaration_is_quiet(self, declared):
-        assert newer_fields(_definition(declared, solve=_synthesize_state())) == ()
+    def test_an_unparseable_older_or_newer_declaration_is_quiet(self, subtests):
+        for declared in ["3.0", "v4.1", "4", "4.1.1", "9.0", "3.9"]:
+            with subtests.test(declared=declared):
+                assert (
+                    newer_fields(_definition(declared, solve=_synthesize_state())) == ()
+                )
 
     def test_a_4_0_file_using_4_1_fields_warns_for_each(self):
         definition = _definition(
@@ -617,13 +616,15 @@ class TestLoaderWarning:
         assert definition.version == "4.1"
         assert "synthesize" in definition.states["solve"].model_fields_set
 
-    @pytest.mark.parametrize(
-        "version", ["4.2", None, "3.0", "v4.1", "4", "4.1.1", "9.0"]
-    )
     def test_no_warning_when_nothing_is_newer_or_the_version_is_unchecked(
-        self, version
+        self, subtests
     ):
-        assert _loader_warnings(_declared_body(version, with_synthesize=True)) == []
+        for version in ["4.2", None, "3.0", "v4.1", "4", "4.1.1", "9.0"]:
+            with subtests.test(version=version):
+                assert (
+                    _loader_warnings(_declared_body(version, with_synthesize=True))
+                    == []
+                )
 
     def test_no_warning_for_a_definition_that_uses_no_newer_field(self):
         assert _loader_warnings(_declared_body("4.1", with_synthesize=False)) == []
@@ -741,29 +742,31 @@ class TestValidatorWarning:
         assert older.errors == current.errors
         assert not any("needs definition version" in w for w in current.warnings)
 
-    @pytest.mark.parametrize("version", ["4.2", None, "3.0", "v4.1", "4", "9.0"])
-    def test_no_warning_in_the_report_when_nothing_is_newer(self, version):
-        from fsm_llm.core.verify import FSMValidator
+    def test_no_warning_in_the_report_when_nothing_is_newer(self, subtests):
+        for version in ["4.2", None, "3.0", "v4.1", "4", "9.0"]:
+            with subtests.test(version=version):
+                from fsm_llm.core.verify import FSMValidator
 
-        result = FSMValidator(_declared_body(version, with_synthesize=True)).validate()
-        assert not any("needs definition version" in w for w in result.warnings)
+                result = FSMValidator(
+                    _declared_body(version, with_synthesize=True)
+                ).validate()
+                assert not any("needs definition version" in w for w in result.warnings)
 
-    @pytest.mark.parametrize(
-        "version", ["3.0", "4.0", "4.1", "4.2", "v4.1", "4.1.1", "9.0"]
-    )
-    @pytest.mark.parametrize("with_synthesize", [True, False])
-    def test_never_stricter_than_the_loader(self, version, with_synthesize):
-        from pydantic import ValidationError
+    def test_never_stricter_than_the_loader(self, subtests):
+        for version in ["3.0", "4.0", "4.1", "4.2", "v4.1", "4.1.1", "9.0"]:
+            for with_synthesize in [True, False]:
+                with subtests.test(version=version, with_synthesize=with_synthesize):
+                    from pydantic import ValidationError
 
-        from fsm_llm.core.verify import FSMValidator
+                    from fsm_llm.core.verify import FSMValidator
 
-        body = _declared_body(version, with_synthesize=with_synthesize)
-        try:
-            FSMDefinition(**body)
-            loads = True
-        except ValidationError:
-            loads = False
-        assert FSMValidator(body).validate().is_valid is loads
+                    body = _declared_body(version, with_synthesize=with_synthesize)
+                    try:
+                        FSMDefinition(**body)
+                        loads = True
+                    except ValidationError:
+                        loads = False
+                    assert FSMValidator(body).validate().is_valid is loads
 
     def test_a_definition_the_loader_refuses_gets_no_version_warning(self):
         from fsm_llm.core.verify import FSMValidator

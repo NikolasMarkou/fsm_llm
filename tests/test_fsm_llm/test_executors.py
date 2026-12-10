@@ -100,10 +100,11 @@ class TestNoKindBranchInTheEngine:
     """The roadmap done-when: the pipeline and the files around it read no kind
     config; only an executor (or a registry hook) does."""
 
-    @pytest.mark.parametrize("name", _ENGINE_FILES)
-    def test_the_file_reads_no_kind_config(self, name: str):
-        source = (_SRC / name).read_text(encoding="utf-8")
-        assert _kind_config_mentions(source) == []
+    def test_the_file_reads_no_kind_config(self, subtests):
+        for name in _ENGINE_FILES:
+            with subtests.test(name=name):
+                source = (_SRC / name).read_text(encoding="utf-8")
+                assert _kind_config_mentions(source) == []
 
     def test_the_turn_scan_sees_the_whole_package(self):
         """Guards the derivation: an empty or facade-only list would make the scan
@@ -220,10 +221,11 @@ class TestNoConversationExtractionInTheTurn:
     """Step 80 (D-004 stage 2): the conversation executor OWNS its Pass 1, so the turn
     pipeline holds no conversation extraction method and reads no extraction config."""
 
-    @pytest.mark.parametrize("name", _TURN_FILES)
-    def test_the_turn_module_reads_no_extraction_config(self, name: str):
-        source = (_SRC / name).read_text(encoding="utf-8")
-        assert _extraction_config_mentions(source) == []
+    def test_the_turn_module_reads_no_extraction_config(self, subtests):
+        for name in _TURN_FILES:
+            with subtests.test(name=name):
+                source = (_SRC / name).read_text(encoding="utf-8")
+                assert _extraction_config_mentions(source) == []
 
     def test_the_turn_defines_no_conversation_pass_1_method(self):
         defined: dict[str, list[str]] = {}
@@ -355,23 +357,24 @@ class TestExecutorModule:
             "engine/kinds/conversation/post_transition.py",
         } <= set(_KINDS_FILES)
 
-    @pytest.mark.parametrize("name", _KINDS_FILES)
-    def test_it_never_imports_the_turn_or_anything_above_it(self, name: str):
+    def test_it_never_imports_the_turn_or_anything_above_it(self, subtests):
         """The pipeline imports the executors; an import back (even under
         ``TYPE_CHECKING``, which the import-linter contract does not see) is a cycle."""
-        forbidden = {
-            "turn",
-            "pipeline",
-            "api",
-            "session",
-            "fsm",
-        }
-        for imported in self._imports(name):
-            parts = imported.lstrip(".").split(".")
-            assert not (set(parts) & forbidden), (name, imported)
-            assert imported.split(".")[0] in {"", "fsm_llm"} | set(
-                __import__("sys").stdlib_module_names
-            ) | {"pydantic"} or imported.startswith("."), (name, imported)
+        for name in _KINDS_FILES:
+            with subtests.test(name=name):
+                forbidden = {
+                    "turn",
+                    "pipeline",
+                    "api",
+                    "session",
+                    "fsm",
+                }
+                for imported in self._imports(name):
+                    parts = imported.lstrip(".").split(".")
+                    assert not (set(parts) & forbidden), (name, imported)
+                    assert imported.split(".")[0] in {"", "fsm_llm"} | set(
+                        __import__("sys").stdlib_module_names
+                    ) | {"pydantic"} or imported.startswith("."), (name, imported)
 
     def test_the_package_init_does_not_load_it(self):
         tree = ast.parse((_SRC / "__init__.py").read_text(encoding="utf-8"))
@@ -547,10 +550,13 @@ class TestCompletionExecutorNeedsACompletionConfig:
             )
         assert instance.last_extraction_response == "untouched"
 
-    @pytest.mark.parametrize("name", _KINDS_FILES)
-    def test_the_module_has_no_assert_statement(self, name: str):
-        tree = ast.parse((_SRC / name).read_text(encoding="utf-8"))
-        assert [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)] == []
+    def test_the_module_has_no_assert_statement(self, subtests):
+        for name in _KINDS_FILES:
+            with subtests.test(name=name):
+                tree = ast.parse((_SRC / name).read_text(encoding="utf-8"))
+                assert [
+                    n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)
+                ] == []
 
 
 def _completion_into_a_field_extracting_conversation_state() -> dict[str, Any]:

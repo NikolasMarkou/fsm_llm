@@ -204,13 +204,15 @@ class TestLoadYaml:
         _, notes = _load("a: 1\na: 2\na: 3\nb: 1\nb: 2\n")
         assert [code for _, code in notes] == ["key-duplicate"] * 3
 
-    @pytest.mark.parametrize("raw", ["", "   \n\n", "~", "null", "# only a comment\n"])
-    def test_an_empty_block_warns_and_gives_an_empty_mapping(self, raw: str) -> None:
-        assert _load(raw) == ({}, [("warning", "frontmatter-empty")])
+    def test_an_empty_block_warns_and_gives_an_empty_mapping(self, subtests) -> None:
+        for raw in ["", "   \n\n", "~", "null", "# only a comment\n"]:
+            with subtests.test(raw=raw):
+                assert _load(raw) == ({}, [("warning", "frontmatter-empty")])
 
-    @pytest.mark.parametrize("raw", ["- a\n- b\n", "just text", "42", "[1, 2]", "true"])
-    def test_a_non_mapping_is_an_error(self, raw: str) -> None:
-        assert _load(raw) == ({}, [("error", "frontmatter-not-mapping")])
+    def test_a_non_mapping_is_an_error(self, subtests) -> None:
+        for raw in ["- a\n- b\n", "just text", "42", "[1, 2]", "true"]:
+            with subtests.test(raw=raw):
+                assert _load(raw) == ({}, [("error", "frontmatter-not-mapping")])
 
     def test_broken_yaml_is_invalid_with_a_capped_message(self) -> None:
         messages: list[str] = []
@@ -282,25 +284,27 @@ class TestEveryYamlTagIsTotal:
         assert "tag:yaml.org,2002:timestamp" in _FUZZ_TAGS
         assert set(_FUZZ_TAGS) == {t for t in yaml.SafeLoader.yaml_constructors if t}
 
-    @pytest.mark.parametrize("shape", sorted(_FUZZ_SHAPES))
-    @pytest.mark.parametrize("tag", _FUZZ_TAGS)
-    def test_no_exception_escapes(self, tag: str, shape: str) -> None:
-        data, notes = _load(f"k: !<{tag}>{_FUZZ_SHAPES[shape]}\n")
+    def test_no_exception_escapes(self, subtests) -> None:
+        for shape in sorted(_FUZZ_SHAPES):
+            for tag in _FUZZ_TAGS:
+                with subtests.test(shape=shape, tag=tag):
+                    data, notes = _load(f"k: !<{tag}>{_FUZZ_SHAPES[shape]}\n")
 
-        assert isinstance(data, dict)
-        assert {code for _, code in notes} <= _ALLOWED_CODES
-        assert all(sev in {"error", "warning", "info"} for sev, _ in notes)
-        if any(sev == "error" for sev, _ in notes):
-            assert data == {}
+                    assert isinstance(data, dict)
+                    assert {code for _, code in notes} <= _ALLOWED_CODES
+                    assert all(sev in {"error", "warning", "info"} for sev, _ in notes)
+                    if any(sev == "error" for sev, _ in notes):
+                        assert data == {}
 
-    @pytest.mark.parametrize("tag", _FUZZ_TAGS)
     def test_a_bad_tag_as_a_key_or_a_top_level_value_is_total_too(
-        self, tag: str
+        self, subtests
     ) -> None:
-        for raw in (f"!<{tag}> zz: 1\n", f"!<{tag}> zz\n", f"- !<{tag}>\n"):
-            data, notes = _load(raw)
-            assert isinstance(data, dict)
-            assert {code for _, code in notes} <= _ALLOWED_CODES
+        for tag in _FUZZ_TAGS:
+            with subtests.test(tag=tag):
+                for raw in (f"!<{tag}> zz: 1\n", f"!<{tag}> zz\n", f"- !<{tag}>\n"):
+                    data, notes = _load(raw)
+                    assert isinstance(data, dict)
+                    assert {code for _, code in notes} <= _ALLOWED_CODES
 
 
 def _on_a_thread(fn: Any, timeout: float = 10.0) -> Any:
@@ -630,18 +634,16 @@ class TestLoneSurrogate:
         assert self._walk("plain") is False
         assert self._walk(5) is False
 
-    @pytest.mark.parametrize(
-        "value",
-        [
+    def test_a_lone_surrogate_anywhere_is_found(self, subtests) -> None:
+        for value in [
             "\ud800",
             ["ok", "x\udc00y"],
             {"k": "\udfff"},
             {"\ud800": "key"},  # in a key
             {"a": {"b": [("deep", frozenset({"\ud801"}))]}},
-        ],
-    )
-    def test_a_lone_surrogate_anywhere_is_found(self, value: Any) -> None:
-        assert self._walk(value) is True
+        ]:
+            with subtests.test(value=value):
+                assert self._walk(value) is True
 
     def test_the_regex_matches_the_whole_surrogate_range(self) -> None:
         assert SURROGATE_RE.search("\ud800") and SURROGATE_RE.search("\udfff")
@@ -818,17 +820,18 @@ class TestQuotedBracketsAreNotNesting:
         )
         return data, codes
 
-    @pytest.mark.parametrize("quote", ['"', "'"])
-    @pytest.mark.parametrize("bracket", ["[", "{"])
-    def test_a_flat_quoted_string_with_many_brackets_loads(
-        self, quote: str, bracket: str
-    ) -> None:
-        raw = f"description: {quote}uses {bracket * 70} as a literal{quote}\n"
+    def test_a_flat_quoted_string_with_many_brackets_loads(self, subtests) -> None:
+        for quote in ['"', "'"]:
+            for bracket in ["[", "{"]:
+                with subtests.test(quote=quote, bracket=bracket):
+                    raw = (
+                        f"description: {quote}uses {bracket * 70} as a literal{quote}\n"
+                    )
 
-        data, codes = self._load(raw)
+                    data, codes = self._load(raw)
 
-        assert codes == []
-        assert data == {"description": f"uses {bracket * 70} as a literal"}
+                    assert codes == []
+                    assert data == {"description": f"uses {bracket * 70} as a literal"}
 
     def test_a_quoted_string_inside_a_flow_list_loads(self) -> None:
         data, codes = self._load("k: ['" + "[" * 70 + "', \"" + "{" * 70 + '"]\n')
