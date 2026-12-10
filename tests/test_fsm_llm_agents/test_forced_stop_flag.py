@@ -1,7 +1,7 @@
 """The model cannot forge ``max_iterations_reached`` (review P2-W2).
 
 DECISION plan-2026-09-24T091842-c1d5bfbc/D-007: the flag is seeded False in
-``BaseAgent._init_context``, so core bulk extraction (which fills only unset
+``Agent._seed``, so core bulk extraction (which fills only unset
 keys in an agent FSM) cannot write it. Only the limiter and stall handlers
 write True. Pre-fix, a bulk ``max_iterations_reached: true`` concluded React
 and Reflexion on turn 1 with zero tools and made maker_checker ship DRAFT-1

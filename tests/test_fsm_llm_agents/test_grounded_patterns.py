@@ -2765,7 +2765,7 @@ def _spoken_replies(llm: PromptGroundedLLM) -> list:
 
 
 class TestAgentInstructions:
-    """Step 24 (API-01): ``system_prompt`` / ``AgentConfig.instructions``
+    """Step 24 (API-01): ``system_prompt`` / ``AgentSettings.instructions``
     reach the prompts the model decides on, and silent states stay silent."""
 
     def _react(self, *args: object, **kwargs: object):

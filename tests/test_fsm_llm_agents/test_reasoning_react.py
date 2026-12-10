@@ -50,7 +50,7 @@ class TestReasonReToolAutoRegistration:
     """Tests for auto-registration of the reason pseudo-tool."""
 
     def test_reason_tool_auto_registered(self):
-        """ReasoningReactAgent should auto-register a 'reason' tool."""
+        """reasoning_react agent should auto-register a 'reason' tool."""
 
         registry = ToolRegistry()
         registry.register_function(_dummy_tool, name="search", description="Search")
@@ -101,7 +101,7 @@ class _StubRunError(Exception):
 
 
 class TestReasoningReactAgentConfig:
-    """Tests for ReasoningReactAgent configuration."""
+    """Tests for reasoning_react agent configuration."""
 
     def test_custom_config(self):
         """Should accept custom config."""
@@ -115,7 +115,7 @@ class TestReasoningReactAgentConfig:
 
     def test_empty_registry_gets_only_reason_tool(self):
         """An empty registry does not raise: 'reason' is auto-registered before
-        BaseAgent's non-empty check, so the agent holds exactly that tool."""
+        Agent's non-empty check, so the agent holds exactly that tool."""
 
         agent = Agent("reasoning_react", ToolRegistry())
 

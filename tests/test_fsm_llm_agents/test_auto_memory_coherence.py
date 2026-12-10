@@ -5,7 +5,7 @@ from __future__ import annotations
 Two fixes for the recall/chat-turn filler:
 - Part A: the conclude prompt answers from the task (recalled memory is
   injected into it) as well as from tool observations.
-- Part B: AutoMemoryReactAgent auto-registers a first-class ``respond`` action so
+- Part B: auto_memory agent auto-registers a first-class ``respond`` action so
   conversational/recall turns have a valid act and conclude cleanly (no flailing).
 """
 

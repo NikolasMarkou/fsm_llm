@@ -1,4 +1,4 @@
-"""Tests for ParallelReactAgent: the graph template ``patterns/parallel_react.json`` (plan e2f26d0e step 10.2).
+"""Tests for parallel_react agent: the graph template ``patterns/parallel_react.json`` (plan e2f26d0e step 10.2).
 
 The machine is think -> select -> act (a ``parallel`` state applying the agent's own tools) -> record (the
 private tool ``parallel_react_record``) -> recorded -> think. These tests drive it through a scripted model,

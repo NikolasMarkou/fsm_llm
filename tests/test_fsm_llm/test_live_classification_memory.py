@@ -467,7 +467,7 @@ class TestLiveFsmClassificationWithWorkingMemory:
 
 
 # ---------------------------------------------------------------------------
-# (g) ReactAgent + memory tools
+# (g) react agent + memory tools
 # ---------------------------------------------------------------------------
 
 

@@ -1,7 +1,7 @@
 """The native function-calling graph (plan 944e2692 step 15, D-009; handler-free since plan
 86494fb1 step 5).
 
-``build_native_fc_fsm`` is the graph of ``NativeFunctionCallingReactAgent``: ``call_model`` (llm
+``build_native_fc_fsm`` is the graph of ``native_fc agent``: ``call_model`` (llm
 state with tools), ``run_tools`` (a ``call`` state applying a private primitive of
 ``native_fc_turns``), optional ``force_final``/``run_forced`` and ``repair``/``check_repair``,
 ``conclude``. ``_run`` drives it on a bare ``API`` with the agent's own context and primitives;

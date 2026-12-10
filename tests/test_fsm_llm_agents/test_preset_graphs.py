@@ -2,7 +2,7 @@
 
 ``code-review``, ``data-extraction``, ``summarize``, ``verified_react`` and ``auto_memory`` extend the graph
 ``react`` (``extends: react``); the two hook presets keep
-their run hooks as driver seams (``PatternAgent.run``, step 2). This file holds what the conversion promises
+their run hooks as driver seams (``Agent.run``, step 2). This file holds what the conversion promises
 and what it deliberately changes:
 
 1. THE DOCUMENTS: the flat document of each preset is a graph pattern with no handler, the preset overlay
@@ -60,8 +60,8 @@ HOOK_PRESETS = {
     "auto_memory": ("agents.memory_recall", "agents.memory_remember"),
 }
 #: the default ``max_iterations`` each preset file gives: the values the three plain files had, and the
-#: ``AgentConfig`` default (10) for the two hook presets, which named none (the graph ``react`` says 5, so the
-#: files say 10 again: a standalone ``PatternAgent`` over either keeps the cap it had)
+#: ``AgentSettings`` default (10) for the two hook presets, which named none (the graph ``react`` says 5, so the
+#: files say 10 again: a standalone ``Agent`` over either keeps the cap it had)
 FILE_MAX_ITERATIONS = {
     "code-review": 5,
     "data-extraction": 3,
@@ -72,7 +72,7 @@ FILE_MAX_ITERATIONS = {
 _GOLDEN = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 _DROP = {"input_values_dropped"}
 _TRACE = {"trace_timestamp", "call_result_visible", *_DROP}
-#: the preset rows that run: a stream row of the golden has no run on ``Agent`` (``run_stream`` is gone, D-007)
+#: the preset rows that run: a stream row of the golden has no run on ``Agent`` (streaming run is gone, D-007)
 _ROWS = tuple(n for n in runs.PRESET_ROWS if not n.endswith("_stream"))
 
 #: the rows the handler path froze with their texts, and the request index -> kinds of difference of each

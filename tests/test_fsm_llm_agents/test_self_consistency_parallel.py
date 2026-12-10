@@ -1,4 +1,4 @@
-"""Parallel sampling of SelfConsistencyAgent: a ``parallel`` state of the graph ``patterns/self_consistency.json``.
+"""Parallel sampling of self_consistency agent: a ``parallel`` state of the graph ``patterns/self_consistency.json``.
 
 The fan-out is the engine's (``aoffload_all``, plan e2f26d0e step 10.1). Parallel sampling must be
 deterministic and identical to serial: the join record holds the samples in sample-index order whatever

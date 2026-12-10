@@ -8,7 +8,7 @@ ONE pair of requests and returns them as a set of kinds; anything it cannot expl
 The kinds (the only ones ``explain`` ever returns besides ``unexplained``):
 
 - ``trace_timestamp``: a handler ``agent_trace`` entry carries the wall-clock ``timestamp`` of its
-  ``AgentStep``; a graph entry is built by ``obj`` and an expression has no clock.
+  trace step; a graph entry is built by ``obj`` and an expression has no clock.
 - ``memory_timestamp``: a handler ``episodic_memory`` entry (reflexion) carries the ``timestamp`` of its
   ``ReflexionMemory``; a graph entry is built by ``obj``, with the same keys and no clock (the same cause
   as ``trace_timestamp``, in the context an extraction or a reply prompt shows).

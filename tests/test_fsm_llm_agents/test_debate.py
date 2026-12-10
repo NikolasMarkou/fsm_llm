@@ -19,7 +19,7 @@ from tests.test_fsm_llm_agents.support import _DecisionLLM, _run_recording_state
 
 
 class TestDebateAgentCreation:
-    """Tests for DebateAgent initialization."""
+    """Tests for debate agent initialization."""
 
     def test_create_with_config_override(self):
         agent = Agent("debate", max_iterations=5, model="gpt-4o")
@@ -33,7 +33,7 @@ class TestDebateAgentCreation:
             Agent("debate", max_rounds=value)
 
     def test_no_tool_registry_needed(self):
-        """DebateAgent does not require a ToolRegistry."""
+        """debate agent does not require a ToolRegistry."""
         agent = Agent("debate")
         assert not hasattr(agent, "tools") or agent.__dict__.get("tools") is None
 

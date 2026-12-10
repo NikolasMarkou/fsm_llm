@@ -2,7 +2,7 @@
 
 Plan 0068b055, step 12.28, D-025. Core records a provider cut-off of the turn in
 one internal context key (``definitions.CONTEXT_KEY_CUT_OFF``); the agents' one
-run loop (``BaseAgent._run_conversation_loop``) reads it for the LAST turn and
+run (``Agent.arun``) reads it for the LAST turn and
 records ``StopReason.TRUNCATED``, so every pattern that runs on that loop reports
 ``success=False, stop_reason="truncated"`` with the (cut) answer still shipped.
 REWOO also stops on a cut ``plan_blueprint`` instead of running an empty plan.
@@ -423,7 +423,7 @@ class TestTheAnswerSourceDecidesTruncation:
 
 
 class TestAnswerWasCutOffSeam:
-    """``BaseAgent._answer_was_cut_off`` and the judged last-round path."""
+    """``Agent._answer_was_cut_off`` and the judged last-round path."""
 
     @staticmethod
     def _agent(**kw: Any):

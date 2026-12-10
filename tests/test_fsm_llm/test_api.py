@@ -2448,7 +2448,7 @@ class TestApiRefusesSettingsBesideAnInjectedInterface:
 
         registry = ToolRegistry()
         registry.register_function(echo, name="echo")
-        # `Agent` refuses it at construction (the `BaseAgent` path refused it at the first run): the
+        # `Agent` refuses it at construction (the `Agent` path refused it at the first run): the
         # setting is the interface's, so it cannot be given beside one. The provider binding is patched
         # so a regression never sends.
         from fsm_llm.core.definitions import AgentError

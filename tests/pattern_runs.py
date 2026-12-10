@@ -28,7 +28,7 @@ Interface contract:
   the shipped ``agents/patterns/react.json`` and ``reflexion.json``, ``graph_doc(name)``, the ``approval``
   variant for ``*_approval``,
   ``graph_variants(name)``); ``tools`` a ``ToolRegistry``; ``approver`` a ``HumanInTheLoop`` or ``None``.
-  A pattern runs through ``PatternAgent``. A graph template runs through
+  A pattern runs through ``Agent``. A graph template runs through
   ``GraphAgent``: its options derived from the tools (``agents.pattern_tools.tool_options``) and the
   config, its text variables the ones the pattern path computes (``think_instructions``,
   ``context_names``, ``tool_names``), an ``FsmBodyExecutable`` machinery built with ``approver=``, run on
@@ -388,7 +388,7 @@ def _graph_tool_calls(observations: Any) -> list[Any]:
 
 
 class GraphAgent:
-    """A graph template run through ``FsmBodyExecutable`` machinery (the graph twin of ``PatternAgent``).
+    """A graph template run through ``FsmBodyExecutable`` machinery (the graph twin of ``Agent``).
 
     Interface contract: ``GraphAgent(path, *, tools, approver, model, config, variants=())``; ``run(task)``
     returns a ``RunResult`` (its ``detail`` holds the derived ``stop_reason`` and ``trace``) and never keeps state between runs (a fresh instance per run). The document is
@@ -396,7 +396,7 @@ class GraphAgent:
     options from the tools (``agents.pattern_tools.tool_options``, ``max_iterations`` of the config and
     ``max_reflections`` of the defaults, only the ones the document declares), its text variables the way
     ``pattern_fsm`` builds them, instantiates with the *variants* and runs the definition under
-    ``RunContext(llm_interface=, tools=)`` with ``approver=``. ``run_stream`` is not supported (a graph has
+    ``RunContext(llm_interface=, tools=)`` with ``approver=``. streaming run is not supported (a graph has
     no stream path yet): ``NotImplementedError``. Failure mode: an envelope the loader refuses is an
     ``AssertionError`` naming the errors; a run error propagates.
     """
@@ -417,7 +417,7 @@ class GraphAgent:
         document = json.loads(path.read_text(encoding="utf-8"))
         # This harness runs the template as a plain FSM body (``FsmBodyExecutable``), where the graph's
         # keys are CALLER inputs and its record is a declared output. The shipped file declares the
-        # caller's contract (``task`` alone: ``PatternAgent`` seeds ``agent_trace`` itself and the answer
+        # caller's contract (``task`` alone: ``Agent`` seeds ``agent_trace`` itself and the answer
         # is the run result), so the harness widens the contract of its own copy.
         document["contract"] = {
             "inputs": ["task", "agent_trace"],
@@ -714,7 +714,7 @@ def agent_cases() -> dict[str, Case]:
 
     The names are the rows of ``CONVERTED_ROWS`` (same task, scripted model and arguments), so each
     row compares with the same golden entry as the class run. The stream rows have no entry:
-    ``Agent`` has no ``run_stream`` (D-007).
+    ``Agent`` has no streaming run (D-007).
     """
     return {
         "maker_checker": Case(
@@ -770,7 +770,7 @@ def agent_cases() -> dict[str, Case]:
 
 
 def _worker_that_raises(subtask: str) -> RunResult:
-    """The ``worker_factory`` of the ``orchestrator`` row. On the parent it built ``AgentResult(answer="done")``
+    """The ``worker_factory`` of the ``orchestrator`` row. On the parent it built ``RunResult(answer="done")``
     with no status, which raised this ``ValueError`` for every subtask, so each worker ended as a ``Worker
     error`` entry and the golden (``pattern_request_bytes.json``) holds that text in its requests. The row
     keeps the failing worker byte for byte: the golden is the parent's and is never regenerated."""

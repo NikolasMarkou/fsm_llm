@@ -10,7 +10,7 @@ otherwise.
 Interface contract:
 
 - ``ROWS: dict[str, Row]``: one scripted scenario each (plan, tools, ``max_iterations``, run context).
-- ``run(name, build=None) -> dict``: a fresh agent (``REWOOAgent`` unless *build* says otherwise) run
+- ``run(name, build=None) -> dict``: a fresh agent (``rewoo agent`` unless *build* says otherwise) run
   once. Returns ``{"status", "stop_reason", "answer", "calls" (what the user tools received), "trace",
   "context" (the result's public context without ``call_result``), "reply" (the normalised solve
   request or None)}``; a run that raised gives ``{"raised": <type name>, "calls": [...]}``.

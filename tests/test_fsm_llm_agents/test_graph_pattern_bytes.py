@@ -311,7 +311,7 @@ class TestTheGraphGolden:
     @pytest.mark.parametrize("name", sorted(runs.agent_cases()))
     def test_a_converted_pattern_run_on_agent_equals_its_golden(self, name):
         # the same rows through ``Agent`` (plan f2de25c6 steps 3.1 to 3.4): the very recorded requests and
-        # outcome, no fixture rewritten (a stream has no row: ``Agent`` has no ``run_stream``, D-007)
+        # outcome, no fixture rewritten (a stream has no row: ``Agent`` has no streaming run, D-007)
         run, want = runs.run_case(name), _GOLDEN[name]
         assert run["requests"] == want["requests"], (
             f"{name}: {_first_difference(run['requests'], want['requests'])}"

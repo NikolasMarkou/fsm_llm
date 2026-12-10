@@ -165,7 +165,7 @@ def _agent(**settings):
 
 
 class TestAgentSettings:
-    """The settings of an ``Agent`` (they were the fields of ``AgentConfig`` until plan f2de25c6 step 6)."""
+    """The settings of an ``Agent`` (they were the fields of ``AgentSettings`` until plan f2de25c6 step 6)."""
 
     def test_defaults(self):
         agent = _agent()

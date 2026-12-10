@@ -413,7 +413,7 @@ class TestTheSeamShapesOnAgent:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # a file that binds the cut-off hook runs it natively (agent_verdict); the seam would hand it an
-        # AgentResult-shaped read of a RunResult
+        # RunResult-shaped read of a RunResult
         built: list[str] = []
         _loop(monkeypatch, ["a"])
         for name in hook_lib.NATIVE_HOOKS:

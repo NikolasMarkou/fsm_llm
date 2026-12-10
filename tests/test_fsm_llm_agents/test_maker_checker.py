@@ -26,12 +26,12 @@ from tests.pattern_fsms import build_maker_checker_fsm
 from tests.test_fsm_llm_agents.support import _run_recording_states
 
 # -------------------------------------------------------------------------
-# MakerCheckerAgent creation
+# maker_checker agent creation
 # -------------------------------------------------------------------------
 
 
 class TestMakerCheckerCreation:
-    """Tests for MakerCheckerAgent initialization."""
+    """Tests for maker_checker agent initialization."""
 
     def test_create_with_custom_config(self):
         agent = Agent(
@@ -52,7 +52,7 @@ class TestMakerCheckerCreation:
         assert callable(agent.run)
 
     def test_no_tool_registry_needed(self):
-        """MakerCheckerAgent does not require a ToolRegistry."""
+        """maker_checker agent does not require a ToolRegistry."""
         agent = Agent(
             "maker_checker", maker_instructions="draft", checker_instructions="review"
         )
@@ -558,7 +558,7 @@ class _PromptRecordingTwoRoundLLM(_TwoRoundLLM):
 
 class TestPreviousDraftStaysOutOfFinalContext:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-012 (item 11): the redo stash
-    is dropped from ``AgentResult.final_context`` only; prompts still see it."""
+    is dropped from ``RunResult.final_context`` only; prompts still see it."""
 
     def test_revise_cycle_result_has_no_previous_draft(self):
         llm = _PromptRecordingTwoRoundLLM()

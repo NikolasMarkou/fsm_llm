@@ -5,7 +5,7 @@ PARAMETER names of a tool schema (``key``, ``password``), not host context keys.
 such tools; the graph path must too, and must not put the value anywhere the handler path did not. The
 baseline of every "no more than" row is the deleted handler loop, frozen in ``_HANDLER_BASELINE``.
 
-Held here: the tools run (``ReactAgent``, ``AutoMemoryReactAgent``); the value is in no more model
+Held here: the tools run (``react agent``, ``auto_memory agent``); the value is in no more model
 requests, log lines or context keys than on the handler path and never in a trace, an observation, a
 refusal, an answer, a ``tool/call`` event or the ``call`` request record; a schema default of such a
 parameter is never written into the definition; the approver sees the real call and a changed input

@@ -256,7 +256,7 @@ class TestExceptionAttributes:
 
 class TestMetaBuilderConfigValidators:
     """MetaBuilderConfig validates temperature (0.0-2.0) and max_tokens (>= 1) with the rules it
-    shares with AgentConfig (one function each). These tests verify enforcement."""
+    shares with AgentSettings (one function each). These tests verify enforcement."""
 
     def test_temperature_below_zero_rejected(self):
         import pytest

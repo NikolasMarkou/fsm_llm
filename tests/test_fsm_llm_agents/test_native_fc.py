@@ -1,4 +1,4 @@
-"""Tests for NativeFunctionCallingReactAgent (provider-native tool calling).
+"""Tests for native_fc agent (provider-native tool calling).
 
 The agent is an FSM run by core (plan 944e2692 step 16, D-009, D-028): every
 model turn is a core completion state. The loop tests inject a scripted

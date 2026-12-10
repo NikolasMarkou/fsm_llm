@@ -17,12 +17,12 @@ from tests.pattern_seams import execute_all_plans
 from tests.test_fsm_llm_agents.support import _make_registry
 
 # ---------------------------------------------------------------------------
-# REWOOAgent creation
+# rewoo agent creation
 # ---------------------------------------------------------------------------
 
 
 class TestREWOOAgentCreation:
-    """Tests for REWOOAgent initialization."""
+    """Tests for rewoo agent initialization."""
 
     def test_create_with_tools(self):
         registry = _make_registry()

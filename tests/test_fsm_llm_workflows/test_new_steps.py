@@ -283,7 +283,7 @@ class TestAgentStep:
 
 class TestStepsOverTheRealCore:
     """plan-2026-09-30T062855-07ad3f8c step 14: ``AgentStep`` runs a real
-    ``ReactAgent`` (driven by core's bounded run, no user turn), and
+    ``react agent`` (driven by core's bounded run, no user turn), and
     ``ConversationStep.auto_messages`` stays a scripted conversation on
     ``aconverse``."""
 

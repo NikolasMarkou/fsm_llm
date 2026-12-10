@@ -1,4 +1,4 @@
-"""Golden provider requests of ``NativeFunctionCallingReactAgent``.
+"""Golden provider requests of ``native_fc agent``.
 
 The native tool-calling path is measured-good (agents-react B0 37/38 at 2.39
 calls), and its request bytes decide that: the system

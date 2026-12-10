@@ -3,7 +3,7 @@
 (a) a file that requires tools built with none is an ``AgentError``, not a ``TypeError``; (b) a stream
 of a file that binds a hook that can ask for a retry goes through ``run``, so it never ships an
 unverified answer; (c) the writer an ``on_iteration`` hook gets refuses a secret-looking entry as well
-as an internal-prefixed key; (e) an option named like an ``AgentConfig`` field a file may not set
+as an internal-prefixed key; (e) an option named like an ``AgentSettings`` field a file may not set
 (``instructions``, ``force_final_tool``, ...) is refused, so no option puts text into the prompt;
 (f) the ``--info`` text of ``python -m fsm_llm.agents`` states no count.
 """

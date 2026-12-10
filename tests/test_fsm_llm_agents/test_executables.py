@@ -1082,7 +1082,7 @@ def _real_agent(pattern: str) -> Any:
 
 
 class TestCreateAgentBuildsAnAgent:
-    """Red on the parent: `create_agent` returned one class per id (`ReactAgent`, `DebateAgent`, ...)."""
+    """Red on the parent: `create_agent` returned one class per id (`react agent`, `debate agent`, ...)."""
 
     @pytest.mark.parametrize("pattern", _FILE_IDS)
     def test_every_file_id_is_an_agent(self, pattern: str) -> None:

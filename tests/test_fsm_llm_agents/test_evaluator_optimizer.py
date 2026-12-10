@@ -27,12 +27,12 @@ def _always_fail(output: str, context: dict) -> EvaluationResult:
 
 
 # -------------------------------------------------------------------------
-# EvaluatorOptimizerAgent creation
+# evaluator_optimizer agent creation
 # -------------------------------------------------------------------------
 
 
 class TestEvaluatorOptimizerCreation:
-    """Tests for EvaluatorOptimizerAgent initialization."""
+    """Tests for evaluator_optimizer agent initialization."""
 
     def test_create_with_custom_config(self):
         agent = Agent(
@@ -69,7 +69,7 @@ class TestEvaluatorOptimizerCreation:
         assert callable(agent.run)
 
     def test_no_tool_registry_needed(self):
-        """EvaluatorOptimizerAgent does not require a ToolRegistry."""
+        """evaluator_optimizer agent does not require a ToolRegistry."""
         agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
         assert agent.tools is None
 
@@ -432,7 +432,7 @@ class _PromptRecordingVersionedLLM(_VersionedLLM):
 
 class TestPreviousOutputStaysOutOfFinalContext:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-012 (item 11): the redo stash
-    is dropped from ``AgentResult.final_context`` only; prompts still see it."""
+    is dropped from ``RunResult.final_context`` only; prompts still see it."""
 
     def test_refine_cycle_result_has_no_previous_output(self):
         verdicts = iter([False, True])

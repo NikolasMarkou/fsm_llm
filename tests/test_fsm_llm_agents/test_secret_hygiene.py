@@ -4,7 +4,7 @@ Plan: plan-2026-09-29T103145-06a5ec0a / D-016 (SEC-05, SEC-06).
 
 Before the fix ``list_memories`` printed the hidden ``metadata`` buffer and any
 ``api_key`` value verbatim, and every tool executor wrote its raw tool input
-into the observation text, ``AgentStep.action``, the trace ``tool_input`` and
+into the observation text, the trace step action, the trace ``tool_input`` and
 an INFO log. The fix redacts a COPY: the tool still receives the real input
 and ``ApprovalRequest.parameters`` stays raw (the approver sees the exact
 call). Each test drives the real handler or run and asserts the secret string

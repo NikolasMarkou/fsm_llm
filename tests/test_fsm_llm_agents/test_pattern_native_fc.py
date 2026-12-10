@@ -1,7 +1,7 @@
 """The file-backed ``native_fc`` (plan a555dcfe step 12, D-021; handler-free since plan 86494fb1
 step 5, D-008 and D-009).
 
-``NativeFunctionCallingReactAgent`` is thin on ``PatternAgent``: the machine is
+``native_fc agent`` is thin on ``Agent``: the machine is
 ``patterns/native_fc.json`` (the full seven-state graph and two REMOVAL variants), and its three
 ``call`` states apply private primitives (``native_fc_turns``). A flagged tool is refused at
 construction, at every run start and again before any call runs; ``hitl=`` stays a ``TypeError``.
@@ -451,7 +451,7 @@ class TestTheStepsAndTheContextOfARun:
 
 class TestTheTurnsBelongToTheNativeAgent:
     def test_a_copy_of_the_file_on_a_plain_pattern_agent_sends_nothing(self):
-        """Only ``NativeFunctionCallingReactAgent`` seeds the transcript, and a caller cannot."""
+        """Only ``native_fc agent`` seeds the transcript, and a caller cannot."""
         document = load_document("native_fc")
         document["id"] = document["name"] = "user.native"
         del document["variables"]

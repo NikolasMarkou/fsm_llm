@@ -1,6 +1,6 @@
 """The graph ``plan_execute`` (plan a555dcfe step 15; a handler-free graph since plan 86494fb1, step 3).
 
-``PlanExecuteAgent`` is thin on ``PatternAgent``: the machine is the template ``patterns/plan_execute.json``
+``plan_execute agent`` is thin on ``Agent``: the machine is the template ``patterns/plan_execute.json``
 (the tool sections of the four prompts are text variables, empty of tools when the run has none, and a run
 with no tool selects the variant ``without_tools``). A step's tool runs and is judged in the ``call`` state
 ``check_result`` as the private tool ``plan_execute_check`` (``pattern_primitives``, bodies in

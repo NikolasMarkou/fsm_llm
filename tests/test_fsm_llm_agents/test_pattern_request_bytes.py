@@ -126,7 +126,7 @@ class TestGoldenRequests:
 #
 # The review found the golden blind to the retry note of ``verified_react``, the recall and remember
 # texts of ``auto_memory`` (both pinned for the graph by ``test_preset_graphs.py`` since plan 791517ca
-# step 3), every ``run_stream`` path, a semantic registry under ``rewoo`` and ``plan_execute`` and custom
+# step 3), every streaming run path, a semantic registry under ``rewoo`` and ``plan_execute`` and custom
 # debate personas. Each is now a case of the harness whose golden entry was
 # written from a ``git archive`` of the tree BEFORE the conversion (commit 1a87fb4e, the old classes with
 # this harness copied in), with the full request text compared and equal there: the entries are the

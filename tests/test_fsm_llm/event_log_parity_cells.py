@@ -4,8 +4,8 @@ A CELL is one scripted product run on a REAL ``LiteLLMInterface`` whose ``comple
 ``acompletion``) is the scripted ``Provider`` below, so the bytes the provider receives are the
 bytes a host would send. Five cells: ``greeting`` (a speaking and a silent start, a pushed child's
 greeting, a pop), ``tool`` (registry tools run by a handler inside a turn: ok, read-only, raising,
-unknown, truncated), ``react`` (a ``ReactAgent`` run that calls a registry tool), ``approval`` (a
-``ReactAgent`` whose gated tool is approved, then denied) and ``call`` (a ``call`` state that runs a
+unknown, truncated), ``react`` (a ``react agent`` run that calls a registry tool), ``approval`` (a
+``react agent`` whose gated tool is approved, then denied) and ``call`` (a ``call`` state that runs a
 child frame through a resolver). Each runs through the SYNC entry points (no event loop) or the
 ASYNC ones (``asyncio.run``), with a log or without.
 
@@ -459,7 +459,7 @@ def role_cell(log: Any, use_async: bool, work: Path) -> Run:
 
 
 def _agent_fields(tool: str, stop_after: int) -> dict[str, Callable[[int], Any]]:
-    """The field answers of a ``ReactAgent``: select *tool* until the *stop_after*-th think."""
+    """The field answers of a ``react agent``: select *tool* until the *stop_after*-th think."""
     return {
         "tool_name": lambda n: tool if n < stop_after else "none",
         "tool_input": lambda n: {"a": 2, "b": 3} if tool == "add" else {"x": "y"},
@@ -489,7 +489,7 @@ def _agent_outcome(
 
 
 def react_cell(log: Any, use_async: bool, work: Path) -> Run:
-    """A ``ReactAgent`` that calls the registry tool ``add`` once and then answers."""
+    """A ``react agent`` that calls the registry tool ``add`` once and then answers."""
     from fsm_llm.tools import ToolRegistry
 
     def add(a: int, b: int) -> int:
@@ -513,7 +513,7 @@ def react_cell(log: Any, use_async: bool, work: Path) -> Run:
 
 
 def approval_cell(log: Any, use_async: bool, work: Path) -> Run:
-    """A ``ReactAgent`` whose gated tool is asked for twice: the first ask is approved, the
+    """A ``react agent`` whose gated tool is asked for twice: the first ask is approved, the
     second denied. The callback sees the request RAW; the grant is the driver's alone."""
     from fsm_llm.policy import HumanInTheLoop
     from fsm_llm.tools import ToolRegistry

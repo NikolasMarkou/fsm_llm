@@ -1,6 +1,6 @@
 """The file-backed ``rewoo`` (plan a555dcfe step 14, D-025; a graph since plan 86494fb1, step 2).
 
-``REWOOAgent`` is thin on ``PatternAgent``: the machine is the template ``patterns/rewoo.json`` (the tool
+``rewoo agent`` is thin on ``Agent``: the machine is the template ``patterns/rewoo.json`` (the tool
 section of the plan prompt is the text variable ``plan_instructions``), the whole plan runs in one ``call``
 state as the private primitive ``rewoo_execute`` (``pattern_primitives``) and the cut-off answer is the
 hook ``agents.rewoo_cut_off_answer``, which replaces the result in ``scope[RUN_RESULT]``. What the handler

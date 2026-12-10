@@ -1,6 +1,6 @@
 """The file-backed ``maker_checker`` (plan a555dcfe step 16, D-027).
 
-``MakerCheckerAgent`` is thin on ``PatternAgent``: the machine is the graph template
+``maker_checker agent`` is thin on ``Agent``: the machine is the graph template
 ``patterns/maker_checker.json`` (the revision cap is its ``cap`` variant, the five prompts around the
 caller's two texts are text variables the class supplies). It binds no handler (plan 791517ca step 4):
 the counters, the redraft stash, the trace and the forced pass are ``set`` fields of its states, and

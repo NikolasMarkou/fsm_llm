@@ -45,7 +45,7 @@ from fsm_llm.tools import ToolRegistry
 
 FIXTURE = Path(__file__).parent / "fixtures" / "shipped_pattern_findings.json"
 SHIPPED = PATTERN_ORDER
-#: What ``BaseAgent._init_context`` seeds beside the task (held equal to it below).
+#: What ``Agent._seed`` seeds beside the task (held equal to it below).
 DRIVER_SEED = (
     "agent_trace",
     "iteration_count",

@@ -1,9 +1,9 @@
 """``create_agent`` through the registry (plan a555dcfe step 19, D-030; roadmap E4.1 and E4.3).
 
 A pattern file held by an ``ExecutableRegistry`` is built by ``create_agent(id, registry=)`` as a
-``PatternAgent``; a built-in id builds its class from the ``pattern_agents`` namespace and never
+``Agent``; a built-in id builds its class from the ``pattern_agents`` namespace and never
 consults the registry; the class table is one object (no private ``_PATTERNS`` anywhere in src).
-The fail-closed rules are those of ``PatternAgent`` (census D1) and are asserted here through the
+The fail-closed rules are those of ``Agent`` (census D1) and are asserted here through the
 public entry. The directory part (shadowing, the shared loader) is step 20.
 """
 

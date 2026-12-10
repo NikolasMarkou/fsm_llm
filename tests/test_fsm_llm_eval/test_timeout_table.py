@@ -1,13 +1,13 @@
 """The harness timeout table against the examples' own agent budgets (plan
 0068b055 step 12.21, live finding D5).
 
-An example whose agent runs on the default ``AgentConfig.timeout_seconds``
+An example whose agent runs on the default agent ``timeout_seconds``
 (300 s) used to share its 300 s harness timeout: the agent's own timeout and the
 harness kill fired together, scored 4 (clean exit with an ``Error:`` line) or 1
 by chance. The table now gives such an example budget + 60 s.
 
 The scan is static (AST over ``examples/**/run*.py``, read only): every call to
-``Agent(...)`` (an ``AgentConfig(...)`` before plan f2de25c6 step 7.1) is one budget, the literal
+``Agent(...)`` is one budget, the literal
 ``timeout_seconds=`` keyword when there is one, else the default of an agent. A call whose ``timeout_seconds``
 is not a literal is skipped (counted in ``_scan().skipped``).
 """

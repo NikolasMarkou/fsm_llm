@@ -42,7 +42,7 @@ def _make_registry() -> ToolRegistry:
 
 
 class TestADaPTCreation:
-    """Tests for ADaPTAgent initialization."""
+    """Tests for adapt agent initialization."""
 
     def test_create_with_tools(self):
         registry = _make_registry()

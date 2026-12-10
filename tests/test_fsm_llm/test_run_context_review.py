@@ -235,7 +235,7 @@ class TestTheOfferOfAnEndedFrameIsNoStep:
 
 
 class TestTheMetaBuilderRefusesAContext:
-    """17.3: `MetaBuilderAgent` is not a `BaseAgent` and a run of it is not under a context in this
+    """17.3: `MetaBuilderAgent` is not a `Agent` and a run of it is not under a context in this
     release, so `context=` is refused by name at construction, not swallowed into the `API`s it
     builds later (partial adoption: a set token refused `start()`, the ledger was never charged)."""
 
@@ -293,7 +293,7 @@ class TestACompletedInstanceStaysOk:
 @pytest.mark.usefixtures("no_model")
 class TestCreateAgentReadsTheInterfaceOfTheContext:
     """17.5b: `create_agent(instructions=..., context=ctx)` builds the default config it needs for
-    the instructions from the interface of the context, as `BaseAgent` did; with no `LLM_MODEL` it
+    the instructions from the interface of the context, as `Agent` did; with no `LLM_MODEL` it
     does not raise `ModelNotConfiguredError` for a context that holds an interface."""
 
     def test_instructions_with_a_context_interface_and_no_model_builds(self) -> None:

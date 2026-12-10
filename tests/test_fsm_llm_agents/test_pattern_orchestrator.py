@@ -1,7 +1,7 @@
 """The graph ``orchestrator`` and the ``after_run`` hook seam (plan a555dcfe step 13; a handler-free graph
 since plan 86494fb1, step 4).
 
-``OrchestratorAgent`` is thin on ``PatternAgent``: the machine is the template ``patterns/orchestrator.json``,
+``orchestrator agent`` is thin on ``Agent``: the machine is the template ``patterns/orchestrator.json``,
 the ``delegate`` state applies the private tool ``orchestrator_delegate`` (``orchestrator_workers``, the whole
 delegation of a round) and the error a worker ends the run with is re-raised by the hook
 ``agents.raise_run_ending_error``. The outcomes here are the ones the HANDLER agent of commit 13525008 gave on

@@ -1,6 +1,6 @@
 """Approvals: ``approval/request`` and ``approval/outcome`` (plan 3f4530d3 step 4, decision D-007).
 
-Every row asks through PRODUCT code: a real ``ReactAgent`` run whose engine asks after the turn
+Every row asks through PRODUCT code: a real ``react agent`` run whose engine asks after the turn
 that arrived at the flagged call, ``HumanInTheLoop.request_approval`` called inside ``API.event_scope`` or
 inside a turn (a handler), never through ``EventLog.append``. The rows pin: the order (the request
 is on disk BEFORE the callback runs), the reasons, the log off versus on equality of every verdict
@@ -77,7 +77,7 @@ def _agent(
     asks: list[Any],
     executions: list[str],
 ) -> Agent:
-    """A ``ReactAgent`` that selects the gated tool ``danger`` and asks ``decide(n)``."""
+    """A ``react agent`` that selects the gated tool ``danger`` and asks ``decide(n)``."""
     llm = _ForgingLLM(lambda: "danger", forge=lambda: False)
     return Agent(
         "react",

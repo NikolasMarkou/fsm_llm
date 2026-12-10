@@ -33,7 +33,7 @@ def _dummy_worker(subtask: str) -> RunResult:
 
 
 class TestOrchestratorCreation:
-    """Tests for OrchestratorAgent initialization."""
+    """Tests for orchestrator agent initialization."""
 
     def test_create_with_tools(self):
         registry = _make_registry()

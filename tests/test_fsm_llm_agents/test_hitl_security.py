@@ -11,7 +11,7 @@ the internal ``_approval_granted`` in every bulk extraction.
 Where a forgery can land (plan-2026-09-30T062855-07ad3f8c / D-033): every forging test asserts what
 reached the context (``_Watch``), so it cannot pass on a forgery that was never delivered.
 
-- ``ReactAgent(use_classification=True)`` keeps a bulk pass in ``think`` (21cd7f8e/D-019): a bulk
+- ``Agent("react", use_classification=True)`` keeps a bulk pass in ``think`` (21cd7f8e/D-019): a bulk
   reply sets any public key that is still unset. The ``react_bulk`` fixture builds that agent.
 - Reflexion and ReasoningReact have no bulk pass before the terminal state. The model writes only the
   typed fields, so their forgery tests pin that the forged keys have no channel

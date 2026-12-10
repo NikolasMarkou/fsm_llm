@@ -2,7 +2,7 @@
 
 Plan: plan-2026-09-29T103145-06a5ec0a / D-002 (SEC-01, LOOP-12).
 
-Before the fix ``BaseAgent._init_context`` copied ``initial_context`` verbatim.
+Before the fix ``Agent._seed`` copied ``initial_context`` verbatim.
 A caller (or a remote ``AgentServer`` client) passing the driver-only
 ``_approval_granted`` plus a preset ``tool_name``/``tool_input`` ran a gated
 tool with the approval callback never asked; forged ``observation_count``/
@@ -581,7 +581,7 @@ class TestConstructorKwargRejection:
         "kwarg", [{"model": "x"}, {"temperature": 0.1}, {"max_tokens": 5}]
     )
     def test_config_owned_kwarg_raises_at_construction(self, kwarg):
-        # the settings of the run are plain keywords of ``Agent`` (there is no ``AgentConfig`` to own them): a
+        # the settings of the run are plain keywords of ``Agent`` (there is no ``AgentSettings`` to own them): a
         # flagged tool with nobody to approve it still refuses at construction, whatever the setting
         with pytest.raises(AgentError, match="nobody can approve"):
             Agent("react", _Harness().registry, **kwarg)
@@ -1001,7 +1001,7 @@ class TestNoHitlPatternsRefuseGatedTools:
 
 @pytest.mark.usefixtures("react_class")
 class TestTimedOutApprovedCallRunsOnce:
-    """Real ``ReactAgent`` run with ``handler_timeout``: the approved tool blocks past the
+    """Real ``react agent`` run with ``handler_timeout``: the approved tool blocks past the
     timeout. Its outcome is unknown: it is asked for once and never run again."""
 
     def test_timed_out_call_is_not_replayed(self, timing_factor):
@@ -1157,16 +1157,16 @@ def _agent_of(pattern: str) -> Agent:
 
 # Each pattern's own answer, verdict, draft and progress keys.
 _PATTERN_KEYS = [
-    ("maker_checker", "MakerCheckerAgent", {"draft_output", "checker_passed", "quality_score", "checker_feedback"}),
-    ("evaluator_optimizer", "EvaluatorOptimizerAgent", {"generated_output", "evaluation_passed", "evaluation_result"}),
-    ("debate", "DebateAgent", {"proposition", "critique", "counter_argument", "judge_verdict", "consensus_reached"}),
-    ("prompt_chain", "PromptChainAgent", {"chain_step_result", "chain_results", "chain_step_index", "gate_passed"}),
-    ("plan_execute", "PlanExecuteAgent", {"plan_steps", "step_results", "step_result", "all_steps_complete", "step_failed", "current_step_index"}),
-    ("rewoo", "REWOOAgent", {"plan_blueprint", "evidence", "evidence_status"}),
-    ("adapt", "ADaPTAgent", {"attempt_result", "attempt_succeeded", "subtasks", "subtask_results"}),
-    ("orchestrator", "OrchestratorAgent", {"subtasks", "worker_results", "all_collected"}),
-    ("reflexion", "ReflexionAgent", {"evaluation_passed", "evaluation_score", "evaluation_feedback", "reflection", "lessons", "episodic_memory"}),
-    ("self_consistency", "SelfConsistencyAgent", {"samples", "aggregated_answer"}),
+    ("maker_checker", "maker_checker agent", {"draft_output", "checker_passed", "quality_score", "checker_feedback"}),
+    ("evaluator_optimizer", "evaluator_optimizer agent", {"generated_output", "evaluation_passed", "evaluation_result"}),
+    ("debate", "debate agent", {"proposition", "critique", "counter_argument", "judge_verdict", "consensus_reached"}),
+    ("prompt_chain", "prompt_chain agent", {"chain_step_result", "chain_results", "chain_step_index", "gate_passed"}),
+    ("plan_execute", "plan_execute agent", {"plan_steps", "step_results", "step_result", "all_steps_complete", "step_failed", "current_step_index"}),
+    ("rewoo", "rewoo agent", {"plan_blueprint", "evidence", "evidence_status"}),
+    ("adapt", "adapt agent", {"attempt_result", "attempt_succeeded", "subtasks", "subtask_results"}),
+    ("orchestrator", "orchestrator agent", {"subtasks", "worker_results", "all_collected"}),
+    ("reflexion", "reflexion agent", {"evaluation_passed", "evaluation_score", "evaluation_feedback", "reflection", "lessons", "episodic_memory"}),
+    ("self_consistency", "self_consistency agent", {"samples", "aggregated_answer"}),
 ]  # fmt: skip
 
 
@@ -1386,7 +1386,7 @@ class TestFlaggedToolsFailClosed:
         assert runs == []
 
     def test_run_refuses_a_flagged_tool_registered_after_construction(self):
-        # the stream form of this property went with `run_stream` (D-007 of plan f2de25c6); `run` is the one run name
+        # the stream form of this property went with streaming run (D-007 of plan f2de25c6); `run` is the one run name
         registry = _security_review_fixes_safe_registry()
         agent = _REACT(tools=registry, **_cfg(), llm_interface=_SelectOnceLLM(True))
         registry.register_function(

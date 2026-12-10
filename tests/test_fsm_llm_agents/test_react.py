@@ -23,7 +23,7 @@ from tests.test_fsm_llm_agents.support import _make_registry
 
 
 class TestReactAgentCreation:
-    """Tests for ReactAgent initialization."""
+    """Tests for react agent initialization."""
 
     def test_create_with_tools(self):
         registry = _make_registry()
@@ -206,7 +206,7 @@ class TestParallelReactConcurrentRuns:
 
 
 class TestGraphReactAgentConcurrentRuns:
-    """The graph path of ``ReactAgent`` keeps no per-run state on the agent: two overlapping ``run()``
+    """The graph path of ``react agent`` keeps no per-run state on the agent: two overlapping ``run()``
     calls on ONE instance each get their own FSM, context, ``API`` and result (the F9 boundary, now
     that a graph run registers no handler to isolate)."""
 

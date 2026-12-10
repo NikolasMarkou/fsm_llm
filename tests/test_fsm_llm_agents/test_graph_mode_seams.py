@@ -4,7 +4,7 @@ Plan b6b24aef shipped graph mode with four refusals the wave-two conversions can
 lifted here by a seam in agent-side code, and no operator, form, core rule or shipped byte moves:
 
 - Run hooks (D1): ``before_run``, ``after_run`` and ``on_iteration`` run in graph mode exactly as on the
-  every other pattern (``PatternAgent.run`` is the one seam), with the ``HookContext`` of the attempt. The write guard, the V7 refusal at model origin and the error propagation are unchanged.
+  every other pattern (``Agent.run`` is the one seam), with the ``HookContext`` of the attempt. The write guard, the V7 refusal at model origin and the error propagation are unchanged.
   The callable refusal narrows to the host objects a bound hook declares (``memory``).
 - Text variables (D1): ``_text_variables()`` reaches the instantiation of a graph run.
 - The step ceiling (D6): ``run.step_budget`` is the STEPS PER ITERATION of a graph pattern; the ceiling is

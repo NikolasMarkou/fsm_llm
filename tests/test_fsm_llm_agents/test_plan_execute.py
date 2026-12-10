@@ -25,12 +25,12 @@ from tests.pattern_seams import result_checker
 from tests.test_fsm_llm_agents.support import _make_registry
 
 # ---------------------------------------------------------------------------
-# PlanExecuteAgent creation
+# plan_execute agent creation
 # ---------------------------------------------------------------------------
 
 
 class TestPlanExecuteAgentCreation:
-    """Tests for PlanExecuteAgent initialization."""
+    """Tests for plan_execute agent initialization."""
 
     def test_create_with_tools(self):
         registry = _make_registry()
@@ -39,7 +39,7 @@ class TestPlanExecuteAgentCreation:
         assert agent.config is not None
 
     def test_create_without_tools(self):
-        """PlanExecuteAgent supports tool-less mode (LLM-only execution)."""
+        """plan_execute agent supports tool-less mode (LLM-only execution)."""
         agent = Agent("plan_execute")
         assert agent.tools is None
         assert agent.config is not None

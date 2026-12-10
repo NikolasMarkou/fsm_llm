@@ -100,12 +100,12 @@ class TestChainStepModel:
 
 
 # -------------------------------------------------------------------------
-# PromptChainAgent creation
+# prompt_chain agent creation
 # -------------------------------------------------------------------------
 
 
 class TestPromptChainCreation:
-    """Tests for PromptChainAgent initialization."""
+    """Tests for prompt_chain agent initialization."""
 
     def test_create_with_empty_chain_raises(self):
         with pytest.raises(AgentError, match=ErrorMessages.EMPTY_CHAIN):
@@ -126,7 +126,7 @@ class TestPromptChainCreation:
         assert callable(agent.run)
 
     def test_no_tool_registry_needed(self):
-        """PromptChainAgent does not require a ToolRegistry."""
+        """prompt_chain agent does not require a ToolRegistry."""
         chain = _make_chain(2)
         agent = Agent("prompt_chain", chain=chain)
         assert agent.tools is None

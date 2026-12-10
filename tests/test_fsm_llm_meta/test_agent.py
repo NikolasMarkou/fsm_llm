@@ -613,7 +613,7 @@ class TestRunsThroughCore:
 
 class TestMetaBuilderThroughCreateAgent:
     """``create_agent("meta_builder", config=)`` takes a ``MetaBuilderConfig`` (plan f2de25c6 D-016: a
-    plain ``AgentConfig`` is refused, see ``test_standalone_models.py``)."""
+    plain ``AgentSettings`` is refused, see ``test_standalone_models.py``)."""
 
     def test_create_agent_keeps_the_meta_config_and_its_defaults(self):
         from fsm_llm.agents import create_agent

@@ -457,7 +457,7 @@ def _llm_model_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
     The library has no default model: ``resolve_model`` raises
     ``ModelNotConfiguredError`` when nothing names one. The 159 offline
-    ``AgentConfig()`` sites and every model-less ``API`` read it from here. A
+    ``AgentSettings()`` sites and every model-less ``API`` read it from here. A
     test that needs the unset state deletes it itself with
     ``monkeypatch.delenv(ENV_LLM_MODEL, raising=False)``; ``monkeypatch`` undoes
     that at teardown, so the next test starts set again. Tests that clear the

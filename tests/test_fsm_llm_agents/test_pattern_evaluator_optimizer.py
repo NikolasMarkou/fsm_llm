@@ -1,6 +1,6 @@
 """The file-backed ``evaluator_optimizer`` (plan a555dcfe step 18, D-029; plan 791517ca step 6).
 
-``EvaluatorOptimizerAgent`` is thin on ``PatternAgent``: the machine is the graph template
+``evaluator_optimizer agent`` is thin on ``Agent``: the machine is the graph template
 ``patterns/evaluator_optimizer.json`` and it binds no handler. The host's ``evaluation_fn`` is a
 REQUIRED callable of the file that a graph run offers as ONE tool (``pattern_callables``), applied
 by the ``call`` state ``evaluate`` and by nothing else. ``TestTheModelCannotReachTheEvaluator`` pins

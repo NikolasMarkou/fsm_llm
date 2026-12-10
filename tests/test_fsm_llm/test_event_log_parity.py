@@ -2,7 +2,7 @@
 
 The later flip of the log default is one line only if a logged run is, to a caller, the run it
 would have been without the log. This file proves that for the five product paths no earlier
-parity row covers together (a registry tool in a handler, a ``ReactAgent`` run with a tool, the
+parity row covers together (a registry tool in a handler, a ``react agent`` run with a tool, the
 greeting, an approval that is granted and then denied, a ``call`` run), through the SYNC entry
 points (no event loop) and the ASYNC ones (lane threads write the boundaries), with the log off,
 at privacy ``values`` and at ``shape``. The cells live in ``event_log_parity_cells.py`` and run on a

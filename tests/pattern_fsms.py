@@ -1,4 +1,4 @@
-"""The FSM dict of ten shipped pattern files, instantiated the way ``PatternAgent`` does (``reflexion``: the graph).
+"""The FSM dict of ten shipped pattern files, instantiated the way ``Agent`` does (``reflexion``: the graph).
 
 ``fsm_llm.agents.fsm_definitions`` held a ``build_<x>_fsm`` wrapper for each of these patterns
 that no source module read (plan 32019baf step 41); the tests still read the dict a pattern
@@ -64,7 +64,7 @@ def build_parallel_react_fsm(
     output_schema: type | None = None,
     context_keys: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """The FSM of a ``ParallelReactAgent`` run over *registry*: the graph template instantiated for it."""
+    """The FSM of a ``parallel_react agent`` run over *registry*: the graph template instantiated for it."""
     return pattern_fsm(
         load_envelope("parallel_react"),
         tools=registry,
@@ -108,7 +108,7 @@ def build_react_fsm(
     context_keys: Sequence[str] = (),
     use_classification: bool = False,
 ) -> dict[str, Any]:
-    """The FSM a ``ReactAgent`` run over *registry* uses (the shipped graph); a registry with no
+    """The FSM a ``react agent`` run over *registry* uses (the shipped graph); a registry with no
     tool is refused, as a run does."""
     from fsm_llm.agents import HumanInTheLoop
 

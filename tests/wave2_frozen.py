@@ -19,8 +19,8 @@ Interface contract:
   ``summarize``, ``verified_react``, ``auto_memory``). ``Scenario.step`` is the step of plan 791517ca that
   converts the family and must make the graph twin match the cell (presets: 3, maker_checker: 4, debate: 5,
   evaluator_optimizer: 6, prompt_chain: 7). ``Scenario.build(model, rec)`` returns a fresh agent wired to a
-  fresh ``WaveModel`` through the PUBLIC class (``MakerCheckerAgent``, ``PatternAgent`` over the shipped
-  preset file, ``VerifiedReactAgent``, ...); ``rec`` is a dict a builder may fill with what its host
+  fresh ``WaveModel`` through the PUBLIC class (``maker_checker agent``, ``Agent`` over the shipped
+  preset file, ``verified_react agent``, ...); ``rec`` is a dict a builder may fill with what its host
   callables saw (the evaluator and gate calls).
 - ``run_scenario(name) -> dict``: the record of one run: ``step``, ``note``, ``outcome`` (answer, status,
   success, stop reason, structured output, tools used, iterations, the tool names of the trace and the

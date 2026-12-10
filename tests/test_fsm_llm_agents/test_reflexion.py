@@ -34,12 +34,12 @@ from tests.test_fsm_llm_agents.support import (
 )
 
 # ---------------------------------------------------------------------------
-# ReflexionAgent creation
+# reflexion agent creation
 # ---------------------------------------------------------------------------
 
 
 class TestReflexionAgentCreation:
-    """Tests for ReflexionAgent initialization."""
+    """Tests for reflexion agent initialization."""
 
     def test_create_with_tools(self):
         registry = _make_registry()
@@ -424,7 +424,7 @@ class TestForcedStopFromEvaluate:
 
 
 class TestThinkTurnsPerLimit:
-    """A graph run counts think turns, as ``AgentConfig.max_iterations`` says (D-017 of plan
+    """A graph run counts think turns, as ``AgentSettings.max_iterations`` says (D-017 of plan
     b6b24aef): a run that never concludes gets N think turns and N - 1 tool turns."""
 
     @pytest.mark.parametrize("pattern", ["react", "reflexion"])

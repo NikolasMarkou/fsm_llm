@@ -240,7 +240,7 @@ def field_type_problems(
 
 def context_key_problems(definition: _Definition) -> _Problems:
     """Every typed field lists its ``context_keys`` (never ``None``, never empty) and never
-    ``agent_trace`` (it is unbounded and feeds ``AgentResult.trace``)."""
+    ``agent_trace`` (it is unbounded and feeds ``RunResult.trace``)."""
     problems = []
     for sid, state in definition["states"].items():
         for entry in state.get("field_extractions") or []:

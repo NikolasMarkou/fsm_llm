@@ -2,7 +2,7 @@
 step 3, roadmap rows 1.3 and 1.16, decisions D-005 and D-006).
 
 Every row runs a registry tool through PRODUCT code: a handler of a scripted conversation calls
-``registry.execute`` inside a turn (the log scope is bound by ``API``), a ``ParallelReactAgent``
+``registry.execute`` inside a turn (the log scope is bound by ``API``), a ``parallel_react agent``
 dispatch, or a killed child process whose tool body blocks. Nothing here writes to the log by
 hand except the one fold row that plays a late straggler event. The rows pin: the order
 (``tool/call`` on disk, fsynced for a side-effecting call, BEFORE the body), the fail-closed
@@ -368,7 +368,7 @@ class TestTheApprovalBoundaryIsUntouched:
     def _run(
         log: EventLog, answer: bool, executions: list[str]
     ) -> list[dict[str, Any]]:
-        """One ``ReactAgent`` run that selects the gated ``danger``; every logged event."""
+        """One ``react agent`` run that selects the gated ``danger``; every logged event."""
         Agent(
             "react",
             _gated_registry(executions, "danger"),

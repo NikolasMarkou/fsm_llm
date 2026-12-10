@@ -1,6 +1,6 @@
 """Graph mode: structured output, the classification variant and what graph mode refuses (plan b6b24aef, steps 4 and 5).
 
-Step 3 made ``PatternAgent`` run a handler-free template on the standard run. Step 4 added what ``react`` and
+Step 3 made ``Agent`` run a handler-free template on the standard run. Step 4 added what ``react`` and
 ``reflexion`` needed to ship as graphs, and step 5 shipped them. The handler react and reflexion they
 replaced no longer run, so every comparison "against the handler path" below is against a RECORD of it
 (``tests/fixtures/executables/graph_mode_expected.json``, read through ``tests/handler_frozen.py``, frozen
@@ -10,7 +10,7 @@ from commit 63e19c04 by running both paths on the same scripted model):
   terminal, so the engine puts the response format into the final reply request exactly as on the handler
   path (D-013); ``structured_output`` equals the recorded one.
 - ``use_classification`` (react): the option ``classification`` selects the variant of the same name (D-014).
-- ``ReflexionAgent(evaluation_fn=)`` and every other host callable: refused (D-002, D-015).
+- ``reflexion agent(evaluation_fn=)`` and every other host callable: refused (D-002, D-015).
 - A run with no tools: refused at construction (D-014).
 - Stop-reason fidelity and its two named deviations (D-016, D-017).
 - The parity matrix: the recorded handler result of every cell against the graph, over approval on or off,
@@ -192,7 +192,7 @@ _REQUEST_GAPS = {
 
 class TestTheParityMatrix:
     """Answer, status, stop reason, structured output, tools used and iterations of the RECORDED
-    ``ReactAgent`` and ``ReflexionAgent`` against the graph, over approval x structured output x
+    ``react agent`` and ``reflexion agent`` against the graph, over approval x structured output x
     classification x ending."""
 
     @pytest.mark.parametrize("ending", ["answered", "never_ends"])
@@ -548,7 +548,7 @@ class TestWhatGraphModeRefuses:
             agent.run("go")
 
     def test_reflexion_agent_refuses_evaluation_fn_by_name(self):
-        """D-002: ``ReflexionAgent(evaluation_fn=)`` is removed for good (a graph holds no callable)."""
+        """D-002: ``reflexion agent(evaluation_fn=)`` is removed for good (a graph holds no callable)."""
         with pytest.raises(AgentError, match=r"takes no evaluation_fn"):
             Agent(
                 "reflexion",
@@ -656,10 +656,10 @@ class TestStopReasons:
     def test_the_named_deviation_the_reflexion_cap_of_the_handler_path_spends_the_approval_state(
         self,
     ):
-        """D-017: ``ReflexionAgent`` documents that its ``max_iterations`` is a step ceiling (``* 3``
+        """D-017: ``reflexion agent`` documents that its ``max_iterations`` is a step ceiling (``* 3``
         transitions), not a count of think turns; the approval variant adds ``await_approval`` to every
         cycle, so the handler path stops after fewer turns. The graph counts think turns, as
-        ``AgentConfig.max_iterations`` says. Only the cells of ``_RESULT_DEVIATIONS`` differ."""
+        ``AgentSettings.max_iterations`` says. Only the cells of ``_RESULT_DEVIATIONS`` differ."""
         never_h, (never_g, _) = _pair(
             "reflexion",
             approval=True,

@@ -1,6 +1,6 @@
 """The file-backed ``debate``.
 
-``DebateAgent`` is thin on ``PatternAgent``: the machine is the graph template ``patterns/debate.json``
+``debate agent`` is thin on ``Agent``: the machine is the graph template ``patterns/debate.json``
 (the round cap is the integer hole ``max_rounds`` of the judge edge, the persona and the five field
 prompts around the three personas are text variables the class supplies). It binds no handler: the
 round record, the cleared round keys, the round number and the forced pass are ``set`` fields of its

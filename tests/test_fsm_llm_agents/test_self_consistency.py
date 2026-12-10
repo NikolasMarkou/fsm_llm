@@ -31,7 +31,7 @@ from tests.test_fsm_llm.test_llm_complete import _Provider, _reply
 
 
 class TestSelfConsistencyCreation:
-    """Tests for SelfConsistencyAgent initialization."""
+    """Tests for self_consistency agent initialization."""
 
     def test_create_with_num_samples_zero_raises(self):
         with pytest.raises(AgentError, match="num_samples must be an int from 1"):
@@ -42,7 +42,7 @@ class TestSelfConsistencyCreation:
             Agent("self_consistency", num_samples=-5)
 
     def test_no_tool_registry_needed(self):
-        """SelfConsistencyAgent does not require a ToolRegistry."""
+        """self_consistency agent does not require a ToolRegistry."""
         agent = Agent("self_consistency")
         assert not hasattr(agent, "tools") or agent.__dict__.get("tools") is None
 
@@ -139,7 +139,7 @@ class TestMajorityVote:
 
 
 class _SampleProbe:
-    """A SelfConsistencyAgent on a recording fake, plus every ``API`` entry
+    """A self_consistency agent on a recording fake, plus every ``API`` entry
     its samples called and each sample conversation's history."""
 
     REPLY = "Canberra is the capital.\nAnswer: Canberra"

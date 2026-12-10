@@ -1,7 +1,7 @@
-"""``PatternAgent`` graph mode: a handler-free pattern run on the standard run (plan b6b24aef, step 3).
+"""``Agent`` graph mode: a handler-free pattern run on the standard run (plan b6b24aef, step 3).
 
 A pattern document whose ``body.handlers`` is empty and whose ``body.fsm`` is a template runs on
-``BaseAgent._standard_run`` with ``API(tools=, approver=)``: no handler, no driver, the approval asked by
+``Agent.arun`` with ``API(tools=, approver=)``: no handler, no driver, the approval asked by
 the engine once per visit of a flagged call. The documents are the shipped ``react.json`` and ``reflexion.json``
 (plan b6b24aef step 5 swapped them in). The handler react and reflexion they replaced no longer run: what they
 did is the recorded fixture ``tests/fixtures/executables/graph_mode_expected.json`` (``tests/handler_frozen.py``),
@@ -13,13 +13,13 @@ Held here:
   nobody can approve, caller ``tools=``/``approver=`` keywords; structured output and the refusals of host
   callables are in ``test_graph_mode_variants.py``).
 - Parity: on the 16 rows of ``GRAPH_ROWS`` the production path sends the requests of the graph golden
-  (byte equal) and its ``AgentResult`` equals the recorded handler result on answer, status, success, stop reason,
-  iterations and tool names; the named differences of ``AgentResult`` are the whole list (``_NAMED``).
+  (byte equal) and its ``RunResult`` equals the recorded handler result on answer, status, success, stop reason,
+  iterations and tool names; the named differences of ``RunResult`` are the whole list (``_NAMED``).
 - Approval: the approver is asked once per VISIT of a flagged call (a denial is asked again on the next
   visit, as on the handler path: 2 asks at ``max_iterations`` 3, 4 at 5) and the tool runs only after a yes;
   no caller context key can stand in for it.
 - Budget: the graph step ceiling, a forced stop that is not a budget error, a runaway graph that is.
-- ``initial_context``, ``run_stream``, step callbacks and the cancel token keep working.
+- ``initial_context``, streaming run, step callbacks and the cancel token keep working.
 - The secret test of D-001 and the trace mapping of D-006.
 """
 
@@ -404,7 +404,7 @@ class TestParityWithTheHandlerPath:
         result = _agent().run(runs._TASK, {"_answer_cut_off": {"reply": True}})
         assert result.detail["stop_reason"] == StopReason.ANSWERED
 
-    # The named differences of AgentResult.final_context, the whole list: each is pinned below and
+    # The named differences of RunResult.final_context, the whole list: each is pinned below and
     # written in docs/executables.md. Nothing else in the final context may differ.
     _NAMED = frozenset({"call_result", "refused_actions", "episodic_memory"})
 

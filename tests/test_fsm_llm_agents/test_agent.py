@@ -283,7 +283,7 @@ class TestToolStateEnteredAgain:
 
 
 class TestRefusedActions:
-    """The refusal upkeep runs on ``Agent`` as on ``ReactAgent`` (``refusal_keeper``)."""
+    """The refusal upkeep runs on ``Agent`` as on ``react agent`` (``refusal_keeper``)."""
 
     def _run(self, answers: list[bool]) -> tuple[list[str], dict[str, Any]]:
         ran: list[str] = []
@@ -366,8 +366,8 @@ class TestReflexionAndRewooConstruction:
             Agent("rewoo", _registry([], flagged=True), llm_interface=ScriptedModel())
 
     def test_reflexion_takes_the_file_default_of_five_iterations(self) -> None:
-        # D-022: `Agent` reads the default of the file as a standalone `PatternAgent` does, where the
-        # class `ReflexionAgent` read the config default
+        # D-022: `Agent` reads the default of the file as a standalone `Agent` does, where the
+        # class `reflexion agent` read the config default
         agent = Agent("reflexion", _registry([]), llm_interface=ScriptedModel())
         assert agent.config.max_iterations == 5
         assert (
@@ -921,7 +921,7 @@ class TestStopsOfAdaptAndSelfConsistencyAreValues:
 
 class TestThePlainPresetsOnAgent:
     """``code-review``, ``summarize`` and ``data-extraction`` bind no hook and declare one option each (a
-    sampling temperature): ``Agent`` sends the requests and ends with the outcome ``PatternAgent`` does, for the
+    sampling temperature): ``Agent`` sends the requests and ends with the outcome ``Agent`` does, for the
     same scripted model (plan f2de25c6 step 4.1; there is no golden row of their own)."""
 
     @staticmethod
