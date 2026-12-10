@@ -3,14 +3,11 @@ from __future__ import annotations
 """Tests for fsm_llm.agents.react module."""
 
 import threading
-from unittest.mock import MagicMock
 
 import pytest
 
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.parallel_react import ParallelReactAgent
-from fsm_llm.agents.react import ReactAgent
 from fsm_llm.core.definitions import (
     AgentError,
     FieldExtractionRequest,
@@ -21,6 +18,11 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_runs import (
+    ParallelReactOnAgent,
+    ReactOnAgent,
+    RewooOnAgent,
+)
 from tests.test_fsm_llm_agents.support import _make_registry
 
 
@@ -29,7 +31,7 @@ class TestReactAgentCreation:
 
     def test_create_with_tools(self):
         registry = _make_registry()
-        agent = ReactAgent(tools=registry)
+        agent = ReactOnAgent(tools=registry)
         assert agent.tools is registry
         assert agent.config is not None
         assert agent.hitl is None
@@ -37,14 +39,14 @@ class TestReactAgentCreation:
     def test_create_with_config(self):
         registry = _make_registry()
         config = AgentConfig(max_iterations=5, model="gpt-4o-mini")
-        agent = ReactAgent(tools=registry, config=config)
+        agent = ReactOnAgent(tools=registry, config=config)
         assert agent.config.max_iterations == 5
         assert agent.config.model == "gpt-4o-mini"
 
     def test_create_empty_registry_raises(self):
         registry = ToolRegistry()
         with pytest.raises(AgentError, match="empty tool registry"):
-            ReactAgent(tools=registry)
+            ReactOnAgent(tools=registry)
 
     def test_create_with_hitl(self):
         from fsm_llm.policy import HumanInTheLoop
@@ -54,7 +56,7 @@ class TestReactAgentCreation:
             approval_policy=lambda call, ctx: True,
             approval_callback=lambda req: True,
         )
-        agent = ReactAgent(tools=registry, hitl=hitl)
+        agent = ReactOnAgent(tools=registry, hitl=hitl)
         assert agent.hitl is hitl
 
 
@@ -78,24 +80,24 @@ class TestReactAgentHitlGating:
         )
 
     def test_hitl_active_true_for_policy_only(self):
-        agent = ReactAgent(tools=_make_registry(), hitl=self._policy_only_hitl())
+        agent = ReactOnAgent(tools=_make_registry(), hitl=self._policy_only_hitl())
         assert agent._hitl_active is True
 
     def test_hitl_inactive_without_hitl(self):
-        agent = ReactAgent(tools=_make_registry())
+        agent = ReactOnAgent(tools=_make_registry())
         assert agent._hitl_active is False
 
     def test_hitl_inactive_without_policy(self):
         from fsm_llm.policy import HumanInTheLoop
 
         hitl = HumanInTheLoop(approval_callback=lambda req: True)  # no policy
-        agent = ReactAgent(tools=_make_registry(), hitl=hitl)
+        agent = ReactOnAgent(tools=_make_registry(), hitl=hitl)
         assert agent._hitl_active is False
 
     def test_policy_only_flags_every_call_state_for_approval(self):
         # The FSM that run() builds for a policy-only HITL must ask: without the flag a
         # call state applies the tool and the policy is never consulted.
-        agent = ReactAgent(tools=_make_registry(), hitl=self._policy_only_hitl())
+        agent = ReactOnAgent(tools=_make_registry(), hitl=self._policy_only_hitl())
         states = agent._fsm_for_run("t", None)["states"]
         calls = {name: s for name, s in states.items() if "call" in s}
         assert calls
@@ -169,7 +171,7 @@ class TestParallelReactConcurrentRuns:
         registry.register_function(
             lambda params: "noop-result", name="noop", description="No-op tool"
         )
-        agent = ParallelReactAgent(
+        agent = ParallelReactOnAgent(
             tools=registry,
             config=AgentConfig(max_iterations=3, model="mock/model"),
             llm_interface=_BatchMockLLM(),
@@ -224,7 +226,7 @@ class TestGraphReactAgentConcurrentRuns:
             return "noop-result"
 
         registry.register_function(noop, name="noop", description="No-op tool")
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             tools=registry,
             config=AgentConfig(max_iterations=3, model="mock/model"),
             llm_interface=_DeterministicMockLLM(),
@@ -320,7 +322,7 @@ class TestReactAgentApprovalIsSingleUse:
         hitl = HumanInTheLoop(
             approval_policy=lambda call, ctx: True, approval_callback=callback
         )
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             tools=registry,
             config=AgentConfig(max_iterations=8, model="mock/model"),
             llm_interface=_GatedToolMockLLM(),
@@ -360,42 +362,10 @@ class TestReactFamilySharedSkeleton:
         registry.register_function(lambda p: "ok", name="t", description="a tool")
         return registry
 
-    def test_run_and_run_stream_build_the_same_fsm_and_context(self):
-        agent = ReactAgent(tools=self._registry(), llm_interface=PromptGroundedLLM())
-        fsm_def, context, hooks = agent._run_inputs("a task", {"hint": "x"})
-        again = agent._run_inputs("a task", {"hint": "x"})
-        assert fsm_def == again[0]
-        assert context == again[1]
-        assert hooks is not again[2]  # call-local, never shared
-        # a graph run keeps its observations in the graph (``set``), not in a seeded key
-        assert ContextKeys.OBSERVATIONS not in context
-        assert context[ContextKeys.AGENT_TRACE] == []
-        assert context["task"] == "a task" and context["hint"] == "x"
-
-    def test_reflexion_registers_no_evaluator_handler_and_takes_no_evaluation_fn(self):
-        """The evaluator handler and ``evaluation_fn`` are gone (D-002 of plan b6b24aef): the evaluation
-        is a state of the graph."""
-        from fsm_llm.agents import ReflexionAgent
-
-        agent = ReflexionAgent(
-            tools=self._registry(), llm_interface=PromptGroundedLLM()
-        )
-        api = MagicMock()
-        agent._register_handlers(api)
-        names = [c.args[0].name for c in api.register_handler.call_args_list]
-        assert not any("evaluator" in name for name in names)
-        with pytest.raises(AgentError, match="evaluation_fn"):
-            ReflexionAgent(
-                tools=self._registry(),
-                llm_interface=PromptGroundedLLM(),
-                evaluation_fn=lambda ctx: None,
-            )
-
     def test_rewoo_trace_is_the_base_trace_and_keeps_a_name_with_a_paren(self):
-        from fsm_llm.agents.rewoo import REWOOAgent
 
-        assert "_build_trace" not in vars(REWOOAgent)
-        agent = REWOOAgent(tools=self._registry(), llm_interface=PromptGroundedLLM())
+        assert "_build_trace" not in vars(RewooOnAgent)
+        agent = RewooOnAgent(tools=self._registry(), llm_interface=PromptGroundedLLM())
         trace = agent._build_trace(
             {
                 ContextKeys.AGENT_TRACE: [

@@ -10,7 +10,6 @@ Two fixes for the recall/chat-turn filler:
 """
 
 
-from fsm_llm.agents.auto_memory import AutoMemoryReactAgent
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.semantic_memory import SemanticMemoryStore
@@ -23,6 +22,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolCall, ToolRegistry, tool
 from tests.pattern_fsms import build_react_fsm
+from tests.pattern_runs import AutoMemoryOnAgent
 
 
 @tool
@@ -71,7 +71,7 @@ class _ScoredMemory:
 
 
 def test_augment_filters_below_min_score():
-    from fsm_llm.agents.auto_memory import augment_task_with_memories
+    from fsm_llm.agents import augment_task_with_memories
 
     mem = _ScoredMemory([("Name: Nikolas", 0.81, {}), ("Q: 25*4 A: 100", 0.12, {})])
     out = augment_task_with_memories(
@@ -82,19 +82,11 @@ def test_augment_filters_below_min_score():
 
 
 def test_augment_min_score_zero_keeps_all():
-    from fsm_llm.agents.auto_memory import augment_task_with_memories
+    from fsm_llm.agents import augment_task_with_memories
 
     mem = _ScoredMemory([("a", 0.9, {}), ("b", 0.01, {})])
     out = augment_task_with_memories("q", mem, recall_k=3, min_score=0.0)
     assert "a" in out and "b" in out
-
-
-def test_automemory_recall_min_score_default():
-    reg = _registry()
-    agent = AutoMemoryReactAgent(
-        tools=reg, config=AgentConfig(model="x"), memory=SemanticMemoryStore()
-    )
-    assert agent.recall_min_score == 0.25
 
 
 # --------------------------------------------------------------------------- #
@@ -105,19 +97,19 @@ def test_automemory_recall_min_score_default():
 class TestRespondRegistration:
     def test_auto_registered_and_idempotent(self):
         reg = _registry()
-        AutoMemoryReactAgent(
+        AutoMemoryOnAgent(
             tools=reg, config=AgentConfig(model="x"), memory=SemanticMemoryStore()
         )
         assert "respond" in reg
         # second agent on the same registry must not double-register or error
-        AutoMemoryReactAgent(
+        AutoMemoryOnAgent(
             tools=reg, config=AgentConfig(model="x"), memory=SemanticMemoryStore()
         )
         assert sum(1 for t in reg.list_tools() if t.name == "respond") == 1
 
     def test_opt_out(self):
         reg = _registry()
-        AutoMemoryReactAgent(
+        AutoMemoryOnAgent(
             tools=reg,
             config=AgentConfig(model="x"),
             memory=SemanticMemoryStore(),
@@ -127,7 +119,7 @@ class TestRespondRegistration:
 
     def test_respond_echoes_answer(self):
         reg = _registry()
-        AutoMemoryReactAgent(
+        AutoMemoryOnAgent(
             tools=reg, config=AgentConfig(model="x"), memory=SemanticMemoryStore()
         )
         result = reg.execute(
@@ -194,7 +186,7 @@ class _RespondLLM(LLMInterface):
 
 def test_recall_turn_answers_via_respond_without_flailing():
     reg = _registry()
-    agent = AutoMemoryReactAgent(
+    agent = AutoMemoryOnAgent(
         tools=reg,
         config=AgentConfig(model="x", max_iterations=10, timeout_seconds=30.0),
         memory=SemanticMemoryStore(),

@@ -67,19 +67,18 @@ class TestGoldenHandlers:
     def test_one_agent_runs_twice_with_the_same_handlers(self, monkeypatch):
         """Per-run state (D-014 of plan 089d0ec7): a second run of ONE instance registers
         a fresh, equal handler list, never the first run's objects."""
-        from fsm_llm.agents.base.agent import BaseAgent
+        from fsm_llm.agents.agent import Agent
 
         seen: list[list] = []
-        original = BaseAgent._prepare_run_api
+        original = Agent._register_lifecycle_handlers
 
-        def spy(self, fsm_def, agent_type):
-            api = original(self, fsm_def, agent_type)
+        def spy(self, api, agent_type):
+            original(self, api, agent_type)
             seen.append(list(api.handler_system.handlers))
-            return api
 
         model = runs.ScriptedModel()
         agent = runs._cases()["parallel_react"].build(model)
-        monkeypatch.setattr(BaseAgent, "_prepare_run_api", spy)
+        monkeypatch.setattr(Agent, "_register_lifecycle_handlers", spy)
         agent.run("first task")
         model.counts.clear()
         agent.run("second task")

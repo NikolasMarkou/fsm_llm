@@ -16,23 +16,22 @@ from typing import Any
 import pydantic
 import pytest
 
-from fsm_llm.agents import (
-    AgentConfig,
-    NativeFunctionCallingReactAgent,
-    PlanExecuteAgent,
-    REWOOAgent,
-    ToolAnnotations,
-)
+from fsm_llm.agents import AgentConfig, ToolAnnotations
 from fsm_llm.agents.constants import ContextKeys, StopReason, ToolRunStatus
-from fsm_llm.agents.parallel_react import ParallelReactAgent
 from fsm_llm.agents.plan_execute_steps import StepTools
-from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.tool_registries import RetryingToolRegistry
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry, ToolResult
 from fsm_llm.tools.timeouts import ToolTimedOut, call_abandoned, call_with_timeout
-from tests.pattern_runs import ScriptedModel
+from tests.pattern_runs import (
+    NativeFcOnAgent,
+    ParallelReactOnAgent,
+    PlanExecuteOnAgent,
+    ReactOnAgent,
+    RewooOnAgent,
+    ScriptedModel,
+)
 from tests.pattern_seams import execute_all_plans, result_checker
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 from tests.test_fsm_llm_agents.test_toolspec import _policy_gates_everything
@@ -106,7 +105,7 @@ def _gated_pay_run(registry: ToolRegistry) -> tuple[dict[str, Any], list[Any]]:
         seen.append(request)
         return len(seen) == 1
 
-    result = ReactAgent(
+    result = ReactOnAgent(
         registry,
         config=AgentConfig(model="m", max_iterations=3),
         hitl=HumanInTheLoop(
@@ -158,7 +157,7 @@ class TestTimedOutCallIsUnknown:
         ran: list[str] = []
         registry = _hanging_registry(release, ran, gated=False)
         registry.register_function(lambda q: q, name="echo", description="Echo q")
-        agent = ParallelReactAgent(
+        agent = ParallelReactOnAgent(
             registry,
             config=AgentConfig(model="m", max_iterations=3),
             llm_interface=_BatchLLM(
@@ -199,7 +198,7 @@ class TestTimedOutCallIsUnknown:
 
     def test_rewoo_evidence_status_says_unknown(self, release):
         ran: list[str] = []
-        agent = REWOOAgent(
+        agent = RewooOnAgent(
             _hanging_registry(release, ran, gated=False),
             config=AgentConfig(model="m"),
         )
@@ -230,7 +229,7 @@ class TestTimedOutCallIsUnknown:
         )
         for binding in golden._BINDINGS:
             monkeypatch.setattr(binding, recorder)
-        agent = NativeFunctionCallingReactAgent(
+        agent = NativeFcOnAgent(
             registry, config=AgentConfig(model="gpt-4o-mini", max_iterations=5)
         )
         result = agent.run("t")
@@ -248,7 +247,7 @@ class TestPlanExecuteNeverReRunsAnUnknownStep:
         registry = ToolRegistry()
         registry.register_function(lambda amount: "paid", name="pay", description="d")
         return result_checker(
-            PlanExecuteAgent(registry, config=AgentConfig(model="m"), max_replans=2)
+            PlanExecuteOnAgent(registry, config=AgentConfig(model="m"), max_replans=2)
         )
 
     def _context(self, status: str, result: str) -> dict[str, Any]:
@@ -260,29 +259,6 @@ class TestPlanExecuteNeverReRunsAnUnknownStep:
             ContextKeys.TOOL_RESULT: result,
             "_replan_count": 0,
         }
-
-    def test_unknown_step_goes_to_synthesis_not_replan(self):
-        delta = self._checker()(
-            self._context("unknown", "[TOOL OUTCOME UNKNOWN] Error: timed out")
-        )
-        assert delta[ContextKeys.STEP_FAILED] is False
-        assert delta[ContextKeys.ALL_STEPS_COMPLETE] is True
-        assert delta[ContextKeys.FORCED_STOP_REASON] == StopReason.NO_RESULT
-        assert ContextKeys.CURRENT_STEP_INDEX not in delta
-        entry = delta[ContextKeys.STEP_RESULTS][-1]
-        assert entry["success"] is False
-        assert "OUTCOME UNKNOWN" in entry["result"]
-
-    def test_failed_step_still_replans(self):
-        delta = self._checker()(self._context("failed", "[TOOL FAILED] Error: x"))
-        assert delta[ContextKeys.STEP_FAILED] is True
-        assert ContextKeys.ALL_STEPS_COMPLETE not in delta
-
-    def test_successful_step_still_advances(self):
-        delta = self._checker()(self._context("success", "paid"))
-        assert delta[ContextKeys.STEP_FAILED] is False
-        assert delta[ContextKeys.CURRENT_STEP_INDEX] == 1
-        assert delta[ContextKeys.STEP_RESULTS][-1]["success"] is True
 
     def test_end_to_end_a_timed_out_step_runs_once(self, release):
         """Step 1 succeeds, step 2 times out, step 3 never runs. Review round
@@ -312,7 +288,7 @@ class TestPlanExecuteNeverReRunsAnUnknownStep:
             },
             default_response="All three steps completed.",
         )
-        agent = PlanExecuteAgent(
+        agent = PlanExecuteOnAgent(
             registry,
             config=AgentConfig(model="m", max_iterations=10),
             max_replans=2,

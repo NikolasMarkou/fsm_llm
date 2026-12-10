@@ -22,7 +22,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, REWOOAgent, ToolRegistry
+from fsm_llm.agents import Agent, ToolRegistry
 
 
 def check_weather(params: dict) -> str:
@@ -165,8 +165,7 @@ def main() -> None:
         },
     )
 
-    config = AgentConfig(model=model, max_iterations=12, temperature=0.3)
-    agent = REWOOAgent(tools=registry, config=config)
+    agent = Agent("rewoo", registry, model=model, max_iterations=12, temperature=0.3)
 
     task = (
         "Plan a 5-night vacation on a $2000 budget. Compare Barcelona and Rome: "
@@ -188,9 +187,9 @@ def main() -> None:
 
         print(f"\nRecommendation:\n{result.answer}")
         print(f"\nSuccess: {result.success}")
-        print(f"Tools used: {result.tools_used}")
+        print(f"Tools used: {result.detail['tools_used']}")
 
-        evidence = result.final_context.get("evidence", {})
+        evidence = result.outputs.get("evidence", {})
         if evidence:
             print(f"\nEvidence chain ({len(evidence)} steps):")
             for key, value in evidence.items():
@@ -204,7 +203,7 @@ def main() -> None:
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "tools_called": len(result.tools_used) > 0,
+        "tools_called": len(result.detail["tools_used"]) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

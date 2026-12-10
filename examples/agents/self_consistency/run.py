@@ -19,7 +19,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, SelfConsistencyAgent
+from fsm_llm.agents import Agent
 
 
 def main() -> None:
@@ -37,14 +37,11 @@ def main() -> None:
         print("Or use Ollama: export LLM_MODEL=ollama_chat/qwen3.5:9b")
         return
 
-    config = AgentConfig(
+    # Create Self-Consistency agent with 5 samples
+    agent = Agent(
+        "self_consistency",
         model=model,
         max_iterations=10,
-    )
-
-    # Create Self-Consistency agent with 5 samples
-    agent = SelfConsistencyAgent(
-        config=config,
         num_samples=5,
     )
 
@@ -61,7 +58,7 @@ def main() -> None:
         print(f"Success: {result.success}")
 
         # Show individual samples from context
-        samples = result.final_context.get("samples", [])
+        samples = result.outputs.get("samples", [])
         if samples:
             print(f"\nIndividual samples ({len(samples)}):")
             for i, s in enumerate(samples, 1):
@@ -76,7 +73,7 @@ def main() -> None:
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
         "completed": result.success,
     }
     extracted = 0

@@ -22,11 +22,7 @@ import pytest
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.memory_tools import create_memory_tools
-from fsm_llm.agents.native_fc import NativeFunctionCallingReactAgent
-from fsm_llm.agents.parallel_react import ParallelReactAgent
 from fsm_llm.agents.plan_execute_steps import StepTools
-from fsm_llm.agents.react import ReactAgent
-from fsm_llm.agents.rewoo import REWOOAgent
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import CompletionResponse, ModelToolCall
 from fsm_llm.core.results import RunResult
@@ -35,7 +31,14 @@ from fsm_llm.memory import BUFFER_CORE, BUFFER_METADATA, WorkingMemory
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
-from tests.pattern_runs import NativeFcOnAgent, ReasoningReactOnAgent, ScriptedModel
+from tests.pattern_runs import (
+    NativeFcOnAgent,
+    ParallelReactOnAgent,
+    ReactOnAgent,
+    ReasoningReactOnAgent,
+    RewooOnAgent,
+    ScriptedModel,
+)
 from tests.pattern_seams import execute_all_plans
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
@@ -196,7 +199,7 @@ class TestToolInputIsRedacted:
 
     def test_react_graph_records_no_secret(self):
         tool = _Tool()
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             tool.registry,
             config=AgentConfig(model="mock/model", max_iterations=4),
             llm_interface=ScriptedModel("lookup", tool_input=_INPUT),
@@ -235,7 +238,7 @@ class TestSiblingExecutors:
         from tests.test_fsm_llm_agents.test_parallel_react import _BatchLLM
 
         tool = _Tool()
-        agent = ParallelReactAgent(
+        agent = ParallelReactOnAgent(
             tools=tool.registry,
             config=AgentConfig(model="mock/model", max_iterations=3),
             llm_interface=_BatchLLM(
@@ -254,7 +257,9 @@ class TestSiblingExecutors:
 
     def test_rewoo_execute_all_plans(self):
         tool = _Tool()
-        agent = REWOOAgent(tools=tool.registry, config=AgentConfig(model="mock/model"))
+        agent = RewooOnAgent(
+            tools=tool.registry, config=AgentConfig(model="mock/model")
+        )
         context = {
             ContextKeys.PLAN_BLUEPRINT: [
                 {"plan_id": 1, "tool_name": "lookup", "tool_input": dict(_INPUT)}
@@ -268,7 +273,7 @@ class TestSiblingExecutors:
 
     @pytest.mark.parametrize(
         "native",
-        [NativeFunctionCallingReactAgent, NativeFcOnAgent],
+        [NativeFcOnAgent, NativeFcOnAgent],
         ids=["class", "agent"],
     )
     def test_native_fc_trace(self, native):
@@ -301,9 +306,7 @@ class TestSiblingExecutors:
         ],
         ids=["undeclared-key", "inside-the-problem"],
     )
-    @pytest.mark.parametrize("on_agent", [False, True], ids=["class", "agent"])
-    def test_reasoning_react_reason_tool(self, tool_input, problem, on_agent):
-        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
+    def test_reasoning_react_reason_tool(self, tool_input, problem):
 
         registry = ToolRegistry()
         registry.register_function(lambda q: "x", name="noop", description="No-op")
@@ -317,7 +320,7 @@ class TestSiblingExecutors:
                 return {"tool_name": "reason", "tool_input": tool_input}.get(name)
 
         llm = _OneCall(default_response="done")
-        agent = (ReasoningReactOnAgent if on_agent else ReasoningReactAgent)(
+        agent = ReasoningReactOnAgent(
             tools=registry,
             config=AgentConfig(model="mock/model", max_iterations=4),
             llm_interface=llm,

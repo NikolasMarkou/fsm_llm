@@ -1121,8 +1121,6 @@ fsm_llm.core.definitions.schema.SchemaFinding class
 fsm_llm.core.definitions.schema.newer_fields def(definition: BaseModel) -> tuple[SchemaFinding, ...]
 fsm_llm.core.definitions.schema.parse_version def(text: object) -> tuple[int, int] | None
 # fsm_llm.agents
-fsm_llm.agents.ADaPTAgent class(PatternAgent)
-  def __init__(self, tools: ToolRegistry | None = None, config: AgentConfig | None = None, max_depth: int = 3, **api_kwargs: Any) -> None
 fsm_llm.agents.Agent class(AgentVerdict, AgentRunContext)
   def __init__(self, pattern: str | PatternEnvelope, tools: ToolRegistry | None = None, *, hitl: HumanInTheLoop | None = None, llm_interface: Any = None, context: RunContext | None = None, event_log: Any = None, model: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_iterations: int | None = None, timeout_seconds: float | None = None, max_history_size: int | None = None, enable_prompt_cache: bool = False, transition_config: Any = None, instructions: str | None = None, output_schema: type | None = None, verification_fn: Callable[..., Any] | None = None, force_final_tool: str | None = None, reflect_every_n: int | None = None, seed: int | None = None, auto_summarize_after: int | None = None, handler_timeout: float | None = None, handlers: Sequence[Any] | None = None, roles: Any = None, options: Mapping[str, Any] | None = None, **pattern_kwargs: Any) -> None
   def arun(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult
@@ -1217,9 +1215,6 @@ fsm_llm.agents.ArtifactType class(str, Enum)
   ArtifactType.FSM = 'fsm'
   ArtifactType.WORKFLOW = 'workflow'
   ArtifactType.AGENT = 'agent'
-fsm_llm.agents.AutoMemoryReactAgent class(ReactAgent)
-  def __init__(self, *args: Any, memory: MemoryBackend | None = None, recall_k: int = 3, recall_min_score: float = 0.25, auto_remember: bool = True, remember_only_on_success: bool = False, enable_respond: bool = True, **kwargs: Any) -> None
-  def run_stream(self, task: str, initial_context: dict[str, Any] | None = None) -> Iterator[str]
 fsm_llm.agents.BaseAgent class(ABC)
   def __init__(self, config: AgentConfig | None = None, *, context: RunContext | None = None, **api_kwargs: Any) -> None
   def arun(self, task: str, *args: Any, **kwargs: Any) -> AgentResult
@@ -1245,16 +1240,12 @@ fsm_llm.agents.ChainStep class(BaseModel)
   field extraction_instructions: str required
   field response_instructions: str required
   field validation_fn: Callable[[dict[str, Any]], bool] | None = None
-fsm_llm.agents.DebateAgent class(PatternAgent)
-  def __init__(self, config: AgentConfig | None = None, num_rounds: int = 3, proposer_persona: str = '', critic_persona: str = '', judge_persona: str = '', **api_kwargs: Any) -> None
 fsm_llm.agents.EscalationCallback alias Callable[[str, dict[str, Any]], None]
 fsm_llm.agents.EvaluationResult class(BaseModel)
   field passed: bool required
   field score: float = 0.0
   field feedback: str = ''
   field criteria_met: list[str] = factory
-fsm_llm.agents.EvaluatorOptimizerAgent class(PatternAgent)
-  def __init__(self, evaluation_fn: Callable[[str, dict[str, Any]], EvaluationResult], config: AgentConfig | None = None, max_refinements: int = 3, evaluation_context_keys: Sequence[str] = (), **api_kwargs: Any) -> None
 fsm_llm.agents.FSMArtifactBuilder class(ArtifactBuilder)
   def __init__(self) -> None
   def add_state(self, state_id: str, description: str, purpose: str, extraction_instructions: str | None = None, response_instructions: str | None = None, required_context_keys: list[str] | None = None, role: str | None = None) -> FSMArtifactBuilder
@@ -1289,8 +1280,6 @@ fsm_llm.agents.MCPToolProvider class
   def register_tools(self, registry: Any) -> int
   property skipped_tools
   property tools
-fsm_llm.agents.MakerCheckerAgent class(PatternAgent)
-  def __init__(self, maker_instructions: str, checker_instructions: str, config: AgentConfig | None = None, max_revisions: int = 3, quality_threshold: float = 0.7, **api_kwargs: Any) -> None
 fsm_llm.agents.MemoryEntry class
   def __init__(self, id: str, text: str, metadata: dict[str, Any] | None = None, embedding: list[float] | None = None) -> None
   classmethod def from_dict(cls, d: dict[str, Any]) -> MemoryEntry
@@ -1359,26 +1348,14 @@ fsm_llm.agents.MetaDraft class(BaseModel)
   field repair_rounds_used: int = 0
 fsm_llm.agents.MetaValidationError class(MetaBuilderError)
   def __init__(self, message: str, errors: list[str] | None = None, **kwargs: Any)
-fsm_llm.agents.NativeFunctionCallingReactAgent class(PatternAgent)
-  def __init__(self, tools: ToolRegistry, config: AgentConfig | None = None, system_policy: str | None = None, *, seed: int | None = None, **api_kwargs: Any) -> None
-  property seed
-  property system_policy
 fsm_llm.agents.OKFMemoryBackend class
   def __init__(self, bundle: OKFBundle, *, store: SemanticMemoryStore | None = None, include_deprecated: bool = False) -> None
   def add(self, text: str, *args: Any, **kwargs: Any) -> None
   property incomplete
   def reindex(self) -> int
   def search(self, query: str, k: int = 5) -> list[tuple[str, float, dict[str, Any]]]
-fsm_llm.agents.OrchestratorAgent class(PatternAgent)
-  def __init__(self, worker_factory: Callable[[str], AgentResult] | None = None, tools: ToolRegistry | None = None, config: AgentConfig | None = None, max_workers: int = 5, **api_kwargs: Any) -> None
 fsm_llm.agents.OutputError class(MetaBuilderError)
   def __init__(self, message: str, path: str | None = None, **kwargs: Any)
-fsm_llm.agents.ParallelReactAgent class(PatternAgent)
-  def __init__(self, tools: ToolRegistry, config: AgentConfig | None = None, max_parallel: int = 4, **api_kwargs: Any) -> None
-fsm_llm.agents.PlanExecuteAgent class(PatternAgent)
-  def __init__(self, tools: ToolRegistry | None = None, config: AgentConfig | None = None, max_replans: int = 2, **api_kwargs: Any) -> None
-fsm_llm.agents.PromptChainAgent class(PatternAgent)
-  def __init__(self, chain: list[ChainStep], config: AgentConfig | None = None, validation_context_keys: Sequence[str] = (), **api_kwargs: Any) -> None
 fsm_llm.agents.PythonToolDefinition class
   def __init__(self, name: str, description: str, execute: Callable[..., Any], parameter_schema: dict[str, Any] = <factory>, category: str = 'general', requires_approval: bool = False, metadata: dict[str, Any] = <factory>, annotations: ToolAnnotations = <factory>, timeout_seconds: float | None = None, args_model: type[BaseModel] | None = None) -> None
   def to_tool_definition(self) -> ToolDefinition
@@ -1390,17 +1367,6 @@ fsm_llm.agents.PythonToolLoader class
   static def from_functions(*functions: Callable[..., Any], category: str = 'general') -> list[PythonToolDefinition]
   static def load_directory(path: str | Path, pattern: str = '*.py', category: str | None = None) -> PythonToolLoadReport
   static def to_tool_registry(python_tools: list[PythonToolDefinition], registry: ToolRegistry | None = None) -> ToolRegistry
-fsm_llm.agents.REWOOAgent class(PatternAgent)
-  def __init__(self, tools: ToolRegistry, config: AgentConfig | None = None, **api_kwargs: Any) -> None
-  def run_stream(self, task: str, initial_context: dict[str, Any] | None = None) -> Iterator[str]
-fsm_llm.agents.ReactAgent class(PatternAgent)
-  def __init__(self, tools: ToolRegistry, config: AgentConfig | None = None, hitl: HumanInTheLoop | None = None, use_classification: bool = False, **api_kwargs: Any) -> None
-  def run(self, task: str, initial_context: dict[str, Any] | None = None) -> AgentResult
-  def run_stream(self, task: str, initial_context: dict[str, Any] | None = None) -> Iterator[str]
-fsm_llm.agents.ReasoningReactAgent class(ReactAgent)
-  def __init__(self, tools: ToolRegistry, config: AgentConfig | None = None, hitl: HumanInTheLoop | None = None, reasoning_model: str | None = None, registry: ExecutableRegistry | None = None, **api_kwargs: Any) -> None
-fsm_llm.agents.ReflexionAgent class(PatternAgent)
-  def __init__(self, tools: ToolRegistry, config: AgentConfig | None = None, max_reflections: int = 3, hitl: HumanInTheLoop | None = None, **api_kwargs: Any) -> None
 fsm_llm.agents.RemoteAgentTool class
   def __init__(self, url: str, name: str, description: str, timeout: float = 120.0, api_key: str | None = None) -> None
   def ainvoke(self, task: str, context: dict[str, Any] | None = None) -> str
@@ -1411,8 +1377,6 @@ fsm_llm.agents.RemoteAgentTool class
 fsm_llm.agents.RetryingToolRegistry class(ToolRegistry)
   def __init__(self, max_retries: int = 2, backoff_seconds: float = 0.0) -> None
   def execute(self, tool_call: ToolCall, *, gated: bool = False) -> ToolResult
-fsm_llm.agents.SelfConsistencyAgent class(PatternAgent)
-  def __init__(self, config: AgentConfig | None = None, num_samples: int = 5, aggregation_fn: Callable[[list[str]], str] | None = None, max_workers: int = 1, **api_kwargs: Any) -> None
 fsm_llm.agents.SemanticMemoryStore class
   def __init__(self, embedding_model: str | None = None, persist_path: str | None = None, embed_fn: EmbedFn | None = None, max_entries: int | None = None) -> None
   def add(self, text: str, metadata: dict[str, Any] | None = None, entry_id: str | None = None) -> str
@@ -1501,9 +1465,6 @@ fsm_llm.agents.ToolResult class(BaseModel)
   property status
   property summary
   property truncated
-fsm_llm.agents.VerifiedReactAgent class(ReactAgent)
-  def __init__(self, *args: Any, max_verify_retries: int = 1, **kwargs: Any) -> None
-  def run_stream(self, task: str, initial_context: dict[str, Any] | None = None) -> Iterator[str]
 fsm_llm.agents.WorkflowArtifactBuilder class(DocumentBuilder)
   def __init__(self, targets: Iterable[Target] = ()) -> None
   def add_step(self, step_id: str, run: str, reads: str | Sequence[str] = 'input') -> WorkflowArtifactBuilder

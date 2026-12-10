@@ -13,14 +13,7 @@ from __future__ import annotations
 import pytest
 
 from fsm_llm import Classifier, HierarchicalClassifier, ModelNotConfiguredError
-from fsm_llm.agents import (
-    Agent,
-    AgentConfig,
-    ReactAgent,
-    ToolRegistry,
-    create_agent,
-    tool,
-)
+from fsm_llm.agents import Agent, AgentConfig, ToolRegistry, create_agent, tool
 from fsm_llm.agents.meta_builders import AgentArtifactBuilder
 from fsm_llm.constants import ENV_LLM_MODEL
 from fsm_llm.core.definitions import (
@@ -30,6 +23,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import CompletionRequest, CompletionResponse
 from fsm_llm.testing import MockLLM2Interface
+from tests.pattern_runs import ReactOnAgent
 
 
 @pytest.fixture
@@ -120,13 +114,13 @@ class TestInjectedInterfaceNeedsNoAgentModel:
         assert agent.config.instructions == "Be brief."
 
     def test_the_agent_constructor_with_a_double(self, unset):
-        assert ReactAgent(tools=_registry(), llm_interface=_Double()).config.model
+        assert ReactOnAgent(tools=_registry(), llm_interface=_Double()).config.model
 
     def test_the_interface_model_is_the_config_model(self, unset):
         llm = _Double()
         llm.model = "iface/model"
         assert (
-            ReactAgent(tools=_registry(), llm_interface=llm).config.model
+            ReactOnAgent(tools=_registry(), llm_interface=llm).config.model
             == "iface/model"
         )
 

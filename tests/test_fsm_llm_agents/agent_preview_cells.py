@@ -268,9 +268,11 @@ def _g2_cell(agent: Any) -> dict[str, str]:
     }
 
 
-def compute_g2() -> dict[str, Any]:
-    """The old way (the class called directly, as the launch table did) and the new way
-    (``create_agent(<id>)``), per old class name, with the stub tool for the five tool-based types."""
+def compute_g2(old_way: bool = False) -> dict[str, Any]:
+    """The new way (``create_agent(<id>)``) per old class name, with the stub tool for the five tool-based types,
+    and with *old_way* the old way too (the class called directly, as the launch table did): the old classes are
+    gone from the tree (plan f2de25c6 step 7.1), so only the run that writes the golden from a ``git archive`` of
+    the parent asks for it."""
     from fsm_llm.agents import create_agent
     from fsm_llm.agents.definitions import AgentConfig
 
@@ -284,7 +286,8 @@ def compute_g2() -> dict[str, Any]:
         kwargs = {"config": config(), "llm_interface": _llm()}
         if tools:
             kwargs["tools"] = stub_registry()
-        old[name] = {"id": pattern, **_g2_cell(_old_class(name)(**kwargs))}
+        if old_way:
+            old[name] = {"id": pattern, **_g2_cell(_old_class(name)(**kwargs))}
         kwargs = {"max_iterations": 4, "llm_interface": _llm()}
         # create_agent routes tools by what the file takes: plan_execute and adapt take them, the rest of
         # the table's tool-based types too; debate and self_consistency get none, as the old launch
@@ -367,8 +370,8 @@ def _label_cut(module: Any, chars: int | None) -> Any:
         yield
 
 
-def compute() -> dict[str, Any]:
-    return {"g1": compute_g1(), "g2": compute_g2(), "g3": compute_g3()}
+def compute(old_way: bool = False) -> dict[str, Any]:
+    return {"g1": compute_g1(), "g2": compute_g2(old_way), "g3": compute_g3()}
 
 
 def compare(golden: Any, actual: Any, path: str = "") -> list[str]:
@@ -476,15 +479,15 @@ def main(argv: list[str]) -> int:
 
     here = os.path.dirname(os.path.abspath(fsm_llm.__file__))
     print("fsm_llm from", here, file=sys.stderr)
-    document = compute()
+    if "--write" in argv and os.path.exists(os.path.join(here, "..", "..", ".git")):
+        print(
+            "refused: the golden is written from a git archive of the PARENT",
+            file=sys.stderr,
+        )
+        return 1
+    document = compute(old_way="--write" in argv)
     if "--write" in argv:
         path = argv[argv.index("--write") + 1]
-        if os.path.exists(os.path.join(here, "..", "..", ".git")):
-            print(
-                "refused: the golden is written from a git archive of the PARENT",
-                file=sys.stderr,
-            )
-            return 1
         golden = {
             "meta": {
                 "written_from": "git archive of the parent commit ab2b4499",

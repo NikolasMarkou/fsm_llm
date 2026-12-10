@@ -21,7 +21,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, MakerCheckerAgent
+from fsm_llm.agents import Agent
 
 
 def main() -> None:
@@ -39,29 +39,22 @@ def main() -> None:
         print("Or use Ollama: export LLM_MODEL=ollama_chat/qwen3.5:9b")
         return
 
-    config = AgentConfig(
+    agent = Agent(
+        "maker_checker",
         model=model,
         max_iterations=10,
         temperature=0.5,
-    )
-
-    agent = MakerCheckerAgent(
-        maker_instructions=(
-            "Write a professional email that is concise (under 150 words), "
-            "uses a warm but professional tone, includes a clear subject line, "
-            "and ends with a specific call to action."
-        ),
-        checker_instructions=(
-            "Evaluate the email against these criteria and assign a quality "
-            "score from 0.0 to 1.0:\n"
-            "- Professional tone (not too casual, not too stiff)\n"
-            "- Conciseness (under 150 words)\n"
-            "- Clear call to action\n"
-            "- Proper greeting and sign-off\n"
-            "- No spelling or grammar issues\n"
-            "Set checker_passed=true only if quality_score >= 0.7"
-        ),
-        config=config,
+        maker_instructions="Write a professional email that is concise (under 150 words), "
+        "uses a warm but professional tone, includes a clear subject line, "
+        "and ends with a specific call to action.",
+        checker_instructions="Evaluate the email against these criteria and assign a quality "
+        "score from 0.0 to 1.0:\n"
+        "- Professional tone (not too casual, not too stiff)\n"
+        "- Conciseness (under 150 words)\n"
+        "- Clear call to action\n"
+        "- Proper greeting and sign-off\n"
+        "- No spelling or grammar issues\n"
+        "Set checker_passed=true only if quality_score >= 0.7",
         max_revisions=3,
         quality_threshold=0.7,
     )
@@ -80,19 +73,19 @@ def main() -> None:
 
         print(f"\nFinal email:\n{result.answer}")
         print(f"\nSuccess: {result.success}")
-        print(f"Iterations: {result.iterations_used}")
+        print(f"Iterations: {result.detail['iterations_used']}")
 
         # Show revision history
-        revision_count = result.final_context.get("revision_count", 0)
-        checker_passed = result.final_context.get("checker_passed", False)
-        quality_score = result.final_context.get("quality_score", "N/A")
+        revision_count = result.outputs.get("revision_count", 0)
+        checker_passed = result.outputs.get("checker_passed", False)
+        quality_score = result.outputs.get("quality_score", "N/A")
 
         print(f"Revisions: {revision_count}")
         print(f"Checker passed: {checker_passed}")
         print(f"Quality score: {quality_score}")
 
         # Show checker feedback if available
-        feedback = result.final_context.get("checker_feedback", "")
+        feedback = result.outputs.get("checker_feedback", "")
         if feedback:
             preview = str(feedback)[:200]
             print(f"Checker feedback: {preview}")
@@ -105,8 +98,8 @@ def main() -> None:
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
-        "quality_score": float(result.final_context.get("quality_score", 0) or 0) > 0,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
+        "quality_score": float(result.outputs.get("quality_score", 0) or 0) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

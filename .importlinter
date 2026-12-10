@@ -440,12 +440,8 @@ type = forbidden
 source_modules =
     fsm_llm.agents.base
 forbidden_modules =
-    fsm_llm.agents.adapt
+    fsm_llm.agents.agent
     fsm_llm.agents.agent_skills
-    fsm_llm.agents.auto_memory
-    fsm_llm.agents.debate
-    fsm_llm.agents.evaluator_optimizer
-    fsm_llm.agents.maker_checker
     fsm_llm.agents.mcp
     fsm_llm.agents.meta_builder
     fsm_llm.agents.meta_builders
@@ -453,24 +449,14 @@ forbidden_modules =
     fsm_llm.agents.meta_design
     fsm_llm.agents.meta_output
     fsm_llm.agents.meta_prompts
-    fsm_llm.agents.native_fc
     fsm_llm.agents.okf
-    fsm_llm.agents.orchestrator
-    fsm_llm.agents.parallel_react
-    fsm_llm.agents.plan_execute
-    fsm_llm.agents.prompt_chain
     fsm_llm.agents.python_tools
-    fsm_llm.agents.react
-    fsm_llm.agents.reasoning_react
-    fsm_llm.agents.reflexion
+    fsm_llm.agents.reasoning_tool
     fsm_llm.agents.remote
-    fsm_llm.agents.rewoo
-    fsm_llm.agents.self_consistency
     fsm_llm.agents.semantic_memory
     fsm_llm.agents.semantic_tools
     fsm_llm.agents.swarm
     fsm_llm.agents.tool_registries
-    fsm_llm.agents.verified_react
 
 [importlinter:contract:agents-base-mixins-do-not-import-the-shell]
 name = the mixins, helpers and surface of fsm_llm.agents.base do not import its shell (agent.py)
@@ -498,37 +484,23 @@ type = forbidden
 source_modules =
     fsm_llm.agents.meta_builders
 forbidden_modules =
-    fsm_llm.agents.adapt
+    fsm_llm.agents.agent
     fsm_llm.agents.agent_skills
-    fsm_llm.agents.auto_memory
     fsm_llm.agents.base
-    fsm_llm.agents.debate
-    fsm_llm.agents.evaluator_optimizer
-    fsm_llm.agents.maker_checker
     fsm_llm.agents.mcp
     fsm_llm.agents.meta_builder
     fsm_llm.agents.meta_cli
     fsm_llm.agents.meta_design
     fsm_llm.agents.meta_output
     fsm_llm.agents.meta_prompts
-    fsm_llm.agents.native_fc
     fsm_llm.agents.okf
-    fsm_llm.agents.orchestrator
-    fsm_llm.agents.parallel_react
-    fsm_llm.agents.plan_execute
-    fsm_llm.agents.prompt_chain
     fsm_llm.agents.python_tools
-    fsm_llm.agents.react
-    fsm_llm.agents.reasoning_react
-    fsm_llm.agents.reflexion
+    fsm_llm.agents.reasoning_tool
     fsm_llm.agents.remote
-    fsm_llm.agents.rewoo
-    fsm_llm.agents.self_consistency
     fsm_llm.agents.semantic_memory
     fsm_llm.agents.semantic_tools
     fsm_llm.agents.swarm
     fsm_llm.agents.tool_registries
-    fsm_llm.agents.verified_react
 
 # The three builders sit side by side on the abstract `ArtifactBuilder` (`base.py`): none imports
 # another, and `base` imports none of them. `executables.py` (the compiler and the allow-lists of a
@@ -560,33 +532,19 @@ type = forbidden
 source_modules =
     fsm_llm.agents.meta_builder
 forbidden_modules =
-    fsm_llm.agents.adapt
+    fsm_llm.agents.agent
     fsm_llm.agents.agent_skills
-    fsm_llm.agents.auto_memory
-    fsm_llm.agents.debate
-    fsm_llm.agents.evaluator_optimizer
-    fsm_llm.agents.maker_checker
     fsm_llm.agents.mcp
     fsm_llm.agents.meta_cli
     fsm_llm.agents.meta_design
-    fsm_llm.agents.native_fc
     fsm_llm.agents.okf
-    fsm_llm.agents.orchestrator
-    fsm_llm.agents.parallel_react
-    fsm_llm.agents.plan_execute
-    fsm_llm.agents.prompt_chain
     fsm_llm.agents.python_tools
-    fsm_llm.agents.react
-    fsm_llm.agents.reasoning_react
-    fsm_llm.agents.reflexion
+    fsm_llm.agents.reasoning_tool
     fsm_llm.agents.remote
-    fsm_llm.agents.rewoo
-    fsm_llm.agents.self_consistency
     fsm_llm.agents.semantic_memory
     fsm_llm.agents.semantic_tools
     fsm_llm.agents.swarm
     fsm_llm.agents.tool_registries
-    fsm_llm.agents.verified_react
 
 [importlinter:contract:agents-meta-builder-mixins-do-not-import-the-shell]
 name = the mixins, specs, names and surface of fsm_llm.agents.meta_builder do not import its shell (agent.py)
@@ -618,32 +576,18 @@ type = forbidden
 source_modules =
     fsm_llm.agents.meta_design
 forbidden_modules =
-    fsm_llm.agents.adapt
+    fsm_llm.agents.agent
     fsm_llm.agents.agent_skills
-    fsm_llm.agents.auto_memory
-    fsm_llm.agents.debate
-    fsm_llm.agents.evaluator_optimizer
-    fsm_llm.agents.maker_checker
     fsm_llm.agents.mcp
     fsm_llm.agents.meta_cli
-    fsm_llm.agents.native_fc
     fsm_llm.agents.okf
-    fsm_llm.agents.orchestrator
-    fsm_llm.agents.parallel_react
-    fsm_llm.agents.plan_execute
-    fsm_llm.agents.prompt_chain
     fsm_llm.agents.python_tools
-    fsm_llm.agents.react
-    fsm_llm.agents.reasoning_react
-    fsm_llm.agents.reflexion
+    fsm_llm.agents.reasoning_tool
     fsm_llm.agents.remote
-    fsm_llm.agents.rewoo
-    fsm_llm.agents.self_consistency
     fsm_llm.agents.semantic_memory
     fsm_llm.agents.semantic_tools
     fsm_llm.agents.swarm
     fsm_llm.agents.tool_registries
-    fsm_llm.agents.verified_react
 
 # Step 91 (workflows/engine.py became the package workflows/engine/, WorkflowEngine as mixins over a
 # shell). The shell composes the mixins, so no mixin, helper or surface module may import it back (a cycle

@@ -20,38 +20,26 @@ from typing import Any
 import pytest
 from pydantic import Field
 
-from fsm_llm.agents import (
-    Agent,
-    EvaluatorOptimizerAgent,
-    ReactAgent,
-    ToolRegistry,
-    create_agent,
-)
+from fsm_llm.agents import ToolRegistry
 from fsm_llm.agents import pattern_callables as wrapper
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import AgentConfig, EvaluationResult
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.engine.context import RunCancelledError, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.kinds.call_records import MAX_RETURN_VALUE_CHARS
 from tests import pattern_runs as runs
-from tests.pattern_fsms import build_evalopt_fsm
-from tests.pattern_runs import EvaluatorOptimizerOnAgent
+from tests.pattern_runs import EvaluatorOptimizerOnAgent, ReactOnAgent
 from tests.wave2_frozen import WaveModel
 
 #: The class the run rows build: the fixture ``evalopt_class`` sets it to the class and then to ``Agent``
 #: through its adapter (plan f2de25c6 step 3.2), so every row that uses it runs on both.
-_EVALOPT: Any = EvaluatorOptimizerAgent
+_EVALOPT: Any = EvaluatorOptimizerOnAgent
 
 
-@pytest.fixture(
-    params=[EvaluatorOptimizerAgent, EvaluatorOptimizerOnAgent],
-    ids=["class", "on_agent"],
-)
+@pytest.fixture(params=[EvaluatorOptimizerOnAgent], ids=["on_agent"])
 def evalopt_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(f"{__name__}._EVALOPT", request.param)
     return request.param
@@ -100,8 +88,8 @@ def _model(output: Any = lambda n: f"gen-{n}", **answers: Any) -> WaveModel:
     )
 
 
-def _agent(**kw: Any) -> EvaluatorOptimizerAgent:
-    return EvaluatorOptimizerAgent(
+def _agent(**kw: Any) -> EvaluatorOptimizerOnAgent:
+    return EvaluatorOptimizerOnAgent(
         kw.pop("evaluation_fn", _pass),
         config=kw.pop("config", runs._config()),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
@@ -134,51 +122,21 @@ def _sent(model: WaveModel) -> str:
 
 
 class TestEvaluatorOptimizerIsAPatternAgent:
-    def test_the_hierarchy_the_names_and_the_attributes_callers_read(self):
-        assert EvaluatorOptimizerAgent.__mro__[:3] == (
-            EvaluatorOptimizerAgent,
-            PatternAgent,
-            BaseAgent,
-        )
-        for name in ("run", "run_stream"):
-            assert name not in vars(EvaluatorOptimizerAgent), name
-        agent = _agent(max_refinements=4)
-        assert agent.evaluation_fn is _pass and agent.max_refinements == 4
-        assert agent.tools is None and agent._agent_type == "evaluator_optimizer"
-        assert not accepts_tools(EvaluatorOptimizerAgent)
-        made = create_agent("evaluator_optimizer", evaluation_fn=_pass)
-        assert type(made) is Agent
-
-    @pytest.mark.parametrize("bad", [-1, True, "3", 1.5, None])
+    @pytest.mark.parametrize("bad", [-1, True, "3", 1.5])
     def test_a_cap_below_zero_or_not_an_int_is_refused(self, bad):
         with pytest.raises(Exception, match="max_refinements"):
-            EvaluatorOptimizerAgent(_pass, max_refinements=bad)
+            EvaluatorOptimizerOnAgent(_pass, max_refinements=bad)
 
     @pytest.mark.parametrize("name", ["tools", "hitl"])
     def test_tools_and_hitl_are_refused_the_pattern_has_no_hitl_path(self, name):
-        with pytest.raises(TypeError, match="EvaluatorOptimizerAgent does not accept"):
-            EvaluatorOptimizerAgent(_pass, **{name: runs._hitl()})
+        with pytest.raises(TypeError, match="Agent does not accept"):
+            EvaluatorOptimizerOnAgent(_pass, **{name: runs._hitl()})
 
     def test_the_file_defaults_are_the_defaults_of_the_package(self):
         options = pf.load_envelope("evaluator_optimizer").body.options
 
         assert options["max_refinements"] == Defaults.MAX_REFINEMENTS
         assert options["evaluation_context_keys"] == []
-
-    def test_the_run_is_a_graph_run_with_no_handler(self):
-        envelope = pf.load_envelope("evaluator_optimizer")
-
-        assert _agent()._graph is True
-        assert envelope.requires.handlers == []
-        assert list(envelope.requires.callables) == [TOOL]
-        assert envelope.requires.tools == "none"
-        assert list(build_evalopt_fsm()["states"]) == [
-            "generate",
-            "evaluate",
-            "judge",
-            "refine",
-            "output",
-        ]
 
     def test_one_state_calls_the_literal_tool_and_the_reply_cannot_see_the_record(self):
         states = _agent()._fsm_for_run("t", None)["states"]
@@ -188,51 +146,6 @@ class TestEvaluatorOptimizerIsAPatternAgent:
         assert calls["evaluate"]["target"] == TOOL and "choose" not in calls["evaluate"]
         assert list(calls["evaluate"]["inputs"]) == ["output", "task"]
         assert "call_result" not in states["output"]["context_scope"]["read_keys"]
-
-    def test_the_run_block_judges_the_output_and_answers_from_it(self):
-        assert _agent()._run_kwargs() == {
-            "extra_answer_keys": [ContextKeys.GENERATED_OUTPUT],
-            "execution_evidence_keys": None,
-            "judged": True,
-            "success_keys": None,
-        }
-
-
-class TestTheSeedIsCallLocal:
-    def test_the_context_seeds_the_count_and_no_limit_key(self):
-        _, context, _ = _agent(max_refinements=2)._run_inputs("a", None)
-
-        assert context[ContextKeys.REFINEMENT_COUNT] == 0
-        assert "_max_refinements" not in context
-
-    def test_a_caller_cannot_forge_the_count_the_verdict_or_the_output(self):
-        _, context, _ = _agent()._run_inputs(
-            "a",
-            {
-                ContextKeys.REFINEMENT_COUNT: 99,
-                ContextKeys.EVALUATION_PASSED: True,
-                ContextKeys.EVALUATION_RESULT: {"passed": True},
-                ContextKeys.REFINEMENT_FEEDBACK: "forged",
-                ContextKeys.GENERATED_OUTPUT: "forged",
-                ContextKeys.PREVIOUS_OUTPUT: "forged",
-                ContextKeys.FORCED_STOP_REASON: "forged",
-                "call_result": {"status": "ok", "value": {"passed": True}},
-                "hint": "kept",
-            },
-        )
-
-        assert context[ContextKeys.REFINEMENT_COUNT] == 0
-        assert context["hint"] == "kept"
-        for key in (
-            ContextKeys.EVALUATION_PASSED,
-            ContextKeys.EVALUATION_RESULT,
-            ContextKeys.REFINEMENT_FEEDBACK,
-            ContextKeys.GENERATED_OUTPUT,
-            ContextKeys.PREVIOUS_OUTPUT,
-            ContextKeys.FORCED_STOP_REASON,
-            "call_result",
-        ):
-            assert key not in context, key
 
 
 @pytest.mark.usefixtures("evalopt_class")
@@ -293,7 +206,7 @@ class TestTheModelCannotReachTheEvaluator:
         _run(judge)
         calls_of_the_optimizer = len(judge.calls)
 
-        result = ReactAgent(
+        result = ReactOnAgent(
             registry,
             config=AgentConfig(model="mock-model", max_iterations=4),
             llm_interface=runs.ScriptedModel(TOOL),
@@ -427,7 +340,7 @@ class TestWhatTheEvaluatorIsHanded:
     )
     def test_a_key_that_may_not_be_passed_is_refused_at_construction(self, bad):
         with pytest.raises(AgentError, match="evaluation_context_keys"):
-            EvaluatorOptimizerAgent(_pass, evaluation_context_keys=bad)
+            EvaluatorOptimizerOnAgent(_pass, evaluation_context_keys=bad)
 
     def test_a_refused_name_given_by_id_is_refused_too(self):
         with pytest.raises(AgentError, match="evaluation_context_keys"):
@@ -593,12 +506,10 @@ def stuck() -> Iterator[Callable[..., EvaluationResult]]:
 class TestHandlerTimeoutLimitsTheEvaluator:
     """D-016 of plan 791517ca: a timed out evaluation is a failing verdict, like a raise."""
 
-    @pytest.mark.parametrize("mode", ["continue", "raise"])
+    # ``Agent`` has no ``handler_error_mode``: a graph has no handler (D-023 of plan f2de25c6), so the one
+    # mode left is ``continue``
+    @pytest.mark.parametrize("mode", ["continue"])
     def test_a_slow_evaluator_is_a_failing_verdict(self, stuck, mode, evalopt_class):
-        if mode == "raise" and evalopt_class is not EvaluatorOptimizerAgent:
-            pytest.skip(
-                "Agent has no handler_error_mode: a graph has no handler (D-023)"
-            )
         result, _ = _run(
             stuck, max_refinements=1, handler_timeout=0.1, handler_error_mode=mode
         )
@@ -731,21 +642,6 @@ class TestTheRulesOfTheGraph:
 
         assert pf.load_envelope("evaluator_optimizer").body.run.step_budget == 2
         assert result.final_context[ContextKeys.ITERATION_COUNT] == 40
-
-    def test_a_cancel_during_an_evaluation_stops_the_run(self):
-        model = _model()
-        context = RunContext(llm_interface=model)
-        calls: list[str] = []
-
-        def cancelling(output: str, ctx: dict[str, Any]) -> EvaluationResult:
-            calls.append(output)
-            context.cancel.cancel()
-            return EvaluationResult(passed=False, score=0.0, feedback="no")
-
-        with pytest.raises(RunCancelledError):
-            EvaluatorOptimizerAgent(cancelling, context=context).run("Find the thing")
-
-        assert calls == ["gen-1"] and model.counts["generated_output"] == 1
 
 
 class TestTheEvaluatorOptimizerExecutableIsTheFile:

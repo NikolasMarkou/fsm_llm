@@ -16,7 +16,7 @@ import sys
 
 from pydantic import BaseModel, Field
 
-from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry, tool
+from fsm_llm.agents import Agent, ToolRegistry, tool
 
 
 class MovieRecommendation(BaseModel):
@@ -62,13 +62,14 @@ def main():
     registry = ToolRegistry()
     registry.register(search_movies._tool_definition)
 
-    config = AgentConfig(
+    agent = Agent(
+        "react",
+        registry,
         model=model,
         max_iterations=6,
         temperature=0.7,
         output_schema=MovieRecommendation,
     )
-    agent = ReactAgent(tools=registry, config=config)
 
     print("=" * 60)
     print("Structured Output Agent -- Pydantic Validation")
@@ -85,16 +86,16 @@ def main():
     try:
         result = agent.run(task)
         print(f"\nRaw answer: {result.answer}")
-        print(f"Tools used: {result.tools_used}")
-        print(f"Iterations: {result.iterations_used}")
+        print(f"Tools used: {result.detail['tools_used']}")
+        print(f"Iterations: {result.detail['iterations_used']}")
 
-        if result.structured_output:
+        if agent.parsed(result):
             print("\nStructured output (validated):")
-            print(f"  Title:  {result.structured_output.title}")
-            print(f"  Year:   {result.structured_output.year}")
-            print(f"  Genre:  {result.structured_output.genre}")
-            print(f"  Reason: {result.structured_output.reason}")
-            print(f"  Rating: {result.structured_output.rating}")
+            print(f"  Title:  {agent.parsed(result).title}")
+            print(f"  Year:   {agent.parsed(result).year}")
+            print(f"  Genre:  {agent.parsed(result).genre}")
+            print(f"  Reason: {agent.parsed(result).reason}")
+            print(f"  Rating: {agent.parsed(result).rating}")
         else:
             print("\nStructured output: None (validation failed)")
     except Exception as e:
@@ -106,9 +107,9 @@ def main():
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
         "completed": result.success,
-        "tools_called": len(result.tools_used) > 0,
+        "tools_called": len(result.detail["tools_used"]) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

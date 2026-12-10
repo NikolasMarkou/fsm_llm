@@ -1,7 +1,6 @@
 """Native function-calling FSM (``build_native_fc_fsm``): the shipped file ``patterns/native_fc.json``, instantiated.
 
-The rules of the pattern that are no file data and that the class ``NativeFunctionCallingReactAgent`` and
-``agents.agent.Agent`` share (plan f2de25c6 step 4.2), so there is one copy of each:
+The rules of the pattern that are no file data and that ``agents.agent.Agent`` reads (plan f2de25c6 step 4.2):
 
 - ``NATIVE_SYSTEM_PROMPT``, ``check_system_policy(value)`` (``TypeError`` for a non-str, non-None value) and
   ``native_system_message(policy)``: the system message of every model turn.
@@ -143,12 +142,12 @@ def build_native_fc_fsm(
     force_final_tool: str | None = None,
     repair: bool = False,
 ) -> dict[str, Any]:
-    """Build the native function-calling FSM (``NativeFunctionCallingReactAgent``).
+    """Build the native function-calling FSM (``Agent("native_fc")``).
 
     Contract: returns an FSM definition dict that loads as ``FSMDefinition``. Every state is
     silent (no Pass 2); every model call is a core llm state sending
     ``[system(instructions)] + transcript``. Its ``call`` states name the private primitives of
-    ``native_fc_turns``, which only ``NativeFunctionCallingReactAgent`` serves.
+    ``native_fc_turns``, which only ``native_fc`` serves.
     ``ValueError`` for no tool schema.
 
     Args:
@@ -185,3 +184,17 @@ def build_native_fc_fsm(
         options=native_fc_options(tool_schemas, force_final_tool, repair),
         variables={"system_message": instructions},
     )
+
+
+# Moved here with the class that carried it (plan f2de25c6 step 7.1, D-038): the rule binds the file, not a class.
+# DECISION plan-2026-10-01T093600-944e2692/D-032: past the model loop the
+# run finishes even when the clock is spent, so a final answer in hand is
+# never lost to the forced or repair turn (e1f63a9 checked the clock only
+# before loop turns). Do NOT add a clock check, a deadline flag or a loop
+# in the agent: core's `seconds_exempt_states` carries it. See D-032.
+#
+# DECISION plan-2026-10-01T093600-944e2692/D-028: this pattern is an FSM run by core
+# (through `agents.agent.Agent`); its model turns are llm states. Do NOT
+# bring back a loop over model turns, a provider call, a request builder or an injectable
+# completion function here: every request rule lives once in core's `llm` package (D-027)
+# and the test seam is `llm_interface=`. See decisions.md D-009, D-028.

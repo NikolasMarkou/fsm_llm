@@ -15,7 +15,6 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import ReactAgent, REWOOAgent
 from fsm_llm.agents.constants import (
     FORCED_STOP_REASONS,
     ContextKeys,
@@ -30,12 +29,14 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.testing import PromptGroundedLLM
 from tests.pattern_runs import (
+    AdaptOnAgent,
     EvaluatorOptimizerOnAgent,
     MakerCheckerOnAgent,
+    PromptChainOnAgent,
     ReactOnAgent,
     RewooOnAgent,
 )
-from tests.test_fsm_llm_agents.test_advance_driver import (
+from tests.test_fsm_llm_agents.support import (
     _ANSWER,
     _FACTS,
     _TASK,
@@ -123,10 +124,10 @@ class _CutFirstToolNameLLM(PromptGroundedLLM):
 
 #: The class ``_react`` builds: the old ``ReactAgent`` and the same agent on the engine body (``Agent``,
 #: plan f2de25c6 step 1.2); the ``react_class`` fixture sets it per row.
-_REACT: Any = ReactAgent
+_REACT: Any = ReactOnAgent
 
 
-@pytest.fixture(params=[ReactAgent, ReactOnAgent], ids=["react", "react_on_agent"])
+@pytest.fixture(params=[ReactOnAgent], ids=["react_on_agent"])
 def react_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(f"{__name__}._REACT", request.param)
     return request.param
@@ -234,8 +235,8 @@ _REWOO_TASK = "What is the capital of France?"
 class TestRewooCutPlan:
     @pytest.fixture(
         autouse=True,
-        params=[REWOOAgent, RewooOnAgent],
-        ids=["rewoo", "rewoo_on_agent"],
+        params=[RewooOnAgent],
+        ids=["rewoo_on_agent"],
     )
     def _rewoo(self, request):
         self.rewoo = request.param
@@ -303,16 +304,14 @@ class TestTheAnswerSourceDecidesTruncation:
     run. EvalOpt, MakerChecker, ADaPT and PromptChain read their answer from a
     context key; only the unused closing reply was cut (review pass 3, WARNING 1)."""
 
-    @pytest.fixture(autouse=True, params=[False, True], ids=["class", "on_agent"])
+    @pytest.fixture(autouse=True, params=[True], ids=["on_agent"])
     def _twin(self, request):
         self.on_agent = request.param
 
     def _evalopt(self, llm: PromptGroundedLLM):
-        from fsm_llm.agents import AgentConfig, EvaluatorOptimizerAgent
+        from fsm_llm.agents import AgentConfig
 
-        return (
-            EvaluatorOptimizerOnAgent if self.on_agent else EvaluatorOptimizerAgent
-        )(
+        return (EvaluatorOptimizerOnAgent)(
             evaluation_fn=_passing_evaluation,
             max_refinements=1,
             config=AgentConfig(max_iterations=10),
@@ -320,9 +319,9 @@ class TestTheAnswerSourceDecidesTruncation:
         )
 
     def _maker_checker(self, llm: PromptGroundedLLM):
-        from fsm_llm.agents import AgentConfig, MakerCheckerAgent
+        from fsm_llm.agents import AgentConfig
 
-        return (MakerCheckerOnAgent if self.on_agent else MakerCheckerAgent)(
+        return MakerCheckerOnAgent(
             maker_instructions="Write a haiku.",
             checker_instructions="Review the haiku.",
             max_revisions=1,
@@ -356,7 +355,7 @@ class TestTheAnswerSourceDecidesTruncation:
         assert (result.success, result.stop_reason) == (True, StopReason.ANSWERED)
 
     def test_adapt_whole_attempt_with_a_cut_combine_reply_is_answered(self):
-        from fsm_llm.agents import ADaPTAgent, AgentConfig
+        from fsm_llm.agents import AgentConfig
 
         llm = _CutReplyLLM(
             facts={
@@ -366,7 +365,7 @@ class TestTheAnswerSourceDecidesTruncation:
             cut_states=("combine",),
         )
 
-        result = ADaPTAgent(
+        result = AdaptOnAgent(
             config=AgentConfig(max_iterations=10), max_depth=1, llm_interface=llm
         ).run(_SILENT_TASK)
 
@@ -375,11 +374,11 @@ class TestTheAnswerSourceDecidesTruncation:
 
     def test_adapt_without_an_attempt_answers_from_the_cut_reply_and_flags_it(self):
         """The answer IS the reply here: the cut is the answer's."""
-        from fsm_llm.agents import ADaPTAgent, AgentConfig
+        from fsm_llm.agents import AgentConfig
 
         llm = _CutReplyLLM(default_response="whole", cut_states=("combine",))
 
-        result = ADaPTAgent(
+        result = AdaptOnAgent(
             config=AgentConfig(max_iterations=10), max_depth=1, llm_interface=llm
         ).run(_SILENT_TASK)
 
@@ -387,7 +386,7 @@ class TestTheAnswerSourceDecidesTruncation:
         assert (result.success, result.stop_reason) == (False, StopReason.TRUNCATED)
 
     def test_prompt_chain_whole_result_with_a_cut_output_reply_is_answered(self):
-        from fsm_llm.agents import ChainStep, PromptChainAgent
+        from fsm_llm.agents import ChainStep
 
         chain = [
             ChainStep(
@@ -404,7 +403,7 @@ class TestTheAnswerSourceDecidesTruncation:
             responses={"output": "Final note."},
         )
 
-        result = PromptChainAgent(chain=chain, llm_interface=llm).run(_CHAIN_TASK)
+        result = PromptChainOnAgent(chain=chain, llm_interface=llm).run(_CHAIN_TASK)
 
         assert result.answer == _stage(1)
         assert (result.success, result.stop_reason) == (True, StopReason.ANSWERED)
@@ -427,9 +426,8 @@ class TestAnswerWasCutOffSeam:
 
     @staticmethod
     def _agent(**kw: Any):
-        from fsm_llm.agents import MakerCheckerAgent
 
-        return MakerCheckerAgent(
+        return MakerCheckerOnAgent(
             maker_instructions="m",
             checker_instructions="c",
             llm_interface=PromptGroundedLLM(),

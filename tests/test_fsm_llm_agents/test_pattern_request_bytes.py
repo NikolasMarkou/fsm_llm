@@ -22,14 +22,12 @@ the model different bytes (STOP IF 2 of the plan).
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import pytest
 
 from tests import pattern_runs as runs
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH, REQUEST_BYTES_PATH
-from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 _GOLDEN = json.loads(REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 _GRAPH = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
@@ -90,18 +88,13 @@ class TestGoldenFixture:
 class TestGoldenRequests:
     @pytest.mark.parametrize("name", sorted(_GOLDEN))
     def test_the_requests_equal_the_golden(self, name):
+        # every row of the handler golden runs on ``Agent`` (plan f2de25c6 steps 3.4 and 7.1): the very recorded
+        # requests and outcome
         run = runs.run_case(name)
         want = _GOLDEN[name]
         assert run["requests"] == want["requests"], (
             f"{name}: {_first_difference(run['requests'], want['requests'])}"
         )
-        assert run["outcome"] == want["outcome"], f"{name}: the outcome moved"
-
-    @pytest.mark.parametrize("name", sorted(runs.agent_base_cases()))
-    def test_the_requests_through_agent_equal_the_golden(self, name):
-        # plan f2de25c6 step 3.4: ``parallel_react`` through ``Agent``, the very recorded requests and outcome
-        run, want = runs.run_agent_case(name), _GOLDEN[name]
-        assert run["requests"] == want["requests"]
         assert run["outcome"] == want["outcome"], f"{name}: the outcome moved"
 
     @pytest.mark.parametrize("name", sorted(_GOLDEN))
@@ -139,26 +132,13 @@ class TestGoldenRequests:
 # this harness copied in), with the full request text compared and equal there: the entries are the
 # parent's, never the tree's.
 
-_STREAMS_WITHOUT_A_PARENT = [
-    "plan_execute",
-    "maker_checker",
-    "debate",
-    "evaluator_optimizer",
-    "prompt_chain",
-    "orchestrator",
-    "adapt",
-]
-
 
 def _texts(name: str) -> list[str]:
     """The text of every request the scripted model of case *name* received (not hashed)."""
-    case = {**runs.CASES(), **runs._converted_cases(), **runs._new_stream_cases()}[name]
+    case = {**runs.CASES(), **runs.agent_cases(), **runs.preset_agent_cases()}[name]
     model = runs.make_model(case)
     agent = case.build(model)
-    if case.stream:
-        list(agent.run_stream(case.task))
-    else:
-        agent.run(case.task)
+    agent.run(case.task)
     return [
         runs.normalise(json.dumps(request, sort_keys=True))
         for _call, request in model.log
@@ -183,52 +163,6 @@ class TestTheBlindSpotsAreCovered:
             "neutral technical editor",
         ):
             assert persona in joined
-
-
-class TestAStreamSendsTheRequestsOfRun:
-    """A stream asks for a plain-text reply: each reply request differs from ``run``'s in the
-    ``<response_format>`` block and nowhere else (every other request is the same)."""
-
-    @staticmethod
-    def _without_format(texts: list[str]) -> list[str]:
-        return [re.sub(r"<response_format>.*?</response_format>", "", t) for t in texts]
-
-    @pytest.mark.parametrize("pattern", _STREAMS_WITHOUT_A_PARENT)
-    def test_the_stream_differs_from_run_in_the_response_format_only(self, pattern):
-        with _frozen_today():
-            streamed = _texts(f"{pattern}_stream")
-            plain = _texts(pattern)
-
-        assert len(streamed) == len(plain)
-        assert streamed != plain  # the replies ask for plain text
-        assert self._without_format(streamed) == self._without_format(plain)
-
-
-class TestStreamsThatNoOldClassHad:
-    """The old ``reflexion``, ``plan_execute``, ``maker_checker``, ``debate``, ``evaluator_optimizer``,
-    ``prompt_chain`` and ``orchestrator`` had no ``run_stream`` (``AttributeError``), so there is no
-    parent golden of a stream: its rule is the one above against the same pattern's ``run``, whose golden
-    IS the parent's (and every request that is not a reply is hashed equal to it here). The golden of a
-    converted pattern's ``run`` is its row of the graph golden."""
-
-    @pytest.mark.parametrize("pattern", _STREAMS_WITHOUT_A_PARENT)
-    def test_every_request_that_is_not_a_reply_equals_the_golden_of_run(self, pattern):
-        streamed = runs.run_case(f"{pattern}_stream")
-
-        assert "raised" not in streamed["outcome"], streamed["outcome"]
-        golden = _GRAPH if pattern in runs.CONVERTED_ROWS else _GOLDEN
-        want = golden[pattern]["requests"]
-        assert len(streamed["requests"]) == len(want), pattern
-        for got, golden in zip(streamed["requests"], want, strict=True):
-            if (
-                golden["call"] != "generate_response"
-            ):  # a reply asks for plain text in a stream
-                assert got == golden, pattern
-        assert streamed["outcome"]["chunks"], pattern
-
-    def test_these_streams_have_no_golden_entry_of_their_own(self):
-        for pattern in _STREAMS_WITHOUT_A_PARENT:
-            assert f"{pattern}_stream" not in _GOLDEN
 
 
 # ---- the negative paths and the seam of react and reflexion (plan 31d45e86 step 1) ---------------

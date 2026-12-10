@@ -877,12 +877,6 @@ class TestAdaptSelfConsistencyRuns:
         )
         assert ending_error_of(RunResult(status=Status.OK)) is None
 
-    def test_the_adapt_answer_and_verdict_are_the_ones_of_the_class(self) -> None:
-        from fsm_llm.agents.adapt import ADaPTAgent
-        from fsm_llm.agents.pattern_judges import adapt_outcome
-
-        assert ADaPTAgent._run_outcome is adapt_outcome
-
 
 class TestStopsOfAdaptAndSelfConsistencyAreValues:
     """D-025: the stops the classes raise (``AgentTimeoutError``, ``RunCancelledError``) come back as values."""

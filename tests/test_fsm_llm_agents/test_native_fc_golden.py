@@ -28,11 +28,7 @@ import pytest
 from litellm import ModelResponse
 from pydantic import BaseModel
 
-from fsm_llm.agents import (
-    AgentConfig,
-    NativeFunctionCallingReactAgent,
-    ToolRegistry,
-)
+from fsm_llm.agents import AgentConfig, ToolRegistry
 from fsm_llm.tools import ToolDefinition
 from tests.pattern_runs import NativeFcOnAgent
 
@@ -288,14 +284,11 @@ def _shown(value: Any) -> Any:
     return value.model_dump() if isinstance(value, BaseModel) else value
 
 
-def _run_scenario(
-    name: str, mp: pytest.MonkeyPatch, *, on_agent: bool = False
-) -> dict[str, Any]:
-    """Run scenario *name* (``base/model``) and return its requests and outcome.
-
-    With *on_agent* the scenario runs through ``Agent("native_fc")`` (plan f2de25c6 step 4.2): the same requests
-    and outcome, except a provider outage, which ``Agent`` returns as the value ``failed/<reason>`` where the class
-    raises (D-004): the outcome of that scenario is then ``{"value": "<status>/<reason>"}``."""
+def _run_scenario(name: str, mp: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Run scenario *name* (``base/model``) through ``Agent("native_fc")`` (plan f2de25c6 steps 4.2 and 7.1) and
+    return its requests and outcome: the same requests and outcome as the golden, except a provider outage, which
+    ``Agent`` returns as the value ``failed/<reason>`` where the class raised (D-004): the outcome of that scenario
+    is then ``{"value": "<status>/<reason>"}``."""
     base, label = name.split("/")
     spec = _scenario_specs()[base]
     script: Callable[[], list[ModelResponse | Exception]] = spec["script"]
@@ -306,29 +299,19 @@ def _run_scenario(
     config = AgentConfig(
         model=_MODELS[label], temperature=0.5, max_tokens=1000, **settings
     )
-    build = NativeFcOnAgent if on_agent else NativeFunctionCallingReactAgent
+    build = NativeFcOnAgent
     agent = build(
         _registry(),
         config=config,
         system_policy=spec.get("system_policy"),
         seed=spec.get("seed"),
     )
-    if spec.get("raises") and on_agent:
+    if spec.get("raises"):
         outage = agent.run(spec["task"])
         assert recorder.script == [], "a scripted reply was never requested"
         return {
             "requests": recorder.requests,
             "outcome": {"value": f"{outage.status.value}/{outage.reason.value}"},
-        }
-    if spec.get("raises"):
-        # Only the requests and the error type are pinned: the error text
-        # names the code path (D-027 moved the wrap to `_standard_run`).
-        with pytest.raises(Exception) as excinfo:
-            agent.run(spec["task"])
-        assert recorder.script == [], "a scripted reply was never requested"
-        return {
-            "requests": recorder.requests,
-            "outcome": {"raised": type(excinfo.value).__name__},
         }
     result = agent.run(spec["task"])
     assert recorder.script == [], "a scripted reply was never requested"
@@ -382,26 +365,13 @@ class TestGoldenFixture:
 
 class TestGoldenRequests:
     @pytest.mark.parametrize("name", _scenario_names())
-    def test_requests_equal_the_golden_capture(
-        self, name: str, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        expected = _golden()["scenarios"][name]
-        captured = _run_scenario(name, monkeypatch)
-        assert len(captured["requests"]) == len(expected["requests"])
-        for index, (got, want) in enumerate(
-            zip(captured["requests"], expected["requests"], strict=True)
-        ):
-            assert got == want, f"{name} request {index} differs"
-        assert captured["outcome"] == expected["outcome"]
-
-    @pytest.mark.parametrize("name", _scenario_names())
     def test_requests_through_agent_equal_the_golden_capture(
         self, name: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # plan f2de25c6 step 4.2: the very recorded requests (every model-visible key) and outcome through
         # ``Agent("native_fc")``; no fixture rewritten
         expected = _golden()["scenarios"][name]
-        captured = _run_scenario(name, monkeypatch, on_agent=True)
+        captured = _run_scenario(name, monkeypatch)
         assert len(captured["requests"]) == len(expected["requests"])
         for index, (got, want) in enumerate(
             zip(captured["requests"], expected["requests"], strict=True)

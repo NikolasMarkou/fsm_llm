@@ -18,7 +18,6 @@ import pytest
 
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.react import ReactAgent
 from fsm_llm.agents.tools import recover_tool_input, tool_call_from_context
 from fsm_llm.core.definitions import FieldExtractionRequest, FieldExtractionResponse
 from fsm_llm.policy import HumanInTheLoop
@@ -28,12 +27,12 @@ from tests.test_fsm_llm_agents.test_hitl_security import _ForgingLLM
 
 TASK = "read the secret file"
 
-#: The class the rows of ``_run`` build: the old ``ReactAgent`` and the same agent on the engine body
-#: (``Agent``, plan f2de25c6 step 1.2); the ``react_class`` fixture sets it per row.
-_REACT: Any = ReactAgent
+#: The class the rows of ``_run`` build: the react agent on the engine body (``Agent``, plan f2de25c6
+#: steps 1.2 and 7.1); the ``react_class`` fixture sets it per row.
+_REACT: Any = ReactOnAgent
 
 
-@pytest.fixture(params=[ReactAgent, ReactOnAgent], ids=["react", "react_on_agent"])
+@pytest.fixture(params=[ReactOnAgent], ids=["react_on_agent"])
 def react_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(f"{__name__}._REACT", request.param)
     return request.param

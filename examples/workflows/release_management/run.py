@@ -37,7 +37,7 @@ import random
 import sys
 from typing import Any
 
-from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry, tool
+from fsm_llm.agents import Agent, ToolRegistry, tool
 from fsm_llm.workflows import (
     WorkflowEngine,
     WorkflowStep,
@@ -324,8 +324,7 @@ class ProductionDeployStep(WorkflowStep):
         registry.register(invalidate_cdn_cache._tool_definition)
         registry.register(verify_health_endpoints._tool_definition)
 
-        config = AgentConfig(model=model, max_iterations=8, temperature=0.3)
-        agent = ReactAgent(tools=registry, config=config)
+        agent = Agent("react", registry, model=model, max_iterations=8, temperature=0.3)
 
         task = (
             f"Deploy version {version} to production with {pod_count} pods. "
@@ -343,8 +342,8 @@ class ProductionDeployStep(WorkflowStep):
                 data={
                     "production_deployed": True,
                     "deploy_agent_output": result.answer[:500],
-                    "deploy_tools_used": result.tools_used,
-                    "deploy_iterations": result.iterations_used,
+                    "deploy_tools_used": result.detail["tools_used"],
+                    "deploy_iterations": result.detail["iterations_used"],
                 },
                 next_step_id=self.success_step_id or None,
                 message="Production deployment complete",

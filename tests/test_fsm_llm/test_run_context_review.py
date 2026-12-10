@@ -16,7 +16,7 @@ import pytest
 from fsm_llm.core.definitions import RunBudgetExceededError
 from fsm_llm.core.names import NameRegistry
 from fsm_llm.engine.context import RunBudget, RunContext
-from tests.test_fsm_llm.test_run_context_adoption import _Rig, _Solve
+from tests.test_fsm_llm.test_run_context_adoption import _Solve
 
 
 @pytest.fixture
@@ -58,42 +58,9 @@ class TestALedgerStopIsDecidedByIdentity:
     """17.1: a run's OWN limit is never read as the shared ledger because the ledger happens to be
     spent too; the stop is the ledger's only when the ledger itself refused (D-015)."""
 
-    def test_the_agents_own_timeout_beside_an_exactly_spent_ledger_stays_its_own(
-        self, tmp_path: Path
-    ) -> None:
-        """Kills M36: `_budget_error` asks `budget_spent()` (a fact read afterwards)."""
-        from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
-
-        agent = _Rig(tmp_path, budget=full(2)).agent()
-        own = agent._budget_error(RunBudgetExceededError("seconds", 30.0, 2), None)
-        assert isinstance(own, AgentTimeoutError)
-        steps = agent._budget_error(RunBudgetExceededError("steps", 3, 3), None)
-        assert isinstance(steps, BudgetExhaustedError)
-        assert "loop turns" in str(steps) and "shared" not in str(steps)
-
-    def test_a_real_refusal_of_the_ledger_is_the_shared_budget_with_its_own_limit(
-        self, tmp_path: Path
-    ) -> None:
-        from fsm_llm.agents.exceptions import BudgetExhaustedError
-
-        budget = full(2)
-        agent = _Rig(tmp_path, budget=budget).agent()
-        mine = refusal_of(budget)
-        refused = agent._budget_error(mine, None)
-        assert isinstance(refused, BudgetExhaustedError)
-        assert "shared run steps" in str(refused)
-        # a concurrent runner is refused next: `last_refusal` moves on, this stop stays the ledger's
-        refusal_of(budget)
-        assert budget.last_refusal is not mine
-        assert "shared run steps" in str(agent._budget_error(mine, None))
-
-    def test_the_refusal_of_another_ledger_is_not_this_contexts(
-        self, tmp_path: Path
-    ) -> None:
+    def test_the_refusal_of_another_ledger_is_not_this_contexts(self) -> None:
         """Kills M43: any refusal of any ledger counts (a nested context with its own ledger)."""
         elsewhere = refusal_of(full(1))
-        agent = _Rig(tmp_path, budget=RunBudget(max_steps=1)).agent()
-        assert "shared" not in str(agent._budget_error(elsewhere, None))
         assert RunContext(budget=RunBudget()).stopped_by_ledger(elsewhere) is None
         assert RunContext().stopped_by_ledger(elsewhere) is None
 

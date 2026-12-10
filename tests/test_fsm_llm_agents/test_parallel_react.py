@@ -12,17 +12,13 @@ from typing import Any, ClassVar
 
 import pytest
 
-from fsm_llm.agents import (
-    AgentConfig,
-    ParallelReactAgent,
-    ToolRegistry,
-    tool,
-)
+from fsm_llm.agents import AgentConfig, ToolRegistry, tool
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.parallel_react_steps import record_batch
 from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.core.definitions import (
+    AgentError,
     FieldExtractionRequest,
     FieldExtractionResponse,
     FSMDefinition,
@@ -31,6 +27,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.llm import LLMInterface
+from tests.pattern_runs import ParallelReactOnAgent
 
 
 @tool
@@ -53,7 +50,7 @@ def _registry():
 
 
 def _agent(max_parallel=4):
-    return ParallelReactAgent(
+    return ParallelReactOnAgent(
         tools=_registry(),
         config=AgentConfig(model="mock/model"),
         max_parallel=max_parallel,
@@ -63,27 +60,12 @@ def _agent(max_parallel=4):
 class TestConstruction:
     def test_empty_registry_rejected(self):
         with pytest.raises(Exception):
-            ParallelReactAgent(tools=ToolRegistry())
+            ParallelReactOnAgent(tools=ToolRegistry())
 
     @pytest.mark.parametrize("bad", [0, -1, 33, True, 1.5])
     def test_invalid_max_parallel(self, bad):
         with pytest.raises(Exception):
-            ParallelReactAgent(tools=_registry(), max_parallel=bad)
-
-    def test_construction_logs_agent_started(self):
-        from fsm_llm.logging import enable_library_logging, logger
-
-        enable_library_logging()
-        captured: list[str] = []
-        sink = logger.add(lambda msg: captured.append(str(msg)), level="INFO")
-        try:
-            _agent()
-        finally:
-            logger.remove(sink)
-            logger.disable("fsm_llm")
-        started = [m for m in captured if "Agent started with 2 tools" in m]
-        assert len(started) == 1
-        assert "model=mock/model" in started[0]
+            ParallelReactOnAgent(tools=_registry(), max_parallel=bad)
 
     def test_fsm_is_valid(self):
         fsm = pattern_fsm(
@@ -248,7 +230,7 @@ class _BatchLLM(LLMInterface):
 
 def _run(batches, *, registry=None, max_iterations=6, max_parallel=4, task="Paris?"):
     """Run the agent; return (result, state before each loop turn, ``start`` left out)."""
-    agent = ParallelReactAgent(
+    agent = ParallelReactOnAgent(
         tools=registry or _registry(),
         config=AgentConfig(model="mock/model", max_iterations=max_iterations),
         max_parallel=max_parallel,
@@ -327,7 +309,7 @@ class TestRuns:
         """D-012 of plan 3e4eb3e5: an unknown name is a no-tool call, so it can never satisfy the
         conclude guard, and the next think turn is told which name was unknown."""
         feedback: list[Any] = []
-        agent = ParallelReactAgent(
+        agent = ParallelReactOnAgent(
             tools=_registry(),
             config=AgentConfig(model="mock/model", max_iterations=3),
             llm_interface=_BatchLLM(
@@ -482,7 +464,7 @@ class TestForgedToolCalls:
             description="Get weather",
             parameter_schema={"properties": {"city": {"type": "string"}}},
         )
-        agent = ParallelReactAgent(
+        agent = ParallelReactOnAgent(
             tools=registry,
             config=AgentConfig(model="mock/model", max_iterations=3),
             llm_interface=_BatchLLM([([], False)]),
@@ -492,7 +474,11 @@ class TestForgedToolCalls:
     def test_declared_as_a_run_output(self):
         from fsm_llm.agents.base import pattern_run_output_keys
 
-        assert ContextKeys.TOOL_CALLS in pattern_run_output_keys(ParallelReactAgent)
+        agent = ParallelReactOnAgent(
+            tools=_registry(), config=AgentConfig(model="mock/model")
+        )
+
+        assert ContextKeys.TOOL_CALLS in pattern_run_output_keys(agent)
 
     def test_seeded_tool_calls_run_no_forged_call(self):
         agent, ran = self._agent_with_spy()
@@ -531,13 +517,13 @@ class TestSafetyOfTheTools:
             lambda: "x", name="send", description="Send", requires_approval=True
         )
         with pytest.raises(Exception, match=r"requires_approval|approval"):
-            ParallelReactAgent(tools=registry, config=AgentConfig(model="mock/model"))
+            ParallelReactOnAgent(tools=registry, config=AgentConfig(model="mock/model"))
 
     def test_hitl_is_refused(self):
         from fsm_llm.agents import HumanInTheLoop
 
-        with pytest.raises(TypeError, match="hitl"):
-            ParallelReactAgent(
+        with pytest.raises((TypeError, AgentError), match=r"hitl|HumanInTheLoop"):
+            ParallelReactOnAgent(
                 tools=_registry(),
                 config=AgentConfig(model="mock/model"),
                 hitl=HumanInTheLoop(approval_policy=lambda call, ctx: True),
@@ -548,7 +534,7 @@ class TestSafetyOfTheTools:
         registry.register_function(
             lambda: "x", name="parallel_react_record", description="A clash"
         )
-        agent = ParallelReactAgent(
+        agent = ParallelReactOnAgent(
             tools=registry,
             config=AgentConfig(model="mock/model"),
             llm_interface=_BatchLLM([([], True)]),

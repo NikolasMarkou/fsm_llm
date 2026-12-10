@@ -664,7 +664,7 @@ class TestPresetGuardsOnAgent:
             seen.append(list(api.handler_system.handlers))
 
         monkeypatch.setattr(Agent, "_register_lifecycle_handlers", spy)
-        runs.run_agent_case("verified_react_retry")
+        runs.run_case("verified_react_retry")
 
         assert len(seen) == 2
         for handlers in seen:

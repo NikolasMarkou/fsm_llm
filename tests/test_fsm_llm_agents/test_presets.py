@@ -16,7 +16,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from fsm_llm.agents import Agent, AgentConfig, DebateAgent
+from fsm_llm.agents import Agent, AgentConfig
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.core.codes import Status
@@ -41,6 +41,7 @@ from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.conftest import run_unless_fifo_blocks
+from tests.pattern_runs import DebateOnAgent
 
 #: ``task_template`` and ``config_overrides`` of the deleted ``BUILTIN_SOPS`` (``str.format`` text).
 OLD_SOPS: dict[str, tuple[str, dict[str, Any], dict[str, Any]]] = {
@@ -318,7 +319,7 @@ class TestBuiltInPresetsRunById:
         assert given.config.temperature == 0.5
 
     def test_a_class_that_stands_behind_a_file_keeps_its_own_options(self):
-        agent = DebateAgent(llm_interface=runs.ScriptedModel())
+        agent = DebateOnAgent(llm_interface=runs.ScriptedModel())
 
         assert agent.config.max_iterations == AgentConfig(model="m").max_iterations
 

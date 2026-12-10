@@ -12,13 +12,7 @@ from typing import Any
 import pytest
 
 from fsm_llm import RoleCatalog
-from fsm_llm.agents import (
-    AgentConfig,
-    ReactAgent,
-    ReflexionAgent,
-    ToolDefinition,
-    ToolRegistry,
-)
+from fsm_llm.agents import AgentConfig, ToolDefinition, ToolRegistry
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.agents.semantic_memory import SemanticMemoryStore
@@ -26,7 +20,7 @@ from fsm_llm.agents.tool_registries import CachingToolRegistry
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import hash_embed
 from fsm_llm.tools import ToolCall, ToolResult, smart_truncate
-from tests.pattern_runs import ScriptedModel
+from tests.pattern_runs import ReactOnAgent, ReflexionOnAgent, ScriptedModel
 
 _LIMIT = 2000
 _MARK = "| Result: "
@@ -120,13 +114,13 @@ def _check(result: Any, value: Any) -> None:
 class TestTheResultTextOfAGraph:
     def test_react_shows_the_reference_text(self, shape):
         value = _SHAPES[shape]
-        result = _run(ReactAgent, _registry(_returning(value)))
+        result = _run(ReactOnAgent, _registry(_returning(value)))
         assert result.success
         _check(result, value)
 
     def test_reflexion_shows_the_same_text(self, shape):
         value = _SHAPES[shape]
-        _check(_run(ReflexionAgent, _registry(_returning(value))), value)
+        _check(_run(ReflexionOnAgent, _registry(_returning(value))), value)
 
 
 @pytest.mark.parametrize(
@@ -169,7 +163,7 @@ def test_the_verifier_reads_the_text_not_the_raw_value():
 @pytest.mark.parametrize("calls", [3, 5, 6])
 def test_several_long_results_fit(value, calls):
     result = _run(
-        ReactAgent,
+        ReactOnAgent,
         _registry(_returning(value)),
         model=ScriptedModel(terminate_at=None),
         config=_config(max_iterations=calls + 1),
@@ -180,7 +174,7 @@ def test_several_long_results_fit(value, calls):
 @pytest.mark.parametrize("size, calls", [(250, 40), (100, 60), (960, 12)])
 def test_a_long_run_fits_and_keeps_the_last_observations(size, calls):
     result = _run(
-        ReactAgent,
+        ReactOnAgent,
         _registry(_returning("y" * size)),
         model=ScriptedModel(terminate_at=None),
         config=_config(max_iterations=calls + 1),
@@ -190,19 +184,19 @@ def test_a_long_run_fits_and_keeps_the_last_observations(size, calls):
 
 
 def test_a_long_result_is_not_shown_twice():
-    result = _run(ReactAgent, _registry(_returning("y" * 900)))
+    result = _run(ReactOnAgent, _registry(_returning("y" * 900)))
     assert "value" not in result.final_context["call_result"]
     assert "y" * 900 in result.final_context["observations"][0]
 
 
 def test_a_short_result_stays_in_the_record():
-    result = _run(ReactAgent, _registry(_returning("NEEDLE")))
+    result = _run(ReactOnAgent, _registry(_returning("NEEDLE")))
     assert result.final_context["call_result"]["value"] == "NEEDLE"
 
 
 def test_every_long_observation_of_a_run_is_cut():
     result = _run(
-        ReactAgent,
+        ReactOnAgent,
         _registry(_returning("y" * 5000)),
         model=ScriptedModel(terminate_at=None),
         config=_config(max_iterations=4),
@@ -210,18 +204,6 @@ def test_every_long_observation_of_a_run_is_cut():
     observations = result.final_context["observations"]
     assert len(observations) == 3
     assert all(len(o) <= _LIMIT for o in observations)
-
-
-def test_a_stream_shows_the_same_text():
-    value = _SHAPES["dict_9000"]
-    model = ScriptedModel()
-    agent = ReactAgent(
-        _registry(_returning(value)), config=_config(), llm_interface=model
-    )
-    list(agent.run_stream("t"))
-    reply = [r for call, r in model.log if call == "generate_response"][-1]
-    assert "not returned>" not in reply["system_prompt"]
-    assert "NEEDLE" in reply["system_prompt"]
 
 
 class TestWhatTheViewKeeps:
@@ -238,7 +220,7 @@ class TestWhatTheViewKeeps:
             return True
 
         result = _run(
-            ReactAgent,
+            ReactOnAgent,
             _registry(search, flagged=True),
             hitl=HumanInTheLoop(approval_callback=approve),
         )
@@ -249,14 +231,14 @@ class TestWhatTheViewKeeps:
     def test_the_callers_registry_is_not_changed(self):
         registry = _registry(_returning(_SHAPES["dict_9000"]))
         definition = registry.get("search")
-        _run(ReactAgent, registry)
+        _run(ReactOnAgent, registry)
         assert registry.get("search") is definition
         raw = registry.execute(ToolCall(tool_name="search", parameters={"x": "1"}))
         assert raw.result == _SHAPES["dict_9000"]
 
     def test_a_cache_keeps_the_raw_value(self):
         registry = _registry(_returning(_SHAPES["dict_9000"]), cls=CachingToolRegistry)
-        _run(ReactAgent, registry)
+        _run(ReactOnAgent, registry)
         call = ToolCall(tool_name="search", parameters={"x": "1"})
         assert registry.execute(call).result == _SHAPES["dict_9000"]
         assert registry.cache_hits == 1
@@ -284,7 +266,7 @@ class TestWhatTheViewKeeps:
             parameter_schema={"properties": {"x": {"type": "string"}}},
         )
         result = _run(
-            ReactAgent,
+            ReactOnAgent,
             registry,
             model=ScriptedModel(terminate_at=None),
             config=_config(max_iterations=3),
@@ -297,7 +279,7 @@ class TestWhatTheViewKeeps:
     def test_a_catalog_holding_the_agents_own_tools_still_runs(self):
         registry = _registry(_returning(_SHAPES["dict_9000"]))
         catalog = RoleCatalog(tools=registry)
-        result = _run(ReactAgent, registry, roles=catalog)
+        result = _run(ReactOnAgent, registry, roles=catalog)
         _check(result, _SHAPES["dict_9000"])
         assert catalog.tools is registry
 
@@ -308,7 +290,7 @@ class TestWhatTheViewKeeps:
             ran.append(x)
             return _Broken()
 
-        result = _run(ReactAgent, _registry(search))
+        result = _run(ReactOnAgent, _registry(search))
         assert ran == ["1"]
         entry = result.final_context["agent_trace"][0]
         assert entry["tool_status"] == "success"

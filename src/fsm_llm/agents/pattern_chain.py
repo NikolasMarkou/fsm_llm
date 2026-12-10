@@ -250,3 +250,24 @@ def chain_cut_off(
     if fields := [*held.get("fields", []), *last.get("fields", [])]:
         merged["fields"] = list(dict.fromkeys(fields))
     return merged
+
+
+# Moved here with the class that carried it (plan f2de25c6 step 7.1, D-038): the rule binds the file, not a class.
+# The rules of `patterns/prompt_chain.json` (a JSON file holds no comment, so they live here):
+#
+# DECISION plan-2026-09-29T103145-06a5ec0a/D-038: the verdict of step i is applied on ENTRY to the
+# state after it, after the step's `chain_step_result` was recorded: a false verdict writes
+# `forced_stop_reason` gate_failed and KEEPS `chain_step_result`, so that state's turn skips its
+# extraction (skip-if-set) and its stop edge routes to `output`. Do NOT clear the result on a failed
+# gate, do NOT route on `gate_passed` (the verdict value is the host's) and do NOT apply the record on
+# an edge of the step itself.
+#
+# DECISION plan-2026-12-07T050529-791517ca/D-012: a gate that raises records NOTHING (no result, no
+# index, no `gate_passed`, no clear) and the chain goes on: the next state reuses the result. This is
+# the behaviour of the handler path, kept as it was; do NOT change it inside this document without a
+# decision of its own. See decisions.md D-012.
+#
+# DECISION plan-2026-12-07T050529-791517ca/D-013: a gate tool is reached by the literal target of its
+# own `call` state only, with named inputs, and every state entered after a gate has a
+# `context_scope` so the call record (which names the tool) stays out of its prompts. Do NOT give a
+# gate a whole-context input and do NOT let a model's value pick a target. See decisions.md D-013.

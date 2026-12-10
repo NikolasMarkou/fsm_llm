@@ -41,6 +41,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolCall, ToolRegistry
+from tests.pattern_runs import ReactOnAgent
 from tests.test_fsm_llm_agents.support import _layer_probe_output
 
 SRC = Path(policy.__file__).resolve().parents[1]
@@ -394,7 +395,7 @@ class TestOnlyTheValueTrueApproves:
             requires_approval=True,
         )
         hitl = policy.HumanInTheLoop(approval_callback=lambda request: answer)  # type: ignore[arg-type, return-value]
-        agent = agents.ReactAgent(
+        agent = ReactOnAgent(
             tools=registry,
             config=agents.AgentConfig(max_iterations=4, model="mock/model"),
             llm_interface=_SelectsSend(),

@@ -20,7 +20,7 @@ import sys
 
 from pydantic import BaseModel, Field
 
-from fsm_llm.agents import AgentConfig, EvaluationResult, EvaluatorOptimizerAgent
+from fsm_llm.agents import Agent, EvaluationResult
 
 
 class RecipeOutput(BaseModel):
@@ -119,17 +119,14 @@ def main() -> None:
         print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
         return
 
-    config = AgentConfig(
+    agent = Agent(
+        "evaluator_optimizer",
         model=model,
         max_iterations=6,
         temperature=0.5,
         max_tokens=800,
         output_schema=RecipeOutput,
-    )
-
-    agent = EvaluatorOptimizerAgent(
         evaluation_fn=evaluate_recipe,
-        config=config,
         max_refinements=2,
     )
 
@@ -156,18 +153,18 @@ def main() -> None:
 
         print(f"\nRaw answer:\n{result.answer[:500]}")
         print(f"\nSuccess: {result.success}")
-        print(f"Iterations: {result.iterations_used}")
+        print(f"Iterations: {result.detail['iterations_used']}")
 
-        refinement_count = result.final_context.get("refinement_count", 0)
-        eval_passed = result.final_context.get("evaluation_passed", False)
-        eval_score = result.final_context.get("evaluation_score", 0)
+        refinement_count = result.outputs.get("refinement_count", 0)
+        eval_passed = result.outputs.get("evaluation_passed", False)
+        eval_score = result.outputs.get("evaluation_score", 0)
 
         print(f"Refinements: {refinement_count}")
         print(f"Evaluation passed: {eval_passed}")
         print(f"Final score: {eval_score}")
 
-        if result.structured_output:
-            recipe = result.structured_output
+        if agent.parsed(result):
+            recipe = agent.parsed(result)
             print("\nStructured Output (validated):")
             print(f"  Name: {recipe.name}")
             print(f"  Cuisine: {recipe.cuisine}")
@@ -197,9 +194,9 @@ def main() -> None:
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
         "completed": result.success,
-        "score_present": result.final_context.get("evaluation_score", 0) > 0,
+        "score_present": result.outputs.get("evaluation_score", 0) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

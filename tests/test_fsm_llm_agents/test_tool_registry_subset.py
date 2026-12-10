@@ -13,12 +13,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import (
-    AgentConfig,
-    CachingToolRegistry,
-    ReactAgent,
-    RetryingToolRegistry,
-)
+from fsm_llm.agents import AgentConfig, CachingToolRegistry, RetryingToolRegistry
 from fsm_llm.agents.semantic_tools import SemanticToolRegistry
 from fsm_llm.agents.tool_registries import OverlayToolRegistry
 from fsm_llm.agents.tools import flagged_tool_names
@@ -30,6 +25,7 @@ from fsm_llm.tools import (
     ToolNotFoundError,
     ToolRegistry,
 )
+from tests.pattern_runs import ReactOnAgent
 
 
 def _call(name: str, **parameters: Any) -> ToolCall:
@@ -140,7 +136,7 @@ class TestToolRegistrySubset:
         # an agent refuses a flagged tool with no approver, whichever registry holds it
         for tools in (registry, narrowed):
             with pytest.raises(AgentError):
-                ReactAgent(
+                ReactOnAgent(
                     tools=tools,
                     config=AgentConfig(model="m"),
                     llm_interface=ScriptedLLM([]),

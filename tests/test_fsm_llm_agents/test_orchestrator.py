@@ -8,14 +8,13 @@ from fsm_llm.agents.constants import (
     Defaults,
 )
 from fsm_llm.agents.definitions import AgentConfig, AgentResult
-from fsm_llm.agents.orchestrator import OrchestratorAgent
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
     FSMDefinition,
 )
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_orchestrator_fsm
-from tests.pattern_seams import delegate_to_workers
+from tests.pattern_runs import OrchestratorOnAgent
 from tests.test_fsm_llm_agents.support import _DecisionLLM, _run_recording_states
 
 
@@ -36,47 +35,24 @@ def _dummy_worker(subtask: str) -> AgentResult:
 class TestOrchestratorCreation:
     """Tests for OrchestratorAgent initialization."""
 
-    def test_create_with_worker_factory(self):
-        agent = OrchestratorAgent(worker_factory=_dummy_worker)
-        assert agent.worker_factory is _dummy_worker
-        assert agent.config is not None
-
-    def test_create_without_worker_factory(self):
-        agent = OrchestratorAgent()
-        assert agent.worker_factory is None
-
     def test_create_with_tools(self):
         registry = _make_registry()
-        agent = OrchestratorAgent(tools=registry)
+        agent = OrchestratorOnAgent(tools=registry)
         assert agent.tools is registry
 
     def test_create_without_tools(self):
-        agent = OrchestratorAgent()
+        agent = OrchestratorOnAgent()
         assert agent.tools is None
-
-    def test_create_with_max_workers(self):
-        agent = OrchestratorAgent(max_workers=10)
-        assert agent.max_workers == 10
-
-    def test_create_with_default_max_workers(self):
-        agent = OrchestratorAgent()
-        assert agent.max_workers == Defaults.MAX_WORKERS
 
     def test_create_with_config_override(self):
         config = AgentConfig(max_iterations=20, model="gpt-4")
-        agent = OrchestratorAgent(config=config)
+        agent = OrchestratorOnAgent(config=config)
         assert agent.config.max_iterations == 20
         assert agent.config.model == "gpt-4"
 
     def test_has_run_method(self):
-        agent = OrchestratorAgent()
+        agent = OrchestratorOnAgent()
         assert callable(getattr(agent, "run", None))
-
-    def test_create_with_worker_factory_and_tools(self):
-        registry = _make_registry()
-        agent = OrchestratorAgent(worker_factory=_dummy_worker, tools=registry)
-        assert agent.worker_factory is _dummy_worker
-        assert agent.tools is registry
 
 
 class TestOrchestratorFSM:
@@ -175,84 +151,6 @@ class TestOrchestratorConstants:
         assert Defaults.MAX_WORKERS == 5
 
 
-class TestOrchestratorDelegation:
-    """Tests for the internal delegation handler logic."""
-
-    def test_delegate_to_workers_calls_factory(self):
-        """Verify the worker delegation handler passes subtasks to worker_factory."""
-        agent = OrchestratorAgent(worker_factory=_dummy_worker)
-
-        context = {
-            ContextKeys.SUBTASKS: ["task1", "task2"],
-            ContextKeys.WORKER_RESULTS: [],
-            ContextKeys.AGENT_TRACE: [],
-        }
-
-        result = delegate_to_workers(agent, context)
-
-        assert ContextKeys.WORKER_RESULTS in result
-        worker_results = result[ContextKeys.WORKER_RESULTS]
-        assert len(worker_results) == 2
-        assert worker_results[0]["success"] is True
-        assert "Solved: task1" in worker_results[0]["answer"]
-
-    def test_delegate_without_factory_uses_placeholders(self):
-        """Without a worker_factory, delegation stores placeholders."""
-        agent = OrchestratorAgent()
-
-        context = {
-            ContextKeys.SUBTASKS: ["subtask_a"],
-            ContextKeys.WORKER_RESULTS: [],
-            ContextKeys.AGENT_TRACE: [],
-        }
-
-        result = delegate_to_workers(agent, context)
-        worker_results = result[ContextKeys.WORKER_RESULTS]
-        assert len(worker_results) == 1
-        assert "Pending LLM processing" in worker_results[0]["answer"]
-
-    def test_delegate_respects_max_workers(self):
-        """Delegation runs at most max_workers; the rest go to
-        ``skipped_subtasks``, never into ``worker_results`` (D-049)."""
-        calls: list[str] = []
-
-        def worker(subtask: str) -> AgentResult:
-            calls.append(subtask)
-            return _dummy_worker(subtask)
-
-        agent = OrchestratorAgent(worker_factory=worker, max_workers=2)
-
-        context = {
-            ContextKeys.SUBTASKS: ["t1", "t2", "t3", "t4", "t5"],
-            ContextKeys.WORKER_RESULTS: [],
-            ContextKeys.AGENT_TRACE: [],
-        }
-
-        result = delegate_to_workers(agent, context)
-        worker_results = result[ContextKeys.WORKER_RESULTS]
-        assert calls == ["t1", "t2"]
-        assert [r["subtask"] for r in worker_results] == ["t1", "t2"]
-        assert not any("skipped" in r for r in worker_results)
-        assert result[ContextKeys.SKIPPED_SUBTASKS] == ["t3", "t4", "t5"]
-        entry = result[ContextKeys.WORKER_DELEGATION]["entry"]
-        assert entry["subtasks_skipped"] == 3
-
-    def test_later_round_that_runs_a_skipped_subtask_unlists_it(self):
-        agent = OrchestratorAgent(worker_factory=_dummy_worker, max_workers=1)
-        first = delegate_to_workers(
-            agent,
-            {ContextKeys.SUBTASKS: ["t1", "t2", "t3"], ContextKeys.AGENT_TRACE: []},
-        )
-        second = delegate_to_workers(agent, {**first, ContextKeys.SUBTASKS: ["t2"]})
-
-        assert first[ContextKeys.SKIPPED_SUBTASKS] == ["t2", "t3"]
-        assert second[ContextKeys.SKIPPED_SUBTASKS] == ["t3"]
-        assert [r["subtask"] for r in second[ContextKeys.WORKER_RESULTS]] == [
-            "t1",
-            "t2",
-        ]
-
-
 class TestAllCollectedTypedExtraction:
     """D-009: ``collect`` declares ``all_collected`` as a typed bool extraction."""
 
@@ -272,7 +170,7 @@ class TestAllCollectedTypedExtraction:
             return AgentResult(answer="w", status=Status.OK)
 
         llm = _DecisionLLM(ContextKeys.ALL_COLLECTED, [False, True])
-        agent = OrchestratorAgent(
+        agent = OrchestratorOnAgent(
             worker_factory=worker,
             config=AgentConfig(max_iterations=12),
             llm_interface=llm,

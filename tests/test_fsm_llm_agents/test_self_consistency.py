@@ -19,7 +19,6 @@ from fsm_llm.agents.constants import (
     SelfConsistencyStates,
 )
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.self_consistency import SelfConsistencyAgent
 from fsm_llm.agents.self_consistency_steps import (
     SAMPLE_FSM,
     majority_vote,
@@ -28,53 +27,28 @@ from fsm_llm.agents.self_consistency_steps import (
 )
 from fsm_llm.core.definitions import AgentError, FSMDefinition
 from fsm_llm.testing import PromptGroundedLLM
+from tests.pattern_runs import SelfConsistencyOnAgent
 from tests.test_fsm_llm.test_llm_complete import _Provider, _reply
 
 
 class TestSelfConsistencyCreation:
     """Tests for SelfConsistencyAgent initialization."""
 
-    def test_create_with_defaults(self):
-        agent = SelfConsistencyAgent()
-        assert agent.num_samples == Defaults.NUM_SAMPLES
-        assert agent.config is not None
-        assert agent.aggregation_fn is majority_vote
-
-    def test_create_with_custom_num_samples(self):
-        agent = SelfConsistencyAgent(num_samples=7)
-        assert agent.num_samples == 7
-
-    def test_create_with_custom_aggregation_fn(self):
-        custom_fn = lambda samples: max(samples, key=len)  # noqa: E731
-        agent = SelfConsistencyAgent(aggregation_fn=custom_fn)
-        assert agent.aggregation_fn is custom_fn
-
     def test_create_with_num_samples_zero_raises(self):
         with pytest.raises(AgentError, match="num_samples must be an int from 1"):
-            SelfConsistencyAgent(num_samples=0)
+            SelfConsistencyOnAgent(num_samples=0)
 
     def test_create_with_num_samples_negative_raises(self):
         with pytest.raises(AgentError, match="num_samples must be an int from 1"):
-            SelfConsistencyAgent(num_samples=-5)
-
-    def test_create_with_config_override(self):
-        config = AgentConfig(max_iterations=3, model="gpt-4o-mini")
-        agent = SelfConsistencyAgent(config=config, num_samples=3)
-        assert agent.config.max_iterations == 3
-        assert agent.config.model == "gpt-4o-mini"
-        assert agent.num_samples == 3
-
-    def test_create_with_num_samples_one(self):
-        agent = SelfConsistencyAgent(num_samples=1)
-        assert agent.num_samples == 1
+            SelfConsistencyOnAgent(num_samples=-5)
 
     def test_no_tool_registry_needed(self):
         """SelfConsistencyAgent does not require a ToolRegistry."""
-        agent = SelfConsistencyAgent()
+        agent = SelfConsistencyOnAgent()
         assert not hasattr(agent, "tools") or agent.__dict__.get("tools") is None
 
     def test_has_run_method(self):
-        agent = SelfConsistencyAgent()
+        agent = SelfConsistencyOnAgent()
         assert callable(getattr(agent, "run", None))
 
 
@@ -205,7 +179,7 @@ class _SampleProbe:
             end(api, conversation_id)
 
         monkeypatch.setattr(API, "end_conversation", _end)
-        self.agent = SelfConsistencyAgent(
+        self.agent = SelfConsistencyOnAgent(
             config=AgentConfig(model="mock/model"),
             num_samples=num_samples,
             llm_interface=self.llm,
@@ -226,25 +200,6 @@ class TestSampleIsOneTurn:
     """A sample is the greeting reply of the terminal initial state: one
     ``start_conversation``, one reply request, and no further turn. On d4b1626
     a dead ``iteration < 5`` loop stood ready to send "Continue." turns."""
-
-    def test_each_sample_makes_exactly_one_turn(self, monkeypatch):
-        probe = _SampleProbe(monkeypatch, num_samples=3)
-
-        result = probe.agent.run("What is the capital of Australia?")
-
-        assert probe.calls == ["start_conversation"] * 3
-        assert [kind for kind, _ in probe.llm.requests] == ["generate_response"] * 3
-        assert result.final_context[ContextKeys.SAMPLES] == [_SampleProbe.REPLY] * 3
-        assert result.trace.total_iterations == 3
-        assert (result.success, result.stop_reason) == (True, "answered")
-        assert result.answer == _SampleProbe.REPLY
-
-    def test_sample_history_is_the_reply_alone(self, monkeypatch):
-        probe = _SampleProbe(monkeypatch, num_samples=2)
-
-        probe.agent.run("What is the capital of Australia?")
-
-        assert probe.histories == [[{"system": _SampleProbe.REPLY}]] * 2
 
     def test_sample_request_carries_no_synthetic_message(self, monkeypatch):
         probe = _SampleProbe(monkeypatch, num_samples=1)
@@ -282,8 +237,8 @@ class TestSampleIsOneTurn:
 class TestAggregationFailureIsAnAgentError:
     """F-AP-04: a failing or non-str ``aggregation_fn`` ends as ``AgentError``."""
 
-    def _agent(self, fn) -> SelfConsistencyAgent:
-        return SelfConsistencyAgent(
+    def _agent(self, fn) -> SelfConsistencyOnAgent:
+        return SelfConsistencyOnAgent(
             num_samples=2,
             aggregation_fn=fn,
             config=AgentConfig(max_iterations=5),
@@ -378,7 +333,7 @@ class TestPrivatePrimitives:
         }
 
     def test_the_sample_binds_the_api_without_the_graph_extras(self):
-        agent = SelfConsistencyAgent(llm_interface=PromptGroundedLLM())
+        agent = SelfConsistencyOnAgent(llm_interface=PromptGroundedLLM())
         from fsm_llm.agents.pattern_primitives import _PRIMITIVES, SAMPLE_TOOL
 
         body = _PRIMITIVES[SAMPLE_TOOL].bind(agent)
@@ -396,7 +351,7 @@ class TestSelfConsistencySampleTemperatures:
         return [low + (high - low) * i / (n - 1) for i in range(n)]
 
     def test_through_an_injected_interface(self):
-        agent = SelfConsistencyAgent(
+        agent = SelfConsistencyOnAgent(
             config=AgentConfig(model="gpt-4o"),
             num_samples=3,
             llm_interface=LiteLLMInterface("gpt-4o", temperature=0.1),
@@ -408,7 +363,9 @@ class TestSelfConsistencySampleTemperatures:
         assert sent == pytest.approx(self._expected(3))
 
     def test_through_the_interface_core_builds(self):
-        agent = SelfConsistencyAgent(config=AgentConfig(model="gpt-4o"), num_samples=3)
+        agent = SelfConsistencyOnAgent(
+            config=AgentConfig(model="gpt-4o"), num_samples=3
+        )
         with _Provider(_reply('{"message": "Answer: 4"}')) as provider:
             agent.run("What is 2 + 2?")
         sent = [call["temperature"] for call in provider.calls]

@@ -17,7 +17,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, MakerCheckerAgent
+from fsm_llm.agents import Agent
 
 
 def main() -> None:
@@ -33,36 +33,29 @@ def main() -> None:
         print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
         return
 
-    config = AgentConfig(
+    agent = Agent(
+        "maker_checker",
         model=model,
         max_iterations=10,
         temperature=0.3,
-    )
-
-    agent = MakerCheckerAgent(
-        maker_instructions=(
-            "Write a Python class that implements a thread-safe LRU cache. "
-            "Requirements:\n"
-            "- Use `collections.OrderedDict` for O(1) operations\n"
-            "- Thread-safe using `threading.Lock`\n"
-            "- `get(key)` returns value or None, moves to most recent\n"
-            "- `put(key, value)` adds/updates entry, evicts oldest if at capacity\n"
-            "- `size` property returns current number of entries\n"
-            "- Include type hints and a docstring\n"
-            "- Keep it under 40 lines of code"
-        ),
-        checker_instructions=(
-            "Review the Python code as a senior developer. Score 0.0-1.0:\n"
-            "- Correctness: Does it implement LRU eviction properly? (+0.2)\n"
-            "- Thread safety: Are all shared state accesses protected by lock? (+0.2)\n"
-            "- Type hints: Are parameters and return types annotated? (+0.15)\n"
-            "- Docstring: Does the class have a clear docstring? (+0.15)\n"
-            "- Code quality: Clean, readable, follows PEP 8 conventions? (+0.15)\n"
-            "- Edge cases: Handles zero capacity, None values, duplicate keys? (+0.15)\n"
-            "Set checker_passed=true only if quality_score >= 0.7. "
-            "Provide specific feedback on any issues found."
-        ),
-        config=config,
+        maker_instructions="Write a Python class that implements a thread-safe LRU cache. "
+        "Requirements:\n"
+        "- Use `collections.OrderedDict` for O(1) operations\n"
+        "- Thread-safe using `threading.Lock`\n"
+        "- `get(key)` returns value or None, moves to most recent\n"
+        "- `put(key, value)` adds/updates entry, evicts oldest if at capacity\n"
+        "- `size` property returns current number of entries\n"
+        "- Include type hints and a docstring\n"
+        "- Keep it under 40 lines of code",
+        checker_instructions="Review the Python code as a senior developer. Score 0.0-1.0:\n"
+        "- Correctness: Does it implement LRU eviction properly? (+0.2)\n"
+        "- Thread safety: Are all shared state accesses protected by lock? (+0.2)\n"
+        "- Type hints: Are parameters and return types annotated? (+0.15)\n"
+        "- Docstring: Does the class have a clear docstring? (+0.15)\n"
+        "- Code quality: Clean, readable, follows PEP 8 conventions? (+0.15)\n"
+        "- Edge cases: Handles zero capacity, None values, duplicate keys? (+0.15)\n"
+        "Set checker_passed=true only if quality_score >= 0.7. "
+        "Provide specific feedback on any issues found.",
         max_revisions=3,
         quality_threshold=0.7,
     )
@@ -88,17 +81,17 @@ def main() -> None:
 
         print(f"\nGenerated Code:\n{result.answer}")
         print(f"\nSuccess: {result.success}")
-        print(f"Iterations: {result.iterations_used}")
+        print(f"Iterations: {result.detail['iterations_used']}")
 
-        revision_count = result.final_context.get("revision_count", 0)
-        checker_passed = result.final_context.get("checker_passed", False)
-        quality_score = result.final_context.get("quality_score", 0)
+        revision_count = result.outputs.get("revision_count", 0)
+        checker_passed = result.outputs.get("checker_passed", False)
+        quality_score = result.outputs.get("quality_score", 0)
 
         print(f"Revisions: {revision_count}")
         print(f"Checker passed: {checker_passed}")
         print(f"Quality score: {quality_score}")
 
-        feedback = result.final_context.get("checker_feedback", "")
+        feedback = result.outputs.get("checker_feedback", "")
         if feedback:
             print(f"Reviewer feedback: {str(feedback)[:300]}")
     except Exception as e:
@@ -110,8 +103,8 @@ def main() -> None:
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
-        "quality_score": float(result.final_context.get("quality_score", 0) or 0) > 0,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
+        "quality_score": float(result.outputs.get("quality_score", 0) or 0) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

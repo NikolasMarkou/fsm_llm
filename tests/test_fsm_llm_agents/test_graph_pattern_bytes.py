@@ -308,24 +308,11 @@ class TestTheGraphGolden:
             runs.CONVERTED_ROWS
         )
 
-    @pytest.mark.parametrize("name", runs.CONVERTED_ROWS)
-    def test_a_converted_pattern_run_equals_its_golden(self, name):
-        run, want = runs.run_case(name), _GOLDEN[name]
-        # the run's own two handlers only: no pattern handler (a run that starts sub-runs, ``adapt``,
-        # builds one ``API`` per run: one handler list each)
-        handlers = run["handlers"]
-        for each in handlers if isinstance(handlers[0][0], list) else [handlers]:
-            assert [h[0] for h in each] == ["AgentError", "AgentContextCompactor"]
-        assert run["requests"] == want["requests"], (
-            f"{name}: {_first_difference(run['requests'], want['requests'])}"
-        )
-        assert run["outcome"] == want["outcome"], f"{name}: the outcome moved"
-
     @pytest.mark.parametrize("name", sorted(runs.agent_cases()))
     def test_a_converted_pattern_run_on_agent_equals_its_golden(self, name):
         # the same rows through ``Agent`` (plan f2de25c6 steps 3.1 to 3.4): the very recorded requests and
         # outcome, no fixture rewritten (a stream has no row: ``Agent`` has no ``run_stream``, D-007)
-        run, want = runs.run_agent_case(name), _GOLDEN[name]
+        run, want = runs.run_case(name), _GOLDEN[name]
         assert run["requests"] == want["requests"], (
             f"{name}: {_first_difference(run['requests'], want['requests'])}"
         )

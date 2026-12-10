@@ -33,8 +33,8 @@ from unittest import mock
 import pytest
 
 from fsm_llm import API
-from fsm_llm.agents import AutoMemoryReactAgent, ReactAgent, create_memory_tools
-from fsm_llm.agents.base.agent import BaseAgent
+from fsm_llm.agents import create_memory_tools
+from fsm_llm.agents.agent import Agent
 from fsm_llm.agents.pattern_tools import tool_options
 from fsm_llm.core.definitions import CallStateConfig, FSMDefinition
 from fsm_llm.core.verify.executable import load_executable
@@ -49,6 +49,7 @@ from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
+from tests.pattern_runs import AutoMemoryOnAgent, ReactOnAgent
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.test_call_executor import _initial_call
 from tests.test_fsm_llm.test_call_state import _call, _parent
@@ -105,10 +106,10 @@ def _context_spy(seen: set[str]) -> Iterator[None]:
         )
         return {}
 
-    original = BaseAgent._prepare_run_api
+    original = Agent._register_lifecycle_handlers
 
-    def prepare(self: Any, *args: Any, **kwargs: Any) -> Any:
-        api = original(self, *args, **kwargs)
+    def prepare(self: Any, api: Any, *args: Any, **kwargs: Any) -> None:
+        original(self, api, *args, **kwargs)
         for timing in (
             HandlerTiming.PRE_PROCESSING,
             HandlerTiming.CONTEXT_UPDATE,
@@ -119,14 +120,13 @@ def _context_spy(seen: set[str]) -> Iterator[None]:
             api.register_handler(
                 create_handler(f"spy_{timing.value}").at(timing).do(spy)
             )
-        return api
 
-    with mock.patch.object(BaseAgent, "_prepare_run_api", prepare):
+    with mock.patch.object(Agent, "_register_lifecycle_handlers", prepare):
         yield
 
 
 def _run(
-    cls: type[ReactAgent],
+    cls: type[ReactOnAgent],
     root: Path,
     parameter: str,
     *,
@@ -178,10 +178,10 @@ def _run(
 class TestATheToolRuns:
     @pytest.mark.parametrize("parameter", _NAMES)
     def test_a_secret_named_parameter_gets_the_value(self, tmp_path, parameter):
-        row = _run(ReactAgent, tmp_path, parameter)
+        row = _run(ReactOnAgent, tmp_path, parameter)
         assert row["got"] == [{parameter: _SECRET}]
 
-    @pytest.mark.parametrize("cls", [ReactAgent, AutoMemoryReactAgent])
+    @pytest.mark.parametrize("cls", [ReactOnAgent, AutoMemoryOnAgent])
     def test_the_memory_tool_remember_key_value_works(self, cls):
         memory = WorkingMemory()
         registry = ToolRegistry()
@@ -190,7 +190,7 @@ class TestATheToolRuns:
         model = runs.ScriptedModel(
             "remember", tool_input={"key": "deadline", "value": "March 15"}
         )
-        extra = {"memory": WorkingMemory()} if cls is AutoMemoryReactAgent else {}
+        extra = {"memory": WorkingMemory()} if cls is AutoMemoryOnAgent else {}
         result = cls(
             tools=registry, config=runs._config(), llm_interface=model, **extra
         ).run("remember the deadline")
@@ -219,7 +219,7 @@ class TestNothingGrowsAgainstTheHandlerPath:
     @pytest.mark.parametrize("row", _ROWS)
     def test_requests_logs_context_and_event_log(self, tmp_path, row):
         options = _ROWS[row]
-        graph = _run(ReactAgent, tmp_path, "password", **options)
+        graph = _run(ReactOnAgent, tmp_path, "password", **options)
         requests, files, lines = _HANDLER_BASELINE[row]
 
         assert graph["requests"] <= requests
@@ -254,13 +254,13 @@ class TestNothingGrowsAgainstTheHandlerPath:
 
     def test_the_records_say_the_call_was_made_and_name_the_key_only(self, tmp_path):
         """Plan 791517ca D-017: the exact observation and denial texts of a graph."""
-        ran = _run(ReactAgent, tmp_path / "ran", "password")["result"]
+        ran = _run(ReactOnAgent, tmp_path / "ran", "password")["result"]
         assert ran.final_context["observations"][0] == (
             "[Step 1] Tool: login | Input: your earlier tool_input (keys ['password'], "
             "values not repeated here) | Result: welcome"
         )
         denied = _run(
-            ReactAgent, tmp_path / "denied", "password", flagged=True, answer=False
+            ReactOnAgent, tmp_path / "denied", "password", flagged=True, answer=False
         )
         # the feedback is cleared by the next turn: read it where the model does
         assert any(
@@ -271,7 +271,7 @@ class TestNothingGrowsAgainstTheHandlerPath:
             for _call, request in denied["log"]
         )
 
-    @pytest.mark.parametrize("cls", [ReactAgent, AutoMemoryReactAgent])
+    @pytest.mark.parametrize("cls", [ReactOnAgent, AutoMemoryOnAgent])
     def test_a_schema_default_of_a_secret_named_parameter_is_not_written(self, cls):
         got: list[str] = []
 

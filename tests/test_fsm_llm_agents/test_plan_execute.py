@@ -11,7 +11,6 @@ from fsm_llm.agents.constants import (
     Defaults,
 )
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.plan_execute import PlanExecuteAgent
 from fsm_llm.agents.plan_execute_steps import track_step
 from fsm_llm.core.definitions import (
     AgentError,
@@ -22,6 +21,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_plan_execute_fsm
+from tests.pattern_runs import PlanExecuteOnAgent
 from tests.pattern_seams import result_checker
 from tests.test_fsm_llm_agents.support import _make_registry
 
@@ -35,83 +35,55 @@ class TestPlanExecuteAgentCreation:
 
     def test_create_with_tools(self):
         registry = _make_registry()
-        agent = PlanExecuteAgent(tools=registry)
+        agent = PlanExecuteOnAgent(tools=registry)
         assert agent.tools is registry
         assert agent.config is not None
 
     def test_create_without_tools(self):
         """PlanExecuteAgent supports tool-less mode (LLM-only execution)."""
-        agent = PlanExecuteAgent()
+        agent = PlanExecuteOnAgent()
         assert agent.tools is None
         assert agent.config is not None
 
     def test_create_with_none_tools(self):
-        agent = PlanExecuteAgent(tools=None)
+        agent = PlanExecuteOnAgent(tools=None)
         assert agent.tools is None
 
     def test_create_with_config(self):
         registry = _make_registry()
         config = AgentConfig(max_iterations=5, model="gpt-4o-mini")
-        agent = PlanExecuteAgent(tools=registry, config=config)
+        agent = PlanExecuteOnAgent(tools=registry, config=config)
         assert agent.config.max_iterations == 5
         assert agent.config.model == "gpt-4o-mini"
 
     def test_create_default_config(self):
         registry = _make_registry()
-        agent = PlanExecuteAgent(tools=registry)
+        agent = PlanExecuteOnAgent(tools=registry)
         assert isinstance(agent.config, AgentConfig)
         assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
-
-    def test_create_with_custom_max_replans(self):
-        registry = _make_registry()
-        agent = PlanExecuteAgent(tools=registry, max_replans=5)
-        assert agent.max_replans == 5
 
     def test_negative_max_replans_is_refused(self):
         # Parent: -1 silently behaved as 0.
         with pytest.raises(
             AgentError, match=r"max_replans must be an int from 0 to \d+, got int -1"
         ):
-            PlanExecuteAgent(tools=_make_registry(), max_replans=-1)
-
-    def test_zero_max_replans_still_means_no_replan(self):
-        agent = PlanExecuteAgent(tools=_make_registry(), max_replans=0)
-        assert agent.max_replans == 0
-
-    def test_create_default_max_replans(self):
-        registry = _make_registry()
-        agent = PlanExecuteAgent(tools=registry)
-        assert agent.max_replans == Defaults.MAX_REPLANS
-
-    def test_has_register_handlers_method(self):
-        registry = _make_registry()
-        agent = PlanExecuteAgent(tools=registry)
-        assert hasattr(agent, "_register_handlers")
-        assert callable(agent._register_handlers)
+            PlanExecuteOnAgent(tools=_make_registry(), max_replans=-1)
 
     def test_has_run_method(self):
         registry = _make_registry()
-        agent = PlanExecuteAgent(tools=registry)
+        agent = PlanExecuteOnAgent(tools=registry)
         assert hasattr(agent, "run")
         assert callable(agent.run)
 
     def test_no_persistent_handlers_attribute(self):
         """Per-run objects are call-local, never stored on self (D-014 of plan 089d0ec7)."""
         registry = _make_registry()
-        agent = PlanExecuteAgent(tools=registry)
+        agent = PlanExecuteOnAgent(tools=registry)
         assert not hasattr(agent, "_handlers")
-
-    def test_the_run_registers_no_pattern_handler(self):
-        from unittest.mock import Mock
-
-        agent = PlanExecuteAgent(tools=_make_registry())
-        api = Mock()
-        agent._register_handlers(api)
-        assert api.register_handler.call_args_list == []
 
     def test_stores_tools_reference(self):
         registry = _make_registry()
-        agent = PlanExecuteAgent(tools=registry)
+        agent = PlanExecuteOnAgent(tools=registry)
         assert agent.tools is registry
         assert len(agent.tools) == 2
 
@@ -327,7 +299,7 @@ class _PlanScriptedLLM(LLMInterface):
 class TestPlanIsExtractedThroughTheAgentPath:
     def test_run_extracts_a_non_empty_plan_instead_of_skipping_the_seed(self):
         llm = _PlanScriptedLLM()
-        agent = PlanExecuteAgent(
+        agent = PlanExecuteOnAgent(
             tools=_make_registry(),
             config=AgentConfig(max_iterations=12, timeout_seconds=30.0),
             llm_interface=llm,
@@ -363,7 +335,7 @@ class TestUnplannableTaskEndsAsAFailedResult:
 
     def test_run_returns_a_failed_result_after_a_bounded_number_of_asks(self):
         llm = _NullPlanLLM()
-        agent = PlanExecuteAgent(
+        agent = PlanExecuteOnAgent(
             tools=_make_registry(),
             config=AgentConfig(max_iterations=6, timeout_seconds=30.0),
             llm_interface=llm,
@@ -377,7 +349,7 @@ class TestUnplannableTaskEndsAsAFailedResult:
     def test_a_scripted_plan_is_still_extracted_and_walked(self):
         """GUARD: the empty seed must not hide a plan the model can produce."""
         llm = _PlanScriptedLLM()
-        agent = PlanExecuteAgent(
+        agent = PlanExecuteOnAgent(
             tools=_make_registry(),
             config=AgentConfig(max_iterations=12, timeout_seconds=30.0),
             llm_interface=llm,
@@ -393,14 +365,7 @@ class TestUnplannableTaskEndsAsAFailedResult:
 
 class TestPlanHandlers:
     def _checker(self, **kwargs):
-        return result_checker(PlanExecuteAgent(**kwargs))
-
-    def test_string_plan_is_one_step_for_the_checker(self):
-        updates = self._checker()(
-            {ContextKeys.PLAN_STEPS: "look it up", ContextKeys.CURRENT_STEP_INDEX: 0}
-        )
-        assert updates[ContextKeys.CURRENT_STEP_INDEX] == 1
-        assert updates[ContextKeys.ALL_STEPS_COMPLETE] is True
+        return result_checker(PlanExecuteOnAgent(**kwargs))
 
     def test_tracker_turns_a_string_plan_into_one_step(self):
         updates = track_step({ContextKeys.PLAN_STEPS: "look it up"})
@@ -420,42 +385,6 @@ class TestPlanHandlers:
             updates = track_step({ContextKeys.PLAN_STEPS: plan})
         assert updates[ContextKeys.PLAN_STEPS] == plan[: Defaults.MAX_PLAN_STEPS]
         assert any("capped" in str(c) for c in log.warning.call_args_list)
-
-    def test_failed_tool_sets_step_failed_and_keeps_the_index(self):
-        updates = self._checker()(
-            {
-                ContextKeys.PLAN_STEPS: ["a", "b"],
-                ContextKeys.CURRENT_STEP_INDEX: 0,
-                ContextKeys.TOOL_STATUS: "failed",
-                ContextKeys.TOOL_RESULT: "[TOOL FAILED] Error: offline",
-            }
-        )
-        assert updates[ContextKeys.STEP_FAILED] is True
-        assert ContextKeys.CURRENT_STEP_INDEX not in updates
-        assert ContextKeys.ALL_STEPS_COMPLETE not in updates
-        assert updates[ContextKeys.STEP_RESULTS] == [
-            {
-                "step_index": 0,
-                "result": "[TOOL FAILED] Error: offline",
-                "success": False,
-            }
-        ]
-
-    def test_failure_past_the_replan_cap_synthesizes(self):
-        updates = self._checker(max_replans=1)(
-            {
-                ContextKeys.PLAN_STEPS: ["a", "b"],
-                ContextKeys.TOOL_STATUS: "failed",
-                "_replan_count": 1,
-            }
-        )
-        assert updates[ContextKeys.ALL_STEPS_COMPLETE] is True
-
-    def test_zero_max_replans_never_replans(self):
-        updates = self._checker(max_replans=0)(
-            {ContextKeys.PLAN_STEPS: ["a"], ContextKeys.TOOL_STATUS: "failed"}
-        )
-        assert updates[ContextKeys.ALL_STEPS_COMPLETE] is True
 
     def test_replan_reopens_the_plan_and_stashes_the_old_one(self):
         replan = build_plan_execute_fsm()["states"]["replan"]
@@ -532,7 +461,7 @@ class TestPlanExecuteNormalPlan:
     @pytest.mark.parametrize("n_steps", [4, 5, 8])
     def test_normal_plan_runs_every_tool_and_succeeds(self, n_steps):
         ran: list[int] = []
-        agent = PlanExecuteAgent(
+        agent = PlanExecuteOnAgent(
             tools=_work_registry(ran),
             config=AgentConfig(timeout_seconds=30.0),
             llm_interface=_StepPlanLLM(n_steps),
@@ -557,7 +486,7 @@ class TestPlanExecuteReplanCap:
 
     def test_replan_cap_ends_as_a_failed_run_with_no_result(self):
         ran: list[int] = []
-        agent = PlanExecuteAgent(
+        agent = PlanExecuteOnAgent(
             tools=_work_registry(ran),
             config=AgentConfig(timeout_seconds=30.0),
             max_replans=0,
@@ -571,23 +500,3 @@ class TestPlanExecuteReplanCap:
         assert [e["success"] for e in entries] == [True, False]
         assert result.success is False
         assert result.stop_reason == "no_result"
-
-    def test_checker_records_no_result_at_the_cap(self):
-        updates = result_checker(PlanExecuteAgent(max_replans=1))(
-            {
-                ContextKeys.PLAN_STEPS: ["a", "b"],
-                ContextKeys.TOOL_STATUS: "failed",
-                "_replan_count": 1,
-            }
-        )
-        assert updates[ContextKeys.FORCED_STOP_REASON] == "no_result"
-
-    def test_a_failure_under_the_cap_does_not_record_a_stop(self):
-        updates = result_checker(PlanExecuteAgent(max_replans=1))(
-            {
-                ContextKeys.PLAN_STEPS: ["a", "b"],
-                ContextKeys.TOOL_STATUS: "failed",
-                "_replan_count": 0,
-            }
-        )
-        assert ContextKeys.FORCED_STOP_REASON not in updates

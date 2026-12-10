@@ -18,13 +18,13 @@ import pytest
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.meta_builders.executables import compile_agent, default_registry
-from fsm_llm.agents.plan_execute import PlanExecuteAgent
 from fsm_llm.agents.plan_execute_steps import make_result_checker
 from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.codes import Status
 from fsm_llm.engine.context import RunContext
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_runs import PlanExecuteOnAgent
 
 _PLAN = ["draft the text", "polish the text"]
 
@@ -91,7 +91,7 @@ class TestTheCheckerWithNoTool:
 
 class TestARunWithNoTool:
     def _run(self, llm: ScriptedLLM, **kwargs: Any):
-        agent = PlanExecuteAgent(
+        agent = PlanExecuteOnAgent(
             config=AgentConfig(max_iterations=20, timeout_seconds=30.0),
             llm_interface=llm,
             **kwargs,

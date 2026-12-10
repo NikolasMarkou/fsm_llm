@@ -15,7 +15,7 @@ import os
 import sys
 from typing import Annotated
 
-from fsm_llm.agents import AgentConfig, PlanExecuteAgent, ToolRegistry, tool
+from fsm_llm.agents import Agent, ToolRegistry, tool
 
 
 @tool
@@ -257,10 +257,12 @@ def main() -> None:
     registry.register(portfolio_optimizer._tool_definition)
     registry.register(compliance_check._tool_definition)
 
-    config = AgentConfig(model=model, max_iterations=20, temperature=0.5)
-    agent = PlanExecuteAgent(
-        tools=registry,
-        config=config,
+    agent = Agent(
+        "plan_execute",
+        registry,
+        model=model,
+        max_iterations=20,
+        temperature=0.5,
         max_replans=2,
     )
 
@@ -324,10 +326,10 @@ def main() -> None:
 
         print(f"\nRebalancing Plan:\n{result.answer}")
         print(f"\nSuccess: {result.success}")
-        print(f"Iterations: {result.iterations_used}")
-        print(f"Tools used: {result.tools_used}")
+        print(f"Iterations: {result.detail['iterations_used']}")
+        print(f"Tools used: {result.detail['tools_used']}")
 
-        steps = result.final_context.get("plan_steps", [])
+        steps = result.outputs.get("plan_steps", [])
         if steps:
             print(f"\nPlan execution ({len(steps)} steps):")
             for s in steps:
@@ -344,8 +346,8 @@ def main() -> None:
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
-        "tools_called": len(result.tools_used) > 0,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
+        "tools_called": len(result.detail["tools_used"]) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

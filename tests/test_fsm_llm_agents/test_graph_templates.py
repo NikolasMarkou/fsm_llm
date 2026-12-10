@@ -17,7 +17,7 @@ from unittest import mock
 
 import pytest
 
-from fsm_llm.agents import ReactAgent, ReflexionAgent, pattern_inputs
+from fsm_llm.agents import pattern_inputs
 from fsm_llm.agents.exceptions import AgentError
 from fsm_llm.agents.pattern_tools import tool_options
 from fsm_llm.core.definitions.executable import InstantiationError
@@ -31,6 +31,7 @@ from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
+from tests.pattern_runs import ReactOnAgent, ReflexionOnAgent
 
 _TASK = "find the thing"
 _DOCUMENTS = ("react", "react_approval", "reflexion", "reflexion_approval")
@@ -535,7 +536,7 @@ class TestToolsOfAnyNameAndNumber:
         return registry
 
     def _selected(
-        self, names: tuple[str, ...], tool: str, cls: type = ReactAgent
+        self, names: tuple[str, ...], tool: str, cls: type = ReactOnAgent
     ) -> tuple[Any, list[Any]]:
         calls: list[Any] = []
         model = runs.ScriptedModel(tool)
@@ -550,7 +551,7 @@ class TestToolsOfAnyNameAndNumber:
             )
             return agent.run(_TASK), calls
 
-    @pytest.mark.parametrize("cls", [ReactAgent, ReflexionAgent])
+    @pytest.mark.parametrize("cls", [ReactOnAgent, ReflexionOnAgent])
     @pytest.mark.parametrize(
         ("names", "tool"),
         [
@@ -594,7 +595,7 @@ class TestToolsOfAnyNameAndNumber:
             parameter_schema={"properties": {"u": {}, "v": {}}},
         )
         model = runs.ScriptedModel("pair", tool_input={"u": 1})
-        result = ReactAgent(
+        result = ReactOnAgent(
             tools=registry, config=runs._config(), llm_interface=model
         ).run(_TASK)
         assert calls == []
@@ -652,14 +653,14 @@ class TestTheRefusalRecordFollowsTheCall:
         context = TestNoInputValueIsRecorded._context(reply)
         return shop, result, json.dumps(context.get("refused_actions") or [])
 
-    @pytest.mark.parametrize("cls", [ReactAgent, ReflexionAgent])
+    @pytest.mark.parametrize("cls", [ReactOnAgent, ReflexionOnAgent])
     def test_a_call_refused_and_then_approved_is_no_longer_called_refused(self, cls):
         shop, result, shown = self._run(cls, [False, True])
         assert len(shop.asks) > 1 and shop.calls
         assert shown == "[]"
         assert not result.final_context.get("refused_actions")
 
-    @pytest.mark.parametrize("cls", [ReactAgent, ReflexionAgent])
+    @pytest.mark.parametrize("cls", [ReactOnAgent, ReflexionOnAgent])
     def test_a_refused_repeat_of_a_call_that_ran_adds_no_record(self, cls):
         shop, result, shown = self._run(cls, [True, False])
         assert len(shop.calls) == 1 and len(shop.asks) > 1
@@ -667,18 +668,18 @@ class TestTheRefusalRecordFollowsTheCall:
         assert not result.final_context.get("refused_actions")
 
     def test_a_call_that_ran_and_failed_is_not_called_refused_either(self):
-        shop, _result, shown = self._run(ReactAgent, [False, True, False], fails=True)
+        shop, _result, shown = self._run(ReactOnAgent, [False, True, False], fails=True)
         assert shop.calls
         assert shown == "[]"
 
     def test_the_same_keys_with_other_values_keep_the_record(self):
         other = {"amount": 7, "unit": "km"}
-        shop, result, shown = self._run(ReactAgent, [False, True], (other,))
+        shop, result, shown = self._run(ReactOnAgent, [False, True], (other,))
         assert {c[1]["amount"] for c in shop.calls} == {7}
         assert result.final_context["refused_actions"] == [self._RECORD]
         assert self._RECORD in json.loads(shown)
 
     def test_a_call_that_was_only_refused_keeps_its_one_record(self):
-        shop, result, _shown = self._run(ReactAgent, [False])
+        shop, result, _shown = self._run(ReactOnAgent, [False])
         assert shop.calls == [] and len(shop.asks) > 1
         assert result.final_context["refused_actions"] == [self._RECORD]

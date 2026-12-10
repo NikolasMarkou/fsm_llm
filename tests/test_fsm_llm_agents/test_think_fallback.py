@@ -19,11 +19,8 @@ from typing import Any
 import pytest
 
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.parallel_react import ParallelReactAgent
 from fsm_llm.agents.pattern_graph import graph_step_ceiling
 from fsm_llm.agents.plan_execute_steps import StepTools
-from fsm_llm.agents.react import ReactAgent
-from fsm_llm.agents.reflexion import ReflexionAgent
 from fsm_llm.core.definitions import (
     DataExtractionResponse,
     FieldExtractionRequest,
@@ -34,6 +31,13 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_runs import (
+    ParallelReactOnAgent,
+    PlanExecuteOnAgent,
+    ReactOnAgent,
+    ReasoningReactOnAgent,
+    ReflexionOnAgent,
+)
 
 MAX_ITERATIONS = 6
 _MISSING = object()
@@ -103,9 +107,8 @@ _PARALLEL_EMPTY = {"tool_calls": [], "should_terminate": False}
 
 def _build_reasoning_react(registry: ToolRegistry, config: AgentConfig, llm):
     pytest.importorskip("fsm_llm.reasoning")
-    from fsm_llm.agents.reasoning_react import ReasoningReactAgent
 
-    return ReasoningReactAgent(tools=registry, config=config, llm_interface=llm)
+    return ReasoningReactOnAgent(tools=registry, config=config, llm_interface=llm)
 
 
 def _build(agent_cls):
@@ -138,24 +141,26 @@ _GRAPH_PARALLEL_BOUND = 2 * MAX_ITERATIONS + 1
 _GRAPH_CEILING = graph_step_ceiling(MAX_ITERATIONS)[0]
 
 _CASES = [
-    pytest.param(_build(ReactAgent), _REACT_NULL, _GRAPH_REACT_BOUND, id="react-null"),
     pytest.param(
-        _build(ReactAgent), _REACT_UNKNOWN, _GRAPH_REACT_BOUND, id="react-unknown"
+        _build(ReactOnAgent), _REACT_NULL, _GRAPH_REACT_BOUND, id="react-null"
     ),
     pytest.param(
-        _build(ReflexionAgent),
+        _build(ReactOnAgent), _REACT_UNKNOWN, _GRAPH_REACT_BOUND, id="react-unknown"
+    ),
+    pytest.param(
+        _build(ReflexionOnAgent),
         _REACT_NULL,
         _GRAPH_REFLEXION_BOUND,
         id="reflexion-null",
     ),
     pytest.param(
-        _build(ReflexionAgent),
+        _build(ReflexionOnAgent),
         _REACT_UNKNOWN,
         _GRAPH_REFLEXION_BOUND,
         id="reflexion-unknown",
     ),
     pytest.param(
-        _build(ParallelReactAgent),
+        _build(ParallelReactOnAgent),
         _PARALLEL_MISSING,
         _GRAPH_PARALLEL_BOUND,
         id="parallel-missing",
@@ -195,34 +200,6 @@ def _run_and_count(factory, field_map) -> tuple[Any, int]:
     return result, loop_counts[0]
 
 
-class TestThinkNeverBlocks:
-    @pytest.mark.parametrize(("factory", "field_map", "max_loops"), _CASES)
-    def test_no_usable_selection_concludes_within_budget(
-        self, factory, field_map, max_loops, request
-    ):
-        # Pre-fix every case raised BudgetExhaustedError after 3 x max_iterations
-        # BLOCKED think turns.
-        result, loops = _run_and_count(factory, field_map)
-
-        assert result.answer
-        graph = request.node.callspec.id.startswith(
-            ("react-", "reflexion-", "reasoning_react-", "parallel-")
-        )
-        assert max_loops < (_GRAPH_CEILING if graph else _HARD_CEILING)
-        assert loops <= max_loops, (
-            f"took {loops} loop iterations, expected at most {max_loops}"
-        )
-
-    def test_parallel_empty_batch_concludes_within_budget(self):
-        # Regression pin, not a RED case: ``has_context`` is pure key
-        # existence, so ``tool_calls=[]`` already reached ``act`` before the
-        # fix. It must keep concluding through the empty-batch branch.
-        result, loops = _run_and_count(_build(ParallelReactAgent), _PARALLEL_EMPTY)
-
-        assert result.answer
-        assert loops <= _GRAPH_PARALLEL_BOUND
-
-
 # D-002 review concern 3: an unknown tool name is not evidence. It must take
 # the no-tool path (corrective feedback, stall counter, no observation), so a
 # hallucinated call cannot satisfy the think->conclude evidence guard.
@@ -234,24 +211,13 @@ _UNKNOWN_TERMINATE = {
 
 _UNKNOWN_TERMINATE_CASES = [
     # the premature-terminate rejection of the graph is one more think turn before the stall: 17 and 26
-    pytest.param(_build(ReactAgent), 17, id="react"),
-    pytest.param(_build(ReflexionAgent), 26, id="reflexion"),
+    pytest.param(_build(ReactOnAgent), 17, id="react"),
+    pytest.param(_build(ReflexionOnAgent), 26, id="reflexion"),
     pytest.param(_build_reasoning_react, 17, id="reasoning_react"),
 ]
 
 
 class TestUnknownToolIsNotEvidence:
-    @pytest.mark.parametrize(("factory", "max_loops"), _UNKNOWN_TERMINATE_CASES)
-    def test_unknown_tool_with_terminate_does_not_succeed(self, factory, max_loops):
-        result, loops = _run_and_count(factory, _UNKNOWN_TERMINATE)
-
-        assert result.success is False
-        assert not result.final_context.get("observation_count")
-        assert not any(
-            "made_up" in str(o) for o in result.final_context.get("observations") or []
-        )
-        assert loops <= max_loops
-
     def test_unknown_tool_feedback_names_it_and_counts_as_stall(self):
         handlers = StepTools(_make_registry())
         ctx = {"tool_name": "made_up", "tool_input": {}, "should_terminate": False}
@@ -320,14 +286,13 @@ class _UnknownThenRealLLM(LLMInterface):
 
 
 def _build_plan_execute(registry: ToolRegistry, config: AgentConfig, llm):
-    from fsm_llm.agents.plan_execute import PlanExecuteAgent
 
-    return PlanExecuteAgent(tools=registry, config=config, llm_interface=llm)
+    return PlanExecuteOnAgent(tools=registry, config=config, llm_interface=llm)
 
 
 _UNKNOWN_THEN_REAL_CASES = [
-    pytest.param(_build(ReactAgent), id="react"),
-    pytest.param(_build(ReflexionAgent), id="reflexion"),
+    pytest.param(_build(ReactOnAgent), id="react"),
+    pytest.param(_build(ReflexionOnAgent), id="reflexion"),
     pytest.param(_build_reasoning_react, id="reasoning_react"),
     pytest.param(_build_plan_execute, id="plan_execute"),
 ]

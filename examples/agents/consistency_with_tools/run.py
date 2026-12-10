@@ -17,7 +17,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, SelfConsistencyAgent
+from fsm_llm.agents import Agent
 
 
 def main() -> None:
@@ -33,13 +33,10 @@ def main() -> None:
         print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
         return
 
-    config = AgentConfig(
+    agent = Agent(
+        "self_consistency",
         model=model,
         max_iterations=8,
-    )
-
-    agent = SelfConsistencyAgent(
-        config=config,
         num_samples=3,
     )
 
@@ -65,7 +62,7 @@ def main() -> None:
         print(f"\nAggregated answer: {result.answer}")
         print(f"Success: {result.success}")
 
-        samples = result.final_context.get("samples", [])
+        samples = result.outputs.get("samples", [])
         if samples:
             print(f"\nIndividual samples ({len(samples)}):")
             for i, s in enumerate(samples, 1):
@@ -78,7 +75,7 @@ def main() -> None:
     print("\n" + "=" * 60)
     print("VERIFICATION")
     print("=" * 60)
-    samples = result.final_context.get("samples", [])
+    samples = result.outputs.get("samples", [])
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
         "samples_generated": len(samples) >= 2,

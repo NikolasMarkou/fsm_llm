@@ -7,8 +7,8 @@ harness kill fired together, scored 4 (clean exit with an ``Error:`` line) or 1
 by chance. The table now gives such an example budget + 60 s.
 
 The scan is static (AST over ``examples/**/run*.py``, read only): every call to
-``AgentConfig(...)`` is one budget, the literal ``timeout_seconds=`` keyword when
-there is one, else ``AgentConfig``'s default. A call whose ``timeout_seconds``
+``Agent(...)`` (an ``AgentConfig(...)`` before plan f2de25c6 step 7.1) is one budget, the literal
+``timeout_seconds=`` keyword when there is one, else the default of an agent. A call whose ``timeout_seconds``
 is not a literal is skipped (counted in ``_scan().skipped``).
 """
 
@@ -64,7 +64,7 @@ def _scan() -> _Scan:
                     continue
                 func = node.func
                 name = func.id if isinstance(func, ast.Name) else None
-                if name != "AgentConfig":
+                if name not in ("Agent", "AgentConfig"):
                     continue
                 value = next(
                     (k.value for k in node.keywords if k.arg == "timeout_seconds"),

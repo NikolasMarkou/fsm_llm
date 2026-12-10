@@ -369,3 +369,20 @@ def check_step(
         context.get(ContextKeys.ITERATION_COUNT, 0) + 2
     )
     return {PLAN_RUN: updates}
+
+
+# Moved here with the class that carried it (plan f2de25c6 step 7.1, D-038): the rule binds the file, not a class.
+# DECISION plan-2026-09-19T175721-21cd7f8e/D-046
+# The file's seed `plan_steps: []` is the ONLY exit of the `plan` state (its one edge is
+# `has_context: plan_steps`, key EXISTENCE): with it a model that cannot plan ends the run as
+# success=False, without it the run loops on `plan` until BudgetExhaustedError. Do NOT remove it
+# from patterns/plan_execute.json. It is still asked for (an empty container reads as unset for
+# agent FSMs). See decisions.md D-046.
+# DECISION plan-2026-09-24T091842-c1d5bfbc/D-024
+# The file runs the step's tool AFTER the execute_step turn, in `check_result`: the tool selection
+# is extracted during that turn. Do NOT call it on the way into execute_step (step 1 never ran a
+# tool, step k ran step k-1's input).
+# DECISION plan-2026-11-05T134105-5ed71cf2/D-011
+# The run has NO iteration limiter: it counted every transition (2k+1 for a k-step plan),
+# set a flag no edge reads and only made `forced_stop_skip` skip later tools. The bound is core's
+# step ceiling. Do NOT add one without an edge that reads its flag.

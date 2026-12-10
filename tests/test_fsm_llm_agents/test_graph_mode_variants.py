@@ -32,7 +32,6 @@ from unittest import mock
 import pytest
 from pydantic import BaseModel
 
-from fsm_llm import agents as A
 from fsm_llm.agents.constants import StopReason
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_inputs import STRUCTURED_VARIANT
@@ -42,6 +41,7 @@ from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import handler_frozen as hf
 from tests import pattern_runs as runs
+from tests.pattern_runs import ReactOnAgent, ReflexionOnAgent
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 _NEVER = {"terminate_at": None, "pass_at": None}
@@ -570,8 +570,8 @@ class TestWhatGraphModeRefuses:
 
     def test_reflexion_agent_refuses_evaluation_fn_by_name(self):
         """D-002: ``ReflexionAgent(evaluation_fn=)`` is removed for good (a graph holds no callable)."""
-        with pytest.raises(AgentError, match=r"evaluation_fn.*removed"):
-            A.ReflexionAgent(
+        with pytest.raises(AgentError, match=r"takes no evaluation_fn"):
+            ReflexionOnAgent(
                 runs._tools(),
                 config=runs._config(),
                 evaluation_fn=lambda context: None,
@@ -580,7 +580,7 @@ class TestWhatGraphModeRefuses:
 
     @pytest.mark.parametrize("name", ["react", "reflexion"])
     def test_a_run_with_no_tools_is_refused_with_the_handler_paths_message(self, name):
-        cls = A.ReactAgent if name == "react" else A.ReflexionAgent
+        cls = ReactOnAgent if name == "react" else ReflexionOnAgent
         recorded = hf.cell("messages", name)
         with pytest.raises(AgentError, match="empty tool registry") as agent:
             cls(ToolRegistry(), llm_interface=runs.ScriptedModel())

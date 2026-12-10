@@ -14,7 +14,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry, create_memory_tools
+from fsm_llm.agents import Agent, ToolRegistry, create_memory_tools
 from fsm_llm.memory import WorkingMemory
 
 
@@ -42,8 +42,7 @@ def main():
     for tool_def in memory_tools:
         registry.register(tool_def)
 
-    config = AgentConfig(model=model, max_iterations=5, temperature=0.7)
-    agent = ReactAgent(tools=registry, config=config)
+    agent = Agent("react", registry, model=model, max_iterations=5, temperature=0.7)
 
     print("=" * 60)
     print("Memory Agent -- WorkingMemory + ReAct")
@@ -62,7 +61,7 @@ def main():
     try:
         result1 = agent.run(task1)
         print(f"Answer: {result1.answer}")
-        print(f"Tools used: {result1.tools_used}\n")
+        print(f"Tools used: {result1.detail['tools_used']}\n")
     except Exception as e:
         print(f"Error: {e}\n")
 
@@ -73,7 +72,7 @@ def main():
     try:
         result2 = agent.run(task2)
         print(f"Answer: {result2.answer}")
-        print(f"Tools used: {result2.tools_used}\n")
+        print(f"Tools used: {result2.detail['tools_used']}\n")
     except Exception as e:
         print(f"Error: {e}\n")
 
@@ -93,13 +92,13 @@ def main():
     print("=" * 60)
     try:
         r1_answer = result1.answer is not None and len(str(result1.answer)) > 10
-        r1_tools = len(result1.tools_used) > 0
+        r1_tools = len(result1.detail["tools_used"]) > 0
     except Exception:
         r1_answer = False
         r1_tools = False
     try:
         r2_answer = result2.answer is not None and len(str(result2.answer)) > 10
-        r2_tools = len(result2.tools_used) > 0
+        r2_tools = len(result2.detail["tools_used"]) > 0
     except Exception:
         r2_answer = False
         r2_tools = False

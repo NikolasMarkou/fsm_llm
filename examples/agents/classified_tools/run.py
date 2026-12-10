@@ -24,7 +24,7 @@ from fsm_llm import (
     Classifier,
     IntentDefinition,
 )
-from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry
+from fsm_llm.agents import Agent, ToolRegistry
 
 # ──────────────────────────────────────────────
 # Tool Definitions
@@ -185,8 +185,6 @@ def main() -> None:
     )
     classifier = Classifier(schema, model=model)
 
-    config = AgentConfig(model=model, max_iterations=5, temperature=0.7)
-
     print("=" * 60)
     print("Method 2: Classification for Tool Selection")
     print("=" * 60)
@@ -230,11 +228,13 @@ def main() -> None:
         print("-" * 40)
 
         try:
-            agent = ReactAgent(tools=registry, config=config)
+            agent = Agent(
+                "react", registry, model=model, max_iterations=5, temperature=0.7
+            )
             result = agent.run(task, initial_context=initial_context)
             print(f"\nAnswer: {result.answer}")
-            print(f"Tools used: {result.tools_used}")
-            print(f"Iterations: {result.iterations_used}")
+            print(f"Tools used: {result.detail['tools_used']}")
+            print(f"Iterations: {result.detail['iterations_used']}")
             last_result = result
             tasks_completed += 1
         except Exception as e:
@@ -246,8 +246,10 @@ def main() -> None:
     print("=" * 60)
     checks = {
         "answer_present": last_result is not None and len(str(last_result.answer)) > 10,
-        "iterations_ok": last_result is not None and last_result.iterations_used >= 1,
-        "tools_called": last_result is not None and len(last_result.tools_used) > 0,
+        "iterations_ok": last_result is not None
+        and last_result.detail["iterations_used"] >= 1,
+        "tools_called": last_result is not None
+        and len(last_result.detail["tools_used"]) > 0,
         "completed": tasks_completed >= 1,
     }
     extracted = 0

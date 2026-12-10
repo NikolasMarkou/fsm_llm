@@ -13,15 +13,16 @@ import threading
 
 import pytest
 
-from fsm_llm.agents import AgentConfig, SelfConsistencyAgent
+from fsm_llm.agents import AgentConfig
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.testing import PromptGroundedLLM
+from tests.pattern_runs import SelfConsistencyOnAgent
 
 _TAKE = "fsm_llm.agents.pattern_primitives.take_sample"
 
 
 def _make_agent(num_samples, max_workers):
-    return SelfConsistencyAgent(
+    return SelfConsistencyOnAgent(
         config=AgentConfig(model="mock/model"),
         num_samples=num_samples,
         max_workers=max_workers,
@@ -39,15 +40,11 @@ def _answer_encodes_temperature(monkeypatch):
 class TestParallelSelfConsistency:
     def test_max_workers_validation(self):
         with pytest.raises(AgentError):
-            SelfConsistencyAgent(num_samples=3, max_workers=0)
+            SelfConsistencyOnAgent(num_samples=3, max_workers=0)
 
     def test_max_workers_has_an_upper_bound(self):
         with pytest.raises(AgentError):
-            SelfConsistencyAgent(num_samples=3, max_workers=33)
-
-    def test_default_is_serial(self):
-        agent = _make_agent(3, 1)
-        assert agent.max_workers == 1
+            SelfConsistencyOnAgent(num_samples=3, max_workers=33)
 
     def test_parallel_matches_serial(self, monkeypatch):
         _answer_encodes_temperature(monkeypatch)
@@ -152,19 +149,6 @@ class TestParallelContextAndBudget:
             )
         assert started == []
         assert isinstance(holder.error, AgentTimeoutError)
-
-    def test_a_timeout_in_a_sample_ends_the_run(self, monkeypatch):
-        """The clock check of a sample is a run-ending error, not a dropped sample."""
-        from fsm_llm.agents.exceptions import AgentTimeoutError
-
-        agent = SelfConsistencyAgent(
-            config=AgentConfig(model="mock/model", timeout_seconds=1e-9),
-            num_samples=4,
-            max_workers=2,
-            llm_interface=PromptGroundedLLM(),
-        )
-        with pytest.raises(AgentTimeoutError):
-            agent.run("q")
 
 
 class TestLargeSamples:

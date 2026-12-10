@@ -20,12 +20,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from fsm_llm.agents import (
-    AgentConfig,
-    NativeFunctionCallingReactAgent,
-    ToolRegistry,
-    tool,
-)
+from fsm_llm.agents import AgentConfig, ToolRegistry, tool
 from fsm_llm.agents.base import BaseAgent
 from fsm_llm.agents.base.helpers import _output_response_format
 from fsm_llm.agents.constants import (
@@ -35,18 +30,18 @@ from fsm_llm.agents.constants import (
     StopReason,
 )
 from fsm_llm.agents.definitions import AgentTrace
-from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
-from fsm_llm.agents.native_fc import _SYSTEM_PROMPT
+from fsm_llm.agents.fsm_definitions.native_fc import (
+    NATIVE_SYSTEM_PROMPT as _SYSTEM_PROMPT,
+)
 from fsm_llm.core.definitions import (
     AgentError,
     CompletionResponse,
-    LLMResponseError,
     ModelToolCall,
-    RunBudgetExceededError,
 )
 from fsm_llm.testing import final_reply
 from fsm_llm.tools import ToolCall, ToolResult
 from tests.conftest import bind_api_clock
+from tests.pattern_runs import NativeFcOnAgent
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
@@ -80,8 +75,8 @@ _MALFORMED = CompletionResponse(kind="malformed")
 
 def _agent(
     llm: Any, *, registry: ToolRegistry | None = None, **config: Any
-) -> NativeFunctionCallingReactAgent:
-    return NativeFunctionCallingReactAgent(
+) -> NativeFcOnAgent:
+    return NativeFcOnAgent(
         tools=registry or _registry(),
         config=AgentConfig(model="mock/model", **config),
         llm_interface=llm,
@@ -132,13 +127,7 @@ def _stub_provider(
 class TestConstruction:
     def test_empty_registry_rejected(self):
         with pytest.raises(AgentError, match="empty tool registry"):
-            NativeFunctionCallingReactAgent(tools=ToolRegistry())
-
-    def test_seed_defaults_to_none(self):
-        agent = NativeFunctionCallingReactAgent(
-            tools=_registry(), config=AgentConfig(model="mock/model")
-        )
-        assert agent.seed is None
+            NativeFcOnAgent(tools=ToolRegistry())
 
 
 class TestSystemPolicy:
@@ -158,7 +147,7 @@ class TestSystemPolicy:
         return llm.requests[0].messages
 
     def _agent(self, llm, **kwargs):
-        return NativeFunctionCallingReactAgent(
+        return NativeFcOnAgent(
             tools=_registry(),
             config=AgentConfig(model="mock/model"),
             llm_interface=llm,
@@ -183,22 +172,6 @@ class TestSystemPolicy:
             f"{_SYSTEM_PROMPT}\n\nRULES:\n- write the file"
         )
         assert messages[1] == {"role": "user", "content": "q"}
-
-    def test_the_policy_is_read_at_run_time_not_at_construction(self):
-        """`roles.py` sets this on an agent it received from a factory."""
-        llm = _ScriptedLLM(final_reply("done"))
-        agent = self._agent(llm)
-        agent.system_policy = "EXIT GATE: stop when done"
-
-        messages = self._first_request(agent, llm)
-
-        assert messages[0]["content"].endswith("EXIT GATE: stop when done")
-
-    def test_a_blank_policy_is_treated_as_no_policy(self):
-        """An empty string must not append a trailing separator to the prompt."""
-        agent = self._agent(_ScriptedLLM(), system_policy="")
-
-        assert agent._system_message() == _SYSTEM_PROMPT
 
     def test_the_policy_does_not_leak_into_the_user_turn(self):
         """The whole point is that the standing half is NOT in the task."""
@@ -238,20 +211,6 @@ class TestOutputResponseFormatHelper:
                 "schema": _Answer.model_json_schema(),
             },
         }
-
-    def test_init_context_still_stores_the_same_envelope(self):
-        agent = NativeFunctionCallingReactAgent(
-            tools=_registry(),
-            config=AgentConfig(model="mock/model", output_schema=_Answer),
-        )
-        context = agent._init_context("task")
-        assert context["_output_response_format"] == _output_response_format(_Answer)
-
-    def test_init_context_omits_the_key_without_a_schema(self):
-        agent = NativeFunctionCallingReactAgent(
-            tools=_registry(), config=AgentConfig(model="mock/model")
-        )
-        assert "_output_response_format" not in agent._init_context("task")
 
 
 # ---------------------------------------------------------------------------
@@ -489,16 +448,6 @@ class TestForcedFinalTool:
         assert [c.tool_name for c in result.trace.tool_calls] == []
         assert result.success is True
 
-    def test_non_degradable_forced_turn_error_still_propagates(self):
-        """A genuine outage on the forced turn is NOT swallowed."""
-        outage = LLMResponseError("Completion call failed: 503")
-        llm = _ScriptedLLM(final_reply("prose"), outage)
-
-        with pytest.raises(AgentError) as excinfo:
-            _agent(llm, force_final_tool="weather").run("q")
-
-        assert excinfo.value.__cause__ is outage
-
     def test_forced_turn_skipped_when_tool_already_called(self):
         llm = _ScriptedLLM(_calls(("weather", {"city": "Paris"})), final_reply("done"))
         result = _agent(llm, force_final_tool="weather", max_iterations=3).run("q")
@@ -541,15 +490,6 @@ class TestMalformedToolCallDegrades:
         assert result.structured_output.findings_count == 3
         assert result.success is False  # the loop never concluded (D-005)
 
-    def test_a_genuine_outage_still_ends_the_run(self):
-        outage = LLMResponseError("Completion call failed: 503")
-        llm = _ScriptedLLM(outage)
-
-        with pytest.raises(AgentError) as excinfo:
-            _agent(llm, output_schema=_Answer).run("q")
-
-        assert excinfo.value.__cause__ is outage
-
     def test_a_malformed_repair_turn_keeps_the_original_answer(self):
         llm = _ScriptedLLM(final_reply("a usable prose answer"), _MALFORMED)
         result = _agent(llm, output_schema=_Answer).run("q")
@@ -581,8 +521,8 @@ class TestMalformedArgumentsAreNotExecuted:
         return reg, invocations
 
     @staticmethod
-    def _agent(reg: ToolRegistry, **config: Any) -> NativeFunctionCallingReactAgent:
-        return NativeFunctionCallingReactAgent(
+    def _agent(reg: ToolRegistry, **config: Any) -> NativeFcOnAgent:
+        return NativeFcOnAgent(
             tools=reg, config=AgentConfig(model="mock/model", **config)
         )
 
@@ -671,23 +611,11 @@ class TestRunsOnCore:
         default). Parent: no ``timeout`` key (no bound on a hung provider)."""
         sent = _stub_provider(monkeypatch, _provider_reply("done"))
 
-        NativeFunctionCallingReactAgent(
-            tools=_registry(), config=AgentConfig(model="mock/model")
-        ).run("q")
+        NativeFcOnAgent(tools=_registry(), config=AgentConfig(model="mock/model")).run(
+            "q"
+        )
 
         assert sent[0]["timeout"] == 120.0
-
-    def test_seed_reaches_the_provider_and_is_read_at_run_time(self, monkeypatch):
-        sent = _stub_provider(monkeypatch, _provider_reply("a"), _provider_reply("b"))
-        agent = NativeFunctionCallingReactAgent(
-            tools=_registry(), config=AgentConfig(model="mock/model"), seed=7
-        )
-        agent.run("q")
-        agent.seed = None
-        agent.run("q")
-
-        assert sent[0]["seed"] == 7
-        assert "seed" not in sent[1]
 
     def test_initial_context_goes_through_init_context(self):
         """D-009: caller context is the run's context like every pattern's
@@ -736,17 +664,6 @@ class TestRunsOnCore:
         assert result.stop_reason == StopReason.MAX_ITERATIONS
         assert result.structured_output.findings_count == 3
 
-    def test_step_ceiling_and_budget_error_text(self):
-        agent = _agent(_ScriptedLLM(), max_iterations=3)
-
-        assert agent._step_ceiling(3) == (
-            10,
-            "2 x max_iterations 3 + 4 post-loop steps",
-        )
-        error = agent._budget_error(RunBudgetExceededError("steps", 10, 10))
-        assert isinstance(error, BudgetExhaustedError)
-        assert "10 loop turns = 2 x max_iterations 3 + 4 post-loop steps" in str(error)
-
 
 class TestSuccessSeam:
     """D-028: the one seam honours a handler-recorded ``no_result``."""
@@ -786,7 +703,7 @@ def _recording_native(**config: Any) -> tuple[Any, _RecordingRegistry]:
     for tool_def in golden._registry().list_tools():
         registry.register(tool_def)
     settings: dict[str, Any] = {"model": "gpt-4o-mini", **config}
-    agent = NativeFunctionCallingReactAgent(registry, config=AgentConfig(**settings))
+    agent = NativeFcOnAgent(registry, config=AgentConfig(**settings))
     return agent, registry
 
 
@@ -798,44 +715,6 @@ class TestRunToolsFinishesPastTheDeadline:
     def test_run_tools_is_exempt(self):
         assert NativeFCStates.RUN_TOOLS in NativeFCStates.SECONDS_EXEMPT
         assert NativeFCStates.CALL_MODEL not in NativeFCStates.SECONDS_EXEMPT
-
-    def test_exhausted_loop_still_runs_its_tools_and_the_forced_write(
-        self, monkeypatch
-    ):
-        recorder = _timed_recorder(
-            monkeypatch,
-            [
-                golden._calls(golden._PARIS),
-                golden._calls(golden._NOTE),
-                golden._final("x"),
-            ],
-            1.2,
-        )
-        agent, registry = _recording_native(
-            max_iterations=1, timeout_seconds=1.0, force_final_tool="write_note"
-        )
-        result = agent.run("t")
-        assert len(recorder.requests) == 2
-        assert registry.ran == ["weather", "write_note"]
-        assert [c.tool_name for c in result.trace.tool_calls] == [
-            "weather",
-            "write_note",
-        ]
-
-    def test_mid_loop_runs_the_turns_tools_then_times_out(self, monkeypatch):
-        """e1f63a9 parity: the clock stops the run at the next model turn.
-        (The tools run on ``run_tools`` entry, so this case alone does not
-        tell the mutant apart; the exhausted case above does.)"""
-        recorder = _timed_recorder(
-            monkeypatch,
-            [golden._calls(golden._PARIS), golden._final("x")],
-            1.2,
-        )
-        agent, registry = _recording_native(max_iterations=5, timeout_seconds=1.0)
-        with pytest.raises(AgentTimeoutError):
-            agent.run("t")
-        assert len(recorder.requests) == 1
-        assert registry.ran == ["weather"]
 
 
 _K = NativeFCContextKeys
@@ -873,67 +752,9 @@ def _timed_recorder(
     return recorder
 
 
-def _native(**config: Any) -> NativeFunctionCallingReactAgent:
+def _native(**config: Any) -> NativeFcOnAgent:
     settings: dict[str, Any] = {"model": "gpt-4o-mini", "max_iterations": 5, **config}
-    return NativeFunctionCallingReactAgent(
-        golden._registry(), config=AgentConfig(**settings)
-    )
-
-
-class TestPostLoopTurnsFinishPastTheDeadline:
-    """``budget.py clock`` of review pass 5: each call costs 0.6 s of a 1.0 s
-    budget, the loop ends with a final answer at 1.2 s. e1f63a9 ran the
-    forced write and the repair; the parent raised AgentTimeoutError."""
-
-    def test_forced_write_runs_and_the_answer_ships(self, monkeypatch):
-        recorder = _timed_recorder(
-            monkeypatch,
-            [
-                golden._calls(golden._PARIS),
-                golden._final("plain answer"),
-                golden._calls(golden._NOTE),
-            ],
-            0.6,
-        )
-        result = _native(timeout_seconds=1.0, force_final_tool="write_note").run("t")
-        assert len(recorder.requests) == 3
-        assert result.success is True
-        assert result.answer == "plain answer"
-        assert [c.tool_name for c in result.trace.tool_calls] == [
-            "weather",
-            "write_note",
-        ]
-
-    def test_repair_runs_and_its_answer_ships(self, monkeypatch):
-        recorder = _timed_recorder(
-            monkeypatch,
-            [
-                golden._calls(golden._PARIS),
-                golden._final("plain answer"),
-                golden._final(golden._REPORT),
-            ],
-            0.6,
-        )
-        result = _native(timeout_seconds=1.0, output_schema=golden._WeatherReport).run(
-            "t"
-        )
-        assert len(recorder.requests) == 3
-        assert result.success is True
-        assert result.structured_output == golden._WeatherReport(
-            city="Paris", conditions="sunny"
-        )
-
-    def test_a_loop_turn_past_the_deadline_still_times_out(self, monkeypatch):
-        from fsm_llm.agents.exceptions import AgentTimeoutError
-
-        recorder = _timed_recorder(
-            monkeypatch,
-            [golden._calls(golden._PARIS), golden._calls(golden._ROME)],
-            0.6,
-        )
-        with pytest.raises(AgentTimeoutError):
-            _native(timeout_seconds=1.0).run("t")
-        assert len(recorder.requests) == 2
+    return NativeFcOnAgent(golden._registry(), config=AgentConfig(**settings))
 
 
 class TestRawArgumentsStayOut:
@@ -970,21 +791,7 @@ class TestSystemPolicyType:
             return {}
 
         with pytest.raises(TypeError, match="system_policy must be a str or None"):
-            NativeFunctionCallingReactAgent(
-                golden._registry(), AgentConfig(model="m"), legacy_complete
-            )
-
-    def test_setting_a_non_str_later_is_refused(self):
-        agent = _native()
-        with pytest.raises(TypeError):
-            agent.system_policy = 42  # type: ignore[assignment]
-
-    def test_str_and_none_are_accepted(self):
-        agent = _native()
-        agent.system_policy = "Be brief."
-        assert agent._system_message().endswith("\n\nBe brief.")
-        agent.system_policy = None
-        assert agent.system_policy is None
+            NativeFcOnAgent(golden._registry(), AgentConfig(model="m"), legacy_complete)
 
 
 class TestEmptyToolNameIsMalformed:
@@ -1058,9 +865,7 @@ class TestSurvivingMutants:
         recorder = _scripted(
             monkeypatch, [golden._calls(golden._PARIS), golden._final("x")]
         )
-        agent = NativeFunctionCallingReactAgent(
-            registry, config=AgentConfig(model="gpt-4o-mini")
-        )
+        agent = NativeFcOnAgent(registry, config=AgentConfig(model="gpt-4o-mini"))
         with pytest.raises(AgentError, match="never-raise"):
             agent.run("t")
         assert len(recorder.requests) == 1

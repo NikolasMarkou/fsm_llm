@@ -34,14 +34,6 @@ from unittest import mock
 
 import pytest
 
-from fsm_llm.agents import (
-    DebateAgent,
-    EvaluatorOptimizerAgent,
-    PromptChainAgent,
-    ReactAgent,
-    ReflexionAgent,
-    REWOOAgent,
-)
 from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.base.agent import BaseAgent
 from fsm_llm.agents.base.outcome import TRACE_INPUT_OMITTED
@@ -62,6 +54,14 @@ from fsm_llm.tools import ToolRegistry
 from tests import handler_frozen as hf
 from tests import pattern_runs as runs
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
+from tests.pattern_runs import (
+    DebateOnAgent,
+    EvaluatorOptimizerOnAgent,
+    PromptChainOnAgent,
+    ReactOnAgent,
+    ReflexionOnAgent,
+    RewooOnAgent,
+)
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 from tests.test_fsm_llm_agents.test_graph_templates import _Shop
 from tests.test_fsm_llm_agents.test_pattern_agent import _envelope, _plain_doc
@@ -1101,9 +1101,9 @@ def _unused(
 def _limit_agent(name: str, model: Any) -> Any:
     config = AgentConfig(model="mock-model")
     if name == "debate":
-        return DebateAgent(config=config, llm_interface=model)
+        return DebateOnAgent(config=config, llm_interface=model)
     if name == "evaluator_optimizer":
-        return EvaluatorOptimizerAgent(
+        return EvaluatorOptimizerOnAgent(
             evaluation_fn=lambda *a: True, config=config, llm_interface=model
         )
     if name == "prompt_chain":
@@ -1113,8 +1113,10 @@ def _limit_agent(name: str, model: Any) -> Any:
             extraction_instructions="e",
             response_instructions="r",
         )
-        return PromptChainAgent(chain=[step], config=config, llm_interface=model)
-    cls = {"react": ReactAgent, "reflexion": ReflexionAgent, "rewoo": REWOOAgent}[name]
+        return PromptChainOnAgent(chain=[step], config=config, llm_interface=model)
+    cls = {"react": ReactOnAgent, "reflexion": ReflexionOnAgent, "rewoo": RewooOnAgent}[
+        name
+    ]
     return cls(tools=runs._tools(), config=config, llm_interface=model)
 
 

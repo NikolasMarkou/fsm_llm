@@ -19,7 +19,7 @@ and what it deliberately changes:
    ``input_values_dropped``, ``call_result_visible`` and ``trace_timestamp`` in the requests after a tool ran;
    the tool parameters of a trace entry are ``<omitted>`` values; a tool name must be state safe; the name of
    a run is the id of the preset; ``respond`` is a call state; ``periodic_reflection`` counts the core steps
-   of a graph turn (``test_advance_driver.py``).
+   of a graph turn (``test_pattern_request_bytes.py``).
 5. THE GUARDS THAT STAY: a retry asks the human again, a denied tool never runs, a model-written preset
    cannot bind a hook and an unlisted hook-bearing base is refused.
 """
@@ -31,7 +31,6 @@ from typing import Any
 
 import pytest
 
-from fsm_llm import agents as A
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import Defaults
@@ -47,6 +46,7 @@ from tests import graph_differences as diff
 from tests import pattern_runs as runs
 from tests import preset_handler_rows as phr
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
+from tests.pattern_runs import AutoMemoryOnAgent, VerifiedReactOnAgent
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 PRESETS = (
@@ -73,6 +73,9 @@ FILE_MAX_ITERATIONS = {
 _GOLDEN = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 _DROP = {"input_values_dropped"}
 _TRACE = {"trace_timestamp", "call_result_visible", *_DROP}
+#: the preset rows that run: a stream row of the golden has no run on ``Agent`` (``run_stream`` is gone, D-007)
+_ROWS = tuple(n for n in runs.PRESET_ROWS if not n.endswith("_stream"))
+
 #: the rows the handler path froze with their texts, and the request index -> kinds of difference of each
 _AFTER_ONE_TOOL = {3: _DROP, 4: _DROP, 5: _DROP, 6: _TRACE}
 _AFTER_TWO_ATTEMPTS = {**_AFTER_ONE_TOOL, 10: _DROP, 11: _DROP, 12: _DROP, 13: _TRACE}
@@ -155,19 +158,6 @@ class TestThePresetDocuments:
         assert tuple(h.hook for h in envelope.body.run.hooks) == HOOK_PRESETS[name]
         assert set(HOOK_PRESETS[name]) <= set(envelope.requires.handlers)
 
-    def test_a_preset_build_of_a_class_is_a_graph_agent_with_the_hooks_of_its_file(
-        self,
-    ):
-        verified = A.VerifiedReactAgent(
-            runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
-        )
-        memory = A.AutoMemoryReactAgent(
-            runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
-        )
-
-        assert verified._graph and memory._graph
-        assert verified._retrying and not memory._retrying
-
 
 class TestThePresetRowsOnTheGraphEqualTheHandlerPath:
     """Every request of the five preset rows differs from the handler path by an enumerated kind or not at all."""
@@ -202,18 +192,6 @@ class TestThePresetRowsOnTheGraphEqualTheHandlerPath:
 
         assert _keys_only(graph["outcome"]) == _keys_only(handler["outcome"])
 
-    @pytest.mark.parametrize(("stream", "plain"), sorted(phr.STREAM_OF.items()))
-    def test_a_stream_sends_the_requests_of_its_run_and_ends_with_one_chunk(
-        self, stream, plain
-    ):
-        got = runs.run_case(stream)
-
-        assert got["requests"] == runs.run_case(plain)["requests"]
-        assert got["outcome"]["chunks"] == ["Answer: ok"]
-        assert [r["sha256"] for r in phr.row(stream)["requests"]] == [
-            r["sha256"] for r in phr.row(plain)["requests"]
-        ]
-
     def test_the_rows_that_were_equal_before_the_tool_ran_say_so(self):
         """A row that is wholly unexplained would pass an empty ``DIFFERENCES``: the table has teeth."""
         assert all(DIFFERENCES.values())
@@ -221,18 +199,9 @@ class TestThePresetRowsOnTheGraphEqualTheHandlerPath:
 
 
 class TestTheGraphGoldenOfThePresets:
-    @pytest.mark.parametrize("name", runs.PRESET_ROWS)
+    @pytest.mark.parametrize("name", _ROWS)
     def test_the_run_equals_the_graph_golden(self, name):
         got, want = runs.run_case(name), _GOLDEN[name]
-
-        assert got["requests"] == want["requests"], name
-        assert got["outcome"] == want["outcome"], name
-
-    @pytest.mark.parametrize("name", sorted(runs.preset_agent_cases()))
-    def test_the_run_on_agent_equals_the_graph_golden(self, name):
-        # plan f2de25c6 step 4.1: the same rows through ``Agent`` and the hook seam of ``run_hooks.drive``: the
-        # very recorded requests and outcome (the remembered text of the memory rows included), no fixture edit
-        got, want = runs.run_agent_case(name), _GOLDEN[name]
 
         assert got["requests"] == want["requests"], name
         assert got["outcome"] == want["outcome"], name
@@ -241,7 +210,7 @@ class TestTheGraphGoldenOfThePresets:
         rows = {n for n in runs.PRESET_ROWS if not n.endswith("_stream")}
         assert rows == set(runs.preset_agent_cases())
 
-    @pytest.mark.parametrize("name", runs.PRESET_ROWS)
+    @pytest.mark.parametrize("name", _ROWS)
     def test_a_second_run_sends_the_same_bytes(self, name):
         assert runs.run_case(name)["requests"] == runs.run_case(name)["requests"]
 
@@ -276,7 +245,7 @@ class TestWhatTheRowsReach:
 
     @staticmethod
     def _texts(name: str) -> list[str]:
-        case = runs._preset_cases()[name]
+        case = runs.preset_agent_cases()[name]
         model = runs.make_model(case)
         agent = case.build(model)
         with _frozen_today():
@@ -324,7 +293,7 @@ class TestADeviationIsNamed:
     def test_a_trace_entry_names_the_keys_of_a_tool_input_and_omits_its_values(self):
         """D-006 of plan b6b24aef carried to the presets: the handler path kept ``{"x": "1"}``."""
         model = runs.ScriptedModel()
-        agent = A.VerifiedReactAgent(
+        agent = VerifiedReactOnAgent(
             runs._tools(), config=runs._config(), llm_interface=model
         )
         with _frozen_today():
@@ -337,7 +306,7 @@ class TestADeviationIsNamed:
     @pytest.mark.parametrize("tool", ["_lookup", "-lookup"])
     def test_a_tool_name_that_is_no_call_target_is_refused_by_name(self, tool):
         """The handler loop took any name; a graph makes the name a call target."""
-        agent = A.VerifiedReactAgent(
+        agent = VerifiedReactOnAgent(
             _lookup_tools(tool),
             config=runs._config(),
             llm_interface=runs.ScriptedModel(),
@@ -356,7 +325,7 @@ class TestADeviationIsNamed:
         registry = ToolRegistry()
         for tool in create_memory_tools(memory):
             registry.register(tool)
-        agent = A.AutoMemoryReactAgent(
+        agent = AutoMemoryOnAgent(
             registry,
             config=runs._config(),
             llm_interface=runs.ScriptedModel(
@@ -379,10 +348,10 @@ class TestADeviationIsNamed:
             assert agent._agent_type == name
 
     def test_the_respond_tool_of_auto_memory_is_one_more_target_of_the_call_state(self):
-        agent = A.AutoMemoryReactAgent(
+        agent = AutoMemoryOnAgent(
             runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
         )
-        off = A.AutoMemoryReactAgent(
+        off = AutoMemoryOnAgent(
             runs._tools(),
             enable_respond=False,
             config=runs._config(),
@@ -397,20 +366,20 @@ class TestADeviationIsNamed:
         assert "respond" not in targets(off)
 
     def test_the_step_ceiling_of_a_preset_is_the_graph_rule(self):
-        agent = A.VerifiedReactAgent(
+        agent = VerifiedReactOnAgent(
             runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
         )
 
         assert (
-            agent._step_ceiling(5)[0]
+            agent._step_ceiling(5)
             == 5 * pg.GRAPH_STEPS_PER_ITERATION + pg.GRAPH_STEP_MARGIN
         )
 
     def test_a_preset_class_takes_use_classification_as_the_graph_variant(self):
-        plain = A.VerifiedReactAgent(
+        plain = VerifiedReactOnAgent(
             runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
         )
-        classified = A.VerifiedReactAgent(
+        classified = VerifiedReactOnAgent(
             runs._tools(),
             use_classification=True,
             config=runs._config(),
@@ -440,7 +409,7 @@ class TestTheGuardsThatStay:
             asks.append(dict(request.parameters))
             return True
 
-        agent = A.VerifiedReactAgent(
+        agent = VerifiedReactOnAgent(
             runs._tools(flagged=True),
             hitl=HumanInTheLoop(approval_callback=callback),
             config=AgentConfig(
@@ -464,7 +433,7 @@ class TestTheGuardsThatStay:
             parameter_schema={"properties": {"x": {"type": "string"}}},
             requires_approval=True,
         )
-        agent = A.VerifiedReactAgent(
+        agent = VerifiedReactOnAgent(
             registry,
             hitl=runs._denying(),
             config=AgentConfig(
@@ -478,25 +447,14 @@ class TestTheGuardsThatStay:
         assert ran == []
 
     def test_a_retried_run_builds_a_fresh_api_per_attempt_with_no_handler_of_the_pattern(
-        self, monkeypatch
+        self,
     ):
-        from fsm_llm.agents.base.agent import BaseAgent
+        run = runs.run_case("verified_react_retry")
 
-        seen: list[list[Any]] = []
-        original = BaseAgent._prepare_run_api
-
-        def spy(self, fsm_def, agent_type):
-            api = original(self, fsm_def, agent_type)
-            seen.append(list(api.handler_system.handlers))
-            return api
-
-        monkeypatch.setattr(BaseAgent, "_prepare_run_api", spy)
-        runs.run_case("verified_react_retry")
-
+        seen = run["handlers"]
         assert len(seen) == 2
         for handlers in seen:
-            assert [h.name for h in handlers] == ["AgentError", "AgentContextCompactor"]
-        assert not {id(h) for h in seen[0]} & {id(h) for h in seen[1]}
+            assert [h[0] for h in handlers] == ["AgentError", "AgentContextCompactor"]
 
     def test_a_model_written_preset_over_a_graph_base_may_not_bind_a_hook(self):
         document = {

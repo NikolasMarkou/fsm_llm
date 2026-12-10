@@ -10,7 +10,6 @@ from fsm_llm.agents.constants import (
     PromptChainStates,
 )
 from fsm_llm.agents.definitions import AgentConfig, ChainStep
-from fsm_llm.agents.prompt_chain import PromptChainAgent
 from fsm_llm.core.definitions import (
     AgentError,
     FieldExtractionRequest,
@@ -21,6 +20,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from tests.pattern_fsms import build_prompt_chain_fsm
+from tests.pattern_runs import PromptChainOnAgent
 
 
 def _make_step(step_id: str, name: str, validation_fn=None) -> ChainStep:
@@ -107,57 +107,28 @@ class TestChainStepModel:
 class TestPromptChainCreation:
     """Tests for PromptChainAgent initialization."""
 
-    def test_create_with_valid_chain(self):
-        chain = _make_chain(3)
-        agent = PromptChainAgent(chain=chain)
-        assert len(agent.chain) == 3
-        assert agent.config is not None
-
-    def test_create_with_single_step(self):
-        chain = [_make_step("only", "Only step")]
-        agent = PromptChainAgent(chain=chain)
-        assert len(agent.chain) == 1
-
     def test_create_with_empty_chain_raises(self):
         with pytest.raises(AgentError, match=ErrorMessages.EMPTY_CHAIN):
-            PromptChainAgent(chain=[])
+            PromptChainOnAgent(chain=[])
 
     def test_create_with_custom_config(self):
         config = AgentConfig(max_iterations=20, model="gpt-4o-mini")
         chain = _make_chain(2)
-        agent = PromptChainAgent(chain=chain, config=config)
+        agent = PromptChainOnAgent(chain=chain, config=config)
         assert agent.config.max_iterations == 20
         assert agent.config.model == "gpt-4o-mini"
 
-    def test_default_config(self):
-        chain = _make_chain(2)
-        agent = PromptChainAgent(chain=chain)
-        assert agent.config.max_iterations == 10
-        assert agent.config.temperature == 0.5
-
     def test_has_run_method(self):
         chain = _make_chain(2)
-        agent = PromptChainAgent(chain=chain)
+        agent = PromptChainOnAgent(chain=chain)
         assert hasattr(agent, "run")
         assert callable(agent.run)
-
-    def test_chain_is_copied(self):
-        """Agent should store its own copy of the chain list."""
-        chain = _make_chain(2)
-        agent = PromptChainAgent(chain=chain)
-        chain.append(_make_step("extra", "Extra"))
-        assert len(agent.chain) == 2
 
     def test_no_tool_registry_needed(self):
         """PromptChainAgent does not require a ToolRegistry."""
         chain = _make_chain(2)
-        agent = PromptChainAgent(chain=chain)
+        agent = PromptChainOnAgent(chain=chain)
         assert agent.tools is None
-
-    def test_stores_api_kwargs(self):
-        chain = _make_chain(1)
-        agent = PromptChainAgent(chain=chain, some_kwarg="value")
-        assert agent._api_kwargs == {"some_kwarg": "value"}
 
     def test_config_override_works(self):
         config = AgentConfig(
@@ -167,7 +138,7 @@ class TestPromptChainCreation:
             temperature=0.9,
         )
         chain = _make_chain(2)
-        agent = PromptChainAgent(chain=chain, config=config)
+        agent = PromptChainOnAgent(chain=chain, config=config)
         assert agent.config.model == "gpt-4"
         assert agent.config.max_iterations == 15
         assert agent.config.timeout_seconds == 60.0
@@ -355,14 +326,14 @@ class TestPromptChainAnswer:
     # model bulk reply ever wrote it.
     def test_extract_answer_ignores_a_final_answer_key(self):
         chain = _make_chain(2)
-        agent = PromptChainAgent(chain=chain)
+        agent = PromptChainOnAgent(chain=chain)
         context = {ContextKeys.FINAL_ANSWER: "A planted final answer"}
         answer = agent._extract_answer(context, ["The reply of the final state."])
         assert answer == "The reply of the final state."
 
     def test_extract_answer_from_chain_results(self):
         chain = _make_chain(2)
-        agent = PromptChainAgent(chain=chain)
+        agent = PromptChainOnAgent(chain=chain)
         context = {
             ContextKeys.CHAIN_RESULTS: ["Step 0 result", "The last step result text"]
         }
@@ -371,14 +342,14 @@ class TestPromptChainAnswer:
 
     def test_extract_answer_fallback_to_response(self):
         chain = _make_chain(2)
-        agent = PromptChainAgent(chain=chain)
+        agent = PromptChainOnAgent(chain=chain)
         context = {}
         answer = agent._extract_answer(context, ["", "A valid long response here"])
         assert answer == "A valid long response here"
 
     def test_extract_answer_default(self):
         chain = _make_chain(2)
-        agent = PromptChainAgent(chain=chain)
+        agent = PromptChainOnAgent(chain=chain)
         answer = agent._extract_answer({}, ["", ""])
         assert "could not" in answer.lower()
 
@@ -415,7 +386,7 @@ class TestShortAnswer:
 
     @pytest.mark.parametrize("value", ["Paris", "42", "Yes"])
     def test_a_short_last_result_ships_as_the_answer(self, value: str):
-        agent = PromptChainAgent(
+        agent = PromptChainOnAgent(
             chain=_make_chain(2),
             config=AgentConfig(max_iterations=10, timeout_seconds=30.0),
             llm_interface=_ShortChainLLM(value),
@@ -425,13 +396,13 @@ class TestShortAnswer:
         assert result.success is True
 
     def test_a_whitespace_result_falls_through_to_the_reply(self):
-        agent = PromptChainAgent(chain=_make_chain(2))
+        agent = PromptChainOnAgent(chain=_make_chain(2))
         answer = agent._extract_answer(
             {ContextKeys.CHAIN_RESULTS: ["   "]}, ["A real reply."]
         )
         assert answer == "A real reply."
 
     def test_an_empty_run_still_ends_on_the_failure_sentence(self):
-        agent = PromptChainAgent(chain=_make_chain(2))
+        agent = PromptChainOnAgent(chain=_make_chain(2))
         answer = agent._extract_answer({ContextKeys.CHAIN_RESULTS: [" "]}, [" "])
         assert answer == "Agent could not determine an answer."

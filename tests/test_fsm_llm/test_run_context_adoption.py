@@ -288,10 +288,9 @@ class _Rig:
         self.pr = pr
 
     def agent(self, tools: Any = None, **kw: Any) -> Any:
-        from fsm_llm import agents as A
 
         kw.setdefault("config", self.pr._config())
-        return A.ReactAgent(tools or _agent_tools(), context=self.ctx, **kw)
+        return ReactOnAgent(tools or _agent_tools(), context=self.ctx, **kw)
 
     def types(self) -> list[str]:
         return rig.event_types(self.log)
@@ -348,12 +347,11 @@ class TestAgentUnderContext:
     def test_a_greeting_is_not_spent_on_a_cancelled_context(
         self, tmp_path: Path
     ) -> None:
-        from fsm_llm import agents as A
         from fsm_llm.engine.context import RunCancelledError
 
         r = _Rig(tmp_path)
         r.ctx.cancel.cancel()
-        chain = A.PromptChainAgent(r.pr._chain(), config=r.pr._config(), context=r.ctx)
+        chain = PromptChainOnAgent(r.pr._chain(), config=r.pr._config(), context=r.ctx)
         with pytest.raises(RunCancelledError):
             chain.run(r.pr._TASK)
         assert r.model.log == []
@@ -501,17 +499,17 @@ class TestAgentUnderContext:
 
         r = _Rig(tmp_path)
         with pytest.raises(ValueError, match="max_iterations"):
-            A.ReactAgent(
+            ReactOnAgent(
                 _agent_tools(), config=r.pr._config(), context=RunContext(max_steps=5)
             )
         with pytest.raises(TypeError, match="RunContext, got dict"):
-            A.ReactAgent(_agent_tools(), config=r.pr._config(), context={"a": 1})
+            ReactOnAgent(_agent_tools(), config=r.pr._config(), context={"a": 1})
         for cls, args in (
             (
                 A.SwarmAgent,
                 (
                     {
-                        "a": A.ReactAgent(
+                        "a": ReactOnAgent(
                             _agent_tools(), config=r.pr._config(), llm_interface=r.model
                         )
                     },
@@ -539,7 +537,6 @@ class TestAgentUnderContext:
     def test_a_factory_is_called_once_per_agent_not_per_run(
         self, tmp_path: Path
     ) -> None:
-        from fsm_llm import agents as A
         from fsm_llm.engine.context import RunContext
         from tests import pattern_runs as pr
 
@@ -549,7 +546,7 @@ class TestAgentUnderContext:
             made.append(pr.ScriptedModel())
             return made[-1]
 
-        agent = A.ReactAgent(
+        agent = ReactOnAgent(
             _agent_tools(), config=pr._config(), context=RunContext(llm_factory=factory)
         )
         agent.run(pr._TASK)
@@ -566,12 +563,11 @@ class TestAgentUnderContext:
 
     def test_no_model_anywhere_is_the_usual_refusal(self) -> None:
         """Invariant 5: a context that names no interface invents none."""
-        from fsm_llm import agents as A
         from fsm_llm.core.definitions import ModelNotConfiguredError
         from fsm_llm.engine.context import RunContext
 
         with pytest.raises(ModelNotConfiguredError):
-            A.ReactAgent(_agent_tools(), context=RunContext())
+            ReactOnAgent(_agent_tools(), context=RunContext())
 
     def test_a_standalone_pattern_file_reads_the_interface_of_the_context(
         self, tmp_path: Path
@@ -613,28 +609,26 @@ class TestAgentUnderContext:
             kw = {"config": pr._config(), "context": ctx}
             t = pr._tools(many=True)
             return {
-                "ReactAgent": A.ReactAgent(t, **kw),
-                "ReflexionAgent": A.ReflexionAgent(t, **kw),
-                "REWOOAgent": A.REWOOAgent(t, **kw),
-                "DebateAgent": A.DebateAgent(**kw),
-                "PlanExecuteAgent": A.PlanExecuteAgent(t, **kw),
-                "PromptChainAgent": A.PromptChainAgent(pr._chain(), **kw),
-                "EvaluatorOptimizerAgent": A.EvaluatorOptimizerAgent(pr._passing, **kw),
-                "MakerCheckerAgent": A.MakerCheckerAgent("make it", "check it", **kw),
-                "OrchestratorAgent": A.OrchestratorAgent(
+                "ReactAgent": ReactOnAgent(t, **kw),
+                "ReflexionAgent": ReflexionOnAgent(t, **kw),
+                "REWOOAgent": RewooOnAgent(t, **kw),
+                "DebateAgent": DebateOnAgent(**kw),
+                "PlanExecuteAgent": PlanExecuteOnAgent(t, **kw),
+                "PromptChainAgent": PromptChainOnAgent(pr._chain(), **kw),
+                "EvaluatorOptimizerAgent": EvaluatorOptimizerOnAgent(pr._passing, **kw),
+                "MakerCheckerAgent": MakerCheckerOnAgent("make it", "check it", **kw),
+                "OrchestratorAgent": OrchestratorOnAgent(
                     worker_factory=lambda sub: A.AgentResult(answer="done"), **kw
                 ),
-                "ParallelReactAgent": A.ParallelReactAgent(t, **kw),
-                "ADaPTAgent": A.ADaPTAgent(t, **kw),
-                "SelfConsistencyAgent": A.SelfConsistencyAgent(**kw),
-                "VerifiedReactAgent": A.VerifiedReactAgent(t, **kw),
-                "AutoMemoryReactAgent": A.AutoMemoryReactAgent(
+                "ParallelReactAgent": ParallelReactOnAgent(t, **kw),
+                "ADaPTAgent": AdaptOnAgent(t, **kw),
+                "SelfConsistencyAgent": SelfConsistencyOnAgent(**kw),
+                "VerifiedReactAgent": VerifiedReactOnAgent(t, **kw),
+                "AutoMemoryReactAgent": AutoMemoryOnAgent(
                     t, memory=pr._memory_store(), **kw
                 ),
-                "NativeFunctionCallingReactAgent": A.NativeFunctionCallingReactAgent(
-                    t, **kw
-                ),
-                "ReasoningReactAgent": A.ReasoningReactAgent(t, **kw),
+                "NativeFunctionCallingReactAgent": NativeFcOnAgent(t, **kw),
+                "ReasoningReactAgent": ReasoningReactOnAgent(t, **kw),
                 "PatternAgent": PatternAgent(load_envelope("summarize"), tools=t, **kw),
             }
 
@@ -677,11 +671,10 @@ class TestAgentUnderContext:
         self, tmp_path: Path
     ) -> None:
         """The inner solve takes the adopted interface and log."""
-        from fsm_llm import agents as A
         from tests import pattern_runs as pr
 
         r = _Rig(tmp_path)
-        agent = A.ReasoningReactAgent(pr._tools(), config=pr._config(), context=r.ctx)
+        agent = ReasoningReactOnAgent(pr._tools(), config=pr._config(), context=r.ctx)
         assert agent._api_kwargs["llm_interface"] is r.model
         assert agent._solve_context.llm_interface is r.model
         assert agent._solve_context.event_log is r.log
@@ -1057,10 +1050,9 @@ class TestReasoningReactUnderContext:
         return Both
 
     def _agent(self, ctx: Any) -> Any:
-        from fsm_llm import agents as A
         from tests import pattern_runs as pr
 
-        return A.ReasoningReactAgent(pr._tools(), config=pr._config(), context=ctx)
+        return ReasoningReactOnAgent(pr._tools(), config=pr._config(), context=ctx)
 
     def test_the_context_reaches_the_inner_solve(self) -> None:
         """Kills: the context not forwarded (the inner solve runs unhooked)."""
@@ -1251,6 +1243,25 @@ class TestEveryRunLoopPassesTheHook:
 import asyncio
 import threading
 
+from tests.pattern_runs import (
+    AdaptOnAgent,
+    AutoMemoryOnAgent,
+    DebateOnAgent,
+    EvaluatorOptimizerOnAgent,
+    MakerCheckerOnAgent,
+    NativeFcOnAgent,
+    OrchestratorOnAgent,
+    ParallelReactOnAgent,
+    PlanExecuteOnAgent,
+    PromptChainOnAgent,
+    ReactOnAgent,
+    ReasoningReactOnAgent,
+    ReflexionOnAgent,
+    RewooOnAgent,
+    SelfConsistencyOnAgent,
+    VerifiedReactOnAgent,
+)
+
 #: the steps of each runner under the rig below (agent: react; solve: the deductive solve, its
 #: classifier frame included; workflow: prep and call, then the child FSM `a -> b -> c`)
 # the agent is the graph react (nine steps: start, think, select, the call state twice, tool_ran, recorded,
@@ -1317,7 +1328,6 @@ class _Three:
         path_log: bool = False,
         **context: Any,
     ) -> None:
-        from fsm_llm import agents as A
         from fsm_llm.core.names import NameRegistry
         from fsm_llm.engine.executables import ExecutableRegistry
         from fsm_llm.runtime import EventLog
@@ -1366,7 +1376,7 @@ class _Three:
             registry=registry,
             **context,
         )
-        self.agent = A.ReactAgent(
+        self.agent = ReactOnAgent(
             _agent_tools(on_call=on_tool), config=pr._config(), context=self.ctx
         )
         self.apis: list[Any] = []
@@ -1809,12 +1819,11 @@ class TestNoGrant:
     def test_the_approver_spy_fires_for_an_agent_that_holds_the_approver(self) -> None:
         """The negative control: the detector of the row below is able to FAIL (the same two
         spies on an agent's OWN ``hitl`` are consulted)."""
-        from fsm_llm.agents.react import ReactAgent
         from fsm_llm.policy import HumanInTheLoop
         from tests import pattern_runs as pr
 
         asked: list[str] = []
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             _agent_tools(flagged=True),
             config=pr._config(),
             llm_interface=pr.ScriptedModel(),

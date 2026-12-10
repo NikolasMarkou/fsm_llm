@@ -25,6 +25,7 @@ from fsm_llm.logging import enable_library_logging, logger
 from fsm_llm.policy import ApprovalRequest
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry
+from tests.pattern_runs import ReasoningReactOnAgent
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
 
@@ -74,7 +75,6 @@ def _solved(answer):
 def _reason_run(**solve):
     """One graph run in which the model picks ``reason``; the solve is a double."""
     from fsm_llm.agents.definitions import AgentConfig
-    from fsm_llm.agents.reasoning_react import ReasoningReactAgent
 
     llm = PromptGroundedLLM(
         facts={
@@ -84,7 +84,7 @@ def _reason_run(**solve):
         },
         default_response="Done.",
     )
-    agent = ReasoningReactAgent(
+    agent = ReasoningReactOnAgent(
         tools=ToolRegistry(),
         config=AgentConfig(max_iterations=4, model="mock/model"),
         llm_interface=llm,

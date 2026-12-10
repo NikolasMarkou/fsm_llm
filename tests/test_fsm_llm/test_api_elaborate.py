@@ -24,6 +24,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.api.stack import ContextMergeStrategy
 from fsm_llm.llm import LLMInterface
+from tests.pattern_runs import ReactOnAgent
 from tests.test_fsm_llm.support import configure_mock_extract_field
 
 # ======================================================================
@@ -1422,7 +1423,7 @@ class TestHistoryWindowFollowsMaxHistorySize:
         assert _converse_twelve_turns(api, llm) == _PARENT_DEFAULT_PROMPT
 
     def test_agent_config_max_history_size_reaches_the_prompt(self):
-        from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry
+        from fsm_llm.agents import AgentConfig, ToolRegistry
         from fsm_llm.testing import MockLLM2Interface
 
         def echo(query: str) -> str:
@@ -1432,10 +1433,10 @@ class TestHistoryWindowFollowsMaxHistorySize:
         registry = ToolRegistry()
         registry.register_function(echo, name="echo", description="Echo the query")
         llm = MockLLM2Interface()
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             tools=registry,
             config=AgentConfig(max_history_size=20),
             llm_interface=llm,
         )
-        api = agent._create_api(_LOOP_FSM)
+        api = agent.agent._create_api(_LOOP_FSM)
         assert _shown_messages(_converse_twelve_turns(api, llm)) == 20

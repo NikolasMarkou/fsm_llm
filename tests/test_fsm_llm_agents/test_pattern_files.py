@@ -177,7 +177,7 @@ class TestImportingTheAgentsPackageIsLazy:
             "import fsm_llm.agents\n"
             "for name in ('fsm_llm.agents.pattern_files', 'fsm_llm.agents.executables'):\n"
             "    assert name not in sys.modules, name\n"
-            "fsm_llm.agents.ReactAgent  # the class is there; the file is read on the first agent\n"
+            "fsm_llm.agents.Agent  # the class is there; the file is read on the first agent\n"
         )
         done = subprocess.run(
             [sys.executable, "-I", "-c", code],
@@ -195,7 +195,7 @@ class TestImportingTheAgentsPackageIsLazy:
             "import fsm_llm.agents as a\n"
             "from fsm_llm.tools import ToolRegistry\n"
             "r = ToolRegistry(); r.register_function(lambda p: 'ok', name='t', description='d')\n"
-            "a.ReactAgent(r, llm_interface=object())\n"
+            "a.Agent('react', r, llm_interface=object())\n"
             "assert 'fsm_llm.agents.pattern_files' in sys.modules\n"
             "assert 'fsm_llm.agents.executables' not in sys.modules\n"
         )

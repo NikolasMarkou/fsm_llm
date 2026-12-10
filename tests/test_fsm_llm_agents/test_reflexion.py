@@ -15,8 +15,6 @@ from fsm_llm.agents.definitions import (
     AgentConfig,
     EvaluationResult,
 )
-from fsm_llm.agents.react import ReactAgent
-from fsm_llm.agents.reflexion import ReflexionAgent
 from fsm_llm.core.definitions import (
     AgentError,
     DataExtractionResponse,
@@ -30,6 +28,7 @@ from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_reflexion_fsm
+from tests.pattern_runs import ReactOnAgent, ReflexionOnAgent
 from tests.test_fsm_llm_agents.support import (
     _make_registry,
 )
@@ -44,7 +43,7 @@ class TestReflexionAgentCreation:
 
     def test_create_with_tools(self):
         registry = _make_registry()
-        agent = ReflexionAgent(tools=registry)
+        agent = ReflexionOnAgent(tools=registry)
         assert agent.tools is registry
         assert agent.config is not None
         assert agent.hitl is None
@@ -52,39 +51,18 @@ class TestReflexionAgentCreation:
     def test_create_with_config(self):
         registry = _make_registry()
         config = AgentConfig(max_iterations=5, model="gpt-4o-mini")
-        agent = ReflexionAgent(tools=registry, config=config)
+        agent = ReflexionOnAgent(tools=registry, config=config)
         assert agent.config.max_iterations == 5
         assert agent.config.model == "gpt-4o-mini"
 
     def test_create_empty_registry_raises(self):
         registry = ToolRegistry()
         with pytest.raises(AgentError, match="empty tool registry"):
-            ReflexionAgent(tools=registry)
-
-    def test_create_default_config(self):
-        registry = _make_registry()
-        agent = ReflexionAgent(tools=registry)
-        assert isinstance(agent.config, AgentConfig)
-        assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
-
-    def test_evaluation_fn_is_refused_by_name(self):
-        """Plan b6b24aef D-002: the evaluation is the model's own ``evaluate`` state of the graph and a
-        graph holds no callable, so the keyword is refused (it was a callable the handler path ran)."""
-        registry = _make_registry()
-        eval_fn = lambda ctx: EvaluationResult(passed=True, score=1.0)  # noqa: E731
-        with pytest.raises(AgentError, match=r"evaluation_fn.*removed"):
-            ReflexionAgent(tools=registry, evaluation_fn=eval_fn)
-        with pytest.raises(AgentError, match=r"evaluation_fn.*removed"):
-            ReflexionAgent(tools=registry, evaluation_fn=None)
+            ReflexionOnAgent(tools=registry)
 
     def test_create_without_evaluation_fn(self):
-        agent = ReflexionAgent(tools=_make_registry())
+        agent = ReflexionOnAgent(tools=_make_registry())
         assert not hasattr(agent, "evaluation_fn")
-
-    def test_create_with_custom_max_reflections(self):
-        registry = _make_registry()
-        agent = ReflexionAgent(tools=registry, max_reflections=5)
-        assert agent.max_reflections == 5
 
     @pytest.mark.parametrize("value", [0, -1])
     def test_max_reflections_below_one_is_refused(self, value):
@@ -93,16 +71,7 @@ class TestReflexionAgentCreation:
         with pytest.raises(
             AgentError, match=r"max_reflections must be an int from 1 to"
         ):
-            ReflexionAgent(tools=_make_registry(), max_reflections=value)
-
-    def test_max_reflections_one_is_accepted(self):
-        agent = ReflexionAgent(tools=_make_registry(), max_reflections=1)
-        assert agent.max_reflections == 1
-
-    def test_create_default_max_reflections(self):
-        registry = _make_registry()
-        agent = ReflexionAgent(tools=registry)
-        assert agent.max_reflections == Defaults.MAX_REFLECTIONS
+            ReflexionOnAgent(tools=_make_registry(), max_reflections=value)
 
     def test_create_with_hitl(self):
         from fsm_llm.policy import HumanInTheLoop
@@ -112,24 +81,18 @@ class TestReflexionAgentCreation:
             approval_policy=lambda call, ctx: True,
             approval_callback=lambda req: True,
         )
-        agent = ReflexionAgent(tools=registry, hitl=hitl)
+        agent = ReflexionOnAgent(tools=registry, hitl=hitl)
         assert agent.hitl is hitl
-
-    def test_has_register_handlers_method(self):
-        registry = _make_registry()
-        agent = ReflexionAgent(tools=registry)
-        assert hasattr(agent, "_register_handlers")
-        assert callable(agent._register_handlers)
 
     def test_has_run_method(self):
         registry = _make_registry()
-        agent = ReflexionAgent(tools=registry)
+        agent = ReflexionOnAgent(tools=registry)
         assert hasattr(agent, "run")
         assert callable(agent.run)
 
     def test_stores_tools_reference(self):
         registry = _make_registry()
-        agent = ReflexionAgent(tools=registry)
+        agent = ReflexionOnAgent(tools=registry)
         assert agent.tools is registry
         assert len(agent.tools) == 2
 
@@ -316,7 +279,7 @@ class TestReflexionConcludeNeedsEvidence:
     ``premature`` state sends the run back to think with the instruction to use a tool first."""
 
     def test_turn_one_terminate_without_tool_does_not_conclude(self):
-        agent = ReflexionAgent(
+        agent = ReflexionOnAgent(
             tools=_make_registry(),
             config=AgentConfig(max_iterations=6),
             llm_interface=_FieldMapLLM(_ANSWER_FROM_MEMORY),
@@ -330,7 +293,7 @@ class TestReflexionConcludeNeedsEvidence:
         assert len(states) <= pg.graph_step_ceiling(6)[0]
 
     def test_a_terminate_after_a_tool_ran_may_conclude(self):
-        agent = ReflexionAgent(
+        agent = ReflexionOnAgent(
             tools=_make_registry(),
             config=AgentConfig(max_iterations=6),
             llm_interface=_FieldMapLLM(
@@ -349,7 +312,7 @@ class TestReflexionConcludeNeedsEvidence:
     def test_self_passed_memory_answer_reflects_until_the_forced_stop(self):
         """Pre-fix: think, act, evaluate, conclude with zero tools (3 turns)."""
         field_map = {**_ANSWER_FROM_MEMORY, ContextKeys.EVALUATION_PASSED: True}
-        agent = ReflexionAgent(
+        agent = ReflexionOnAgent(
             tools=_make_registry(),
             config=AgentConfig(max_iterations=8),
             llm_interface=_FieldMapLLM(field_map),
@@ -446,7 +409,7 @@ class TestForcedStopFromEvaluate:
             description="d",
             parameter_schema={"properties": {"q": {"type": "string"}}},
         )
-        agent = ReflexionAgent(
+        agent = ReflexionOnAgent(
             tools=registry,
             config=AgentConfig(max_iterations=budget, model="mock/m"),
             llm_interface=_ScriptedBehaviourLLM(_BUDGET_MODES[mode]),
@@ -462,7 +425,7 @@ class TestThinkTurnsPerLimit:
     """A graph run counts think turns, as ``AgentConfig.max_iterations`` says (D-017 of plan
     b6b24aef): a run that never concludes gets N think turns and N - 1 tool turns."""
 
-    @pytest.mark.parametrize("cls", [ReactAgent, ReflexionAgent])
+    @pytest.mark.parametrize("cls", [ReactOnAgent, ReflexionOnAgent])
     @pytest.mark.parametrize("budget", [1, 2, 3, 4])
     def test_a_graph_run_that_never_concludes_runs_the_tool_on_all_but_the_last_think_turn(
         self, cls, budget

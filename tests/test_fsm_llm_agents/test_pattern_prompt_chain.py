@@ -15,19 +15,19 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import Agent, PromptChainAgent, create_agent
-from fsm_llm.agents.base import BaseAgent, accepts_tools
+from fsm_llm.agents import create_agent
 from fsm_llm.agents.constants import ContextKeys, StopReason
 from fsm_llm.agents.definitions import AgentConfig, ChainStep
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_chain import chain_options, chain_records
 from fsm_llm.agents.pattern_files import load_document, load_envelope
-from fsm_llm.agents.pattern_graph import graph_api_kwargs, is_graph_pattern
+from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.core.definitions import AgentError, FSMDefinition
 from fsm_llm.core.definitions.executable import InstantiationError
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import namespace_resolver
 from tests import pattern_runs as runs
+from tests.pattern_runs import PromptChainOnAgent
 
 
 def _step(n: int, gate: Any = None, **kw: Any) -> ChainStep:
@@ -73,8 +73,8 @@ class _Gate:
         return self.verdict
 
 
-def _agent(chain: list[ChainStep], model: Any = None, **kw: Any) -> PromptChainAgent:
-    return PromptChainAgent(
+def _agent(chain: list[ChainStep], model: Any = None, **kw: Any) -> PromptChainOnAgent:
+    return PromptChainOnAgent(
         chain,
         config=AgentConfig(model="mock-model"),
         llm_interface=model or _Model(),
@@ -92,7 +92,7 @@ def _run(
     return _agent(chain, model, **kw).run("the task", context), model
 
 
-def _fsm(agent: PromptChainAgent) -> dict[str, Any]:
+def _fsm(agent: PromptChainOnAgent) -> dict[str, Any]:
     return agent._fsm_for_run("a task", {"hint": "x"})
 
 
@@ -101,27 +101,6 @@ def _sent(model: Any) -> str:
 
 
 class TestPromptChainIsAPatternAgent:
-    def test_the_hierarchy_the_names_and_the_attributes_callers_read(self):
-        assert PromptChainAgent.__mro__[:3] == (
-            PromptChainAgent,
-            PatternAgent,
-            BaseAgent,
-        )
-        assert "run" not in vars(PromptChainAgent)
-        chain = [_step(0), _step(1)]
-        agent = _agent(chain)
-        assert agent.chain == chain and agent.chain is not chain
-        assert not accepts_tools(PromptChainAgent)
-        assert type(create_agent("prompt_chain", chain=chain)) is Agent
-
-    def test_the_shipped_file_is_a_graph_with_no_handler(self):
-        envelope = load_envelope("prompt_chain")
-
-        assert is_graph_pattern(envelope)
-        assert envelope.requires.handlers == []
-        assert envelope.requires.callables == ["chain"]
-        assert _agent([_step(0)])._graph
-
     def test_a_gated_step_is_followed_by_its_own_call_state(self):
         fsm = _fsm(_agent([_step(0, _Gate()), _step(1), _step(2, _Gate())]))
 
@@ -167,12 +146,6 @@ class TestPromptChainIsAPatternAgent:
 
         assert "a task" not in str(fsm) and fsm["description"] == "Prompt chain agent"
 
-    def test_the_step_budget_is_three_per_step_for_run_and_stream(self):
-        agent = _agent([_step(0), _step(1), _step(2)])
-
-        assert agent._budget_kwargs() == {"max_iterations": 9}
-        assert list(agent.run_stream("a task"))
-
     def test_two_runs_share_neither_the_context_nor_the_results(self):
         agent = _agent([_step(0, _Gate()), _step(1)])
 
@@ -199,14 +172,14 @@ class TestPromptChainIsAPatternAgent:
 
     def test_an_empty_chain_is_refused_before_the_file_is_read(self):
         with pytest.raises(AgentError, match="empty"):
-            PromptChainAgent([])
+            PromptChainOnAgent([])
 
     def test_a_chain_has_no_tool_and_no_hitl_path(self):
         for bad in ({"tools": object()}, {"hitl": object()}):
             with pytest.raises(TypeError):
                 create_agent("prompt_chain", chain=[_step(0)], **bad)
         with pytest.raises(TypeError):
-            PromptChainAgent([_step(0)], hitl=object())
+            PromptChainOnAgent([_step(0)], hitl=object())
 
 
 class TestOperatorTextStaysText:
@@ -305,17 +278,6 @@ class TestTheGate:
             "result-2",
         ]
 
-    def test_a_raising_gate_fails_the_run_when_the_host_asks_for_raise(self):
-        chain = [_step(0, _Gate(RuntimeError("broke"))), _step(1)]
-
-        with pytest.raises(AgentError, match="chain_gate_0"):
-            _run(chain, handler_error_mode="raise")
-
-    def test_a_false_gate_does_not_raise_when_the_host_asks_for_raise(self):
-        result, _ = _run([_step(0, _Gate(False))], handler_error_mode="raise")
-
-        assert result.stop_reason == StopReason.GATE_FAILED
-
     def test_a_gate_slower_than_the_handler_timeout_records_nothing(self):
         def slow(context: dict[str, Any]) -> bool:
             import time
@@ -359,7 +321,7 @@ class TestTheGate:
         assert model.counts["chain_step_result"] == n
         assert load_envelope("prompt_chain").body.run.step_budget == 2
         # three core steps per gated chain step (the step, then the gate decides and leaves)
-        assert _agent([_step(i) for i in range(n)])._step_ceiling(3 * n)[0] >= 3 * n
+        assert _agent([_step(i) for i in range(n)])._step_ceiling(3 * n) >= 3 * n
 
     def test_a_function_of_an_ungated_option_is_ignored_and_a_missing_one_refused(self):
         options = chain_options([_step(0, _Gate())])

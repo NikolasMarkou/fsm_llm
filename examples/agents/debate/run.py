@@ -23,7 +23,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, DebateAgent
+from fsm_llm.agents import Agent
 
 # ──────────────────────────────────────────────
 # Agent Setup and Execution
@@ -46,30 +46,21 @@ def main() -> None:
         return
 
     # Create Debate agent with custom personas
-    config = AgentConfig(
+    agent = Agent(
+        "debate",
         model=model,
         max_iterations=10,
         temperature=0.7,
-    )
-
-    agent = DebateAgent(
-        config=config,
-        num_rounds=2,
-        proposer_persona=(
-            "You are a technology optimist who believes AI will significantly "
-            "benefit humanity. Support your arguments with concrete examples "
-            "and evidence."
-        ),
-        critic_persona=(
-            "You are a technology skeptic who identifies risks and unintended "
-            "consequences of AI. Challenge assumptions and point out overlooked "
-            "dangers with specific examples."
-        ),
-        judge_persona=(
-            "You are a balanced technology policy analyst. Evaluate both "
-            "arguments fairly, identify the strongest points from each side, "
-            "and synthesize a nuanced conclusion."
-        ),
+        max_rounds=2,
+        proposer_persona="You are a technology optimist who believes AI will significantly "
+        "benefit humanity. Support your arguments with concrete examples "
+        "and evidence.",
+        critic_persona="You are a technology skeptic who identifies risks and unintended "
+        "consequences of AI. Challenge assumptions and point out overlooked "
+        "dangers with specific examples.",
+        judge_persona="You are a balanced technology policy analyst. Evaluate both "
+        "arguments fairly, identify the strongest points from each side, "
+        "and synthesize a nuanced conclusion.",
     )
 
     # Run the debate
@@ -87,10 +78,10 @@ def main() -> None:
 
         print(f"\nVerdict: {result.answer}")
         print(f"Success: {result.success}")
-        print(f"Iterations: {result.iterations_used}")
+        print(f"Iterations: {result.detail['iterations_used']}")
 
         # Show debate rounds
-        rounds = result.final_context.get("debate_rounds", [])
+        rounds = result.outputs.get("debate_rounds", [])
         if rounds:
             print(f"\nDebate rounds ({len(rounds)}):")
             for r in rounds:
@@ -105,10 +96,10 @@ def main() -> None:
     print("\n" + "=" * 60)
     print("VERIFICATION")
     print("=" * 60)
-    rounds = result.final_context.get("debate_rounds", [])
+    rounds = result.outputs.get("debate_rounds", [])
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
         "rounds_completed": len(rounds) >= 1,
     }
     extracted = 0

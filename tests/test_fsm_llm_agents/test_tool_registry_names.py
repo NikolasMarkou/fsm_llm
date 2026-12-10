@@ -167,7 +167,7 @@ class TestBuiltOnNameRegistry:
         for relative in (
             "agents/tool_registries.py",
             "agents/semantic_tools.py",
-            "agents/reasoning_react.py",
+            "agents/reasoning_tool.py",
         ):
             text = (_SRC / relative).read_text(encoding="utf-8")
             assert not re.search(r"\._tools\b|_tools_lock", text), relative

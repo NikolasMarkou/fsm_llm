@@ -51,6 +51,7 @@ from litellm.types.utils import Choices, Message, ModelResponse
 
 from fsm_llm import API, FileSessionStore, HandlerTiming, create_handler
 from fsm_llm.llm import LiteLLMInterface
+from tests.pattern_runs import ReactOnAgent
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -490,7 +491,6 @@ def _agent_outcome(
 def react_cell(log: Any, use_async: bool, work: Path) -> Run:
     """A ``ReactAgent`` that calls the registry tool ``add`` once and then answers."""
     from fsm_llm.agents import AgentConfig
-    from fsm_llm.agents.react import ReactAgent
     from fsm_llm.tools import ToolRegistry
 
     def add(a: int, b: int) -> int:
@@ -499,7 +499,7 @@ def react_cell(log: Any, use_async: bool, work: Path) -> Run:
 
     registry = ToolRegistry().register_function(add, name="add", description="adds")
     llm, provider = new_interface(), Provider(_agent_fields("add", 2))
-    agent = ReactAgent(
+    agent = ReactOnAgent(
         tools=registry, config=AgentConfig(max_iterations=4, model="gpt-4o"),
         llm_interface=llm, **_logged(log),
     )  # fmt: skip
@@ -520,7 +520,6 @@ def approval_cell(log: Any, use_async: bool, work: Path) -> Run:
     """A ``ReactAgent`` whose gated tool is asked for twice: the first ask is approved, the
     second denied. The callback sees the request RAW; the grant is the driver's alone."""
     from fsm_llm.agents import AgentConfig
-    from fsm_llm.agents.react import ReactAgent
     from fsm_llm.policy import HumanInTheLoop
     from fsm_llm.tools import ToolRegistry
 
@@ -544,7 +543,7 @@ def approval_cell(log: Any, use_async: bool, work: Path) -> Run:
         approval_policy=lambda call, ctx: True, approval_callback=decide
     )
     llm, provider = new_interface(), Provider(_agent_fields("danger", 4))
-    agent = ReactAgent(
+    agent = ReactOnAgent(
         tools=registry, config=AgentConfig(max_iterations=3, model="gpt-4o"),
         llm_interface=llm, hitl=hitl, **_logged(log),
     )  # fmt: skip

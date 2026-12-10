@@ -200,3 +200,28 @@ class _FakeApi:
 
     def register_handler(self, handler: Any) -> None:
         self.handlers.append(handler)
+
+
+# The capital-of-France run shared by ``test_cut_off_agents.py`` and ``test_internal_key_log.py`` (they read it
+# from ``test_advance_driver.py`` until plan f2de25c6 step 7.1 deleted that file with the class loop it pinned).
+_TASK = "What is the capital of France?"
+_ANSWER = "The capital of France is Paris."
+
+# should_terminate is grounded only by the tool observation ("is Paris"), so
+# a run is: think (pick the tool), act (run it), think (conclude), conclude.
+_FACTS: dict[str, tuple[object, str]] = {
+    "tool_name": ("lookup", "capital"),
+    "tool_input": ({"query": "capital of France"}, "capital"),
+    "should_terminate": (True, "is Paris"),
+}
+
+
+def _registry(runs: list[str]) -> ToolRegistry:
+    registry = ToolRegistry()
+
+    def lookup(query: str) -> str:
+        runs.append(query)
+        return _ANSWER
+
+    registry.register_function(lookup, name="lookup", description="Look up a fact")
+    return registry

@@ -65,16 +65,9 @@ from fsm_llm.tools import (
 )
 
 from .__version__ import __version__
-from .adapt import ADaPTAgent
 from .agent import Agent
 from .agent_skills import create_skill_tools
-from .auto_memory import (
-    AutoMemoryReactAgent,
-    augment_task_with_memories,
-    remember_interaction,
-)
 from .base import BaseAgent
-from .debate import DebateAgent
 from .definitions import (
     AgentConfig,
     AgentResult,
@@ -88,7 +81,6 @@ from .definitions import (
     MetaBuilderResult,
     MetaDraft,
 )
-from .evaluator_optimizer import EvaluatorOptimizerAgent
 from .exceptions import (
     AgentTimeoutError,
     BudgetExhaustedError,
@@ -97,7 +89,6 @@ from .exceptions import (
     MetaValidationError,
     OutputError,
 )
-from .maker_checker import MakerCheckerAgent
 from .mcp import MCPToolProvider
 from .memory_persistence import (
     MemorySessionStore,
@@ -113,28 +104,19 @@ from .meta_builders import (
     WorkflowArtifactBuilder,
 )
 from .meta_output import format_artifact_json, format_summary, save_artifact
-from .native_fc import NativeFunctionCallingReactAgent
 from .okf import (
     OKFMemoryBackend,
     create_okf_tools,
     export_agent_result,
     export_semantic_memory,
 )
-from .orchestrator import OrchestratorAgent
-from .parallel_react import ParallelReactAgent
-from .plan_execute import PlanExecuteAgent
-from .prompt_chain import PromptChainAgent
 from .python_tools import (
     PythonToolDefinition,
     PythonToolLoader,
     PythonToolLoadReport,
 )
-from .react import ReactAgent
-from .reasoning_react import ReasoningReactAgent
-from .reflexion import ReflexionAgent
 from .remote import AgentServer, RemoteAgentTool
-from .rewoo import REWOOAgent
-from .self_consistency import SelfConsistencyAgent
+from .run_hooks.memory import augment_task_with_memories, remember_interaction
 from .semantic_memory import (
     MemoryEntry,
     SemanticMemoryStore,
@@ -144,7 +126,6 @@ from .semantic_tools import SemanticToolRegistry
 from .summarization import make_observation_summarizer
 from .swarm import SwarmAgent
 from .tool_registries import CachingToolRegistry, RetryingToolRegistry
-from .verified_react import VerifiedReactAgent
 
 # Pattern name -> what `create_agent` calls with its keywords: the one table is the `pattern_agents`
 # namespace (plan a555dcfe D-030), filled here in this order. A file pattern is `Agent` with the
@@ -346,22 +327,8 @@ __all__ = [
     # Main classes
     "Agent",
     "BaseAgent",
-    "ReactAgent",
-    "REWOOAgent",
-    "EvaluatorOptimizerAgent",
-    "MakerCheckerAgent",
-    "ReflexionAgent",
-    "PlanExecuteAgent",
-    "PromptChainAgent",
-    "SelfConsistencyAgent",
-    "DebateAgent",
-    "OrchestratorAgent",
-    "ADaPTAgent",
     "MetaBuilderAgent",
     "SwarmAgent",
-    "ParallelReactAgent",
-    "VerifiedReactAgent",
-    "NativeFunctionCallingReactAgent",
     "make_observation_summarizer",
     "ToolRegistry",
     "SemanticToolRegistry",
@@ -372,7 +339,6 @@ __all__ = [
     "MCPToolProvider",
     "AgentServer",
     "RemoteAgentTool",
-    "ReasoningReactAgent",
     # Decorator + factory + Python tool loading
     "tool",
     "PythonToolDefinition",
@@ -386,7 +352,6 @@ __all__ = [
     "SemanticMemoryStore",
     "MemoryEntry",
     "create_semantic_memory_tools",
-    "AutoMemoryReactAgent",
     "augment_task_with_memories",
     "remember_interaction",
     # OKF knowledge bundles

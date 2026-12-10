@@ -26,12 +26,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from fsm_llm.agents import REWOOAgent
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.core.definitions import FieldExtractionResponse
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
+from tests.pattern_runs import RewooOnAgent
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 PATH = (
@@ -195,7 +195,7 @@ ROWS: dict[str, Row] = {
 
 
 def _build(registry: ToolRegistry, **kwargs: Any) -> Any:
-    return REWOOAgent(registry, **kwargs)
+    return RewooOnAgent(registry, **kwargs)
 
 
 def run(name: str, build: Callable[..., Any] | None = None) -> dict[str, Any]:

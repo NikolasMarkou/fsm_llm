@@ -9,7 +9,7 @@
   ``agents.verify_retry``, ``agents.periodic_reflection``, ``agents.memory_recall``, ``agents.memory_remember``),
   registered in the ``HANDLERS`` namespace when this package is imported; not in ``__all__``
 - ``memory`` -- ``MemoryBackend``, ``augment_task_with_memories`` and ``remember_interaction``, the bodies the
-  memory hooks call (re-exported by ``fsm_llm.agents.auto_memory``; not in ``__all__``)
+  memory hooks call (``fsm_llm.agents`` re-exports the two functions; not in ``__all__``)
 """
 
 from __future__ import annotations

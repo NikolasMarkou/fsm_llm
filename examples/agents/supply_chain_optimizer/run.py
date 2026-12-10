@@ -21,15 +21,9 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import (
-    AgentConfig,
-    AgentResult,
-    OrchestratorAgent,
-    ReactAgent,
-    StopReason,
-    ToolRegistry,
-    tool,
-)
+from fsm_llm.agents import Agent, ToolRegistry, tool
+from fsm_llm.core.codes import Status
+from fsm_llm.core.results import RunResult
 
 # -- Logistics Worker Tools --------------------------------------------------
 
@@ -243,15 +237,23 @@ def create_supply_chain_workers(model: str):
     demand_registry.register(demand_forecast._tool_definition)
     demand_registry.register(inventory_optimization._tool_definition)
 
-    config = AgentConfig(model=model, max_iterations=6, temperature=0.5)
-
     specialists = {
-        "logistics": ReactAgent(tools=logistics_registry, config=config),
-        "procurement": ReactAgent(tools=procurement_registry, config=config),
-        "demand": ReactAgent(tools=demand_registry, config=config),
+        "logistics": Agent(
+            "react", logistics_registry, model=model, max_iterations=6, temperature=0.5
+        ),
+        "procurement": Agent(
+            "react",
+            procurement_registry,
+            model=model,
+            max_iterations=6,
+            temperature=0.5,
+        ),
+        "demand": Agent(
+            "react", demand_registry, model=model, max_iterations=6, temperature=0.5
+        ),
     }
 
-    def worker(subtask: str) -> AgentResult:
+    def worker(subtask: str) -> RunResult:
         s = subtask.lower()
         if any(
             kw in s
@@ -298,9 +300,7 @@ def create_supply_chain_workers(model: str):
         try:
             return agent.run(subtask)
         except Exception as e:
-            return AgentResult(
-                answer=f"Analysis inconclusive: {e}", stop_reason=StopReason.NO_RESULT
-            )
+            return RunResult(status=Status.FAILED, answer=f"Analysis inconclusive: {e}")
 
     return worker
 
@@ -318,12 +318,14 @@ def main():
         print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
         return
 
-    config = AgentConfig(model=model, max_iterations=15, temperature=0.7)
     worker = create_supply_chain_workers(model)
 
-    agent = OrchestratorAgent(
+    agent = Agent(
+        "orchestrator",
+        model=model,
+        max_iterations=15,
+        temperature=0.7,
         worker_factory=worker,
-        config=config,
         max_workers=4,
     )
 
@@ -372,7 +374,7 @@ def main():
         result = agent.run(task)
         print(f"\nSynthesized Strategy:\n{result.answer}")
         print(f"\nSuccess: {result.success}")
-        print(f"Iterations: {result.iterations_used}")
+        print(f"Iterations: {result.detail['iterations_used']}")
     except Exception as e:
         print(f"Error: {e}")
         return
@@ -382,7 +384,7 @@ def main():
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
         "completed": result.success,
     }
     extracted = 0

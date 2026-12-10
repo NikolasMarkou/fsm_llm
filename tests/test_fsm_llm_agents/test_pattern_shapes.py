@@ -32,9 +32,10 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import ReactAgent, ToolRegistry
+from fsm_llm.agents import ToolRegistry
 from fsm_llm.core.expressions import evaluate_logic
 from tests.executables_corpus import fsm_cases
+from tests.pattern_runs import ReactOnAgent
 
 _Definition = dict[str, Any]
 _Problems = list[str]
@@ -50,7 +51,7 @@ def _graph_react(use_classification: bool) -> _Definition:
     tools = ToolRegistry()
     tools.register_function(lambda query="": "x", name="search", description="Search")
     tools.register_function(lambda query="": "x", name="lookup", description="Look up")
-    agent = ReactAgent(
+    agent = ReactOnAgent(
         tools, llm_interface=object(), use_classification=use_classification
     )
     return agent._fsm_for_run("t", None)

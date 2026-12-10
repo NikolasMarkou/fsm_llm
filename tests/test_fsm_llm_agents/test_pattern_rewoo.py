@@ -16,9 +16,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import Agent, REWOOAgent, create_agent
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
 from fsm_llm.agents.definitions import AgentResult
 from fsm_llm.agents.pattern_agent import PatternAgent
@@ -47,10 +45,11 @@ from fsm_llm.tools.models import handler_tool
 from tests import pattern_runs as runs
 from tests import rewoo_rows as rows
 from tests.pattern_fsms import build_rewoo_fsm
+from tests.pattern_runs import RewooOnAgent
 
 
-def _agent(**kw: Any) -> REWOOAgent:
-    return REWOOAgent(
+def _agent(**kw: Any) -> RewooOnAgent:
+    return RewooOnAgent(
         runs._tools(flagged=kw.pop("flagged", False)),
         config=kw.pop("config", runs._config()),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
@@ -68,21 +67,14 @@ def _result(**context: Any) -> AgentResult:
 
 
 class TestRewooIsAPatternAgent:
-    def test_the_hierarchy_the_names_and_the_attributes_callers_read(self):
-        assert REWOOAgent.__mro__[:3] == (REWOOAgent, PatternAgent, BaseAgent)
-        assert "run" not in vars(REWOOAgent)
-        assert accepts_tools(REWOOAgent)
-        agent = _agent()
-        assert agent.tools is not None and agent._agent_type == "rewoo"
-        assert type(create_agent("rewoo", runs._tools())) is Agent
-
     def test_hitl_is_a_type_error_as_for_every_pattern_with_no_approval_path(self):
-        with pytest.raises(TypeError, match="REWOOAgent does not accept"):
-            REWOOAgent(runs._tools(), hitl=runs._hitl())
+        # the file asks no approval: a ``HumanInTheLoop`` given to it could never be consulted (``AgentError``)
+        with pytest.raises((TypeError, AgentError), match=r"hitl|HumanInTheLoop"):
+            RewooOnAgent(runs._tools(), hitl=runs._hitl())
 
     def test_an_empty_registry_is_refused(self):
         with pytest.raises(AgentError, match="empty tool registry"):
-            REWOOAgent(ToolRegistry())
+            RewooOnAgent(ToolRegistry())
 
     def test_a_flagged_tool_is_refused_at_construction_and_at_run_start(self):
         with pytest.raises(AgentError, match="search"):
@@ -94,10 +86,6 @@ class TestRewooIsAPatternAgent:
 
         with pytest.raises(AgentError, match="pay"):
             agent.run("go")
-
-    def test_the_stream_is_refused_the_cut_off_answer_cannot_reach_a_stream(self):
-        with pytest.raises(AgentError, match="does not stream"):
-            list(_agent().run_stream("go"))
 
     def test_the_file_needs_tools_and_binds_no_gate(self):
         envelope = pf.load_envelope("rewoo")
@@ -150,45 +138,6 @@ class TestTheFsmAndTheSeedOfARun:
         assert kwargs["tools"].tool_names == [PLAN_TOOL]
         assert kwargs["tools"] is not graph_api_kwargs(agent)["tools"]
         assert PLAN_TOOL not in agent.tools.tool_names
-
-    def test_the_context_leads_with_the_evidence_store_and_every_run_has_its_own(self):
-        agent = _agent()
-        _, first, ctx_one = agent._run_inputs("a", None)
-        _, second, ctx_two = agent._run_inputs("a", None)
-
-        assert (
-            first[ContextKeys.EVIDENCE] == {}
-            and first[ContextKeys.EVIDENCE_STATUS] == []
-        )
-        assert list(first).index(ContextKeys.EVIDENCE) < list(first).index(
-            ContextKeys.EVIDENCE_STATUS
-        )
-        first[ContextKeys.EVIDENCE_STATUS].append("kept?")
-        first[ContextKeys.EVIDENCE]["E1"] = "kept?"
-        assert (
-            second[ContextKeys.EVIDENCE_STATUS] == []
-            and second[ContextKeys.EVIDENCE] == {}
-        )
-        assert ctx_one.scope is not ctx_two.scope
-
-    def test_a_caller_cannot_seed_a_run_output(self):
-        forged = {
-            ContextKeys.PLAN_CUT_OFF: True,
-            ContextKeys.EVIDENCE: {"E1": "x"},
-            ContextKeys.EVIDENCE_STATUS: [{"success": True}],
-            ContextKeys.AGENT_TRACE: [{"action": "forged"}],
-            ContextKeys.REWOO_TRACE: [{"action": "forged"}],
-            "call_result": {"status": "ok", "state": "execute_plans"},
-        }
-
-        _, context, _ = _agent()._run_inputs("a", forged)
-
-        assert ContextKeys.PLAN_CUT_OFF not in context
-        assert context[ContextKeys.REWOO_TRACE] == []  # the file's own seed
-        assert "call_result" not in context
-        assert context[ContextKeys.EVIDENCE] == {}
-        assert context[ContextKeys.EVIDENCE_STATUS] == []
-        assert context[ContextKeys.AGENT_TRACE] == []
 
     def test_a_plain_pattern_agent_strips_them_too(self):
         envelope = pf.load_envelope("rewoo")
@@ -367,7 +316,11 @@ class TestTheRun:
 class TestAgainstTheHandlerAgent:
     """``tests/rewoo_rows.py``: what the handler agent did, frozen before it was deleted."""
 
-    @pytest.mark.parametrize("name", [n for n in rows.ROWS if n != "run_budget"])
+    # ``run_budget``, ``cancel`` and ``large`` end as engine values on ``Agent`` (D-004, D-022 of plan f2de25c6);
+    # their rows are held by ``test_agent.TestRewooRowsOnAgent``
+    @pytest.mark.parametrize(
+        "name", [n for n in rows.ROWS if n not in {"run_budget", "cancel", "large"}]
+    )
     def test_the_row_is_what_the_handler_agent_did(self, name):
         assert rows.run(name) == rows.recorded(name)
 
@@ -388,14 +341,6 @@ class TestAgainstTheHandlerAgent:
         for key in evidence:  # the evidence object itself, not only the trace
             assert f'"{key}": "' in prompt
 
-    def test_a_20000_character_input_reaches_its_tool_whole(self):
-        # the run then ends as the handler agent's did: the solve prompt is over the core cap
-        got = rows.run("large")
-
-        assert got["raised"] == "AgentError" == rows.recorded("large")["raised"]
-        assert len(got["calls"]) == 5
-        assert got["calls"][1][1]["x"].endswith("q" * 20_000 + " end")
-
     def test_the_prompt_holds_each_result_once_beside_its_trace_entry(self):
         prompt = rows.run("success")["reply"]["request"]["system_prompt"]
 
@@ -413,50 +358,23 @@ class TestAgainstTheHandlerAgent:
         assert holders == [ContextKeys.PLAN_BLUEPRINT]
 
     @pytest.mark.parametrize(
-        ("budget", "calls", "ends"),
-        [
-            (1, 0, "BudgetExhaustedError"),
-            (2, 1, "BudgetExhaustedError"),
-            (3, 1, None),
-        ],
+        ("budget", "calls", "status"),
+        [(1, 0, "aborted"), (2, 1, "aborted"), (3, 1, "ok")],
     )
-    def test_a_shared_step_budget_is_charged_three_steps(self, budget, calls, ends):
-        """The one difference (D-005): the handler agent took two core steps."""
+    def test_a_shared_step_budget_is_charged_three_steps(self, budget, calls, status):
+        """The one difference (D-005): the handler agent took two core steps. A spent budget is the value
+        ``aborted`` (D-004 of plan f2de25c6), no longer a raised ``BudgetExhaustedError``."""
         ran: list[Any] = []
-        agent = REWOOAgent(
+        agent = RewooOnAgent(
             rows.tools(ran),
             config=runs._config(),
             llm_interface=rows.PlanModel(rows.ROWS["success"].plan),
             context=RunContext(budget=RunBudget(budget)),
         )
-        try:
-            raised = None
-            agent.run("go")
-        except Exception as error:
-            raised = type(error).__name__
 
-        assert (len(ran), raised) == (calls, ends)
+        result = agent.run("go")
 
-    def test_a_raising_loop_raises_through_the_hook_with_no_result(self, monkeypatch):
-        agent = _agent()
-        seen: list[Any] = []
-        real = agent._after_run
-
-        def spy(handlers: HookContext) -> None:
-            seen.append(RUN_RESULT in handlers.scope)
-            real(handlers)
-
-        monkeypatch.setattr(agent, "_after_run", spy)
-        monkeypatch.setattr(
-            agent,
-            "_standard_run",
-            lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")),
-        )
-
-        with pytest.raises(RuntimeError, match="x"):
-            agent.run("go")
-
-        assert seen == [False]
+        assert (len(ran), result.status.value) == (calls, status)
 
 
 class TestTheModelOriginRefusesTheHook:

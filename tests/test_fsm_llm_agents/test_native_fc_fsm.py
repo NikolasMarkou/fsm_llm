@@ -17,8 +17,8 @@ import pytest
 from pydantic import BaseModel
 
 from fsm_llm import API
-from fsm_llm.agents import AgentConfig, NativeFunctionCallingReactAgent, ToolRegistry
-from fsm_llm.agents.base.helpers import _output_response_format
+from fsm_llm.agents import AgentConfig, ToolRegistry
+from fsm_llm.agents.base.helpers import _output_response_format, run_owned_keys
 from fsm_llm.agents.constants import (
     FRAMEWORK_ONLY_KEYS,
     NATIVE_FC_HANDLER_ONLY_KEYS,
@@ -29,18 +29,23 @@ from fsm_llm.agents.constants import (
     StopReason,
 )
 from fsm_llm.agents.fsm_definitions import build_native_fc_fsm
-from fsm_llm.agents.native_fc import (
+from fsm_llm.agents.fsm_definitions.native_fc import (
+    NATIVE_SYSTEM_PROMPT as _SYSTEM_PROMPT,
+)
+from fsm_llm.agents.native_fc_turns import (
     _FORCE_WRITE_PROMPT,
     _REPAIR_PROMPT,
-    _SYSTEM_PROMPT,
+    run_turn,
 )
-from fsm_llm.agents.native_fc_turns import run_turn
+from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
 from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
 from fsm_llm.core.definitions import AgentError, CompletionResponse, FSMDefinition
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.visualize import build_fsm_graph, to_mermaid
+from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.llm import check_tool_transcript
 from fsm_llm.testing import final_reply, tool_call_reply
+from tests.pattern_runs import NativeFcOnAgent
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 _K = NativeFCContextKeys
@@ -111,7 +116,7 @@ def _run(
     extra_context: dict[str, Any] | None = None,
 ) -> tuple[API, str, list[Any]]:
     """Run the graph through core to its terminal; return the run."""
-    agent = NativeFunctionCallingReactAgent(
+    agent = NativeFcOnAgent(
         tools.registry,
         AgentConfig(
             model="m",
@@ -121,8 +126,17 @@ def _run(
         ),
         llm_interface=llm,
     )
-    fsm, context, _ = agent._run_inputs(task, extra_context)
-    api = API.from_definition(fsm, llm_interface=llm, **agent._extra_api_kwargs())
+    # the pieces ``Agent`` joins for one run: the FSM, the filtered caller context under the seed, the tools
+    inner = agent.agent
+    caller = filter_caller_inputs(
+        extra_context,
+        side=InputSide.IN_PROCESS,
+        source="initial_context",
+        owned=run_owned_keys(graph_run_output_keys(inner.envelope)),
+    )
+    fsm = agent._fsm_for_run(task, extra_context)
+    context = inner._seed(task, caller)
+    api = API.from_definition(fsm, llm_interface=llm, **graph_api_kwargs(inner))
     conv_id, greeting = api.start_conversation(context)
     assert greeting == ""
     steps = list(api.run_until_terminal(conv_id, max_steps=40))

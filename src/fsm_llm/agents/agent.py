@@ -71,6 +71,7 @@ from fsm_llm.agents.agent_context import AgentRunContext
 from fsm_llm.agents.agent_verdict import AgentVerdict
 from fsm_llm.agents.base.helpers import (
     _output_response_format,
+    _prompt_overflow_error,
     _with_instructions,
     adopt_context,
     reject_misplaced_kwargs,
@@ -609,9 +610,17 @@ class Agent(
             hidden=hidden,
             text_variables=texts or None,
         )
-        definition, _ = API.process_fsm_definition(
-            _with_instructions(fsm, self.config.instructions)
-        )
+        try:
+            definition, _ = API.process_fsm_definition(
+                _with_instructions(fsm, self.config.instructions)
+            )
+        except (
+            ValueError
+        ) as exc:  # instructions beside the tools overflow a prompt slot of the core
+            error = _prompt_overflow_error(exc, self.config.instructions, self.tools)
+            if error is None:
+                raise
+            raise error from exc
         record = {"options": dict(self._options), "variables": {}}
         # once: the registry and the catalog the run's `API` is given are one pair
         graph_kwargs = graph_api_kwargs(self)

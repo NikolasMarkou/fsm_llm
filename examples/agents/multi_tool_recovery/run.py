@@ -14,7 +14,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry, tool
+from fsm_llm.agents import Agent, ToolRegistry, tool
 
 _call_counts: dict[str, int] = {}
 
@@ -66,8 +66,7 @@ def main():
     registry.register(reliable_lookup._tool_definition)
     registry.register(always_fails._tool_definition)
 
-    config = AgentConfig(model=model, max_iterations=5, temperature=0.7)
-    agent = ReactAgent(tools=registry, config=config)
+    agent = Agent("react", registry, model=model, max_iterations=5, temperature=0.7)
 
     task = "Find information about Python programming and its latest features."
 
@@ -83,8 +82,8 @@ def main():
         result = agent.run(task)
         print(f"\nAnswer: {result.answer}")
         print(f"Success: {result.success}")
-        print(f"Tools used: {result.tools_used}")
-        print(f"Iterations: {result.iterations_used}")
+        print(f"Tools used: {result.detail['tools_used']}")
+        print(f"Iterations: {result.detail['iterations_used']}")
         print(f"\nTool call counts: {_call_counts}")
     except Exception as e:
         print(f"Error: {e}")
@@ -96,9 +95,9 @@ def main():
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
         "completed": result.success,
-        "tools_called": len(result.tools_used) > 0,
+        "tools_called": len(result.detail["tools_used"]) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

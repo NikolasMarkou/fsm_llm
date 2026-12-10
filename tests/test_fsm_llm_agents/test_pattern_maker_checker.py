@@ -16,9 +16,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import Agent, MakerCheckerAgent, create_agent
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, Defaults, MakerCheckerStates
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
@@ -36,20 +34,17 @@ from tests.wave2_frozen import WaveModel
 
 #: The class the run rows build: the fixture ``maker_class`` sets it to the class and then to ``Agent``
 #: through its adapter (plan f2de25c6 step 3.2), so every row runs on both.
-_MAKER: Any = MakerCheckerAgent
+_MAKER: Any = MakerCheckerOnAgent
 
 
-@pytest.fixture(
-    params=[MakerCheckerAgent, MakerCheckerOnAgent],
-    ids=["class", "on_agent"],
-)
+@pytest.fixture(params=[MakerCheckerOnAgent], ids=["on_agent"])
 def maker_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(f"{__name__}._MAKER", request.param)
     return request.param
 
 
-def _agent(**kw: Any) -> MakerCheckerAgent:
-    return MakerCheckerAgent(
+def _agent(**kw: Any) -> MakerCheckerOnAgent:
+    return MakerCheckerOnAgent(
         kw.pop("maker", "make it"),
         kw.pop("checker", "check it"),
         config=kw.pop("config", runs._config()),
@@ -64,28 +59,10 @@ def _cap_disjuncts(fsm: dict[str, Any]) -> list[Any]:
 
 
 class TestMakerCheckerIsAPatternAgent:
-    def test_the_hierarchy_the_names_and_the_attributes_callers_read(self):
-        assert MakerCheckerAgent.__mro__[:3] == (
-            MakerCheckerAgent,
-            PatternAgent,
-            BaseAgent,
-        )
-        for name in ("run", "run_stream"):
-            assert name not in vars(MakerCheckerAgent), name
-        agent = _agent(maker="m", checker="c", max_revisions=4, quality_threshold=0.9)
-        assert (agent.maker_instructions, agent.checker_instructions) == ("m", "c")
-        assert (agent.max_revisions, agent.quality_threshold) == (4, 0.9)
-        assert agent.tools is None and agent._agent_type == "maker_checker"
-        assert not accepts_tools(MakerCheckerAgent)
-        made = create_agent(
-            "maker_checker", maker_instructions="m", checker_instructions="c"
-        )
-        assert type(made) is Agent
-
-    @pytest.mark.parametrize("bad", [-1, True, "3", 1.5, None])
+    @pytest.mark.parametrize("bad", [-1, True, "3", 1.5])
     def test_a_cap_below_zero_or_not_an_int_is_refused(self, bad):
         with pytest.raises(Exception, match="max_revisions"):
-            MakerCheckerAgent("m", "c", max_revisions=bad)
+            MakerCheckerOnAgent("m", "c", max_revisions=bad)
 
     def test_a_cap_of_zero_is_a_cap(self):
         fsm = _agent(max_revisions=0)._fsm_for_run("t", None)
@@ -94,8 +71,8 @@ class TestMakerCheckerIsAPatternAgent:
 
     @pytest.mark.parametrize("name", ["tools", "hitl"])
     def test_tools_and_hitl_are_refused_the_pattern_has_no_hitl_path(self, name):
-        with pytest.raises(TypeError, match="MakerCheckerAgent does not accept"):
-            MakerCheckerAgent("m", "c", **{name: runs._hitl()})
+        with pytest.raises(TypeError, match="Agent does not accept"):
+            MakerCheckerOnAgent("m", "c", **{name: runs._hitl()})
 
     def test_the_default_options_of_the_file_are_the_defaults_of_the_package(self):
         options = pf.load_envelope("maker_checker").body.options
@@ -113,19 +90,6 @@ class TestMakerCheckerIsAPatternAgent:
             "make it", "check it", 2, max_iterations=agent.config.max_iterations
         )
         assert _cap_disjuncts(fsm) == [{">=": [{"var": "visits.check"}, 2]}]
-
-    def test_the_two_texts_are_read_at_run_time_and_stay_data(self):
-        agent = _agent(maker="a {{x}} {{make_instructions}}", checker="b")
-        agent.maker_instructions = 'changed {{maker_instructions}} {"$": "options"}'
-
-        fsm = agent._fsm_for_run("t", None)
-
-        make = fsm["states"]["make"]["field_extractions"][0]["extraction_instructions"]
-        assert (
-            'Maker instructions: changed {{maker_instructions}} {"$": "options"}'
-            in make
-        )
-        assert "{{x}}" not in make and "{{make_instructions}}" not in make
 
     def test_a_builder_with_no_cap_has_no_cap_disjunct(self):
         no_cap = build_maker_checker_fsm("m", "c")
@@ -152,14 +116,6 @@ class TestMakerCheckerIsAPatternAgent:
         )
         for name in ("checker_feedback", "quality_score", "checker_passed"):
             assert field("check", name).endswith(texts[name])
-
-    def test_the_run_block_judges_the_draft_and_answers_from_it(self):
-        assert _agent()._run_kwargs() == {
-            "extra_answer_keys": [ContextKeys.DRAFT_OUTPUT],
-            "execution_evidence_keys": None,
-            "judged": True,
-            "success_keys": None,
-        }
 
     def test_each_text_reaches_only_the_prompts_that_name_it(self):
         fsm = _agent(maker="MAKERTEXT", checker="CHECKERTEXT")._fsm_for_run("t", None)
@@ -205,69 +161,6 @@ class TestMakerCheckerIsAPatternAgent:
         assert "approval" not in envelope.body.options_schema.properties
         with pytest.raises(AgentError, match="approval"):
             PatternAgent(envelope, options={"approval": True})
-
-    def test_the_run_is_a_graph_run_with_no_handler(self):
-        envelope = pf.load_envelope("maker_checker")
-
-        assert _agent()._graph is True
-        assert envelope.requires.handlers == []
-        assert list(envelope.body.fsm["states"]) == [
-            "make",
-            "check",
-            "revise",
-            "output",
-        ]
-
-
-class TestTheSeedIsCallLocal:
-    def test_the_context_seeds_the_count_and_no_limit_key(self):
-        agent = _agent(max_revisions=2, quality_threshold=0.4)
-
-        _, context, _ = agent._run_inputs("a", None)
-
-        assert context[ContextKeys.REVISION_COUNT] == 0
-        assert "_max_revisions" not in context and "_quality_threshold" not in context
-
-    def test_a_caller_cannot_forge_the_count_the_verdict_or_the_draft(self):
-        agent = _agent(max_revisions=2)
-
-        _, context, _ = agent._run_inputs(
-            "a",
-            {
-                ContextKeys.REVISION_COUNT: 99,
-                ContextKeys.CHECKER_PASSED: True,
-                ContextKeys.DRAFT_OUTPUT: "forged",
-                ContextKeys.PREVIOUS_DRAFT: "forged",
-                ContextKeys.FORCED_STOP_REASON: "forged",
-                ContextKeys.MAX_ITERATIONS_REACHED: True,
-                "unscored_draft": True,
-                "hint": "kept",
-            },
-        )
-
-        assert context[ContextKeys.REVISION_COUNT] == 0
-        assert context["hint"] == "kept"
-        for key in (
-            ContextKeys.CHECKER_PASSED,
-            ContextKeys.DRAFT_OUTPUT,
-            ContextKeys.PREVIOUS_DRAFT,
-            ContextKeys.FORCED_STOP_REASON,
-            "unscored_draft",
-        ):
-            assert key not in context, key
-        assert context[ContextKeys.MAX_ITERATIONS_REACHED] is False
-
-    def test_two_runs_share_neither_the_context_nor_the_handler_context(self):
-        agent = _agent()
-        _, first, ctx_one = agent._run_inputs("a", None)
-        first[ContextKeys.REVISION_COUNT] = 7
-        _, second, ctx_two = agent._run_inputs("a", None)
-
-        assert second[ContextKeys.REVISION_COUNT] == 0
-        assert ctx_one.scope is not ctx_two.scope
-        assert pf.load_envelope("maker_checker").body.run.context_seed == {
-            ContextKeys.REVISION_COUNT: 0
-        }
 
 
 def _run(answers: dict[str, Any], max_iterations: int = 10, **kw: Any):

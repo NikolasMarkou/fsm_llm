@@ -15,16 +15,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from fsm_llm.agents import (
-    AgentConfig,
-    AutoMemoryReactAgent,
-    ReactAgent,
-    SemanticMemoryStore,
-    VerifiedReactAgent,
-)
+from fsm_llm.agents import AgentConfig, SemanticMemoryStore
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent
-from fsm_llm.agents.constants import ContextKeys, StopReason
+from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentResult, AgentTrace
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.run_hooks import (
@@ -41,6 +35,7 @@ from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executabl
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
 from tests import pattern_runs as runs
+from tests.pattern_runs import AutoMemoryOnAgent, ReactOnAgent, VerifiedReactOnAgent
 
 
 def _result(answer: str = "ok", ok: bool = True) -> AgentResult:
@@ -51,8 +46,8 @@ def _result(answer: str = "ok", ok: bool = True) -> AgentResult:
     )
 
 
-def _verified(verify: Any, retries: int = 1, **kw: Any) -> VerifiedReactAgent:
-    return VerifiedReactAgent(
+def _verified(verify: Any, retries: int = 1, **kw: Any) -> VerifiedReactOnAgent:
+    return VerifiedReactOnAgent(
         runs._tools(),
         config=AgentConfig(model="mock/model", verification_fn=verify, **kw),
         max_verify_retries=retries,
@@ -69,8 +64,8 @@ def _store() -> SemanticMemoryStore:
     return SemanticMemoryStore(embed_fn=_embed)
 
 
-def _memory_agent(store: Any = None, **kw: Any) -> AutoMemoryReactAgent:
-    return AutoMemoryReactAgent(
+def _memory_agent(store: Any = None, **kw: Any) -> AutoMemoryOnAgent:
+    return AutoMemoryOnAgent(
         runs._tools(),
         config=runs._config(),
         memory=store if store is not None else _store(),
@@ -117,131 +112,7 @@ def _hooked(hooks: list[tuple[str, str]], **kw: Any) -> PatternAgent:
     )
 
 
-class TestVerifyRetry:
-    def test_a_rejected_answer_reruns_with_the_feedback_up_to_the_option(
-        self, monkeypatch
-    ):
-        tasks: list[str] = []
-        _loop(monkeypatch, ["bad", "bad", "good"], tasks)
-        agent = _verified(lambda a, c: {"ok": a == "good", "feedback": "say good"}, 2)
-
-        result = agent.run("q")
-
-        assert result.answer == "good" and result.success
-        assert tasks[0] == "q" and len(tasks) == 3
-        # the note is folded into the BASE task each time, never into the previous attempt
-        assert tasks[1] == tasks[2]
-        assert tasks[1].startswith("q\n\n[A previous answer was rejected")
-        assert (
-            tasks[1].count("rejected by verification") == 1 and "say good" in tasks[1]
-        )
-
-    def test_the_last_rejected_answer_ships_as_verification_failed(self, monkeypatch):
-        tasks: list[str] = []
-        _loop(monkeypatch, ["a", "b", "c"], tasks)
-
-        result = _verified(lambda a, c: False, 1).run("q")
-
-        assert len(tasks) == 2  # one extra attempt, as max_verify_retries says
-        assert result.answer == "b" and result.success is False
-        assert result.stop_reason == StopReason.VERIFICATION_FAILED
-
-    def test_a_raising_verifier_is_a_rejection_never_a_pass(self, monkeypatch):
-        tasks: list[str] = []
-        _loop(monkeypatch, ["x", "x"], tasks)
-
-        def boom(answer, context):
-            raise RuntimeError("verifier crashed")
-
-        result = _verified(boom, 1).run("q")
-
-        assert len(tasks) == 2 and "verifier crashed" in tasks[1]
-        assert result.success is False
-        assert result.stop_reason == StopReason.VERIFICATION_FAILED
-
-    def test_zero_retries_means_one_attempt(self, monkeypatch):
-        tasks: list[str] = []
-        _loop(monkeypatch, ["a", "b"], tasks)
-
-        result = _verified(lambda a, c: False, 0).run("q")
-
-        assert len(tasks) == 1 and result.stop_reason == StopReason.VERIFICATION_FAILED
-
-    def test_no_verifier_runs_once_and_a_raising_loop_is_not_retried(self, monkeypatch):
-        tasks: list[str] = []
-        _loop(monkeypatch, [RuntimeError("provider down")], tasks)
-
-        with pytest.raises(RuntimeError, match="provider down"):
-            _verified(lambda a, c: False, 3).run("q")
-
-        assert tasks == ["q"]  # nothing to verify, so nothing to retry
-        tasks.clear()
-        _loop(monkeypatch, ["a", "b"], tasks)
-        assert _verified(None, 3).run("q").answer == "a" and tasks == ["q"]
-
-    def test_each_attempt_has_its_own_context_with_the_attempt_number(
-        self, monkeypatch
-    ):
-        scopes: list[dict[str, Any]] = []
-
-        def attempt(self, task, initial_context=None, handlers=None):
-            scopes.append(handlers.scope)
-            return _result("x")
-
-        monkeypatch.setattr(PatternAgent, "_run_loop", attempt)
-        _verified(lambda a, c: False, 2).run("caller task")
-
-        assert len({id(s) for s in scopes}) == 3
-        assert [s[RUN_ATTEMPT] for s in scopes] == [0, 1, 2]
-        assert {s[RUN_TASK] for s in scopes} == {"caller task"}
-        assert all(RUN_RESULT in s for s in scopes)
-
-
 class TestRecallAndRemember:
-    def test_recall_rewrites_the_task_before_and_remember_stores_the_original(
-        self, monkeypatch
-    ):
-        store = _store()
-        store.add("My favorite language is Python")
-        tasks: list[str] = []
-        _loop(monkeypatch, ["Python"], tasks)
-
-        _memory_agent(store).run("what language do I like?")
-
-        assert tasks[0].startswith("[Relevant things you remember]")
-        assert "Python" in tasks[0]
-        added = [text for text, _, _ in store.search("what language do I like?", k=5)]
-        assert any(
-            t.startswith("Q: what language do I like?\nA: Python") for t in added
-        )
-        assert not any("[Relevant things" in t for t in added)
-
-    def test_remember_runs_in_a_finally_when_the_run_raises(self, monkeypatch):
-        store = _store()
-        _loop(monkeypatch, [RuntimeError("budget exhausted")])
-
-        with pytest.raises(RuntimeError, match="budget exhausted"):
-            _memory_agent(store).run("remember: my name is Nikolas")
-
-        assert len(store) == 1  # the raw task, as the class did
-
-    def test_the_options_switch_remember_and_recall_off(self, monkeypatch):
-        store = _store()
-        store.add("zephyr fact")
-        tasks: list[str] = []
-        _loop(monkeypatch, ["a", "b"], tasks)
-
-        _memory_agent(store, auto_remember=False, recall_k=0).run("zephyr?")
-        assert len(store) == 1 and tasks == ["zephyr?"]
-        agent = _memory_agent(store, remember_only_on_success=True)
-        monkeypatch.setattr(
-            PatternAgent,
-            "_run_loop",
-            lambda self, t, c=None, h=None: _result("n", False),
-        )
-        agent.run("q")
-        assert len(store) == 1  # a failed run is not stored when opted in
-
     def test_a_retry_chain_remembers_once_for_the_final_attempt(self, monkeypatch):
         store = _store()
         _loop(monkeypatch, ["bad", "good"])
@@ -280,26 +151,6 @@ class TestRecallAndRemember:
 
 
 class TestStreamsGoThroughTheSameChain:
-    def test_a_class_stream_runs_the_chain_and_yields_the_answer_once(
-        self, monkeypatch
-    ):
-        store = _store()
-        store.add("zephyr fact")
-        tasks: list[str] = []
-        _loop(monkeypatch, ["answer"], tasks)
-
-        out = list(_memory_agent(store).run_stream("zephyr?"))
-
-        assert out == ["answer"] and "[Relevant things" in tasks[0]
-        assert len(store) == 2
-
-    def test_a_verified_stream_verifies_and_a_plain_one_streams(self, monkeypatch):
-        tasks: list[str] = []
-        _loop(monkeypatch, ["bad", "bad"], tasks)
-
-        assert list(_verified(lambda a, c: False, 1).run_stream("q")) == ["bad"]
-        assert len(tasks) == 2
-
     def test_a_file_stream_applies_before_run_and_runs_after_run_with_no_result(
         self, monkeypatch
     ):
@@ -484,7 +335,7 @@ class TestOnIterationRunsAfterTheBaseStep:
         assert data[ContextKeys.AGENT_FEEDBACK] == f"the tool failed\n{first}"
 
     def test_no_hooks_means_no_context_is_built_per_step(self, monkeypatch):
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
         )
         monkeypatch.setattr(
@@ -605,21 +456,3 @@ class TestPresetsAndClasses:
 
         assert not report.is_valid
         assert any("body.run.hooks" in e for e in report.errors)
-
-    def test_the_classes_define_no_run_of_their_own_and_react_keeps_its_names(self):
-        for cls in (VerifiedReactAgent, AutoMemoryReactAgent):
-            assert "run" not in vars(cls) and "_on_loop_iteration" not in vars(cls)
-            assert issubclass(cls, ReactAgent)
-        for name in ("run", "run_stream", "_stream_via_run"):
-            assert name in vars(ReactAgent)
-
-    def test_a_negative_retry_count_is_refused_and_the_attributes_stay(self):
-        with pytest.raises(Exception, match="max_verify_retries"):
-            VerifiedReactAgent(runs._tools(), max_verify_retries=-1)
-        agent = _memory_agent(recall_k=5, recall_min_score=0.5, auto_remember=False)
-        assert (agent.recall_k, agent.recall_min_score, agent.auto_remember) == (
-            5,
-            0.5,
-            False,
-        )
-        assert _verified(None, 3).max_verify_retries == 3

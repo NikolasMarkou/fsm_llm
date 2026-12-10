@@ -34,8 +34,6 @@ import pytest
 
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.react import ReactAgent
-from fsm_llm.agents.reflexion import ReflexionAgent
 from fsm_llm.constants import RESERVED_CONTEXT_KEYS, has_internal_prefix
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
@@ -147,24 +145,14 @@ def _hitl(decide: Callable[[int], bool], asks: list[str]) -> HumanInTheLoop:
     )
 
 
-def _build_reasoning_react(**kwargs: Any):
-    pytest.importorskip("fsm_llm.reasoning")
-    from fsm_llm.agents.reasoning_react import ReasoningReactAgent
-
-    return ReasoningReactAgent(**kwargs)
-
-
 def _build_reasoning_react_on_agent(**kwargs: Any):
     pytest.importorskip("fsm_llm.reasoning")
     return ReasoningReactOnAgent(**kwargs)
 
 
-@pytest.fixture(
-    params=[_build_reasoning_react, _build_reasoning_react_on_agent],
-    ids=["rr", "rr_on_agent"],
-)
+@pytest.fixture(params=[_build_reasoning_react_on_agent], ids=["rr_on_agent"])
 def rr_build(request: Any) -> Any:
-    """The builder of a reasoning agent: the old class and ``Agent("reasoning_react")`` (plan f2de25c6 step 4.3)."""
+    """The builder of a reasoning agent: ``Agent("reasoning_react")`` (plan f2de25c6 steps 4.3 and 7.1)."""
     return request.param
 
 
@@ -181,8 +169,8 @@ def _config() -> AgentConfig:
 def react_bulk_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Callable[[Any], Callable[..., Any]]:
-    """``factory(cls)`` is the builder of a ``cls`` agent (``ReactAgent``, or ``ReactOnAgent``: the
-    same agent on the engine body, plan f2de25c6 step 1.2) whose ``think`` keeps a bulk pass.
+    """``factory(cls)`` is the builder of a ``cls`` agent (``ReactOnAgent``: the react agent on
+    the engine body, plan f2de25c6 step 1.2) whose ``think`` keeps a bulk pass.
 
     ``use_classification=True`` is the one ReAct-family configuration with a
     bulk extraction before the terminal state. ``tool_name`` is then the
@@ -209,7 +197,7 @@ def react_bulk_factory(
     return factory
 
 
-@pytest.fixture(params=[ReactAgent, ReactOnAgent], ids=["react", "react_on_agent"])
+@pytest.fixture(params=[ReactOnAgent], ids=["react_on_agent"])
 def react_bulk(request: Any, react_bulk_factory: Any) -> Callable[..., Any]:
     """The bulk-pass builder of the class under test (the old class and the engine body)."""
     return react_bulk_factory(request.param)  # type: ignore[no-any-return]
@@ -217,7 +205,7 @@ def react_bulk(request: Any, react_bulk_factory: Any) -> Callable[..., Any]:
 
 def _forge_target(build: Any, react_bulk_factory: Any) -> tuple[Any, bool]:
     """``(builder, the model has a bulk channel)`` for a parametrized class."""
-    if build in (ReactAgent, ReactOnAgent):
+    if build is ReactOnAgent:
         return react_bulk_factory(build), True
     return build, False
 
@@ -378,7 +366,7 @@ class TestForgedApprovalReflexion:
         executions: list[str] = []
         asks: list[str] = []
         llm = _ForgingLLM(lambda: "danger")
-        agent = ReflexionAgent(
+        agent = ReflexionOnAgent(
             tools=_registry(executions, "danger"),
             config=_config(),
             llm_interface=llm,
@@ -446,7 +434,7 @@ class _ReasonLLM(_ForgingLLM):
 class TestOneApprovalOneRun:
     def test_each_run_has_its_own_ask_and_no_grant_enters_the_context(self):
         log: list[str] = []
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             tools=_registry(log, "danger"),
             config=_config(),
             llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
@@ -503,7 +491,7 @@ class TestTheApproverSeesTheListTheToolGets:
             shown.append(request.parameters)
             return len(shown) == 1
 
-        ReactAgent(
+        ReactOnAgent(
             registry,
             config=_config(),
             hitl=HumanInTheLoop(approval_callback=approve),
@@ -534,7 +522,7 @@ class TestReflexionAsksFirst:
 
     def test_callback_before_tool(self):
         log: list[str] = []
-        agent = ReflexionAgent(
+        agent = ReflexionOnAgent(
             tools=_registry(log, "danger"),
             config=_config(),
             llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
@@ -552,24 +540,29 @@ class TestReflexionAsksFirst:
     ):
         """The graph has no ``await_approval`` state: the approval variant sets ``approval_required`` on its
         call state and the engine asks once per visit (D-001 of plan 984b4c50)."""
-        agent = ReflexionAgent(
+        agent = ReflexionOnAgent(
             tools=_registry([], "danger"),
             config=_config(),
             llm_interface=_ForgingLLM(lambda: "danger"),
             hitl=_hitl(lambda n: True, []),
         )
         assert agent._hitl_active is True
-        gated = agent._fsm_for_run("t", None)["states"]
+        watch = _Watch(agent)
+        agent.run("t")
+        gated = watch.fsm["states"]
         assert "await_approval" not in gated
         assert [n for n, s in gated.items() if s.get("call")] == ["run_tool"]
         assert gated["run_tool"]["set"]["approval_required"] is True
         from tests import pattern_runs as runs
 
-        plain = ReflexionAgent(
+        plain_agent = ReflexionOnAgent(
             tools=runs._tools(),
             config=_config(),
             llm_interface=_ForgingLLM(lambda: "search"),
-        )._fsm_for_run("t", None)["states"]
+        )
+        plain_watch = _Watch(plain_agent)
+        plain_agent.run("t")
+        plain = plain_watch.fsm["states"]
         assert all(
             "approval_required" not in (state.get("set") or {})
             for state in plain.values()
@@ -709,14 +702,7 @@ class TestEmptyThenFilledCall:
 
 
 def _agent_classes() -> list[Any]:
-    return [
-        ReactAgent,
-        ReflexionAgent,
-        _build_reasoning_react,
-        ReactOnAgent,
-        ReflexionOnAgent,
-        _build_reasoning_react_on_agent,
-    ]
+    return [ReactOnAgent, ReflexionOnAgent, _build_reasoning_react_on_agent]
 
 
 class _NonBoolApprovalLLM(_ForgingLLM):
@@ -729,14 +715,7 @@ class _NonBoolApprovalLLM(_ForgingLLM):
 @pytest.mark.parametrize(
     "build",
     _agent_classes(),
-    ids=[
-        "react",
-        "reflexion",
-        "rr",
-        "react_on_agent",
-        "reflexion_on_agent",
-        "rr_on_agent",
-    ],
+    ids=["react_on_agent", "reflexion_on_agent", "rr_on_agent"],
 )
 class TestStrictBoolApproval:
     """A non-bool approval value changes nothing: React takes the forged ``"yes"``
@@ -795,14 +774,7 @@ class _ForgedRequiredLLM(_ForgingLLM):
 @pytest.mark.parametrize(
     "build",
     _agent_classes(),
-    ids=[
-        "react",
-        "reflexion",
-        "rr",
-        "react_on_agent",
-        "reflexion_on_agent",
-        "rr_on_agent",
-    ],
+    ids=["react_on_agent", "reflexion_on_agent", "rr_on_agent"],
 )
 class TestAsksOnlyAboutARealGatedTool:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review W4b): a
@@ -871,14 +843,7 @@ class TestAsksOnlyAboutARealGatedTool:
 @pytest.mark.parametrize(
     "build",
     _agent_classes(),
-    ids=[
-        "react",
-        "reflexion",
-        "rr",
-        "react_on_agent",
-        "reflexion_on_agent",
-        "rr_on_agent",
-    ],
+    ids=["react_on_agent", "reflexion_on_agent", "rr_on_agent"],
 )
 class TestPolicySeesTheFullContext:
     """DECISION plan-2026-09-24T091842-c1d5bfbc/D-005 (review P2-W1): the

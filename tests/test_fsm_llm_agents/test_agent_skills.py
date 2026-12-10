@@ -20,7 +20,6 @@ from fsm_llm.agents.fsm_definitions import build_native_fc_fsm
 from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
 from fsm_llm.agents.okf import _budget
 from fsm_llm.agents.plan_execute_steps import StepTools
-from fsm_llm.agents.react import ReactAgent
 from fsm_llm.constants import (
     SKILL_INCOMPLETE_NOTE,
     SKILL_LIST_MAX_ITEMS,
@@ -42,6 +41,7 @@ from fsm_llm.skills import SkillLimits, load_skills
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolAnnotations, ToolCall
 from fsm_llm.tools.constants import Defaults as ToolDefaults
+from tests.pattern_runs import ReactOnAgent
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents.agent_preview_cells import captured_fsm
 
@@ -579,7 +579,7 @@ class TestReactEndToEnd:
                 (None, {}),
             ]
         )
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             tools=_registry(hostile),
             config=AgentConfig(max_iterations=8, model="mock/model"),
             llm_interface=script,

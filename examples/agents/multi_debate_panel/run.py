@@ -21,22 +21,24 @@ import os
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from fsm_llm.agents import AgentConfig, DebateAgent
+from fsm_llm.agents import Agent
 
 
-def create_debate(model: str, proposer: str, critic: str, judge: str) -> DebateAgent:
+def create_debate(model: str, proposer: str, critic: str, judge: str) -> Agent:
     """Create a configured DebateAgent with custom personas."""
-    config = AgentConfig(model=model, max_iterations=20, temperature=0.7)
-    return DebateAgent(
-        config=config,
-        num_rounds=1,
+    return Agent(
+        "debate",
+        model=model,
+        max_iterations=20,
+        temperature=0.7,
+        max_rounds=1,
         proposer_persona=proposer,
         critic_persona=critic,
         judge_persona=judge,
     )
 
 
-def run_debate(agent: DebateAgent, task: str, label: str) -> dict:
+def run_debate(agent: Agent, task: str, label: str) -> dict:
     """Run a single debate and return results."""
     try:
         result = agent.run(task)

@@ -641,8 +641,9 @@ class TestInterfaceSurface:
     def test_native_fc_holds_no_request_or_reply_rule(self):
         """native_fc runs on core (step 16, D-027): the markers, the argument
         rule, the Ollama preparation and the reasoning-trace recovery live
-        once, here, and native_fc imports none of them (nor litellm)."""
-        from fsm_llm.agents import native_fc
+        once, here, and the module of its private primitives (``native_fc_turns``, the one
+        module of the pattern left after plan f2de25c6 step 7.1) imports none of them (nor litellm)."""
+        from fsm_llm.agents import native_fc_turns as native_fc
 
         for name in (
             "decode_tool_arguments",

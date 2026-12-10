@@ -23,7 +23,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, ChainStep, PromptChainAgent
+from fsm_llm.agents import Agent, ChainStep
 
 
 def main() -> None:
@@ -92,13 +92,13 @@ def main() -> None:
         ),
     ]
 
-    config = AgentConfig(
+    agent = Agent(
+        "prompt_chain",
         model=model,
         max_iterations=10,
         temperature=0.5,
+        chain=chain,
     )
-
-    agent = PromptChainAgent(chain=chain, config=config)
 
     task = (
         "Write a short essay (200-300 words) arguing why learning to code "
@@ -114,10 +114,10 @@ def main() -> None:
 
         print(f"\nFinal output:\n{result.answer}")
         print(f"\nSuccess: {result.success}")
-        print(f"Iterations: {result.iterations_used}")
+        print(f"Iterations: {result.detail['iterations_used']}")
 
         # Show chain results
-        chain_results = result.final_context.get("chain_results", [])
+        chain_results = result.outputs.get("chain_results", [])
         if chain_results:
             print(f"\nChain progression ({len(chain_results)} steps completed):")
             for i, cr in enumerate(chain_results):
@@ -131,10 +131,10 @@ def main() -> None:
     print("\n" + "=" * 60)
     print("VERIFICATION")
     print("=" * 60)
-    chain_results = result.final_context.get("chain_results", [])
+    chain_results = result.outputs.get("chain_results", [])
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
         "steps_completed": len(chain_results) >= 1,
     }
     extracted = 0

@@ -6,11 +6,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from fsm_llm import API, LiteLLMInterface
-from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry, tool
+from fsm_llm import API
+from fsm_llm.agents import AgentConfig, ToolRegistry, tool
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.reasoning.strategy_files import load_fsm
 from fsm_llm.testing import MockLLM2Interface, ScriptedLLM
+from tests.pattern_runs import ReactOnAgent
 
 
 @tool
@@ -70,21 +71,13 @@ class TestCreateApiPassthrough:
             captured.update(kwargs)
             return MagicMock()
 
-        agent = ReactAgent(tools=_registry(), config=config)
+        agent = ReactOnAgent(tools=_registry(), config=config)
         with patch(
             "fsm_llm.agents.base.runs.API.from_definition",
             side_effect=fake_from_definition,
         ):
             agent._create_api({"name": "x", "initial_state": "s", "states": {}})
         return captured
-
-    def test_max_history_size_forwarded(self):
-        captured = self._capture_kwargs(AgentConfig(max_history_size=2))
-        assert captured.get("max_history_size") == 2
-
-    def test_caching_forwarded_when_enabled(self):
-        captured = self._capture_kwargs(AgentConfig(enable_prompt_cache=True))
-        assert captured.get("caching") is True
 
     def test_defaults_inject_nothing_extra(self):
         captured = self._capture_kwargs(AgentConfig())
@@ -101,53 +94,14 @@ def _review_round2_callers_registry() -> ToolRegistry:
 class TestPromptCacheWithAnInjectedInterface:
     def test_refused_at_construction_naming_the_flag(self):
         with pytest.raises(AgentError, match="enable_prompt_cache"):
-            ReactAgent(
+            ReactOnAgent(
                 _review_round2_callers_registry(),
                 config=AgentConfig(model="x/y", enable_prompt_cache=True),
                 llm_interface=MockLLM2Interface(),
             )
 
-    def test_a_config_replaced_after_construction_is_refused_at_run(self):
-        agent = ReactAgent(
-            _review_round2_callers_registry(),
-            config=AgentConfig(model="x/y"),
-            llm_interface=MockLLM2Interface(),
-        )
-        agent.config = AgentConfig(model="x/y", enable_prompt_cache=True)
-        with pytest.raises(AgentError, match="enable_prompt_cache"):
-            agent._create_api({"name": "x"})
-
-    def test_without_an_interface_caching_still_reaches_the_interface(self):
-        agent = ReactAgent(
-            _review_round2_callers_registry(),
-            config=AgentConfig(model="gpt-4o", enable_prompt_cache=True),
-        )
-        api = agent._create_api(agent._fsm_for_run("t", None))
-        assert api.llm_interface.kwargs.get("caching") is True
-
 
 class TestInjectedInterfaceOwnsItsSettings:
-    def test_agent_config_defaults_are_not_passed_beside_it(self):
-        injected = LiteLLMInterface("ollama_chat/qwen3.5:4b", temperature=0.2)
-        agent = ReactAgent(
-            _review_round2_callers_registry(),
-            config=AgentConfig(model="gpt-4o", temperature=0.9, max_tokens=50),
-            llm_interface=injected,
-        )
-        api = agent._create_api(agent._fsm_for_run("t", None))
-        assert api.llm_interface is injected
-        assert injected.temperature == 0.2
-
-    def test_a_setting_the_caller_passes_beside_it_is_still_refused(self):
-        agent = ReactAgent(
-            _review_round2_callers_registry(),
-            config=AgentConfig(model="gpt-4o"),
-            llm_interface=MockLLM2Interface(),
-            seed=7,
-        )
-        with pytest.raises(ValueError, match="seed"):
-            agent._create_api(agent._fsm_for_run("t", None))
-
     def test_an_api_refuses_a_model_beside_an_injected_interface(self):
         injected = ScriptedLLM()
         with pytest.raises(ValueError, match="model"):

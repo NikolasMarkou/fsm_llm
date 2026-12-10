@@ -21,6 +21,7 @@ from fsm_llm.agents.pattern_chain import chain_options
 from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_runs import ReactOnAgent
 
 
 def build_evalopt_fsm() -> dict[str, Any]:
@@ -108,7 +109,7 @@ def build_react_fsm(
 ) -> dict[str, Any]:
     """The FSM a ``ReactAgent`` run over *registry* uses (the shipped graph); a registry with no
     tool is refused, as a run does."""
-    from fsm_llm.agents import AgentConfig, HumanInTheLoop, ReactAgent
+    from fsm_llm.agents import AgentConfig, HumanInTheLoop
 
     hitl = None
     if include_approval_state:
@@ -116,7 +117,7 @@ def build_react_fsm(
             approval_policy=lambda call, context: True,
             approval_callback=lambda request: True,
         )
-    agent = ReactAgent(
+    agent = ReactOnAgent(
         registry,
         config=AgentConfig(model="mock-model"),
         llm_interface=object(),

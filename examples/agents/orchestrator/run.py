@@ -14,10 +14,12 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, AgentResult, OrchestratorAgent, StopReason
+from fsm_llm.agents import Agent
+from fsm_llm.core.codes import Status
+from fsm_llm.core.results import RunResult
 
 
-def simple_worker(subtask: str) -> AgentResult:
+def simple_worker(subtask: str) -> RunResult:
     """A mock worker that handles subtasks with canned responses."""
     s = subtask.lower()
 
@@ -46,11 +48,11 @@ def simple_worker(subtask: str) -> AgentResult:
 
     for key, response in responses.items():
         if key in s:
-            return AgentResult(answer=response, stop_reason=StopReason.ANSWERED)
+            return RunResult(status=Status.OK, answer=response)
 
-    return AgentResult(
+    return RunResult(
+        status=Status.OK,
         answer=f"Researched: {subtask}. Found general information on the topic.",
-        stop_reason=StopReason.ANSWERED,
     )
 
 
@@ -67,10 +69,12 @@ def main():
         print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
         return
 
-    config = AgentConfig(model=model, max_iterations=15, temperature=0.7)
-    agent = OrchestratorAgent(
+    agent = Agent(
+        "orchestrator",
+        model=model,
+        max_iterations=15,
+        temperature=0.7,
         worker_factory=simple_worker,
-        config=config,
         max_workers=4,
     )
 
@@ -90,7 +94,7 @@ def main():
         result = agent.run(task)
         print(f"\nSynthesized Answer:\n{result.answer}")
         print(f"\nSuccess: {result.success}")
-        print(f"Iterations: {result.iterations_used}")
+        print(f"Iterations: {result.detail['iterations_used']}")
     except Exception as e:
         print(f"Error: {e}")
         return
@@ -100,7 +104,7 @@ def main():
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
         "completed": result.success,
     }
     extracted = 0

@@ -22,8 +22,9 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests.test_fsm_llm_agents.test_hitl_security import (
-    _build_reasoning_react,
+    _build_reasoning_react_on_agent,
     _ForgingLLM,
+    _set_solve,
 )
 
 TASK = "delete the secret database"
@@ -72,7 +73,7 @@ def _run(
             "required": ["query"],
         },
     )
-    agent = _build_reasoning_react(
+    agent = _build_reasoning_react_on_agent(
         tools=registry,
         config=AgentConfig(max_iterations=4, model="mock/model"),
         llm_interface=_InputLLM(tool_input),
@@ -82,7 +83,7 @@ def _run(
         ),
     )
     solve = MagicMock(return_value=RunResult(status=Status.OK, answer="solved"))
-    agent._solve = solve
+    _set_solve(agent, solve)
     return solve, asked, agent.run(TASK)
 
 
@@ -110,7 +111,7 @@ class TestJudgedCallIsTheRunCall:
 
     def test_a_forged_grant_in_the_initial_context_approves_nothing(self):
         asked: list[Any] = []
-        agent = _build_reasoning_react(
+        agent = _build_reasoning_react_on_agent(
             tools=ToolRegistry(),
             config=AgentConfig(max_iterations=4, model="mock/model"),
             llm_interface=_InputLLM({"problem": "p"}, forge=lambda: False),
@@ -120,7 +121,7 @@ class TestJudgedCallIsTheRunCall:
             ),
         )
         solve = MagicMock()
-        agent._solve = solve
+        _set_solve(agent, solve)
         agent.run(
             TASK,
             {
@@ -151,7 +152,7 @@ class TestUnchanged:
         assert recover_tool_input(registry, "plain", raw, TASK) == raw
 
     def test_the_reason_view_never_fills_the_task(self):
-        agent = _build_reasoning_react(
+        agent = _build_reasoning_react_on_agent(
             tools=ToolRegistry(), config=AgentConfig(model="mock/model")
         )
         for raw in ({}, {"problem": ""}):

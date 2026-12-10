@@ -38,6 +38,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.engine.classification import Classifier, HierarchicalClassifier
 from fsm_llm.memory import BUFFER_CORE, WorkingMemory
 from tests.conftest import ollama_available
+from tests.pattern_runs import ReactOnAgent
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -479,18 +480,13 @@ class TestLiveMemoryAgent:
         ``examples/agents/memory_agent/run.py`` (0.7 / 5) so this test and the
         example exercise the same configuration; the assertions are unchanged.
         """
-        from fsm_llm.agents import (
-            AgentConfig,
-            ReactAgent,
-            ToolRegistry,
-            create_memory_tools,
-        )
+        from fsm_llm.agents import AgentConfig, ToolRegistry, create_memory_tools
 
         memory = WorkingMemory()
         registry = ToolRegistry()
         for tool_def in create_memory_tools(memory):
             registry.register(tool_def)
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             tools=registry,
             config=AgentConfig(
                 model=MODEL,

@@ -23,11 +23,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import (
-    AgentConfig,
-    ReflexionAgent,
-    ToolRegistry,
-)
+from fsm_llm.agents import Agent, ToolRegistry
 
 # ──────────────────────────────────────────────
 # Tool Definitions
@@ -139,15 +135,13 @@ def main() -> None:
     )
 
     # Create Reflexion agent: the model judges its own answer in the graph's evaluate state
-    config = AgentConfig(
+
+    agent = Agent(
+        "reflexion",
+        registry,
         model=model,
         max_iterations=8,
         temperature=0.5,
-    )
-
-    agent = ReflexionAgent(
-        tools=registry,
-        config=config,
         max_reflections=3,
     )
 
@@ -165,11 +159,11 @@ def main() -> None:
 
         print(f"\nAnswer: {result.answer}")
         print(f"Success: {result.success}")
-        print(f"Iterations: {result.iterations_used}")
-        print(f"Tools used: {result.tools_used}")
+        print(f"Iterations: {result.detail['iterations_used']}")
+        print(f"Tools used: {result.detail['tools_used']}")
 
         # Show episodic memory (reflections)
-        memory = result.final_context.get("episodic_memory", [])
+        memory = result.outputs.get("episodic_memory", [])
         if memory:
             print(f"\nReflections ({len(memory)}):")
             for m in memory:
@@ -184,8 +178,8 @@ def main() -> None:
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
-        "tools_called": len(result.tools_used) > 0,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
+        "tools_called": len(result.detail["tools_used"]) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

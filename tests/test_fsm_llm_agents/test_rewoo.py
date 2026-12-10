@@ -11,11 +11,11 @@ from fsm_llm.agents.constants import (
 from fsm_llm.agents.definitions import (
     AgentConfig,
 )
-from fsm_llm.agents.rewoo import REWOOAgent
 from fsm_llm.agents.rewoo_plan import substitute_evidence_refs
 from fsm_llm.core.definitions import AgentError, FSMDefinition
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_rewoo_fsm
+from tests.pattern_runs import RewooOnAgent
 from tests.pattern_seams import execute_all_plans
 from tests.test_fsm_llm_agents.support import _make_registry
 
@@ -29,43 +29,37 @@ class TestREWOOAgentCreation:
 
     def test_create_with_tools(self):
         registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
+        agent = RewooOnAgent(tools=registry)
         assert agent.tools is registry
         assert agent.config is not None
 
     def test_create_with_config(self):
         registry = _make_registry()
         config = AgentConfig(max_iterations=5, model="gpt-4o-mini")
-        agent = REWOOAgent(tools=registry, config=config)
+        agent = RewooOnAgent(tools=registry, config=config)
         assert agent.config.max_iterations == 5
         assert agent.config.model == "gpt-4o-mini"
 
     def test_create_empty_registry_raises(self):
         registry = ToolRegistry()
         with pytest.raises(AgentError, match="empty tool registry"):
-            REWOOAgent(tools=registry)
+            RewooOnAgent(tools=registry)
 
     def test_create_default_config(self):
         registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
+        agent = RewooOnAgent(tools=registry)
         assert isinstance(agent.config, AgentConfig)
         assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
 
-    def test_has_register_handlers_method(self):
-        registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
-        assert hasattr(agent, "_register_handlers")
-        assert callable(agent._register_handlers)
-
     def test_has_run_method(self):
         registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
+        agent = RewooOnAgent(tools=registry)
         assert hasattr(agent, "run")
         assert callable(agent.run)
 
     def test_stores_tools_reference(self):
         registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
+        agent = RewooOnAgent(tools=registry)
         assert agent.tools is registry
         assert len(agent.tools) == 2
 
@@ -288,7 +282,7 @@ class TestREWOOPlanExecution:
 
     def test_execute_empty_plan(self):
         registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
+        agent = RewooOnAgent(tools=registry)
         context = {ContextKeys.PLAN_BLUEPRINT: [], ContextKeys.AGENT_TRACE: []}
         result = execute_all_plans(agent, context)
         assert result[ContextKeys.EVIDENCE] == {}
@@ -296,7 +290,7 @@ class TestREWOOPlanExecution:
 
     def test_execute_non_list_plan_returns_empty(self):
         registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
+        agent = RewooOnAgent(tools=registry)
         context = {
             ContextKeys.PLAN_BLUEPRINT: "not a list",
             ContextKeys.AGENT_TRACE: [],
@@ -306,7 +300,7 @@ class TestREWOOPlanExecution:
 
     def test_execute_single_plan_step(self):
         registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
+        agent = RewooOnAgent(tools=registry)
         context = {
             ContextKeys.PLAN_BLUEPRINT: [
                 {
@@ -325,7 +319,7 @@ class TestREWOOPlanExecution:
 
     def test_execute_plan_with_evidence_substitution(self):
         registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
+        agent = RewooOnAgent(tools=registry)
         context = {
             ContextKeys.PLAN_BLUEPRINT: [
                 {
@@ -350,7 +344,7 @@ class TestREWOOPlanExecution:
 
     def test_execute_plan_skips_non_dict_steps(self):
         registry = _make_registry()
-        agent = REWOOAgent(tools=registry)
+        agent = RewooOnAgent(tools=registry)
         context = {
             ContextKeys.PLAN_BLUEPRINT: [
                 "not a dict",

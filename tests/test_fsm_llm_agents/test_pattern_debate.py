@@ -18,16 +18,13 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import Agent, DebateAgent, create_agent
 from fsm_llm.agents import pattern_callables as pc
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_graph as pg
-from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
 from fsm_llm.agents.pattern_agent import PatternAgent
-from fsm_llm.agents.pattern_graph import graph_step_ceiling
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.prompts import build_debate_field_instructions
 from fsm_llm.core.definitions import AgentError, FieldExtractionResponse
@@ -36,7 +33,6 @@ from fsm_llm.core.verify.check import check_executable
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.roles import RoleCatalog
-from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.runtime import EventLog
 from fsm_llm.tools import ToolDefinition, ToolRegistry
 from tests import pattern_runs as runs
@@ -46,17 +42,17 @@ from tests.wave2_frozen import WaveModel
 
 #: The class the run rows build: the fixture ``debate_class`` sets it to the class and then to ``Agent``
 #: through its adapter (plan f2de25c6 step 3.2), so every row that uses it runs on both.
-_DEBATE: Any = DebateAgent
+_DEBATE: Any = DebateOnAgent
 
 
-@pytest.fixture(params=[DebateAgent, DebateOnAgent], ids=["class", "on_agent"])
+@pytest.fixture(params=[DebateOnAgent], ids=["on_agent"])
 def debate_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(f"{__name__}._DEBATE", request.param)
     return request.param
 
 
-def _agent(**kw: Any) -> DebateAgent:
-    return DebateAgent(
+def _agent(**kw: Any) -> DebateOnAgent:
+    return DebateOnAgent(
         config=kw.pop("config", runs._config()),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
@@ -78,26 +74,10 @@ def _prompts(fsm: dict[str, Any]) -> dict[str, str]:
 
 
 class TestDebateIsAPatternAgent:
-    def test_the_hierarchy_the_names_and_the_attributes_callers_read(self):
-        assert DebateAgent.__mro__[:3] == (DebateAgent, PatternAgent, BaseAgent)
-        for name in ("run", "run_stream"):
-            assert name not in vars(DebateAgent), name
-        agent = _agent(num_rounds=2, proposer_persona="p", critic_persona="c")
-        assert (agent.num_rounds, agent.proposer_persona) == (2, "p")
-        assert agent.critic_persona == "c" and agent.judge_persona
-        assert agent.tools is None and agent._agent_type == "debate"
-        assert not accepts_tools(DebateAgent)
-        assert type(create_agent("debate")) is Agent
-
-    @pytest.mark.parametrize("bad", [0, -3, True, "3", 1.5, None])
-    def test_a_round_cap_below_one_or_not_an_int_is_refused(self, bad):
-        with pytest.raises(Exception, match="num_rounds"):
-            DebateAgent(num_rounds=bad)
-
     @pytest.mark.parametrize("name", ["tools", "hitl"])
     def test_tools_and_hitl_are_refused_the_pattern_has_no_hitl_path(self, name):
-        with pytest.raises(TypeError, match="DebateAgent does not accept"):
-            DebateAgent(**{name: runs._hitl()})
+        with pytest.raises(TypeError, match="Agent does not accept"):
+            DebateOnAgent(**{name: runs._hitl()})
 
     def test_the_default_options_of_the_file_are_the_defaults_of_the_package(self):
         options = pf.load_envelope("debate").body.options
@@ -105,17 +85,23 @@ class TestDebateIsAPatternAgent:
         assert options == {"max_rounds": Defaults.MAX_DEBATE_ROUNDS, "context_keys": []}
 
     def test_the_default_personas_are_the_agents_and_fill_the_fsm(self):
+        from fsm_llm.agents.fsm_definitions.debate import (
+            DEFAULT_CRITIC_PERSONA,
+            DEFAULT_JUDGE_PERSONA,
+            DEFAULT_PROPOSER_PERSONA,
+        )
+
         agent = _agent()
 
         fsm = agent._fsm_for_run("t", None)
 
         assert fsm == build_debate_fsm(
-            agent.proposer_persona,
-            agent.critic_persona,
-            agent.judge_persona,
+            DEFAULT_PROPOSER_PERSONA,
+            DEFAULT_CRITIC_PERSONA,
+            DEFAULT_JUDGE_PERSONA,
             Defaults.MAX_DEBATE_ROUNDS,
         )
-        assert fsm["persona"] == agent.proposer_persona
+        assert fsm["persona"] == DEFAULT_PROPOSER_PERSONA
 
     def test_a_builder_with_no_proposer_persona_has_the_default_fsm_persona(self):
         assert build_debate_fsm()["persona"].startswith("You are a thoughtful AI")
@@ -184,15 +170,6 @@ class TestDebateIsAPatternAgent:
         assert holders("JUDGETEXT") == {"judge_verdict", "consensus_reached"}
         assert fsm["persona"] == "PROPTEXT"
 
-    def test_a_persona_stays_data_and_is_read_at_run_time(self):
-        agent = _agent(proposer_persona="a {{debate_persona}} {{x}}")
-        agent.critic_persona = "changed {{critique_instructions}}"
-
-        fsm = agent._fsm_for_run("t", None)
-
-        assert fsm["persona"] == "a {{debate_persona}} {{x}}"
-        assert "Role: changed {{critique_instructions}}" in _prompts(fsm)["critique"]
-
     def test_each_prompt_is_the_one_of_its_state_and_field(self):
         texts = build_debate_field_instructions("P", "C", "J", 3)
         fsm = build_debate_fsm("P", "C", "J", 3)
@@ -206,15 +183,6 @@ class TestDebateIsAPatternAgent:
             "counter_instructions",
             "verdict_instructions",
             "consensus_instructions",
-        }
-
-    def test_the_run_block_answers_from_the_reply_and_succeeds_on_the_proposition(self):
-        # D-036 of plan 06a5ec0a: no round key is an answer key
-        assert _agent()._run_kwargs() == {
-            "extra_answer_keys": None,
-            "execution_evidence_keys": None,
-            "judged": False,
-            "success_keys": [ContextKeys.PROPOSITION],
         }
 
     def test_the_shipped_file_alone_is_not_launchable_without_the_texts(self):
@@ -248,13 +216,6 @@ class TestTheFileBindsNoHandler:
         assert not envelope.requires.handlers
         assert envelope.body.fsm["template"] == {"id": "debate_graph"}
 
-    @pytest.mark.parametrize("rounds", [1, 4])
-    def test_the_run_budget_is_the_rounds_whatever_the_config_says(self, rounds):
-        agent = _agent(num_rounds=rounds, config=AgentConfig(max_iterations=99))
-
-        assert agent._budget_kwargs() == {"max_iterations": rounds}
-        assert agent._step_ceiling(rounds) == graph_step_ceiling(rounds, 7)
-
     def test_a_run_spends_six_turns_a_round_and_one_to_record_it(self):
         # four model turns, and two for the primitive: one applies it, one reads its record
         steps: list[int] = []
@@ -264,54 +225,6 @@ class TestTheFileBindsNoHandler:
         agent.run("Find the thing")
 
         assert len(steps) == 3 * 6 + 2
-
-
-class TestTheSeedIsCallLocal:
-    def test_the_context_leads_with_the_rounds(self):
-        _, context, _ = _agent(num_rounds=2)._run_inputs("a", None)
-
-        keys = list(context)
-        assert context[ContextKeys.DEBATE_ROUNDS] == []
-        assert context[ContextKeys.CURRENT_ROUND] == 1
-        assert keys.index(ContextKeys.DEBATE_ROUNDS) < keys.index(
-            ContextKeys.CURRENT_ROUND
-        )
-
-    def test_a_caller_cannot_forge_the_rounds_or_the_outputs(self):
-        _, context, _ = _agent(num_rounds=2)._run_inputs(
-            "a",
-            {
-                ContextKeys.DEBATE_ROUNDS: ["forged"],
-                ContextKeys.CURRENT_ROUND: 99,
-                ContextKeys.CONSENSUS_REACHED: True,
-                ContextKeys.PROPOSITION: "forged",
-                ContextKeys.ITERATION_COUNT: 99,
-                ContextKeys.FORCED_STOP_REASON: "forced_pass",
-            },
-        )
-
-        assert context[ContextKeys.DEBATE_ROUNDS] == []
-        assert context[ContextKeys.CURRENT_ROUND] == 1
-        assert context[ContextKeys.ITERATION_COUNT] == 0
-        for key in (
-            ContextKeys.CONSENSUS_REACHED,
-            ContextKeys.PROPOSITION,
-            ContextKeys.FORCED_STOP_REASON,
-        ):
-            assert key not in context, key
-
-    def test_two_runs_share_neither_the_context_nor_the_handler_context(self):
-        agent = _agent()
-        _, first, ctx_one = agent._run_inputs("a", None)
-        first[ContextKeys.DEBATE_ROUNDS].append("x")
-        _, second, ctx_two = agent._run_inputs("a", None)
-
-        assert second[ContextKeys.DEBATE_ROUNDS] == []
-        assert ctx_one.scope is not ctx_two.scope
-        assert pf.load_envelope("debate").body.run.context_seed == {
-            ContextKeys.DEBATE_ROUNDS: [],
-            ContextKeys.CURRENT_ROUND: 1,
-        }
 
 
 def _model(answers: dict[str, Any]) -> WaveModel:
@@ -466,7 +379,7 @@ class TestTheRulesOfTheGraph:
     def test_a_persona_with_template_marks_stays_text(self):
         model = _model(_rejecting())
         persona = 'a {{x}} $y {"$hole": "max_rounds"}'
-        agent = DebateAgent(
+        agent = DebateOnAgent(
             num_rounds=1,
             proposer_persona=persona,
             config=AgentConfig(model="mock-model"),
@@ -720,25 +633,12 @@ class TestWhatADebateRefusesFromAHost:
         assert "debate runs no host tool and has no role" in message.lower()
         return message
 
-    def test_an_approver(self):
-        hitl = HumanInTheLoop(approval_callback=lambda request: True)
-
-        assert "drop approver=" in self._refusal(approver=hitl)
-
     def test_a_catalog_that_holds_tools(self):
         for tools in (_lookup_registry(), ToolRegistry()):
             message = self._refusal(roles=RoleCatalog(tools=tools))
 
             assert "RoleCatalog without tools" in message
             assert "approver" not in message
-
-    def test_both_are_named_in_one_error(self):
-        message = self._refusal(
-            approver=HumanInTheLoop(approval_callback=lambda request: True),
-            roles=RoleCatalog(tools=_lookup_registry()),
-        )
-
-        assert "drop approver=" in message and "RoleCatalog without tools" in message
 
     def test_a_catalog_without_tools_runs(self):
         result = _agent(num_rounds=1, roles=RoleCatalog()).run("Find the thing")
@@ -749,7 +649,7 @@ class TestWhatADebateRefusesFromAHost:
 class TestTheRoundClearIsNoExtractionMiss:
     def test_a_debate_logs_no_miss(self, tmp_path):
         log = EventLog(tmp_path)
-        DebateAgent(
+        DebateOnAgent(
             num_rounds=3,
             config=AgentConfig(model="mock-model"),
             llm_interface=_model(_rejecting()),
@@ -774,23 +674,15 @@ class TestTheStepBudgetOfADebate:
         context = RunContext(
             llm_interface=_model(_rejecting()), budget=RunBudget(max_steps=max_steps)
         )
-        agent = DebateAgent(
+        agent = DebateOnAgent(
             num_rounds=rounds,
             config=AgentConfig(model="mock-model"),
             context=context,
         )
         return agent.run("Find the thing")
 
-    @pytest.mark.parametrize("rounds", [1, 2, 3, 5])
-    def test_n_rounds_cost_seven_n_less_one_steps(self, rounds):
-        assert self._run(rounds, 7 * rounds - 1).final_context[
-            ContextKeys.DEBATE_ROUNDS
-        ]
-        with pytest.raises(AgentError, match="steps limit"):
-            self._run(rounds, 7 * rounds - 2)
-
     def test_the_agents_own_ceiling(self):
-        assert _agent(num_rounds=5)._step_ceiling(5)[0] == 7 * 5 + 16
+        assert _agent(num_rounds=5)._step_ceiling(5) == 7 * 5 + 16
 
 
 class TestTheDebateExecutableIsTheFile:

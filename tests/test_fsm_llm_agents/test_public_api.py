@@ -16,18 +16,11 @@ import pytest
 from pydantic import ValidationError
 
 from fsm_llm import ModelNotConfiguredError
-from fsm_llm.agents import (
-    Agent,
-    AgentConfig,
-    AgentError,
-    NativeFunctionCallingReactAgent,
-    ReactAgent,
-    ToolRegistry,
-    create_agent,
-)
+from fsm_llm.agents import Agent, AgentConfig, AgentError, ToolRegistry, create_agent
 from fsm_llm.agents.base.helpers import _with_instructions
 from fsm_llm.agents.definitions import MetaBuilderConfig
 from fsm_llm.testing import PromptGroundedLLM
+from tests.pattern_runs import NativeFcOnAgent, ReactOnAgent
 
 
 def _search(query: str) -> str:
@@ -116,7 +109,7 @@ class TestCreateAgentPatternFirst:
 
 class TestNativeFcPolicyPrecedence:
     def test_explicit_system_policy_wins(self):
-        agent = NativeFunctionCallingReactAgent(
+        agent = NativeFcOnAgent(
             tools=_registry(),
             config=AgentConfig(instructions="from config"),
             system_policy="explicit",
@@ -125,7 +118,7 @@ class TestNativeFcPolicyPrecedence:
         assert agent.system_policy == "explicit"
 
     def test_no_policy_and_no_instructions_leaves_policy_unset(self):
-        agent = NativeFunctionCallingReactAgent(tools=_registry())
+        agent = NativeFcOnAgent(tools=_registry())
 
         assert agent.system_policy is None
 
@@ -185,7 +178,7 @@ class TestPromptSlotOverflow:
         return registry
 
     def test_overflow_raises_agent_error_naming_the_budget(self):
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             tools=self._big_registry(8),
             config=AgentConfig(instructions="Be careful. " * 100),
             llm_interface=PromptGroundedLLM(),
@@ -202,10 +195,10 @@ class TestPromptSlotOverflow:
         assert isinstance(info.value.__cause__, ValueError)
 
     def test_other_load_errors_are_not_rewritten(self):
-        agent = ReactAgent(tools=_registry(), llm_interface=None)
+        agent = ReactOnAgent(tools=_registry(), llm_interface=None)
 
         with pytest.raises(ValueError, match="Invalid FSM definition"):
-            agent._create_api({"name": "x"})
+            agent.agent._create_api({"name": "x"})
 
 
 class TestWithInstructions:
@@ -294,7 +287,9 @@ class TestStaticAll:
         import fsm_llm.agents as agents
         from fsm_llm.agents.constants import StopReason
 
-        assert "ReasoningReactAgent" in agents.__all__
+        assert (
+            "ReasoningReactAgent" not in agents.__all__
+        )  # `create_agent("reasoning_react")` builds it
         assert agents.StopReason is StopReason
         assert "StopReason" in agents.__all__
         agent = create_agent("reasoning_react", [_search])

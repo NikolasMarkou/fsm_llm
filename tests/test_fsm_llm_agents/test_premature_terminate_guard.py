@@ -20,7 +20,6 @@ from typing import Any
 
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.react import ReactAgent
 from fsm_llm.core.definitions import (
     FieldExtractionRequest,
     FieldExtractionResponse,
@@ -29,6 +28,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_runs import ReactOnAgent
 
 
 def _search(params):
@@ -54,7 +54,7 @@ def _make_registry() -> ToolRegistry:
 
 class TestConcludeGuardStructure:
     def test_every_conclude_edge_requires_evidence_or_forced(self):
-        agent = ReactAgent(_make_registry(), llm_interface=object())
+        agent = ReactOnAgent(_make_registry(), llm_interface=object())
         fsm = agent._fsm_for_run("t", None)
         edges = {
             name: transition["conditions"][0]["logic"]
@@ -164,7 +164,7 @@ class TestUnderCallRoutedToActAndTerminates:
     def test_perpetual_under_caller_terminates_via_stall(self):
         """Must NOT conclude on turn 1; must enter act and still terminate
         (stall-detector) — no BudgetExhaustedError, no hang."""
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             tools=_make_registry(),
             config=AgentConfig(max_iterations=10, timeout_seconds=30.0),
             llm_interface=_AlwaysUnderCallLLM(),
@@ -183,7 +183,7 @@ class TestUnderCallRoutedToActAndTerminates:
 class TestNormalToolRunStillConcludes:
     def test_tool_run_then_terminate_concludes_with_observations(self):
         """A run that uses a tool then terminates must conclude normally."""
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             tools=_make_registry(),
             config=AgentConfig(max_iterations=10, timeout_seconds=30.0),
             llm_interface=_ToolThenTerminateLLM(),

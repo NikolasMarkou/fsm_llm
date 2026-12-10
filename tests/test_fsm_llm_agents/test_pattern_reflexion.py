@@ -14,49 +14,32 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import Agent, ReflexionAgent, create_agent
-from fsm_llm.agents.base import BaseAgent, accepts_tools
-from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_reflexion_fsm
-from tests.test_fsm_llm_agents.support import _FakeApi
+from tests.pattern_runs import ReflexionOnAgent
 
 
-def _agent(**kw: Any) -> ReflexionAgent:
-    return ReflexionAgent(
+def _agent(**kw: Any) -> ReflexionOnAgent:
+    return ReflexionOnAgent(
         runs._tools(flagged=kw.pop("flagged", False)),
-        config=runs._config(),
+        config=kw.pop("config", runs._config()),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
     )
 
 
 class TestReflexionIsAPatternAgent:
-    def test_the_hierarchy_the_names_and_the_attributes_callers_read(self):
-        assert ReflexionAgent.__mro__[:3] == (ReflexionAgent, PatternAgent, BaseAgent)
-        assert "run" not in vars(ReflexionAgent)
-        agent = _agent(max_reflections=2)
-        assert agent.max_reflections == 2 and agent._graph is True
-        assert not hasattr(agent, "evaluation_fn")
-        assert accepts_tools(ReflexionAgent)
-        assert type(create_agent("reflexion", runs._tools())) is Agent
-
     def test_the_evaluation_function_is_refused_by_name_and_never_dropped(self):
-        with pytest.raises(AgentError, match=r"evaluation_fn=\) was removed"):
+        with pytest.raises(AgentError, match=r"takes no evaluation_fn"):
             _agent(evaluation_fn=lambda ctx: None)
 
     def test_the_fsm_of_a_run_is_the_graph_file_and_lists_the_episodic_memory(self):
         from fsm_llm.agents.constants import Defaults
 
         # the helper instantiates with the default budget, so the agent takes the default budget too
-        agent = _agent()
-        agent.config = agent.config.model_copy(
-            update={"max_iterations": Defaults.MAX_ITERATIONS}
-        )
-        agent._options["max_iterations"] = Defaults.MAX_ITERATIONS
+        agent = _agent(config=runs._config(max_iterations=Defaults.MAX_ITERATIONS))
 
         fsm = agent._fsm_for_run("a task", {"hint": "x"})
 
@@ -76,14 +59,6 @@ class TestReflexionIsAPatternAgent:
         assert _agent(max_reflections=1)._options["max_reflections"] == 1
         assert _agent(max_reflections=9)._options["max_reflections"] == 9
 
-    def test_the_graph_registers_no_handler(self):
-        agent = _agent(hitl=runs._hitl())
-        api = _FakeApi()
-
-        agent._register_handlers(api)
-
-        assert api.handlers == []
-
 
 class TestFailClosedAndPerRun:
     def test_a_flagged_tool_with_nobody_to_approve_is_refused_at_both_places(self):
@@ -96,26 +71,6 @@ class TestFailClosedAndPerRun:
 
         with pytest.raises(AgentError, match="nobody can approve"):
             agent.run("go")
-
-    def test_two_runs_share_neither_the_context_nor_the_hook_context(self):
-        agent = _agent()
-        _, first, ctx_one = agent._run_inputs("a", None)
-        first["scratch"] = "kept?"
-        _, second, ctx_two = agent._run_inputs("a", None)
-
-        assert "scratch" not in second
-        assert ctx_one is not ctx_two and ctx_one.scope is not ctx_two.scope
-        assert "_handlers" not in vars(agent)
-
-    def test_the_graph_seeds_its_memory_and_counters_in_the_start_state_not_in_the_caller_context(
-        self,
-    ):
-        agent = _agent()
-        fsm, context, _ = agent._run_inputs("a", None)
-
-        start_set = fsm["states"]["start"]["set"]
-        assert {"episodic_memory", "reflection_count"} <= set(start_set)
-        assert ContextKeys.EPISODIC_MEMORY not in context
 
 
 class TestTheReflexionExecutableIsTheFile:

@@ -10,7 +10,7 @@ example is executed):
   functions);
 - method calls on a name whose class is known within its scope: assigned once
   from a known constructor or from a call whose return annotation is a package
-  class (``api = API.from_file(...)``, ``agent = ReactAgent(...)``,
+  class (``api = API.from_file(...)``, ``agent = Agent(...)``,
   ``result = agent.run(...)``), a ``create_agent("<pattern>", ...)`` call with
   a literal pattern, a ``with ... as name`` over such a value, or an annotated
   parameter or variable; chained calls (``API.from_file(...).converse(...)``)
@@ -527,14 +527,9 @@ class TestExampleCallsBind:
                 "multiple values for argument 'fsm_definition'",
             ),
             (
-                "from fsm_llm.agents import ReactAgent\n"
-                "agent = ReactAgent(tools=None)\nagent.run('t', query='q')\n",
+                "from fsm_llm.agents import Agent\n"
+                "agent = Agent('react')\nagent.run('t', query='q')\n",
                 "unexpected keyword argument 'query'",
-            ),
-            (
-                "from fsm_llm.agents import ReactAgent\n"
-                "ReactAgent(tools=None, model='m')\n",
-                "set them on AgentConfig",
             ),
             (
                 # an option the file does not declare (the old `num_rounds`): `Agent` takes the options of
@@ -621,13 +616,13 @@ class TestRenamesTheExamplesWouldMiss:
         assert "'conv'" in problem
 
     def test_react_run_task_renamed(self, monkeypatch: pytest.MonkeyPatch):
-        from fsm_llm.agents import ReactAgent
+        from fsm_llm.agents import Agent
 
-        self._rename(monkeypatch, ReactAgent.run, "task", "query")
+        self._rename(monkeypatch, Agent.run, "task", "query")
         source = (
-            "from fsm_llm.agents import ReactAgent, ToolRegistry\n"
-            "agent = ReactAgent(tools=ToolRegistry())\nagent.run(task='t')\n"
+            "from fsm_llm.agents import Agent, ToolRegistry\n"
+            "agent = Agent('react', ToolRegistry())\nagent.run(task='t')\n"
         )
         (problem,) = check_source(source)[1]
-        assert problem.startswith("line 3: ReactAgent.run: ")
+        assert problem.startswith("line 3: Agent.run: ")
         assert "'query'" in problem

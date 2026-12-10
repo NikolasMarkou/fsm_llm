@@ -16,9 +16,6 @@ import pytest
 
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.maker_checker import MakerCheckerAgent
-from fsm_llm.agents.react import ReactAgent
-from fsm_llm.agents.reflexion import ReflexionAgent
 from fsm_llm.core.definitions import (
     DataExtractionResponse,
     FieldExtractionRequest,
@@ -28,6 +25,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_runs import MakerCheckerOnAgent, ReactOnAgent, ReflexionOnAgent
 
 from .test_maker_checker import _AlwaysRejectLLM
 
@@ -86,7 +84,7 @@ def _run_memory_agent(cls: Any, forge: bool) -> tuple[list[str], Any]:
     return ran, agent.run("what is X")
 
 
-@pytest.mark.parametrize("cls", [ReactAgent, ReflexionAgent], ids=["react", "refl"])
+@pytest.mark.parametrize("cls", [ReactOnAgent, ReflexionOnAgent], ids=["react", "refl"])
 class TestForgedFlagDoesNotConclude:
     def test_forged_flag_does_not_conclude_on_turn_one(self, cls):
         ran, forged = _run_memory_agent(cls, forge=True)
@@ -116,7 +114,7 @@ class _ForgingRejectLLM(_AlwaysRejectLLM):
 class TestMakerCheckerForgedFlag:
     @staticmethod
     def _run(llm: _AlwaysRejectLLM) -> Any:
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="w",
             checker_instructions="c",
             config=AgentConfig(max_iterations=10),

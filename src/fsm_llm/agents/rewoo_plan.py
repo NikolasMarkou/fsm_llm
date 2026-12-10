@@ -156,3 +156,12 @@ def execute_plans(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any
         ContextKeys.EVIDENCE_STATUS: status,
         ContextKeys.REWOO_TRACE: trace_entries,
     }
+
+
+# Moved here with the class that carried it (plan f2de25c6 step 7.1, D-038): the rule binds the file, not a class.
+# DECISION plan_2026-05-31_cb91a9d5/D-001 [STALE]: require non-empty tool
+# evidence. DECISION plan-2026-09-29T103145-06a5ec0a/D-041: success reads
+# EVIDENCE_STATUS (the file's `evidence_keys`, a per-step success flag),
+# NOT the `evidence` mapping. Do NOT go back to `evidence`: failed calls
+# store their error text there, so a run whose every tool failed read as
+# success=True.

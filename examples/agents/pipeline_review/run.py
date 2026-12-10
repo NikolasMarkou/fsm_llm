@@ -17,12 +17,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import (
-    AgentConfig,
-    ChainStep,
-    MakerCheckerAgent,
-    PromptChainAgent,
-)
+from fsm_llm.agents import Agent, ChainStep
 
 
 def main() -> None:
@@ -90,8 +85,13 @@ def main() -> None:
         ),
     ]
 
-    chain_config = AgentConfig(model=model, max_iterations=20, temperature=0.5)
-    chain_agent = PromptChainAgent(chain=chain, config=chain_config)
+    chain_agent = Agent(
+        "prompt_chain",
+        model=model,
+        max_iterations=20,
+        temperature=0.5,
+        chain=chain,
+    )
 
     task = (
         "Write API documentation for a REST API that manages a todo list "
@@ -113,8 +113,8 @@ def main() -> None:
         gen_result = chain_agent.run(task)
         generated_doc = gen_result.answer
         print(f"  Pipeline complete: {gen_result.success}")
-        print(f"  Iterations: {gen_result.iterations_used}")
-        chain_results = gen_result.final_context.get("chain_results", [])
+        print(f"  Iterations: {gen_result.detail['iterations_used']}")
+        chain_results = gen_result.outputs.get("chain_results", [])
         print(f"  Steps completed: {len(chain_results)}")
     except Exception as e:
         print(f"  Pipeline error: {e}")
@@ -128,23 +128,21 @@ def main() -> None:
     # ── Stage 2: MakerChecker reviews the document ──
     print("\n[Stage 2] Quality review via MakerChecker...")
 
-    review_config = AgentConfig(model=model, max_iterations=20, temperature=0.3)
-    reviewer = MakerCheckerAgent(
-        maker_instructions=(
-            "Present the API documentation provided in the task. "
-            "The documentation has already been written — your job is to "
-            "present it clearly and make minor formatting improvements only."
-        ),
-        checker_instructions=(
-            "Review the API documentation against these criteria:\n"
-            "- Has authentication section with JWT examples\n"
-            "- Has at least 3 endpoint descriptions\n"
-            "- Includes error handling guidance\n"
-            "- Uses consistent formatting\n"
-            "- Includes code examples\n"
-            "Score 0.0-1.0 and set checker_passed=true if score >= 0.6"
-        ),
-        config=review_config,
+    reviewer = Agent(
+        "maker_checker",
+        model=model,
+        max_iterations=20,
+        temperature=0.3,
+        maker_instructions="Present the API documentation provided in the task. "
+        "The documentation has already been written — your job is to "
+        "present it clearly and make minor formatting improvements only.",
+        checker_instructions="Review the API documentation against these criteria:\n"
+        "- Has authentication section with JWT examples\n"
+        "- Has at least 3 endpoint descriptions\n"
+        "- Includes error handling guidance\n"
+        "- Uses consistent formatting\n"
+        "- Includes code examples\n"
+        "Score 0.0-1.0 and set checker_passed=true if score >= 0.6",
         max_revisions=2,
         quality_threshold=0.6,
     )
@@ -160,13 +158,11 @@ def main() -> None:
         print("FINAL REVIEWED DOCUMENT")
         print("=" * 60)
         print(f"\n{review_result.answer}")
+        print(f"\nReview passed: {review_result.outputs.get('checker_passed', False)}")
+        print(f"Quality score: {review_result.outputs.get('quality_score', 0)}")
+        print(f"Revisions: {review_result.outputs.get('revision_count', 0)}")
         print(
-            f"\nReview passed: {review_result.final_context.get('checker_passed', False)}"
-        )
-        print(f"Quality score: {review_result.final_context.get('quality_score', 0)}")
-        print(f"Revisions: {review_result.final_context.get('revision_count', 0)}")
-        print(
-            f"Total iterations (pipeline + review): {gen_result.iterations_used + review_result.iterations_used}"
+            f"Total iterations (pipeline + review): {gen_result.detail['iterations_used'] + review_result.detail['iterations_used']}"
         )
     except Exception as e:
         print(f"  Review error: {e}")
@@ -179,8 +175,7 @@ def main() -> None:
     checks = {
         "gen_answer_present": gen_result.answer is not None
         and len(str(gen_result.answer)) > 50,
-        "gen_steps_completed": len(gen_result.final_context.get("chain_results", []))
-        >= 1,
+        "gen_steps_completed": len(gen_result.outputs.get("chain_results", [])) >= 1,
         "review_answer_present": review_result is not None
         and review_result.answer is not None
         and len(str(review_result.answer)) > 10,

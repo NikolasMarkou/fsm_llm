@@ -18,7 +18,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, MakerCheckerAgent
+from fsm_llm.agents import Agent
 
 
 def main() -> None:
@@ -34,63 +34,56 @@ def main() -> None:
         print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
         return
 
-    config = AgentConfig(
+    agent = Agent(
+        "maker_checker",
         model=model,
         max_iterations=10,
         temperature=0.3,
-    )
-
-    agent = MakerCheckerAgent(
-        maker_instructions=(
-            "Draft a comprehensive regulatory compliance report for a fintech "
-            "company operating across the United States and European Union. "
-            "The report must cover the following 6 regulatory areas in detail:\n"
-            "1. DATA PRIVACY (GDPR & CCPA): Assess data collection practices, "
-            "consent mechanisms, data subject rights implementation, cross-border "
-            "data transfer safeguards, data retention policies, and breach "
-            "notification procedures.\n"
-            "2. FINANCIAL REGULATIONS (PCI-DSS & SOX): Evaluate payment card "
-            "data handling, encryption standards, access controls, audit trails, "
-            "internal controls over financial reporting, and segregation of duties.\n"
-            "3. ANTI-MONEY LAUNDERING (AML/KYC): Review customer due diligence "
-            "procedures, transaction monitoring systems, suspicious activity "
-            "reporting workflows, sanctions screening, and beneficial ownership "
-            "verification.\n"
-            "4. CONSUMER PROTECTION (CFPB & FCA): Assess fair lending practices, "
-            "transparent fee disclosure, complaint handling procedures, vulnerable "
-            "customer policies, and marketing compliance.\n"
-            "5. OPERATIONAL RESILIENCE (DORA & OCC Guidelines): Evaluate business "
-            "continuity plans, third-party risk management, incident response "
-            "procedures, recovery time objectives, and cyber resilience testing.\n"
-            "6. AI/ALGORITHMIC GOVERNANCE (EU AI Act & SR 11-7): Review model risk "
-            "management framework, algorithmic bias testing, explainability "
-            "requirements, human oversight mechanisms, and model validation processes.\n\n"
-            "For each area, provide: current compliance status (Compliant, Partially "
-            "Compliant, Non-Compliant), specific findings with evidence references, "
-            "identified gaps, remediation actions with timelines, and risk rating "
-            "(Low/Medium/High/Critical)."
-        ),
-        checker_instructions=(
-            "Review the compliance report as a senior regulatory auditor. "
-            "Score 0.0-1.0 based on these criteria:\n"
-            "- COVERAGE: All 6 regulatory areas addressed in detail (+0.20)\n"
-            "- SPECIFICITY: Findings include specific controls, evidence "
-            "references, and regulatory citation (+0.15)\n"
-            "- RISK RATINGS: Each area has a clear compliance status and risk "
-            "rating with justification (+0.15)\n"
-            "- REMEDIATION: Actionable remediation steps with realistic timelines "
-            "for each finding (+0.15)\n"
-            "- CONSISTENCY: No contradictions between sections, consistent "
-            "terminology, and logical flow (+0.10)\n"
-            "- COMPLETENESS: Cross-border implications addressed, no major "
-            "regulatory requirements omitted (+0.15)\n"
-            "- PROFESSIONAL TONE: Suitable for submission to board of directors "
-            "and regulatory bodies (+0.10)\n"
-            "Set checker_passed=true only if quality_score >= 0.7. "
-            "Provide specific feedback citing which sections need improvement "
-            "and what is missing from each."
-        ),
-        config=config,
+        maker_instructions="Draft a comprehensive regulatory compliance report for a fintech "
+        "company operating across the United States and European Union. "
+        "The report must cover the following 6 regulatory areas in detail:\n"
+        "1. DATA PRIVACY (GDPR & CCPA): Assess data collection practices, "
+        "consent mechanisms, data subject rights implementation, cross-border "
+        "data transfer safeguards, data retention policies, and breach "
+        "notification procedures.\n"
+        "2. FINANCIAL REGULATIONS (PCI-DSS & SOX): Evaluate payment card "
+        "data handling, encryption standards, access controls, audit trails, "
+        "internal controls over financial reporting, and segregation of duties.\n"
+        "3. ANTI-MONEY LAUNDERING (AML/KYC): Review customer due diligence "
+        "procedures, transaction monitoring systems, suspicious activity "
+        "reporting workflows, sanctions screening, and beneficial ownership "
+        "verification.\n"
+        "4. CONSUMER PROTECTION (CFPB & FCA): Assess fair lending practices, "
+        "transparent fee disclosure, complaint handling procedures, vulnerable "
+        "customer policies, and marketing compliance.\n"
+        "5. OPERATIONAL RESILIENCE (DORA & OCC Guidelines): Evaluate business "
+        "continuity plans, third-party risk management, incident response "
+        "procedures, recovery time objectives, and cyber resilience testing.\n"
+        "6. AI/ALGORITHMIC GOVERNANCE (EU AI Act & SR 11-7): Review model risk "
+        "management framework, algorithmic bias testing, explainability "
+        "requirements, human oversight mechanisms, and model validation processes.\n\n"
+        "For each area, provide: current compliance status (Compliant, Partially "
+        "Compliant, Non-Compliant), specific findings with evidence references, "
+        "identified gaps, remediation actions with timelines, and risk rating "
+        "(Low/Medium/High/Critical).",
+        checker_instructions="Review the compliance report as a senior regulatory auditor. "
+        "Score 0.0-1.0 based on these criteria:\n"
+        "- COVERAGE: All 6 regulatory areas addressed in detail (+0.20)\n"
+        "- SPECIFICITY: Findings include specific controls, evidence "
+        "references, and regulatory citation (+0.15)\n"
+        "- RISK RATINGS: Each area has a clear compliance status and risk "
+        "rating with justification (+0.15)\n"
+        "- REMEDIATION: Actionable remediation steps with realistic timelines "
+        "for each finding (+0.15)\n"
+        "- CONSISTENCY: No contradictions between sections, consistent "
+        "terminology, and logical flow (+0.10)\n"
+        "- COMPLETENESS: Cross-border implications addressed, no major "
+        "regulatory requirements omitted (+0.15)\n"
+        "- PROFESSIONAL TONE: Suitable for submission to board of directors "
+        "and regulatory bodies (+0.10)\n"
+        "Set checker_passed=true only if quality_score >= 0.7. "
+        "Provide specific feedback citing which sections need improvement "
+        "and what is missing from each.",
         max_revisions=3,
         quality_threshold=0.7,
     )
@@ -142,17 +135,17 @@ def main() -> None:
 
         print(f"\nCompliance Report:\n{result.answer}")
         print(f"\nSuccess: {result.success}")
-        print(f"Iterations: {result.iterations_used}")
+        print(f"Iterations: {result.detail['iterations_used']}")
 
-        revision_count = result.final_context.get("revision_count", 0)
-        checker_passed = result.final_context.get("checker_passed", False)
-        quality_score = result.final_context.get("quality_score", 0)
+        revision_count = result.outputs.get("revision_count", 0)
+        checker_passed = result.outputs.get("checker_passed", False)
+        quality_score = result.outputs.get("quality_score", 0)
 
         print(f"Revisions: {revision_count}")
         print(f"Checker passed: {checker_passed}")
         print(f"Quality score: {quality_score}")
 
-        feedback = result.final_context.get("checker_feedback", "")
+        feedback = result.outputs.get("checker_feedback", "")
         if feedback:
             print(f"Auditor feedback: {str(feedback)[:300]}")
     except Exception as e:
@@ -164,8 +157,8 @@ def main() -> None:
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
-        "quality_score": float(result.final_context.get("quality_score", 0) or 0) > 0,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
+        "quality_score": float(result.outputs.get("quality_score", 0) or 0) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

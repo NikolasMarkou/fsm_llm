@@ -20,15 +20,9 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import (
-    AgentConfig,
-    AgentResult,
-    OrchestratorAgent,
-    ReactAgent,
-    StopReason,
-    ToolRegistry,
-    tool,
-)
+from fsm_llm.agents import Agent, ToolRegistry, tool
+from fsm_llm.core.codes import Status
+from fsm_llm.core.results import RunResult
 
 # ── Financial Analyst Tools ──────────────────
 
@@ -134,15 +128,19 @@ def create_specialist_worker(model: str):
     risk_registry = ToolRegistry()
     risk_registry.register(risk_evaluation._tool_definition)
 
-    config = AgentConfig(model=model, max_iterations=6, temperature=0.5)
-
     specialists = {
-        "financial": ReactAgent(tools=fin_registry, config=config),
-        "technical": ReactAgent(tools=tech_registry, config=config),
-        "risk": ReactAgent(tools=risk_registry, config=config),
+        "financial": Agent(
+            "react", fin_registry, model=model, max_iterations=6, temperature=0.5
+        ),
+        "technical": Agent(
+            "react", tech_registry, model=model, max_iterations=6, temperature=0.5
+        ),
+        "risk": Agent(
+            "react", risk_registry, model=model, max_iterations=6, temperature=0.5
+        ),
     }
 
-    def worker(subtask: str) -> AgentResult:
+    def worker(subtask: str) -> RunResult:
         s = subtask.lower()
         # Route to appropriate specialist
         if any(
@@ -162,9 +160,7 @@ def create_specialist_worker(model: str):
         try:
             return agent.run(subtask)
         except Exception as e:
-            return AgentResult(
-                answer=f"Analysis inconclusive: {e}", stop_reason=StopReason.NO_RESULT
-            )
+            return RunResult(status=Status.FAILED, answer=f"Analysis inconclusive: {e}")
 
     return worker
 
@@ -182,12 +178,14 @@ def main():
         print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
         return
 
-    config = AgentConfig(model=model, max_iterations=15, temperature=0.7)
     worker = create_specialist_worker(model)
 
-    agent = OrchestratorAgent(
+    agent = Agent(
+        "orchestrator",
+        model=model,
+        max_iterations=15,
+        temperature=0.7,
         worker_factory=worker,
-        config=config,
         max_workers=4,
     )
 
@@ -209,7 +207,7 @@ def main():
         result = agent.run(task)
         print(f"\nSynthesized Analysis:\n{result.answer}")
         print(f"\nSuccess: {result.success}")
-        print(f"Iterations: {result.iterations_used}")
+        print(f"Iterations: {result.detail['iterations_used']}")
     except Exception as e:
         print(f"Error: {e}")
         return
@@ -219,7 +217,7 @@ def main():
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
         "completed": result.success,
     }
     extracted = 0

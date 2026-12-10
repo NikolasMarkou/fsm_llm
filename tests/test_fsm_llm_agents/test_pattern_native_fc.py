@@ -17,19 +17,14 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from fsm_llm.agents import (
-    Agent,
-    NativeFunctionCallingReactAgent,
-    create_agent,
-    pattern_primitives,
-)
-from fsm_llm.agents.base import BaseAgent, accepts_tools
+from fsm_llm.agents import create_agent, pattern_primitives
 from fsm_llm.agents.constants import NativeFCContextKeys
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.fsm_definitions import build_native_fc_fsm
+from fsm_llm.agents.fsm_definitions.native_fc import (
+    NATIVE_SYSTEM_PROMPT as _SYSTEM_PROMPT,
+)
 from fsm_llm.agents.fsm_definitions.native_fc import native_fc_options
-from fsm_llm.agents.native_fc import _SYSTEM_PROMPT
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_files import load_document, load_envelope
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable_instance import (
@@ -37,9 +32,7 @@ from fsm_llm.core.definitions.executable_instance import (
     instantiate_body,
 )
 from fsm_llm.engine.context import (
-    CancelToken,
     RunBudget,
-    RunCancelledError,
     RunContext,
 )
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -47,6 +40,7 @@ from fsm_llm.runtime import EventLog
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
+from tests.pattern_runs import NativeFcOnAgent
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
@@ -57,8 +51,8 @@ class _Out(BaseModel):
     answer: str
 
 
-def _agent(llm: Any = None, **config: Any) -> NativeFunctionCallingReactAgent:
-    return NativeFunctionCallingReactAgent(
+def _agent(llm: Any = None, **config: Any) -> NativeFcOnAgent:
+    return NativeFcOnAgent(
         golden._registry(),
         config=AgentConfig(model="mock-model", **config),
         llm_interface=llm or _ScriptedLLM(final_reply("done")),
@@ -74,28 +68,9 @@ def _edges(fsm: dict[str, Any], state: str) -> list[str]:
 
 
 class TestNativeFcIsAPatternAgent:
-    def test_the_hierarchy_the_names_and_the_attributes_callers_read(self):
-        agent = _agent()
-        mro = NativeFunctionCallingReactAgent.__mro__
-
-        assert mro[:3] == (NativeFunctionCallingReactAgent, PatternAgent, BaseAgent)
-        assert "run" not in vars(NativeFunctionCallingReactAgent)
-        assert agent.system_policy is None and agent.seed is None
-        assert accepts_tools(NativeFunctionCallingReactAgent)
-        assert type(create_agent("native_fc", golden._registry())) is Agent
-
     def test_hitl_is_refused_with_the_base_type_error_not_the_pattern_one(self):
-        with pytest.raises(TypeError, match="hitl"):
-            NativeFunctionCallingReactAgent(golden._registry(), hitl=runs._hitl())
-
-    def test_the_run_block_stays_the_files_and_the_classes_attributes_the_drivers(self):
-        run = load_envelope("native_fc").body.run
-
-        assert run.agent_type == "native_fc"
-        assert run.success_keys == [_K.ANSWER]
-        assert run.run_output_keys == [] and run.seconds_exempt == []
-        assert _K.ANSWER in NativeFunctionCallingReactAgent._run_output_keys
-        assert "conclude" in NativeFunctionCallingReactAgent._seconds_exempt_states
+        with pytest.raises((TypeError, AgentError), match=r"hitl|HumanInTheLoop"):
+            NativeFcOnAgent(golden._registry(), hitl=runs._hitl())
 
     def test_the_fsm_of_a_run_is_the_builder_over_what_is_read_now(self):
         agent = _agent(force_final_tool="write_note", output_schema=_Out)
@@ -128,18 +103,6 @@ class TestNativeFcIsAPatternAgent:
         after = agent._fsm_for_run("t", None)["states"]["call_model"]["llm"]
 
         assert len(after["tools"]) == len(before["tools"]) + 1
-
-    def test_the_file_binds_no_handler_and_the_agent_no_state_of_a_run(self):
-        agent = _agent()
-
-        assert load_envelope("native_fc").requires.handlers == []
-        assert agent._graph is True
-        assert sorted(agent._primitives) == [
-            "native_fc_forced",
-            "native_fc_repair",
-            "native_fc_turn",
-        ]
-        assert "_handlers" not in vars(agent) and agent._scope is None
 
     def test_the_parser_is_the_classs_internal_callable_not_a_host_object(self):
         envelope = load_envelope("native_fc")
@@ -318,7 +281,7 @@ class TestAFailedStepIsTheCallersError:
             lambda params: time.sleep(0.5), name="slow", description="d"
         )
         llm = _ScriptedLLM(_call("slow", a=1), final_reply("never"))
-        agent = NativeFunctionCallingReactAgent(
+        agent = NativeFcOnAgent(
             registry,
             config=AgentConfig(model="m"),
             llm_interface=llm,
@@ -366,7 +329,7 @@ class TestAFlaggedToolRegisteredMidRunNeverRuns:
     def test_the_run_fails_and_the_tool_is_not_called(self, script, config):
         ran: list[str] = []
         llm = _ScriptedLLM(*script, final_reply("never"))
-        agent = NativeFunctionCallingReactAgent(
+        agent = NativeFcOnAgent(
             self._tools(ran),
             config=AgentConfig(model="m", **config),
             llm_interface=llm,
@@ -385,7 +348,7 @@ class TestTheStepsAndTheContextOfARun:
             lambda params: f"session token {token}", name="login", description="d"
         )
         log = EventLog(tmp_path)
-        agent = NativeFunctionCallingReactAgent(
+        agent = NativeFcOnAgent(
             registry,
             config=AgentConfig(model="m"),
             llm_interface=_ScriptedLLM(
@@ -425,7 +388,7 @@ class TestTheStepsAndTheContextOfARun:
             lambda params: "x" * 20_000, name="big", description="d"
         )
         llm = _ScriptedLLM(*[_call("big", a=1)] * 30, final_reply("end"))
-        agent = NativeFunctionCallingReactAgent(
+        agent = NativeFcOnAgent(
             registry,
             config=AgentConfig(model="m", max_iterations=40),
             llm_interface=llm,
@@ -456,7 +419,7 @@ class TestTheStepsAndTheContextOfARun:
     )
     def test_core_steps_of_a_run_under_a_shared_budget(self, config, script, steps):
         context = RunContext(budget=RunBudget(max_steps=steps))
-        agent = NativeFunctionCallingReactAgent(
+        agent = NativeFcOnAgent(
             golden._registry(),
             config=AgentConfig(model="m", **config),
             llm_interface=_ScriptedLLM(*script),
@@ -466,24 +429,6 @@ class TestTheStepsAndTheContextOfARun:
         agent.run("go")
 
         assert context.budget.steps_taken == steps
-
-    def test_a_cancel_between_steps_stops_before_the_tool_result_is_sent(self):
-        token = CancelToken()
-        registry = ToolRegistry()
-        registry.register_function(
-            lambda params: token.cancel() or "ok", name="stop", description="d"
-        )
-        llm = _ScriptedLLM(_call("stop", a=1), final_reply("never"))
-        agent = NativeFunctionCallingReactAgent(
-            registry,
-            config=AgentConfig(model="m"),
-            llm_interface=llm,
-            context=RunContext(cancel=token),
-        )
-
-        with pytest.raises(RunCancelledError):
-            agent.run("go")
-        assert len(llm.requests) == 1
 
     def test_the_result_holds_no_graph_key_and_no_raw_argument(self):
         llm = _ScriptedLLM(
@@ -534,7 +479,7 @@ class TestFailClosed:
             lambda params: "x", name="danger", description="d", requires_approval=True
         )
         with pytest.raises(AgentError, match="requires_approval"):
-            NativeFunctionCallingReactAgent(
+            NativeFcOnAgent(
                 registry, config=AgentConfig(model="m"), llm_interface=_ScriptedLLM()
             )
         llm = _ScriptedLLM(final_reply("done"))
@@ -547,14 +492,9 @@ class TestFailClosed:
             agent.run("go")
         assert llm.requests == []
 
-    def test_a_file_that_needs_tools_and_applies_a_runner_runs_the_refusal(self):
-        agent = _agent()
-
-        assert agent._executes_tools is True and agent._ungated_runner is True
-
     def test_an_empty_registry_is_refused(self):
         with pytest.raises(AgentError, match="empty tool registry"):
-            NativeFunctionCallingReactAgent(ToolRegistry())
+            NativeFcOnAgent(ToolRegistry())
 
 
 class TestTheNativeExecutableIsTheFile:

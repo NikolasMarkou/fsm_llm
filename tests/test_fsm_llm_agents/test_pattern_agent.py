@@ -10,14 +10,12 @@ from __future__ import annotations
 
 import copy
 from typing import Any
-from unittest.mock import Mock
 
 import pytest
 
-from fsm_llm.agents import Agent, ReactAgent, create_agent
+from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_inputs as pi
-from fsm_llm.agents.base import BaseAgent, accepts_tools
 from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.run_hooks import HookContext
 from fsm_llm.core.codes import Status
@@ -33,6 +31,7 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableError, ExecutableRegistry
 from tests import pattern_runs as runs
+from tests.pattern_runs import ReactOnAgent
 
 #: A pattern body that is no graph: a plain FSM, no template and no private primitive.
 _PLAIN_FSM = {
@@ -52,8 +51,8 @@ _PLAIN_FSM = {
 }
 
 
-def _react(**kw: Any) -> ReactAgent:
-    return ReactAgent(
+def _react(**kw: Any) -> ReactOnAgent:
+    return ReactOnAgent(
         runs._tools(flagged=kw.pop("flagged", False)),
         config=runs._config(),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
@@ -95,31 +94,14 @@ def _callables(**named: Any) -> NameRegistry[Any]:
 
 
 class TestReactIsAPatternAgent:
-    def test_the_hierarchy_and_the_names_callers_and_tests_patch(self):
-        assert ReactAgent.__mro__[:3] == (ReactAgent, PatternAgent, BaseAgent)
-        for name in ("run", "run_stream", "_stream_via_run", "__init__"):
-            assert name in vars(ReactAgent), name
-        agent = _react()
-        assert isinstance(agent, PatternAgent) and isinstance(agent, BaseAgent)
-        assert agent.use_classification is False
-        assert accepts_tools(ReactAgent) and accepts_tools(PatternAgent)
-        assert type(create_agent("react", runs._tools())) is Agent
-
     def test_an_empty_registry_is_refused_before_anything_else(self):
         with pytest.raises(AgentError, match="empty tool registry"):
-            ReactAgent(runs._tools().__class__())
-
-    def test_a_run_registers_no_pattern_handler(self):
-        api = Mock()
-
-        _react(hitl=runs._hitl())._register_handlers(api)
-
-        assert api.register_handler.call_args_list == []
+            ReactOnAgent(runs._tools().__class__())
 
 
 class TestApprovalIsTheAgentsChoiceNeverAnOption:
     def test_the_gate_flag_is_present_exactly_under_the_agents_predicate(self):
-        def flags(agent: ReactAgent) -> set[Any]:
+        def flags(agent: ReactOnAgent) -> set[Any]:
             states = agent._fsm_for_run("t", None)["states"].values()
             return {(s.get("set") or {}).get("approval_required") for s in states}
 
@@ -416,14 +398,6 @@ class TestTheReactExecutableIsTheFile:
 
 
 class TestNothingPerRunIsKept:
-    def test_two_calls_build_two_hook_contexts(self):
-        agent = _react()
-        first = agent._run_inputs("a", None)[2]
-        second = agent._run_inputs("a", None)[2]
-
-        assert isinstance(first, HookContext) and first is not second
-        assert first.scope is not second.scope
-
     def test_the_agent_holds_no_per_run_object_after_a_run(self):
         agent = _react()
         agent.run("find it")
@@ -448,31 +422,3 @@ class TestNothingPerRunIsKept:
         _react(hitl=runs._hitl(), use_classification=True).run("find it")
 
         assert envelope.model_dump(mode="json") == before
-
-
-class TestAPresetFsmIsTheEnvelopesFsm:
-    """The run FSM of a preset class is the graph of its file (audit claim A17, plan d8354ea3 step 16)."""
-
-    @pytest.mark.parametrize("hitl_on", [False, True], ids=["plain", "hitl"])
-    @pytest.mark.parametrize("cls_name", ["VerifiedReactAgent", "AutoMemoryReactAgent"])
-    def test_a_hook_preset_builds_the_graph_fsm_of_its_envelope(
-        self, cls_name, hitl_on
-    ):
-        """The presets run as graphs since plan 791517ca step 3: their FSM is ``graph_fsm`` of the file,
-        and the approval variant is the engine's."""
-        from fsm_llm import agents as agents_pkg
-        from fsm_llm.agents import pattern_graph as pg
-
-        kw: dict[str, Any] = {"hitl": runs._hitl()} if hitl_on else {}
-        agent = getattr(agents_pkg, cls_name)(
-            runs._tools(flagged=False),
-            config=runs._config(),
-            llm_interface=runs.ScriptedModel(),
-            **kw,
-        )
-        task, ctx = "find it", {"caller_key": "x"}
-
-        got = agent._fsm_for_run(task, ctx)
-
-        assert agent._graph and got == pg.graph_fsm(agent, task, ctx)
-        assert got == PatternAgent._fsm_for_run(agent, task, ctx)

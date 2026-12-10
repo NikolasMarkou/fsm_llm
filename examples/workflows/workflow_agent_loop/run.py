@@ -23,7 +23,7 @@ import os
 import sys
 from typing import Any
 
-from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry, tool
+from fsm_llm.agents import Agent, ToolRegistry, tool
 from fsm_llm.workflows import (
     WorkflowEngine,
     WorkflowStep,
@@ -141,8 +141,9 @@ class AgentWithQualityGate(WorkflowStep):
             registry.register(search_topic._tool_definition)
             registry.register(fact_check._tool_definition)
 
-            config = AgentConfig(model=model, max_iterations=8, temperature=0.5)
-            agent = ReactAgent(tools=registry, config=config)
+            agent = Agent(
+                "react", registry, model=model, max_iterations=8, temperature=0.5
+            )
 
             task = (
                 "Write a brief summary about quantum computing covering: "
@@ -156,8 +157,8 @@ class AgentWithQualityGate(WorkflowStep):
             try:
                 result = agent.run(task)
                 output = result.answer
-                tools_used = result.tools_used
-                total_iterations += result.iterations_used
+                tools_used = result.detail["tools_used"]
+                total_iterations += result.detail["iterations_used"]
 
                 passed, score, feedback = check_quality(output)
                 print(

@@ -21,14 +21,7 @@ import sys
 
 from pydantic import BaseModel, Field
 
-from fsm_llm.agents import (
-    AgentConfig,
-    ChainStep,
-    PromptChainAgent,
-    ReactAgent,
-    ToolRegistry,
-    tool,
-)
+from fsm_llm.agents import Agent, ChainStep, ToolRegistry, tool
 
 # ── Stage 1: Data gathering tools ──
 
@@ -129,8 +122,9 @@ def main() -> None:
     registry.register(get_city_stats._tool_definition)
     registry.register(get_quality_of_life._tool_definition)
 
-    react_config = AgentConfig(model=model, max_iterations=5, temperature=0.5)
-    react_agent = ReactAgent(tools=registry, config=react_config)
+    react_agent = Agent(
+        "react", registry, model=model, max_iterations=5, temperature=0.5
+    )
 
     gather_task = (
         "Compare Austin and Denver as cities to live in. "
@@ -142,7 +136,7 @@ def main() -> None:
         gather_result = react_agent.run(gather_task)
         raw_data = gather_result.answer
         print(f"  Data gathered: {gather_result.success}")
-        print(f"  Tools used: {gather_result.tools_used}")
+        print(f"  Tools used: {gather_result.detail['tools_used']}")
         print(f"  Raw data preview: {raw_data[:150]}...")
     except Exception as e:
         print(f"  Error: {e}")
@@ -159,13 +153,14 @@ def main() -> None:
     struct_registry = ToolRegistry()
     struct_registry.register(validate_data._tool_definition)
 
-    struct_config = AgentConfig(
+    struct_agent = Agent(
+        "react",
+        struct_registry,
         model=model,
         max_iterations=3,
         temperature=0.3,
         output_schema=CityComparison,
     )
-    struct_agent = ReactAgent(tools=struct_registry, config=struct_config)
 
     struct_task = (
         f"Based on this city comparison data, create a structured comparison:\n\n"
@@ -178,8 +173,8 @@ def main() -> None:
         struct_result = struct_agent.run(struct_task)
         print(f"  Validation: {struct_result.success}")
 
-        if struct_result.structured_output:
-            comparison = struct_result.structured_output
+        if struct_agent.parsed(struct_result):
+            comparison = struct_agent.parsed(struct_result)
             print(f"  Population winner: {comparison.population_winner}")
             print(f"  Income winner: {comparison.income_winner}")
             print(f"  Recommendation: {comparison.overall_recommendation[:80]}")
@@ -230,8 +225,13 @@ def main() -> None:
         ),
     ]
 
-    chain_config = AgentConfig(model=model, max_iterations=8, temperature=0.5)
-    chain_agent = PromptChainAgent(chain=chain, config=chain_config)
+    chain_agent = Agent(
+        "prompt_chain",
+        model=model,
+        max_iterations=8,
+        temperature=0.5,
+        chain=chain,
+    )
 
     report_task = (
         f"Create a relocation guide based on this analysis:\n\n{structured_summary}"
@@ -248,9 +248,9 @@ def main() -> None:
             f"\nPipeline success: {all([gather_result.success, struct_result.success, report_result.success])}"
         )
         total_iterations = (
-            gather_result.iterations_used
-            + struct_result.iterations_used
-            + report_result.iterations_used
+            gather_result.detail["iterations_used"]
+            + struct_result.detail["iterations_used"]
+            + report_result.detail["iterations_used"]
         )
         print(f"Total iterations across 3 stages: {total_iterations}")
     except Exception as e:
@@ -263,7 +263,7 @@ def main() -> None:
     checks = {
         "gather_answer_present": gather_result.answer is not None
         and len(str(gather_result.answer)) > 10,
-        "gather_tools_called": len(gather_result.tools_used) > 0,
+        "gather_tools_called": len(gather_result.detail["tools_used"]) > 0,
         "struct_answer_present": struct_result.success,
         "report_answer_present": report_result is not None
         and report_result.answer is not None

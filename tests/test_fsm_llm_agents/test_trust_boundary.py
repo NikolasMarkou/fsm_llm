@@ -22,14 +22,8 @@ import pytest
 from fsm_llm.agents import Agent
 from fsm_llm.agents.base import pattern_run_output_keys, run_owned_keys
 from fsm_llm.agents.constants import RUN_OUTPUT_KEYS, ContextKeys
-from fsm_llm.agents.debate import DebateAgent
 from fsm_llm.agents.definitions import AgentConfig, AgentResult, EvaluationResult
-from fsm_llm.agents.evaluator_optimizer import EvaluatorOptimizerAgent
-from fsm_llm.agents.maker_checker import MakerCheckerAgent
-from fsm_llm.agents.native_fc import NativeFunctionCallingReactAgent
 from fsm_llm.agents.pattern_inputs import PATTERN_RUN_OUTPUTS
-from fsm_llm.agents.react import ReactAgent
-from fsm_llm.agents.self_consistency import SelfConsistencyAgent
 from fsm_llm.agents.swarm import SwarmAgent
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
@@ -52,18 +46,23 @@ from tests.pattern_runs import (
     EvaluatorOptimizerOnAgent,
     MakerCheckerOnAgent,
     NativeFcOnAgent,
+    ParallelReactOnAgent,
+    PlanExecuteOnAgent,
     ReactOnAgent,
     ReasoningReactOnAgent,
     ReflexionOnAgent,
+    RewooOnAgent,
+    SelfConsistencyOnAgent,
+    VerifiedReactOnAgent,
 )
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
-#: The class the react rows of this module build: the old ``ReactAgent`` and the same agent on the engine
-#: body (``Agent``, plan f2de25c6 step 1.2); the ``react_class`` fixture sets it per row.
-_REACT: Any = ReactAgent
+#: The class the react rows of this module build: the react agent on the engine body (``Agent``, plan
+#: f2de25c6 steps 1.2 and 7.1); the ``react_class`` fixture sets it per row.
+_REACT: Any = ReactOnAgent
 
 
-@pytest.fixture(params=[ReactAgent, ReactOnAgent], ids=["react", "react_on_agent"])
+@pytest.fixture(params=[ReactOnAgent], ids=["react_on_agent"])
 def react_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(f"{__name__}._REACT", request.param)
     return request.param
@@ -247,22 +246,40 @@ class TestForgedRunOutputs:
         assert harness.runs == []
 
 
+def _first_context(agent: Any, initial_context: dict[str, Any]) -> dict[str, Any]:
+    """The full context of *agent*'s run at its first step (the adapter calls ``_on_loop_iteration`` before each
+    step): what the seed of the caller's ``initial_context`` made of it, internal keys included."""
+    seen: list[dict[str, Any]] = []
+
+    def hook(api: Any, conversation_id: str, iteration: int) -> None:
+        sub_id = api.get_sub_conversation_id(conversation_id)
+        full = api.fsm_manager.get_complete_conversation(sub_id)["collected_data"]
+        seen.append(dict(full))
+
+    agent._on_loop_iteration = hook
+    agent.run("t", initial_context=initial_context)
+    return seen[0]
+
+
 class TestInitContextKeepsPolicyInputs:
     """D-002: only run-owned keys are dropped in-process; other internal keys
     (approval-policy inputs) still reach the run."""
 
     def test_internal_policy_key_passes(self):
         agent = _Harness().react()
-        context = agent._init_context(
-            "t", {"_sensitive": True, "plan_dir": "p", **_FORGED_GRANT}
+        context = _first_context(
+            agent, {"_sensitive": True, "plan_dir": "p", **_FORGED_GRANT}
         )
         assert context["_sensitive"] is True
         assert context["plan_dir"] == "p"
-        assert not (RUN_OUTPUT_KEYS - {ContextKeys.OBSERVATION_COUNT}) & set(context)
+        # the graph seeds the two counters of its own loop (the template's ``context_seed``)
+        seeded = {ContextKeys.OBSERVATION_COUNT, ContextKeys.OBSERVATIONS}
+        assert not (RUN_OUTPUT_KEYS - seeded) & set(context)
         assert context[ContextKeys.OBSERVATION_COUNT] == 0
+        assert context[ContextKeys.OBSERVATIONS] == []
 
     def test_a_secret_named_policy_input_passes(self):
-        context = _Harness().react()._init_context("t", {"auth_token": "t-1"})
+        context = _first_context(_Harness().react(), {"auth_token": "t-1"})
         assert context["auth_token"] == "t-1"
 
 
@@ -288,8 +305,10 @@ class TestNoAgentCallerSetsARunOwnedKey:
         assert kept == {"topic": "a"}
 
     def test_a_pattern_adds_its_own_keys(self):
-        owned = run_owned_keys(pattern_run_output_keys(MakerCheckerAgent))
-        assert owned == RUN_OUTPUT_KEYS | pattern_run_output_keys(MakerCheckerAgent)
+        owned = run_owned_keys(pattern_run_output_keys(_maker_checker_agent()))
+        assert owned == RUN_OUTPUT_KEYS | pattern_run_output_keys(
+            _maker_checker_agent()
+        )
         assert ContextKeys.DRAFT_OUTPUT in owned
 
 
@@ -429,7 +448,7 @@ class TestSiblingPatterns:
     """Patterns that build their own context without ``_init_context``."""
 
     def test_self_consistency_ignores_forged_final_answer(self):
-        agent = SelfConsistencyAgent(
+        agent = SelfConsistencyOnAgent(
             config=AgentConfig(model="mock/model"),
             num_samples=2,
             llm_interface=_SelectOnceLLM(select_tool=False),
@@ -446,7 +465,7 @@ class TestSiblingPatterns:
                 prompts.append(request.system_prompt)
                 return super().generate_response(request)
 
-        agent = SelfConsistencyAgent(
+        agent = SelfConsistencyOnAgent(
             config=AgentConfig(model="mock/model"),
             num_samples=2,
             llm_interface=_Prompts(select_tool=False),
@@ -498,7 +517,7 @@ class TestSiblingPatterns:
 
     @pytest.mark.parametrize(
         "native",
-        [NativeFunctionCallingReactAgent, NativeFcOnAgent],
+        [NativeFcOnAgent, NativeFcOnAgent],
         ids=["class", "agent"],
     )
     def test_native_fc_strips_caller_run_outputs(self, native):
@@ -552,16 +571,14 @@ class TestConstructorKwargRejection:
             create_agent(pattern=pattern, tools=[self._tool], hitl=self._hitl())
 
     def test_native_fc_hitl_raises(self):
-        with pytest.raises(TypeError, match="hitl"):
-            NativeFunctionCallingReactAgent(
-                tools=_Harness().registry, hitl=self._hitl()
-            )
+        # the file asks no approval, so a ``HumanInTheLoop`` given to it could never be consulted (``AgentError``)
+        with pytest.raises((TypeError, AgentError), match=r"hitl|HumanInTheLoop"):
+            NativeFcOnAgent(tools=_Harness().registry, hitl=self._hitl())
 
     def test_debate_with_tools_raises(self):
-        from fsm_llm.agents.debate import DebateAgent
 
         with pytest.raises(TypeError, match="tools"):
-            DebateAgent(tools=_Harness().registry)
+            DebateOnAgent(tools=_Harness().registry)
 
     @pytest.mark.parametrize("pattern", ["debate", "self_consistency", "swarm"])
     def test_create_agent_tools_on_toolless_pattern_raises(self, pattern):
@@ -574,19 +591,21 @@ class TestConstructorKwargRejection:
         "kwarg", [{"model": "x"}, {"temperature": 0.1}, {"max_tokens": 5}]
     )
     def test_config_owned_kwarg_raises_at_construction(self, kwarg):
-        with pytest.raises(TypeError, match="AgentConfig"):
-            ReactAgent(_Harness().registry, **kwarg)
+        # the settings of the run are plain keywords of ``Agent`` (there is no ``AgentConfig`` to own them): a
+        # flagged tool with nobody to approve it still refuses at construction, whatever the setting
+        with pytest.raises(AgentError, match="nobody can approve"):
+            ReactOnAgent(_Harness().registry, **kwarg)
 
     @pytest.mark.parametrize(
         "kwarg", [{"evaluation_fn": lambda o, c: None}, {"approval_callback": print}]
     )
     def test_misplaced_callable_kwarg_raises(self, kwarg):
         with pytest.raises(TypeError):
-            ReactAgent(_Harness().registry, **kwarg)
+            ReactOnAgent(_Harness().registry, **kwarg)
 
     def test_passthrough_kwargs_still_construct_and_run(self):
         harness = _Harness()
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             harness.registry,
             config=AgentConfig(model="mock/model", max_iterations=3),
             hitl=HumanInTheLoop(approval_callback=harness.deny),
@@ -598,35 +617,30 @@ class TestConstructorKwargRejection:
     def test_passthrough_kwargs_beside_an_injected_interface_are_refused(self):
         """``seed``/``timeout`` beside ``llm_interface`` used to construct and
         run with both silently dropped (the injected interface owns its
-        settings); core now refuses the pair (D-029 of plan 944e2692)."""
+        settings); an ``Agent`` has no ``timeout`` keyword, so it is a ``TypeError`` naming it at
+        construction (D-029 of plan 944e2692, plan f2de25c6 D-018)."""
         harness = _Harness()
-        agent = ReactAgent(
-            harness.registry,
-            config=AgentConfig(model="mock/model", max_iterations=3),
-            hitl=HumanInTheLoop(approval_callback=harness.deny),
-            seed=7,
-            timeout=5,
-            llm_interface=_SelectOnceLLM(select_tool=False),
-        )
-        assert agent._api_kwargs["seed"] == 7
-        with pytest.raises(ValueError, match=r"\['seed', 'timeout'\]"):
-            agent.run("q")
+        with pytest.raises(TypeError, match=r"\['timeout'\]"):
+            ReactOnAgent(
+                harness.registry,
+                config=AgentConfig(model="mock/model", max_iterations=3),
+                hitl=HumanInTheLoop(approval_callback=harness.deny),
+                seed=7,
+                timeout=5,
+                llm_interface=_SelectOnceLLM(select_tool=False),
+            )
 
-    def test_litellm_passthrough_reaches_the_llm_interface(self):
+    def test_litellm_passthrough_keywords_are_refused_by_name(self):
         harness = _Harness()
-        agent = ReactAgent(
-            harness.registry,
-            config=AgentConfig(model="mock/model"),
-            hitl=HumanInTheLoop(approval_callback=harness.deny),
-            seed=7,
-            caching=True,
-            api_base="http://127.0.0.1:9",
-        )
-        api = agent._create_api(agent._fsm_for_run("t", None))
-        llm_kwargs = api.get_llm_interface().kwargs
-        assert llm_kwargs["seed"] == 7
-        assert llm_kwargs["caching"] is True
-        assert llm_kwargs["api_base"] == "http://127.0.0.1:9"
+        with pytest.raises(TypeError, match=r"\['api_base', 'caching'\]"):
+            ReactOnAgent(
+                harness.registry,
+                config=AgentConfig(model="mock/model"),
+                hitl=HumanInTheLoop(approval_callback=harness.deny),
+                seed=7,
+                caching=True,
+                api_base="http://127.0.0.1:9",
+            )
 
     @pytest.mark.parametrize(
         "pattern", ["react", "verified_react", "auto_memory", "parallel_react"]
@@ -638,26 +652,15 @@ class TestConstructorKwargRejection:
         assert "tools" not in agent._api_kwargs
         assert "_tool" in agent.tools.tool_names
 
-    def test_accepts_tools_walks_forwarding_constructors(self):
-        from fsm_llm.agents import (
-            AutoMemoryReactAgent,
-            DebateAgent,
-            MetaBuilderAgent,
-            OrchestratorAgent,
-            PromptChainAgent,
-            VerifiedReactAgent,
-        )
-        from fsm_llm.agents.base import accepts_tools
+    def test_create_agent_hands_tools_to_the_patterns_that_take_them_only(self):
+        from fsm_llm.agents import create_agent
 
-        assert accepts_tools(ReactAgent)
-        assert accepts_tools(VerifiedReactAgent)
-        assert accepts_tools(AutoMemoryReactAgent)
-        assert accepts_tools(OrchestratorAgent)
-        assert not accepts_tools(DebateAgent)
-        assert not accepts_tools(SelfConsistencyAgent)
-        assert not accepts_tools(PromptChainAgent)
-        assert not accepts_tools(SwarmAgent)
-        assert not accepts_tools(MetaBuilderAgent)
+        for pattern in ("react", "verified_react", "auto_memory", "orchestrator"):
+            built = create_agent(pattern, tools=[self._tool])
+            assert "_tool" in built.tools.tool_names, pattern
+        for pattern in ("debate", "self_consistency", "prompt_chain", "swarm"):
+            with pytest.raises(TypeError, match="does not take tools"):
+                create_agent(pattern, tools=[self._tool])
 
 
 # ---------------------------------------------------------------------------
@@ -713,37 +716,11 @@ class _FlagHarness(_Harness):
 
 
 def _reasoning_react(**kwargs: Any) -> Any:
-    from fsm_llm.agents.reasoning_react import ReasoningReactAgent
-
-    return ReasoningReactAgent(**kwargs)
-
-
-def _reflexion(**kwargs: Any) -> Any:
-    from fsm_llm.agents.reflexion import ReflexionAgent
-
-    return ReflexionAgent(**kwargs)
-
-
-def _reasoning_react_on_agent(**kwargs: Any) -> Any:
     return ReasoningReactOnAgent(**kwargs)
 
 
-_HITL_AGENTS = [
-    ReactAgent,
-    _reflexion,
-    _reasoning_react,
-    ReactOnAgent,
-    ReflexionOnAgent,
-    _reasoning_react_on_agent,
-]
-_HITL_IDS = [
-    "react",
-    "reflexion",
-    "reasoning_react",
-    "react_on_agent",
-    "reflexion_on_agent",
-    "reasoning_react_on_agent",
-]
+_HITL_AGENTS = [ReactOnAgent, ReflexionOnAgent, _reasoning_react]
+_HITL_IDS = ["react_on_agent", "reflexion_on_agent", "reasoning_react_on_agent"]
 
 
 class TestFlagDerivedApproval:
@@ -780,7 +757,7 @@ class TestFlagDerivedApproval:
             description="Harmless",
             parameter_schema={"properties": {"x": {"type": "string"}}},
         )
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             tools=registry,
             config=AgentConfig(model="mock/model"),
             hitl=HumanInTheLoop(approval_callback=lambda r: True),
@@ -793,7 +770,7 @@ class TestFlagDerivedApproval:
         harness.registry.register_function(
             lambda x: x, name="safe", description="Harmless"
         )
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             tools=harness.registry,
             config=AgentConfig(model="mock/model", max_iterations=6),
             hitl=HumanInTheLoop(approval_callback=harness.decide),
@@ -823,14 +800,16 @@ class TestPolicyStillDecidesAlone:
 
     def test_policy_false_lets_flagged_tool_run_unasked(self):
         harness = _FlagHarness(approve=False)
-        harness.agent(ReactAgent, approval_policy=lambda call, ctx: False).run("do it")
+        harness.agent(ReactOnAgent, approval_policy=lambda call, ctx: False).run(
+            "do it"
+        )
         assert harness.asks == []
         assert harness.runs == ["1"]
 
     def test_policy_gates_unflagged_tool(self):
         harness = _FlagHarness(approve=False)
         harness.agent(
-            ReactAgent, tool="safe", approval_policy=lambda call, ctx: True
+            ReactOnAgent, tool="safe", approval_policy=lambda call, ctx: True
         ).run("do it")
         assert harness.asks == ["safe"]
         assert harness.safe_runs == []
@@ -866,7 +845,7 @@ class TestUngatedFlaggedToolWarning:
         registry = _Harness().registry
         hitl = HumanInTheLoop(approval_policy=lambda call, ctx: True)
         warned = self._warnings(
-            lambda: ReactAgent(
+            lambda: ReactOnAgent(
                 tools=registry, config=AgentConfig(model="m/m"), hitl=hitl
             )
         )
@@ -876,7 +855,7 @@ class TestUngatedFlaggedToolWarning:
         registry = _Harness().registry
         hitl = HumanInTheLoop(approval_callback=lambda r: False)
         assert not self._warnings(
-            lambda: ReactAgent(
+            lambda: ReactOnAgent(
                 tools=registry, config=AgentConfig(model="m/m"), hitl=hitl
             )
         )
@@ -885,7 +864,7 @@ class TestUngatedFlaggedToolWarning:
         registry = ToolRegistry()
         registry.register_function(lambda x: x, name="safe", description="Harmless")
         assert not self._warnings(
-            lambda: ReactAgent(tools=registry, config=AgentConfig(model="m/m"))
+            lambda: ReactOnAgent(tools=registry, config=AgentConfig(model="m/m"))
         )
 
 
@@ -895,21 +874,18 @@ class TestUngatedFlaggedToolWarning:
 
 
 def _rewoo(**kwargs: Any) -> Any:
-    from fsm_llm.agents.rewoo import REWOOAgent
 
-    return REWOOAgent(**kwargs)
+    return RewooOnAgent(**kwargs)
 
 
 def _plan_execute(**kwargs: Any) -> Any:
-    from fsm_llm.agents.plan_execute import PlanExecuteAgent
 
-    return PlanExecuteAgent(**kwargs)
+    return PlanExecuteOnAgent(**kwargs)
 
 
 def _parallel_react(**kwargs: Any) -> Any:
-    from fsm_llm.agents.parallel_react import ParallelReactAgent
 
-    return ParallelReactAgent(**kwargs)
+    return ParallelReactOnAgent(**kwargs)
 
 
 class _RecordingLLM(_SelectOnceLLM):
@@ -946,20 +922,8 @@ def _no_hitl_agent(factory: Any, registry: ToolRegistry, calls: list[str]) -> An
     return factory(tools=registry, config=config, llm_interface=llm)
 
 
-_NO_HITL_AGENTS = [
-    _rewoo,
-    _plan_execute,
-    _parallel_react,
-    NativeFunctionCallingReactAgent,
-    NativeFcOnAgent,
-]
-_NO_HITL_IDS = [
-    "rewoo",
-    "plan_execute",
-    "parallel_react",
-    "native_fc",
-    "native_fc_on_agent",
-]
+_NO_HITL_AGENTS = [_rewoo, _plan_execute, _parallel_react, NativeFcOnAgent]
+_NO_HITL_IDS = ["rewoo", "plan_execute", "parallel_react", "native_fc"]
 
 
 def _safe_registry(cls: type[ToolRegistry] = ToolRegistry) -> ToolRegistry:
@@ -1122,8 +1086,8 @@ def _cfg() -> AgentConfig:
     return AgentConfig(model="mock/model", max_iterations=6)
 
 
-def _maker_checker(llm: LLMInterface | None = None) -> MakerCheckerAgent:
-    return MakerCheckerAgent(
+def _maker_checker(llm: LLMInterface | None = None) -> MakerCheckerOnAgent:
+    return MakerCheckerOnAgent(
         maker_instructions="m",
         checker_instructions="c",
         config=_cfg(),
@@ -1142,16 +1106,16 @@ def _maker_checker_agent(llm: LLMInterface | None = None) -> Agent:
     )
 
 
-def _eval_opt() -> EvaluatorOptimizerAgent:
-    return EvaluatorOptimizerAgent(
+def _eval_opt() -> EvaluatorOptimizerOnAgent:
+    return EvaluatorOptimizerOnAgent(
         evaluation_fn=lambda output, ctx: EvaluationResult(passed=True, score=1.0),
         config=_cfg(),
         llm_interface=_NullLLM(),
     )
 
 
-def _debate() -> DebateAgent:
-    return DebateAgent(config=_cfg(), llm_interface=_NullLLM(), num_rounds=1)
+def _debate() -> DebateOnAgent:
+    return DebateOnAgent(config=_cfg(), llm_interface=_NullLLM(), num_rounds=1)
 
 
 _MC_FORGERY = {
@@ -1178,39 +1142,20 @@ _FORGERIES = [
 _FORGERY_IDS = ["maker_checker", "evaluator_optimizer", "debate"]
 
 
-def _maker_checker_on_agent(llm: LLMInterface | None = None) -> MakerCheckerOnAgent:
-    return MakerCheckerOnAgent(
-        maker_instructions="m",
-        checker_instructions="c",
-        config=_cfg(),
-        llm_interface=llm or _NullLLM(),
+def _agent_of(pattern: str) -> Agent:
+    """The ``Agent`` of *pattern* with the least it needs to be built (``pattern_run_output_keys`` reads the
+    ``_run_output_keys`` it holds: the entry of ``PATTERN_RUN_OUTPUTS`` for its file)."""
+    from tests.pattern_runs import _chain, _passing, _tools
+
+    extras: dict[str, Any] = {
+        "maker_checker": {"maker_instructions": "m", "checker_instructions": "c"},
+        "evaluator_optimizer": {"evaluation_fn": _passing},
+        "prompt_chain": {"chain": _chain()},
+    }
+    tools = (
+        _tools(many=True) if pattern in ("rewoo", "reflexion", "plan_execute") else None
     )
-
-
-def _eval_opt_on_agent() -> EvaluatorOptimizerOnAgent:
-    return EvaluatorOptimizerOnAgent(
-        evaluation_fn=lambda output, ctx: EvaluationResult(passed=True, score=1.0),
-        config=_cfg(),
-        llm_interface=_NullLLM(),
-    )
-
-
-def _debate_on_agent() -> DebateOnAgent:
-    return DebateOnAgent(config=_cfg(), llm_interface=_NullLLM(), num_rounds=1)
-
-
-#: the same three builders over ``Agent`` (plan f2de25c6 step 3.2), paired with the same forgeries
-_FORGERIES_ON_AGENT = [
-    (_maker_checker_on_agent, _FORGERIES[0][1]),
-    (_eval_opt_on_agent, _FORGERIES[1][1]),
-    (_debate_on_agent, _FORGERIES[2][1]),
-]
-
-
-def _pattern(module: str, name: str) -> type:
-    import importlib
-
-    return getattr(importlib.import_module(f"fsm_llm.agents.{module}"), name)
+    return Agent(pattern, tools, llm_interface=_NullLLM(), **extras.get(pattern, {}))
 
 
 # Each pattern's own answer, verdict, draft and progress keys.
@@ -1233,14 +1178,14 @@ class TestPatternRunOutputsUnforgeable:
         ("module", "name", "keys"), _PATTERN_KEYS, ids=[p[1] for p in _PATTERN_KEYS]
     )
     def test_pattern_declares_its_run_outputs(self, module, name, keys):
-        declared = pattern_run_output_keys(_pattern(module, name))
+        declared = pattern_run_output_keys(_agent_of(module))
         assert keys <= declared, f"{name} misses {sorted(keys - declared)}"
 
     @pytest.mark.parametrize(
         ("module", "name", "keys"), _PATTERN_KEYS, ids=[p[1] for p in _PATTERN_KEYS]
     )
     def test_caller_hints_are_not_run_outputs(self, module, name, keys):
-        declared = pattern_run_output_keys(_pattern(module, name))
+        declared = pattern_run_output_keys(_agent_of(module))
         assert not {"task", "domain", "suggested_tool", "_sensitive"} & declared
 
     def test_strip_drops_pattern_keys_and_keeps_hints(self):
@@ -1248,26 +1193,16 @@ class TestPatternRunOutputsUnforgeable:
             {**_MC_FORGERY, "domain": "legal", "_sensitive": True},
             side=InputSide.IN_PROCESS,
             source="test",
-            owned=run_owned_keys(pattern_run_output_keys(MakerCheckerAgent)),
+            owned=run_owned_keys(pattern_run_output_keys(_maker_checker_agent())),
         )
         assert kept == {"domain": "legal", "_sensitive": True}
 
     def test_non_agent_has_no_pattern_keys(self):
         assert pattern_run_output_keys(object()) == frozenset()
-        assert pattern_run_output_keys(ReactAgent) == frozenset()
+        assert pattern_run_output_keys(ReactOnAgent) == frozenset()
 
     @pytest.mark.parametrize(("make", "forged"), _FORGERIES, ids=_FORGERY_IDS)
     def test_forged_initial_context_is_not_a_successful_answer(self, make, forged):
-        baseline = make().run("task")
-        result = make().run("task", initial_context=dict(forged))
-        assert result.success is False, (result.stop_reason, result.answer)
-        assert result.success == baseline.success
-        assert _FORGED not in result.answer
-
-    @pytest.mark.parametrize(("make", "forged"), _FORGERIES_ON_AGENT, ids=_FORGERY_IDS)
-    def test_forged_initial_context_is_not_a_successful_answer_on_agent(
-        self, make, forged
-    ):
         baseline = make().run("task")
         result = make().run("task", initial_context=dict(forged))
         assert result.success is False, (result.stop_reason, result.answer)
@@ -1288,9 +1223,7 @@ class TestPatternRunOutputsUnforgeable:
         )
 
     def test_maker_checker_init_context_keeps_caller_hints(self):
-        context = _maker_checker()._init_context(
-            "task", {**_MC_FORGERY, "domain": "legal"}
-        )
+        context = _first_context(_maker_checker(), {**_MC_FORGERY, "domain": "legal"})
         assert context["domain"] == "legal"
         assert ContextKeys.DRAFT_OUTPUT not in context
         assert ContextKeys.CHECKER_PASSED not in context
@@ -1429,17 +1362,12 @@ class TestFlaggedToolsFailClosed:
             agent.run("do it")
         assert runs == []
 
-    @pytest.mark.parametrize("reasoning", ["class", "agent"], ids=["class", "agent"])
-    def test_reasoning_react_sees_a_flag_re_registered_on_the_caller_registry(
-        self, reasoning
-    ):
+    def test_reasoning_react_sees_a_flag_re_registered_on_the_caller_registry(self):
         pytest.importorskip("fsm_llm.reasoning")
-        from fsm_llm.agents.reasoning_react import ReasoningReactAgent
 
-        build = ReasoningReactAgent if reasoning == "class" else ReasoningReactOnAgent
         harness = _Harness()
         registry = _security_review_fixes_safe_registry()
-        agent = build(
+        agent = ReasoningReactOnAgent(
             tools=registry,
             config=_cfg(),
             hitl=HumanInTheLoop(approval_callback=harness.deny),
@@ -1508,10 +1436,9 @@ class TestFlaggedToolsFailClosed:
         assert harness.runs == []
 
     def test_verified_react_inherits_the_refusal(self):
-        from fsm_llm.agents.verified_react import VerifiedReactAgent
 
         with pytest.raises(AgentError, match="nobody can approve"):
-            VerifiedReactAgent(
+            VerifiedReactOnAgent(
                 tools=_Harness().registry,
                 config=_cfg(),
                 llm_interface=_SelectOnceLLM(True),
@@ -1531,7 +1458,7 @@ class TestHitlKwargsRejected:
     @pytest.mark.parametrize("kwarg", _HITL_NAMES)
     def test_react_rejects(self, kwarg):
         with pytest.raises(TypeError, match=kwarg):
-            ReactAgent(
+            ReactOnAgent(
                 _security_review_fixes_safe_registry(),
                 config=_cfg(),
                 **{kwarg: lambda *a: False},
@@ -1540,7 +1467,7 @@ class TestHitlKwargsRejected:
     @pytest.mark.parametrize("kwarg", _HITL_NAMES)
     def test_pattern_without_hitl_rejects(self, kwarg):
         with pytest.raises(TypeError, match=kwarg):
-            MakerCheckerAgent(
+            MakerCheckerOnAgent(
                 maker_instructions="m",
                 checker_instructions="c",
                 config=_cfg(),

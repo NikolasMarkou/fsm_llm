@@ -475,3 +475,31 @@ def with_position_tool(
     for tool in [] if registry is None else registry.list_tools():
         out.register(tool)
     return out.register(position_tool())
+
+
+# Moved here with the class that carried it (plan f2de25c6 step 7.1, D-038): the rule binds the file, not a class.
+# The rules of `patterns/evaluator_optimizer.json` (a JSON file holds no comment, so they live here):
+#
+# DECISION plan-2026-09-29T103145-06a5ec0a/D-051: a genuine pass is never forced. Do NOT write
+# `forced_stop_reason` anywhere but in `judge`, and there only when the verdict failed: a flag set
+# on every transition past the budget made a real pass read as forced_pass.
+#
+# DECISION plan-2026-09-24T091842-c1d5bfbc/D-022: `judge` honours the turn budget itself (two turns
+# a round, `2 * visits.evaluate >= max_iterations`) and forces the output it just judged. Do NOT
+# move the budget onto an edge of another state: the run never stopped, or shipped an output no
+# evaluation saw.
+#
+# DECISION plan-2026-09-24T045559-3e4eb3e5/D-013: re-draft every round. Entering `refine` moves the
+# output to `previous_output` and clears it, and entering `evaluate` restores it when the refinement
+# produced none. Do NOT clear the output without the stash (the refine prompt reads it).
+#
+# DECISION plan-2026-12-07T050529-791517ca/D-011: the evaluator tool is reached by the literal
+# target of `evaluate` only. Do NOT add a tool state to this document that a model's value routes,
+# do NOT give `evaluate` a whole-context input, and keep `context_scope` on `output`: without it
+# the closing prompt shows the call record, which names the tool. See decisions.md D-011.
+#
+# DECISION plan-2026-11-05T134105-5ed71cf2/D-010: no `_extract_answer`
+# override and no minimum answer length here. The base chain ships the
+# judged artifact when it is non-empty ("Paris", "42", "Yes" are
+# answers); a `len(x) > 5` floor replaced it with the failure sentence
+# under success=True. Do NOT re-add a length test. See decisions.md.

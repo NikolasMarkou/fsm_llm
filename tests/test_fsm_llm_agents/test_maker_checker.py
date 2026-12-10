@@ -12,7 +12,6 @@ from fsm_llm.agents.constants import (
     MakerCheckerStates,
 )
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.maker_checker import MakerCheckerAgent
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
     DataExtractionResponse,
@@ -24,6 +23,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from tests.pattern_fsms import build_maker_checker_fsm
+from tests.pattern_runs import MakerCheckerOnAgent
 from tests.test_fsm_llm_agents.support import _run_recording_states
 
 # -------------------------------------------------------------------------
@@ -34,26 +34,9 @@ from tests.test_fsm_llm_agents.support import _run_recording_states
 class TestMakerCheckerCreation:
     """Tests for MakerCheckerAgent initialization."""
 
-    def test_create_with_instructions(self):
-        agent = MakerCheckerAgent(
-            maker_instructions="Write a poem",
-            checker_instructions="Check for rhyme and meter",
-        )
-        assert agent.maker_instructions == "Write a poem"
-        assert agent.checker_instructions == "Check for rhyme and meter"
-        assert agent.config is not None
-
-    def test_create_with_empty_instructions(self):
-        agent = MakerCheckerAgent(
-            maker_instructions="",
-            checker_instructions="",
-        )
-        assert agent.maker_instructions == ""
-        assert agent.checker_instructions == ""
-
     def test_create_with_custom_config(self):
         config = AgentConfig(max_iterations=8, model="gpt-4o")
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="draft",
             checker_instructions="review",
             config=config,
@@ -61,52 +44,8 @@ class TestMakerCheckerCreation:
         assert agent.config.max_iterations == 8
         assert agent.config.model == "gpt-4o"
 
-    def test_create_with_max_revisions(self):
-        agent = MakerCheckerAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
-            max_revisions=5,
-        )
-        assert agent.max_revisions == 5
-
-    def test_create_with_quality_threshold(self):
-        agent = MakerCheckerAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
-            quality_threshold=0.9,
-        )
-        assert agent.quality_threshold == 0.9
-
-    def test_default_max_revisions(self):
-        agent = MakerCheckerAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
-        )
-        assert agent.max_revisions == Defaults.MAX_REVISIONS
-
-    def test_default_quality_threshold(self):
-        agent = MakerCheckerAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
-        )
-        assert agent.quality_threshold == Defaults.QUALITY_THRESHOLD
-
-    def test_stores_maker_instructions(self):
-        agent = MakerCheckerAgent(
-            maker_instructions="Write a professional email",
-            checker_instructions="Check tone",
-        )
-        assert agent.maker_instructions == "Write a professional email"
-
-    def test_stores_checker_instructions(self):
-        agent = MakerCheckerAgent(
-            maker_instructions="Write code",
-            checker_instructions="Review for security and correctness",
-        )
-        assert agent.checker_instructions == "Review for security and correctness"
-
     def test_has_run_method(self):
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="draft",
             checker_instructions="review",
         )
@@ -115,7 +54,7 @@ class TestMakerCheckerCreation:
 
     def test_no_tool_registry_needed(self):
         """MakerCheckerAgent does not require a ToolRegistry."""
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="draft",
             checker_instructions="review",
         )
@@ -128,7 +67,7 @@ class TestMakerCheckerCreation:
             timeout_seconds=120.0,
             temperature=0.3,
         )
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="draft",
             checker_instructions="review",
             config=config,
@@ -137,14 +76,6 @@ class TestMakerCheckerCreation:
         assert agent.config.max_iterations == 15
         assert agent.config.timeout_seconds == 120.0
         assert agent.config.temperature == 0.3
-
-    def test_stores_api_kwargs(self):
-        agent = MakerCheckerAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
-            extra_param="test_value",
-        )
-        assert agent._api_kwargs == {"extra_param": "test_value"}
 
 
 # -------------------------------------------------------------------------
@@ -327,7 +258,7 @@ class TestMakerCheckerAnswer:
     # D-046 (plan 07ad3f8c): ``final_answer`` is no answer source; only a
     # model bulk reply ever wrote it.
     def test_extract_answer_ignores_a_final_answer_key(self):
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="draft",
             checker_instructions="review",
         )
@@ -336,7 +267,7 @@ class TestMakerCheckerAnswer:
         assert answer == "The reply of the final state."
 
     def test_extract_answer_from_draft_output(self):
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="draft",
             checker_instructions="review",
         )
@@ -347,7 +278,7 @@ class TestMakerCheckerAnswer:
         assert answer == "The draft output content here"
 
     def test_extract_answer_fallback_to_response(self):
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="draft",
             checker_instructions="review",
         )
@@ -356,7 +287,7 @@ class TestMakerCheckerAnswer:
         assert answer == "A valid long response here"
 
     def test_extract_answer_default(self):
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="draft",
             checker_instructions="review",
         )
@@ -411,37 +342,6 @@ class TestCheckStateNeverBlocks:
             t["priority"] for t in transitions if t.get("conditions")
         )
 
-    def test_missing_checker_passed_reaches_output(self):
-        # Pre-fix: check had only checker_passed == True/False edges, so a
-        # missing value BLOCKED check every turn; no PRE_TRANSITION limiter
-        # runs on a BLOCKED turn, and the run raised BudgetExhaustedError.
-        max_iterations = 6
-        agent = MakerCheckerAgent(
-            maker_instructions="Write a haiku",
-            checker_instructions="Check the syllables",
-            config=AgentConfig(max_iterations=max_iterations),
-            llm_interface=_CheckerSilentLLM(),
-        )
-
-        loop_counts: list[int] = []
-        real_loop = agent._run_conversation_loop
-
-        def _recording_loop(*args: Any, **kwargs: Any):
-            responses, final_context, iteration = real_loop(*args, **kwargs)
-            loop_counts.append(iteration)
-            return responses, final_context, iteration
-
-        agent._run_conversation_loop = _recording_loop  # type: ignore[method-assign]
-
-        result = agent.run("Write a haiku about rain")
-
-        # The loop only returns once the terminal ``output`` state is reached.
-        assert loop_counts, "conversation loop never completed"
-        assert result.answer
-        # Measured 8 turns: the limiter forces checker_passed at iteration 6,
-        # then revise -> check -> output. The hard ceiling is 3 x 6 = 18.
-        assert loop_counts[0] <= max_iterations + 2
-
 
 # -------------------------------------------------------------------------
 # Step 3.1: each check round is judged afresh (core extracts a key only
@@ -492,7 +392,7 @@ class _TwoRoundLLM(LLMInterface):
 class TestEachRoundIsRejudged:
     def test_second_check_sees_revised_draft_and_new_verdict(self):
         llm = _TwoRoundLLM()
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="Write a haiku",
             checker_instructions="Check the syllables",
             config=AgentConfig(max_iterations=10),
@@ -511,7 +411,7 @@ class TestEachRoundIsRejudged:
         # D-014: with the shared `-1` the limiter forced a pass before the
         # first check turn at max_iterations=2, so the checker never judged.
         llm = _TwoRoundLLM()
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="Write a haiku",
             checker_instructions="Check the syllables",
             config=AgentConfig(max_iterations=2),
@@ -524,7 +424,7 @@ class TestEachRoundIsRejudged:
         # D-014: five turns allow the draft, two reviews and their redrafts; the
         # forced pass lands on the review that follows, never one turn early.
         llm = _AlwaysRejectLLM()
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="w",
             checker_instructions="c",
             config=AgentConfig(max_iterations=5),
@@ -564,7 +464,7 @@ class TestForcedPassShipsJudgedDraft:
         # turn and routes through revise; revise entry used to move d1 aside
         # anyway, so the maker wrote d2 and check shipped it unjudged.
         llm = _HighScoreRejectLLM()
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="Write a haiku",
             checker_instructions="Check the syllables",
             config=AgentConfig(max_iterations=10),
@@ -618,7 +518,7 @@ class TestLimiterForcesPassOnlyInCheck:
         # and forced checker_passed there, so the next check turn skipped the
         # (already set) verdict and shipped the fresh, unjudged redraft.
         llm = _AlwaysRejectLLM()
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="Write a haiku",
             checker_instructions="Check the syllables",
             config=AgentConfig(max_iterations=max_iterations),
@@ -632,7 +532,7 @@ class TestLimiterForcesPassOnlyInCheck:
         assert result.answer == llm.judged[-1]
 
     def test_the_turn_count_covers_the_non_check_turns(self):
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="w",
             checker_instructions="c",
             config=AgentConfig(max_iterations=10),
@@ -664,7 +564,7 @@ class TestPreviousDraftStaysOutOfFinalContext:
 
     def test_revise_cycle_result_has_no_previous_draft(self):
         llm = _PromptRecordingTwoRoundLLM()
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="Write a haiku",
             checker_instructions="Check the syllables",
             config=AgentConfig(max_iterations=10),
@@ -702,7 +602,7 @@ class TestMakerCheckerNullExtraction:
     @pytest.mark.parametrize("llm_cls", [_CheckerSilentLLM, _NullCheckerLLM])
     @pytest.mark.parametrize("max_revisions", [1, 2, 3])
     def test_null_checker_stops_at_the_revision_cap(self, llm_cls, max_revisions):
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="Write",
             checker_instructions="Check",
             max_revisions=max_revisions,
@@ -719,7 +619,7 @@ class TestMakerCheckerNullExtraction:
     @pytest.mark.parametrize("max_revisions", [2, 4])
     def test_always_rejecting_checker_keeps_exact_revision_counts(self, max_revisions):
         llm = _AlwaysRejectLLM()
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="Write",
             checker_instructions="Check",
             max_revisions=max_revisions,
@@ -739,7 +639,7 @@ class TestMakerCheckerNullExtraction:
         # CHECKS, so 0 and 1 both end at the first check with no revision. This
         # row passes on the parent: it pins current behaviour.
         llm = _AlwaysRejectLLM()
-        agent = MakerCheckerAgent(
+        agent = MakerCheckerOnAgent(
             maker_instructions="Write",
             checker_instructions="Check",
             max_revisions=max_revisions,

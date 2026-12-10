@@ -4,8 +4,8 @@ Method 6: Classification Router for Multi-Agent Dispatch
 
 Uses ``Classifier`` to classify task type (research, analysis,
 creative, factual) and ``IntentRouter`` to dispatch to the most
-appropriate agent pattern: ReactAgent, DebateAgent, or
-PromptChainAgent.
+appropriate agent pattern: react, debate, or
+prompt_chain.
 
 Run:
     export OPENAI_API_KEY=your-key-here
@@ -25,17 +25,10 @@ from fsm_llm import (
     IntentDefinition,
     IntentRouter,
 )
-from fsm_llm.agents import (
-    AgentConfig,
-    ChainStep,
-    DebateAgent,
-    PromptChainAgent,
-    ReactAgent,
-    ToolRegistry,
-)
+from fsm_llm.agents import Agent, ChainStep, ToolRegistry
 
 # ──────────────────────────────────────────────
-# Tool Definitions (for ReactAgent)
+# Tool Definitions (for the react agent)
 # ──────────────────────────────────────────────
 
 
@@ -101,8 +94,8 @@ def calculate(params: dict) -> str:
 # ──────────────────────────────────────────────
 
 
-def _build_research_agent(model: str) -> ReactAgent:
-    """Build a ReactAgent for research tasks."""
+def _build_research_agent(model: str) -> Agent:
+    """Build a react agent for research tasks."""
     registry = ToolRegistry()
     registry.register_function(
         search,
@@ -122,24 +115,24 @@ def _build_research_agent(model: str) -> ReactAgent:
             }
         },
     )
-    config = AgentConfig(model=model, max_iterations=8, temperature=0.7)
-    return ReactAgent(tools=registry, config=config)
+    return Agent("react", registry, model=model, max_iterations=8, temperature=0.7)
 
 
-def _build_debate_agent(model: str) -> DebateAgent:
-    """Build a DebateAgent for analytical tasks."""
-    config = AgentConfig(model=model, max_iterations=20, temperature=0.7)
-    return DebateAgent(
-        config=config,
-        num_rounds=2,
+def _build_debate_agent(model: str) -> Agent:
+    """Build a debate agent for analytical tasks."""
+    return Agent(
+        "debate",
+        model=model,
+        max_iterations=20,
+        temperature=0.7,
+        max_rounds=2,
         proposer_persona="You are an optimistic analyst who sees opportunities.",
         critic_persona="You are a skeptical analyst who identifies risks.",
     )
 
 
-def _build_creative_agent(model: str) -> PromptChainAgent:
-    """Build a PromptChainAgent for creative tasks."""
-    config = AgentConfig(model=model, max_iterations=15, temperature=0.8)
+def _build_creative_agent(model: str) -> Agent:
+    """Build a prompt_chain agent for creative tasks."""
     chain = [
         ChainStep(
             step_id="brainstorm",
@@ -173,7 +166,13 @@ def _build_creative_agent(model: str) -> PromptChainAgent:
             response_instructions="Present the final polished creative output.",
         ),
     ]
-    return PromptChainAgent(config=config, chain=chain)
+    return Agent(
+        "prompt_chain",
+        model=model,
+        max_iterations=15,
+        temperature=0.8,
+        chain=chain,
+    )
 
 
 # ──────────────────────────────────────────────
@@ -251,8 +250,8 @@ def main() -> None:
     print("Method 6: Classification Router for Multi-Agent Dispatch")
     print("=" * 60)
     print(f"Model: {model}")
-    print("Agent types: ReactAgent (research), DebateAgent (analysis),")
-    print("             PromptChainAgent (creative)")
+    print("Agent patterns: react (research), debate (analysis),")
+    print("                prompt_chain (creative)")
     print("Type a question or 'quit' to exit.\n")
 
     last_answer = None

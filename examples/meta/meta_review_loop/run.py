@@ -2,7 +2,7 @@
 Meta-Builder with Quality Review Loop
 =======================================
 
-Demonstrates composing the MetaBuilderAgent with a MakerCheckerAgent
+Demonstrates composing the MetaBuilderAgent with a maker_checker Agent
 to automatically review and refine generated FSM artifacts.
 
 Pipeline:
@@ -31,11 +31,7 @@ def main():
     # Import the agents extra lazily so a missing install yields a friendly
     # message (matching the build_* meta examples) instead of an import traceback.
     try:
-        from fsm_llm.agents import (
-            AgentConfig,
-            MakerCheckerAgent,
-            MetaBuilderAgent,
-        )
+        from fsm_llm.agents import Agent, MetaBuilderAgent
         from fsm_llm.agents.definitions import MetaBuilderConfig
     except ImportError:
         print('This example requires the agents extra: pip install "llm-fsm[agents]"')
@@ -192,23 +188,21 @@ def main():
     # ── Stage 2: MakerChecker Review ──
     print("\n[Stage 2] Reviewing FSM quality via MakerChecker...")
 
-    review_config = AgentConfig(model=model, max_iterations=20, temperature=0.3)
-    reviewer = MakerCheckerAgent(
-        maker_instructions=(
-            "Present the FSM definition provided in the task. "
-            "If there are obvious issues (missing fields, broken transitions), "
-            "fix them. Otherwise present the FSM as-is."
-        ),
-        checker_instructions=(
-            "Review the FSM definition against these quality criteria:\n"
-            "- Has at least 3 states (score +0.2)\n"
-            "- Has an initial_state that exists in states (score +0.2)\n"
-            "- All transitions reference valid target states (score +0.2)\n"
-            "- States have extraction_instructions and response_instructions (score +0.2)\n"
-            "- Has a terminal state with no transitions (score +0.2)\n"
-            "Set checker_passed=true if quality_score >= 0.6"
-        ),
-        config=review_config,
+    reviewer = Agent(
+        "maker_checker",
+        model=model,
+        max_iterations=20,
+        temperature=0.3,
+        maker_instructions="Present the FSM definition provided in the task. "
+        "If there are obvious issues (missing fields, broken transitions), "
+        "fix them. Otherwise present the FSM as-is.",
+        checker_instructions="Review the FSM definition against these quality criteria:\n"
+        "- Has at least 3 states (score +0.2)\n"
+        "- Has an initial_state that exists in states (score +0.2)\n"
+        "- All transitions reference valid target states (score +0.2)\n"
+        "- States have extraction_instructions and response_instructions (score +0.2)\n"
+        "- Has a terminal state with no transitions (score +0.2)\n"
+        "Set checker_passed=true if quality_score >= 0.6",
         max_revisions=2,
         quality_threshold=0.6,
     )
@@ -226,14 +220,14 @@ def main():
         print("REVIEWED FSM DEFINITION")
         print("=" * 60)
         print(f"\n{review_result.answer[:1000]}")
-        review_passed = review_result.final_context.get("checker_passed", False)
-        quality_score = review_result.final_context.get("quality_score", 0)
+        review_passed = review_result.outputs.get("checker_passed", False)
+        quality_score = review_result.outputs.get("quality_score", 0)
         print(f"\nReview passed: {review_passed}")
         print(f"Quality score: {quality_score}")
-        print(f"Revisions: {review_result.final_context.get('revision_count', 0)}")
-        print(f"Total iterations: {review_result.iterations_used}")
+        print(f"Revisions: {review_result.outputs.get('revision_count', 0)}")
+        print(f"Total iterations: {review_result.detail['iterations_used']}")
 
-        feedback = review_result.final_context.get("checker_feedback", "")
+        feedback = review_result.outputs.get("checker_feedback", "")
         if feedback:
             print(f"Reviewer feedback: {str(feedback)[:300]}")
     except Exception as e:

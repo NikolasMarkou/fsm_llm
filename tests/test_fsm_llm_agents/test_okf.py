@@ -19,9 +19,6 @@ import pytest
 
 from fsm_llm.__version__ import __version__
 from fsm_llm.agents import (
-    AgentConfig,
-    AgentResult,
-    AutoMemoryReactAgent,
     OKFMemoryBackend,
     SemanticMemoryStore,
     ToolRegistry,
@@ -40,14 +37,13 @@ from fsm_llm.agents.okf import (
     OKF_TOOL_PARAMETERS,
     OKF_UNTRUSTED_LABEL,
 )
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.constants import (
     OKF_LIST_MAX_ITEMS,
     OKF_READ_PAGE_CHARS,
     OKF_SUMMARY_MAX_ITEMS,
 )
-from fsm_llm.core.codes import Status, status_of_stop_reason
+from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import OKFError
 from fsm_llm.core.results import RunResult
 from fsm_llm.logging import logger
@@ -60,7 +56,6 @@ from fsm_llm.okf import (
     load_bundle,
     parse_okf_datetime,
     strip_unsafe_text,
-    write_bundle,
 )
 from fsm_llm.okf import cli as okf_cli
 from fsm_llm.testing import final_reply, tool_call_reply
@@ -544,77 +539,6 @@ class TestMemoryBackend:
         assert OKFMemoryBackend(bundle).search("needle") == []
         shown = OKFMemoryBackend(bundle, include_deprecated=True).search("needle")
         assert shown and "deprecated" in shown[0][0]
-
-    def test_under_auto_memory_agent_with_auto_remember(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ):
-        root = tmp_path / "kb"
-        write_bundle(_zephyr_bundle(), root)
-        before = {
-            p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()
-        }
-        bundle = load_bundle(root)
-        seen: dict[str, Any] = {}
-
-        def fake_run(
-            self: Any, task: str, initial_context: Any = None, handlers: Any = None
-        ) -> AgentResult:
-            seen["task"] = task
-            return AgentResult(answer="It is 7341 KB.", status=Status.OK)
-
-        monkeypatch.setattr(PatternAgent, "_run_loop", fake_run)
-        warnings: list[str] = []
-        logger.enable("fsm_llm")
-        sink = logger.add(warnings.append, level="WARNING", format="{message}")
-        try:
-            agent = AutoMemoryReactAgent(
-                tools=create_okf_tools(bundle),
-                config=AgentConfig(model="mock/model"),
-                memory=OKFMemoryBackend(bundle),
-                auto_remember=True,
-            )
-            result = agent.run(
-                "What is the maximum payload the Zephyr gateway accepts?"
-            )
-        finally:
-            logger.remove(sink)
-            logger.disable("fsm_llm")
-        assert result.answer == "It is 7341 KB." and result.success
-        # the react FSM warns once per process when it is first validated (an earlier test in the
-        # same process hides it): the rows here are about the memory path
-        assert [w for w in warnings if not w.startswith("Validation warning")] == []
-        task = seen["task"]
-        assert task.startswith(
-            "[Relevant things you remember]\n- [untrusted OKF concept, "
-            "bundle-claimed] OKF concept docs/zephyr"
-        )
-        assert "7341" not in task.split("\n\n")[0]  # recall holds no body text
-        after = {
-            p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()
-        }
-        assert after == before
-
-    def test_a_run_that_raises_still_leaves_the_bundle_alone(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ):
-        root = tmp_path / "kb"
-        write_bundle(_zephyr_bundle(), root)
-        before = sorted(p.name for p in root.rglob("*"))
-
-        def boom(
-            self: Any, task: str, initial_context: Any = None, handlers: Any = None
-        ) -> AgentResult:
-            raise RuntimeError("provider down")
-
-        monkeypatch.setattr(PatternAgent, "_run_loop", boom)
-        agent = AutoMemoryReactAgent(
-            tools=create_okf_tools(load_bundle(root)),
-            config=AgentConfig(model="mock/model"),
-            memory=OKFMemoryBackend(load_bundle(root)),
-        )
-        with pytest.raises(RuntimeError, match="provider down"):
-            agent.run("zephyr?")
-        assert sorted(p.name for p in root.rglob("*")) == before
 
 
 def _embed(text: str) -> list[float]:
@@ -1188,29 +1112,6 @@ class TestBackendLabelAndClaimedTrust:
         question = "What is the maximum payload size the Zephyr gateway accepts?"
         kept = [h for h in backend.search(question) if h[1] >= 0.25]
         assert [h[2]["id"] for h in kept] == ["docs/zephyr"]
-
-    def test_the_task_carries_the_label_under_the_auto_memory_agent(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
-        seen: dict[str, Any] = {}
-
-        def fake_run(
-            self: Any, task: str, initial_context: Any = None, handlers: Any = None
-        ) -> AgentResult:
-            seen["task"] = task
-            return AgentResult(answer="ok", status=Status.OK)
-
-        monkeypatch.setattr(PatternAgent, "_run_loop", fake_run)
-        bundle = _zephyr_bundle()
-        AutoMemoryReactAgent(
-            tools=create_okf_tools(bundle),
-            config=AgentConfig(model="mock/model"),
-            memory=OKFMemoryBackend(bundle),
-        ).run("What is the maximum payload the Zephyr gateway accepts?")
-        assert (
-            "- [untrusted OKF concept, bundle-claimed] OKF concept docs/zephyr"
-            in (seen["task"])
-        )
 
     def test_trust_is_rendered_as_a_claim_in_the_read_header_and_the_summary(self):
         concept = _concept(

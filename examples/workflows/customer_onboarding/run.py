@@ -36,7 +36,7 @@ import os
 import sys
 from typing import Any
 
-from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry, tool
+from fsm_llm.agents import Agent, ToolRegistry, tool
 from fsm_llm.workflows import (
     WorkflowEngine,
     WorkflowStep,
@@ -315,8 +315,7 @@ class ComplianceAgentStep(WorkflowStep):
         registry.register(check_sanctions._tool_definition)
         registry.register(assess_risk._tool_definition)
 
-        config = AgentConfig(model=model, max_iterations=8, temperature=0.3)
-        agent = ReactAgent(tools=registry, config=config)
+        agent = Agent("react", registry, model=model, max_iterations=8, temperature=0.3)
 
         task = (
             f"Perform full compliance verification for customer onboarding:\n"
@@ -348,7 +347,7 @@ class ComplianceAgentStep(WorkflowStep):
                 for kw in ["passed", "clear", "approved", "compliant", "no match"]
             )
 
-            print(f"  [Compliance] Tools used: {result.tools_used}")
+            print(f"  [Compliance] Tools used: {result.detail['tools_used']}")
             print(
                 f"  [Compliance] Result: {'PASSED' if compliance_passed else 'REVIEW NEEDED'}"
             )
@@ -357,8 +356,8 @@ class ComplianceAgentStep(WorkflowStep):
                 data={
                     "compliance_passed": compliance_passed,
                     "compliance_summary": result.answer[:500],
-                    "compliance_tools_used": result.tools_used,
-                    "compliance_iterations": result.iterations_used,
+                    "compliance_tools_used": result.detail["tools_used"],
+                    "compliance_iterations": result.detail["iterations_used"],
                     "compliance_risk_score": "18/100 (LOW)",
                 },
                 next_step_id=self.success_step_id or None,

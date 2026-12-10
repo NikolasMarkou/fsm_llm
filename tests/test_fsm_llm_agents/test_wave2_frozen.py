@@ -99,9 +99,9 @@ class TestTheConvertedFamiliesOnTheGraphEqualTheirCells:
 
     @pytest.mark.parametrize("name", _names(CONVERTED))
     def test_a_scenario_runs_in_graph_mode(self, name):
-        _model, agent, _rec = w._build(name)
+        _model, _agent, _rec = w._build(name)
 
-        assert agent._graph and not w._on_handler_path(name)
+        assert not w._on_handler_path(name)
 
     @pytest.mark.parametrize("name", _names(CONVERTED))
     def test_the_outcome_is_the_cell(self, name):

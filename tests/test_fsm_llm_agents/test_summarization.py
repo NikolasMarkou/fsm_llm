@@ -4,14 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm.agents import (
-    AgentConfig,
-    ReactAgent,
-    ToolRegistry,
-    make_observation_summarizer,
-    tool,
-)
+from fsm_llm.agents import AgentConfig, ToolRegistry, make_observation_summarizer, tool
 from fsm_llm.agents.constants import ContextKeys, Defaults
+from tests.pattern_runs import ReactOnAgent
 
 
 @tool
@@ -68,7 +63,7 @@ class TestWiring:
         """When auto_summarize_after is set, the handler is registered."""
         from unittest.mock import MagicMock
 
-        agent = ReactAgent(
+        agent = ReactOnAgent(
             tools=_registry(),
             config=AgentConfig(model="mock/model", auto_summarize_after=5),
         )
@@ -80,7 +75,7 @@ class TestWiring:
     def test_not_registered_by_default(self):
         from unittest.mock import MagicMock
 
-        agent = ReactAgent(tools=_registry(), config=AgentConfig(model="mock/model"))
+        agent = ReactOnAgent(tools=_registry(), config=AgentConfig(model="mock/model"))
         api = MagicMock()
         agent._register_lifecycle_handlers(api, "react")
         names = [c.args[0] for c in api.create_handler.call_args_list if c.args]

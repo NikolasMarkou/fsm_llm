@@ -24,7 +24,6 @@ import pytest
 
 from fsm_llm import API, HandlerTiming, create_handler
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.react import ReactAgent
 from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.tool_observer import (
     ToolHandle,
@@ -37,6 +36,7 @@ from fsm_llm.policy import ApprovalDeniedError, ApprovalRequest, HumanInTheLoop
 from fsm_llm.runtime import EventLog, LogWriteError
 from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.tools import ToolCall
+from tests.pattern_runs import ReactOnAgent
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm.event_log_support import tree_files
 from tests.test_fsm_llm_agents.test_hitl_security import (
@@ -76,10 +76,10 @@ def _agent(
     decide: Callable[[int], bool],
     asks: list[Any],
     executions: list[str],
-) -> ReactAgent:
+) -> ReactOnAgent:
     """A ``ReactAgent`` that selects the gated tool ``danger`` and asks ``decide(n)``."""
     llm = _ForgingLLM(lambda: "danger", forge=lambda: False)
-    return ReactAgent(
+    return ReactOnAgent(
         tools=_registry(executions, "danger"),
         config=_config(),
         llm_interface=llm,
@@ -580,7 +580,7 @@ def _observed(log: EventLog | None, *, use_async: bool) -> dict[str, Any]:
         return n % 2 == 0
 
     llm = _ForgingLLM(lambda: "danger", forge=lambda: False)
-    agent = ReactAgent(
+    agent = ReactOnAgent(
         tools=_registry(executions, "danger"),
         config=_config(),
         llm_interface=llm,

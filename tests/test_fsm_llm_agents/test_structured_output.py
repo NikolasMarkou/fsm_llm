@@ -6,11 +6,11 @@ import json
 
 from pydantic import BaseModel
 
-from fsm_llm.agents import PromptChainAgent
 from fsm_llm.agents.base import BaseAgent
 from fsm_llm.agents.definitions import AgentConfig, AgentResult, ChainStep
 from fsm_llm.core.codes import Status
 from fsm_llm.testing import PromptGroundedLLM
+from tests.pattern_runs import PromptChainOnAgent
 from tests.test_fsm_llm_agents.support import _Out
 
 
@@ -183,8 +183,8 @@ class TestStructuredOutputDiagnostic:
 class TestStructuredOutputPrefersTheModelsAnswer:
     """F-AP-01: a context key named like a schema field never replaces the answer."""
 
-    def _agent(self) -> PromptChainAgent:
-        return PromptChainAgent(
+    def _agent(self) -> PromptChainOnAgent:
+        return PromptChainOnAgent(
             chain=[
                 ChainStep(
                     step_id="s",

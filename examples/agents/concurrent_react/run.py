@@ -15,7 +15,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry, tool
+from fsm_llm.agents import Agent, ToolRegistry, tool
 
 
 @tool
@@ -37,7 +37,7 @@ def lookup(topic: str) -> str:
     )
 
 
-def run_agent_task(agent: ReactAgent, task: str, task_id: int) -> dict:
+def run_agent_task(agent: Agent, task: str, task_id: int) -> dict:
     """Run a single agent task and return results."""
     start = time.monotonic()
     try:
@@ -99,8 +99,9 @@ def main():
     with ThreadPoolExecutor(max_workers=3) as executor:
         futures = {}
         for i, task in enumerate(tasks):
-            config = AgentConfig(model=model, max_iterations=6, temperature=0.7)
-            agent = ReactAgent(tools=registry, config=config)
+            agent = Agent(
+                "react", registry, model=model, max_iterations=6, temperature=0.7
+            )
             future = executor.submit(run_agent_task, agent, task, i)
             futures[future] = i
 

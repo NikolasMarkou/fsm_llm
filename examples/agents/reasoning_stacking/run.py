@@ -22,9 +22,11 @@ Run:
 import os
 import sys
 
+from fsm_llm.agents import Agent
+
 # Try to import ReasoningReactAgent
 try:
-    from fsm_llm.agents import AgentConfig, ReasoningReactAgent, ToolRegistry
+    from fsm_llm.agents import ToolRegistry
 
     _HAS_AGENT = True
 except ImportError:
@@ -136,8 +138,9 @@ def main() -> None:
         },
     )
 
-    config = AgentConfig(model=model, max_iterations=12, temperature=0.7)
-    agent = ReasoningReactAgent(tools=registry, config=config)
+    agent = Agent(
+        "reasoning_react", registry, model=model, max_iterations=12, temperature=0.7
+    )
 
     print("=" * 60)
     print("Method 4: Reasoning via FSM Stacking")
@@ -164,11 +167,11 @@ def main() -> None:
         try:
             result = agent.run(task)
             print(f"\nAnswer: {result.answer}")
-            print(f"Tools used: {result.tools_used}")
-            print(f"Iterations: {result.iterations_used}")
+            print(f"Tools used: {result.detail['tools_used']}")
+            print(f"Iterations: {result.detail['iterations_used']}")
 
             # Show reasoning integration results if present
-            for note in result.final_context.get("observations", []):
+            for note in result.outputs.get("observations", []):
                 if "Structured reasoning result" in str(note):
                     print(f"Reasoning: {str(note)[:300]}...")
             last_result = result
@@ -182,8 +185,10 @@ def main() -> None:
     print("=" * 60)
     checks = {
         "answer_present": last_result is not None and len(str(last_result.answer)) > 10,
-        "iterations_ok": last_result is not None and last_result.iterations_used >= 1,
-        "tools_called": last_result is not None and len(last_result.tools_used) > 0,
+        "iterations_ok": last_result is not None
+        and last_result.detail["iterations_used"] >= 1,
+        "tools_called": last_result is not None
+        and len(last_result.detail["tools_used"]) > 0,
         "completed": tasks_completed >= 1,
     }
     extracted = 0

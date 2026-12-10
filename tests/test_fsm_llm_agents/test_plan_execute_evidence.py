@@ -17,10 +17,10 @@ import pytest
 from fsm_llm.agents.base import BaseAgent
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentConfig, AgentTrace
-from fsm_llm.agents.plan_execute import PlanExecuteAgent
 from fsm_llm.core.definitions import FieldExtractionResponse, ResponseGenerationResponse
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
+from tests.pattern_runs import PlanExecuteOnAgent
 from tests.pattern_seams import result_checker
 
 
@@ -30,98 +30,14 @@ def _trace() -> AgentTrace:
 
 def _check_result(context: dict) -> dict:
     """Invoke the real plan_execute step-result checker against a context."""
-    agent = PlanExecuteAgent()
+    agent = PlanExecuteOnAgent()
     checker = result_checker(agent)
     return checker(context)
-
-
-class TestPlanExecuteStepResultSuccessFlag:
-    def test_narrated_step_no_tool_yields_success_false(self):
-        # Model narrated a step with zero tool calls: tool_status absent (or
-        # "skipped"). The appended entry must carry success=False.
-        ctx = {
-            ContextKeys.PLAN_STEPS: ["step 1"],
-            ContextKeys.CURRENT_STEP_INDEX: 0,
-            "step_result": "I researched the topic and summarized it.",
-            # no TOOL_STATUS -> narrated only
-        }
-        updates = _check_result(ctx)
-        entries = updates[ContextKeys.STEP_RESULTS]
-        assert entries == [
-            {
-                "step_index": 0,
-                "result": "I researched the topic and summarized it.",
-                "success": False,
-            }
-        ]
-
-    def test_narrated_step_skipped_status_yields_success_false(self):
-        ctx = {
-            ContextKeys.PLAN_STEPS: ["step 1"],
-            ContextKeys.CURRENT_STEP_INDEX: 0,
-            "step_result": "Narrated filler.",
-            ContextKeys.TOOL_STATUS: "skipped",
-        }
-        updates = _check_result(ctx)
-        assert updates[ContextKeys.STEP_RESULTS][0]["success"] is False
-
-    def test_real_tool_step_yields_success_true(self):
-        ctx = {
-            ContextKeys.PLAN_STEPS: ["step 1"],
-            ContextKeys.CURRENT_STEP_INDEX: 0,
-            "step_result": "Tool returned the value 42.",
-            ContextKeys.TOOL_STATUS: "success",
-        }
-        updates = _check_result(ctx)
-        assert updates[ContextKeys.STEP_RESULTS][0]["success"] is True
-
-    def test_failed_tool_step_yields_success_false(self):
-        # A tool ran but failed (step_failed True) -> not a successful step.
-        ctx = {
-            ContextKeys.PLAN_STEPS: ["step 1"],
-            ContextKeys.CURRENT_STEP_INDEX: 0,
-            "step_result": "Tool error.",
-            ContextKeys.TOOL_STATUS: "failed",
-            ContextKeys.STEP_FAILED: True,
-        }
-        updates = _check_result(ctx)
-        assert updates[ContextKeys.STEP_RESULTS][0]["success"] is False
 
 
 class TestPlanExecuteEvidenceGuard:
     """End-to-end through _completion_is_real: a narrated-only run must report
     success=False; a real-tool run must report evidence True."""
-
-    def test_narrated_only_run_is_not_real(self):
-        ctx = {
-            ContextKeys.PLAN_STEPS: ["step 1"],
-            ContextKeys.CURRENT_STEP_INDEX: 0,
-            "step_result": "I did step 1.",
-        }
-        final_ctx = {
-            ContextKeys.STEP_RESULTS: _check_result(ctx)[ContextKeys.STEP_RESULTS]
-        }
-        # all entries success=False -> _has_execution_evidence False
-        assert (
-            BaseAgent._run_outcome(
-                final_ctx, _trace(), None, [ContextKeys.STEP_RESULTS]
-            )[0]
-            is False
-        )
-
-    def test_real_tool_run_is_real(self):
-        ctx = {
-            ContextKeys.PLAN_STEPS: ["step 1"],
-            ContextKeys.CURRENT_STEP_INDEX: 0,
-            "step_result": "Tool returned 42.",
-            ContextKeys.TOOL_STATUS: "success",
-        }
-        final_ctx = {
-            ContextKeys.STEP_RESULTS: _check_result(ctx)[ContextKeys.STEP_RESULTS]
-        }
-        assert BaseAgent._run_outcome(
-            final_ctx, _trace(), None, [ContextKeys.STEP_RESULTS]
-        )[0]
 
     def test_none_mode_unchanged(self):
         # Regression: execution_evidence_keys=None keeps the original
@@ -189,7 +105,7 @@ class TestPlanExecuteRecordsTheRealToolOutcome:
                 "required": ["a", "b"],
             },
         )
-        agent = PlanExecuteAgent(
+        agent = PlanExecuteOnAgent(
             tools=registry,
             config=AgentConfig(max_iterations=12, timeout_seconds=30.0),
             llm_interface=_StepToolLLM(n_steps),

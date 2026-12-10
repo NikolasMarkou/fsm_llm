@@ -29,7 +29,7 @@ from fsm_llm import (
     IntentDefinition,
     IntentRouter,
 )
-from fsm_llm.agents import AgentConfig, ReactAgent, ToolRegistry
+from fsm_llm.agents import Agent, ToolRegistry
 
 # Try to import reasoning
 try:
@@ -143,7 +143,7 @@ def _build_reason_tool(model: str):
 # ──────────────────────────────────────────────
 
 
-def _build_research_agent(model: str, with_reasoning: bool = False) -> ReactAgent:
+def _build_research_agent(model: str, with_reasoning: bool = False) -> Agent:
     """Build ReactAgent with optional reasoning tool."""
     registry = ToolRegistry()
     registry.register_function(
@@ -185,11 +185,10 @@ def _build_research_agent(model: str, with_reasoning: bool = False) -> ReactAgen
             },
         )
 
-    config = AgentConfig(model=model, max_iterations=10, temperature=0.7)
-    return ReactAgent(tools=registry, config=config)
+    return Agent("react", registry, model=model, max_iterations=10, temperature=0.7)
 
 
-def _build_simple_agent(model: str) -> ReactAgent:
+def _build_simple_agent(model: str) -> Agent:
     """Build a simple ReactAgent for factual lookups."""
     registry = ToolRegistry()
     registry.register_function(
@@ -208,8 +207,7 @@ def _build_simple_agent(model: str) -> ReactAgent:
             "properties": {"topic": {"type": "string", "description": "Topic"}}
         },
     )
-    config = AgentConfig(model=model, max_iterations=6, temperature=0.5)
-    return ReactAgent(tools=registry, config=config)
+    return Agent("react", registry, model=model, max_iterations=6, temperature=0.5)
 
 
 # ──────────────────────────────────────────────

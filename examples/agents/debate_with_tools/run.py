@@ -19,7 +19,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, DebateAgent
+from fsm_llm.agents import Agent
 
 
 def main() -> None:
@@ -35,42 +35,33 @@ def main() -> None:
         print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
         return
 
-    config = AgentConfig(
+    agent = Agent(
+        "debate",
         model=model,
         max_iterations=12,
         temperature=0.7,
-    )
-
-    agent = DebateAgent(
-        config=config,
-        num_rounds=2,
-        proposer_persona=(
-            "You are a future-of-work advocate. Cite evidence: "
-            "Stanford (2023): remote workers 13% more productive. "
-            "Employers save $11k/yr per remote worker; employees save $4k/yr commuting. "
-            "Buffer survey: 98% want to continue remotely. "
-            "Remote options = 25% lower turnover. "
-            "Case studies: GitLab (all-remote, 45% YoY growth), "
-            "Automattic ($500M+ revenue), Spotify (satisfaction +15%, attrition -20%). "
-            "Argue remote-first is the future with specific numbers."
-        ),
-        critic_persona=(
-            "You are an organizational psychologist studying remote work risks. Cite evidence: "
-            "Gallup: remote workers 20% lower engagement. "
-            "WHO: 41% higher stress. Sedentary behavior +32%. "
-            "Microsoft: remote teams 25% slower decisions, collaboration -50%. "
-            "21% report loneliness as biggest challenge. "
-            "Case studies: IBM reversed remote work 2017 (innovation), "
-            "Yahoo banned remote 2013. "
-            "Challenge with counterevidence and behavioral research."
-        ),
-        judge_persona=(
-            "You are a management consultant synthesizing both sides with nuance. "
-            "Note: hybrid workers show highest satisfaction at 83%. "
-            "Weigh the evidence presented, identify where each side is strongest, "
-            "and recommend a practical hybrid approach with specific guidelines. "
-            "Consider that office vacancy rates hit 18% in 2024."
-        ),
+        max_rounds=2,
+        proposer_persona="You are a future-of-work advocate. Cite evidence: "
+        "Stanford (2023): remote workers 13% more productive. "
+        "Employers save $11k/yr per remote worker; employees save $4k/yr commuting. "
+        "Buffer survey: 98% want to continue remotely. "
+        "Remote options = 25% lower turnover. "
+        "Case studies: GitLab (all-remote, 45% YoY growth), "
+        "Automattic ($500M+ revenue), Spotify (satisfaction +15%, attrition -20%). "
+        "Argue remote-first is the future with specific numbers.",
+        critic_persona="You are an organizational psychologist studying remote work risks. Cite evidence: "
+        "Gallup: remote workers 20% lower engagement. "
+        "WHO: 41% higher stress. Sedentary behavior +32%. "
+        "Microsoft: remote teams 25% slower decisions, collaboration -50%. "
+        "21% report loneliness as biggest challenge. "
+        "Case studies: IBM reversed remote work 2017 (innovation), "
+        "Yahoo banned remote 2013. "
+        "Challenge with counterevidence and behavioral research.",
+        judge_persona="You are a management consultant synthesizing both sides with nuance. "
+        "Note: hybrid workers show highest satisfaction at 83%. "
+        "Weigh the evidence presented, identify where each side is strongest, "
+        "and recommend a practical hybrid approach with specific guidelines. "
+        "Consider that office vacancy rates hit 18% in 2024.",
     )
 
     task = (
@@ -92,9 +83,9 @@ def main() -> None:
 
         print(f"\nVerdict: {result.answer}")
         print(f"Success: {result.success}")
-        print(f"Iterations: {result.iterations_used}")
+        print(f"Iterations: {result.detail['iterations_used']}")
 
-        rounds = result.final_context.get("debate_rounds", [])
+        rounds = result.outputs.get("debate_rounds", [])
         if rounds:
             print(f"\nDebate rounds ({len(rounds)}):")
             for r in rounds:
@@ -109,10 +100,10 @@ def main() -> None:
     print("\n" + "=" * 60)
     print("VERIFICATION")
     print("=" * 60)
-    rounds = result.final_context.get("debate_rounds", [])
+    rounds = result.outputs.get("debate_rounds", [])
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
         "rounds_completed": len(rounds) >= 1,
     }
     extracted = 0

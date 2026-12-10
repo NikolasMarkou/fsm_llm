@@ -48,6 +48,13 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from tests.pattern_runs import (
+    ParallelReactOnAgent,
+    PromptChainOnAgent,
+    ReactOnAgent,
+    ReflexionOnAgent,
+)
+
 #: keys that carry a wall clock, an id or a content hash: never part of a parity record
 _UNSTABLE_KEYS = frozenset(
     {"ts", "conversation_id", "call_id", "elapsed_ms", "handle", "timestamp", "id"}
@@ -436,7 +443,6 @@ def _agent_case(
 
 def agent_section(work_dir: Path) -> dict[str, Any]:
     """PG-agent: react, reflexion, a pattern file, parallel react, every stop path."""
-    from fsm_llm import agents as A
     from fsm_llm.agents.definitions import AgentConfig
     from tests import pattern_runs as pr
 
@@ -449,7 +455,7 @@ def agent_section(work_dir: Path) -> dict[str, Any]:
         }
 
     def react(model: Any, log: Any) -> Any:
-        return A.ReactAgent(pr._tools(many=True), **kw(model, log))
+        return ReactOnAgent(pr._tools(many=True), **kw(model, log))
 
     work_dir.mkdir(parents=True, exist_ok=True)
     one = AgentConfig(max_iterations=1, model="mock-model")
@@ -461,40 +467,40 @@ def agent_section(work_dir: Path) -> dict[str, Any]:
         "reflexion_ok": _agent_case(
             work_dir,
             "reflexion_ok",
-            lambda m, log: A.ReflexionAgent(pr._tools(many=True), **kw(m, log)),
+            lambda m, log: ReflexionOnAgent(pr._tools(many=True), **kw(m, log)),
         ),
         "prompt_chain_ok": _agent_case(
             work_dir,
             "prompt_chain_ok",
-            lambda m, log: A.PromptChainAgent(pr._chain(), **kw(m, log)),
+            lambda m, log: PromptChainOnAgent(pr._chain(), **kw(m, log)),
         ),
         "parallel_react_ok": _agent_case(
             work_dir,
             "parallel_react_ok",
-            lambda m, log: A.ParallelReactAgent(pr._tools(many=True), **kw(m, log)),
+            lambda m, log: ParallelReactOnAgent(pr._tools(many=True), **kw(m, log)),
         ),
         "react_max_iterations": _agent_case(
             work_dir,
             "react_max_iterations",
-            lambda m, log: A.ReactAgent(pr._tools(), **kw(m, log, config=one)),
+            lambda m, log: ReactOnAgent(pr._tools(), **kw(m, log, config=one)),
             model="never_done",
         ),
         "react_timeout": _agent_case(
             work_dir,
             "react_timeout",
-            lambda m, log: A.ReactAgent(pr._tools(), **kw(m, log, config=timed)),
+            lambda m, log: ReactOnAgent(pr._tools(), **kw(m, log, config=timed)),
             model="never_done",
             clock=True,
         ),
         "react_tool_error": _agent_case(
             work_dir,
             "react_tool_error",
-            lambda m, log: A.ReactAgent(_failing_tools(), **kw(m, log)),
+            lambda m, log: ReactOnAgent(_failing_tools(), **kw(m, log)),
         ),
         "react_flagged_no_hitl": _agent_case(
             work_dir,
             "react_flagged_no_hitl",
-            lambda m, log: A.ReactAgent(pr._tools(flagged=True), **kw(m, log)),
+            lambda m, log: ReactOnAgent(pr._tools(flagged=True), **kw(m, log)),
         ),
         "react_cut_reply": _agent_case(work_dir, "react_cut_reply", react, model="cut"),
     }

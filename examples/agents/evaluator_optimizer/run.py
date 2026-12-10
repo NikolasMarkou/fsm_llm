@@ -21,7 +21,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import AgentConfig, EvaluationResult, EvaluatorOptimizerAgent
+from fsm_llm.agents import Agent, EvaluationResult
 
 
 def evaluate_haiku(output: str, context: dict) -> EvaluationResult:
@@ -88,15 +88,12 @@ def main() -> None:
         print("Or use Ollama: export LLM_MODEL=ollama_chat/qwen3.5:9b")
         return
 
-    config = AgentConfig(
+    agent = Agent(
+        "evaluator_optimizer",
         model=model,
         max_iterations=8,
         temperature=0.7,
-    )
-
-    agent = EvaluatorOptimizerAgent(
         evaluation_fn=evaluate_haiku,
-        config=config,
         max_refinements=3,
     )
 
@@ -111,13 +108,13 @@ def main() -> None:
 
         print(f"\nFinal haiku:\n{result.answer}")
         print(f"\nSuccess: {result.success}")
-        print(f"Iterations: {result.iterations_used}")
+        print(f"Iterations: {result.detail['iterations_used']}")
 
         # Show refinement history
-        refinement_count = result.final_context.get("refinement_count", 0)
-        eval_passed = result.final_context.get("evaluation_passed", False)
-        eval_score = result.final_context.get("evaluation_score", 0)
-        eval_feedback = result.final_context.get("evaluation_feedback", "")
+        refinement_count = result.outputs.get("refinement_count", 0)
+        eval_passed = result.outputs.get("evaluation_passed", False)
+        eval_score = result.outputs.get("evaluation_score", 0)
+        eval_feedback = result.outputs.get("evaluation_feedback", "")
 
         print(f"Refinements: {refinement_count}")
         print(f"Evaluation passed: {eval_passed}")
@@ -133,9 +130,9 @@ def main() -> None:
     print("=" * 60)
     checks = {
         "answer_present": result.answer is not None and len(str(result.answer)) > 10,
-        "iterations_ok": result.iterations_used >= 1,
+        "iterations_ok": result.detail["iterations_used"] >= 1,
         "completed": result.success,
-        "score_present": result.final_context.get("evaluation_score", 0) > 0,
+        "score_present": result.outputs.get("evaluation_score", 0) > 0,
     }
     extracted = 0
     for key, passed in checks.items():

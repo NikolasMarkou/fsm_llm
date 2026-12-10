@@ -18,13 +18,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import (
-    AgentConfig,
-    ReactAgent,
-    ToolRegistry,
-    create_memory_tools,
-    tool,
-)
+from fsm_llm.agents import Agent, ToolRegistry, create_memory_tools, tool
 from fsm_llm.memory import WorkingMemory
 
 
@@ -119,7 +113,6 @@ def main():
     # NOTE: max_iterations=4 is tight — each task here makes ~2 tool calls
     # (lookup + remember/recall). If a stronger/chattier model adds an extra
     # step, bump this; left at 4 to keep the frozen eval baseline stable.
-    config = AgentConfig(model=model, max_iterations=4, temperature=0.5)
 
     print("=" * 60)
     print("Agent Memory Chain — Multi-Task Continuity")
@@ -135,11 +128,11 @@ def main():
     )
     print(f"[Task 1 - Research] {task1[:80]}...")
     print("-" * 40)
-    agent1 = ReactAgent(tools=registry, config=config)
+    agent1 = Agent("react", registry, model=model, max_iterations=4, temperature=0.5)
     try:
         result1 = agent1.run(task1)
         print(f"  Answer: {result1.answer[:200]}")
-        print(f"  Tools used: {result1.tools_used}")
+        print(f"  Tools used: {result1.detail['tools_used']}")
     except Exception as e:
         print(f"  Error: {e}")
 
@@ -152,11 +145,11 @@ def main():
     )
     print(f"[Task 2 - Recommendation] {task2[:80]}...")
     print("-" * 40)
-    agent2 = ReactAgent(tools=registry, config=config)
+    agent2 = Agent("react", registry, model=model, max_iterations=4, temperature=0.5)
     try:
         result2 = agent2.run(task2)
         print(f"  Answer: {result2.answer[:300]}")
-        print(f"  Tools used: {result2.tools_used}")
+        print(f"  Tools used: {result2.detail['tools_used']}")
     except Exception as e:
         print(f"  Error: {e}")
 
@@ -176,13 +169,13 @@ def main():
     print("=" * 60)
     try:
         r1_answer = result1.answer is not None and len(str(result1.answer)) > 10
-        r1_tools = len(result1.tools_used) > 0
+        r1_tools = len(result1.detail["tools_used"]) > 0
     except Exception:
         r1_answer = False
         r1_tools = False
     try:
         r2_answer = result2.answer is not None and len(str(result2.answer)) > 10
-        r2_tools = len(result2.tools_used) > 0
+        r2_tools = len(result2.detail["tools_used"]) > 0
     except Exception:
         r2_answer = False
         r2_tools = False

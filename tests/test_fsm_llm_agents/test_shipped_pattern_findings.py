@@ -27,7 +27,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from fsm_llm.agents.definitions import AgentConfig, ChainStep
+from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
 from fsm_llm.agents.pattern_chain import chain_options
@@ -39,7 +39,6 @@ from fsm_llm.agents.pattern_files import (
 )
 from fsm_llm.agents.pattern_graph import is_graph_pattern
 from fsm_llm.agents.pattern_inputs import pattern_fsm
-from fsm_llm.agents.react import ReactAgent
 from fsm_llm.core.verify.check import CheckReport, check_executable, check_fsm
 from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.tools import ToolRegistry
@@ -226,16 +225,6 @@ class TestTheFindingSetOfEveryShippedFile:
         graphs = {n for n in SHIPPED if is_graph_pattern(load_envelope(n))}
 
         assert graphs == set(GRAPHS)
-
-    def test_the_driver_seed_is_what_a_run_seeds(self):
-        tools = ToolRegistry().register_function(
-            lambda: "x", name="ping", description="p"
-        )
-        context = ReactAgent(tools, config=AgentConfig(model="scripted"))._init_context(
-            "task"
-        )
-
-        assert set(context) == {"task", *DRIVER_SEED}
 
     @pytest.mark.parametrize("name", SHIPPED)
     def test_the_findings_are_the_pinned_ones(self, name):
