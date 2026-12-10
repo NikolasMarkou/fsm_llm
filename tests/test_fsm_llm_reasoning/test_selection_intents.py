@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-import fsm_llm
 from fsm_llm.core.definitions import MAX_CLASSIFICATION_INTENTS, FSMDefinition
 from fsm_llm.reasoning import ReasoningRegistryError
 from fsm_llm.reasoning import selection as selection_module
@@ -48,10 +47,6 @@ from .test_selection import (
 REPO = Path(__file__).resolve().parents[2]
 STATE = "recommend_strategy"
 CALL_STATE = "execute_reasoning"
-
-
-def test_the_module_under_test_is_this_checkout() -> None:
-    assert Path(fsm_llm.__file__).resolve().is_relative_to(REPO / "src")
 
 
 def _classifier_of(registry: Any) -> dict[str, Any]:

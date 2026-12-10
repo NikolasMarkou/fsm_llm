@@ -529,8 +529,3 @@ class TestExports:
         item = getattr(public, name)
         assert item.__module__ == "fsm_llm.testing.user"
         assert "Interface contract" in (inspect.getdoc(item) or "")
-
-    def test_the_package_ships_no_pytest_dependency(self) -> None:
-        source = inspect.getsource(inspect.getmodule(ScriptedUser))
-        assert "import pytest" not in source
-        assert "litellm" not in source

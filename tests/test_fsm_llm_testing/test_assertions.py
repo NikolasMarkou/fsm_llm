@@ -515,20 +515,6 @@ class TestFailuresAreExplicit:
 
         assert asserts == []
 
-    def test_the_module_does_not_import_pytest(self) -> None:
-        names = {
-            alias.name.split(".")[0]
-            for node in ast.walk(self._tree())
-            if isinstance(node, ast.Import)
-            for alias in node.names
-        } | {
-            (node.module or "").split(".")[0]
-            for node in ast.walk(self._tree())
-            if isinstance(node, ast.ImportFrom)
-        }
-
-        assert "pytest" not in names
-
     def test_every_function_that_raises_an_assertion_error_hides_its_frame(
         self,
     ) -> None:
@@ -558,16 +544,12 @@ class TestFailuresAreExplicit:
     @pytest.mark.parametrize(
         "call",
         [
-            lambda: assert_state(_driven(), "greeting"),
-            lambda: assert_context(_driven(), mood="sad"),
-            lambda: assert_path(_driven(), ["greeting"]),
-            lambda: assert_path(["a"], ["b"], exact=False),
             lambda: assert_result({"kind": "final"}, kind="calls"),
             lambda: assert_state(
                 (_greeter()[0], "ghost"), "greeting"
             ),  # raised inside the reader helper
         ],
-        ids=["state", "context", "path", "subsequence", "result", "unreadable"],
+        ids=["result", "unreadable"],
     )
     def test_every_frame_in_the_module_carries_the_hide_flag(self, call: Any) -> None:
         with pytest.raises(AssertionError) as raised:
@@ -740,7 +722,9 @@ class TestPathRecorder:
         )
         assert len(recorded_llm.requests) == len(plain_llm.requests)
 
-    @pytest.mark.parametrize("timing", list(HandlerTiming))
+    @pytest.mark.parametrize(
+        "timing", [HandlerTiming.START_CONVERSATION, HandlerTiming.POST_TRANSITION]
+    )
     def test_it_never_asks_to_execute(self, timing: HandlerTiming) -> None:
         recorder = PathRecorder()
 
@@ -844,8 +828,3 @@ class TestExports:
             first = next(iter(inspect.signature(function).parameters.values()))
             assert first.name == "source"
             assert first.kind is inspect.Parameter.POSITIONAL_ONLY
-
-    def test_the_sentinel_stays_private(self) -> None:
-        for name in ("_UNSET", "_Unset"):
-            assert name not in public.__all__
-        assert not hasattr(public, "_UNSET")

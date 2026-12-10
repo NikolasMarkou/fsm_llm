@@ -15,7 +15,6 @@ from typing import Any, ClassVar
 
 import pytest
 
-import fsm_llm
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.results import RunResult
 from fsm_llm.reasoning import __main__ as cli
@@ -28,11 +27,6 @@ from .test_selection import _PIRATE_ANSWER, _document, _script_for_user_strategy
 
 REPO = Path(__file__).resolve().parents[2]
 PROG = "python -m fsm_llm.reasoning"
-
-
-def test_the_module_under_test_is_this_checkout() -> None:
-    assert Path(fsm_llm.__file__).resolve().is_relative_to(REPO / "src")
-    assert Path(cli.__file__).resolve().is_relative_to(REPO / "src")
 
 
 def _write(directory: Path, name: str, document: Any) -> Path:

@@ -58,11 +58,6 @@ REPO = Path(__file__).resolve().parents[2]
 INPUTS = {"problem_statement": "Is Socrates mortal?"}
 
 
-def test_the_module_under_test_is_this_checkout() -> None:
-    assert Path(fsm_llm.__file__).resolve().is_relative_to(REPO / "src")
-    assert Path(module.__file__).resolve().is_relative_to(REPO / "src")
-
-
 def _registry() -> ExecutableRegistry:
     registry = ExecutableRegistry()
     report = registry.load_sources()

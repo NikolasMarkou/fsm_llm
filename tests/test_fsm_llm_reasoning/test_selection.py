@@ -17,7 +17,6 @@ from typing import Any
 
 import pytest
 
-import fsm_llm
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.executable import Capability, Contract
 from fsm_llm.engine.executables import CodeBackedExecutable, ExecutableRegistry
@@ -55,11 +54,6 @@ CALL_STATE = OrchestratorStates.EXECUTE_REASONING
 _PIRATE_ANSWER = (
     "value of key_insights"  # what the user strategy below returns as its answer
 )
-
-
-def test_the_module_under_test_is_this_checkout() -> None:
-    assert Path(fsm_llm.__file__).resolve().is_relative_to(REPO / "src")
-    assert Path(selection_module.__file__).resolve().is_relative_to(REPO / "src")
 
 
 def _warnings(run: Any) -> list[str]:

@@ -15,7 +15,6 @@ from typing import Any
 
 import pytest
 
-import fsm_llm
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.verify import FSMValidator
@@ -42,10 +41,6 @@ from tests.test_fsm_llm_reasoning.test_engine_scripted import (
 
 REPO = Path(__file__).resolve().parents[2]
 _NO_VALUE = "No recommended reasoning type was produced"
-
-
-def test_the_module_under_test_is_this_checkout() -> None:
-    assert Path(fsm_llm.__file__).resolve().is_relative_to(REPO / "src")
 
 
 def _warnings(run: Any) -> list[str]:

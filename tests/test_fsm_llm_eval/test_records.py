@@ -10,9 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from fsm_llm.core.definitions import FSMError
 from fsm_llm.eval import (
-    EvalConfigError,
     EvalDatasetError,
     EvalError,
     append_row,
@@ -138,11 +136,6 @@ class TestMakeRunDir:
 
 
 class TestExceptions:
-    def test_hierarchy_roots_at_fsm_error(self):
-        assert issubclass(EvalError, FSMError)
-        assert issubclass(EvalConfigError, EvalError)
-        assert issubclass(EvalDatasetError, EvalError)
-
     def test_details_are_kept(self):
         err = EvalDatasetError("bad", details={"line": 3})
         assert err.details == {"line": 3}

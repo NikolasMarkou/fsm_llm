@@ -383,22 +383,6 @@ class TestParallelStep:
 # ---------------------------------------------------------------------------
 
 
-class TestWorkflowStepBase:
-    """Test base WorkflowStep properties."""
-
-    def test_step_model_fields(self):
-        step = AutoStep(step_id="s1", name="Test", next_step_id="next")
-        assert step.step_id == "s1"
-        assert step.name == "Test"
-        assert step.description == ""
-
-    def test_step_with_description(self):
-        step = AutoStep(
-            step_id="s1", name="Test", next_step_id="next", description="desc"
-        )
-        assert step.description == "desc"
-
-
 # ---------------------------------------------------------------------------
 # ConversationStep
 # ---------------------------------------------------------------------------

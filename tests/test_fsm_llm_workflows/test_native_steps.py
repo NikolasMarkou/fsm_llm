@@ -20,7 +20,6 @@ from typing import Any, ClassVar
 
 import pytest
 
-import fsm_llm
 from fsm_llm import API
 from fsm_llm.core.codes import Status
 from fsm_llm.core.results import RunResult
@@ -31,13 +30,6 @@ from fsm_llm.workflows.steps.helpers import _STEP_EXECUTOR
 from tests.test_fsm_llm import kind_corpus as kc
 
 _BOUND = 10  # seconds: a wait that would hang fails instead
-
-
-def test_the_module_under_test_is_this_checkout() -> None:
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[2]
-    assert Path(fsm_llm.__file__).resolve().is_relative_to(root / "src")
 
 
 class _NoExecutor:

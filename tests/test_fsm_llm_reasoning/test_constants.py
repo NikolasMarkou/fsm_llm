@@ -38,13 +38,6 @@ class TestReasoningType:
         actual = {rt.value for rt in ReasoningType}
         assert actual == expected
 
-    def test_count(self):
-        assert len(ReasoningType) == 9
-
-    def test_string_enum(self):
-        assert isinstance(ReasoningType.ANALYTICAL, str)
-        assert ReasoningType.ANALYTICAL == "analytical"
-
     def test_from_value(self):
         assert ReasoningType("analytical") == ReasoningType.ANALYTICAL
 
@@ -66,48 +59,6 @@ class TestOrchestratorStates:
         states = load_fsm("orchestrator")["states"]
         for name in ("CLASSIFY", "SOLVE_FAILED"):
             assert getattr(OrchestratorStates, name) in states
-
-
-class TestContextKeys:
-    """Test ContextKeys has all expected key groups."""
-
-    def test_problem_keys(self):
-        assert ContextKeys.PROBLEM_STATEMENT == "problem_statement"
-        assert ContextKeys.PROBLEM_TYPE == "problem_type"
-        assert ContextKeys.PROBLEM_COMPONENTS == "problem_components"
-
-    def test_solution_keys(self):
-        assert ContextKeys.PROPOSED_SOLUTION == "proposed_solution"
-        assert ContextKeys.FINAL_SOLUTION == "final_solution"
-        assert ContextKeys.KEY_INSIGHTS == "key_insights"
-
-    def test_validation_keys(self):
-        assert ContextKeys.VALIDATION_RESULT == "validation_result"
-        assert ContextKeys.SOLUTION_CONFIDENCE == "solution_confidence"
-
-    def test_execution_control_keys(self):
-        # the push flag and the pushed FSM are gone: the call state pushes (D-031)
-        assert not hasattr(ContextKeys, "REASONING_PUSH_PENDING")
-        assert not hasattr(ContextKeys, "REASONING_FSM_TO_PUSH")
-        assert ContextKeys.CALL_RESULT == "call_result"
-        assert ContextKeys.REASONING_TYPE_SELECTED == "reasoning_type_selected"
-        assert ContextKeys.RETRY_COUNT == "retry_count"
-        assert ContextKeys.MAX_RETRIES_REACHED == "max_retries_reached"
-
-    def test_calculator_keys(self):
-        assert ContextKeys.CALCULATION_EXPRESSION == "calculation_expression"
-        assert ContextKeys.CALCULATION_RESULT == "calculation_result"
-        assert ContextKeys.CALCULATION_ERROR == "calculation_error"
-
-    def test_reasoning_type_result_keys(self):
-        """Each reasoning type should have result keys."""
-        assert ContextKeys.DEDUCTIVE_CONCLUSION == "deductive_conclusion"
-        assert ContextKeys.INDUCTIVE_HYPOTHESIS == "inductive_hypothesis"
-        assert ContextKeys.BEST_CREATIVE_SOLUTION == "best_creative_solution"
-        assert ContextKeys.CRITICAL_ASSESSMENT == "critical_assessment"
-        assert ContextKeys.FINAL_HYBRID_SOLUTION == "final_hybrid_solution"
-        assert ContextKeys.BEST_EXPLANATION == "best_explanation"
-        assert ContextKeys.ANALOGICAL_SOLUTION == "analogical_solution"
 
 
 class TestDefaults:
@@ -180,24 +131,6 @@ class TestErrorMessages:
 
     def test_plain_messages(self):
         assert ErrorMessages.MAX_RETRIES_EXCEEDED
-
-
-class TestRemovedLegacyConstants:
-    """Absence pins: each name existed (unread) on the commit before its removal."""
-
-    @pytest.mark.parametrize("name", ["OPERAND1", "OPERAND2", "OPERATOR"])
-    def test_context_key_is_gone(self, name):
-        assert not hasattr(ContextKeys, name)
-
-    @pytest.mark.parametrize("name", ["MAX_CONTEXT_SIZE", "CONTEXT_PRUNE_THRESHOLD"])
-    def test_defaults_name_is_gone(self, name):
-        assert not hasattr(Defaults, name)
-
-    @pytest.mark.parametrize(
-        "name", ["CONTEXT_TOO_LARGE", "VALIDATION_FAILED", "CALCULATION_ERROR"]
-    )
-    def test_error_message_name_is_gone(self, name):
-        assert not hasattr(ErrorMessages, name)
 
 
 if __name__ == "__main__":

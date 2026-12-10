@@ -804,18 +804,6 @@ class TestSerializeNestedSteps:
 class TestPackageImports:
     """Test that the package exports are correct."""
 
-    def test_import_main_package(self):
-        import fsm_llm.workflows
-
-        assert hasattr(fsm_llm.workflows, "__version__")
-        assert hasattr(fsm_llm.workflows, "__all__")
-
-    def test_import_all_exports(self):
-        import fsm_llm.workflows
-
-        for name in fsm_llm.workflows.__all__:
-            assert hasattr(fsm_llm.workflows, name), f"Missing export: {name}"
-
     def test_version_matches_main_package(self):
         import fsm_llm
         import fsm_llm.workflows

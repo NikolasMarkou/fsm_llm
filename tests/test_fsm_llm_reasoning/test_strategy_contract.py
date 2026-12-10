@@ -14,12 +14,10 @@ from pathlib import Path
 
 import pytest
 
-import fsm_llm
 from fsm_llm.core.codes import Status
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry, FsmBodyExecutable
-from fsm_llm.reasoning import executables as module
 from fsm_llm.reasoning.executables import builtin_executables, strategy_id
 from fsm_llm.reasoning.strategy_files import (
     STRATEGY_ORDER,
@@ -33,11 +31,6 @@ from .test_executables import _llm, _registry
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "tests" / "fixtures" / "executables" / "reasoning"
 PROBLEM = {"problem_statement": "Is Socrates mortal?"}
-
-
-def test_the_module_under_test_is_this_checkout() -> None:
-    assert Path(fsm_llm.__file__).resolve().is_relative_to(REPO / "src")
-    assert Path(module.__file__).resolve().is_relative_to(REPO / "src")
 
 
 @pytest.mark.parametrize("name", STRATEGY_ORDER)

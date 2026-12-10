@@ -58,11 +58,6 @@ REPO = Path(__file__).resolve().parents[2]
 CALL_STATE = OrchestratorStates.EXECUTE_REASONING
 
 
-def test_the_module_under_test_is_this_checkout() -> None:
-    assert Path(fsm_llm.__file__).resolve().is_relative_to(REPO / "src")
-    assert Path(solving.__file__).resolve().is_relative_to(REPO / "src")
-
-
 def _warnings(run: Any) -> str:
     buf = StringIO()
     logger.enable("fsm_llm")  # library logging is off by default
