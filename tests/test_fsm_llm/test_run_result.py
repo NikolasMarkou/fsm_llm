@@ -159,4 +159,41 @@ class TestSource:
                     assert not alias.name.startswith("fsm_llm"), alias.name
 
     def test_all_is_static_and_complete(self):
-        assert sorted(results.__all__) == ["Identity", "RunResult"]
+        assert sorted(results.__all__) == ["Identity", "RunResult", "as_run_result"]
+
+
+class TestAsRunResult:
+    """``as_run_result`` (plan f2de25c6 step 9.4, D-053): the one reading of "a result a runner reports" for the
+    layers below ``agents`` (``ToolRegistry.register_agent`` and the workflow ``AgentStep``)."""
+
+    def test_a_run_result_is_returned_as_it_is(self):
+        result = RunResult(status=Status.OK, answer="a")
+        assert results.as_run_result(result) is result
+
+    def test_a_runners_own_result_is_read_through_its_projection(self):
+        projected = RunResult(status=Status.FAILED, answer="x")
+
+        class Own:
+            def run_result(self) -> RunResult:
+                return projected
+
+        assert results.as_run_result(Own()) is projected
+
+    @pytest.mark.parametrize(
+        "value", ["text", None, 3, object()], ids=["str", "none", "int", "object"]
+    )
+    def test_anything_else_is_none(self, value):
+        assert results.as_run_result(value) is None
+
+    def test_an_object_that_merely_has_an_answer_is_none(self):
+        class Duck:
+            answer, success = "x", True
+
+        assert results.as_run_result(Duck()) is None
+
+    def test_a_projection_that_is_no_run_result_is_none(self):
+        class Wrong:
+            def run_result(self):
+                return {"answer": "x"}
+
+        assert results.as_run_result(Wrong()) is None
