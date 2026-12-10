@@ -229,13 +229,21 @@ class TestTheSolveRunTakesNoSeam:
     """Plan f2de25c6 step 1.1: ``reasoning.solve`` runs through ``asolve``, so the three seams of
     ``FsmInstance.arun`` are refused there, never silently ignored."""
 
-    @pytest.mark.parametrize("seam", ["seed", "setup", "finish"])
+    @pytest.mark.parametrize(
+        "seam", ["seed", "setup", "finish", "seconds_exempt_states"]
+    )
     def test_a_seam_is_a_type_error_before_any_run(self, seam: str) -> None:
         import asyncio
 
         from fsm_llm.reasoning.executables import builtin_executables
 
         solve = next(e for e in builtin_executables() if e.id == "reasoning.solve")
-        value = {} if seam == "seed" else (lambda *args: None)
+        value = (
+            {}
+            if seam == "seed"
+            else ("final",)
+            if seam == "seconds_exempt_states"
+            else (lambda *args: None)
+        )
         with pytest.raises(TypeError, match="no seed, setup or finish seam"):
             asyncio.run(solve.instantiate().arun({"problem": "p"}, **{seam: value}))

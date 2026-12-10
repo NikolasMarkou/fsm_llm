@@ -876,8 +876,8 @@ fsm_llm.engine.executables.FsmBodyExecutable class
   property version
 fsm_llm.engine.executables.FsmInstance class
   def __init__(self, executable: FsmBodyExecutable, definition: FSMDefinition, record: Mapping[str, Any], instance_identity: str) -> None
-  def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None, seed: Mapping[str, Any] | None = None, setup: SetupSeam | None = None, finish: FinishSeam | None = None) -> RunResult
-  def run(self, inputs: Mapping[str, Any], *, context: RunContext | None = None, seed: Mapping[str, Any] | None = None, setup: SetupSeam | None = None, finish: FinishSeam | None = None) -> RunResult
+  def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None, seed: Mapping[str, Any] | None = None, setup: SetupSeam | None = None, finish: FinishSeam | None = None, seconds_exempt_states: Collection[str] = ()) -> RunResult
+  def run(self, inputs: Mapping[str, Any], *, context: RunContext | None = None, seed: Mapping[str, Any] | None = None, setup: SetupSeam | None = None, finish: FinishSeam | None = None, seconds_exempt_states: Collection[str] = ()) -> RunResult
 fsm_llm.engine.executables.Instance class(Protocol)
   def __init__(self, *args, **kwargs)
   def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None) -> RunResult

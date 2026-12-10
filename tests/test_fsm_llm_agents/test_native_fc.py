@@ -772,6 +772,63 @@ def _native(**config: Any) -> Agent:
     return Agent("native_fc", golden._registry(), **settings)
 
 
+class TestPostLoopTurnsFinishPastTheDeadline:
+    """Each call costs 0.6 s of a 1.0 s budget, the loop ends with a final answer at 1.2 s. The
+    forced write and the repair still run and the answer ships (D-032 of plan 944e2692, carried by
+    the ``seconds_exempt_states`` of ``FsmInstance.arun``; step 9.1 of plan f2de25c6, D-050)."""
+
+    def test_forced_write_runs_and_the_answer_ships(self, monkeypatch):
+        recorder = _timed_recorder(
+            monkeypatch,
+            [
+                golden._calls(golden._PARIS),
+                golden._final("plain answer"),
+                golden._calls(golden._NOTE),
+            ],
+            0.6,
+        )
+        result = _native(timeout_seconds=1.0, force_final_tool="write_note").run("t")
+        assert len(recorder.requests) == 3
+        assert result.success is True
+        assert result.answer == "plain answer"
+        assert [call.tool_name for call in tool_calls(result)] == [
+            "weather",
+            "write_note",
+        ]
+
+    def test_repair_runs_and_its_answer_ships(self, monkeypatch):
+        recorder = _timed_recorder(
+            monkeypatch,
+            [
+                golden._calls(golden._PARIS),
+                golden._final("plain answer"),
+                golden._final(golden._REPORT),
+            ],
+            0.6,
+        )
+        agent = _native(timeout_seconds=1.0, output_schema=golden._WeatherReport)
+        result = agent.run("t")
+        assert len(recorder.requests) == 3
+        assert result.success is True
+        assert agent.parsed(result) == golden._WeatherReport(
+            city="Paris", conditions="sunny"
+        )
+
+    def test_a_loop_turn_past_the_deadline_still_stops(self, monkeypatch):
+        recorder = _timed_recorder(
+            monkeypatch,
+            [golden._calls(golden._PARIS), golden._calls(golden._ROME)],
+            0.6,
+        )
+        result = _native(timeout_seconds=1.0).run("t")
+        assert (result.status.value, result.reason.value) == (
+            "aborted",
+            "budget_spent",
+        )
+        assert result.detail["budget"] == "seconds"
+        assert len(recorder.requests) == 2
+
+
 class TestRawArgumentsStayOut:
     def test_forced_turn_arguments_are_not_in_final_context(self, monkeypatch):
         secret_note = ("call_9", "write_note", {"text": "done", "api_key": _SECRET})

@@ -12,17 +12,19 @@ Interface contract (a mixin of ``Agent``: it reads ``config``, ``tools``, ``enve
 - ``_refuse_prompt_cache_with_injected_interface()``: ``AgentError`` when ``enable_prompt_cache`` meets an injected
   ``llm_interface``.
 - ``_handler_seconds(value)``: the ``handler_timeout`` a run's ``API`` is given.
+- ``_seconds_exempt(states) -> frozenset[str]``: the state ids of one run's FSM in which a spent ``timeout_seconds``
+  does not end the run (the ``seconds_exempt_states`` of the run loop; plan f2de25c6 D-050).
 """
 
 from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.agents.constants import ContextKeys, ErrorMessages
+from fsm_llm.agents.constants import ContextKeys, ErrorMessages, NativeFCStates
 from fsm_llm.agents.fsm_definitions.native_fc import native_seed
 from fsm_llm.agents.outcome import (
     _output_response_format,
@@ -127,6 +129,17 @@ class AgentRunContext:
             tools=tools,
             api_settings=settings or None,
         )
+
+    def _seconds_exempt(self, states: Collection[str]) -> frozenset[str]:
+        """The state ids among *states* (the built FSM's) in which a spent clock does not end the run: the
+        ``seconds_exempt`` the pattern file declares and, for ``native_fc``, ``NativeFCStates.SECONDS_EXEMPT``
+        (once the model loop is done the run finishes, so an answer in hand is never lost, D-032 of plan
+        944e2692). Ids the FSM does not have (a removal variant dropped them) are left out, as the core
+        run loop refuses an unknown id."""
+        exempt = set(self.envelope.body.run.seconds_exempt)
+        if self.envelope.id == _NATIVE_FC:
+            exempt |= NativeFCStates.SECONDS_EXEMPT
+        return frozenset(exempt & set(states))
 
     def _create_api(self, fsm_def: dict[str, Any], *, with_extras: bool = False) -> API:
         """An ``API`` for a FSM a private primitive runs of its own (a sample): the agent's interface or

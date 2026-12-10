@@ -416,7 +416,7 @@ class Agent(
                 f"pattern {envelope.id!r} is not served by Agent yet: it applies a private "
                 "primitive or wraps a host callable this version has no seam for"
             )
-        if body.run.run_output_keys or body.run.seconds_exempt:
+        if body.run.run_output_keys:
             raise AgentError(
                 f"pattern {envelope.id!r} sets run fields that have no seam in this version"
             )
@@ -687,6 +687,7 @@ class Agent(
                 seed=self._seed(task, seeded),
                 setup=setup,
                 finish=finish,
+                seconds_exempt_states=self._seconds_exempt(definition.states),
             )
         except AgentError:
             raise

@@ -191,7 +191,10 @@ def build_native_fc_fsm(
 # run finishes even when the clock is spent, so a final answer in hand is
 # never lost to the forced or repair turn (e1f63a9 checked the clock only
 # before loop turns). Do NOT add a clock check, a deadline flag or a loop
-# in the agent: core's `seconds_exempt_states` carries it. See D-032.
+# in the agent: the run loop's `seconds_exempt_states` carries it, and `Agent` hands it
+# `NativeFCStates.SECONDS_EXEMPT` through `FsmInstance.arun` (`AgentRunContext._seconds_exempt`,
+# plan f2de25c6 D-050; step 7.1 had dropped it, so a spent clock lost the forced and repair turns).
+# Do NOT drop that argument again. See D-032.
 #
 # DECISION plan-2026-10-01T093600-944e2692/D-028: this pattern is an FSM run by core
 # (through `agents.agent.Agent`); its model turns are llm states. Do NOT

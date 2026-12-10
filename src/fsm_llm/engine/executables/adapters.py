@@ -28,7 +28,9 @@ Interface contract:
   is never kept by the executable. ``rebuild(record, expected_instance_identity)`` re-instantiates
   from a logged record and raises ``InstanceIdentityMismatchError`` when the digest differs.
   ``run(inputs, *, context=None)`` and ``arun`` instantiate with no variables, then run.
-- ``FsmInstance.arun(inputs, *, context=None)`` is the one body; ``FsmInstance.run`` is
+- ``FsmInstance.arun(inputs, *, context=None, seed=None, setup=None, finish=None,
+  seconds_exempt_states=())`` is the one body (``seconds_exempt_states`` is a run-loop argument,
+  not an ``API`` setting: plan f2de25c6 D-050); ``FsmInstance.run`` is
   ``run_sync`` over it. ``context`` defaults to a bare ``RunContext()``. Before any model call:
   ``contract.input_templates`` are rendered from the arguments, then an input key the contract
   does not declare, or one with an internal prefix, is a ``ValueError``. The body is not handed a
@@ -80,7 +82,7 @@ Interface contract:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -246,10 +248,18 @@ class FsmInstance:
         seed: Mapping[str, Any] | None = None,
         setup: SetupSeam | None = None,
         finish: FinishSeam | None = None,
+        seconds_exempt_states: Collection[str] = (),
     ) -> RunResult:
         """The sync name of ``arun``, driven with no event loop."""
         return run_sync(
-            self.arun(inputs, context=context, seed=seed, setup=setup, finish=finish)
+            self.arun(
+                inputs,
+                context=context,
+                seed=seed,
+                setup=setup,
+                finish=finish,
+                seconds_exempt_states=seconds_exempt_states,
+            )
         )
 
     # DECISION plan-2026-11-20T055240-ace7a8c8/D-059
@@ -266,8 +276,15 @@ class FsmInstance:
         seed: Mapping[str, Any] | None = None,
         setup: SetupSeam | None = None,
         finish: FinishSeam | None = None,
+        seconds_exempt_states: Collection[str] = (),
     ) -> RunResult:
-        """Run the body once (the one body; see the module docstring)."""
+        """Run the body once (the one body; see the module docstring).
+
+        ``seconds_exempt_states`` is the run loop's own argument (``API.arun_until_terminal``): a
+        round whose state is in it runs past a spent ``max_seconds`` (steps still count). It is no
+        ``API`` setting and carries no authority; a state id the body does not have is refused by
+        the run loop.
+        """
         owner = self.executable
         context = RunContext() if context is None else context
         inputs = render_inputs(owner.contract, inputs)
@@ -340,6 +357,7 @@ class FsmInstance:
                 max_steps=context.max_steps or DEFAULT_EXECUTABLE_MAX_STEPS,
                 max_seconds=context.max_seconds,
                 before_step=_before_step(context, hook, conversation_id),
+                seconds_exempt_states=seconds_exempt_states,
             )
             data = api.get_data(conversation_id)
             final_state = api.get_current_state(conversation_id)

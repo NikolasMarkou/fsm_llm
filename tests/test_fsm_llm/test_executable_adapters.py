@@ -387,6 +387,67 @@ class TestMappedErrors:
 # ---- the cancel token and the task cancel ------------------------------------------------------
 
 
+class _FakeClock:
+    """The ``time`` of ``fsm_llm.engine.api`` with a settable ``monotonic``."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def __getattr__(self, name: str) -> Any:
+        import time
+
+        return getattr(time, name)
+
+
+class TestSecondsExemptStates:
+    """``FsmInstance.arun(seconds_exempt_states=)`` (plan f2de25c6 D-050): a run-loop argument of the
+    one body, so a body whose first step spends the clock still finishes through its exempt states."""
+
+    @staticmethod
+    def _slow(clock: _FakeClock) -> ScriptedLLM:
+        class _Slow(ScriptedLLM):
+            def generate_response(self, request: Any) -> Any:
+                clock.now += 20.0
+                return super().generate_response(request)
+
+        return _Slow(default_response="r")
+
+    def _run(self, monkeypatch: pytest.MonkeyPatch, how: str, **kw: Any) -> RunResult:
+        from tests.conftest import bind_api_clock
+
+        clock = _FakeClock()
+        bind_api_clock(monkeypatch, clock)
+        context = _context(self._slow(clock), max_seconds=30.0)
+        instance = _executable(fsm=_long_fsm(), outputs=()).instantiate()
+        if how == "sync":
+            return instance.run({"topic": "t"}, context=context, **kw)
+        return asyncio.run(instance.arun({"topic": "t"}, context=context, **kw))
+
+    @pytest.mark.parametrize("how", ["sync", "async"])
+    def test_with_none_a_spent_clock_ends_the_run(
+        self, how: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result = self._run(monkeypatch, how)
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+        assert result.detail["budget"] == "seconds"
+
+    @pytest.mark.parametrize("how", ["sync", "async"])
+    def test_the_exempt_states_run_past_the_spent_clock(
+        self, how: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result = self._run(monkeypatch, how, seconds_exempt_states=("b", "c", "d"))
+        assert result.status is Status.OK
+
+    def test_an_unknown_state_id_is_refused_by_the_run_loop(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        with pytest.raises(ValueError, match="not states of"):
+            self._run(monkeypatch, "sync", seconds_exempt_states=("nowhere",))
+
+
 class _CancelsAfterFirstReply(ScriptedLLM):
     def __init__(self, token: CancelToken, **kw: Any) -> None:
         super().__init__(**kw)

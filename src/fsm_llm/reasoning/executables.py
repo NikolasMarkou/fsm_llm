@@ -33,7 +33,7 @@ Interface contract:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any, cast
 
 from fsm_llm.core.definitions.executable import ExecutableError
@@ -92,10 +92,17 @@ class _SolveRun(FsmInstance):
         seed: Mapping[str, Any] | None = None,
         setup: Any = None,
         finish: Any = None,
+        seconds_exempt_states: Collection[str] = (),
     ) -> RunResult:
-        if seed is not None or setup is not None or finish is not None:
+        if (
+            seed is not None
+            or setup is not None
+            or finish is not None
+            or seconds_exempt_states
+        ):
             raise TypeError(
-                "reasoning.solve runs through asolve and takes no seed, setup or finish seam"
+                "reasoning.solve runs through asolve and takes no seed, setup or finish seam "
+                "and no seconds_exempt_states"
             )
         owner = self.executable
         check_input_keys(owner.id, inputs, (*owner.contract.inputs, *_OPTIONAL))

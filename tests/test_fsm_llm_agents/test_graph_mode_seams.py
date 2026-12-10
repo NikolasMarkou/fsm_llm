@@ -508,15 +508,44 @@ class TestStepCeilingOfAGraphDocument:
                 llm_interface=runs.ScriptedModel(),
             )
 
-    @pytest.mark.parametrize(
-        "field, value",
-        [("run_output_keys", ["answer"]), ("seconds_exempt", ["conclude"])],
-    )
-    def test_the_other_unserved_run_fields_are_still_refused_on_a_graph(
-        self, field, value
-    ):
+    def test_run_output_keys_is_still_refused_on_a_graph(self):
         with pytest.raises(AgentError, match="run fields that have no seam"):
-            _agent(_react_doc(**{field: value}))
+            _agent(_react_doc(run_output_keys=["answer"]))
+
+
+class TestSecondsExemptStates:
+    """``run.seconds_exempt`` has a seam since step 9.1 of plan f2de25c6 (D-050): ``Agent`` hands the
+    states of the file that the built FSM has to the run loop (``FsmInstance.arun(seconds_exempt_states=)``)."""
+
+    @staticmethod
+    def _spy(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+        from fsm_llm.engine.executables import adapters
+
+        seen: list[Any] = []
+        real = adapters.FsmInstance.arun
+
+        async def spy(self: Any, *args: Any, **kwargs: Any) -> Any:
+            seen.append(kwargs.get("seconds_exempt_states"))
+            return await real(self, *args, **kwargs)
+
+        monkeypatch.setattr(adapters.FsmInstance, "arun", spy)
+        return seen
+
+    def test_the_declared_states_reach_the_run_loop(self, monkeypatch):
+        seen = self._spy(monkeypatch)
+        result = _agent(_react_doc(seconds_exempt=["conclude"])).run("t")
+        assert result.status.value == "ok"
+        assert seen == [frozenset({"conclude"})]
+
+    def test_a_state_the_fsm_does_not_have_is_left_out(self, monkeypatch):
+        seen = self._spy(monkeypatch)
+        _agent(_react_doc(seconds_exempt=["conclude", "no_such_state"])).run("t")
+        assert seen == [frozenset({"conclude"})]
+
+    def test_a_file_that_declares_none_hands_none(self, monkeypatch):
+        seen = self._spy(monkeypatch)
+        _agent(_react_doc()).run("t")
+        assert seen == [frozenset()]
 
 
 # ---- the empty registry --------------------------------------------------------------------------
