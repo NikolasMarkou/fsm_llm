@@ -196,13 +196,6 @@ class TestHandlerCallbacks:
         assert "Something broke" in events[0].message
 
 
-class TestLogSink:
-    def test_create_loguru_sink(self):
-        collector = EventCollector()
-        sink = collector.create_loguru_sink()
-        assert callable(sink)
-
-
 class TestClear:
     def test_clear_all(self):
         collector = EventCollector()

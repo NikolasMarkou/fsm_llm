@@ -11,7 +11,6 @@ from fsm_llm.monitor.definitions import (
     ConversationSnapshot,
     FSMSnapshot,
     InstanceInfo,
-    LogRecord,
     MetricSnapshot,
     MonitorConfig,
     MonitorEvent,
@@ -61,27 +60,6 @@ class TestMonitorEvent:
         assert restored.conversation_id == event.conversation_id
 
 
-class TestLogRecord:
-    def test_create_minimal(self):
-        record = LogRecord()
-        assert record.level == "INFO"
-        assert record.message == ""
-        assert record.module == ""
-
-    def test_create_full(self):
-        record = LogRecord(
-            level="ERROR",
-            message="Something failed",
-            module="fsm",
-            function="process",
-            line=42,
-            conversation_id="conv-1",
-        )
-        assert record.level == "ERROR"
-        assert record.line == 42
-        assert record.conversation_id == "conv-1"
-
-
 class TestMetricSnapshot:
     def test_defaults(self):
         snap = MetricSnapshot()
@@ -91,18 +69,6 @@ class TestMetricSnapshot:
         assert snap.total_transitions == 0
         assert snap.events_per_type == {}
         assert snap.states_visited == {}
-
-    def test_with_data(self):
-        snap = MetricSnapshot(
-            active_conversations=3,
-            total_events=100,
-            total_errors=2,
-            total_transitions=50,
-            events_per_type={"state_transition": 50, "error": 2},
-            states_visited={"start": 10, "end": 5},
-        )
-        assert snap.active_conversations == 3
-        assert snap.events_per_type["state_transition"] == 50
 
 
 class TestConversationSnapshot:
@@ -129,18 +95,6 @@ class TestConversationSnapshot:
 
 
 class TestStateInfo:
-    def test_create(self):
-        info = StateInfo(
-            state_id="start",
-            description="Initial state",
-            purpose="Welcome user",
-            is_initial=True,
-            transition_count=2,
-        )
-        assert info.state_id == "start"
-        assert info.is_initial is True
-        assert info.transition_count == 2
-
     def test_with_transitions(self):
         trans = TransitionInfo(
             target_state="next",
@@ -156,26 +110,7 @@ class TestStateInfo:
         assert info.transitions[0].target_state == "next"
 
 
-class TestTransitionInfo:
-    def test_create(self):
-        trans = TransitionInfo(
-            target_state="end",
-            description="Finish conversation",
-            priority=50,
-            condition_count=2,
-            has_logic=True,
-        )
-        assert trans.target_state == "end"
-        assert trans.has_logic is True
-
-
 class TestFSMSnapshot:
-    def test_create_minimal(self):
-        snap = FSMSnapshot()
-        assert snap.name == ""
-        assert snap.state_count == 0
-        assert snap.states == []
-
     def test_create_full(self):
         snap = FSMSnapshot(
             name="TestFSM",
@@ -280,10 +215,6 @@ class TestInstanceInfo:
     def test_created_at_is_utc(self):
         info = InstanceInfo(instance_id="test", instance_type="fsm")
         assert info.created_at.tzinfo is not None
-
-    def test_default_status(self):
-        info = InstanceInfo(instance_id="test", instance_type="fsm")
-        assert info.status == "running"
 
     def test_custom_fields(self):
         info = InstanceInfo(

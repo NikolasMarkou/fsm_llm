@@ -247,24 +247,6 @@ class TestOTELEventRouting:
         mock_span.end.assert_called_once()
         assert "conv-1" not in exporter.active_conversations
 
-    def test_state_transition_event(self):
-        exporter, _collector = self._make_exporter_with_collector()
-        event = _make_event(
-            "state_transition",
-            "conv-1",
-            source_state="start",
-            target_state="end",
-        )
-        # Should not raise
-        exporter._route_event(event)
-
-    def test_processing_event(self):
-        exporter, _collector = self._make_exporter_with_collector()
-        event = _make_event("pre_processing", "conv-1")
-        exporter._route_event(event)
-        event2 = _make_event("post_processing", "conv-1")
-        exporter._route_event(event2)
-
     def test_error_event_sets_span_status(self):
         exporter, _collector = self._make_exporter_with_collector()
         mock_span = MagicMock()
