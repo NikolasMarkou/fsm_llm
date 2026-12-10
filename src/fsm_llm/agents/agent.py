@@ -87,11 +87,7 @@ from fsm_llm.agents.outcome import (
     reject_misplaced_kwargs,
     run_owned_keys,
 )
-from fsm_llm.agents.pattern_callables import (
-    EVALUATION_TOOL,
-    GATE_CALLABLES,
-    wrapped_callables,
-)
+from fsm_llm.agents.pattern_callables import GATE_CALLABLES
 from fsm_llm.agents.pattern_graph import (
     graph_api_kwargs,
     graph_definition,
@@ -115,17 +111,7 @@ from fsm_llm.agents.pattern_inputs import (
     resolved_options,
 )
 from fsm_llm.agents.pattern_primitives import (
-    ADAPT_TOOL,
     CHECK_TOOL,
-    DELEGATE_TOOL,
-    DESCRIBE_TOOL,
-    NATIVE_FORCED_TOOL,
-    NATIVE_REPAIR_TOOL,
-    NATIVE_TURN_TOOL,
-    PLAN_TOOL,
-    RECORD_TOOL,
-    SAMPLE_TOOL,
-    VOTE_TOOL,
     applied_primitives,
     plan_step_ceiling,
     runs_tools,
@@ -164,27 +150,8 @@ from fsm_llm.tools import ToolRegistry
 
 __all__ = ["Agent"]
 
-#: What this class serves beyond a plain tool loop (see the module text): the private primitives, the
-#: wrapped host callables and the run hooks a file may bind. Each later step of plan f2de25c6 widens
-#: one of them with the pattern that needs it.
-_SERVED_PRIMITIVES = frozenset(
-    {
-        PLAN_TOOL,
-        DESCRIBE_TOOL,
-        CHECK_TOOL,
-        DELEGATE_TOOL,
-        ADAPT_TOOL,
-        SAMPLE_TOOL,
-        VOTE_TOOL,
-        RECORD_TOOL,
-        NATIVE_TURN_TOOL,
-        NATIVE_FORCED_TOOL,
-        NATIVE_REPAIR_TOOL,
-    }
-)
 #: The id of the react file with a ``reason`` tool (``ReasonToolMixin``): no file of its own, ``react`` is run.
 _REASONING_REACT = "reasoning_react"
-_SERVED_CALLABLES = frozenset({EVALUATION_TOOL, GATE_CALLABLES})
 
 #: The ``AgentSettings`` fields a file's option is applied to, in the order they are read (the same
 #: set as ``pattern_agent._FILE_CONFIG_FIELDS``; this class takes the ones it has a keyword for).
@@ -407,14 +374,6 @@ class Agent(
         if not is_graph_pattern(envelope):
             raise AgentError(
                 f"pattern {envelope.id!r} is not served by Agent yet: it is no graph pattern"
-            )
-        if (
-            set(applied_primitives(envelope)) - _SERVED_PRIMITIVES
-            or wrapped_callables(envelope) - _SERVED_CALLABLES
-        ):
-            raise AgentError(
-                f"pattern {envelope.id!r} is not served by Agent yet: it applies a private "
-                "primitive or wraps a host callable this version has no seam for"
             )
         if body.run.run_output_keys:
             raise AgentError(
