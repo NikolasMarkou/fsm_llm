@@ -208,10 +208,9 @@ class AgentVerdict(OutcomeMixin):
         answered: bool,
     ) -> tuple[bool, StopReason]:
         """``(success, stop_reason)``: the rule of ``adapt`` for it, else the one rule of ``OutcomeMixin``."""
-        rule = (
-            adapt_outcome if self.envelope.id == "adapt" else OutcomeMixin._run_outcome
-        )
-        return rule(
+        if self.envelope.id == "adapt":
+            return adapt_outcome(final_context, trace, answer_cut_off)
+        return OutcomeMixin._run_outcome(
             final_context,
             trace,
             extra_answer_keys,

@@ -178,13 +178,7 @@ def adapt_source_keys(final_context: dict[str, Any]) -> list[str] | None:
 
 
 def adapt_outcome(
-    final_context: dict[str, Any],
-    trace: RunTrace,
-    extra_answer_keys: list[str] | None,
-    execution_evidence_keys: list[str] | None = None,
-    judged: bool = False,
-    answer_cut_off: bool = False,
-    answered: bool = True,
+    final_context: dict[str, Any], trace: RunTrace, answer_cut_off: bool = False
 ) -> tuple[bool, StopReason]:
     """A decomposed run succeeds on its subtasks, never on the combine text: AND needs every executed
     subtask, OR needs one (``StopReason.EVIDENCE``). A forced stop and a run with no executed subtask take
