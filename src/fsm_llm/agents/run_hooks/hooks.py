@@ -84,8 +84,7 @@ def plan_cut_off_answer(outputs: Mapping[str, Any]) -> str | None:
     """The answer of a ``rewoo`` run whose plan was cut off at ``max_tokens``, else ``None``.
 
     Contract (callers: the ``agents.rewoo_cut_off_answer`` hook and ``agents.agent.Agent``):
-    *outputs* is the public context of the finished run (a ``RunResult.outputs`` or a
-    ``RunResult.outputs``). Never raises.
+    *outputs* is the public context of the finished run (``RunResult.outputs``). Never raises.
     """
     if outputs.get(ContextKeys.PLAN_CUT_OFF) is True:
         return ErrorMessages.REWOO_PLAN_CUT_OFF
@@ -125,11 +124,8 @@ _REFLECTION_NOTE = (
 
 
 def result_view(result: Any) -> tuple[str, Mapping[str, Any]]:
-    """``(answer, public context)`` of the result of a run: a ``RunResult`` (``outputs``) or the
-    ``RunResult`` of ``agents.agent.Agent`` (``outputs``). Never raises."""
-    if isinstance(result, RunResult):
-        return result.answer or "", result.outputs
-    return result.answer, result.final_context
+    """``(answer, public context)`` of the ``RunResult`` of a run (``outputs``). Never raises."""
+    return result.answer or "", result.outputs
 
 
 def _verdict(fn: Callable[..., Any], result: Any) -> tuple[bool, str]:
@@ -188,13 +184,13 @@ def verify_retry(
         # REACT-04: the last answer still ships, but it is not verified.
         # ``model_copy`` does not validate, so the derived pair is set here.
         status, reason = status_of_stop_reason(StopReason.VERIFICATION_FAILED)
-        update: dict[str, Any] = {"status": status, "reason": reason}
-        if isinstance(result, RunResult):
-            # the run result of ``Agent``: the stop reason is a key of its ``detail``
-            stop = StopReason.VERIFICATION_FAILED.value
-            update["detail"] = {**result.detail, "stop_reason": stop}
-        else:
-            update["stop_reason"] = StopReason.VERIFICATION_FAILED
+        # the stop reason is a key of the ``detail`` of a ``RunResult``
+        stop = StopReason.VERIFICATION_FAILED.value
+        update: dict[str, Any] = {
+            "status": status,
+            "reason": reason,
+            "detail": {**result.detail, "stop_reason": stop},
+        }
         ctx.scope[RUN_RESULT] = result.model_copy(update=update)
         return None
 
