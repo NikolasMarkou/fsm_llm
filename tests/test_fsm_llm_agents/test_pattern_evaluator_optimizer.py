@@ -23,7 +23,7 @@ from pydantic import Field
 from fsm_llm.agents import Agent, ToolRegistry
 from fsm_llm.agents import pattern_callables as wrapper
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.core.definitions import AgentError
@@ -126,7 +126,7 @@ class TestEvaluatorOptimizerIsAPatternAgent:
     def test_the_file_defaults_are_the_defaults_of_the_package(self):
         options = pf.load_envelope("evaluator_optimizer").body.options
 
-        assert options["max_refinements"] == Defaults.MAX_REFINEMENTS
+        assert options["max_refinements"] == 3
         assert options["evaluation_context_keys"] == []
 
     def test_one_state_calls_the_literal_tool_and_the_reply_cannot_see_the_record(self):

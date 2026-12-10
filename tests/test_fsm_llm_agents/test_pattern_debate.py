@@ -22,7 +22,7 @@ from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_callables as pc
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_graph as pg
-from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.prompts import build_debate_field_instructions
@@ -72,7 +72,7 @@ class TestDebateIsAPatternAgent:
     def test_the_default_options_of_the_file_are_the_defaults_of_the_package(self):
         options = pf.load_envelope("debate").body.options
 
-        assert options == {"max_rounds": Defaults.MAX_DEBATE_ROUNDS, "context_keys": []}
+        assert options == {"max_rounds": 3, "context_keys": []}
 
     def test_the_default_personas_are_the_agents_and_fill_the_fsm(self):
         from fsm_llm.agents.fsm_definitions.debate import (
@@ -89,7 +89,7 @@ class TestDebateIsAPatternAgent:
             DEFAULT_PROPOSER_PERSONA,
             DEFAULT_CRITIC_PERSONA,
             DEFAULT_JUDGE_PERSONA,
-            Defaults.MAX_DEBATE_ROUNDS,
+            3,
         )
         assert fsm["persona"] == DEFAULT_PROPOSER_PERSONA
 

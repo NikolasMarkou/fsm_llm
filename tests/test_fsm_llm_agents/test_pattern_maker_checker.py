@@ -18,7 +18,7 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.constants import ContextKeys, Defaults, MakerCheckerStates
+from fsm_llm.agents.constants import ContextKeys, MakerCheckerStates
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
 from fsm_llm.agents.pattern_graph import graph_step_ceiling
 from fsm_llm.agents.pattern_inputs import pattern_fsm
@@ -76,8 +76,8 @@ class TestMakerCheckerIsAPatternAgent:
     def test_the_default_options_of_the_file_are_the_defaults_of_the_package(self):
         options = pf.load_envelope("maker_checker").body.options
 
-        assert options["max_revisions"] == Defaults.MAX_REVISIONS
-        assert options["quality_threshold"] == Defaults.QUALITY_THRESHOLD
+        assert options["max_revisions"] == 3
+        assert options["quality_threshold"] == 0.7
         assert options["cap"] is False
 
     def test_the_cap_edge_carries_the_agents_cap_and_nothing_else_moves(self):
@@ -139,9 +139,7 @@ class TestMakerCheckerIsAPatternAgent:
             variables=maker_checker_texts("m", "c"),
         )
 
-        assert _cap_disjuncts(fsm) == [
-            {">=": [{"var": "visits.check"}, Defaults.MAX_REVISIONS]}
-        ]
+        assert _cap_disjuncts(fsm) == [{">=": [{"var": "visits.check"}, 3]}]
 
     def test_a_bad_cap_option_is_refused_at_instantiation(self):
         for bad in (-1, True, "2", 1.5):

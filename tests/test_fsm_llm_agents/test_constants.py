@@ -65,9 +65,5 @@ class TestLogMessages:
     """Tests for LogMessages templates."""
 
     def test_format_strings_work(self):
-        msg = LogMessages.AGENT_STARTED.format(tool_count=3, model="gpt-4")
-        assert "3" in msg
-        assert "gpt-4" in msg
-
         msg = LogMessages.TOOL_SELECTED.format(name="search", input="query")
         assert "search" in msg

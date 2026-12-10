@@ -227,25 +227,13 @@ class Defaults(metaclass=MirroredConstants):
     MAX_PLAN_STEPS = 10
     MAX_REPLANS = 2
 
-    # Evaluator-Optimizer
-    MAX_REFINEMENTS = 3
-
-    # Maker-Checker
-    MAX_REVISIONS = 3
-    QUALITY_THRESHOLD = 0.7
-
     # Self-Consistency
-    NUM_SAMPLES = 5
     SAMPLE_TEMPERATURE_RANGE = (0.5, 1.0)
 
     # Orchestrator
     MAX_WORKERS = 5
 
-    # Debate
-    MAX_DEBATE_ROUNDS = 3
-
     # ADaPT
-    MAX_DECOMPOSITION_DEPTH = 3
     # Subtasks run per decomposition; extra ones are dropped with a WARNING.
     ADAPT_MAX_SUBTASKS = 8
 
@@ -295,12 +283,10 @@ class ErrorMessages(metaclass=MirroredConstants):
 class LogMessages(metaclass=MirroredConstants):
     """Standard log message templates."""
 
-    AGENT_STARTED = "Agent started with {tool_count} tools, model={model}"
     TOOL_SELECTED = "Selected tool: {name} with input: {input}"
     TOOL_EXECUTED = "Tool '{name}' executed successfully"
     TOOL_FAILED = "Tool '{name}' failed: {error}"
     TOOL_LATE_RESULT = _ToolLogMessages.TOOL_LATE_RESULT
-    AGENT_COMPLETE = "Agent completed in {iterations} iterations"
     APPROVAL_REQUESTED = _PolicyLogMessages.APPROVAL_REQUESTED
     APPROVAL_RESULT = _PolicyLogMessages.APPROVAL_RESULT
     ESCALATION = _PolicyLogMessages.ESCALATION

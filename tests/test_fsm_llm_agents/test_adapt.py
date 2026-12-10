@@ -176,9 +176,6 @@ class TestADaPTConstants:
     def test_context_keys_current_depth(self):
         assert ContextKeys.CURRENT_DEPTH == "current_depth"
 
-    def test_defaults_max_decomposition_depth(self):
-        assert Defaults.MAX_DECOMPOSITION_DEPTH == 3
-
 
 class TestADaPTJSONLeakFix:
     """Regression tests for the adapt JSON-leak bug (plan_2026-05-31_03830272/D-001):

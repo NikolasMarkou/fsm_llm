@@ -200,9 +200,6 @@ class TestEvalOptConstants:
         assert hasattr(ContextKeys, "EVALUATION_PASSED")
         assert isinstance(ContextKeys.EVALUATION_PASSED, str)
 
-    def test_defaults_max_refinements(self):
-        assert Defaults.MAX_REFINEMENTS == 3
-
 
 # -------------------------------------------------------------------------
 # Answer extraction (unit testable without LLM)

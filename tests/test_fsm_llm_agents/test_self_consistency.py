@@ -82,9 +82,6 @@ class TestSelfConsistencyConstants:
     def test_context_keys_aggregated_answer(self):
         assert ContextKeys.AGGREGATED_ANSWER == "aggregated_answer"
 
-    def test_defaults_num_samples(self):
-        assert Defaults.NUM_SAMPLES == 5
-
     def test_defaults_sample_temperature_range(self):
         assert isinstance(Defaults.SAMPLE_TEMPERATURE_RANGE, tuple)
         assert len(Defaults.SAMPLE_TEMPERATURE_RANGE) == 2

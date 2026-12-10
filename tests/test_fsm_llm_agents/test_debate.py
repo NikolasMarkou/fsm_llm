@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from fsm_llm.agents import Agent
-from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.core.definitions import (
     AgentError,
     FieldExtractionRequest,
@@ -144,9 +144,6 @@ class TestDebateConstants:
 
     def test_context_keys_consensus_reached(self):
         assert ContextKeys.CONSENSUS_REACHED == "consensus_reached"
-
-    def test_defaults_max_debate_rounds(self):
-        assert Defaults.MAX_DEBATE_ROUNDS == 3
 
 
 class TestConsensusTypedExtraction:

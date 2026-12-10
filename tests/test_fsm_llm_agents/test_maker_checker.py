@@ -9,7 +9,6 @@ import pytest
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
     ContextKeys,
-    Defaults,
     MakerCheckerStates,
 )
 from fsm_llm.core.definitions import (
@@ -195,12 +194,6 @@ class TestMakerCheckerConstants:
     def test_context_keys_revision_count(self):
         assert hasattr(ContextKeys, "REVISION_COUNT")
         assert isinstance(ContextKeys.REVISION_COUNT, str)
-
-    def test_defaults_max_revisions(self):
-        assert Defaults.MAX_REVISIONS == 3
-
-    def test_defaults_quality_threshold(self):
-        assert Defaults.QUALITY_THRESHOLD == 0.7
 
 
 # -------------------------------------------------------------------------
