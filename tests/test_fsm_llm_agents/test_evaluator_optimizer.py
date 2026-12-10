@@ -22,10 +22,6 @@ def _always_pass(output: str, context: dict) -> EvaluationResult:
     return EvaluationResult(passed=True, score=1.0, feedback="OK")
 
 
-def _always_fail(output: str, context: dict) -> EvaluationResult:
-    return EvaluationResult(passed=False, score=0.2, feedback="Needs improvement")
-
-
 # -------------------------------------------------------------------------
 # evaluator_optimizer agent creation
 # -------------------------------------------------------------------------

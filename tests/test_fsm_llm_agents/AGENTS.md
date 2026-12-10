@@ -34,7 +34,7 @@ Fake LLM conventions:
 - Older files define their own fake (the cross-file imports are named below):
 
 - Subclass `fsm_llm.llm.LLMInterface`, set `self.model`, implement `extract_field(FieldExtractionRequest) -> FieldExtractionResponse`, `generate_response(...) -> ResponseGenerationResponse`, and optionally `extract_bulk_data(...) -> DataExtractionResponse`.
-- Field-name keyed (safe under concurrency): `_DeterministicMockLLM` (`test_react.py`), `_FieldMapLLM`, `_ScriptedBehaviourLLM`, `_NoSelectionLLM`, `_ForgingLLM`.
+- Field-name keyed (safe under concurrency): `_DeterministicMockLLM` (`test_react.py`), `_FieldMapLLM`, `_ScriptedBehaviourLLM`, `_ForgingLLM`.
 - Call-order keyed: `SequenceMockLLM` (`support.py`) advances once per core step; not thread safe.
 - Turn detection: `_RespondLLM` counts a new turn when a field name repeats; `_BatchLLM` and `_ToolThenTerminateLLM` count on the `tool_calls` / `tool_name` request.
 - Invalid field: return `value=None, is_valid=False, confidence=0.0`.

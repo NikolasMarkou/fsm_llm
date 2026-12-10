@@ -20,18 +20,10 @@ from fsm_llm.core.definitions import FieldExtractionResponse, ResponseGeneration
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 from tests.agent_reads import trace_of
-from tests.pattern_seams import result_checker
 
 
 def _trace():
     return trace_of()
-
-
-def _check_result(context: dict) -> dict:
-    """Invoke the real plan_execute step-result checker against a context."""
-    agent = Agent("plan_execute")
-    checker = result_checker(agent)
-    return checker(context)
 
 
 class TestPlanExecuteEvidenceGuard:

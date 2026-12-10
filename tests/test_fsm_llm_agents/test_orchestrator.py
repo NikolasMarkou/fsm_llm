@@ -28,10 +28,6 @@ def _make_registry() -> ToolRegistry:
     return registry
 
 
-def _dummy_worker(subtask: str) -> RunResult:
-    return RunResult(answer=f"Solved: {subtask}", status=Status.OK)
-
-
 class TestOrchestratorCreation:
     """Tests for orchestrator agent initialization."""
 

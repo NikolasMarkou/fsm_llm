@@ -96,10 +96,6 @@ class TestReasonReToolAutoRegistration:
         )  # fails safe, no warning needed
 
 
-class _StubRunError(Exception):
-    """Raised by the stubbed ``_standard_run`` so run() never reaches an LLM."""
-
-
 class TestReasoningReactAgentConfig:
     """Tests for reasoning_react agent configuration."""
 

@@ -31,8 +31,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 
-_MISSING = object()
-
 
 def _add_numbers(params: dict[str, Any]) -> str:
     return str(int(params.get("a", 0)) + int(params.get("b", 0)))
@@ -49,51 +47,6 @@ def _make_registry() -> ToolRegistry:
         },
     )
     return registry
-
-
-class _NoSelectionLLM(LLMInterface):
-    """Mock LLM that never makes a usable tool selection.
-
-    ``field_map`` gives the value returned for each extracted field; a field
-    mapped to ``_MISSING`` (or absent) extracts as invalid, as a weak model's
-    unparseable output would.
-    """
-
-    def __init__(self, field_map: dict[str, Any]) -> None:
-        self.field_map = field_map
-
-    def extract_field(self, request: FieldExtractionRequest) -> FieldExtractionResponse:
-        value = self.field_map.get(request.field_name, _MISSING)
-        valid = value is not _MISSING and value is not None
-        return FieldExtractionResponse(
-            field_name=request.field_name,
-            value=None if value is _MISSING else value,
-            confidence=0.9 if valid else 0.0,
-            reasoning="mock",
-            is_valid=valid,
-        )
-
-    def generate_response(
-        self, request: ResponseGenerationRequest
-    ) -> ResponseGenerationResponse:
-        return ResponseGenerationResponse(
-            message="final answer", message_type="response", reasoning="mock"
-        )
-
-    def complete(self, request: Any) -> Any:
-        # the reasoning engine's strategy choice is a core classification (a
-        # `complete` call): an outage here is a soft failure, analytical runs
-        raise LLMResponseError("not scripted")
-
-
-_REACT_NULL = {"tool_name": None, "tool_input": {}, "should_terminate": False}
-_REACT_UNKNOWN = {
-    "tool_name": "totally_unknown_tool",
-    "tool_input": {},
-    "should_terminate": False,
-}
-_PARALLEL_MISSING = {"should_terminate": False}
-_PARALLEL_EMPTY = {"tool_calls": [], "should_terminate": False}
 
 
 def _build_reasoning_react(registry: ToolRegistry, settings: dict[str, Any], llm):

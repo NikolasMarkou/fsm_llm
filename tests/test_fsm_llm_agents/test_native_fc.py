@@ -37,7 +37,7 @@ from fsm_llm.core.definitions import (
     ModelToolCall,
 )
 from fsm_llm.testing import final_reply
-from fsm_llm.tools import ToolCall, ToolResult
+from fsm_llm.tools import ToolCall
 from tests.agent_reads import run_outcome, tool_calls, trace_of
 from tests.conftest import bind_api_clock
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
@@ -701,25 +701,6 @@ class TestSuccessSeam:
         assert run_outcome(
             {NativeFCContextKeys.ANSWER: "Paris"}, trace, [NativeFCContextKeys.ANSWER]
         ) == (True, StopReason.ANSWERED)
-
-
-class _RecordingRegistry(ToolRegistry):
-    def __init__(self) -> None:
-        super().__init__()
-        self.ran: list[str] = []
-
-    def execute(self, tool_call: ToolCall, *, gated: bool = False) -> ToolResult:
-        self.ran.append(tool_call.tool_name)
-        return super().execute(tool_call, gated=gated)
-
-
-def _recording_native(**config: Any) -> tuple[Any, _RecordingRegistry]:
-    registry = _RecordingRegistry()
-    for tool_def in golden._registry().list_tools():
-        registry.register(tool_def)
-    settings: dict[str, Any] = {"model": "gpt-4o-mini", **config}
-    agent = Agent("native_fc", registry, **settings)
-    return agent, registry
 
 
 class TestRunToolsFinishesPastTheDeadline:

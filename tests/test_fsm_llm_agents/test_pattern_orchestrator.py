@@ -21,7 +21,6 @@ import pytest
 from fsm_llm.agents import Agent, run_guards
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.exceptions import AgentTimeoutError
 from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
 from fsm_llm.agents.pattern_primitives import (
     DELEGATE_TOOL,
@@ -381,10 +380,6 @@ class TestTheWorkerToolIsPrivate:
         assert context["skipped_subtasks"] == [] and context["hint"] == "kept"
         assert result.success is False and "forced_stop_reason" not in context
         assert len(_requests(model, "extract_field")) == 2
-
-
-def _timeout_worker(subtask: str) -> RunResult:
-    raise AgentTimeoutError(1.0)
 
 
 class TestTheRunReRaisesAWorkersEndOfRun:
