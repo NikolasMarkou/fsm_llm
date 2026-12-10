@@ -11,6 +11,8 @@ Interface contract (a mixin of ``Agent``: it reads ``config``, ``tools``, ``enve
 - ``_create_api(fsm_def) -> API``: an ``API`` for a FSM a private primitive runs of its own.
 - ``_refuse_prompt_cache_with_injected_interface()``: ``AgentError`` when ``enable_prompt_cache`` meets an injected
   ``llm_interface``.
+- ``_register_lifecycle_handlers(api, agent_type)``: the ERROR, context-compactor and (opt-in) observation-summarizer
+  handlers every run registers on its ``API`` (moved here from the deleted ``RegistrationMixin``, step 9.6).
 - ``_handler_seconds(value)``: the ``handler_timeout`` a run's ``API`` is given.
 - ``_seconds_exempt(states) -> frozenset[str]``: the state ids of one run's FSM in which a spent ``timeout_seconds``
   does not end the run (the ``seconds_exempt_states`` of the run loop; plan f2de25c6 D-050).
@@ -24,7 +26,13 @@ from collections.abc import Collection, Mapping
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.agents.constants import ContextKeys, ErrorMessages, NativeFCStates
+from fsm_llm.agents.constants import (
+    ContextKeys,
+    ErrorMessages,
+    HandlerNames,
+    HandlerPriorities,
+    NativeFCStates,
+)
 from fsm_llm.agents.fsm_definitions.native_fc import native_seed
 from fsm_llm.agents.outcome import (
     _output_response_format,
@@ -33,11 +41,14 @@ from fsm_llm.agents.outcome import (
 )
 from fsm_llm.agents.pattern_inputs import PATTERN_SEED_EXTRAS
 from fsm_llm.agents.settings import AgentSettings
+from fsm_llm.agents.summarization import make_observation_summarizer
 from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
+from fsm_llm.context import ContextCompactor
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.engine.context import CancelToken, RunContext
+from fsm_llm.handlers import HandlerTiming
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolRegistry
@@ -201,3 +212,48 @@ class AgentRunContext:
         seed.update(copy.deepcopy(dict(PATTERN_SEED_EXTRAS.get(self.envelope.id, {}))))
         seed.update(copy.deepcopy(dict(self.envelope.body.run.context_seed)))
         return native_seed(seed, task) if self.envelope.id == _NATIVE_FC else seed
+
+    def _register_lifecycle_handlers(self, api: API, agent_type: str) -> None:
+        """Register the ERROR, context-compactor and summarizer handlers.
+
+        Shared by every run (``Agent`` registers them in ``setup``), so every run
+        path registers the exact same lifecycle handlers.
+        """
+
+        def _error_handler(ctx: dict[str, Any]) -> dict[str, Any]:
+            logger.warning(
+                f"Agent error in {agent_type}: state={ctx.get('_current_state', '?')}"
+            )
+            return {}
+
+        api.register_handler(
+            api.create_handler(HandlerNames.ERROR)
+            .with_priority(HandlerPriorities.ERROR)
+            .at(HandlerTiming.ERROR)
+            .do(_error_handler)
+        )
+
+        compactor = ContextCompactor(
+            transient_keys={
+                ContextKeys.TOOL_RESULT,
+                ContextKeys.TOOL_STATUS,
+                ContextKeys.TOOL_ERROR,
+            },
+        )
+        api.register_handler(
+            api.create_handler(HandlerNames.CONTEXT_COMPACTOR)
+            .with_priority(HandlerPriorities.END_CONVERSATION)
+            .at(HandlerTiming.PRE_PROCESSING)
+            .do(compactor.compact)
+        )
+
+        # Opt-in observation summarization (config.auto_summarize_after).
+        # No-op for agents that don't accumulate observations.
+        if self.config.auto_summarize_after:
+            summarizer = make_observation_summarizer(self.config.auto_summarize_after)
+            api.register_handler(
+                api.create_handler(HandlerNames.OBSERVATION_SUMMARIZER)
+                .with_priority(HandlerPriorities.END_CONVERSATION)
+                .at(HandlerTiming.PRE_PROCESSING)
+                .do(summarizer)
+            )

@@ -431,15 +431,15 @@ forbidden_modules =
 
 # The support modules that every pattern reads (`outcome`, the
 # outcome rule and the run helpers; `recording`, the writer of a tool step; `settings`, the validated settings
-# of a run; `agent_hitl` and `agent_registration`, the mixins of `Agent`) import no pattern module (a pattern imports them; the reverse would be a cycle), no
+# of a run; `agent_context` and `agent_hitl`, the mixins of `Agent`) import no pattern module (a pattern imports them; the reverse would be a cycle), no
 # meta-builder module and no transport (`mcp`, `remote`): they read their sibling support modules (`constants`,
 # `definitions`, `exceptions`, `run_guards`, `summarization`, `tools`) and the layers below `agents`.
 [importlinter:contract:agents-support-modules-import-no-pattern]
 name = the run-support modules of fsm_llm.agents import no agent pattern, meta-builder or transport module
 type = forbidden
 source_modules =
+    fsm_llm.agents.agent_context
     fsm_llm.agents.agent_hitl
-    fsm_llm.agents.agent_registration
     fsm_llm.agents.outcome
     fsm_llm.agents.recording
     fsm_llm.agents.settings

@@ -954,7 +954,6 @@
     "fsm_llm.agents.agent",
     "fsm_llm.agents.agent_context",
     "fsm_llm.agents.agent_hitl",
-    "fsm_llm.agents.agent_registration",
     "fsm_llm.agents.agent_skills",
     "fsm_llm.agents.agent_verdict",
     "fsm_llm.agents.executables",

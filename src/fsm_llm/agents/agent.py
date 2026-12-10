@@ -69,7 +69,6 @@ from pydantic import BaseModel
 from fsm_llm import API
 from fsm_llm.agents.agent_context import _NATIVE_FC, AgentRunContext
 from fsm_llm.agents.agent_hitl import HitlGateMixin
-from fsm_llm.agents.agent_registration import RegistrationMixin
 from fsm_llm.agents.agent_verdict import AgentVerdict
 from fsm_llm.agents.constants import (
     Defaults,
@@ -166,9 +165,7 @@ _SETTINGS = (
 )
 
 
-class Agent(
-    HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin, RegistrationMixin
-):
+class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     """Run a graph pattern file on ``FsmInstance.arun``; see the module docstring."""
 
     takes_context = True
