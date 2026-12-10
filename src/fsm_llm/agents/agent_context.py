@@ -16,18 +16,31 @@ Interface contract (a mixin of ``Agent``: it reads ``config``, ``tools``, ``enve
 
 from __future__ import annotations
 
+import copy
 import math
+from collections.abc import Mapping
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.agents.constants import ErrorMessages
-from fsm_llm.agents.outcome import _prompt_overflow_error, _with_instructions
+from fsm_llm.agents.constants import ContextKeys, ErrorMessages
+from fsm_llm.agents.fsm_definitions.native_fc import native_seed
+from fsm_llm.agents.outcome import (
+    _output_response_format,
+    _prompt_overflow_error,
+    _with_instructions,
+)
+from fsm_llm.agents.pattern_inputs import PATTERN_SEED_EXTRAS
 from fsm_llm.agents.settings import AgentSettings
+from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
 from fsm_llm.core.definitions import AgentError
+from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.llm import LiteLLMInterface
+from fsm_llm.logging import logger
 from fsm_llm.tools import ToolRegistry
+
+_NATIVE_FC = "native_fc"
 
 __all__ = ["AgentRunContext"]
 
@@ -54,6 +67,7 @@ class AgentRunContext:
     _event_log: Any
     _context: RunContext | None
     _api_kwargs: dict[str, Any]
+    envelope: PatternEnvelope
 
     def _refuse_prompt_cache_with_injected_interface(self) -> None:
         """``AgentError`` when ``enable_prompt_cache`` meets an injected ``llm_interface``."""
@@ -150,3 +164,31 @@ class AgentRunContext:
             if error is None:
                 raise
             raise error from exc
+
+    def _seed(self, task: str, caller: Mapping[str, Any]) -> dict[str, Any]:
+        """The context a run starts with: the caller's keys, then the run's own (the keys a run seeds, in this order); the file's ``context_seed`` last."""
+        reserved = {
+            ContextKeys.TASK,
+            ContextKeys.AGENT_TRACE,
+            ContextKeys.ITERATION_COUNT,
+            ContextKeys.MAX_ITERATIONS_REACHED,
+        }
+        if conflicts := reserved & caller.keys():
+            logger.warning(
+                f"initial_context contains reserved keys that will be overwritten: {conflicts}"
+            )
+        seed: dict[str, Any] = dict(caller)
+        seed[ContextKeys.TASK] = task
+        seed[ContextKeys.AGENT_TRACE] = []
+        seed[ContextKeys.ITERATION_COUNT] = 0
+        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-007 (moved with the seed): the forced-stop flag
+        # starts False and only the limiter and stall states write True; the model never can.
+        seed[ContextKeys.MAX_ITERATIONS_REACHED] = False
+        seed[ContextKeys.OBSERVATION_COUNT] = 0
+        response_format = _output_response_format(self.config.output_schema)
+        if response_format is not None:
+            seed[CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT] = response_format
+        # the file's seed, a deep copy, over the pattern's own extras (a seed value of a file holds no dict)
+        seed.update(copy.deepcopy(dict(PATTERN_SEED_EXTRAS.get(self.envelope.id, {}))))
+        seed.update(copy.deepcopy(dict(self.envelope.body.run.context_seed)))
+        return native_seed(seed, task) if self.envelope.id == _NATIVE_FC else seed

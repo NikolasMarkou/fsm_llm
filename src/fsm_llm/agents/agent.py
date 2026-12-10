@@ -67,23 +67,20 @@ from typing import Any
 from pydantic import BaseModel
 
 from fsm_llm import API
-from fsm_llm.agents.agent_context import AgentRunContext
+from fsm_llm.agents.agent_context import _NATIVE_FC, AgentRunContext
 from fsm_llm.agents.agent_hitl import HitlGateMixin
 from fsm_llm.agents.agent_registration import RegistrationMixin
 from fsm_llm.agents.agent_verdict import AgentVerdict
 from fsm_llm.agents.constants import (
-    ContextKeys,
     Defaults,
 )
 from fsm_llm.agents.definitions import config_for_interface
 from fsm_llm.agents.fsm_definitions.native_fc import (
     check_system_policy,
     native_run_inputs,
-    native_seed,
     native_step_ceiling,
 )
 from fsm_llm.agents.outcome import (
-    _output_response_format,
     _prompt_overflow_error,
     _with_instructions,
     adopt_context,
@@ -108,7 +105,6 @@ from fsm_llm.agents.pattern_graph import (
 from fsm_llm.agents.pattern_inputs import (
     OPTIONAL_TOOLS,
     PATTERN_RUN_OUTPUTS,
-    PATTERN_SEED_EXTRAS,
     RESPOND_KEYWORD,
     derived_options,
     extra_callables,
@@ -155,7 +151,6 @@ from fsm_llm.agents.run_hooks.seam import RUN_RESULT, HookContext, Retry
 from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.agents.tools import refuse_execute_without_gated
 from fsm_llm.aio import run_sync
-from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.core.definitions.fsm import definition_digest
@@ -187,7 +182,6 @@ _SERVED_PRIMITIVES = frozenset(
         NATIVE_REPAIR_TOOL,
     }
 )
-_NATIVE_FC = "native_fc"
 #: The id of the react file with a ``reason`` tool (``ReasonToolMixin``): no file of its own, ``react`` is run.
 _REASONING_REACT = "reasoning_react"
 _SERVED_CALLABLES = frozenset({EVALUATION_TOOL, GATE_CALLABLES})
@@ -701,34 +695,6 @@ class Agent(
                 f"{agent_type.title()} execution failed: {error}",
                 details={"task": task},
             ) from error
-
-    def _seed(self, task: str, caller: Mapping[str, Any]) -> dict[str, Any]:
-        """The context a run starts with: the caller's keys, then the run's own (the keys a run seeds, in this order); the file's ``context_seed`` last."""
-        reserved = {
-            ContextKeys.TASK,
-            ContextKeys.AGENT_TRACE,
-            ContextKeys.ITERATION_COUNT,
-            ContextKeys.MAX_ITERATIONS_REACHED,
-        }
-        if conflicts := reserved & caller.keys():
-            logger.warning(
-                f"initial_context contains reserved keys that will be overwritten: {conflicts}"
-            )
-        seed: dict[str, Any] = dict(caller)
-        seed[ContextKeys.TASK] = task
-        seed[ContextKeys.AGENT_TRACE] = []
-        seed[ContextKeys.ITERATION_COUNT] = 0
-        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-007 (moved with the seed): the forced-stop flag
-        # starts False and only the limiter and stall states write True; the model never can.
-        seed[ContextKeys.MAX_ITERATIONS_REACHED] = False
-        seed[ContextKeys.OBSERVATION_COUNT] = 0
-        response_format = _output_response_format(self.config.output_schema)
-        if response_format is not None:
-            seed[CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT] = response_format
-        # the file's seed, a deep copy, over the pattern's own extras (a seed value of a file holds no dict)
-        seed.update(copy.deepcopy(dict(PATTERN_SEED_EXTRAS.get(self.envelope.id, {}))))
-        seed.update(copy.deepcopy(dict(self.envelope.body.run.context_seed)))
-        return native_seed(seed, task) if self.envelope.id == _NATIVE_FC else seed
 
     def parsed(self, result: RunResult) -> BaseModel | None:
         """The ``output_schema`` instance read from the answer and the public context of *result*.
