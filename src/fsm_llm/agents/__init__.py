@@ -126,25 +126,18 @@ from .tool_registries import CachingToolRegistry, RetryingToolRegistry
 # namespace (plan a555dcfe D-030), filled here in this order. A file pattern is `Agent` with the
 # id bound (one object per id: a name registry refuses one object under two names); `swarm` and
 # `meta_builder` are code, the two ids no file stands behind (plan f2de25c6 step 5.1).
+_FILES_BEFORE_CODE = (
+    "react rewoo debate plan_execute prompt_chain self_consistency orchestrator adapt "
+    "evaluator_optimizer maker_checker reflexion"
+).split()
+_FILES_AFTER_CODE = (
+    "parallel_react native_fc verified_react auto_memory reasoning_react"
+).split()
 for _name, _class in (
-    ("react", partial(Agent, "react")),
-    ("rewoo", partial(Agent, "rewoo")),
-    ("debate", partial(Agent, "debate")),
-    ("plan_execute", partial(Agent, "plan_execute")),
-    ("prompt_chain", partial(Agent, "prompt_chain")),
-    ("self_consistency", partial(Agent, "self_consistency")),
-    ("orchestrator", partial(Agent, "orchestrator")),
-    ("adapt", partial(Agent, "adapt")),
-    ("evaluator_optimizer", partial(Agent, "evaluator_optimizer")),
-    ("maker_checker", partial(Agent, "maker_checker")),
-    ("reflexion", partial(Agent, "reflexion")),
+    *((_id, partial(Agent, _id)) for _id in _FILES_BEFORE_CODE),
     ("meta_builder", MetaBuilderAgent),
     ("swarm", SwarmAgent),
-    ("parallel_react", partial(Agent, "parallel_react")),
-    ("native_fc", partial(Agent, "native_fc")),
-    ("verified_react", partial(Agent, "verified_react")),
-    ("auto_memory", partial(Agent, "auto_memory")),
-    ("reasoning_react", partial(Agent, "reasoning_react")),
+    *((_id, partial(Agent, _id)) for _id in _FILES_AFTER_CODE),
 ):
     PATTERN_AGENTS.register(
         _name, _class, override=True
