@@ -264,13 +264,15 @@ class TestTally:
         assert out[ContextKeys.CONFIDENCE] == pytest.approx(2 / 3)
         assert out[ContextKeys.ITERATION_COUNT] == 3
 
-    @pytest.mark.parametrize(
-        "context",
-        [{}, {ContextKeys.SAMPLE_ENTRIES: []}, {ContextKeys.SAMPLE_ENTRIES: "x"}],
-    )
-    def test_no_samples_is_all_samples_failed(self, context):
-        with pytest.raises(AgentError, match="All samples failed"):
-            tally(context, None)
+    def test_no_samples_is_all_samples_failed(self, subtests):
+        for context in [
+            {},
+            {ContextKeys.SAMPLE_ENTRIES: []},
+            {ContextKeys.SAMPLE_ENTRIES: "x"},
+        ]:
+            with subtests.test(context=context):
+                with pytest.raises(AgentError, match="All samples failed"):
+                    tally(context, None)
 
     def test_malformed_entries_are_ignored(self):
         context = {

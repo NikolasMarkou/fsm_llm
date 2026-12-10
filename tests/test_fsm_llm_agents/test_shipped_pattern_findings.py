@@ -226,9 +226,10 @@ class TestTheFindingSetOfEveryShippedFile:
 
         assert graphs == set(GRAPHS)
 
-    @pytest.mark.parametrize("name", SHIPPED)
-    def test_the_findings_are_the_pinned_ones(self, name):
-        assert _record(name) == _pinned()[name]
+    def test_the_findings_are_the_pinned_ones(self, subtests):
+        for name in SHIPPED:
+            with subtests.test(name=name):
+                assert _record(name) == _pinned()[name]
 
     @pytest.mark.parametrize("name", SHIPPED)
     def test_no_instance_has_a_load_error(self, name):

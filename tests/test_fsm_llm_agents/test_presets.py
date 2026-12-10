@@ -119,14 +119,15 @@ def _ids(registry: ExecutableRegistry) -> set[str]:
 
 
 class TestTheRenderer:
-    @pytest.mark.parametrize("name", OLD_SOPS)
-    def test_a_built_in_preset_renders_the_task_text_of_its_sop(self, name):
-        template, arguments, _ = OLD_SOPS[name]
-        contract = pf.load_envelope(name).contract
+    def test_a_built_in_preset_renders_the_task_text_of_its_sop(self, subtests):
+        for name in OLD_SOPS:
+            with subtests.test(name=name):
+                template, arguments, _ = OLD_SOPS[name]
+                contract = pf.load_envelope(name).contract
 
-        rendered = render_inputs(contract, arguments)
+                rendered = render_inputs(contract, arguments)
 
-        assert rendered == {"task": template.format(**arguments)}
+                assert rendered == {"task": template.format(**arguments)}
 
     def test_an_input_given_directly_is_used_as_it_is(self):
         contract = pf.load_envelope("summarize").contract
@@ -469,13 +470,14 @@ class TestExtends:
             == registry.get("code-review").envelope.contract.input_templates
         )
 
-    @pytest.mark.parametrize("length", range(1, MAX_EXTENDS_DEPTH + 1))
-    def test_a_chain_up_to_the_depth_limit_resolves(self, length):
-        docs = _chain(length)
+    def test_a_chain_up_to_the_depth_limit_resolves(self, subtests):
+        for length in range(1, MAX_EXTENDS_DEPTH + 1):
+            with subtests.test(length=length):
+                docs = _chain(length)
 
-        document = resolve_extends(docs["p0"], docs.get)
+                document = resolve_extends(docs["p0"], docs.get)
 
-        assert document["id"] == "p0" and document["body"]["fsm"] is not None
+                assert document["id"] == "p0" and document["body"]["fsm"] is not None
 
     def test_a_chain_one_link_over_the_limit_is_refused_by_name(self):
         docs = _chain(MAX_EXTENDS_DEPTH + 1)
@@ -485,12 +487,13 @@ class TestExtends:
         ):
             resolve_extends(docs["p0"], docs.get)
 
-    @pytest.mark.parametrize("length", [1, 2, 4])
-    def test_a_cycle_is_refused_by_name(self, length):
-        docs = _chain(length, cycle=True)
+    def test_a_cycle_is_refused_by_name(self, subtests):
+        for length in [1, 2, 4]:
+            with subtests.test(length=length):
+                docs = _chain(length, cycle=True)
 
-        with pytest.raises(PresetError, match=r"extends cycle: 'p0'.*-> 'p0'"):
-            resolve_extends(docs["p0"], docs.get)
+                with pytest.raises(PresetError, match=r"extends cycle: 'p0'.*-> 'p0'"):
+                    resolve_extends(docs["p0"], docs.get)
 
     def test_a_preset_extending_itself_is_a_cycle(self):
         document = parse_executable(_preset("p", "p"))
@@ -511,22 +514,20 @@ class TestExtends:
 
         assert envelope is None and any("redeclares" in e for e in report.errors)
 
-    @pytest.mark.parametrize(
-        "body",
-        [
+    def test_a_preset_carries_no_template_and_no_handlers(self, subtests):
+        for body in [
             {"fsm": {"states": {}}},
             {"handlers": []},
             {"variants": {"v": []}},
             {"run": {"agent_type": "x"}},
-        ],
-    )
-    def test_a_preset_carries_no_template_and_no_handlers(self, body):
-        with pytest.raises(
-            Exception,
-            match=r"exactly one of fsm and extends|only options and hooks|"
-            r"body\.handlers",
-        ):
-            parse_executable(_preset(**body))
+        ]:
+            with subtests.test(body=body):
+                with pytest.raises(
+                    Exception,
+                    match=r"exactly one of fsm and extends|only options and hooks|"
+                    r"body\.handlers",
+                ):
+                    parse_executable(_preset(**body))
 
     def test_a_body_names_one_of_fsm_and_extends(self):
         document = pf.load_document("react")
@@ -656,15 +657,14 @@ class TestModelOriginPresets:
 
 
 class TestCleanBreak:
-    @pytest.mark.parametrize(
-        "name", ["SOPDefinition", "SOPRegistry", "load_builtin_sops"]
-    )
-    def test_the_sop_names_are_gone_from_the_package(self, name):
-        import fsm_llm.agents as agents
+    def test_the_sop_names_are_gone_from_the_package(self, subtests):
+        for name in ["SOPDefinition", "SOPRegistry", "load_builtin_sops"]:
+            with subtests.test(name=name):
+                import fsm_llm.agents as agents
 
-        assert not hasattr(agents, name) and name not in agents.__all__
-        with pytest.raises(ImportError):
-            exec(f"from fsm_llm.agents import {name}")
+                assert not hasattr(agents, name) and name not in agents.__all__
+                with pytest.raises(ImportError):
+                    exec(f"from fsm_llm.agents import {name}")
 
     def test_the_module_is_gone_and_no_alias_stands_in_for_it(self):
         with pytest.raises(ModuleNotFoundError):

@@ -53,19 +53,23 @@ class TestConstantsKeepOneSource:
                 f"{name}.{attr} is a copy, not the tool value"
             )
 
-    @pytest.mark.parametrize("name", _ATTR_CLASSES)
     def test_the_agents_class_holds_nothing_the_tool_class_changed(
-        self, name: str
+        self, subtests
     ) -> None:
-        agents_cls = getattr(agents_constants, name)
-        for attr, value in _public_attributes(getattr(tool_constants, name)).items():
-            assert getattr(agents_cls, attr) == value
+        for name in _ATTR_CLASSES:
+            with subtests.test(name=name):
+                agents_cls = getattr(agents_constants, name)
+                for attr, value in _public_attributes(
+                    getattr(tool_constants, name)
+                ).items():
+                    assert getattr(agents_cls, attr) == value
 
-    @pytest.mark.parametrize("name", _ATTR_CLASSES)
-    def test_the_agents_class_is_its_own_class_not_a_subclass(self, name: str) -> None:
-        agents_cls = getattr(agents_constants, name)
-        assert agents_cls is not getattr(tool_constants, name)
-        assert agents_cls.__bases__ == (object,)
+    def test_the_agents_class_is_its_own_class_not_a_subclass(self, subtests) -> None:
+        for name in _ATTR_CLASSES:
+            with subtests.test(name=name):
+                agents_cls = getattr(agents_constants, name)
+                assert agents_cls is not getattr(tool_constants, name)
+                assert agents_cls.__bases__ == (object,)
 
     def test_the_tool_values_are_the_documented_ones(self) -> None:
         # a golden copy of the values the registry, the models and the messages
@@ -106,9 +110,8 @@ class TestConstantsKeepOneSource:
 
 
 class TestTheAgentsFacadeReexports:
-    @pytest.mark.parametrize(
-        "name",
-        [
+    def test_the_public_name_is_the_tool_layer_object(self, subtests) -> None:
+        for name in [
             "ToolRegistry",
             "ToolDefinition",
             "ToolCall",
@@ -118,16 +121,14 @@ class TestTheAgentsFacadeReexports:
             "ToolNotFoundError",
             "tool",
             "registry_from",
-        ],
-    )
-    def test_the_public_name_is_the_tool_layer_object(self, name: str) -> None:
-        assert getattr(agents, name) is getattr(tools, name)
-        # `registry_from` is bound by the package (create_agent uses it) but was never exported
-        assert (name in agents.__all__) == (name != "registry_from")
+        ]:
+            with subtests.test(name=name):
+                assert getattr(agents, name) is getattr(tools, name)
+                # `registry_from` is bound by the package (create_agent uses it) but was never exported
+                assert (name in agents.__all__) == (name != "registry_from")
 
-    @pytest.mark.parametrize(
-        "name, home",
-        [
+    def test_each_class_is_defined_in_its_module(self, subtests) -> None:
+        for name, home in [
             ("ToolRegistry", "fsm_llm.tools.registry"),
             ("ToolDefinition", "fsm_llm.tools.models"),
             ("ToolCall", "fsm_llm.tools.models"),
@@ -135,10 +136,9 @@ class TestTheAgentsFacadeReexports:
             ("ToolAnnotations", "fsm_llm.tools.models"),
             ("ToolExecutionError", "fsm_llm.tools.errors"),
             ("ToolNotFoundError", "fsm_llm.tools.errors"),
-        ],
-    )
-    def test_each_class_is_defined_in_its_module(self, name: str, home: str) -> None:
-        assert getattr(tools, name).__module__ == home
+        ]:
+            with subtests.test(name=name, home=home):
+                assert getattr(tools, name).__module__ == home
 
     def test_agent_error_is_the_core_class(self) -> None:
         assert agents.AgentError is AgentError

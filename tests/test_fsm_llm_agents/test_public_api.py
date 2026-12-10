@@ -47,29 +47,32 @@ class TestCreateAgentPatternFirst:
         assert type(agent) is Agent and agent.envelope.id == "react"
         assert agent.tools.list_tools()[0].name == "_search"
 
-    @pytest.mark.parametrize(
-        ("name", "pattern"),
-        [("debate ", "debate"), (" React", "react"), ("DEBATE", "debate")],
-    )
-    def test_pattern_names_are_stripped_and_lowercased(self, name, pattern):
-        # Fix 24.1 (review api #4): "debate " and " React" name a pattern.
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            agent = (
-                create_agent(name, [_search])
-                if pattern == "react"
-                else (create_agent(name))
-            )
+    def test_pattern_names_are_stripped_and_lowercased(self, subtests):
+        for name, pattern in [
+            ("debate ", "debate"),
+            (" React", "react"),
+            ("DEBATE", "debate"),
+        ]:
+            with subtests.test(name=name, pattern=pattern):
+                # Fix 24.1 (review api #4): "debate " and " React" name a pattern.
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error")
+                    agent = (
+                        create_agent(name, [_search])
+                        if pattern == "react"
+                        else (create_agent(name))
+                    )
 
-        assert type(agent) is Agent and agent.envelope.id == pattern
-        assert agent.config.instructions is None
+                assert type(agent) is Agent and agent.envelope.id == pattern
+                assert agent.config.instructions is None
 
-    @pytest.mark.parametrize("name", ["debat", "Reactt", "x" * 32])
-    def test_short_unknown_name_raises_listing_patterns(self, name):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            with pytest.raises(ValueError, match=r"Available:.*'debate'"):
-                create_agent(name)
+    def test_short_unknown_name_raises_listing_patterns(self, subtests):
+        for name in ["debat", "Reactt", "x" * 32]:
+            with subtests.test(name=name):
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error")
+                    with pytest.raises(ValueError, match=r"Available:.*'debate'"):
+                        create_agent(name)
 
     def test_instructions_keyword_sets_instructions(self):
         agent = create_agent("debate", instructions="Be terse.")
@@ -356,14 +359,13 @@ class TestInertParametersRemoved:
 
         return SimpleNamespace(name="a")
 
-    @pytest.mark.parametrize(
-        "kwargs", [{"bogus": 1}, {"llm_interface": object()}, {"seed": 3}]
-    )
-    def test_swarm_agent_refuses_unknown_and_api_kwargs(self, kwargs):
-        from fsm_llm.agents.swarm import SwarmAgent
+    def test_swarm_agent_refuses_unknown_and_api_kwargs(self, subtests):
+        for kwargs in [{"bogus": 1}, {"llm_interface": object()}, {"seed": 3}]:
+            with subtests.test(kwargs=kwargs):
+                from fsm_llm.agents.swarm import SwarmAgent
 
-        with pytest.raises(TypeError, match=next(iter(kwargs))):
-            SwarmAgent({"a": self._agent()}, "a", **kwargs)
+                with pytest.raises(TypeError, match=next(iter(kwargs))):
+                    SwarmAgent({"a": self._agent()}, "a", **kwargs)
 
     def test_swarm_agent_documented_parameters_still_work(self):
         from fsm_llm.agents.swarm import SwarmAgent

@@ -107,9 +107,10 @@ class TestWhatIsRequired:
 
 
 class TestWhereAParameterComesFrom:
-    @pytest.mark.parametrize(
-        ("spec", "source"),
-        [
+    def test_the_one_required_parameter_is_recovered_from_the_task_by_its_type(
+        self, subtests
+    ):
+        for spec, source in [
             ({"type": "string"}, "task"),
             ({}, "task"),
             ({"type": ["string", "null"]}, "task"),
@@ -117,15 +118,12 @@ class TestWhereAParameterComesFrom:
             ({"type": "integer"}, "input"),
             ({"type": "object"}, "input"),
             ({"type": "boolean"}, "input"),
-        ],
-    )
-    def test_the_one_required_parameter_is_recovered_from_the_task_by_its_type(
-        self, spec, source
-    ):
-        entry = tool_options(
-            _registry(t={"properties": {"p": spec}, "required": ["p"]})
-        )[0]
-        assert entry["parameters"][0]["source"] == source
+        ]:
+            with subtests.test(spec=spec, source=source):
+                entry = tool_options(
+                    _registry(t={"properties": {"p": spec}, "required": ["p"]})
+                )[0]
+                assert entry["parameters"][0]["source"] == source
 
     def test_two_required_parameters_are_never_recovered(self):
         entry = tool_options(
@@ -146,9 +144,8 @@ class TestWhereAParameterComesFrom:
         )[0]
         assert _sources(entry) == {"q": "task", "n": "skip"}
 
-    @pytest.mark.parametrize(
-        "default",
-        [
+    def test_an_optional_with_a_scalar_default_passes_it(self, subtests):
+        for default in [
             "text",
             3,
             2.5,
@@ -156,14 +153,15 @@ class TestWhereAParameterComesFrom:
             False,
             0,
             "",
-        ],
-    )
-    def test_an_optional_with_a_scalar_default_passes_it(self, default):
-        entry = tool_options(
-            _registry(t={"properties": {"o": {"default": default}}, "required": []})
-        )[0]
-        assert entry["parameters"][0]["source"] == "default"
-        assert entry["parameters"][0]["default"] == default
+        ]:
+            with subtests.test(default=default):
+                entry = tool_options(
+                    _registry(
+                        t={"properties": {"o": {"default": default}}, "required": []}
+                    )
+                )[0]
+                assert entry["parameters"][0]["source"] == "default"
+                assert entry["parameters"][0]["default"] == default
 
     @pytest.mark.parametrize(
         "default",

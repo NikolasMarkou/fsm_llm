@@ -46,13 +46,14 @@ class TestTheLoader:
         assert text == json.dumps(parsed, indent=2, ensure_ascii=True) + "\n"
         assert b"\r" not in raw and raw.isascii()
 
-    @pytest.mark.parametrize("name", pf.PATTERN_ORDER)
-    def test_every_file_loads_and_is_a_pattern_envelope_with_its_own_id(self, name):
-        envelope = pf.load_envelope(name)
+    def test_every_file_loads_and_is_a_pattern_envelope_with_its_own_id(self, subtests):
+        for name in pf.PATTERN_ORDER:
+            with subtests.test(name=name):
+                envelope = pf.load_envelope(name)
 
-        assert isinstance(envelope, PatternEnvelope)
-        assert envelope.id == name
-        assert pf.load_envelope(name) is envelope  # parsed once per process
+                assert isinstance(envelope, PatternEnvelope)
+                assert envelope.id == name
+                assert pf.load_envelope(name) is envelope  # parsed once per process
 
     def test_a_document_is_a_deep_copy_each_time(self):
         first = _doc()

@@ -204,13 +204,15 @@ _REFUSAL_CASES = [
 
 
 class TestEverySiblingRefusesABadLimit:
-    @pytest.mark.parametrize("row,bad", _REFUSAL_CASES)
-    def test_refused_with_a_bounded_message(self, row, bad):
-        _, make, name, _, error = row
-        with pytest.raises(error) as info:
-            make(**{name: bad})
-        assert name in str(info.value)
-        assert len(str(info.value)) < 300
+    def test_refused_with_a_bounded_message(self, subtests):
+        for param_set in _REFUSAL_CASES:
+            row, bad = param_set.values
+            with subtests.test(msg=param_set.id, row=row, bad=bad):
+                _, make, name, _, error = row
+                with pytest.raises(error) as info:
+                    make(**{name: bad})
+                assert name in str(info.value)
+                assert len(str(info.value)) < 300
 
     @pytest.mark.parametrize("row", [r for r in _SIBLINGS if r[0] in _NONE_IS_VALID])
     def test_none_stays_unbounded(self, row):
@@ -288,12 +290,14 @@ class TestStoredValues:
 
 
 class TestRequireIntLimit:
-    @pytest.mark.parametrize("bad", _BAD)
-    def test_bad_values_raise_the_requested_error(self, bad):
-        with pytest.raises(AgentError, match="max_x must be an int from 1 to"):
-            require_int_limit("max_x", bad, minimum=1)
-        with pytest.raises(ValueError, match="max_x"):
-            require_int_limit("max_x", bad, minimum=1, error=ValueError)
+    def test_bad_values_raise_the_requested_error(self, subtests):
+        for param_set in _BAD:
+            (bad,) = param_set.values
+            with subtests.test(msg=param_set.id, bad=bad):
+                with pytest.raises(AgentError, match="max_x must be an int from 1 to"):
+                    require_int_limit("max_x", bad, minimum=1)
+                with pytest.raises(ValueError, match="max_x"):
+                    require_int_limit("max_x", bad, minimum=1, error=ValueError)
 
     def test_the_message_names_the_type_and_a_short_value(self):
         with pytest.raises(AgentError) as info:
@@ -330,20 +334,19 @@ class TestCheckTimeoutMessageIsBounded:
     """Sibling of the limits: ``check_timeout`` formatted the value in full, so
     a 5000-digit ``timeout_seconds`` made the error path raise ``ValueError``."""
 
-    @pytest.mark.parametrize(
-        "bad",
-        [
+    def test_a_huge_timeout_is_a_clean_tool_error(self, subtests):
+        for param_set in [
             pytest.param(HUGE, id="5000-digits"),
             pytest.param(-HUGE, id="neg-5000-digits"),
             pytest.param(10**400, id="10e400"),
-        ],
-    )
-    def test_a_huge_timeout_is_a_clean_tool_error(self, bad):
-        from fsm_llm.tools import ToolExecutionError
+        ]:
+            (bad,) = param_set.values
+            with subtests.test(msg=param_set.id, bad=bad):
+                from fsm_llm.tools import ToolExecutionError
 
-        with pytest.raises(ToolExecutionError) as info:
-            check_timeout("slow", bad)
-        assert len(str(info.value)) < 300
+                with pytest.raises(ToolExecutionError) as info:
+                    check_timeout("slow", bad)
+                assert len(str(info.value)) < 300
 
 
 class TestSelfConsistencyCeilings:

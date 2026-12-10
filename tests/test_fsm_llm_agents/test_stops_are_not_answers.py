@@ -129,16 +129,14 @@ class TestTheTwoPredicates:
         assert run_guards.run_stopped(both) is True
         assert ending_error_of(both) is not None
 
-    @pytest.mark.parametrize(
-        "result",
-        [
+    def test_an_ordinary_verdict_is_no_stop(self, subtests) -> None:
+        for result in [
             RunResult(status=Status.OK, answer="x"),
             RunResult(status=Status.FAILED, detail={"stop_reason": "no_result"}),
             RunResult(status=Status.FAILED, detail={"stop_reason": "stalled"}),
-        ],
-    )
-    def test_an_ordinary_verdict_is_no_stop(self, result: RunResult) -> None:
-        assert run_guards.run_stopped(result) is False
+        ]:
+            with subtests.test(result=result):
+                assert run_guards.run_stopped(result) is False
 
     def test_a_shared_ledger_stop_is_a_stop(self) -> None:
         result = RunResult(

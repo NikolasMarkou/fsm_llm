@@ -431,27 +431,28 @@ class TestPlanExecuteNormalPlan:
     steps ran into the limiter, which flagged the run as forced-stopped and
     made every later tool skip. The existing loop tests use 20 and hid it."""
 
-    @pytest.mark.parametrize("n_steps", [4, 5, 8])
-    def test_normal_plan_runs_every_tool_and_succeeds(self, n_steps):
-        ran: list[int] = []
-        agent = Agent(
-            "plan_execute",
-            _work_registry(ran),
-            timeout_seconds=30.0,
-            llm_interface=_StepPlanLLM(n_steps),
-        )
-        assert agent.config.max_iterations == Defaults.MAX_ITERATIONS == 10
+    def test_normal_plan_runs_every_tool_and_succeeds(self, subtests):
+        for n_steps in [4, 5, 8]:
+            with subtests.test(n_steps=n_steps):
+                ran: list[int] = []
+                agent = Agent(
+                    "plan_execute",
+                    _work_registry(ran),
+                    timeout_seconds=30.0,
+                    llm_interface=_StepPlanLLM(n_steps),
+                )
+                assert agent.config.max_iterations == Defaults.MAX_ITERATIONS == 10
 
-        result = agent.run("Do the work")
+                result = agent.run("Do the work")
 
-        assert ran == list(range(1, n_steps + 1))
-        entries = result.outputs[ContextKeys.STEP_RESULTS]
-        assert [e["success"] for e in entries] == [True] * n_steps
-        assert result.outputs[ContextKeys.MAX_ITERATIONS_REACHED] is False
-        assert result.success is True
-        assert result.detail["stop_reason"] == "evidence"
-        # the trace reports the model turns: one plan and two per step
-        assert result.detail["iterations_used"] == 1 + 2 * n_steps
+                assert ran == list(range(1, n_steps + 1))
+                entries = result.outputs[ContextKeys.STEP_RESULTS]
+                assert [e["success"] for e in entries] == [True] * n_steps
+                assert result.outputs[ContextKeys.MAX_ITERATIONS_REACHED] is False
+                assert result.success is True
+                assert result.detail["stop_reason"] == "evidence"
+                # the trace reports the model turns: one plan and two per step
+                assert result.detail["iterations_used"] == 1 + 2 * n_steps
 
 
 class TestPlanExecuteReplanCap:

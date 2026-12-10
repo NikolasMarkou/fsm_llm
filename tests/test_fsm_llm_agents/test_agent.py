@@ -321,15 +321,16 @@ class TestReflexionAndRewooConstruction:
         )
         assert agent._options["max_reflections"] == 2
 
-    @pytest.mark.parametrize("bad", [0, -1, True, 1.5, "2"])
-    def test_a_bad_limit_is_refused_never_clamped(self, bad: Any) -> None:
-        with pytest.raises(AgentError):
-            Agent(
-                "reflexion",
-                _registry([]),
-                llm_interface=ScriptedModel(),
-                max_reflections=bad,
-            )
+    def test_a_bad_limit_is_refused_never_clamped(self, subtests) -> None:
+        for bad in [0, -1, True, 1.5, "2"]:
+            with subtests.test(bad=bad):
+                with pytest.raises(AgentError):
+                    Agent(
+                        "reflexion",
+                        _registry([]),
+                        llm_interface=ScriptedModel(),
+                        max_reflections=bad,
+                    )
 
     def test_a_keyword_and_the_same_option_are_one_too_many(self) -> None:
         with pytest.raises(AgentError, match="both as keywords and in options"):
@@ -430,10 +431,11 @@ class TestDebateMakerCheckerEvaluatorConstruction:
         debate = Agent("debate", llm_interface=ScriptedModel(), max_rounds=2)
         assert debate._options["max_rounds"] == 2
 
-    @pytest.mark.parametrize("bad", [0, -1, True, 1.5, "2"])
-    def test_a_bad_round_count_is_refused_never_clamped(self, bad: Any) -> None:
-        with pytest.raises(AgentError):
-            Agent("debate", llm_interface=ScriptedModel(), max_rounds=bad)
+    def test_a_bad_round_count_is_refused_never_clamped(self, subtests) -> None:
+        for bad in [0, -1, True, 1.5, "2"]:
+            with subtests.test(bad=bad):
+                with pytest.raises(AgentError):
+                    Agent("debate", llm_interface=ScriptedModel(), max_rounds=bad)
 
     def test_zero_is_a_limit_where_the_file_allows_it(self) -> None:
         Agent(
@@ -771,10 +773,15 @@ class TestAdaptSelfConsistencyParallelReactConstruction:
         agent = Agent("self_consistency", num_samples=4, llm_interface=ScriptedModel())
         assert agent._options["temperatures"] == sample_temperatures(4)
 
-    @pytest.mark.parametrize("bad", [0, -1, 65, True, 2.5])
-    def test_a_bad_sample_count_is_refused_never_clamped(self, bad: Any) -> None:
-        with pytest.raises(AgentError):
-            Agent("self_consistency", num_samples=bad, llm_interface=ScriptedModel())
+    def test_a_bad_sample_count_is_refused_never_clamped(self, subtests) -> None:
+        for bad in [0, -1, 65, True, 2.5]:
+            with subtests.test(bad=bad):
+                with pytest.raises(AgentError):
+                    Agent(
+                        "self_consistency",
+                        num_samples=bad,
+                        llm_interface=ScriptedModel(),
+                    )
 
     def test_a_sample_count_and_temperatures_are_one_too_many(self) -> None:
         with pytest.raises(AgentError, match="cannot be given too"):
@@ -856,9 +863,10 @@ class TestOneSettingsPathForEveryPatternFile:
             "prompt_chain": (False, {"chain": chain}),
         }.get(pattern, (False, {}))
 
-    @pytest.mark.parametrize(
-        "pattern",
-        [
+    def test_the_settings_land_on_the_config_and_there_is_one_run(
+        self, subtests
+    ) -> None:
+        for pattern in [
             "adapt",
             "debate",
             "evaluator_optimizer",
@@ -869,27 +877,24 @@ class TestOneSettingsPathForEveryPatternFile:
             "reflexion",
             "rewoo",
             "self_consistency",
-        ],
-    )
-    def test_the_settings_land_on_the_config_and_there_is_one_run(
-        self, pattern: str
-    ) -> None:
-        tools, extra = self._needs(pattern)
-        agent = Agent(
-            pattern,
-            _registry([]) if tools else None,
-            model="gpt-4",
-            max_iterations=15,
-            timeout_seconds=60.0,
-            temperature=0.9,
-            **extra,
-        )
-        assert agent.config.model == "gpt-4"
-        assert agent.config.max_iterations == 15
-        assert agent.config.timeout_seconds == 60.0
-        assert agent.config.temperature == 0.9
-        assert callable(agent.run)
-        assert (agent.tools is not None) is tools
+        ]:
+            with subtests.test(pattern=pattern):
+                tools, extra = self._needs(pattern)
+                agent = Agent(
+                    pattern,
+                    _registry([]) if tools else None,
+                    model="gpt-4",
+                    max_iterations=15,
+                    timeout_seconds=60.0,
+                    temperature=0.9,
+                    **extra,
+                )
+                assert agent.config.model == "gpt-4"
+                assert agent.config.max_iterations == 15
+                assert agent.config.timeout_seconds == 60.0
+                assert agent.config.temperature == 0.9
+                assert callable(agent.run)
+                assert (agent.tools is not None) is tools
 
 
 class TestAdaptSelfConsistencyRuns:

@@ -463,12 +463,13 @@ class TestBounds:
             )
         return registry
 
-    @pytest.mark.parametrize("name", ["react", "reflexion"])
-    @pytest.mark.parametrize(("tools", "params"), [(1, 3), (40, 3), (256, 8)])
-    def test_any_number_of_tools_is_one_call_state(self, name, tools, params):
-        states = _expand(name, self._many(tools, params)).states
-        assert len(states["run_tool"].call.choose.targets) == tools
-        assert len(states) == len(_expand(name, self._many(1, 0)).states)
+    def test_any_number_of_tools_is_one_call_state(self, subtests):
+        for name in ["react", "reflexion"]:
+            for tools, params in [(1, 3), (40, 3), (256, 8)]:
+                with subtests.test(name=name, tools=tools, params=params):
+                    states = _expand(name, self._many(tools, params)).states
+                    assert len(states["run_tool"].call.choose.targets) == tools
+                    assert len(states) == len(_expand(name, self._many(1, 0)).states)
 
     @pytest.mark.parametrize("name", ["react", "reflexion"])
     def test_a_registry_that_expands_too_far_is_refused_by_code(self, name):
@@ -555,23 +556,21 @@ class TestToolsOfAnyNameAndNumber:
             )
             return agent.run(_TASK), calls
 
-    @pytest.mark.parametrize("pattern", ["react", "reflexion"])
-    @pytest.mark.parametrize(
-        ("names", "tool"),
-        [
-            (("web-search",), "web-search"),
-            (("a-b-c", "run_tool", "select"), "a-b-c"),
-            (("2", "conclude"), "2"),
-            (tuple(f"t{i}" for i in range(40)), "t39"),
-            (("Search", "search"), "search"),
-            (("search", "Search"), "Search"),
-        ],
-    )
-    def test_the_selected_tool_runs_and_no_other(self, pattern, names, tool):
-        result, calls = self._selected(names, tool, pattern)
-        assert result.success
-        assert calls and set(calls) == {(tool, "1")}
-        assert set(result.detail["tools_used"]) == {tool}
+    def test_the_selected_tool_runs_and_no_other(self, subtests):
+        for pattern in ["react", "reflexion"]:
+            for names, tool in [
+                (("web-search",), "web-search"),
+                (("a-b-c", "run_tool", "select"), "a-b-c"),
+                (("2", "conclude"), "2"),
+                (tuple(f"t{i}" for i in range(40)), "t39"),
+                (("Search", "search"), "search"),
+                (("search", "Search"), "Search"),
+            ]:
+                with subtests.test(pattern=pattern, names=names, tool=tool):
+                    result, calls = self._selected(names, tool, pattern)
+                    assert result.success
+                    assert calls and set(calls) == {(tool, "1")}
+                    assert set(result.detail["tools_used"]) == {tool}
 
     def test_a_name_in_another_case_is_no_tool(self):
         result, calls = self._selected(("search",), "Search")

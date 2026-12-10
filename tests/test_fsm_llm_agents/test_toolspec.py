@@ -288,17 +288,15 @@ class TestToolAnnotations:
         )
         assert a.retry_safe is False
 
-    @pytest.mark.parametrize(
-        ("kwargs", "safe"),
-        [
+    def test_retry_safe(self, subtests):
+        for kwargs, safe in [
             ({"idempotent": True}, True),
             ({"read_only": True}, True),
             ({"idempotent": False, "read_only": False}, False),
             ({"destructive": True, "open_world": True}, False),
-        ],
-    )
-    def test_retry_safe(self, kwargs, safe):
-        assert ToolAnnotations(**kwargs).retry_safe is safe
+        ]:
+            with subtests.test(kwargs=kwargs, safe=safe):
+                assert ToolAnnotations(**kwargs).retry_safe is safe
 
     def test_unknown_field_rejected(self):
         with pytest.raises(pydantic.ValidationError):
@@ -836,17 +834,18 @@ class TestRefParametersKeepTheirType:
         }
         assert schema_types(root["properties"]["p"], root=root) == ["object"]
 
-    @pytest.mark.parametrize(
-        ("prop", "root"),
-        [
-            ({"$ref": "#/$defs/Missing"}, {"$defs": {}}),
-            ({"$ref": "#/$defs/Color"}, None),
-            ({"$ref": "https://example.com/schema.json"}, {"$defs": {}}),
-        ],
-        ids=["dangling", "no_root", "non_local"],
-    )
-    def test_an_unresolved_reference_reads_as_any_not_object(self, prop, root):
-        assert schema_types(prop, root=root) == []
+    def test_an_unresolved_reference_reads_as_any_not_object(self, subtests):
+        for case_id, (prop, root) in zip(
+            ["dangling", "no_root", "non_local"],
+            [
+                ({"$ref": "#/$defs/Missing"}, {"$defs": {}}),
+                ({"$ref": "#/$defs/Color"}, None),
+                ({"$ref": "https://example.com/schema.json"}, {"$defs": {}}),
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, prop=prop, root=root):
+                assert schema_types(prop, root=root) == []
 
     def test_a_reference_cycle_terminates(self):
         root = {"$defs": {"A": {"$ref": "#/$defs/B"}, "B": {"$ref": "#/$defs/A"}}}

@@ -8,8 +8,6 @@ handler loop of ``parallel_react``; the graph templates carry the same rules as 
 conclude edge), held by ``test_parallel_react.py`` and ``test_preset_graphs.py``."""
 
 
-import pytest
-
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.outcome import forced_stop_skip
 from fsm_llm.agents.plan_execute_steps import StepTools
@@ -356,11 +354,14 @@ class TestLoopHelperEdges:
     saw it, no test did.
     """
 
-    @pytest.mark.parametrize("flag", [1, "true", [1], None, False])
-    def test_forced_stop_skip_needs_a_strict_true(self, flag):
-        assert forced_stop_skip({ContextKeys.MAX_ITERATIONS_REACHED: flag}) is None
-        delta = forced_stop_skip({ContextKeys.MAX_ITERATIONS_REACHED: True})
-        assert delta[ContextKeys.SHOULD_TERMINATE] is True
+    def test_forced_stop_skip_needs_a_strict_true(self, subtests):
+        for flag in [1, "true", [1], None, False]:
+            with subtests.test(flag=flag):
+                assert (
+                    forced_stop_skip({ContextKeys.MAX_ITERATIONS_REACHED: flag}) is None
+                )
+                delta = forced_stop_skip({ContextKeys.MAX_ITERATIONS_REACHED: True})
+                assert delta[ContextKeys.SHOULD_TERMINATE] is True
 
 
 class TestTraceRecords:

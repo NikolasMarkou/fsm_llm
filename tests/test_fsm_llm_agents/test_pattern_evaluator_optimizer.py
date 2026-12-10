@@ -113,10 +113,13 @@ def _sent(model: WaveModel) -> str:
 
 
 class TestEvaluatorOptimizerIsAPatternAgent:
-    @pytest.mark.parametrize("bad", [-1, True, "3", 1.5])
-    def test_a_cap_below_zero_or_not_an_int_is_refused(self, bad):
-        with pytest.raises(Exception, match="max_refinements"):
-            Agent("evaluator_optimizer", evaluation_fn=_pass, max_refinements=bad)
+    def test_a_cap_below_zero_or_not_an_int_is_refused(self, subtests):
+        for bad in [-1, True, "3", 1.5]:
+            with subtests.test(bad=bad):
+                with pytest.raises(Exception, match="max_refinements"):
+                    Agent(
+                        "evaluator_optimizer", evaluation_fn=_pass, max_refinements=bad
+                    )
 
     @pytest.mark.parametrize("name", ["tools", "hitl"])
     def test_tools_and_hitl_are_refused_the_pattern_has_no_hitl_path(self, name):
@@ -427,13 +430,12 @@ class TestTheVerdictIsBounded:
         assert isinstance(value["feedback"], str)
         assert all(isinstance(entry, str) for entry in value["criteria_met"])
 
-    @pytest.mark.parametrize(
-        "score", [float("nan"), float("inf"), float("-inf"), 10**400, "high", None]
-    )
-    def test_a_score_that_is_no_finite_number_is_zero(self, score):
-        value = wrapper._bounded_verdict(_Loose(passed=False, score=score))
+    def test_a_score_that_is_no_finite_number_is_zero(self, subtests):
+        for score in [float("nan"), float("inf"), float("-inf"), 10**400, "high", None]:
+            with subtests.test(score=score):
+                value = wrapper._bounded_verdict(_Loose(passed=False, score=score))
 
-        assert value["score"] == 0.0 and _size(value) <= MAX_RETURN_VALUE_CHARS
+                assert value["score"] == 0.0 and _size(value) <= MAX_RETURN_VALUE_CHARS
 
     def test_only_true_is_a_pass(self):
         verdict = EvaluationResult(passed=False)
@@ -478,16 +480,22 @@ class TestHandlerTimeoutLimitsTheEvaluator:
         assert [(e["passed"], e["score"]) for e in entries] == [(False, 0.0)] * 2
         assert all("tool_timeout" in e["feedback"] for e in entries)
 
-    @pytest.mark.parametrize("limit", [None, float("inf"), 1e20, 10**400, 30])
-    def test_no_limit_and_a_limit_past_what_a_wait_takes_apply_the_verdict(self, limit):
-        result, _ = _run(_pass, handler_timeout=limit)
+    def test_no_limit_and_a_limit_past_what_a_wait_takes_apply_the_verdict(
+        self, subtests
+    ):
+        for limit in [None, float("inf"), 1e20, 10**400, 30]:
+            with subtests.test(limit=limit):
+                result, _ = _run(_pass, handler_timeout=limit)
 
-        assert result.success and result.detail["stop_reason"] == "answered"
+                assert result.success and result.detail["stop_reason"] == "answered"
 
-    @pytest.mark.parametrize("limit", [0, -1, float("nan"), True, "5"])
-    def test_a_limit_that_is_no_positive_number_is_refused_at_construction(self, limit):
-        with pytest.raises(AgentError, match="handler_timeout"):
-            _agent(handler_timeout=limit)
+    def test_a_limit_that_is_no_positive_number_is_refused_at_construction(
+        self, subtests
+    ):
+        for limit in [0, -1, float("nan"), True, "5"]:
+            with subtests.test(limit=limit):
+                with pytest.raises(AgentError, match="handler_timeout"):
+                    _agent(handler_timeout=limit)
 
 
 class TestDuplicateExtraKeysGivenById:
@@ -534,30 +542,32 @@ class TestTheRulesOfTheGraph:
         assert ContextKeys.FORCED_STOP_REASON not in result.outputs
         assert result.outputs[ContextKeys.REFINEMENT_FEEDBACK] == "feedback-2"
 
-    @pytest.mark.parametrize("cap", [0, 1, 3])
-    def test_the_cap_forces_the_last_judged_output(self, cap):
-        judge = _Judge("fail")
+    def test_the_cap_forces_the_last_judged_output(self, subtests):
+        for cap in [0, 1, 3]:
+            with subtests.test(cap=cap):
+                judge = _Judge("fail")
 
-        result, _ = _run(judge, max_refinements=cap)
+                result, _ = _run(judge, max_refinements=cap)
 
-        assert judge.outputs == [f"gen-{n}" for n in range(1, cap + 2)]
-        assert result.answer == f"gen-{cap + 1}"
-        assert result.detail["stop_reason"] == "forced_pass" and not result.success
-        assert result.outputs[ContextKeys.REFINEMENT_COUNT] == cap
-        assert result.outputs[ContextKeys.EVALUATION_PASSED] is True
+                assert judge.outputs == [f"gen-{n}" for n in range(1, cap + 2)]
+                assert result.answer == f"gen-{cap + 1}"
+                assert (
+                    result.detail["stop_reason"] == "forced_pass" and not result.success
+                )
+                assert result.outputs[ContextKeys.REFINEMENT_COUNT] == cap
+                assert result.outputs[ContextKeys.EVALUATION_PASSED] is True
 
-    @pytest.mark.parametrize("budget,evaluations", [(1, 1), (2, 1), (3, 2), (6, 3)])
-    def test_the_turn_budget_forces_the_output_it_just_judged(
-        self, budget, evaluations
-    ):
-        judge = _Judge("fail")
+    def test_the_turn_budget_forces_the_output_it_just_judged(self, subtests):
+        for budget, evaluations in [(1, 1), (2, 1), (3, 2), (6, 3)]:
+            with subtests.test(budget=budget, evaluations=evaluations):
+                judge = _Judge("fail")
 
-        result, _ = _run(judge, max_iterations=budget, max_refinements=99)
+                result, _ = _run(judge, max_iterations=budget, max_refinements=99)
 
-        assert len(judge.calls) == evaluations
-        assert result.answer == f"gen-{evaluations}"
-        assert result.detail["stop_reason"] == "forced_pass"
-        assert result.outputs[ContextKeys.MAX_ITERATIONS_REACHED] is True
+                assert len(judge.calls) == evaluations
+                assert result.answer == f"gen-{evaluations}"
+                assert result.detail["stop_reason"] == "forced_pass"
+                assert result.outputs[ContextKeys.MAX_ITERATIONS_REACHED] is True
 
     @pytest.mark.parametrize("verdict", ["raise", "bad"])
     def test_a_broken_evaluator_is_a_failed_verdict_on_every_visit(self, verdict):

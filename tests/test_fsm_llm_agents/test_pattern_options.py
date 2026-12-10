@@ -132,9 +132,8 @@ class TestAFileDefaultReachesTheHooks:
 class TestTheDefaultsEqualTheOldPythonConstants:
     """A file default that equals the constant a factory used to fall back to changes nothing."""
 
-    @pytest.mark.parametrize(
-        ("pattern", "option", "constant"),
-        [
+    def test_the_file_default_is_the_constant(self, subtests):
+        for pattern, option, constant in [
             ("orchestrator", "max_workers", Defaults.MAX_WORKERS),
             ("reflexion", "max_reflections", Defaults.MAX_REFLECTIONS),
             ("plan_execute", "max_replans", Defaults.MAX_REPLANS),
@@ -145,12 +144,9 @@ class TestTheDefaultsEqualTheOldPythonConstants:
             ("verified_react", "max_verify_retries", hooks.DEFAULT_MAX_VERIFY_RETRIES),
             ("auto_memory", "recall_k", hooks.DEFAULT_RECALL_K),
             ("auto_memory", "recall_min_score", hooks.DEFAULT_RECALL_MIN_SCORE),
-        ],
-    )
-    def test_the_file_default_is_the_constant(
-        self, pattern: str, option: str, constant: Any
-    ):
-        assert pf.load_envelope(pattern).body.options[option] == constant
+        ]:
+            with subtests.test(pattern=pattern, option=option, constant=constant):
+                assert pf.load_envelope(pattern).body.options[option] == constant
 
     @pytest.mark.parametrize(
         ("pattern", "option", "fallback"),
@@ -192,19 +188,20 @@ class TestOptionsAreCheckedAtConstruction:
             )
         assert model.log == [] and searched == []
 
-    @pytest.mark.parametrize("value", ["three", -1, 1.5, None, True])
-    def test_an_invalid_value_is_refused_at_construction(self, value: Any):
-        registry = _registry(self._doc())
-        with pytest.raises(AgentError, match="recall_k"):
-            create_agent(
-                "user.mem",
-                [lookup],
-                registry=registry,
-                max_iterations=5,
-                options={"recall_k": value},
-                memory=SemanticMemoryStore(embed_fn=lambda t: [1.0]),
-                llm_interface=runs.ScriptedModel("lookup"),
-            )
+    def test_an_invalid_value_is_refused_at_construction(self, subtests):
+        for value in ["three", -1, 1.5, None, True]:
+            with subtests.test(value=value):
+                registry = _registry(self._doc())
+                with pytest.raises(AgentError, match="recall_k"):
+                    create_agent(
+                        "user.mem",
+                        [lookup],
+                        registry=registry,
+                        max_iterations=5,
+                        options={"recall_k": value},
+                        memory=SemanticMemoryStore(embed_fn=lambda t: [1.0]),
+                        llm_interface=runs.ScriptedModel("lookup"),
+                    )
 
     def test_the_message_names_the_option_and_never_its_value(self):
         registry = _registry(self._doc())

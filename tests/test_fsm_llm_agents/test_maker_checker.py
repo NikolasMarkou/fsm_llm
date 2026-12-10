@@ -436,25 +436,26 @@ class _AlwaysRejectLLM(_TwoRoundLLM):
 
 
 class TestLimiterForcesPassOnlyInCheck:
-    @pytest.mark.parametrize("max_iterations", [1, 2, 3, 4, 5, 6])
-    def test_budget_exhausted_run_ships_a_judged_draft(self, max_iterations):
-        # Pre-fix: at an odd budget the limiter hit its limit on a revise turn
-        # and forced checker_passed there, so the next check turn skipped the
-        # (already set) verdict and shipped the fresh, unjudged redraft.
-        llm = _AlwaysRejectLLM()
-        agent = Agent(
-            "maker_checker",
-            max_iterations=max_iterations,
-            maker_instructions="Write a haiku",
-            checker_instructions="Check the syllables",
-            max_revisions=100,
-            llm_interface=llm,
-        )
-        result = agent.run("Write a haiku about rain")
+    def test_budget_exhausted_run_ships_a_judged_draft(self, subtests):
+        for max_iterations in [1, 2, 3, 4, 5, 6]:
+            with subtests.test(max_iterations=max_iterations):
+                # Pre-fix: at an odd budget the limiter hit its limit on a revise turn
+                # and forced checker_passed there, so the next check turn skipped the
+                # (already set) verdict and shipped the fresh, unjudged redraft.
+                llm = _AlwaysRejectLLM()
+                agent = Agent(
+                    "maker_checker",
+                    max_iterations=max_iterations,
+                    maker_instructions="Write a haiku",
+                    checker_instructions="Check the syllables",
+                    max_revisions=100,
+                    llm_interface=llm,
+                )
+                result = agent.run("Write a haiku about rain")
 
-        assert result.outputs.get(ContextKeys.MAX_ITERATIONS_REACHED) is True
-        assert result.answer in llm.judged
-        assert result.answer == llm.judged[-1]
+                assert result.outputs.get(ContextKeys.MAX_ITERATIONS_REACHED) is True
+                assert result.answer in llm.judged
+                assert result.answer == llm.judged[-1]
 
     def test_the_turn_count_covers_the_non_check_turns(self):
         agent = Agent(
@@ -526,23 +527,27 @@ class _NullCheckerLLM(_CheckerSilentLLM):
 
 
 class TestMakerCheckerNullExtraction:
-    @pytest.mark.parametrize("llm_cls", [_CheckerSilentLLM, _NullCheckerLLM])
-    @pytest.mark.parametrize("max_revisions", [1, 2, 3])
-    def test_null_checker_stops_at_the_revision_cap(self, llm_cls, max_revisions):
-        agent = Agent(
-            "maker_checker",
-            max_iterations=40,
-            maker_instructions="Write",
-            checker_instructions="Check",
-            max_revisions=max_revisions,
-            llm_interface=llm_cls(),
-        )
-        result, states = _run_recording_states(agent, "Write a haiku")
+    def test_null_checker_stops_at_the_revision_cap(self, subtests):
+        for llm_cls in [_CheckerSilentLLM, _NullCheckerLLM]:
+            for max_revisions in [1, 2, 3]:
+                with subtests.test(llm_cls=llm_cls, max_revisions=max_revisions):
+                    agent = Agent(
+                        "maker_checker",
+                        max_iterations=40,
+                        maker_instructions="Write",
+                        checker_instructions="Check",
+                        max_revisions=max_revisions,
+                        llm_interface=llm_cls(),
+                    )
+                    result, states = _run_recording_states(agent, "Write a haiku")
 
-        assert states.count("check") == max_revisions
-        assert result.outputs[ContextKeys.REVISION_COUNT] == max_revisions
-        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
-        assert not result.outputs.get(ContextKeys.MAX_ITERATIONS_REACHED)
+                    assert states.count("check") == max_revisions
+                    assert result.outputs[ContextKeys.REVISION_COUNT] == max_revisions
+                    assert (result.success, result.detail["stop_reason"]) == (
+                        False,
+                        "forced_pass",
+                    )
+                    assert not result.outputs.get(ContextKeys.MAX_ITERATIONS_REACHED)
 
     @pytest.mark.parametrize("max_revisions", [2, 4])
     def test_always_rejecting_checker_keeps_exact_revision_counts(self, max_revisions):

@@ -123,10 +123,11 @@ def _text(size: int) -> str:
 
 
 class TestOrchestratorIsAPatternAgent:
-    @pytest.mark.parametrize("bad", [0, -1, True, "3", 1.5])
-    def test_a_cap_below_one_or_not_an_int_is_refused(self, bad):
-        with pytest.raises(Exception, match="max_workers"):
-            Agent("orchestrator", max_workers=bad)
+    def test_a_cap_below_one_or_not_an_int_is_refused(self, subtests):
+        for bad in [0, -1, True, "3", 1.5]:
+            with subtests.test(bad=bad):
+                with pytest.raises(Exception, match="max_workers"):
+                    Agent("orchestrator", max_workers=bad)
 
     def test_hitl_stays_a_type_error_as_for_every_tool_less_pattern(self):
         with pytest.raises(TypeError, match="Agent does not accept"):
@@ -236,19 +237,17 @@ class TestTheDelegation:
         assert result.outputs["worker_results"] == []
         assert result.answer == "Answer: ok" and len(_requests(model)) == 1
 
-    @pytest.mark.parametrize(
-        ("subtasks", "got"),
-        [
+    def test_subtasks_that_are_no_list_of_strings(self, subtests):
+        for subtasks, got in [
             ("do it all", ["do it all"]),
             ({"k": 1}, ["{'k': 1}"]),
             (7, ["7"]),
             ([{"k": 1}, 7], ["{'k': 1}", "7"]),
-        ],
-    )
-    def test_subtasks_that_are_no_list_of_strings(self, subtasks, got):
-        _, calls, _ = _run([subtasks], [True])
+        ]:
+            with subtests.test(subtasks=subtasks, got=got):
+                _, calls, _ = _run([subtasks], [True])
 
-        assert calls == got
+                assert calls == got
 
     def test_the_cap_skips_and_a_later_round_that_runs_a_skipped_one_unlists_it(self):
         result, calls, _ = _run(
@@ -263,20 +262,30 @@ class TestTheDelegation:
         assert [t["subtasks_skipped"] for t in context["agent_trace"]] == [1, 2]
         assert "subtasks" not in context and "worker_delegation" not in context
 
-    @pytest.mark.parametrize(
-        ("max_iterations", "rounds", "iterations"),
-        [(1, 1, 3), (2, 1, 3), (3, 1, 3), (4, 2, 6), (6, 2, 6), (7, 3, 9), (10, 4, 12)],
-    )
-    def test_max_iterations_bounds_the_rounds(self, max_iterations, rounds, iterations):
-        result, calls, model = _run([["a"]], [False], max_iterations=max_iterations)
+    def test_max_iterations_bounds_the_rounds(self, subtests):
+        for max_iterations, rounds, iterations in [
+            (1, 1, 3),
+            (2, 1, 3),
+            (3, 1, 3),
+            (4, 2, 6),
+            (6, 2, 6),
+            (7, 3, 9),
+            (10, 4, 12),
+        ]:
+            with subtests.test(
+                max_iterations=max_iterations, rounds=rounds, iterations=iterations
+            ):
+                result, calls, model = _run(
+                    [["a"]], [False], max_iterations=max_iterations
+                )
 
-        asked = [q["field_name"] for q in _requests(model, "extract_field")]
-        context = result.outputs
-        assert len(calls) == rounds and result.success is True
-        assert asked.count("all_collected") == rounds - 1
-        assert result.detail["iterations_used"] == iterations
-        assert context["all_collected"] is context["should_terminate"] is True
-        assert context["max_iterations_reached"] is False
+                asked = [q["field_name"] for q in _requests(model, "extract_field")]
+                context = result.outputs
+                assert len(calls) == rounds and result.success is True
+                assert asked.count("all_collected") == rounds - 1
+                assert result.detail["iterations_used"] == iterations
+                assert context["all_collected"] is context["should_terminate"] is True
+                assert context["max_iterations_reached"] is False
 
     def test_the_last_iteration_below_the_limit_ends_flagged_as_before(self):
         result, _, _ = _run([["a"]], [True], max_iterations=4)

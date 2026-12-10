@@ -185,10 +185,11 @@ class TestPlanExecuteIsAPatternAgent:
         with pytest.raises(TypeError, match="Agent does not accept"):
             Agent("plan_execute", runs._tools(), hitl=runs._hitl())
 
-    @pytest.mark.parametrize("bad", [-1, True, 1.5, "2"])
-    def test_a_bad_max_replans_is_refused(self, bad):
-        with pytest.raises(AgentError, match="max_replans"):
-            Agent("plan_execute", max_replans=bad)
+    def test_a_bad_max_replans_is_refused(self, subtests):
+        for bad in [-1, True, 1.5, "2"]:
+            with subtests.test(bad=bad):
+                with pytest.raises(AgentError, match="max_replans"):
+                    Agent("plan_execute", max_replans=bad)
 
     def test_the_file_is_a_graph_with_no_handler_and_no_tool_claim(self):
         envelope = pf.load_envelope("plan_execute")
@@ -257,13 +258,14 @@ class TestTheFsmOfARun:
 
 
 class TestTheRunsOfTheHandlerAgent:
-    @pytest.mark.parametrize("name", list(ROWS))
-    def test_outcome_tool_calls_step_flags_and_model_turns(self, name):
-        plans, picks, kw, expected = ROWS[name]
+    def test_outcome_tool_calls_step_flags_and_model_turns(self, subtests):
+        for name in list(ROWS):
+            with subtests.test(name=name):
+                plans, picks, kw, expected = ROWS[name]
 
-        result, calls, _ = _run(plans, picks, **kw)
+                result, calls, _ = _run(plans, picks, **kw)
 
-        assert _outcome(result, calls) == expected
+                assert _outcome(result, calls) == expected
 
     def test_a_timed_out_step_is_never_replanned_or_run_again(self):
         result, calls, model = _run([_steps(3)], [SLOW, OK])

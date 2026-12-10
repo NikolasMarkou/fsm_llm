@@ -97,20 +97,26 @@ class TestDebateIsAPatternAgent:
         assert build_debate_fsm()["persona"].startswith("You are a thoughtful AI")
         assert build_debate_fsm("Pro")["persona"] == "Pro"
 
-    @pytest.mark.parametrize("rounds", [1, 2, 5, 100])
-    def test_the_round_cap_is_the_option_in_the_judge_edge(self, rounds):
-        fsm = fsm_for_run(_agent(max_rounds=rounds), "t", {"hint": "x"})
+    def test_the_round_cap_is_the_option_in_the_judge_edge(self, subtests):
+        for rounds in [1, 2, 5, 100]:
+            with subtests.test(rounds=rounds):
+                fsm = fsm_for_run(_agent(max_rounds=rounds), "t", {"hint": "x"})
 
-        assert _cap(fsm) == {">=": [{"var": "current_round"}, rounds]}
-        assert f"at most {rounds} in total" in _prompts(fsm)["consensus_reached"]
+                assert _cap(fsm) == {">=": [{"var": "current_round"}, rounds]}
+                assert (
+                    f"at most {rounds} in total" in _prompts(fsm)["consensus_reached"]
+                )
 
-    @pytest.mark.parametrize("rounds", [1, 5, 100])
-    def test_the_builder_wrapper_carries_its_round_cap(self, rounds):
-        fsm = build_debate_fsm("P", "C", "J", rounds)
+    def test_the_builder_wrapper_carries_its_round_cap(self, subtests):
+        for rounds in [1, 5, 100]:
+            with subtests.test(rounds=rounds):
+                fsm = build_debate_fsm("P", "C", "J", rounds)
 
-        assert _cap(fsm) == {">=": [{"var": "current_round"}, rounds]}
-        assert f"at most {rounds} in total" in _prompts(fsm)["consensus_reached"]
-        assert _cap(build_debate_fsm()) == {">=": [{"var": "current_round"}, 3]}
+                assert _cap(fsm) == {">=": [{"var": "current_round"}, rounds]}
+                assert (
+                    f"at most {rounds} in total" in _prompts(fsm)["consensus_reached"]
+                )
+                assert _cap(build_debate_fsm()) == {">=": [{"var": "current_round"}, 3]}
 
     def test_the_judge_edge_keeps_the_round_disjunct_and_the_fallback(self):
         # D-009 of plan c1d5bfbc: the cap reads current_round, never an extracted value
@@ -430,36 +436,40 @@ class TestABlankRoundKeepsThePosition:
         assert _recorded(result) == ["P1", BLANK]
         assert '"proposition": "P1"' in reply
 
-    @pytest.mark.parametrize("blank", BLANKS)
-    def test_a_final_blank_round_at_the_cap_keeps_the_position(self, blank):
-        result, _ = _debate(("P1", "P2", blank), (False,), rounds=3)
+    def test_a_final_blank_round_at_the_cap_keeps_the_position(self, subtests):
+        for blank in BLANKS:
+            with subtests.test(blank=blank):
+                result, _ = _debate(("P1", "P2", blank), (False,), rounds=3)
 
-        assert _ending(result) == ("failed", "forced_pass")
-        assert result.outputs[ContextKeys.PROPOSITION] == "P2"
-        assert _recorded(result) == ["P1", "P2", blank]
+                assert _ending(result) == ("failed", "forced_pass")
+                assert result.outputs[ContextKeys.PROPOSITION] == "P2"
+                assert _recorded(result) == ["P1", "P2", blank]
 
-    @pytest.mark.parametrize("blank", BLANKS)
-    def test_a_first_blank_round_takes_the_later_position(self, blank):
-        result, _ = _debate((blank, "P2"), (False, True), rounds=3)
+    def test_a_first_blank_round_takes_the_later_position(self, subtests):
+        for blank in BLANKS:
+            with subtests.test(blank=blank):
+                result, _ = _debate((blank, "P2"), (False, True), rounds=3)
 
-        assert _ending(result) == ("ok", "answered")
-        assert result.outputs[ContextKeys.PROPOSITION] == "P2"
-        assert _recorded(result) == [blank, "P2"]
+                assert _ending(result) == ("ok", "answered")
+                assert result.outputs[ContextKeys.PROPOSITION] == "P2"
+                assert _recorded(result) == [blank, "P2"]
 
-    @pytest.mark.parametrize("blank", BLANKS)
-    def test_a_first_blank_round_with_no_position_at_all_is_no_result(self, blank):
-        result, _ = _debate((blank,), (True,), rounds=1)
+    def test_a_first_blank_round_with_no_position_at_all_is_no_result(self, subtests):
+        for blank in BLANKS:
+            with subtests.test(blank=blank):
+                result, _ = _debate((blank,), (True,), rounds=1)
 
-        assert _ending(result) == ("failed", "no_result")
-        assert result.outputs[ContextKeys.PROPOSITION] == blank
+                assert _ending(result) == ("failed", "no_result")
+                assert result.outputs[ContextKeys.PROPOSITION] == blank
 
-    @pytest.mark.parametrize("blank", BLANKS)
-    def test_a_middle_blank_round_does_not_stop_a_later_position(self, blank):
-        result, _ = _debate(("P1", blank, "P3"), (False, False, True), rounds=3)
+    def test_a_middle_blank_round_does_not_stop_a_later_position(self, subtests):
+        for blank in BLANKS:
+            with subtests.test(blank=blank):
+                result, _ = _debate(("P1", blank, "P3"), (False, False, True), rounds=3)
 
-        assert _ending(result) == ("ok", "answered")
-        assert result.outputs[ContextKeys.PROPOSITION] == "P3"
-        assert _recorded(result) == ["P1", blank, "P3"]
+                assert _ending(result) == ("ok", "answered")
+                assert result.outputs[ContextKeys.PROPOSITION] == "P3"
+                assert _recorded(result) == ["P1", blank, "P3"]
 
     def test_a_middle_and_a_final_blank_round_keep_the_first_position(self):
         result, _ = _debate(("P1", BLANK, BLANK), (False, False, True), rounds=3)

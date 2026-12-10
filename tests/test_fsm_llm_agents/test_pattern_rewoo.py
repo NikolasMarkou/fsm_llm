@@ -168,9 +168,8 @@ class TestTheExecutor:
             execute_plans({ContextKeys.PLAN_BLUEPRINT: plan}, tools)
         assert ran == ["first"]
 
-    @pytest.mark.parametrize(
-        ("raw", "want"),
-        [
+    def test_the_evidence_id_of_a_plan_step(self, subtests):
+        for raw, want in [
             (2, "E2"),
             (3.0, "E3"),
             ("e4", "E4"),
@@ -178,10 +177,9 @@ class TestTheExecutor:
             (True, "E9"),
             ("x", "E9"),
             (None, "E9"),
-        ],
-    )
-    def test_the_evidence_id_of_a_plan_step(self, raw, want):
-        assert evidence_id(raw, 9) == want
+        ]:
+            with subtests.test(raw=raw, want=want):
+                assert evidence_id(raw, 9) == want
 
     def test_a_reference_to_missing_evidence_is_unavailable(self):
         assert substitute_evidence_refs({"a": ["#E1 #E2"]}, {"E1": "x"}) == {
@@ -245,15 +243,16 @@ class TestTheCutOffHook:
 
         assert ctx.scope[RUN_RESULT].answer == ErrorMessages.REWOO_PLAN_CUT_OFF
 
-    @pytest.mark.parametrize("marker", [False, "true", 1, None])
-    def test_only_a_marker_that_is_true_counts(self, marker):
-        ctx, hook = self._hook()
-        original = _result(**{ContextKeys.PLAN_CUT_OFF: marker})
-        ctx.scope[RUN_RESULT] = original
+    def test_only_a_marker_that_is_true_counts(self, subtests):
+        for marker in [False, "true", 1, None]:
+            with subtests.test(marker=marker):
+                ctx, hook = self._hook()
+                original = _result(**{ContextKeys.PLAN_CUT_OFF: marker})
+                ctx.scope[RUN_RESULT] = original
 
-        hook()
+                hook()
 
-        assert ctx.scope[RUN_RESULT] is original
+                assert ctx.scope[RUN_RESULT] is original
 
     def test_with_no_result_the_hook_does_nothing(self):
         ctx, hook = self._hook()
@@ -335,25 +334,27 @@ class TestAgainstTheHandlerAgent:
         holders = [k for k, v in result.outputs.items() if "hunter2" in repr(v)]
         assert holders == [ContextKeys.PLAN_BLUEPRINT]
 
-    @pytest.mark.parametrize(
-        ("budget", "calls", "status"),
-        [(1, 0, "aborted"), (2, 1, "aborted"), (3, 1, "ok")],
-    )
-    def test_a_shared_step_budget_is_charged_three_steps(self, budget, calls, status):
+    def test_a_shared_step_budget_is_charged_three_steps(self, subtests):
         """The one difference (D-005): the handler agent took two core steps. A spent budget is the value
         ``aborted`` (D-004 of plan f2de25c6), no longer a raised ``BudgetExhaustedError``."""
-        ran: list[Any] = []
-        agent = Agent(
-            "rewoo",
-            rows.tools(ran),
-            **runs._config(),
-            llm_interface=rows.PlanModel(rows.ROWS["success"].plan),
-            context=RunContext(budget=RunBudget(budget)),
-        )
+        for budget, calls, status in [
+            (1, 0, "aborted"),
+            (2, 1, "aborted"),
+            (3, 1, "ok"),
+        ]:
+            with subtests.test(budget=budget, calls=calls, status=status):
+                ran: list[Any] = []
+                agent = Agent(
+                    "rewoo",
+                    rows.tools(ran),
+                    **runs._config(),
+                    llm_interface=rows.PlanModel(rows.ROWS["success"].plan),
+                    context=RunContext(budget=RunBudget(budget)),
+                )
 
-        result = agent.run("go")
+                result = agent.run("go")
 
-        assert (len(ran), result.status.value) == (calls, status)
+                assert (len(ran), result.status.value) == (calls, status)
 
 
 class TestTheModelOriginRefusesTheHook:

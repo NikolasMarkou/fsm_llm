@@ -328,12 +328,15 @@ class TestTypedFieldExtraction:
         assert "from the task" in config.extraction_instructions
         assert "Name the weakest point." in config.extraction_instructions
 
-    @pytest.mark.parametrize("field_type", ["str", "float", "list", "bool", "any"])
-    def test_supported_types(self, field_type):
-        field = typed_field_extraction(
-            "item", field_type, "x", context_keys=loop_field_context_keys()
-        )
-        assert FieldExtractionConfig.model_validate(field).field_type == field_type
+    def test_supported_types(self, subtests):
+        for field_type in ["str", "float", "list", "bool", "any"]:
+            with subtests.test(field_type=field_type):
+                field = typed_field_extraction(
+                    "item", field_type, "x", context_keys=loop_field_context_keys()
+                )
+                assert (
+                    FieldExtractionConfig.model_validate(field).field_type == field_type
+                )
 
     @pytest.mark.parametrize("field_type", ["dict", "int"])
     def test_other_types_rejected(self, field_type):
@@ -352,16 +355,21 @@ class TestTypedFieldExtraction:
                 "item", "str", "x", context_keys=loop_field_context_keys([key])
             )
 
-    @pytest.mark.parametrize(
-        "name", ["reasoning", "confidence", "value", "field_name", "extracted_data"]
-    )
-    def test_envelope_named_field_rejected(self, name):
-        # D-034/D-035: an envelope-named field was filled with the model's own
-        # meta-commentary (the envelope's `reasoning`), so it is refused.
-        with pytest.raises(ValueError, match="envelope"):
-            typed_field_extraction(
-                name, "str", "x", context_keys=loop_field_context_keys()
-            )
+    def test_envelope_named_field_rejected(self, subtests):
+        for name in [
+            "reasoning",
+            "confidence",
+            "value",
+            "field_name",
+            "extracted_data",
+        ]:
+            with subtests.test(name=name):
+                # D-034/D-035: an envelope-named field was filled with the model's own
+                # meta-commentary (the envelope's `reasoning`), so it is refused.
+                with pytest.raises(ValueError, match="envelope"):
+                    typed_field_extraction(
+                        name, "str", "x", context_keys=loop_field_context_keys()
+                    )
 
     def test_envelope_named_field_never_reaches_the_model(self):
         # The grounded fake would answer `reasoning` (its evidence is in the
@@ -2078,13 +2086,17 @@ class TestREWOOOutcome:
 
         assert (result.success, result.detail["stop_reason"]) == (True, "evidence")
 
-    @pytest.mark.parametrize("plan_id", ["E1", "#E1", "e1", "1", 1.0])
-    def test_string_plan_id_resolves_its_reference(self, plan_id):
-        plan = [_lookup_step(plan_id, "capital"), _lookup_step("E2", "verify #E1")]
-        result, calls, _ = _rewoo_run(plan)
+    def test_string_plan_id_resolves_its_reference(self, subtests):
+        for plan_id in ["E1", "#E1", "e1", "1", 1.0]:
+            with subtests.test(plan_id=plan_id):
+                plan = [
+                    _lookup_step(plan_id, "capital"),
+                    _lookup_step("E2", "verify #E1"),
+                ]
+                result, calls, _ = _rewoo_run(plan)
 
-        assert calls == ["capital", "verify found[capital]"]
-        assert list(result.outputs[ContextKeys.EVIDENCE]) == ["E1", "E2"]
+                assert calls == ["capital", "verify found[capital]"]
+                assert list(result.outputs[ContextKeys.EVIDENCE]) == ["E1", "E2"]
 
     def test_missing_plan_id_is_the_step_position(self):
         plan = [_lookup_step(None, "capital"), _lookup_step(None, "verify #E1")]
@@ -2349,65 +2361,69 @@ class TestForcedStopBeforeTheSpeakingState:
         watch(agent, on_step=close)
         return agent
 
-    @pytest.mark.parametrize("stop_at", [1, 2, 3])
-    def test_orchestrator_answers_no_answer(self, stop_at):
-        from fsm_llm.agents.constants import ErrorMessages
+    def test_orchestrator_answers_no_answer(self, subtests):
+        for stop_at in [1, 2, 3]:
+            with subtests.test(stop_at=stop_at):
+                from fsm_llm.agents.constants import ErrorMessages
 
-        llm = _TurnAwareLLM(
-            {
-                ContextKeys.SUBTASKS: lambda _t, _ctx: ["pick dates"],
-                ContextKeys.ALL_COLLECTED: lambda _t, ctx: bool(
-                    ctx.get(ContextKeys.WORKER_RESULTS)
-                ),
-            },
-            responses={
-                "orchestrate": "Splitting the work.",
-                "delegate": "The workers are done.",
-                "collect": "Reviewing the results.",
-                "synthesize": "The trip: dates first.",
-            },
-        )
-        agent = self._closing(
-            "orchestrator",
-            stop_at,
-            worker_factory=lambda t: RunResult(answer=f"done {t}", status=Status.OK),
-            max_iterations=12,
-            llm_interface=llm,
-        )
-        result = agent.run(_SILENT_TASK)
+                llm = _TurnAwareLLM(
+                    {
+                        ContextKeys.SUBTASKS: lambda _t, _ctx: ["pick dates"],
+                        ContextKeys.ALL_COLLECTED: lambda _t, ctx: bool(
+                            ctx.get(ContextKeys.WORKER_RESULTS)
+                        ),
+                    },
+                    responses={
+                        "orchestrate": "Splitting the work.",
+                        "delegate": "The workers are done.",
+                        "collect": "Reviewing the results.",
+                        "synthesize": "The trip: dates first.",
+                    },
+                )
+                agent = self._closing(
+                    "orchestrator",
+                    stop_at,
+                    worker_factory=lambda t: RunResult(
+                        answer=f"done {t}", status=Status.OK
+                    ),
+                    max_iterations=12,
+                    llm_interface=llm,
+                )
+                result = agent.run(_SILENT_TASK)
 
-        assert result.answer == ErrorMessages.NO_ANSWER
-        assert result.success is False
-        assert result.detail["stop_reason"] == "ended"
-        assert not llm.calls("generate_response")
+                assert result.answer == ErrorMessages.NO_ANSWER
+                assert result.success is False
+                assert result.detail["stop_reason"] == "ended"
+                assert not llm.calls("generate_response")
 
-    @pytest.mark.parametrize("stop_at", [1, 2, 3])
-    def test_adapt_answers_no_answer(self, stop_at):
-        from fsm_llm.agents.constants import ErrorMessages
+    def test_adapt_answers_no_answer(self, subtests):
+        for stop_at in [1, 2, 3]:
+            with subtests.test(stop_at=stop_at):
+                from fsm_llm.agents.constants import ErrorMessages
 
-        llm = _TurnAwareLLM(
-            {
-                ContextKeys.ATTEMPT_RESULT: lambda _t, _ctx: "",
-                ContextKeys.ATTEMPT_SUCCEEDED: lambda _t, _ctx: False,
-                ContextKeys.SUBTASKS: lambda _t, _ctx: ["x"],
-                ContextKeys.OPERATOR: lambda _t, _ctx: "AND",
-            },
-            responses={
-                "attempt": "Attempt reply text.",
-                "assess": "Assess reply text.",
-                "decompose": "Decompose reply text.",
-                "combine": "Combined final reply.",
-            },
-        )
-        agent = self._closing(
-            "adapt", stop_at, max_iterations=10, max_depth=1, llm_interface=llm
-        )
-        result = agent.run(_SILENT_TASK)
+                llm = _TurnAwareLLM(
+                    {
+                        ContextKeys.ATTEMPT_RESULT: lambda _t, _ctx: "",
+                        ContextKeys.ATTEMPT_SUCCEEDED: lambda _t, _ctx: False,
+                        ContextKeys.SUBTASKS: lambda _t, _ctx: ["x"],
+                        ContextKeys.OPERATOR: lambda _t, _ctx: "AND",
+                    },
+                    responses={
+                        "attempt": "Attempt reply text.",
+                        "assess": "Assess reply text.",
+                        "decompose": "Decompose reply text.",
+                        "combine": "Combined final reply.",
+                    },
+                )
+                agent = self._closing(
+                    "adapt", stop_at, max_iterations=10, max_depth=1, llm_interface=llm
+                )
+                result = agent.run(_SILENT_TASK)
 
-        assert result.answer == ErrorMessages.NO_ANSWER
-        assert result.success is False
-        assert result.detail["stop_reason"] == "ended"
-        assert not llm.calls("generate_response")
+                assert result.answer == ErrorMessages.NO_ANSWER
+                assert result.success is False
+                assert result.detail["stop_reason"] == "ended"
+                assert not llm.calls("generate_response")
 
 
 def _no_trace_run_requests(pattern: str) -> tuple[PromptGroundedLLM, dict]:
@@ -2502,22 +2518,24 @@ class TestNarrowedPlannerFields:
     whole context (``agent_trace`` included) are explicit typed configs whose
     prompts show the task, the values they judge and the caller's keys."""
 
-    @pytest.mark.parametrize("pattern", list(_NARROWED_FIELDS))
-    def test_field_prompts_exclude_agent_trace(self, pattern):
-        llm, hint = _no_trace_run_requests(pattern)
+    def test_field_prompts_exclude_agent_trace(self, subtests):
+        for pattern in list(_NARROWED_FIELDS):
+            with subtests.test(pattern=pattern):
+                llm, hint = _no_trace_run_requests(pattern)
 
-        for name in _NARROWED_FIELDS[pattern]:
-            requests = _field_requests(llm, name)
-            assert requests, name
-            for request in requests:
-                assert ContextKeys.AGENT_TRACE not in (request.context or {}), name
-                assert ContextKeys.TASK in request.context, name
-                if pattern != "debate":
-                    assert request.context.get("audience") == hint["audience"]
+                for name in _NARROWED_FIELDS[pattern]:
+                    requests = _field_requests(llm, name)
+                    assert requests, name
+                    for request in requests:
+                        assert ContextKeys.AGENT_TRACE not in (request.context or {}), (
+                            name
+                        )
+                        assert ContextKeys.TASK in request.context, name
+                        if pattern != "debate":
+                            assert request.context.get("audience") == hint["audience"]
 
-    @pytest.mark.parametrize(
-        ("builder", "state", "field", "field_type"),
-        [
+    def test_builders_declare_typed_narrowed_configs(self, subtests):
+        for builder, state, field, field_type in [
             ("orchestrator", "orchestrate", ContextKeys.SUBTASKS, "any"),
             ("orchestrator", "collect", ContextKeys.ALL_COLLECTED, "bool"),
             ("adapt", "attempt", ContextKeys.ATTEMPT_RESULT, "str"),
@@ -2525,26 +2543,28 @@ class TestNarrowedPlannerFields:
             ("adapt", "decompose", ContextKeys.SUBTASKS, "list"),
             ("rewoo", "plan_all", ContextKeys.PLAN_BLUEPRINT, "list"),
             ("debate", "judge", ContextKeys.CONSENSUS_REACHED, "bool"),
-        ],
-    )
-    def test_builders_declare_typed_narrowed_configs(
-        self, builder, state, field, field_type
-    ):
-        from tests import pattern_fsms as pf
+        ]:
+            with subtests.test(
+                builder=builder, state=state, field=field, field_type=field_type
+            ):
+                from tests import pattern_fsms as pf
 
-        fsm = {
-            "orchestrator": lambda: pf.build_orchestrator_fsm(),
-            "adapt": lambda: pf.build_adapt_fsm(),
-            "rewoo": lambda: pf.build_rewoo_fsm(_rewoo_registry([]), "t"),
-            "debate": lambda: pf.build_debate_fsm(),
-        }[builder]()
-        configs = {
-            c["field_name"]: c for c in fsm["states"][state]["field_extractions"]
-        }
+                fsm = {
+                    "orchestrator": lambda: pf.build_orchestrator_fsm(),
+                    "adapt": lambda: pf.build_adapt_fsm(),
+                    "rewoo": lambda: pf.build_rewoo_fsm(_rewoo_registry([]), "t"),
+                    "debate": lambda: pf.build_debate_fsm(),
+                }[builder]()
+                configs = {
+                    c["field_name"]: c
+                    for c in fsm["states"][state]["field_extractions"]
+                }
 
-        assert configs[field]["field_type"] == field_type
-        assert ContextKeys.AGENT_TRACE not in configs[field]["context_keys"]
-        assert ContextKeys.SKIPPED_SUBTASKS not in configs[field]["context_keys"]
+                assert configs[field]["field_type"] == field_type
+                assert ContextKeys.AGENT_TRACE not in configs[field]["context_keys"]
+                assert (
+                    ContextKeys.SKIPPED_SUBTASKS not in configs[field]["context_keys"]
+                )
 
 
 def _field_instructions(fsm: dict, state: str) -> dict[str, str]:
@@ -2655,24 +2675,25 @@ class TestSwarmHandoff:
 
         assert c.calls[0][1]["handoff_message"] == "b answer"
 
-    @pytest.mark.parametrize("max_handoffs", [0, 1, 2, 3])
-    def test_max_handoffs_allows_exactly_n(self, max_handoffs):
-        from fsm_llm.agents.swarm import SwarmAgent
+    def test_max_handoffs_allows_exactly_n(self, subtests):
+        for max_handoffs in [0, 1, 2, 3]:
+            with subtests.test(max_handoffs=max_handoffs):
+                from fsm_llm.agents.swarm import SwarmAgent
 
-        a = _RecordingNode("a", {"next_agent": "b"})
-        b = _RecordingNode("b", {"next_agent": "a"})
-        result = SwarmAgent(
-            agents={"a": a, "b": b},  # type: ignore[dict-item]
-            entry_agent="a",
-            max_handoffs=max_handoffs,
-        ).run("t")
+                a = _RecordingNode("a", {"next_agent": "b"})
+                b = _RecordingNode("b", {"next_agent": "a"})
+                result = SwarmAgent(
+                    agents={"a": a, "b": b},  # type: ignore[dict-item]
+                    entry_agent="a",
+                    max_handoffs=max_handoffs,
+                ).run("t")
 
-        assert result.outputs["_swarm_handoff_count"] == max_handoffs
-        assert len(a.calls) + len(b.calls) == max_handoffs + 1
-        assert (result.success, result.detail["stop_reason"]) == (
-            False,
-            "max_iterations",
-        )
+                assert result.outputs["_swarm_handoff_count"] == max_handoffs
+                assert len(a.calls) + len(b.calls) == max_handoffs + 1
+                assert (result.success, result.detail["stop_reason"]) == (
+                    False,
+                    "max_iterations",
+                )
 
     def test_budget_not_spent_when_the_chain_ends(self):
         from fsm_llm.agents.swarm import SwarmAgent
@@ -2871,13 +2892,17 @@ class TestSuccessReflectsWhoConcluded:
             llm_interface=_TurnAwareLLM({ContextKeys.GENERATED_OUTPUT: _haiku_output}),
         ).run("Write a haiku about rain")
 
-    @pytest.mark.parametrize("max_iterations", [3, 4, 5])
-    def test_evalopt_pass_on_the_limiter_round_is_success(self, max_iterations):
-        result = self._evalopt(max_iterations)
+    def test_evalopt_pass_on_the_limiter_round_is_success(self, subtests):
+        for max_iterations in [3, 4, 5]:
+            with subtests.test(max_iterations=max_iterations):
+                result = self._evalopt(max_iterations)
 
-        assert result.answer == "HAIKU-2"
-        assert result.outputs[ContextKeys.EVALUATION_RESULT]["passed"] is True
-        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
+                assert result.answer == "HAIKU-2"
+                assert result.outputs[ContextKeys.EVALUATION_RESULT]["passed"] is True
+                assert (result.success, result.detail["stop_reason"]) == (
+                    True,
+                    "answered",
+                )
 
     def test_evalopt_budget_forced_failing_output_is_forced_pass(self):
         result = self._evalopt(2)
@@ -2956,44 +2981,55 @@ class TestSuccessReflectsWhoConcluded:
         ).run("What is the capital of France?")
         return runs, result
 
-    @pytest.mark.parametrize("pattern", ["react", "reasoning_react"])
-    @pytest.mark.parametrize("max_iterations", [1, 2])
-    def test_model_conclusion_on_the_last_think_turn_is_success(
-        self, pattern, max_iterations
-    ):
-        runs, result = self._react_family(pattern, _REACT_FACTS, max_iterations)
+    def test_model_conclusion_on_the_last_think_turn_is_success(self, subtests):
+        for pattern in ["react", "reasoning_react"]:
+            for max_iterations in [1, 2]:
+                with subtests.test(pattern=pattern, max_iterations=max_iterations):
+                    runs, result = self._react_family(
+                        pattern, _REACT_FACTS, max_iterations
+                    )
 
-        assert runs == ["capital of France"]
-        assert result.outputs[ContextKeys.SHOULD_TERMINATE] is True
-        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
+                    assert runs == ["capital of France"]
+                    assert result.outputs[ContextKeys.SHOULD_TERMINATE] is True
+                    assert (result.success, result.detail["stop_reason"]) == (
+                        True,
+                        "answered",
+                    )
 
-    @pytest.mark.parametrize("pattern", ["react", "reasoning_react"])
-    @pytest.mark.parametrize("max_iterations", [1, 2, 3])
-    def test_limiter_forced_conclusion_is_still_max_iterations(
-        self, pattern, max_iterations
-    ):
-        runs, result = self._react_family(pattern, _NO_TERMINATE, max_iterations)
+    def test_limiter_forced_conclusion_is_still_max_iterations(self, subtests):
+        for pattern in ["react", "reasoning_react"]:
+            for max_iterations in [1, 2, 3]:
+                with subtests.test(pattern=pattern, max_iterations=max_iterations):
+                    runs, result = self._react_family(
+                        pattern, _NO_TERMINATE, max_iterations
+                    )
 
-        assert runs
-        assert result.answer
-        assert (result.success, result.detail["stop_reason"]) == (
-            False,
-            "max_iterations",
-        )
+                    assert runs
+                    assert result.answer
+                    assert (result.success, result.detail["stop_reason"]) == (
+                        False,
+                        "max_iterations",
+                    )
 
-    @pytest.mark.parametrize(
-        ("max_iterations", "tool_turns", "think_turns"),
-        [(1, 1, 2), (2, 1, 2), (3, 2, 3)],
-    )
-    def test_documented_react_budget_counts(
-        self, max_iterations, tool_turns, think_turns
-    ):
-        # D-028 as documented: N >= 2 gives N think turns and N - 1 tool
-        # turns; N = 1 behaves like N = 2.
-        runs, result = self._react_family("react", _NO_TERMINATE, max_iterations)
+    def test_documented_react_budget_counts(self, subtests):
+        for max_iterations, tool_turns, think_turns in [
+            (1, 1, 2),
+            (2, 1, 2),
+            (3, 2, 3),
+        ]:
+            with subtests.test(
+                max_iterations=max_iterations,
+                tool_turns=tool_turns,
+                think_turns=think_turns,
+            ):
+                # D-028 as documented: N >= 2 gives N think turns and N - 1 tool
+                # turns; N = 1 behaves like N = 2.
+                runs, result = self._react_family(
+                    "react", _NO_TERMINATE, max_iterations
+                )
 
-        assert len(runs) == tool_turns
-        assert result.outputs[ContextKeys.ITERATION_COUNT] == think_turns
+                assert len(runs) == tool_turns
+                assert result.outputs[ContextKeys.ITERATION_COUNT] == think_turns
 
     # -- Debate: a forced consensus is forced; the success key survives --
 

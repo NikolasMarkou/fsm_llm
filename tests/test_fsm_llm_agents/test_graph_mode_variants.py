@@ -607,19 +607,20 @@ class TestStopReasons:
         "reflexion_timed_out_tool": ("answered", "ok"),
     }
 
-    @pytest.mark.parametrize("name", sorted(runs.GRAPH_ROWS))
-    def test_every_row_ends_as_the_table_says_on_both_paths(self, name):
-        graph = runs.run_pattern_graph_case(name)["result"]
-        handler = hf.cell("rows", name)["result"]
-        want_reason, want_status = self._TABLE[name]
-        assert (graph.detail["stop_reason"], graph.status.value) == (
-            want_reason,
-            want_status,
-        )
-        assert (handler["stop_reason"], handler["status"]) == (
-            want_reason,
-            want_status,
-        )
+    def test_every_row_ends_as_the_table_says_on_both_paths(self, subtests):
+        for name in sorted(runs.GRAPH_ROWS):
+            with subtests.test(name=name):
+                graph = runs.run_pattern_graph_case(name)["result"]
+                handler = hf.cell("rows", name)["result"]
+                want_reason, want_status = self._TABLE[name]
+                assert (graph.detail["stop_reason"], graph.status.value) == (
+                    want_reason,
+                    want_status,
+                )
+                assert (handler["stop_reason"], handler["status"]) == (
+                    want_reason,
+                    want_status,
+                )
 
     def test_the_table_covers_every_row(self):
         assert set(self._TABLE) == set(runs.GRAPH_ROWS)

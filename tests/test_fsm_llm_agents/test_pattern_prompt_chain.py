@@ -221,23 +221,22 @@ class TestOperatorTextStaysText:
         assert list(fsm["states"]) == ["step_0", "step_1", "gate_0", "output"]
         FSMDefinition(**fsm)
 
-    @pytest.mark.parametrize(
-        "name", ["output", "step_1", "gate_0", "chain_gate_0", "a b/c.d", "é"]
-    )
-    def test_a_name_that_looks_like_an_id_or_is_none_changes_no_state(self, name):
-        gate = _Gate()
-        chain = [_step(0, gate, name=name), _step(1, gate, name=name)]
+    def test_a_name_that_looks_like_an_id_or_is_none_changes_no_state(self, subtests):
+        for name in ["output", "step_1", "gate_0", "chain_gate_0", "a b/c.d", "é"]:
+            with subtests.test(name=name):
+                gate = _Gate()
+                chain = [_step(0, gate, name=name), _step(1, gate, name=name)]
 
-        result, _ = _run(chain)
+                result, _ = _run(chain)
 
-        assert result.success and len(gate.seen) == 2
-        assert list(_fsm(_agent(chain))["states"]) == [
-            "step_0",
-            "step_1",
-            "gate_0",
-            "gate_1",
-            "output",
-        ]
+                assert result.success and len(gate.seen) == 2
+                assert list(_fsm(_agent(chain))["states"]) == [
+                    "step_0",
+                    "step_1",
+                    "gate_0",
+                    "gate_1",
+                    "output",
+                ]
 
     def test_a_step_over_the_text_cap_and_a_chain_over_the_step_cap_are_refused(self):
         long_step = _step(0, extraction_instructions="x" * 10_001)
@@ -249,23 +248,26 @@ class TestOperatorTextStaysText:
 
 
 class TestTheGate:
-    @pytest.mark.parametrize("failing", [0, 1, 2])
-    def test_a_false_gate_stops_at_its_step_and_ships_its_result(self, failing):
-        gates = [_Gate(i != failing) for i in range(3)]
+    def test_a_false_gate_stops_at_its_step_and_ships_its_result(self, subtests):
+        for failing in [0, 1, 2]:
+            with subtests.test(failing=failing):
+                gates = [_Gate(i != failing) for i in range(3)]
 
-        result, _ = _run([_step(i, g) for i, g in enumerate(gates)])
+                result, _ = _run([_step(i, g) for i, g in enumerate(gates)])
 
-        assert (result.success, result.detail["stop_reason"]) == (
-            False,
-            StopReason.GATE_FAILED,
-        )
-        assert result.answer == f"result-{failing + 1}"
-        assert [len(g.seen) for g in gates] == [int(i <= failing) for i in range(3)]
-        assert result.outputs[ContextKeys.CHAIN_RESULTS] == [
-            f"result-{n}" for n in range(1, failing + 2)
-        ]
-        assert result.outputs[ContextKeys.CHAIN_STEP_RESULT] == result.answer
-        assert result.outputs[ContextKeys.GATE_PASSED] is False
+                assert (result.success, result.detail["stop_reason"]) == (
+                    False,
+                    StopReason.GATE_FAILED,
+                )
+                assert result.answer == f"result-{failing + 1}"
+                assert [len(g.seen) for g in gates] == [
+                    int(i <= failing) for i in range(3)
+                ]
+                assert result.outputs[ContextKeys.CHAIN_RESULTS] == [
+                    f"result-{n}" for n in range(1, failing + 2)
+                ]
+                assert result.outputs[ContextKeys.CHAIN_STEP_RESULT] == result.answer
+                assert result.outputs[ContextKeys.GATE_PASSED] is False
 
     def test_a_raising_gate_records_nothing_and_the_next_step_reuses_the_result(self):
         """D-012: the behaviour of the handler path, kept as it was."""
@@ -296,38 +298,40 @@ class TestTheGate:
         assert result.success
         assert ContextKeys.GATE_PASSED not in result.outputs
 
-    @pytest.mark.parametrize(
-        "verdict,recorded",
-        [
-            (True, True),
-            ("yes", "yes"),
-            ("x" * 5000, "x" * 1000),
-            ([1], [1]),
-            (1, 1),
-            (object(), True),
-            (float("inf"), True),
-        ],
-        ids=["true", "text", "long", "list", "int", "object", "inf"],
-    )
-    def test_the_verdict_is_recorded_as_returned_when_it_is_small_json(
-        self, verdict, recorded
-    ):
-        result, _ = _run([_step(0, _Gate(verdict))])
+    def test_the_verdict_is_recorded_as_returned_when_it_is_small_json(self, subtests):
+        for case_id, (verdict, recorded) in zip(
+            ["true", "text", "long", "list", "int", "object", "inf"],
+            [
+                (True, True),
+                ("yes", "yes"),
+                ("x" * 5000, "x" * 1000),
+                ([1], [1]),
+                (1, 1),
+                (object(), True),
+                (float("inf"), True),
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, verdict=verdict, recorded=recorded):
+                result, _ = _run([_step(0, _Gate(verdict))])
 
-        assert result.success
-        assert result.outputs[ContextKeys.GATE_PASSED] == recorded
+                assert result.success
+                assert result.outputs[ContextKeys.GATE_PASSED] == recorded
 
-    @pytest.mark.parametrize("n", [1, 2, 20])
-    def test_every_step_gated_runs_every_gate_once_within_the_ceiling(self, n):
-        gate = _Gate()
+    def test_every_step_gated_runs_every_gate_once_within_the_ceiling(self, subtests):
+        for n in [1, 2, 20]:
+            with subtests.test(n=n):
+                gate = _Gate()
 
-        result, model = _run([_step(i, gate) for i in range(n)])
+                result, model = _run([_step(i, gate) for i in range(n)])
 
-        assert result.success and len(gate.seen) == n
-        assert model.counts["chain_step_result"] == n
-        assert load_envelope("prompt_chain").body.run.step_budget == 2
-        # three core steps per gated chain step (the step, then the gate decides and leaves)
-        assert _agent([_step(i) for i in range(n)])._step_ceiling(3 * n) >= 3 * n
+                assert result.success and len(gate.seen) == n
+                assert model.counts["chain_step_result"] == n
+                assert load_envelope("prompt_chain").body.run.step_budget == 2
+                # three core steps per gated chain step (the step, then the gate decides and leaves)
+                assert (
+                    _agent([_step(i) for i in range(n)])._step_ceiling(3 * n) >= 3 * n
+                )
 
 
 class TestTheAnswerOfAGatedLastStepThatWasCut:
@@ -420,16 +424,22 @@ class TestWhatAGateIsHanded:
 
 
 class TestHandlerTimeoutOfAGate:
-    @pytest.mark.parametrize("limit", [None, float("inf"), 1e20, 10**400, 30])
-    def test_no_limit_and_a_limit_past_what_a_wait_takes_apply_the_verdict(self, limit):
-        result, _ = _run([_step(0, _Gate(False))], handler_timeout=limit)
+    def test_no_limit_and_a_limit_past_what_a_wait_takes_apply_the_verdict(
+        self, subtests
+    ):
+        for limit in [None, float("inf"), 1e20, 10**400, 30]:
+            with subtests.test(limit=limit):
+                result, _ = _run([_step(0, _Gate(False))], handler_timeout=limit)
 
-        assert result.detail["stop_reason"] == StopReason.GATE_FAILED
+                assert result.detail["stop_reason"] == StopReason.GATE_FAILED
 
-    @pytest.mark.parametrize("limit", [0, -1, float("nan"), True, "5"])
-    def test_a_limit_that_is_no_positive_number_is_refused_at_construction(self, limit):
-        with pytest.raises(AgentError, match="handler_timeout"):
-            _agent([_step(0, _Gate())], handler_timeout=limit)
+    def test_a_limit_that_is_no_positive_number_is_refused_at_construction(
+        self, subtests
+    ):
+        for limit in [0, -1, float("nan"), True, "5"]:
+            with subtests.test(limit=limit):
+                with pytest.raises(AgentError, match="handler_timeout"):
+                    _agent([_step(0, _Gate())], handler_timeout=limit)
 
 
 class TestTheModelCannotReachAGate:
@@ -442,20 +452,18 @@ class TestTheModelCannotReachAGate:
         assert "chain_gate" not in _sent(model)
         assert tool_calls(result) == []
 
-    @pytest.mark.parametrize(
-        "said",
-        [
+    def test_a_model_naming_the_tool_changes_nothing(self, subtests):
+        for said in [
             "chain_gate_0",
             {"target": "chain_gate_0", "call_result": {"status": "ok"}},
             ["chain_gate_1"],
-        ],
-    )
-    def test_a_model_naming_the_tool_changes_nothing(self, said):
-        gate = _Gate()
+        ]:
+            with subtests.test(said=said):
+                gate = _Gate()
 
-        result, _ = _run([_step(0, gate), _step(1)], _Model([said, said]))
+                result, _ = _run([_step(0, gate), _step(1)], _Model([said, said]))
 
-        assert len(gate.seen) == 1 and tool_calls(result) == []
+                assert len(gate.seen) == 1 and tool_calls(result) == []
 
     def test_the_registry_is_its_own_and_new_for_every_api(self):
         agent = _agent([_step(0, _Gate()), _step(1), _step(2, _Gate())])

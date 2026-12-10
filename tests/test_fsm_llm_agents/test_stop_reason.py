@@ -47,14 +47,15 @@ class TestStopReasonIsAnEnum:
         assert issubclass(StopReason, str) and issubclass(StopReason, Enum)
         assert [m.name for m in StopReason] == [n for n, _, _ in OLD_TABLE]
 
-    @pytest.mark.parametrize(("name", "wire", "_ok"), OLD_TABLE)
-    def test_every_member_keeps_its_wire_string(self, name, wire, _ok):
-        member = StopReason[name]
-        assert member.value == wire
-        assert member == wire
-        assert hash(member) == hash(wire)
-        assert StopReason.from_string(wire) is member
-        assert StopReason.from_string(member) is member
+    def test_every_member_keeps_its_wire_string(self, subtests):
+        for name, wire, _ok in OLD_TABLE:
+            with subtests.test(name=name, wire=wire, _ok=_ok):
+                member = StopReason[name]
+                assert member.value == wire
+                assert member == wire
+                assert hash(member) == hash(wire)
+                assert StopReason.from_string(wire) is member
+                assert StopReason.from_string(member) is member
 
     def test_from_string_refuses_unknown_values(self):
         with pytest.raises(ValueError, match="stop_reason"):
@@ -70,24 +71,24 @@ class TestStopReasonIsAnEnum:
 
 
 class TestSuccessIsDerivedFromStatus:
-    @pytest.mark.parametrize(("name", "wire", "old_success"), OLD_TABLE)
-    def test_success_equals_status_ok_with_the_old_truth_table(
-        self, name, wire, old_success
-    ):
-        status, reason = status_of_stop_reason(StopReason[name])
-        run = RunResult(
-            status=status, reason=reason, detail={"stop_reason": StopReason[name].value}
-        )
-        assert run.success is old_success
-        assert run.success == (run.status is Status.OK)
-        assert (status, reason) == status_of_stop_reason(wire)
+    def test_success_equals_status_ok_with_the_old_truth_table(self, subtests):
+        for name, wire, old_success in OLD_TABLE:
+            with subtests.test(name=name, wire=wire, old_success=old_success):
+                status, reason = status_of_stop_reason(StopReason[name])
+                run = RunResult(
+                    status=status,
+                    reason=reason,
+                    detail={"stop_reason": StopReason[name].value},
+                )
+                assert run.success is old_success
+                assert run.success == (run.status is Status.OK)
+                assert (status, reason) == status_of_stop_reason(wire)
 
-    @pytest.mark.parametrize(("name", "wire", "_ok"), OLD_TABLE)
-    def test_a_wire_string_is_a_member_and_dumps_as_the_wire_string(
-        self, name, wire, _ok
-    ):
-        assert StopReason.from_string(wire) is StopReason[name]
-        assert json.dumps({"s": StopReason[name]}) == json.dumps({"s": wire})
+    def test_a_wire_string_is_a_member_and_dumps_as_the_wire_string(self, subtests):
+        for name, wire, _ok in OLD_TABLE:
+            with subtests.test(name=name, wire=wire, _ok=_ok):
+                assert StopReason.from_string(wire) is StopReason[name]
+                assert json.dumps({"s": StopReason[name]}) == json.dumps({"s": wire})
 
     def test_the_budget_stop_carries_the_budget_reason(self):
         status, reason = status_of_stop_reason(StopReason.MAX_ITERATIONS)
@@ -116,13 +117,14 @@ class TestAPeerStopReasonStaysText:
     def _tool() -> RemoteAgentTool:
         return RemoteAgentTool(url="http://agent.test", name="peer", description="d")
 
-    @pytest.mark.parametrize("stop", ["max_iterations", "brand_new_reason", None, 7])
-    def test_the_peer_text_goes_to_detail_with_status_from_the_flag(self, stop):
-        body = {"answer": "x", "success": False, "stop_reason": stop}
-        run = self._tool()._run_result(body)
-        assert run.status is Status.FAILED
-        assert run.detail["stop_reason"] == stop
-        assert run.answer == "x"
+    def test_the_peer_text_goes_to_detail_with_status_from_the_flag(self, subtests):
+        for stop in ["max_iterations", "brand_new_reason", None, 7]:
+            with subtests.test(stop=stop):
+                body = {"answer": "x", "success": False, "stop_reason": stop}
+                run = self._tool()._run_result(body)
+                assert run.status is Status.FAILED
+                assert run.detail["stop_reason"] == stop
+                assert run.answer == "x"
 
     def test_a_successful_peer_is_ok_and_a_missing_flag_counts_as_success(self):
         ok = self._tool()._run_result(

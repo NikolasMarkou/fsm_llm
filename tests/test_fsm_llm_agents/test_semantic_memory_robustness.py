@@ -431,9 +431,10 @@ class TestSearchWithANonPositiveK:
             store.add(text)
         return store
 
-    @pytest.mark.parametrize("k", [-1, -5, 0])
-    def test_k_below_one_returns_nothing(self, k):
-        assert self._store().search("aaa", k=k) == []
+    def test_k_below_one_returns_nothing(self, subtests):
+        for k in [-1, -5, 0]:
+            with subtests.test(k=k):
+                assert self._store().search("aaa", k=k) == []
 
     def test_a_positive_k_is_unchanged(self):
         assert len(self._store().search("aaa", k=2)) == 2

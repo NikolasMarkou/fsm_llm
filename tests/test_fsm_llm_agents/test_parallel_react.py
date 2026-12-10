@@ -60,10 +60,11 @@ class TestConstruction:
         with pytest.raises(Exception):
             Agent("parallel_react", ToolRegistry())
 
-    @pytest.mark.parametrize("bad", [0, -1, 33, True, 1.5])
-    def test_invalid_max_parallel(self, bad):
-        with pytest.raises(Exception):
-            Agent("parallel_react", _registry(), max_parallel=bad)
+    def test_invalid_max_parallel(self, subtests):
+        for bad in [0, -1, 33, True, 1.5]:
+            with subtests.test(bad=bad):
+                with pytest.raises(Exception):
+                    Agent("parallel_react", _registry(), max_parallel=bad)
 
     def test_fsm_is_valid(self):
         fsm = pattern_fsm(
@@ -180,10 +181,11 @@ class TestRecordBatch:
         )
         assert len(out[ContextKeys.OBSERVATIONS]) == 1
 
-    @pytest.mark.parametrize("bad", [None, "x", 3, {"a": 1}])
-    def test_junk_never_raises(self, bad):
-        out = record_batch({"batch": bad, "batch_results": bad})
-        assert out[ContextKeys.OBSERVATIONS] == [] and out["batch_steps"] == []
+    def test_junk_never_raises(self, subtests):
+        for bad in [None, "x", 3, {"a": 1}]:
+            with subtests.test(bad=bad):
+                out = record_batch({"batch": bad, "batch_results": bad})
+                assert out[ContextKeys.OBSERVATIONS] == [] and out["batch_steps"] == []
 
 
 class _BatchLLM(LLMInterface):
@@ -403,36 +405,41 @@ class TestConcludeNeedsEvidence:
         assert passes({**terminate, ContextKeys.OBSERVATION_COUNT: 1})
         assert passes({**terminate, ContextKeys.MAX_ITERATIONS_REACHED: True})
 
-    @pytest.mark.parametrize("verdict", [1, "true", "yes", [True]])
-    def test_the_conclude_edge_needs_a_strict_true_verdict(self, verdict):
+    def test_the_conclude_edge_needs_a_strict_true_verdict(self, subtests):
         """``concluded_on_evidence`` of the handler loop: a model-written value that merely looks true
         (a string, a number) never concludes the run."""
-        fsm = pattern_fsm(load_envelope("parallel_react"), tools=_registry())
-        edge = next(
-            t
-            for t in fsm["states"]["think"]["transitions"]
-            if t["target_state"] == "conclude"
-        )
-        ctx = {ContextKeys.SHOULD_TERMINATE: verdict, ContextKeys.OBSERVATION_COUNT: 1}
-        assert not all(
-            bool(evaluate_logic(c["logic"], ctx)) for c in edge["conditions"]
-        )
+        for verdict in [1, "true", "yes", [True]]:
+            with subtests.test(verdict=verdict):
+                fsm = pattern_fsm(load_envelope("parallel_react"), tools=_registry())
+                edge = next(
+                    t
+                    for t in fsm["states"]["think"]["transitions"]
+                    if t["target_state"] == "conclude"
+                )
+                ctx = {
+                    ContextKeys.SHOULD_TERMINATE: verdict,
+                    ContextKeys.OBSERVATION_COUNT: 1,
+                }
+                assert not all(
+                    bool(evaluate_logic(c["logic"], ctx)) for c in edge["conditions"]
+                )
 
-    @pytest.mark.parametrize("count", [0, -1, None])
-    def test_the_conclude_edge_needs_an_observation(self, count):
-        fsm = pattern_fsm(load_envelope("parallel_react"), tools=_registry())
-        edge = next(
-            t
-            for t in fsm["states"]["think"]["transitions"]
-            if t["target_state"] == "conclude"
-        )
-        ctx = {
-            ContextKeys.SHOULD_TERMINATE: True,
-            ContextKeys.OBSERVATION_COUNT: count,
-        }
-        assert not all(
-            bool(evaluate_logic(c["logic"], ctx)) for c in edge["conditions"]
-        )
+    def test_the_conclude_edge_needs_an_observation(self, subtests):
+        for count in [0, -1, None]:
+            with subtests.test(count=count):
+                fsm = pattern_fsm(load_envelope("parallel_react"), tools=_registry())
+                edge = next(
+                    t
+                    for t in fsm["states"]["think"]["transitions"]
+                    if t["target_state"] == "conclude"
+                )
+                ctx = {
+                    ContextKeys.SHOULD_TERMINATE: True,
+                    ContextKeys.OBSERVATION_COUNT: count,
+                }
+                assert not all(
+                    bool(evaluate_logic(c["logic"], ctx)) for c in edge["conditions"]
+                )
 
     def test_the_iteration_limit_stops_the_run_with_the_tools_that_ran(self):
         """A limit of N gives N think turns and N - 1 tool turns, and no tool runs after the flag."""

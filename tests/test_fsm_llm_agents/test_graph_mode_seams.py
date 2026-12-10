@@ -455,12 +455,13 @@ class TestStepCeilingOfAGraphDocument:
         assert ceiling == GRAPH_STEPS_PER_ITERATION * 5 + GRAPH_STEP_MARGIN == 56
         assert "GRAPH_STEPS_PER_ITERATION" in formula
 
-    @pytest.mark.parametrize("per_iteration", [1, 3, 8, 40])
-    def test_a_document_value_is_steps_per_iteration(self, per_iteration):
-        ceiling, formula = graph_step_ceiling(5, per_iteration)
+    def test_a_document_value_is_steps_per_iteration(self, subtests):
+        for per_iteration in [1, 3, 8, 40]:
+            with subtests.test(per_iteration=per_iteration):
+                ceiling, formula = graph_step_ceiling(5, per_iteration)
 
-        assert ceiling == per_iteration * 5 + GRAPH_STEP_MARGIN
-        assert "step_budget" in formula and str(per_iteration) in formula
+                assert ceiling == per_iteration * 5 + GRAPH_STEP_MARGIN
+                assert "step_budget" in formula and str(per_iteration) in formula
 
     def test_the_agent_reads_step_budget_of_a_graph_document(self):
         agent = _agent(_react_doc(step_budget=3))
@@ -473,16 +474,17 @@ class TestStepCeilingOfAGraphDocument:
 
         assert agent._step_ceiling(5) == graph_step_ceiling(5)[0]
 
-    @pytest.mark.parametrize("per_iteration", [3, 8, 40])
     def test_a_larger_value_lets_the_same_run_end_by_its_own_iteration_rule(
-        self, per_iteration
+        self, subtests
     ):
-        model = runs.ScriptedModel(terminate_at=None, pass_at=None)
-        agent = _agent(_react_doc(step_budget=per_iteration), model=model)
+        for per_iteration in [3, 8, 40]:
+            with subtests.test(per_iteration=per_iteration):
+                model = runs.ScriptedModel(terminate_at=None, pass_at=None)
+                agent = _agent(_react_doc(step_budget=per_iteration), model=model)
 
-        result = agent.run(runs._TASK)
+                result = agent.run(runs._TASK)
 
-        assert result.detail["stop_reason"] == StopReason.MAX_ITERATIONS
+                assert result.detail["stop_reason"] == StopReason.MAX_ITERATIONS
 
     def test_a_healthy_run_fits_a_one_step_iteration_document(self):
         agent = _agent(_react_doc(step_budget=1))

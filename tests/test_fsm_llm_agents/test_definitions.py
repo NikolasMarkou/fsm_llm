@@ -58,9 +58,8 @@ class TestToolDefinitionNameCharset:
     only capped the length would still accept Unicode.
     """
 
-    @pytest.mark.parametrize(
-        "name",
-        [
+    def test_rejects_non_ascii_and_malformed_names(self, subtests):
+        for name in [
             "検索",  # CJK — accepted by the old str.isalnum() check (G-09)
             "ｆｕｌｌｗｉｄｔｈ１２３",  # fullwidth letters+digits (G-09)
             "café_lookup",  # Latin-1 accent (G-09)
@@ -68,15 +67,13 @@ class TestToolDefinitionNameCharset:
             "search\n",  # trailing newline must not slip past the end anchor
             "bad-name!",  # punctuation outside the charset
             "",  # empty: rejected before this step and still rejected
-        ],
-    )
-    def test_rejects_non_ascii_and_malformed_names(self, name):
-        with pytest.raises(ValueError, match="alphanumeric"):
-            ToolDefinition(name=name, description="d")
+        ]:
+            with subtests.test(name=name):
+                with pytest.raises(ValueError, match="alphanumeric"):
+                    ToolDefinition(name=name, description="d")
 
-    @pytest.mark.parametrize(
-        "name",
-        [
+    def test_accepts_ascii_names_the_providers_accept(self, subtests):
+        for name in [
             "web-search",  # hyphen: why core's ASCII_IDENTIFIER_PATTERN is wrong here
             "get_weather",
             "Tool123",
@@ -85,10 +82,9 @@ class TestToolDefinitionNameCharset:
             "trail-",  # trailing hyphen: deliberately allowed (spec-exact)
             "___",  # underscores only: LOOSENED vs the old check, see D-008
             "--",  # hyphens only: LOOSENED vs the old check, see D-008
-        ],
-    )
-    def test_accepts_ascii_names_the_providers_accept(self, name):
-        assert ToolDefinition(name=name, description="d").name == name
+        ]:
+            with subtests.test(name=name):
+                assert ToolDefinition(name=name, description="d").name == name
 
     def test_length_boundary_is_exactly_64_both_sides(self):
         """An off-by-one in the cap is invisible to a one-sided test."""
@@ -186,17 +182,19 @@ _NUMERIC_FIELDS = (
 class TestAgentSettingsNumericFields:
     """F-AM-06b: no bool and no non-finite float is a configured number."""
 
-    @pytest.mark.parametrize("field", _NUMERIC_FIELDS)
-    @pytest.mark.parametrize("value", [True, False])
-    def test_a_bool_is_refused_for_every_numeric_field(self, field, value):
-        with pytest.raises(ValueError, match="not a bool"):
-            _agent(**{field: value})
+    def test_a_bool_is_refused_for_every_numeric_field(self, subtests):
+        for field in _NUMERIC_FIELDS:
+            for value in [True, False]:
+                with subtests.test(field=field, value=value):
+                    with pytest.raises(ValueError, match="not a bool"):
+                        _agent(**{field: value})
 
-    @pytest.mark.parametrize("field", ["timeout_seconds", "temperature"])
-    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
-    def test_non_finite_floats_are_refused(self, field, value):
-        with pytest.raises(ValueError):
-            _agent(**{field: value})
+    def test_non_finite_floats_are_refused(self, subtests):
+        for field in ["timeout_seconds", "temperature"]:
+            for value in [float("nan"), float("inf"), float("-inf")]:
+                with subtests.test(field=field, value=value):
+                    with pytest.raises(ValueError):
+                        _agent(**{field: value})
 
     @pytest.mark.parametrize("field", ["timeout_seconds", "temperature"])
     def test_a_non_finite_digit_string_is_refused(self, field):
@@ -277,11 +275,12 @@ class TestAgentSettingsIntegerBound:
             _agent(**{field: big})
         assert len(str(info.value)) < 2000
 
-    @pytest.mark.parametrize("field", _INT_FIELDS)
-    def test_the_limit_itself_is_accepted_and_the_settings_have_a_repr(self, field):
-        agent = _agent(**{field: Defaults.MAX_INT_LIMIT})
-        assert getattr(agent.config, field) == Defaults.MAX_INT_LIMIT
-        assert field in repr(agent.config)
+    def test_the_limit_itself_is_accepted_and_the_settings_have_a_repr(self, subtests):
+        for field in _INT_FIELDS:
+            with subtests.test(field=field):
+                agent = _agent(**{field: Defaults.MAX_INT_LIMIT})
+                assert getattr(agent.config, field) == Defaults.MAX_INT_LIMIT
+                assert field in repr(agent.config)
 
     def test_a_huge_float_for_an_int_field_is_refused_too(self):
         with pytest.raises(ValueError):

@@ -172,27 +172,35 @@ _SHAPES = [
 
 
 class TestDefinition:
-    @pytest.mark.parametrize("options", _SHAPES)
-    def test_loads_and_validates_clean(self, options: dict[str, Any]) -> None:
-        fsm = build_native_fc_fsm(_schemas(), instructions=_SYSTEM_PROMPT, **options)
-        definition = FSMDefinition(**fsm)
-        assert definition.initial_state == _S.CALL_MODEL
-        result = FSMValidator(fsm).validate()
-        assert result.is_valid, result.errors
-        # the call states share one result key on purpose: each reads only its own record
-        assert all("also writes" in warning for warning in result.warnings)
+    def test_loads_and_validates_clean(self, subtests) -> None:
+        for param_set in _SHAPES:
+            (options,) = param_set.values
+            with subtests.test(msg=param_set.id, options=options):
+                fsm = build_native_fc_fsm(
+                    _schemas(), instructions=_SYSTEM_PROMPT, **options
+                )
+                definition = FSMDefinition(**fsm)
+                assert definition.initial_state == _S.CALL_MODEL
+                result = FSMValidator(fsm).validate()
+                assert result.is_valid, result.errors
+                # the call states share one result key on purpose: each reads only its own record
+                assert all("also writes" in warning for warning in result.warnings)
 
-    @pytest.mark.parametrize("options", _SHAPES)
-    def test_graph_export(self, options: dict[str, Any]) -> None:
-        fsm = build_native_fc_fsm(_schemas(), instructions=_SYSTEM_PROMPT, **options)
-        graph = build_fsm_graph(fsm)
-        assert graph.initial_state == _S.CALL_MODEL
-        assert {node.id for node in graph.nodes} == set(fsm["states"])
-        assert [n.id for n in graph.nodes if n.is_terminal] == [_S.CONCLUDE]
-        edges = {(e.source, e.target) for e in graph.edges}
-        assert (_S.CALL_MODEL, _S.RUN_TOOLS) in edges
-        assert (_S.RUN_TOOLS, _S.CALL_MODEL) in edges
-        assert to_mermaid(graph).startswith("stateDiagram-v2")
+    def test_graph_export(self, subtests) -> None:
+        for param_set in _SHAPES:
+            (options,) = param_set.values
+            with subtests.test(msg=param_set.id, options=options):
+                fsm = build_native_fc_fsm(
+                    _schemas(), instructions=_SYSTEM_PROMPT, **options
+                )
+                graph = build_fsm_graph(fsm)
+                assert graph.initial_state == _S.CALL_MODEL
+                assert {node.id for node in graph.nodes} == set(fsm["states"])
+                assert [n.id for n in graph.nodes if n.is_terminal] == [_S.CONCLUDE]
+                edges = {(e.source, e.target) for e in graph.edges}
+                assert (_S.CALL_MODEL, _S.RUN_TOOLS) in edges
+                assert (_S.RUN_TOOLS, _S.CALL_MODEL) in edges
+                assert to_mermaid(graph).startswith("stateDiagram-v2")
 
     def test_optional_states_exist_only_when_configured(self) -> None:
         assert set(build_native_fc_fsm(_schemas(), instructions="s")["states"]) == {
@@ -221,32 +229,36 @@ class TestDefinition:
         }
         assert _S.FORCE_FINAL not in targets
 
-    @pytest.mark.parametrize("options", _SHAPES)
-    def test_every_state_is_silent_and_priorities_are_distinct(
-        self, options: dict[str, Any]
-    ) -> None:
-        fsm = build_native_fc_fsm(_schemas(), instructions="s", **options)
-        for state in fsm["states"].values():
-            assert state["response_instructions"] == ""
-            priorities = [t.get("priority", 100) for t in state["transitions"]]
-            assert len(priorities) == len(set(priorities)), state["id"]
+    def test_every_state_is_silent_and_priorities_are_distinct(self, subtests) -> None:
+        for param_set in _SHAPES:
+            (options,) = param_set.values
+            with subtests.test(msg=param_set.id, options=options):
+                fsm = build_native_fc_fsm(_schemas(), instructions="s", **options)
+                for state in fsm["states"].values():
+                    assert state["response_instructions"] == ""
+                    priorities = [t.get("priority", 100) for t in state["transitions"]]
+                    assert len(priorities) == len(set(priorities)), state["id"]
 
-    @pytest.mark.parametrize("options", _SHAPES)
-    def test_no_state_can_block(self, options: dict[str, Any]) -> None:
+    def test_no_state_can_block(self, subtests) -> None:
         """A model turn leaves unconditionally; a call state's last edge reads only the
         call status, and a failed call goes to ``conclude``."""
-        fsm = build_native_fc_fsm(_schemas(), instructions="s", **options)
-        for state in fsm["states"].values():
-            if not state["transitions"]:
-                continue
-            last = max(state["transitions"], key=lambda t: t.get("priority", 100))
-            if "llm" in state:
-                assert not last.get("conditions"), state["id"]
-                continue
-            assert state["call"]["on_failure"] == _S.CONCLUDE
-            (condition,) = last["conditions"]
-            reads = json.dumps(condition["logic"])
-            assert reads.count('"var"') == 1 and '"call_result.status"' in reads
+        for param_set in _SHAPES:
+            (options,) = param_set.values
+            with subtests.test(msg=param_set.id, options=options):
+                fsm = build_native_fc_fsm(_schemas(), instructions="s", **options)
+                for state in fsm["states"].values():
+                    if not state["transitions"]:
+                        continue
+                    last = max(
+                        state["transitions"], key=lambda t: t.get("priority", 100)
+                    )
+                    if "llm" in state:
+                        assert not last.get("conditions"), state["id"]
+                        continue
+                    assert state["call"]["on_failure"] == _S.CONCLUDE
+                    (condition,) = last["conditions"]
+                    reads = json.dumps(condition["logic"])
+                    assert reads.count('"var"') == 1 and '"call_result.status"' in reads
 
     def test_llm_states_send_the_instructions_and_their_own_transcript(
         self,
@@ -397,22 +409,23 @@ class TestModelLoop:
         assert data[_K.ANSWER] == ""
         assert data[ContextKeys.FORCED_STOP_REASON] == StopReason.NO_RESULT
 
-    @pytest.mark.parametrize("turns", [1, 2, 3])
-    def test_loop_ends_exhausted_after_max_tool_turns(self, turns: int) -> None:
-        tools = _Tools()
-        llm = _ScriptedLLM(
-            *[tool_call_reply(("add", {"a": i, "b": 1})) for i in range(turns)]
-        )
-        api, conv_id, steps = _run(tools, llm, max_tool_turns=turns)
-        assert len(llm.requests) == turns
-        assert len(tools.log) == turns
-        # call_model, run_tools per turn; the last run_tools goes to conclude.
-        assert len(steps) == 2 * turns
-        assert steps[-1].state_after == _S.CONCLUDE
-        data = api.get_data(conv_id)
-        assert data[_K.LOOP_END] == NativeLoopEnd.EXHAUSTED
-        assert data[ContextKeys.FORCED_STOP_REASON] == StopReason.MAX_ITERATIONS
-        assert data[ContextKeys.ITERATION_COUNT] == turns
+    def test_loop_ends_exhausted_after_max_tool_turns(self, subtests) -> None:
+        for turns in [1, 2, 3]:
+            with subtests.test(turns=turns):
+                tools = _Tools()
+                llm = _ScriptedLLM(
+                    *[tool_call_reply(("add", {"a": i, "b": 1})) for i in range(turns)]
+                )
+                api, conv_id, steps = _run(tools, llm, max_tool_turns=turns)
+                assert len(llm.requests) == turns
+                assert len(tools.log) == turns
+                # call_model, run_tools per turn; the last run_tools goes to conclude.
+                assert len(steps) == 2 * turns
+                assert steps[-1].state_after == _S.CONCLUDE
+                data = api.get_data(conv_id)
+                assert data[_K.LOOP_END] == NativeLoopEnd.EXHAUSTED
+                assert data[ContextKeys.FORCED_STOP_REASON] == StopReason.MAX_ITERATIONS
+                assert data[ContextKeys.ITERATION_COUNT] == turns
 
     def test_caller_context_cannot_preset_the_run(self) -> None:
         """A planted result key would skip the first model turn; a planted
@@ -457,24 +470,22 @@ class TestRunTurn:
             parse_structured=None,
         )
 
-    @pytest.mark.parametrize(
-        "bad",
-        [
+    def test_one_unrunnable_call_runs_none_of_the_turn(self, subtests) -> None:
+        for bad in [
             {"id": "c2", "name": "add", "arguments": "[1, 2]"},
             {"id": "c2", "name": "add", "arguments": None},
             {"id": "c2", "name": "", "arguments": {}},
             "add",
-        ],
-    )
-    def test_one_unrunnable_call_runs_none_of_the_turn(self, bad: Any) -> None:
-        tools = _Tools()
-        good = {"id": "c1", "name": "lookup", "arguments": {"word": "x"}}
-        context = self._context(good, bad)
-        delta = self._turn(tools.registry, context)
-        assert tools.log == []
-        assert delta[_K.LOOP_END] == NativeLoopEnd.MALFORMED
-        assert delta[_K.TRANSCRIPT] == context[_K.TRANSCRIPT]
-        assert delta[_K.TRACE] == []
+        ]:
+            with subtests.test(bad=bad):
+                tools = _Tools()
+                good = {"id": "c1", "name": "lookup", "arguments": {"word": "x"}}
+                context = self._context(good, bad)
+                delta = self._turn(tools.registry, context)
+                assert tools.log == []
+                assert delta[_K.LOOP_END] == NativeLoopEnd.MALFORMED
+                assert delta[_K.TRANSCRIPT] == context[_K.TRANSCRIPT]
+                assert delta[_K.TRACE] == []
 
     def test_the_turn_limit_ends_the_loop(self) -> None:
         tools = _Tools()

@@ -13,8 +13,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
     ContextKeys,
@@ -554,16 +552,17 @@ class TestLastTurnCutOffReader:
         assert cut == record and cut is not record
         assert api.calls == ["c1/sub"]
 
-    @pytest.mark.parametrize(
-        "raw",
-        [
-            None,
-            {},
-            {"other": 1},
-            {CONTEXT_KEY_CUT_OFF: None},
-            {CONTEXT_KEY_CUT_OFF: []},
-        ],
-        ids=["none", "empty", "absent", "null", "not-a-mapping"],
-    )
-    def test_an_absent_or_malformed_record_reads_as_empty(self, raw):
-        assert self._read(self._Api(active=["c1"], raw=raw)) == {}
+    def test_an_absent_or_malformed_record_reads_as_empty(self, subtests):
+        for case_id, raw in zip(
+            ["none", "empty", "absent", "null", "not-a-mapping"],
+            [
+                None,
+                {},
+                {"other": 1},
+                {CONTEXT_KEY_CUT_OFF: None},
+                {CONTEXT_KEY_CUT_OFF: []},
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, raw=raw):
+                assert self._read(self._Api(active=["c1"], raw=raw)) == {}

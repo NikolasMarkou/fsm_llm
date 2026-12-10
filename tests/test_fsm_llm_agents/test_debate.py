@@ -145,20 +145,21 @@ class TestConsensusTypedExtraction:
 
         assert states.count("judge") == 2
 
-    @pytest.mark.parametrize("rounds", [1, 2, 3])
-    def test_no_consensus_stops_at_round_cap(self, rounds):
-        # The judge extracts False every round; the round cap must still win
-        # (at HEAD, 1 round stopped only because consensus was seeded False
-        # and never extracted).
-        agent = Agent(
-            "debate",
-            max_rounds=rounds,
-            llm_interface=_DecisionLLM(ContextKeys.CONSENSUS_REACHED, [False]),
-        )
-        result, states = _run_recording_states(agent, "topic")
+    def test_no_consensus_stops_at_round_cap(self, subtests):
+        for rounds in [1, 2, 3]:
+            with subtests.test(rounds=rounds):
+                # The judge extracts False every round; the round cap must still win
+                # (at HEAD, 1 round stopped only because consensus was seeded False
+                # and never extracted).
+                agent = Agent(
+                    "debate",
+                    max_rounds=rounds,
+                    llm_interface=_DecisionLLM(ContextKeys.CONSENSUS_REACHED, [False]),
+                )
+                result, states = _run_recording_states(agent, "topic")
 
-        assert states.count("judge") == rounds
-        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == rounds
+                assert states.count("judge") == rounds
+                assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == rounds
 
 
 class _NullJudgeLLM(_DecisionLLM):
@@ -191,30 +192,40 @@ class _NullJudgeLLM(_DecisionLLM):
 class TestDebateNullExtraction:
     """F-AM-01: the round count and the cap survive a judge that extracts null."""
 
-    @pytest.mark.parametrize("rounds", [1, 2, 3])
-    def test_null_judge_stops_at_the_round_cap(self, rounds):
-        agent = Agent("debate", max_rounds=rounds, llm_interface=_NullJudgeLLM())
-        result, states = _run_recording_states(agent, "topic")
+    def test_null_judge_stops_at_the_round_cap(self, subtests):
+        for rounds in [1, 2, 3]:
+            with subtests.test(rounds=rounds):
+                agent = Agent(
+                    "debate", max_rounds=rounds, llm_interface=_NullJudgeLLM()
+                )
+                result, states = _run_recording_states(agent, "topic")
 
-        assert states.count("judge") == rounds
-        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == rounds
-        assert [r["round_num"] for r in result.outputs["debate_rounds"]] == list(
-            range(1, rounds + 1)
-        )
-        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
+                assert states.count("judge") == rounds
+                assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == rounds
+                assert [
+                    r["round_num"] for r in result.outputs["debate_rounds"]
+                ] == list(range(1, rounds + 1))
+                assert (result.success, result.detail["stop_reason"]) == (
+                    False,
+                    "forced_pass",
+                )
 
-    @pytest.mark.parametrize("rounds", [1, 2, 3, 5, 8])
-    def test_non_null_judge_keeps_exact_round_counts(self, rounds):
-        agent = Agent(
-            "debate",
-            max_rounds=rounds,
-            llm_interface=_DecisionLLM(ContextKeys.CONSENSUS_REACHED, [False]),
-        )
-        result, states = _run_recording_states(agent, "topic")
+    def test_non_null_judge_keeps_exact_round_counts(self, subtests):
+        for rounds in [1, 2, 3, 5, 8]:
+            with subtests.test(rounds=rounds):
+                agent = Agent(
+                    "debate",
+                    max_rounds=rounds,
+                    llm_interface=_DecisionLLM(ContextKeys.CONSENSUS_REACHED, [False]),
+                )
+                result, states = _run_recording_states(agent, "topic")
 
-        assert states.count("judge") == rounds
-        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == rounds
-        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
+                assert states.count("judge") == rounds
+                assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == rounds
+                assert (result.success, result.detail["stop_reason"]) == (
+                    False,
+                    "forced_pass",
+                )
 
     def test_judge_consensus_before_the_cap_is_a_success(self):
         agent = Agent(

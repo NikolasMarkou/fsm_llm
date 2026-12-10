@@ -401,21 +401,22 @@ class TestEvaluationFnWrongType:
     dict or None is a failed evaluation, not a swallowed handler error that
     let the first draft ship as ``answered``."""
 
-    @pytest.mark.parametrize(
-        "bad_fn",
-        [lambda o, c: False, lambda o, c: True, lambda o, c: {"passed": True}],
-        ids=["false", "true", "dict"],
-    )
-    def test_the_run_records_a_failed_verdict(self, bad_fn):
-        agent = Agent(
-            "evaluator_optimizer",
-            evaluation_fn=bad_fn,
-            max_refinements=0,
-            llm_interface=_VersionedLLM(),
-        )
-        context = agent.run("Write a poem").outputs
-        assert context[ContextKeys.EVALUATION_RESULT]["passed"] is False
-        assert "Evaluation error" in context[ContextKeys.REFINEMENT_FEEDBACK]
+    def test_the_run_records_a_failed_verdict(self, subtests):
+        for case_id, bad_fn in zip(
+            ["false", "true", "dict"],
+            [lambda o, c: False, lambda o, c: True, lambda o, c: {"passed": True}],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, bad_fn=bad_fn):
+                agent = Agent(
+                    "evaluator_optimizer",
+                    evaluation_fn=bad_fn,
+                    max_refinements=0,
+                    llm_interface=_VersionedLLM(),
+                )
+                context = agent.run("Write a poem").outputs
+                assert context[ContextKeys.EVALUATION_RESULT]["passed"] is False
+                assert "Evaluation error" in context[ContextKeys.REFINEMENT_FEEDBACK]
 
     def test_bool_returning_function_refines_instead_of_shipping_draft_one(self):
         seen: list[str] = []
@@ -455,18 +456,19 @@ class TestShortAnswer:
     """F-AM-02 (D-010): the shipped answer is the artifact the evaluator
     judged, however short; only an empty one falls through."""
 
-    @pytest.mark.parametrize("generated", ["Paris", "42", "Yes"])
-    def test_a_short_artifact_ships_as_the_answer(self, generated: str):
-        agent = Agent(
-            "evaluator_optimizer",
-            max_iterations=10,
-            timeout_seconds=30.0,
-            evaluation_fn=_always_pass,
-            llm_interface=_ShortOutputLLM(generated),
-        )
-        result = agent.run("Name the capital of France")
-        assert result.answer == generated
-        assert result.success is True
+    def test_a_short_artifact_ships_as_the_answer(self, subtests):
+        for generated in ["Paris", "42", "Yes"]:
+            with subtests.test(generated=generated):
+                agent = Agent(
+                    "evaluator_optimizer",
+                    max_iterations=10,
+                    timeout_seconds=30.0,
+                    evaluation_fn=_always_pass,
+                    llm_interface=_ShortOutputLLM(generated),
+                )
+                result = agent.run("Name the capital of France")
+                assert result.answer == generated
+                assert result.success is True
 
     def test_a_whitespace_artifact_falls_through_to_the_reply(self):
         agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)

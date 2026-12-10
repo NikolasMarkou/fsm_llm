@@ -1222,16 +1222,19 @@ class TestListToolInput:
         # OpenAI native function calling rejects an array without ``items``.
         assert prop["items"]["type"] in ("string", "integer")
 
-    @pytest.mark.parametrize(
-        "annotation",
-        [list, typing.Optional[int], str],  # noqa: UP045
-        ids=["bare-list", "Optional-int", "str"],
-    )
-    def test_other_annotations_keep_their_schema(self, annotation):
-        fn, _ = self._list_tool(annotation)
-        prop = fn._tool_definition.parameter_schema["properties"]["tags"]
-        expected = {"type": "array"} if annotation is list else {"type": "string"}
-        assert prop == expected
+    def test_other_annotations_keep_their_schema(self, subtests):
+        for case_id, annotation in zip(
+            ["bare-list", "Optional-int", "str"],
+            [list, typing.Optional[int], str],  # noqa: UP045
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, annotation=annotation):
+                fn, _ = self._list_tool(annotation)
+                prop = fn._tool_definition.parameter_schema["properties"]["tags"]
+                expected = (
+                    {"type": "array"} if annotation is list else {"type": "string"}
+                )
+                assert prop == expected
 
     def test_lone_dict_generic_param_is_the_dict_style_call(self):
         """A lone ``dict[str, int]`` parameter is the dict-style form (plan
@@ -1291,19 +1294,21 @@ class TestDictParamToolDetection:
         assert result.success, result.error
         assert result.result == 5
 
-    @pytest.mark.parametrize(
-        "annotation",
-        [dict[str, Any], typing.Dict[str, int], "Dict[str, int]"],  # noqa: UP006
-        ids=["builtin-generic", "typing-generic", "typing-string"],
-    )
-    def test_generic_annotation_objects(self, annotation):
-        def add(params):
-            return params["a"] + params["b"]
+    def test_generic_annotation_objects(self, subtests):
+        for case_id, annotation in zip(
+            ["builtin-generic", "typing-generic", "typing-string"],
+            [dict[str, Any], typing.Dict[str, int], "Dict[str, int]"],  # noqa: UP006
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, annotation=annotation):
 
-        add.__annotations__["params"] = annotation
-        result = _run_ab(add)
-        assert result.success, result.error
-        assert result.result == 5
+                def add(params):
+                    return params["a"] + params["b"]
+
+                add.__annotations__["params"] = annotation
+                result = _run_ab(add)
+                assert result.success, result.error
+                assert result.result == 5
 
     def test_keyword_tools_unchanged(self):
         def add(a, b):
@@ -1745,88 +1750,98 @@ class TestOneSchemaRule:
     ``register_function`` infer a tool's schema by one rule, and a function
     that takes ``**kw`` receives every key the model sends."""
 
-    @pytest.mark.parametrize(
-        "fn", [f for _, f in _signature_cases()], ids=[i for i, _ in _signature_cases()]
-    )
-    def test_tool_and_register_function_agree_on_every_signature(self, fn):
-        from_decorator = tool(fn)._tool_definition
-        registry = ToolRegistry()
-        registry.register_function(fn, name=from_decorator.name)
-        from_register = registry.get(from_decorator.name)
-        assert from_decorator.parameter_schema == from_register.parameter_schema
-        assert (from_decorator.args_model is None) == (from_register.args_model is None)
-        if from_decorator.args_model is not None:
-            assert (
-                from_decorator.args_model.model_json_schema()
-                == from_register.args_model.model_json_schema()
-            )
+    def test_tool_and_register_function_agree_on_every_signature(self, subtests):
+        for case_id, fn in zip(
+            [i for i, _ in _signature_cases()],
+            [f for _, f in _signature_cases()],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, fn=fn):
+                from_decorator = tool(fn)._tool_definition
+                registry = ToolRegistry()
+                registry.register_function(fn, name=from_decorator.name)
+                from_register = registry.get(from_decorator.name)
+                assert from_decorator.parameter_schema == from_register.parameter_schema
+                assert (from_decorator.args_model is None) == (
+                    from_register.args_model is None
+                )
+                if from_decorator.args_model is not None:
+                    assert (
+                        from_decorator.args_model.model_json_schema()
+                        == from_register.args_model.model_json_schema()
+                    )
 
-    @pytest.mark.parametrize(
-        "shape", ["generic", "bare", "optional", "typing-dict", "beside-int"]
-    )
-    def test_dict_parameter_that_is_not_the_lone_positional_is_an_object(self, shape):
+    def test_dict_parameter_that_is_not_the_lone_positional_is_an_object(
+        self, subtests
+    ):
         """A ``dict[...]`` parameter that is named (keyword-only, or beside
         another parameter) is advertised as ``object``, never ``string``, by
         both the coarse schema and the args model (live finding D2)."""
+        for shape in ["generic", "bare", "optional", "typing-dict", "beside-int"]:
+            with subtests.test(shape=shape):
 
-        def generic(*, payload: dict[str, Any]) -> str: ...
+                def generic(*, payload: dict[str, Any]) -> str: ...
 
-        def bare(*, payload: dict) -> str: ...
+                def bare(*, payload: dict) -> str: ...
 
-        def optional(*, payload: typing.Optional[dict[str, Any]] = None) -> str: ...  # noqa: UP045
+                def optional(
+                    *,
+                    payload: typing.Optional[dict[str, Any]] = None,  # noqa: UP045
+                ) -> str: ...
 
-        def typing_dict(*, payload: typing.Dict[str, int]) -> str: ...  # noqa: UP006
+                def typing_dict(*, payload: typing.Dict[str, int]) -> str: ...  # noqa: UP006
 
-        def beside_int(n: int, payload: dict[str, Any]) -> str: ...
+                def beside_int(n: int, payload: dict[str, Any]) -> str: ...
 
-        fn = {
-            "generic": generic,
-            "bare": bare,
-            "optional": optional,
-            "typing-dict": typing_dict,
-            "beside-int": beside_int,
-        }[shape]
-        for definition in (
-            tool(fn)._tool_definition,
-            _registered(fn),
-        ):
-            assert definition.parameter_schema["properties"]["payload"] == {
-                "type": "object"
-            }
+                fn = {
+                    "generic": generic,
+                    "bare": bare,
+                    "optional": optional,
+                    "typing-dict": typing_dict,
+                    "beside-int": beside_int,
+                }[shape]
+                for definition in (
+                    tool(fn)._tool_definition,
+                    _registered(fn),
+                ):
+                    assert definition.parameter_schema["properties"]["payload"] == {
+                        "type": "object"
+                    }
 
-    @pytest.mark.parametrize(
-        "annotation",
-        [
-            collections.abc.Mapping,
-            collections.abc.Mapping[str, Any],
-            collections.abc.MutableMapping[str, Any],
-            typing.Mapping[str, int],
-            typing.MutableMapping[str, int],
-            typing.Optional[collections.abc.Mapping[str, Any]],  # noqa: UP045
-            _Point,
-        ],
-        ids=[
-            "bare-mapping",
-            "mapping",
-            "mutable-mapping",
-            "typing-mapping",
-            "typing-mutable-mapping",
-            "optional-mapping",
-            "typeddict",
-        ],
-    )
-    def test_mapping_like_parameter_is_an_object_not_a_string(self, annotation):
+    def test_mapping_like_parameter_is_an_object_not_a_string(self, subtests):
         """Review pass 3 note 9: ``Mapping``, ``MutableMapping`` and a
         ``TypedDict`` advertised ``string`` (the default for an unknown hint);
         they take the same normalisation as ``dict[...]`` (step 12.12)."""
+        for case_id, annotation in zip(
+            [
+                "bare-mapping",
+                "mapping",
+                "mutable-mapping",
+                "typing-mapping",
+                "typing-mutable-mapping",
+                "optional-mapping",
+                "typeddict",
+            ],
+            [
+                collections.abc.Mapping,
+                collections.abc.Mapping[str, Any],
+                collections.abc.MutableMapping[str, Any],
+                typing.Mapping[str, int],
+                typing.MutableMapping[str, int],
+                typing.Optional[collections.abc.Mapping[str, Any]],  # noqa: UP045
+                _Point,
+            ],
+            strict=True,
+        ):
+            with subtests.test(msg=case_id, annotation=annotation):
 
-        def fn(*, payload) -> str: ...
+                def fn(*, payload) -> str: ...
 
-        _real(fn, payload=annotation)
-        for definition in (tool(fn)._tool_definition, _registered(fn)):
-            assert definition.parameter_schema["properties"]["payload"] == {
-                "type": "object"
-            }
+                _real(fn, payload=annotation)
+                for definition in (tool(fn)._tool_definition, _registered(fn)):
+                    assert definition.parameter_schema["properties"]["payload"] == {
+                        "type": "object"
+                    }
 
     def test_a_lone_positional_mapping_is_not_the_dict_style_call(self):
         """RED guard: only ``dict`` spellings are the bare-dict rule; a lone

@@ -165,11 +165,14 @@ class TestDetection:
         assert pg.is_graph_pattern(envelope)
         assert envelope.requires.handlers == []
 
-    @pytest.mark.parametrize("name", PATTERN_ORDER)
-    def test_exactly_the_converted_files_are_the_shipped_graph_patterns(self, name):
-        # plan b6b24aef step 5 and the later conversions: the files of GRAPH_PATTERNS are graphs;
-        # every other shipped file is no template and applies no primitive
-        assert pg.is_graph_pattern(load_envelope(name)) is (name in GRAPH_PATTERNS)
+    def test_exactly_the_converted_files_are_the_shipped_graph_patterns(self, subtests):
+        for name in PATTERN_ORDER:
+            with subtests.test(name=name):
+                # plan b6b24aef step 5 and the later conversions: the files of GRAPH_PATTERNS are graphs;
+                # every other shipped file is no template and applies no primitive
+                assert pg.is_graph_pattern(load_envelope(name)) is (
+                    name in GRAPH_PATTERNS
+                )
 
     def test_a_document_that_is_no_template_is_not_graph_mode(self):
         from fsm_llm.core.definitions.executable import parse_executable
@@ -287,49 +290,58 @@ class TestParityWithTheHandlerPath:
         assert run["outcome"]["answer"] == _GOLDEN[name]["outcome"]["answer"]
         assert run["outcome"]["stop_reason"] == _GOLDEN[name]["outcome"]["stop_reason"]
 
-    @pytest.mark.parametrize("name", _ROWS)
     def test_the_agent_result_equals_the_handler_path_on_every_whitelisted_field(
-        self, name
+        self, subtests
     ):
-        handler, run = _handler_result(name), _graph_run(name)
-        graph = run["result"]
-        assert graph.answer == handler.answer
-        assert graph.status.value == handler.status
-        assert graph.success == handler.success
-        assert graph.detail["stop_reason"] == handler.stop_reason
-        assert graph.detail["iterations_used"] == handler.trace.total_iterations
-        assert [c.tool_name for c in tool_calls(graph)] == [
-            c.tool_name for c in handler.trace.tool_calls
-        ]
-        assert [c.reasoning for c in tool_calls(graph)] == [
-            c.reasoning for c in handler.trace.tool_calls
-        ]
-        assert run["agent"].parsed(graph) == handler.structured_output
+        for name in _ROWS:
+            with subtests.test(name=name):
+                handler, run = _handler_result(name), _graph_run(name)
+                graph = run["result"]
+                assert graph.answer == handler.answer
+                assert graph.status.value == handler.status
+                assert graph.success == handler.success
+                assert graph.detail["stop_reason"] == handler.stop_reason
+                assert graph.detail["iterations_used"] == handler.trace.total_iterations
+                assert [c.tool_name for c in tool_calls(graph)] == [
+                    c.tool_name for c in handler.trace.tool_calls
+                ]
+                assert [c.reasoning for c in tool_calls(graph)] == [
+                    c.reasoning for c in handler.trace.tool_calls
+                ]
+                assert run["agent"].parsed(graph) == handler.structured_output
 
     # the matrix beyond the 16 rows: every ending the two patterns have, in both modes
-    @pytest.mark.parametrize("document", ["react", "reflexion"])
-    @pytest.mark.parametrize("max_iterations", [3, 10])
-    @pytest.mark.parametrize("tool", ["search", "none"])
-    @pytest.mark.parametrize("script", [_NEVER, {"terminate_at": None, "pass_at": 2}])
     def test_every_ending_of_both_patterns_matches_the_recorded_handler_path(
-        self, document, max_iterations, tool, script
+        self, subtests
     ):
-        key = json.dumps([document, max_iterations, tool, script], sort_keys=True)
-        expected = hf.cell("endings", key)
-        with _frozen_today():
-            graph = _agent(
-                document,
-                tools=runs._tools(many=True),
-                model=runs.ScriptedModel(tool, **script),
-                max_iterations=max_iterations,
-            ).run(runs._TASK)
-        assert [
-            graph.answer,
-            str(graph.detail["stop_reason"]),
-            graph.success,
-            graph.detail["iterations_used"],
-            len(tool_calls(graph)),
-        ] == expected
+        for document in ["react", "reflexion"]:
+            for max_iterations in [3, 10]:
+                for tool in ["search", "none"]:
+                    for script in [_NEVER, {"terminate_at": None, "pass_at": 2}]:
+                        with subtests.test(
+                            document=document,
+                            max_iterations=max_iterations,
+                            tool=tool,
+                            script=script,
+                        ):
+                            key = json.dumps(
+                                [document, max_iterations, tool, script], sort_keys=True
+                            )
+                            expected = hf.cell("endings", key)
+                            with _frozen_today():
+                                graph = _agent(
+                                    document,
+                                    tools=runs._tools(many=True),
+                                    model=runs.ScriptedModel(tool, **script),
+                                    max_iterations=max_iterations,
+                                ).run(runs._TASK)
+                            assert [
+                                graph.answer,
+                                str(graph.detail["stop_reason"]),
+                                graph.success,
+                                graph.detail["iterations_used"],
+                                len(tool_calls(graph)),
+                            ] == expected
 
     def test_the_stop_reasons_the_patterns_can_end_with_are_all_reached(self):
         reasons = set()
@@ -572,26 +584,25 @@ class TestTheStepBudget:
         assert "max_iterations 3" in formula and "GRAPH_STEP_MARGIN" in formula
         assert pg.graph_step_ceiling(1)[0] >= 1
 
-    @pytest.mark.parametrize("document", ["react", "reflexion"])
-    @pytest.mark.parametrize("max_iterations", [3, 10])
-    def test_a_forced_stop_is_an_outcome_not_a_budget_error(
-        self, document, max_iterations
-    ):
-        result = _agent(
-            document,
-            model=runs.ScriptedModel("search", **_NEVER),
-            max_iterations=max_iterations,
-            tools=runs._tools(many=True),
-        ).run(runs._TASK)
-        assert result.detail["stop_reason"] in (
-            StopReason.MAX_ITERATIONS,
-            StopReason.FORCED_PASS,
-        )
-        assert result.success is False
-        assert (
-            result.outputs["max_iterations_reached"] is True
-            or result.outputs["forced_stop_reason"] == "forced_pass"
-        )
+    def test_a_forced_stop_is_an_outcome_not_a_budget_error(self, subtests):
+        for document in ["react", "reflexion"]:
+            for max_iterations in [3, 10]:
+                with subtests.test(document=document, max_iterations=max_iterations):
+                    result = _agent(
+                        document,
+                        model=runs.ScriptedModel("search", **_NEVER),
+                        max_iterations=max_iterations,
+                        tools=runs._tools(many=True),
+                    ).run(runs._TASK)
+                    assert result.detail["stop_reason"] in (
+                        StopReason.MAX_ITERATIONS,
+                        StopReason.FORCED_PASS,
+                    )
+                    assert result.success is False
+                    assert (
+                        result.outputs["max_iterations_reached"] is True
+                        or result.outputs["forced_stop_reason"] == "forced_pass"
+                    )
 
     def test_the_ceiling_covers_the_dearest_row_of_both_documents(self):
         """The constants are measured, not guessed: the worst run of each document stays under them."""

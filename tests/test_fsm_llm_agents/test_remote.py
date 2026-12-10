@@ -401,26 +401,26 @@ class TestMaxConcurrent:
         server = AgentServer(agent=_StubAgent())
         assert server._max_concurrent == Defaults.SERVER_MAX_CONCURRENT
 
-    @pytest.mark.parametrize("bad", [0, -1, True, 1.5, None])
-    def test_invalid_max_concurrent_rejected(self, bad):
-        with pytest.raises(ValueError, match="max_concurrent"):
-            AgentServer(agent=_StubAgent(), max_concurrent=bad)
+    def test_invalid_max_concurrent_rejected(self, subtests):
+        for bad in [0, -1, True, 1.5, None]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValueError, match="max_concurrent"):
+                    AgentServer(agent=_StubAgent(), max_concurrent=bad)
 
-    @pytest.mark.parametrize(
-        "bad",
-        [
+    def test_max_concurrent_message_is_bounded(self, subtests):
+        for param_set in [
             pytest.param(float("nan"), id="nan"),
             pytest.param("2", id="str"),
             pytest.param(10**5000, id="5000-digits"),
             pytest.param(-(10**5000), id="neg-5000-digits"),
-        ],
-    )
-    def test_max_concurrent_message_is_bounded(self, bad):
-        # F-AR-13b: the old ``{max_concurrent!r}`` raised a bare ValueError
-        # from the formatter for an int past 4300 digits.
-        with pytest.raises(ValueError, match="max_concurrent") as info:
-            AgentServer(agent=_StubAgent(), max_concurrent=bad)
-        assert len(str(info.value)) < 300
+        ]:
+            (bad,) = param_set.values
+            with subtests.test(msg=param_set.id, bad=bad):
+                # F-AR-13b: the old ``{max_concurrent!r}`` raised a bare ValueError
+                # from the formatter for an int past 4300 digits.
+                with pytest.raises(ValueError, match="max_concurrent") as info:
+                    AgentServer(agent=_StubAgent(), max_concurrent=bad)
+                assert len(str(info.value)) < 300
 
     @pytest.mark.parametrize(
         "bad",

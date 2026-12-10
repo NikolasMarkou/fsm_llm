@@ -48,15 +48,16 @@ def _cap_disjuncts(fsm: dict[str, Any]) -> list[Any]:
 
 
 class TestMakerCheckerIsAPatternAgent:
-    @pytest.mark.parametrize("bad", [-1, True, "3", 1.5])
-    def test_a_cap_below_zero_or_not_an_int_is_refused(self, bad):
-        with pytest.raises(Exception, match="max_revisions"):
-            Agent(
-                "maker_checker",
-                maker_instructions="m",
-                checker_instructions="c",
-                max_revisions=bad,
-            )
+    def test_a_cap_below_zero_or_not_an_int_is_refused(self, subtests):
+        for bad in [-1, True, "3", 1.5]:
+            with subtests.test(bad=bad):
+                with pytest.raises(Exception, match="max_revisions"):
+                    Agent(
+                        "maker_checker",
+                        maker_instructions="m",
+                        checker_instructions="c",
+                        max_revisions=bad,
+                    )
 
     def test_a_cap_of_zero_is_a_cap(self):
         fsm = fsm_for_run(_agent(max_revisions=0), "t", None)

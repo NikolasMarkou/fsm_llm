@@ -118,22 +118,23 @@ class TestPlanStepsInstructions:
         assert "needs no tool" not in text
         assert "Add no step that confirms, waits for or asks for anything." in text
 
-    @pytest.mark.parametrize("registry", [None, "tools"])
-    @pytest.mark.parametrize("replan", [False, True])
-    def test_names_no_turn_mechanics_or_per_call_steps(self, registry, replan):
-        reg = _make_registry() if registry else None
-        text = build_plan_steps_instructions(reg, replan=replan)
-        rules = text.split("\n\n")[0].lower()
-        for phrase in (
-            "continue",
-            "signal",
-            "loop",
-            "user",
-            "message",
-            "one tool call per step",
-            "exactly",
-        ):
-            assert phrase not in rules, phrase
+    def test_names_no_turn_mechanics_or_per_call_steps(self, subtests):
+        for registry in [None, "tools"]:
+            for replan in [False, True]:
+                with subtests.test(registry=registry, replan=replan):
+                    reg = _make_registry() if registry else None
+                    text = build_plan_steps_instructions(reg, replan=replan)
+                    rules = text.split("\n\n")[0].lower()
+                    for phrase in (
+                        "continue",
+                        "signal",
+                        "loop",
+                        "user",
+                        "message",
+                        "one tool call per step",
+                        "exactly",
+                    ):
+                        assert phrase not in rules, phrase
 
     def test_plan_and_replan_states_carry_the_rules(self):
         from fsm_llm.agents.constants import ContextKeys

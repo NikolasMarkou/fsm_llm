@@ -125,23 +125,27 @@ class TestTheResultTextOfAGraph:
         _check(_run("reflexion", _registry(_returning(value))), value)
 
 
-@pytest.mark.parametrize(
-    "preset",
-    ["code-review", "summarize", "data-extraction", "verified_react", "auto_memory"],
-)
-def test_a_preset_shows_a_large_dict_cut(preset):
-    value = _SHAPES["dict_9000"]
-    kwargs: dict[str, Any] = {}
-    if preset == "auto_memory":
-        memory = SemanticMemoryStore(embed_fn=hash_embed)
-        kwargs["memory"] = memory
-    agent = Agent(
-        load_envelope(preset),
-        _registry(_returning(value)),
-        llm_interface=ScriptedModel(),
-        **kwargs,
-    )
-    _check(agent.run("t"), value)
+def test_a_preset_shows_a_large_dict_cut(subtests):
+    for preset in [
+        "code-review",
+        "summarize",
+        "data-extraction",
+        "verified_react",
+        "auto_memory",
+    ]:
+        with subtests.test(preset=preset):
+            value = _SHAPES["dict_9000"]
+            kwargs: dict[str, Any] = {}
+            if preset == "auto_memory":
+                memory = SemanticMemoryStore(embed_fn=hash_embed)
+                kwargs["memory"] = memory
+            agent = Agent(
+                load_envelope(preset),
+                _registry(_returning(value)),
+                llm_interface=ScriptedModel(),
+                **kwargs,
+            )
+            _check(agent.run("t"), value)
 
 
 def test_the_verifier_reads_the_text_not_the_raw_value():
@@ -161,28 +165,30 @@ def test_the_verifier_reads_the_text_not_the_raw_value():
     assert seen == [_expected(value)]
 
 
-@pytest.mark.parametrize("value", ["NEEDLE" + "y" * 5000, {"rows": "y" * 5000}])
-@pytest.mark.parametrize("calls", [3, 5, 6])
-def test_several_long_results_fit(value, calls):
-    result = _run(
-        "react",
-        _registry(_returning(value)),
-        model=ScriptedModel(terminate_at=None),
-        config=_config(max_iterations=calls + 1),
-    )
-    assert len(tool_calls(result)) == calls
+def test_several_long_results_fit(subtests):
+    for value in ["NEEDLE" + "y" * 5000, {"rows": "y" * 5000}]:
+        for calls in [3, 5, 6]:
+            with subtests.test(value=value, calls=calls):
+                result = _run(
+                    "react",
+                    _registry(_returning(value)),
+                    model=ScriptedModel(terminate_at=None),
+                    config=_config(max_iterations=calls + 1),
+                )
+                assert len(tool_calls(result)) == calls
 
 
-@pytest.mark.parametrize("size, calls", [(250, 40), (100, 60), (960, 12)])
-def test_a_long_run_fits_and_keeps_the_last_observations(size, calls):
-    result = _run(
-        "react",
-        _registry(_returning("y" * size)),
-        model=ScriptedModel(terminate_at=None),
-        config=_config(max_iterations=calls + 1),
-    )
-    assert len(tool_calls(result)) == calls
-    assert len(result.outputs["observations"]) == min(calls, 20)
+def test_a_long_run_fits_and_keeps_the_last_observations(subtests):
+    for size, calls in [(250, 40), (100, 60), (960, 12)]:
+        with subtests.test(size=size, calls=calls):
+            result = _run(
+                "react",
+                _registry(_returning("y" * size)),
+                model=ScriptedModel(terminate_at=None),
+                config=_config(max_iterations=calls + 1),
+            )
+            assert len(tool_calls(result)) == calls
+            assert len(result.outputs["observations"]) == min(calls, 20)
 
 
 def test_a_long_result_is_not_shown_twice():

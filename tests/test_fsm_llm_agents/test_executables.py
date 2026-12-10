@@ -287,9 +287,10 @@ class TestTheSource:
         assert launchable == LAUNCHABLE
         assert refused == set(NEEDS_OBJECTS)
 
-    @pytest.mark.parametrize("pattern", sorted(NEEDS_OBJECTS))
-    def test_requires_callables_names_the_required_objects(self, pattern: str) -> None:
-        assert _exe(pattern).requires.callables == NEEDS_OBJECTS[pattern]
+    def test_requires_callables_names_the_required_objects(self, subtests) -> None:
+        for pattern in sorted(NEEDS_OBJECTS):
+            with subtests.test(pattern=pattern):
+                assert _exe(pattern).requires.callables == NEEDS_OBJECTS[pattern]
 
     def test_the_tool_patterns_claim_tools_and_the_rest_claim_none(self) -> None:
         tool_patterns = {
@@ -384,39 +385,53 @@ def _inputs_only_llm(pattern: str) -> LLMInterface:
 
 
 class TestRunsFromInputsOnly:
-    @pytest.mark.parametrize(
-        "pattern",
-        ["debate", "self_consistency", "adapt", "plan_execute", "orchestrator"],
-    )
-    def test_the_result_is_the_agents_own_run_result(self, pattern: str) -> None:
-        result = _exe(pattern).run(
-            {"task": TASK}, context=RunContext(llm_interface=_inputs_only_llm(pattern))
-        )
-        expected = _direct(pattern, _inputs_only_llm(pattern))
-        assert (result.status, result.reason) == (expected.status, expected.reason)
-        assert (result.answer, result.outputs) == (expected.answer, expected.outputs)
-        for key, value in expected.detail.items():
-            # `steps`, `final_state` and `trace` are what a pattern executable never reported
-            if key not in ("steps", "final_state", "trace"):
-                assert result.detail[key] == value
-        assert not {"steps", "final_state", "trace"} & set(result.detail)
-        assert result.detail["pattern"] == pattern
-        assert result.detail["kind"] == "pattern"
+    def test_the_result_is_the_agents_own_run_result(self, subtests) -> None:
+        for pattern in [
+            "debate",
+            "self_consistency",
+            "adapt",
+            "plan_execute",
+            "orchestrator",
+        ]:
+            with subtests.test(pattern=pattern):
+                result = _exe(pattern).run(
+                    {"task": TASK},
+                    context=RunContext(llm_interface=_inputs_only_llm(pattern)),
+                )
+                expected = _direct(pattern, _inputs_only_llm(pattern))
+                assert (result.status, result.reason) == (
+                    expected.status,
+                    expected.reason,
+                )
+                assert (result.answer, result.outputs) == (
+                    expected.answer,
+                    expected.outputs,
+                )
+                for key, value in expected.detail.items():
+                    # `steps`, `final_state` and `trace` are what a pattern executable never reported
+                    if key not in ("steps", "final_state", "trace"):
+                        assert result.detail[key] == value
+                assert not {"steps", "final_state", "trace"} & set(result.detail)
+                assert result.detail["pattern"] == pattern
+                assert result.detail["kind"] == "pattern"
 
-    @pytest.mark.parametrize(
-        "pattern",
-        ["debate", "self_consistency", "adapt", "plan_execute", "orchestrator"],
-    )
-    def test_the_identity_has_a_template_digest_and_no_instance(
-        self, pattern: str
-    ) -> None:
-        exe = _exe(pattern)
-        result = exe.run(
-            {"task": TASK}, context=RunContext(llm_interface=_inputs_only_llm(pattern))
-        )
-        assert result.identity.template_identity == exe.template_identity
-        assert result.identity.instance_identity is None
-        assert result.handle is None
+    def test_the_identity_has_a_template_digest_and_no_instance(self, subtests) -> None:
+        for pattern in [
+            "debate",
+            "self_consistency",
+            "adapt",
+            "plan_execute",
+            "orchestrator",
+        ]:
+            with subtests.test(pattern=pattern):
+                exe = _exe(pattern)
+                result = exe.run(
+                    {"task": TASK},
+                    context=RunContext(llm_interface=_inputs_only_llm(pattern)),
+                )
+                assert result.identity.template_identity == exe.template_identity
+                assert result.identity.instance_identity is None
+                assert result.handle is None
 
     def test_a_successful_debate_and_self_consistency_end_ok(self) -> None:
         for pattern in ("debate", "self_consistency"):
@@ -1096,12 +1111,13 @@ def _real_agent(pattern: str) -> Any:
 class TestCreateAgentBuildsAnAgent:
     """Red on the parent: `create_agent` returned one class per id (`react agent`, `debate agent`, ...)."""
 
-    @pytest.mark.parametrize("pattern", _FILE_IDS)
-    def test_every_file_id_is_an_agent(self, pattern: str) -> None:
-        agent = _real_agent(pattern)
-        assert type(agent) is Agent
-        expected = "react" if pattern == "reasoning_react" else pattern
-        assert agent.envelope.id == expected
+    def test_every_file_id_is_an_agent(self, subtests) -> None:
+        for pattern in _FILE_IDS:
+            with subtests.test(pattern=pattern):
+                agent = _real_agent(pattern)
+                assert type(agent) is Agent
+                expected = "react" if pattern == "reasoning_react" else pattern
+                assert agent.envelope.id == expected
 
     def test_the_two_code_ids_are_not(self) -> None:
         assert type(

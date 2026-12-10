@@ -314,18 +314,19 @@ class TestShortAnswer:
     """F-AM-02 (D-010): the last chain result ships however short; only an
     empty one falls through."""
 
-    @pytest.mark.parametrize("value", ["Paris", "42", "Yes"])
-    def test_a_short_last_result_ships_as_the_answer(self, value: str):
-        agent = Agent(
-            "prompt_chain",
-            max_iterations=10,
-            timeout_seconds=30.0,
-            chain=_make_chain(2),
-            llm_interface=_ShortChainLLM(value),
-        )
-        result = agent.run("Name the capital of France")
-        assert result.answer == value
-        assert result.success is True
+    def test_a_short_last_result_ships_as_the_answer(self, subtests):
+        for value in ["Paris", "42", "Yes"]:
+            with subtests.test(value=value):
+                agent = Agent(
+                    "prompt_chain",
+                    max_iterations=10,
+                    timeout_seconds=30.0,
+                    chain=_make_chain(2),
+                    llm_interface=_ShortChainLLM(value),
+                )
+                result = agent.run("Name the capital of France")
+                assert result.answer == value
+                assert result.success is True
 
     def test_a_whitespace_result_falls_through_to_the_reply(self):
         agent = Agent("prompt_chain", chain=_make_chain(2))

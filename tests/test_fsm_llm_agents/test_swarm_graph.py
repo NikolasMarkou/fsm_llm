@@ -382,10 +382,13 @@ class TestSwarmAgent:
         assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
         assert result.detail["budget"] == "seconds" and result.detail["limit"] == 0.01
 
-    @pytest.mark.parametrize("bad", [0, -1, float("inf"), float("nan"), True, "9"])
-    def test_a_bad_timeout_is_refused(self, bad):
-        with pytest.raises(ValueError, match="timeout_seconds"):
-            SwarmAgent(agents={"a": _agent()}, entry_agent="a", timeout_seconds=bad)
+    def test_a_bad_timeout_is_refused(self, subtests):
+        for bad in [0, -1, float("inf"), float("nan"), True, "9"]:
+            with subtests.test(bad=bad):
+                with pytest.raises(ValueError, match="timeout_seconds"):
+                    SwarmAgent(
+                        agents={"a": _agent()}, entry_agent="a", timeout_seconds=bad
+                    )
 
     def test_config_is_no_keyword_any_more(self):
         with pytest.raises(TypeError, match="config"):

@@ -86,15 +86,19 @@ class TestWiring:
 class TestSummariserDoesNotRewrapItsSummary:
     """F-AP-15: output within the threshold is left alone."""
 
-    @pytest.mark.parametrize("threshold", [1, 2, 3, 4])
-    def test_a_second_pass_is_a_no_op(self, threshold):
-        summarise = make_observation_summarizer(threshold)
-        observations = [f"step{i}" for i in range(threshold + 3)]
-        first = summarise({ContextKeys.OBSERVATIONS: observations})
-        assert len(first[ContextKeys.OBSERVATIONS]) <= threshold
-        assert (
-            summarise({ContextKeys.OBSERVATIONS: first[ContextKeys.OBSERVATIONS]}) == {}
-        )
+    def test_a_second_pass_is_a_no_op(self, subtests):
+        for threshold in [1, 2, 3, 4]:
+            with subtests.test(threshold=threshold):
+                summarise = make_observation_summarizer(threshold)
+                observations = [f"step{i}" for i in range(threshold + 3)]
+                first = summarise({ContextKeys.OBSERVATIONS: observations})
+                assert len(first[ContextKeys.OBSERVATIONS]) <= threshold
+                assert (
+                    summarise(
+                        {ContextKeys.OBSERVATIONS: first[ContextKeys.OBSERVATIONS]}
+                    )
+                    == {}
+                )
 
     def test_keep_last_must_be_below_the_threshold(self):
         with pytest.raises(ValueError, match="keep_last"):

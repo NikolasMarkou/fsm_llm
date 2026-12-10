@@ -484,16 +484,19 @@ class TestShortAnswer:
     """F-AM-02 (D-010): a short attempt result or reply ships as the answer;
     the extraction-envelope skip and an empty value stay."""
 
-    @pytest.mark.parametrize("value", ["Paris", "42", "Yes"])
-    def test_a_short_attempt_result_is_the_answer(self, value: str):
-        answer = Agent("adapt")._extract_answer(
-            {ContextKeys.ATTEMPT_RESULT: value}, ["A long unrelated closing reply."]
-        )
-        assert answer == value
+    def test_a_short_attempt_result_is_the_answer(self, subtests):
+        for value in ["Paris", "42", "Yes"]:
+            with subtests.test(value=value):
+                answer = Agent("adapt")._extract_answer(
+                    {ContextKeys.ATTEMPT_RESULT: value},
+                    ["A long unrelated closing reply."],
+                )
+                assert answer == value
 
-    @pytest.mark.parametrize("value", ["Paris", "42", "Yes"])
-    def test_a_short_reply_is_the_answer(self, value: str):
-        assert Agent("adapt")._extract_answer({}, [value]) == value
+    def test_a_short_reply_is_the_answer(self, subtests):
+        for value in ["Paris", "42", "Yes"]:
+            with subtests.test(value=value):
+                assert Agent("adapt")._extract_answer({}, [value]) == value
 
     def test_a_short_envelope_is_still_skipped(self):
         answer = Agent("adapt")._extract_answer({}, ['{"extracted_data": {}}'])
@@ -505,17 +508,18 @@ class TestShortAnswer:
         )
         assert answer == "Agent could not determine an answer."
 
-    @pytest.mark.parametrize("value", ["Paris", "42", "Yes"])
-    def test_a_run_ships_a_short_succeeded_attempt(self, value: str):
-        llm = _SilentKeysLLM(
-            silent=set(),
-            values={
-                ContextKeys.ATTEMPT_RESULT: value,
-                ContextKeys.ATTEMPT_SUCCEEDED: True,
-            },
-        )
-        result = _adapt(llm).run("Name the capital of France")
-        assert result.answer == value
+    def test_a_run_ships_a_short_succeeded_attempt(self, subtests):
+        for value in ["Paris", "42", "Yes"]:
+            with subtests.test(value=value):
+                llm = _SilentKeysLLM(
+                    silent=set(),
+                    values={
+                        ContextKeys.ATTEMPT_RESULT: value,
+                        ContextKeys.ATTEMPT_SUCCEEDED: True,
+                    },
+                )
+                result = _adapt(llm).run("Name the capital of France")
+                assert result.answer == value
 
 
 # -------------------------------------------------------------------------
