@@ -431,8 +431,8 @@ forbidden_modules =
 
 # Step 87 (agents/base.py became the package agents/base/, D-039; the package was deleted by plan f2de25c6
 # step 7.2 and its survivors moved one for one). The support modules that every pattern reads (`outcome`, the
-# outcome rule and the run helpers; `recording`, the writer of a tool step; `agent_hitl` and `agent_registration`,
-# the mixins of `Agent`) import no pattern module (a pattern imports them; the reverse would be a cycle), no
+# outcome rule and the run helpers; `recording`, the writer of a tool step; `settings`, the validated settings
+# of a run; `agent_hitl` and `agent_registration`, the mixins of `Agent`) import no pattern module (a pattern imports them; the reverse would be a cycle), no
 # meta-builder module and no transport (`mcp`, `remote`): they read their sibling support modules (`constants`,
 # `definitions`, `exceptions`, `run_guards`, `summarization`, `tools`) and the layers below `agents`.
 [importlinter:contract:agents-base-imports-no-pattern]
@@ -443,6 +443,7 @@ source_modules =
     fsm_llm.agents.agent_registration
     fsm_llm.agents.outcome
     fsm_llm.agents.recording
+    fsm_llm.agents.settings
 forbidden_modules =
     fsm_llm.agents.agent
     fsm_llm.agents.agent_skills

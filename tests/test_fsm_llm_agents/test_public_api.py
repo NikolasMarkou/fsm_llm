@@ -421,3 +421,60 @@ class TestPhase2Exports:
             # SwarmAgent needs 'agents' kwarg, so this will fail,
             # but it proves the pattern is recognized
             create_agent(pattern="swarm")
+
+
+class TestTheOldAgentStackIsGone:
+    """Plan f2de25c6 step 7.2 (D-046): the base class, its config, result and trace models and the helpers of
+    the stack are gone, not aliased; the survivors live where the agents read them. Red on the parent: every
+    row below passed the other way round there."""
+
+    @pytest.mark.parametrize(
+        "name", ["BaseAgent", "AgentConfig", "AgentResult", "AgentTrace", "AgentStep"]
+    )
+    def test_a_removed_name_is_not_exported(self, name):
+        import fsm_llm.agents as agents
+
+        assert not hasattr(agents, name)
+        assert name not in agents.__all__
+
+    @pytest.mark.parametrize("name", ["config_with", "default_agent_config"])
+    def test_a_removed_helper_is_not_in_definitions(self, name):
+        from fsm_llm.agents import definitions
+
+        assert not hasattr(definitions, name)
+
+    @pytest.mark.parametrize(
+        "module", ["fsm_llm.agents.base", "fsm_llm.agents.base.runs"]
+    )
+    def test_the_base_package_does_not_import(self, module):
+        import importlib
+
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(module)
+
+    def test_the_settings_record_is_private(self):
+        import fsm_llm.agents as agents
+        from fsm_llm.agents.settings import AgentSettings
+
+        assert "AgentSettings" not in agents.__all__
+        agent = Agent("react", _registry(), model="mock/model", max_iterations=7)
+        assert type(agent.config) is AgentSettings and agent.config.max_iterations == 7
+        updated = agent.config.updated(timeout_seconds=5)
+        assert updated.timeout_seconds == 5 and agent.config.timeout_seconds != 5
+        with pytest.raises(ValidationError):
+            agent.config.updated(max_iterations=True)
+
+    def test_the_refusals_name_no_removed_class(self):
+        from fsm_llm.agents.outcome import adopt_context, reject_misplaced_kwargs
+        from fsm_llm.engine.context import RunContext
+
+        with pytest.raises(TypeError, match="MetaBuilderConfig") as raised:
+            reject_misplaced_kwargs("MetaBuilderAgent", {"model": "m"})
+        assert "AgentConfig" not in str(raised.value)
+        with pytest.raises(ValueError, match="set max_iterations") as raised:
+            adopt_context(
+                Agent("react", _registry(), model="mock/model"),
+                RunContext(max_steps=3),
+                {},
+            )
+        assert "AgentConfig" not in str(raised.value)

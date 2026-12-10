@@ -2554,6 +2554,11 @@
       "delta": -1,
       "reason": "plan f2de25c6 step 7.2.1 (D-046): agents/base/ deleted; the rules of D-052 (06a5ec0a), D-008 (7efd5cb4), D-038 (944e2692), D-030 (07ad3f8c), D-025 (0068b055) and D-012 (c1d5bfbc) moved to the live code that states them (pattern_inputs, outcome.adopt_context, agent_context, agent_verdict); lost with the deleted code: c1d5bfbc/D-007 x1 (the other copy stays in Agent._seed), 07ad3f8c/D-050 (the cleanup of an ended conversation is the engine's, D-059 of ace7a8c8), ace7a8c8/D-065 (the default arun that offloaded run), a555dcfe/D-009 (the sync before-step hook), 26c9510a/D-001 [STALE] (the RunsMixin outcome call)",
       "token": "plan_2026-05-30_26c9510a/D-001"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f2de25c6 step 7.2.2 (D-046): AgentResult is deleted; ace7a8c8/D-046 (status of a result has a raising default factory) bound its _no_status field, and no model of the agents has that field any more (MetaBuilderResult defaults status to OK)",
+      "token": "plan-2026-11-20T055240-ace7a8c8/D-046"
     }
   ]
 }

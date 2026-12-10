@@ -1137,61 +1137,13 @@ fsm_llm.agents.AgentArtifactBuilder class(DocumentBuilder)
   def to_dict(self) -> dict[str, Any]
   def validate_complete(self) -> list[str]
   def validate_partial(self) -> list[str]
-fsm_llm.agents.AgentConfig class(BaseModel)
-  field model: str = factory
-  field max_iterations: int = 10
-  field timeout_seconds: float = 300.0
-  field temperature: float = 0.5
-  field max_tokens: int = 1000
-  field output_schema: type | None = None
-  field transition_config: Any = None
-  field max_history_size: int | None = None
-  field enable_prompt_cache: bool = False
-  field reflect_every_n: int | None = None
-  field auto_summarize_after: int | None = None
-  field verification_fn: Callable[..., Any] | None = None
-  field force_final_tool: str | None = None
-  field instructions: str | None = None
-  classmethod def bound_int_limit(cls, v: int | None) -> int | None
-  classmethod def refuse_bool_number(cls, v: Any) -> Any
-  classmethod def validate_auto_summarize_after(cls, v: int | None) -> int | None
-  classmethod def validate_force_final_tool(cls, v: str | None) -> str | None
-  classmethod def validate_max_iterations(cls, v: int) -> int
-  classmethod def validate_max_tokens(cls, v: int) -> int
-  classmethod def validate_model(cls, v: str) -> str
-  classmethod def validate_optional_positive(cls, v: int | None) -> int | None
-  classmethod def validate_output_schema(cls, v: type | None) -> type | None
-  classmethod def validate_temperature(cls, v: float) -> float
-  classmethod def validate_timeout_seconds(cls, v: float) -> float
 fsm_llm.agents.AgentError class(FSMError)
-fsm_llm.agents.AgentResult class(BaseModel)
-  field answer: str required
-  field status: Status = factory
-  field reason: Reason | None = None
-  field trace: AgentTrace = factory
-  field final_context: dict[str, Any] = factory
-  field structured_output: Any = None
-  field stop_reason: StopReason | None = None
-  property iterations_used
-  def run_result(self) -> RunResult
-  property success
-  property tools_used
 fsm_llm.agents.AgentServer class
   def __init__(self, agent: Any, host: str = '127.0.0.1', port: int = 8500, name: str | None = None, timeout: float = 300.0, api_key: str | None = None, max_input_chars: int | None = 100000, max_concurrent: int = 8) -> None
   property app
   def run(self, **kwargs: Any) -> None
-fsm_llm.agents.AgentStep class(BaseModel)
-  field iteration: int required
-  field thought: str = ''
-  field action: str = ''
-  field observation: str = ''
-  field timestamp: datetime = factory
 fsm_llm.agents.AgentTimeoutError class(AgentError)
   def __init__(self, timeout_seconds: float)
-fsm_llm.agents.AgentTrace class(BaseModel)
-  field tool_calls: list[ToolCall] = factory
-  field total_iterations: int = 0
-  property tools_used
 fsm_llm.agents.ApprovalCallback alias Callable[[ApprovalRequest], bool]
 fsm_llm.agents.ApprovalDeniedError class(AgentError)
   def __init__(self, action_description: str)

@@ -17,6 +17,7 @@ from __future__ import annotations
 import inspect
 import json
 from collections.abc import Collection, Mapping, Set
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 from pydantic import BaseModel, ValidationError
@@ -31,8 +32,8 @@ from fsm_llm.agents.constants import (
     StopReason,
     ToolRunStatus,
 )
-from fsm_llm.agents.definitions import AgentConfig, AgentTrace
 from fsm_llm.agents.recording import artifact_text
+from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, AgentError
 from fsm_llm.engine.context import RunContext
@@ -45,10 +46,34 @@ from fsm_llm.tools import ToolCall
 TRACE_INPUT_OMITTED = "<omitted>"
 
 
+@dataclass
+class RunTrace:
+    """The tool calls and the iteration count of a finished run, as ``_build_trace`` reads them off ``agent_trace``.
+
+    Interface contract (private to ``agents``; the record that replaced a pydantic trace model): ``tool_calls`` (one
+    ``ToolCall`` per executed call, in order), ``total_iterations``, ``tools_used`` (the sorted distinct names) and
+    ``dump()``, the JSON form ``RunResult.detail["trace"]`` carries (``{"tool_calls": [...], "total_iterations": n}``).
+    The outcome rule reads the two fields only. Never raises.
+    """
+
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    total_iterations: int = 0
+
+    @property
+    def tools_used(self) -> list[str]:
+        return sorted({tc.tool_name for tc in self.tool_calls})
+
+    def dump(self) -> dict[str, Any]:
+        return {
+            "tool_calls": [tc.model_dump(mode="json") for tc in self.tool_calls],
+            "total_iterations": self.total_iterations,
+        }
+
+
 class OutcomeMixin:
     """The answer, trace and verdict of a finished run."""
 
-    config: AgentConfig
+    config: AgentSettings
 
     def _extract_answer(
         self,
@@ -136,7 +161,7 @@ class OutcomeMixin:
     ) -> bool:
         """True when the text that ships as the answer was cut off at ``max_tokens``.
 
-        Interface contract (callers: ``_standard_run``, ``ADaPTAgent.run``;
+        Interface contract (callers: ``AgentVerdict._verdict``;
         the one place that turns core's cut-off record into a verdict):
         *final_context* carries ``CONTEXT_KEY_CUT_OFF`` when the last turn was
         cut (``_run_conversation_loop``). Answer drawn from the replies
@@ -163,7 +188,7 @@ class OutcomeMixin:
     @staticmethod
     def _completion_is_real(
         final_context: dict[str, Any],
-        trace: AgentTrace,
+        trace: RunTrace,
         extra_answer_keys: list[str] | None,
     ) -> bool:
         """True if the run produced a genuine result.
@@ -189,7 +214,7 @@ class OutcomeMixin:
     ) -> StopReason | None:
         """The ``StopReason`` of a forced stop, or ``None`` if none was forced.
 
-        Interface contract (callers: ``_run_outcome``, ``ADaPTAgent.run``):
+        Interface contract (callers: ``_run_outcome``, ``adapt_outcome``):
         a run was forced when ``max_iterations_reached is True`` (limiter,
         stall) or a forcing handler recorded a reason under
         ``ContextKeys.FORCED_STOP_REASON`` (forced pass at a revision limit).
@@ -210,13 +235,13 @@ class OutcomeMixin:
         self,
         final_context: dict[str, Any],
         iteration: int,
-    ) -> AgentTrace:
-        """Build an AgentTrace from the AGENT_TRACE context entries.
+    ) -> RunTrace:
+        """Build a RunTrace from the AGENT_TRACE context entries.
 
         Agents that don't use tools get an empty trace (just iteration count).
         """
         trace_data = final_context.get(ContextKeys.AGENT_TRACE, [])
-        trace = AgentTrace(
+        trace = RunTrace(
             tool_calls=[],
             total_iterations=final_context.get(ContextKeys.ITERATION_COUNT, iteration),
         )
@@ -250,7 +275,7 @@ class OutcomeMixin:
         return trace
 
     # DECISION plan-2026-07-20T040150-876e7164/D-003 [STALE]
-    # This filter's output feeds `AgentResult.final_context`, which is returned
+    # This filter's output feeds `RunResult.outputs`, which is returned
     # straight to the agent's caller. Do NOT re-inline `k.startswith("_")` here:
     # that check is case-SENSITIVE and only sees the literal `_` prefix, so
     # `system_password`, `internal_token` and `__dunder` all leaked through it
@@ -275,8 +300,8 @@ class OutcomeMixin:
         order: the JSON in *answer* (the model's own output), context keys
         named like schema fields, JSON in the last tool observations.
         """
-        # `output_schema` is declared `type | None` but `AgentConfig.validate_output_schema`
-        # (definitions.py) guarantees any non-None value is a Pydantic BaseModel subclass,
+        # `output_schema` is declared `type | None` but `AgentSettings.validate_output_schema`
+        # (settings.py) guarantees any non-None value is a Pydantic BaseModel subclass,
         # so `.model_fields` is always present at runtime. Cast narrows for mypy (683,693).
         # Annotation-only - no runtime change.
         schema = cast("type[BaseModel] | None", self.config.output_schema)
@@ -345,7 +370,7 @@ class OutcomeMixin:
     @staticmethod
     def _run_outcome(
         final_context: dict[str, Any],
-        trace: AgentTrace,
+        trace: RunTrace,
         extra_answer_keys: list[str] | None,
         execution_evidence_keys: list[str] | None = None,
         judged: bool = False,
@@ -437,7 +462,7 @@ def forced_stop_skip(context: Mapping[str, Any]) -> dict[str, Any] | None:
 def recorded_forced_reason(context: Mapping[str, Any]) -> StopReason | None:
     """The ``FORCED_STOP_REASONS`` member a forcing handler recorded, else None.
 
-    Interface contract (caller: ``BaseAgent._forced_stop_reason``): reads ``forced_stop_reason`` and returns
+    Interface contract (caller: ``OutcomeMixin._forced_stop_reason``): reads ``forced_stop_reason`` and returns
     it only when it is a string in ``FORCED_STOP_REASONS`` (returned as the
     member). Never raises.
     """
@@ -450,15 +475,15 @@ def recorded_forced_reason(context: Mapping[str, Any]) -> StopReason | None:
 def _with_instructions(
     fsm_def: dict[str, Any], instructions: str | None
 ) -> dict[str, Any]:
-    """Return *fsm_def* with ``AgentConfig.instructions`` in every non-empty
+    """Return *fsm_def* with the ``instructions`` setting in every non-empty
     state and per-field instruction.
 
     Not reached: ``classification_extractions`` (the ``use_classification``
     think path), core's AMBIGUOUS transition classifier, ReasoningReact's
     reasoning-engine call, and any empty slot (see below).
 
-    Interface contract (one call site, :meth:`BaseAgent._create_api`, which
-    every pattern's ``API`` goes through):
+    Interface contract (two call sites, ``Agent._arun_attempt`` and
+    ``AgentRunContext._create_api``, which every ``API`` of an agent goes through):
         - ``None`` or blank *instructions* return *fsm_def* itself, unchanged.
         - Otherwise returns a copy (the caller's dict and its states are not
           mutated) where each state's non-empty ``response_instructions``
@@ -505,8 +530,8 @@ def _prompt_overflow_error(
 ) -> AgentError | None:
     """Translate core's FSM-load length error into an actionable ``AgentError``.
 
-    Interface contract (one call site, :meth:`BaseAgent._create_api`, the only
-    place that loads an agent FSM):
+    Interface contract (two call sites, ``Agent._arun_attempt`` and
+    ``AgentRunContext._create_api``, the places that load an agent FSM):
         - *exc* is the ``ValueError`` ``API.from_definition`` raised for a
           dict definition; its ``__cause__`` is core's pydantic
           ``ValidationError``.
@@ -542,11 +567,11 @@ def _prompt_overflow_error(
 def _output_response_format(schema: Any) -> dict[str, Any] | None:
     """Build the ``response_format`` envelope for a Pydantic *schema*.
 
-    Interface contract (one call site, ``_init_context`` here; native_fc's
+    Interface contract (one call site, ``Agent._seed``; native_fc's
     repair turn reads the envelope it writes from context):
 
     Args:
-        schema: ``AgentConfig.output_schema`` - a Pydantic ``BaseModel``
+        schema: the ``output_schema`` setting - a Pydantic ``BaseModel``
             subclass, ``None``, or any object (duck-typed on
             ``model_json_schema``).
 
@@ -558,7 +583,7 @@ def _output_response_format(schema: Any) -> dict[str, Any] | None:
     # DECISION plan-2026-07-21T191807-bf7ffe24/D-002 (call sites restated by
     # plan-2026-10-01T093600-944e2692/D-033)
     # This helper is the ONE builder of the `{"type": "json_schema", ...}`
-    # envelope in this package. It has ONE call site, `_init_context` below,
+    # envelope in this package. It has ONE call site, `Agent._seed`,
     # which writes the envelope under CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT; the
     # native_fc repair turn (a core llm state, D-009 of plan 944e2692)
     # reads it from there (`response_format_key`). The alternative -- native_fc
@@ -566,7 +591,7 @@ def _output_response_format(schema: Any) -> dict[str, Any] | None:
     # contract, kept in lockstep by hand, which is the drift `hardening.py`'s
     # D-059 block already records this repo paying for once.
     # Do NOT add a second caller by reflex: a call site that can set
-    # `AgentConfig.output_schema` and go through `BaseAgent` gets this for free
+    # `output_schema` and goes through `Agent` gets this for free
     # and should. Do NOT make it raise on a bad schema either -- the readers
     # treat `None` as "no constrained decoding available", and an exception here
     # would turn a missing capability into a failed run.
@@ -597,9 +622,9 @@ def run_owned_keys(*key_sets: Set[str]) -> frozenset[str]:
 def pattern_run_output_keys(agent: Any) -> frozenset[str]:
     """The run outputs *agent*'s pattern writes for itself, beyond ``RUN_OUTPUT_KEYS``.
 
-    Interface contract (callers: ``BaseAgent._init_context``,
-    ``SelfConsistencyAgent.run`` and ``SwarmAgent.run``
-    for the node or agent they hand context to):
+    Interface contract (callers: ``SwarmAgent.run`` and the
+    private primitives of ``pattern_primitives``
+    for the member or agent they hand context to):
 
     Args:
         agent: An agent instance or class; anything without a
@@ -677,12 +702,12 @@ def reject_misplaced_kwargs(pattern: str, api_kwargs: Mapping[str, Any]) -> None
     if config_owned:
         raise TypeError(
             f"{pattern} does not accept {config_owned} as keyword arguments; "
-            f"set them on AgentConfig instead, e.g. "
-            f"{pattern}(config=AgentConfig({config_owned[0]}=...))"
+            f"set them on MetaBuilderConfig instead, e.g. "
+            f"{pattern}(config=MetaBuilderConfig({config_owned[0]}=...))"
         )
 
 
-# DECISION plan-2026-11-26T022222-7efd5cb4/D-008 (moved here from `BaseAgent`, plan f2de25c6 step 7.2)
+# DECISION plan-2026-11-26T022222-7efd5cb4/D-008 (moved here from the deleted base class, plan f2de25c6 step 7.2)
 # `context=` gives an agent the interface, log, cancel token, shared budget and `max_seconds`
 # of a `RunContext` and NOTHING else: never its `callables` (no `hitl` is inherited, no grant
 # exists), never a `max_steps` (the ceiling is `max_iterations`). An explicit `llm_interface=`
@@ -693,7 +718,7 @@ def adopt_context(
 ) -> RunContext | None:
     """Put the interface and the log of a ``RunContext`` into *api_kwargs*; return the context.
 
-    Interface contract (callers: ``BaseAgent.__init__`` and ``PatternAgent.__init__``; idempotent):
+    Interface contract (caller: ``Agent.__init__``; idempotent):
     ``None`` returns ``None``. ``TypeError`` for an *owner* whose class does not ``takes_context``
     or a value that is no ``RunContext``; ``ValueError`` for a context ``max_steps``. The interface
     (one ``resolve_llm()`` call) and the log fill ``llm_interface`` and ``event_log`` ONLY where
@@ -710,7 +735,7 @@ def adopt_context(
         )
     if context.max_steps is not None:
         raise ValueError(
-            f"{name} takes no max_steps from a context: set AgentConfig.max_iterations"
+            f"{name} takes no max_steps from a context: set max_iterations"
         )
     context.adopt_into(api_kwargs)
     return context

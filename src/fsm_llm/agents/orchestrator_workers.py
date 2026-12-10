@@ -22,7 +22,8 @@ from fsm_llm.logging import logger
 from fsm_llm.tools.timeouts import call_abandoned
 
 if TYPE_CHECKING:
-    from .definitions import AgentResult
+    from fsm_llm.core.results import RunResult
+
     from .run_guards import RunEndingErrorHolder
 
 __all__ = ["delegate_to_workers"]
@@ -30,7 +31,7 @@ __all__ = ["delegate_to_workers"]
 
 def delegate_to_workers(
     context: dict[str, Any],
-    worker_factory: Callable[[str], AgentResult] | None,
+    worker_factory: Callable[[str], RunResult] | None,
     max_workers: int,
     holder: RunEndingErrorHolder,
 ) -> dict[str, Any]:

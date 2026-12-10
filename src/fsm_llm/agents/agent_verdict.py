@@ -3,7 +3,7 @@
 
 Interface contract:
 
-- ``AgentVerdict._verdict(api, result, data, agent_type) -> RunResult``: the one outcome rule of ``agents.base`` on a
+- ``AgentVerdict._verdict(api, result, data, agent_type) -> RunResult``: the one outcome rule of ``agents.outcome`` on a
   run that reached its end; ``result`` is the engine's ``RunResult``, ``data`` the public context. Never raises for a
   well-formed run.
 - ``AgentVerdict._run_cut_off(api, conversation_id) -> dict``: the cut-off record the run is judged on.
@@ -41,7 +41,7 @@ class AgentVerdict(JudgedOutcome):
     def _verdict(
         self, api: API, result: RunResult, data: Mapping[str, Any], agent_type: str
     ) -> RunResult:
-        """The agent verdict on a run that reached its end: the one outcome rule of ``agents.base``."""
+        """The agent verdict on a run that reached its end: the one outcome rule of ``agents.outcome``."""
         conversation_id = result.handle or ""
         final_state = str(result.detail.get("final_state", ""))
         steps = int(result.detail.get("steps", 0))
@@ -101,7 +101,7 @@ class AgentVerdict(JudgedOutcome):
                     "stop_reason": stop_reason.value,
                     "iterations_used": trace.total_iterations,
                     "tools_used": trace.tools_used,
-                    "trace": trace.model_dump(mode="json"),
+                    "trace": trace.dump(),
                 },
             }
         )

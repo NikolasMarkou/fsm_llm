@@ -21,8 +21,8 @@ from typing import Any
 
 from fsm_llm import API
 from fsm_llm.agents.constants import ErrorMessages
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.outcome import _prompt_overflow_error, _with_instructions
+from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.engine.context import CancelToken, RunContext
@@ -48,7 +48,7 @@ def _handler_seconds(value: Any) -> Any:
 class AgentRunContext:
     """The run-context methods of ``Agent`` (see the module docstring)."""
 
-    config: AgentConfig
+    config: AgentSettings
     tools: ToolRegistry | None
     _interface: Any
     _event_log: Any
@@ -57,8 +57,8 @@ class AgentRunContext:
 
     def _refuse_prompt_cache_with_injected_interface(self) -> None:
         """``AgentError`` when ``enable_prompt_cache`` meets an injected ``llm_interface``."""
-        # DECISION plan-2026-10-01T093600-944e2692/D-038: refuse, never drop (moved here from `BaseAgent`, plan
-        # f2de25c6 step 7.2). Do NOT add `caching` only when no interface is injected (the flag would then be
+        # DECISION plan-2026-10-01T093600-944e2692/D-038: refuse, never drop (moved here from the deleted
+        # base class, plan f2de25c6 step 7.2). Do NOT add `caching` only when no interface is injected (the flag would then be
         # ignored silently), and do NOT let core's refusal name a `caching` kwarg the caller never passed. See D-038.
         if self.config.enable_prompt_cache and self._interface is not None:
             raise AgentError(ErrorMessages.PROMPT_CACHE_WITH_INTERFACE)
@@ -117,7 +117,7 @@ class AgentRunContext:
     def _create_api(self, fsm_def: dict[str, Any], *, with_extras: bool = False) -> API:
         """An ``API`` for a FSM a private primitive runs of its own (a sample): the agent's interface or
         model settings, never the graph's tools and approver. ``with_extras`` is the keyword of
-        ``BaseAgent._create_api`` that ``pattern_primitives`` passes to both classes; here the extras
+        the former ``_create_api`` that ``pattern_primitives`` passes; here the extras
         are always left out, so ``True`` is an ``AgentError`` rather than a silent no-op."""
         if with_extras:
             raise AgentError("Agent builds no API with the graph's tools and approver")

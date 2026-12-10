@@ -361,3 +361,48 @@ class TestLoopHelperEdges:
         assert forced_stop_skip({ContextKeys.MAX_ITERATIONS_REACHED: flag}) is None
         delta = forced_stop_skip({ContextKeys.MAX_ITERATIONS_REACHED: True})
         assert delta[ContextKeys.SHOULD_TERMINATE] is True
+
+
+class TestTraceRecords:
+    """Plan f2de25c6 step 7.2 (D-046): the entry builder and the trace record that replaced two pydantic models."""
+
+    def test_an_entry_has_the_keys_and_the_timestamp_form_it_always_had(self):
+        import re
+
+        from fsm_llm.agents.recording import trace_entry
+
+        entry = trace_entry(3, action="a(['x'])", observation="seen")
+        assert list(entry) == [
+            "iteration",
+            "thought",
+            "action",
+            "observation",
+            "timestamp",
+        ]
+        assert entry["iteration"] == 3 and entry["thought"] == ""
+        assert re.fullmatch(
+            r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z", entry["timestamp"]
+        )
+
+    def test_a_run_trace_dumps_the_two_facts_and_lists_the_tools_sorted(self):
+        from fsm_llm.agents.outcome import RunTrace
+        from fsm_llm.tools import ToolCall
+
+        trace = RunTrace(
+            tool_calls=[
+                ToolCall(tool_name="b", parameters={"q": 1}, reasoning="r"),
+                ToolCall(tool_name="a", parameters={}),
+                ToolCall(tool_name="b", parameters={}),
+            ],
+            total_iterations=4,
+        )
+        assert trace.tools_used == ["a", "b"]
+        dumped = trace.dump()
+        assert dumped["total_iterations"] == 4
+        assert [c["tool_name"] for c in dumped["tool_calls"]] == ["b", "a", "b"]
+        assert dumped["tool_calls"][0] == {
+            "tool_name": "b",
+            "parameters": {"q": 1},
+            "reasoning": "r",
+        }
+        assert RunTrace().dump() == {"tool_calls": [], "total_iterations": 0}

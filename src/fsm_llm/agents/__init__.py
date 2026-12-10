@@ -68,10 +68,6 @@ from .__version__ import __version__
 from .agent import Agent
 from .agent_skills import create_skill_tools
 from .definitions import (
-    AgentConfig,
-    AgentResult,
-    AgentStep,
-    AgentTrace,
     ArtifactType,
     BuildProgress,
     ChainStep,
@@ -372,10 +368,6 @@ __all__ = [
     "ToolAnnotations",
     "ToolCall",
     "ToolResult",
-    "AgentStep",
-    "AgentTrace",
-    "AgentConfig",
-    "AgentResult",
     "StopReason",
     "ArtifactType",
     "BuildProgress",

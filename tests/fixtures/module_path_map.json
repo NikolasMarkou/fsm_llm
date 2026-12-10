@@ -1025,6 +1025,7 @@
     "fsm_llm.agents.self_consistency_steps",
     "fsm_llm.agents.semantic_memory",
     "fsm_llm.agents.semantic_tools",
+    "fsm_llm.agents.settings",
     "fsm_llm.agents.summarization",
     "fsm_llm.agents.swarm",
     "fsm_llm.agents.tool_registries",

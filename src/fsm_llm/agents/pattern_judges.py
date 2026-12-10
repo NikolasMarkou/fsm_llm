@@ -2,7 +2,7 @@
 
 The standard outcome rule is ``agents.outcome.OutcomeMixin`` (its ``_run_outcome`` is the one success rule). A pattern
 whose answer is not "the first answer key with text, else the last reply" says so here, once, and both the
-class of the pattern (``PromptChainAgent``, ``ADaPTAgent``) and ``agents.agent.Agent`` read it (plan f2de25c6
+``agents.agent.Agent`` reads it (plan f2de25c6
 steps 3.3 and 3.4: the table is shared, never copied).
 
 Interface contract:
@@ -13,7 +13,7 @@ Interface contract:
 - ``subtask_entries(final_context)``, ``adapt_answer(final_context, responses)``,
   ``adapt_source_keys(final_context)``, ``adapt_cut_off_applies(final_context)`` and ``adapt_outcome(...)``:
   the answer, the answer source, whether a cut reply counts and the success rule of a decomposed run
-  (``ADaPTAgent`` and its sub-runs). ``COMBINE_SHIPPED`` is the internal key ``adapt_answer`` sets in the
+  (the ``adapt`` run and its sub-runs). ``COMBINE_SHIPPED`` is the internal key ``adapt_answer`` sets in the
   final context when the COMBINE reply is the answer.
 - ``native_clean(final_context)`` and ``native_answer(final_context)``: the one pass over the final context of a
   ``native_fc`` run before it is judged (the forced reply and a model reply that holds calls are removed, the carried
@@ -36,8 +36,7 @@ from fsm_llm.agents.constants import (
     NativeFCContextKeys,
     StopReason,
 )
-from fsm_llm.agents.definitions import AgentTrace
-from fsm_llm.agents.outcome import OutcomeMixin
+from fsm_llm.agents.outcome import OutcomeMixin, RunTrace
 from fsm_llm.agents.recording import artifact_text
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, DEFAULT_CALL_RESULT_KEY
 from fsm_llm.logging import logger
@@ -183,7 +182,7 @@ def adapt_source_keys(final_context: dict[str, Any]) -> list[str] | None:
 
 def adapt_outcome(
     final_context: dict[str, Any],
-    trace: AgentTrace,
+    trace: RunTrace,
     extra_answer_keys: list[str] | None,
     execution_evidence_keys: list[str] | None = None,
     judged: bool = False,
@@ -274,7 +273,7 @@ class JudgedOutcome(OutcomeMixin):
             return native_answer(final_context)
         return super()._extract_answer(final_context, responses, extra_keys)
 
-    def _build_trace(self, final_context: dict[str, Any], iteration: int) -> AgentTrace:
+    def _build_trace(self, final_context: dict[str, Any], iteration: int) -> RunTrace:
         """The base trace, taken after a ``native_fc`` run's final context is cleaned (``native_clean``)."""
         if self.envelope.id == "native_fc":
             native_clean(final_context)
@@ -312,7 +311,7 @@ class JudgedOutcome(OutcomeMixin):
     def _run_outcome_of(
         self,
         final_context: dict[str, Any],
-        trace: AgentTrace,
+        trace: RunTrace,
         extra_answer_keys: list[str] | None,
         execution_evidence_keys: list[str] | None,
         *,

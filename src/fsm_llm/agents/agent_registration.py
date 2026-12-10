@@ -11,7 +11,7 @@ from fsm_llm.agents.constants import (
     HandlerNames,
     HandlerPriorities,
 )
-from fsm_llm.agents.definitions import AgentConfig
+from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.agents.summarization import make_observation_summarizer
 from fsm_llm.context import ContextCompactor
 from fsm_llm.handlers import HandlerTiming
@@ -21,7 +21,7 @@ from fsm_llm.logging import logger
 class RegistrationMixin:
     """The handler registration helpers of ``Agent``."""
 
-    config: AgentConfig
+    config: AgentSettings
 
     def _register_lifecycle_handlers(self, api: API, agent_type: str) -> None:
         """Register the ERROR, context-compactor and summarizer handlers.

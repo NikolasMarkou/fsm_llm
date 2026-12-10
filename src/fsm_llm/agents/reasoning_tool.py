@@ -29,7 +29,7 @@ from typing import Any
 
 from fsm_llm import API, LiteLLMInterface
 from fsm_llm.agents.constants import ReasoningIntegrationKeys
-from fsm_llm.agents.definitions import AgentConfig
+from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -53,7 +53,7 @@ _NOT_LLM_SETTINGS = frozenset(inspect.signature(API.__init__).parameters) - {
 class ReasonToolMixin:
     """The ``reason`` tool methods of a reasoning agent (see the module docstring)."""
 
-    config: AgentConfig
+    config: AgentSettings
     _api_kwargs: dict[str, Any]
     _context: RunContext | None
     _registry: ExecutableRegistry | None

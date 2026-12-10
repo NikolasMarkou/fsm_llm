@@ -98,7 +98,7 @@ class HitlGateMixin:
         if flagged:
             raise AgentError(
                 f"{type(self).__name__} has no human-in-the-loop approval, but "
-                f"tools {flagged} have requires_approval=True. Use ReactAgent, "
-                f"ReflexionAgent or ReasoningReactAgent with a HumanInTheLoop, "
+                f"tools {flagged} have requires_approval=True. Use the react or "
+                f"reflexion pattern with a HumanInTheLoop, "
                 f"or register these tools without requires_approval."
             )

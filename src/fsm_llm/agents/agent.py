@@ -5,7 +5,7 @@ it derives the FSM of a pattern file from the caller's settings (``pattern_graph
 builds the ``RunContext`` of the run (interface, limits, tools, log, cancel token, ``api_settings``)
 and awaits ``FsmInstance.arun`` with its three seams: ``seed`` (the caller's ``initial_context`` and
 the run's own keys), ``setup`` (the lifecycle handlers of every agent run and the graph upkeep hook)
-and ``finish`` (the agent verdict: the one outcome rule of ``agents.base``). It loops over nothing and
+and ``finish`` (the agent verdict: the one outcome rule of ``agents.outcome``). It loops over nothing and
 starts no thread: the engine body is the only runner.
 
 Scope of this class today (strangler, plan f2de25c6 steps 1, 3 and 4): the GRAPH patterns of the files
@@ -27,7 +27,7 @@ Interface contract:
   max_history_size=None, enable_prompt_cache=False, transition_config=None, instructions=None,
   output_schema=None, verification_fn=None, force_final_tool=None, reflect_every_n=None, seed=None,
   auto_summarize_after=None, handler_timeout=None, options=None, **pattern_kwargs)``: *pattern* is the id of a shipped file or a loaded ``PatternEnvelope``. The
-  settings are validated by ``AgentConfig`` and follow the precedence the pattern classes had:
+  settings are validated by ``AgentSettings`` and follow the precedence the pattern classes had:
   a given option of the file, then a setting the host gave, then the file's default
   (``max_iterations``). ``pattern_kwargs`` are the options of the file (``max_reflections=3``,
   ``max_rounds=2``, ``max_revisions=3``) and the pattern's own keywords (``pattern_inputs``:
@@ -49,7 +49,7 @@ Interface contract:
 - ``run(task, initial_context=None) -> RunResult`` is the sync name (``run_sync``) of ``arun``, the one
   body; ``__call__`` is ``run``. ``status`` follows the outcome rule (``status_of_stop_reason``);
   ``detail`` holds ``stop_reason``, ``iterations_used``, ``tools_used`` and ``trace`` (the dumped
-  ``AgentTrace``); ``outputs`` is the public context. A spent step budget or ``timeout_seconds`` is the
+  ``RunTrace``); ``outputs`` is the public context. A spent step budget or ``timeout_seconds`` is the
   value ``aborted/budget_spent`` and a set cancel token ``aborted/cancelled`` (the engine's values), and
   so is a run-ending error a worker or sub-run left in the run's holder for a file that binds
   ``agents.raise_run_ending_error`` (``run_guards.stopped_result``, D-024); any other error of a run is an
@@ -75,11 +75,7 @@ from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
 )
-from fsm_llm.agents.definitions import (
-    AgentConfig,
-    config_with,
-    default_agent_config,
-)
+from fsm_llm.agents.definitions import config_for_interface
 from fsm_llm.agents.fsm_definitions.native_fc import (
     check_system_policy,
     native_run_inputs,
@@ -156,6 +152,7 @@ from fsm_llm.agents.run_hooks.hooks import (
 )
 from fsm_llm.agents.run_hooks.memory import RESPOND_TOOL
 from fsm_llm.agents.run_hooks.seam import RUN_RESULT, HookContext, Retry
+from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.agents.tools import refuse_execute_without_gated
 from fsm_llm.aio import run_sync
 from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
@@ -195,7 +192,7 @@ _NATIVE_FC = "native_fc"
 _REASONING_REACT = "reasoning_react"
 _SERVED_CALLABLES = frozenset({EVALUATION_TOOL, GATE_CALLABLES})
 
-#: The ``AgentConfig`` fields a file's option is applied to, in the order they are read (the same
+#: The ``AgentSettings`` fields a file's option is applied to, in the order they are read (the same
 #: set as ``pattern_agent._FILE_CONFIG_FIELDS``; this class takes the ones it has a keyword for).
 _SETTINGS = (
     "max_iterations",
@@ -335,10 +332,12 @@ class Agent(
             and self._context.llm_factory is not None
         )
         config = (
-            AgentConfig(model=model)
+            AgentSettings(model=model)
             if model is not None
-            else default_agent_config(
-                self._interface, model_owned_elsewhere=owned_elsewhere
+            else config_for_interface(
+                AgentSettings,
+                self._interface,
+                model_owned_elsewhere=owned_elsewhere,
             )
         )
         updates: dict[str, Any] = {
@@ -362,13 +361,11 @@ class Agent(
                 updates[name] = given[name]
             elif updates.get(name) is None and name in body.options:
                 updates[name] = body.options[name]
-        config = config_with(
-            config, **{k: v for k, v in updates.items() if v is not None}
-        )
+        config = config.updated(**{k: v for k, v in updates.items() if v is not None})
         seconds = self._context.max_seconds if self._context else None
         if seconds is not None and seconds < config.timeout_seconds:
-            config = config_with(config, timeout_seconds=seconds)
-        self.config: AgentConfig = config
+            config = config.updated(timeout_seconds=seconds)
+        self.config: AgentSettings = config
         self.tools = tools
         self.hitl = hitl
         self._api_kwargs: dict[str, Any] = {"llm_interface": self._interface}
@@ -706,8 +703,7 @@ class Agent(
             ) from error
 
     def _seed(self, task: str, caller: Mapping[str, Any]) -> dict[str, Any]:
-        """The context a run starts with: the caller's keys, then the run's own (``_init_context`` of
-        ``BaseAgent``, same keys and order); the file's ``context_seed`` last."""
+        """The context a run starts with: the caller's keys, then the run's own (the keys a run seeds, in this order); the file's ``context_seed`` last."""
         reserved = {
             ContextKeys.TASK,
             ContextKeys.AGENT_TRACE,

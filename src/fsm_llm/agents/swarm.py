@@ -76,8 +76,8 @@ class SwarmAgent:
 
     # DECISION plan-2026-12-09T152531-f2de25c6/D-029
     The members are ``Agent`` objects and the swarm keeps its Python loop over their ``run`` (D-008:
-    a Law 2 debt until the loop is a graph of frames); it is a plain class, with no ``BaseAgent``
-    and no ``AgentConfig`` (``timeout_seconds`` is its own keyword). ``arun`` runs the sync loop on
+    a Law 2 debt until the loop is a graph of frames); it is a plain class, with no base class
+    and no settings record (``timeout_seconds`` is its own keyword). ``arun`` runs the sync loop on
     a worker thread (``aoffload``): a cancelled await leaves that thread running. Do NOT read a
     member's ``final_context``, ``trace`` or ``structured_output`` (an ``Agent`` has none: the read
     would find nothing and the handoff would be dropped silently), do NOT guess at a member that

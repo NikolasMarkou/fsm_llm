@@ -84,7 +84,7 @@ def plan_cut_off_answer(outputs: Mapping[str, Any]) -> str | None:
     """The answer of a ``rewoo`` run whose plan was cut off at ``max_tokens``, else ``None``.
 
     Contract (callers: the ``agents.rewoo_cut_off_answer`` hook and ``agents.agent.Agent``):
-    *outputs* is the public context of the finished run (an ``AgentResult.final_context`` or a
+    *outputs* is the public context of the finished run (a ``RunResult.outputs`` or a
     ``RunResult.outputs``). Never raises.
     """
     if outputs.get(ContextKeys.PLAN_CUT_OFF) is True:
@@ -125,7 +125,7 @@ _REFLECTION_NOTE = (
 
 
 def result_view(result: Any) -> tuple[str, Mapping[str, Any]]:
-    """``(answer, public context)`` of the result of a run: an ``AgentResult`` (``final_context``) or the
+    """``(answer, public context)`` of the result of a run: a ``RunResult`` (``outputs``) or the
     ``RunResult`` of ``agents.agent.Agent`` (``outputs``). Never raises."""
     if isinstance(result, RunResult):
         return result.answer or "", result.outputs

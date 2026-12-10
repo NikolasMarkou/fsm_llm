@@ -7,13 +7,29 @@ D-015)."""
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 from fsm_llm.agents.constants import OBSERVATION_ENTRY, ContextKeys, Defaults
-from fsm_llm.agents.definitions import AgentStep
 from fsm_llm.agents.tools import normalize_tool_input
 from fsm_llm.logging import logger
 from fsm_llm.tools import redact_secret_entries, smart_truncate
+
+
+def trace_entry(
+    iteration: int, *, thought: str = "", action: str = "", observation: str = ""
+) -> dict[str, Any]:
+    """One ``agent_trace`` entry: ``iteration``, ``thought``, ``action``, ``observation`` and the UTC ``timestamp``
+    (ISO 8601, ``Z`` suffix) the entry has always carried (the dump of the removed step model;
+    ``final_context["agent_trace"]`` is public context). The one builder of the entry: ``record_tool_step`` and the
+    turns of ``native_fc`` add their own keys to it. Never raises."""
+    return {
+        "iteration": iteration,
+        "thought": thought,
+        "action": action,
+        "observation": observation,
+        "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+    }
 
 
 def call_label(tool_name: Any, tool_input: Any) -> str:
@@ -71,7 +87,7 @@ def record_tool_step(
             is empty); the new trace step is appended to that list in place. For a batch,
             pass ``{**context, **previous_delta}``.
         shown_input: The REDACTED input, kept in the entry and as the trace step's
-            ``tool_input``, which ``BaseAgent._build_trace`` turns back into
+            ``tool_input``, which ``OutcomeMixin._build_trace`` turns back into
             ``ToolCall.parameters``.
         observation: The model-facing text.
         status: A ``ToolRunStatus``.
@@ -93,9 +109,9 @@ def record_tool_step(
     if len(observations) > Defaults.MAX_OBSERVATIONS:
         logger.debug(f"Pruning observations to the last {Defaults.MAX_OBSERVATIONS}")
         observations = observations[-Defaults.MAX_OBSERVATIONS :]
-    step = AgentStep(
-        iteration=step_num, thought=thought, action=action, observation=observation
-    ).model_dump(mode="json")
+    step = trace_entry(
+        step_num, thought=thought, action=action, observation=observation
+    )
     trace.append({**step, "tool_input": shown_input, ContextKeys.TOOL_STATUS: status})
     return {
         ContextKeys.OBSERVATIONS: observations,
@@ -109,7 +125,7 @@ def artifact_text(value: Any) -> str:
 
     ``None`` and every falsy value that is not a ``str`` (``False``, ``0``, ``{}``, ``[]``)
     give ``""``; a ``str`` is returned as is; a non-empty ``dict`` or ``list`` (an ``any``
-    artifact the model returned as native JSON) gives indented JSON, so ``AgentResult.answer``
+    artifact the model returned as native JSON) gives indented JSON, so ``RunResult.answer``
     stays a string that ``output_schema`` validation can parse; anything else gives
     ``str(value)``. Unserialisable leaves go through ``str``.
 

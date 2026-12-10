@@ -31,8 +31,7 @@ from fsm_llm.agents.constants import (
     NativeLoopEnd,
     StopReason,
 )
-from fsm_llm.agents.definitions import AgentStep
-from fsm_llm.agents.recording import call_label, next_step_number
+from fsm_llm.agents.recording import call_label, next_step_number, trace_entry
 from fsm_llm.agents.tools import flagged_tool_names
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, AgentError
 from fsm_llm.llm import tool_exchange
@@ -113,11 +112,11 @@ def _trace_step(trace: list[Any], call: ToolCall, result: ToolResult) -> dict[st
     ``tool_status`` is ``result.status``): the tool ran with ``call``, the trace holds the redacted
     ``_shown_call`` copy.
     """
-    step = AgentStep(
-        iteration=next_step_number(trace),
+    step = trace_entry(
+        next_step_number(trace),
         action=call_label(call.tool_name, call.parameters),
         observation=result.observation,
-    ).model_dump(mode="json")
+    )
     step["tool_input"] = _shown_call(call).parameters
     step[ContextKeys.TOOL_STATUS] = result.status
     return step

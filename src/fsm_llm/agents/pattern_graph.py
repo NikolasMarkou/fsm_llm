@@ -15,7 +15,7 @@ ones) and this module holds what such a run adds:
 - The FSM of a run (``graph_definition`` over ``graph_options``) is ``pattern_fsm`` over the options the agent derives: ``tools``
   (``pattern_tools.tool_options``), ``max_iterations`` (the config's), ``max_reflections`` and
   ``context_keys`` (the lead keys of the file, then the caller's); the ``approval`` variant is
-  chosen under the agent's one predicate (``BaseAgent._hitl_active``), never from an option.
+  chosen under the agent's one predicate (``HitlGateMixin._hitl_active``), never from an option.
 - Its own step ceiling (``graph_step_ceiling``), because the base ``max_iterations * 3`` is below
   what a healthy graph costs.
 

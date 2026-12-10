@@ -12,7 +12,7 @@ Interface contract:
   for a subtask. No list of subtasks, or a run already at ``max_depth``, gives ``[]``.
 - ``normalize_operator(value) -> "AND" | "OR"``: any casing or padding of ``or`` is ``OR``, everything
   else is ``AND`` (a WARNING for a value that is neither).
-- ``sub_run(agent, subtask, depth) -> AgentResult | RunResult``: *agent* (the attempt's copy of an
+- ``sub_run(agent, subtask, depth) -> RunResult``: *agent* (the attempt's copy of an
   ``Agent``, in the middle of a run) runs *subtask* once more, a copy of itself
   starting at *depth* with what is left of the parent's wall clock and the parent's own ``initial_context``.
   When nothing is left an ``Agent`` (``stops_are_values``) returns the value ``stopped_result`` gives it.
@@ -26,7 +26,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.definitions import config_with
 from fsm_llm.agents.exceptions import AgentTimeoutError
 from fsm_llm.agents.run_guards import ending_error_of, stopped_result
 from fsm_llm.agents.run_hooks.seam import RUN_DEADLINE, RUN_SEED
@@ -36,7 +35,6 @@ from fsm_llm.tools.timeouts import call_abandoned
 
 if TYPE_CHECKING:
     from .agent import Agent
-    from .definitions import AgentResult
     from .run_guards import RunEndingErrorHolder
 
 __all__ = ["adapt_subtasks", "normalize_operator", "sub_run"]
@@ -53,7 +51,7 @@ def normalize_operator(value: Any) -> str:
 
 def adapt_subtasks(
     context: dict[str, Any],
-    run_subtask: Callable[[str, int], AgentResult | RunResult],
+    run_subtask: Callable[[str, int], RunResult],
     max_depth: int,
     holder: RunEndingErrorHolder,
 ) -> dict[str, Any]:
@@ -108,7 +106,7 @@ def adapt_subtasks(
     return {ContextKeys.SUBTASK_RESULTS: results}
 
 
-def sub_run(agent: Agent, subtask: str, depth: int) -> AgentResult | RunResult:
+def sub_run(agent: Agent, subtask: str, depth: int) -> RunResult:
     """One run of *subtask* by a copy of *agent* at *depth*; see the module text."""
     scope = agent._scope or {}
     remaining = scope.get(RUN_DEADLINE, 0.0) - time.monotonic()
@@ -120,7 +118,7 @@ def sub_run(agent: Agent, subtask: str, depth: int) -> AgentResult | RunResult:
         raise error
     child = copy.copy(agent)
     child._options = {**agent._options, "depth": depth}
-    child.config = config_with(agent.config, timeout_seconds=remaining)
+    child.config = agent.config.updated(timeout_seconds=remaining)
     return child.run(subtask, scope.get(RUN_SEED))
 
 
