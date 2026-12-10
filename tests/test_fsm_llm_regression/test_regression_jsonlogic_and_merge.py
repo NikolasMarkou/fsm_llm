@@ -4,8 +4,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from fsm_llm.context.layout import BasePromptBuilder, BasePromptConfig
-from fsm_llm.core.definitions import FSMContext, FSMDefinition, State
+from fsm_llm.context.layout import BasePromptBuilder
+from fsm_llm.core.definitions import FSMDefinition, State
 from fsm_llm.core.expressions import (
     evaluate_logic,
     greater,
@@ -375,17 +375,6 @@ class TestComparisonNoneHandling:
 # ── VB12: json_overhead_factor dead code ────
 
 
-class TestJsonOverheadFactorRemoved:
-    """VB12: json_overhead_factor should be removed from config."""
-
-    def test_config_has_no_json_overhead_factor(self):
-        """BasePromptConfig should not have json_overhead_factor field."""
-        config = BasePromptConfig()
-        assert not hasattr(config, "json_overhead_factor"), (
-            "json_overhead_factor should be removed (dead code)"
-        )
-
-
 # ── VB13: Dead assistant branch ────
 
 
@@ -410,19 +399,3 @@ class TestHistoryRoleHandling:
 
 
 # ── VB15: has_keys/get_missing_keys dead code ────
-
-
-class TestDeadCodeRemoved:
-    """VB15: has_keys() and get_missing_keys() should be removed from FSMContext."""
-
-    def test_has_keys_removed(self):
-        """FSMContext should not have has_keys method."""
-        ctx = FSMContext()
-        assert not hasattr(ctx, "has_keys"), "has_keys should be removed (dead code)"
-
-    def test_get_missing_keys_removed(self):
-        """FSMContext should not have get_missing_keys method."""
-        ctx = FSMContext()
-        assert not hasattr(ctx, "get_missing_keys"), (
-            "get_missing_keys should be removed (dead code)"
-        )

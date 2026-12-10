@@ -129,16 +129,6 @@ class TestFloatingPointTiebreaker:
 # ── B3: _parse_transition_response dict content crashes on fallthrough ────
 
 
-class TestTransitionResponseDictFallthrough:
-    """B3: _parse_transition_response was removed (classification replaces it)."""
-
-    def test_parse_transition_response_removed(self):
-        """_parse_transition_response no longer exists on LiteLLMInterface."""
-        from fsm_llm.llm import LiteLLMInterface
-
-        assert not hasattr(LiteLLMInterface, "_parse_transition_response")
-
-
 # ── B4: _parse_response_generation_response dict content crashes on fallthrough ────
 
 

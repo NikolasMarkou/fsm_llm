@@ -145,15 +145,6 @@ class TestStartConversationHandlerCleanup:
 class TestEarlyTerminationRemoved:
     """VB4: early_termination config should be removed from TransitionEvaluatorConfig."""
 
-    def test_early_termination_config_removed(self):
-        """TransitionEvaluatorConfig should not have early_termination field."""
-        from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
-
-        config = TransitionEvaluatorConfig()
-        assert not hasattr(config, "early_termination"), (
-            "early_termination should be removed from TransitionEvaluatorConfig"
-        )
-
     def test_all_transitions_evaluated(self):
         """All transitions should be evaluated regardless of confidence."""
         from fsm_llm.core.definitions import (

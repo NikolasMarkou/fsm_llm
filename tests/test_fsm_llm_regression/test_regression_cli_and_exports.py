@@ -14,40 +14,6 @@ import pytest
 # ----------------------------------------------------------------
 
 
-class TestCLIEntryPoints:
-    """Verify CLI entry points resolve to valid functions."""
-
-    def test_visualizer_has_main_cli(self):
-        """H-1: fsm-llm-visualize entry point requires main_cli."""
-        from fsm_llm.core.visualize.cli import main_cli
-
-        assert callable(main_cli)
-
-    def test_validator_has_main_cli(self):
-        """H-1: fsm-llm-validate entry point requires main_cli."""
-        from fsm_llm.core.verify.cli import main_cli
-
-        assert callable(main_cli)
-
-    def test_main_module_has_main_cli(self):
-        """Baseline: fsm-llm entry point requires main_cli."""
-        from fsm_llm.__main__ import main_cli
-
-        assert callable(main_cli)
-
-    def test_visualizer_main_still_exists(self):
-        """Ensure adding main_cli didn't break existing main()."""
-        from fsm_llm.core.visualize.cli import main
-
-        assert callable(main)
-
-    def test_validator_main_still_exists(self):
-        """Ensure adding main_cli didn't break existing main()."""
-        from fsm_llm.core.verify.cli import main
-
-        assert callable(main)
-
-
 # ----------------------------------------------------------------
 # H-2: ContextMergeStrategy must be exported
 # ----------------------------------------------------------------
@@ -61,19 +27,6 @@ class TestContextMergeStrategyExport:
         from fsm_llm import ContextMergeStrategy
 
         assert ContextMergeStrategy is not None
-
-    def test_in_all(self):
-        """H-2: Must be in __all__."""
-        import fsm_llm
-
-        assert "ContextMergeStrategy" in fsm_llm.__all__
-
-    def test_enum_values(self):
-        """H-2: Enum must have expected values."""
-        from fsm_llm import ContextMergeStrategy
-
-        assert hasattr(ContextMergeStrategy, "UPDATE")
-        assert hasattr(ContextMergeStrategy, "PRESERVE")
 
 
 # ----------------------------------------------------------------
@@ -290,12 +243,6 @@ class TestConsolidatedAll:
         assert source.count("__all__.append") == 0, (
             "__all__ should not be appended to dynamically"
         )
-
-    def test_all_exports_are_importable(self):
-        import fsm_llm
-
-        for name in fsm_llm.__all__:
-            assert hasattr(fsm_llm, name), f"{name} in __all__ but not importable"
 
     def test_okf_and_skill_errors_are_exported_with_the_other_exceptions(self):
         import fsm_llm

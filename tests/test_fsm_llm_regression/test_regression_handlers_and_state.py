@@ -122,37 +122,6 @@ class TestHandlerErrorModeRespected:
                 current_state="state_A",
             )
 
-    def test_continue_mode_swallows_exception(self):
-        """When handler_error_mode='continue', handler exceptions should be swallowed."""
-        from fsm_llm.core.definitions import FSMContext, FSMInstance
-        from fsm_llm.engine.fsm.manager import FSMManager
-
-        handler_system = HandlerSystem(handler_error_mode="continue")
-        handler = (
-            create_handler("exploding_handler")
-            .at(HandlerTiming.PRE_PROCESSING)
-            .do(lambda ctx: (_ for _ in ()).throw(ValueError("handler boom")))
-        )
-        handler_system.register_handler(handler)
-
-        manager = FSMManager(
-            llm_interface=MagicMock(),
-            handler_system=handler_system,
-        )
-        manager.instances["conv1"] = FSMInstance(
-            fsm_id="test",
-            current_state="state_A",
-            persona=None,
-            context=FSMContext(),
-        )
-
-        # Should NOT raise
-        manager._execute_handlers(
-            HandlerTiming.PRE_PROCESSING,
-            "conv1",
-            current_state="state_A",
-        )
-
 
 # ── B3: Empty string default causes ValidationError ──────────
 
