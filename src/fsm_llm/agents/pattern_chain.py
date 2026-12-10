@@ -21,6 +21,8 @@ Interface contract (callers: ``pattern_inputs.pattern_fsm``, ``pattern_callables
   dict`` raises ``InstantiationError`` for texts the FSM definition refuses (too long, empty where a
   text is required).
 - ``gate_tool_name(index) -> str``: the name of the gate tool of step ``index``.
+- ``raw_context(api, conversation_id) -> dict``: a copy of the raw context data of the conversation (the one reader
+  of the agents' graph modules; ``{}`` when it holds none).
 - ``keep_gate_turn(api, conversation_id)`` (before every core step) and
   ``chain_cut_off(api, conversation_id, last) -> dict`` (after the run): see the functions.
 
@@ -53,6 +55,7 @@ __all__ = [
     "chain_records",
     "gate_tool_name",
     "keep_gate_turn",
+    "raw_context",
 ]
 
 #: The options of ``patterns/prompt_chain.json`` the agent derives from ``steps``.
@@ -198,7 +201,8 @@ def chain_instance(
     return derived, restore
 
 
-def _raw(api: Any, conversation_id: str) -> dict[str, Any]:
+def raw_context(api: Any, conversation_id: str) -> dict[str, Any]:
+    """The raw context data of a conversation of *api* (a copy), ``{}`` when it holds none."""
     raw = api.fsm_manager.copy_raw_context_data(
         api.get_sub_conversation_id(conversation_id)
     )
@@ -215,7 +219,7 @@ def keep_gate_turn(api: Any, conversation_id: str) -> None:
     """
     state = api.fsm_definition.states.get(api.get_current_state(conversation_id))
     gate = state is not None and state.call is not None
-    raw = _raw(api, conversation_id)
+    raw = raw_context(api, conversation_id)
     held = raw.get(_GATE_CUT_OFF) or {}
     record = (raw.get(CONTEXT_KEY_CUT_OFF) or held) if gate else {}
     if record != held:
@@ -229,7 +233,7 @@ def chain_cut_off(
     before it. Never raises for a conversation that is gone (then *last* alone)."""
     if conversation_id not in api.list_active_conversations():
         return dict(last)
-    held = _raw(api, conversation_id).get(_GATE_CUT_OFF)
+    held = raw_context(api, conversation_id).get(_GATE_CUT_OFF)
     if not isinstance(held, dict) or not held:
         return dict(last)
     merged = {**held, **last}

@@ -101,7 +101,7 @@ from fsm_llm.agents.pattern_callables import (
     with_position_tool,
     wrapped_callables,
 )
-from fsm_llm.agents.pattern_chain import keep_gate_turn
+from fsm_llm.agents.pattern_chain import keep_gate_turn, raw_context
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.pattern_primitives import (
     applied_primitives,
@@ -347,9 +347,8 @@ def graph_run_output_keys(envelope: PatternEnvelope) -> frozenset[str]:
 
 def carry_cut_off(api: Any, conversation_id: str, step: int) -> None:
     """Copy the cut-off record of a speaking previous step under ``CARRIED_CUT_OFF`` (see the module text)."""
-    manager = api.fsm_manager
-    raw = manager.copy_raw_context_data(api.get_sub_conversation_id(conversation_id))
-    held = raw.get(CARRIED_CUT_OFF) if raw else None
+    raw = raw_context(api, conversation_id)
+    held = raw.get(CARRIED_CUT_OFF)
     if step <= 1:
         if held:  # a forged or stale value of a previous run never reaches the verdict
             api.update_context(conversation_id, {CARRIED_CUT_OFF: {}})
@@ -357,7 +356,7 @@ def carry_cut_off(api: Any, conversation_id: str, step: int) -> None:
     state = api.fsm_definition.states.get(api.get_current_state(conversation_id))
     if state is None or not (state.response_instructions or state.say):
         return  # the previous step was silent: its (empty) record says nothing about the answer
-    record = raw.get(CONTEXT_KEY_CUT_OFF) if raw else None
+    record = raw.get(CONTEXT_KEY_CUT_OFF)
     record = dict(record) if isinstance(record, dict) else {}
     if record != (held or {}):
         api.update_context(conversation_id, {CARRIED_CUT_OFF: record})
@@ -367,10 +366,7 @@ def carried_cut_off(api: Any, conversation_id: str) -> dict[str, Any]:
     """The record ``carry_cut_off`` kept, or ``{}`` (never raises for a conversation that is gone)."""
     if conversation_id not in api.list_active_conversations():
         return {}
-    raw = api.fsm_manager.copy_raw_context_data(
-        api.get_sub_conversation_id(conversation_id)
-    )
-    record = raw.get(CARRIED_CUT_OFF) if raw else None
+    record = raw_context(api, conversation_id).get(CARRIED_CUT_OFF)
     return dict(record) if isinstance(record, dict) else {}
 
 
@@ -379,19 +375,14 @@ def answer_marked_cut(api: Any, conversation_id: str) -> bool:
     (``ContextKeys.ANSWER_TRUNCATED`` is true; never raises for a conversation that is gone)."""
     if conversation_id not in api.list_active_conversations():
         return False
-    raw = api.fsm_manager.copy_raw_context_data(
-        api.get_sub_conversation_id(conversation_id)
-    )
-    return bool(raw) and raw.get(ContextKeys.ANSWER_TRUNCATED) is True
+    return raw_context(api, conversation_id).get(ContextKeys.ANSWER_TRUNCATED) is True
 
 
 def cut_observations(api: Any, conversation_id: str) -> None:
     """Keep the recorded tool results within the limits of ``record_tool_step`` (see the module text)."""
-    raw = api.fsm_manager.copy_raw_context_data(
-        api.get_sub_conversation_id(conversation_id)
-    )
+    raw = raw_context(api, conversation_id)
     update: dict[str, Any] = {}
-    entries = raw.get(ContextKeys.OBSERVATIONS) if raw else None
+    entries = raw.get(ContextKeys.OBSERVATIONS)
     if isinstance(entries, list):
         cut = [
             smart_truncate(entry, Defaults.MAX_OBSERVATION_LENGTH)
@@ -401,7 +392,7 @@ def cut_observations(api: Any, conversation_id: str) -> None:
         ]
         if cut != entries:
             update[ContextKeys.OBSERVATIONS] = cut
-    record = raw.get(_CALL_RECORD) if raw else None
+    record = raw.get(_CALL_RECORD)
     if isinstance(record, dict):
         value = record.get("value")
         # only in a recording state: before it the graph has not read the value yet

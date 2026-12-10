@@ -51,6 +51,7 @@ from fsm_llm.agents.native_fc_turns import check_repair, run_forced, run_turn
 from fsm_llm.agents.orchestrator_workers import delegate_to_workers
 from fsm_llm.agents.outcome import pattern_run_output_keys, run_owned_keys
 from fsm_llm.agents.parallel_react_steps import BATCH_STEPS, record_batch
+from fsm_llm.agents.pattern_chain import raw_context
 from fsm_llm.agents.plan_execute_steps import (
     PLAN_RUN,
     REPLANS,
@@ -547,10 +548,7 @@ def _record(
     api: Any, conversation_id: str, names: Sequence[str]
 ) -> dict[str, Any] | None:
     """The ``call_result`` record of a call of one of *names*, else ``None``."""
-    raw = api.fsm_manager.copy_raw_context_data(
-        api.get_sub_conversation_id(conversation_id)
-    )
-    record = raw.get(DEFAULT_CALL_RESULT_KEY) if raw else None
+    record = raw_context(api, conversation_id).get(DEFAULT_CALL_RESULT_KEY)
     return (
         record if isinstance(record, dict) and record.get("target") in names else None
     )
@@ -584,10 +582,7 @@ def drop_record_value(api: Any, conversation_id: str, names: Sequence[str]) -> N
             k: v for k, v in record.items() if k != "value"
         }
     if RECORD_TOOL in names:
-        raw = api.fsm_manager.copy_raw_context_data(
-            api.get_sub_conversation_id(conversation_id)
-        )
-        batch = raw.get(DEFAULT_PARALLEL_RESULT_KEY) if raw else None
+        batch = raw_context(api, conversation_id).get(DEFAULT_PARALLEL_RESULT_KEY)
         if isinstance(batch, dict) and "value" in batch:
             update[DEFAULT_PARALLEL_RESULT_KEY] = {
                 k: v for k, v in batch.items() if k != "value"
