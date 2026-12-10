@@ -27,6 +27,7 @@ from fsm_llm.agents.pattern_chain import chain_cut_off
 from fsm_llm.agents.pattern_graph import answer_marked_cut, carried_cut_off
 from fsm_llm.agents.pattern_judges import JudgedOutcome
 from fsm_llm.agents.run_hooks.hooks import REWOO_CUT_OFF_HOOK, plan_cut_off_answer
+from fsm_llm.constants import is_forbidden_context_entry
 from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF
 from fsm_llm.core.results import RunResult
@@ -82,10 +83,17 @@ class AgentVerdict(JudgedOutcome):
         # DECISION plan-2026-09-24T091842-c1d5bfbc/D-012 (moved here from the deleted run drivers, plan f2de25c6 step
         # 7.2): the redo stash leaves the result here, not in `_filter_context` (shared with adapt) and not via an
         # internal prefix (prompts need it).
+        # DECISION plan-2026-12-09T152531-f2de25c6/D-052
+        # `outputs` is the PUBLIC context (D-006): an internal-prefixed entry (`_filter_context`) and a
+        # secret-looking one (`is_forbidden_context_entry`, the one rule: a credential a caller seeded under
+        # its own name, `api_key` or `db_password`) never leave the run, because `fsm-llm-run` prints `outputs`
+        # and a workflow step maps them into its context. `RunResult` has no rule of its own. Do NOT re-inline
+        # a name test here and do NOT drop this filter to widen `outputs`.
         outputs = {
             k: v
             for k, v in self._filter_context(final_context).items()
             if k not in RESULT_DROPPED_CONTEXT_KEYS
+            and not is_forbidden_context_entry(k, v)
         }
         if any(hook.hook == REWOO_CUT_OFF_HOOK for hook in run.hooks):
             # `agents.rewoo_cut_off_answer`: a plan cut off at max_tokens ships its cause as the answer

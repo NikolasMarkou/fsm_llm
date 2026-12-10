@@ -420,3 +420,68 @@ class TestFallbackLogsRedacted:
         )
         assert any("positional mapping" in line for line in lines)
         assert not any(_FALLBACK_SECRET in line for line in lines)
+
+
+_SEED = {
+    "api_key": "sk-live-SECRET123456789",
+    "db_password": "hunter2-hunter2",
+    "city": "Paris",
+}
+
+
+class TestOutputsOfAnAgentRunKeepNoSecret:
+    """``RunResult.outputs`` of an ``Agent`` is the public context (D-006 of plan f2de25c6) and so holds no
+    internal-prefixed and no secret-looking entry (``is_forbidden_context_entry``; step 9.3, D-052). A caller's
+    ``initial_context`` may name its own credentials (an agent is in process), the result must not hand them back:
+    the executable path prints ``outputs`` (``fsm-llm-run``), the workflow step maps them into its context."""
+
+    def test_a_secret_seed_does_not_come_back_in_the_outputs(self):
+        agent = Agent("react", _search_tools(), llm_interface=ScriptedModel())
+        result = agent.run("find it", initial_context=dict(_SEED))
+        assert result.outputs["city"] == "Paris"  # a public seed key stays
+        assert "api_key" not in result.outputs
+        assert "db_password" not in result.outputs
+        assert "SECRET123456789" not in _dump(result.model_dump(mode="json"))
+        assert "hunter2" not in _dump(result.model_dump(mode="json"))
+
+    def test_a_secret_looking_value_under_a_plain_name_is_dropped_too(self):
+        # the value-shape layer: a `*_key` name with a key-shaped value
+        result = Agent("react", _search_tools(), llm_interface=ScriptedModel()).run(
+            "find it", initial_context={"note_token": _SECRET, "city": "Paris"}
+        )
+        assert "note_token" not in result.outputs
+
+    def test_the_executable_result_and_the_cli_report_carry_none(self):
+        from fsm_llm.engine.context import RunContext
+        from fsm_llm.engine.executables import ExecutableRegistry
+        from fsm_llm.run_cli import _report, _show
+
+        registry = ExecutableRegistry()
+        assert not registry.load_sources().failed
+        executable = registry.get("debate")
+        result = executable.run(
+            {"task": "summarise the text", "initial_context": dict(_SEED)},
+            context=RunContext(llm_interface=ScriptedModel()),
+        )
+        assert result.status is Status.OK
+        assert result.outputs["city"] == "Paris"
+        report = _report(executable, result, "mock", 0.1)
+        text = _dump(report) + _show(report)
+        for secret in ("SECRET123456789", "hunter2", "api_key", "db_password"):
+            assert secret not in text
+
+    def test_a_swarm_hands_none_back_either(self):
+        from fsm_llm.agents.swarm import SwarmAgent
+
+        member = Agent("react", _search_tools(), llm_interface=ScriptedModel())
+        result = SwarmAgent({"a": member}, entry_agent="a").run(
+            "find it", initial_context=dict(_SEED)
+        )
+        assert "api_key" not in result.outputs and "db_password" not in result.outputs
+        assert result.outputs["city"] == "Paris"
+
+
+def _search_tools() -> ToolRegistry:
+    from tests import pattern_runs as runs
+
+    return runs._tools()

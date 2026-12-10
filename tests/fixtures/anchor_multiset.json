@@ -2564,6 +2564,11 @@
       "delta": 4,
       "reason": "step 9.2 plan f2de25c6 D-051: three new anchor tokens (verify_retry and memory_remember in hooks.py, SwarmAgent.run, delegate_to_workers); the manifest gets one line",
       "token": "plan-2026-12-09T152531-f2de25c6/D-051"
+    },
+    {
+      "delta": 1,
+      "reason": "step 9.3 plan f2de25c6 D-052: one new anchor token in agent_verdict.py (outputs of an Agent run drop secret-looking entries); the manifest gets one line",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-052"
     }
   ]
 }
