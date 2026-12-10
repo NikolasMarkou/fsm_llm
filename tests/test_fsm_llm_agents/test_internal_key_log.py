@@ -13,9 +13,9 @@ from typing import Any
 
 from loguru import logger
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.testing import PromptGroundedLLM
-from tests.pattern_runs import ReactOnAgent
 from tests.test_fsm_llm_agents.support import (
     _ANSWER,
     _FACTS,
@@ -39,7 +39,7 @@ def _run_logged(agent: Any) -> tuple[Any, list[str]]:
 def test_a_react_run_logs_no_internal_prefix_warning():
     runs: list[str] = []
     llm = PromptGroundedLLM(facts=_FACTS, default_response=_ANSWER)
-    agent = ReactOnAgent(tools=_registry(runs), llm_interface=llm)
+    agent = Agent("react", _registry(runs), llm_interface=llm)
 
     result, records = _run_logged(agent)
 

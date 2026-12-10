@@ -18,8 +18,8 @@ tool-free turns still terminate.
 
 from typing import Any
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.core.definitions import (
     FieldExtractionRequest,
     FieldExtractionResponse,
@@ -28,7 +28,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_runs import ReactOnAgent
+from tests.agent_reads import fsm_for_run
 
 
 def _search(params):
@@ -54,8 +54,8 @@ def _make_registry() -> ToolRegistry:
 
 class TestConcludeGuardStructure:
     def test_every_conclude_edge_requires_evidence_or_forced(self):
-        agent = ReactOnAgent(_make_registry(), llm_interface=object())
-        fsm = agent._fsm_for_run("t", None)
+        agent = Agent("react", _make_registry(), llm_interface=object())
+        fsm = fsm_for_run(agent, "t", None)
         edges = {
             name: transition["conditions"][0]["logic"]
             for name, state in fsm["states"].items()
@@ -164,32 +164,36 @@ class TestUnderCallRoutedToActAndTerminates:
     def test_perpetual_under_caller_terminates_via_stall(self):
         """Must NOT conclude on turn 1; must enter act and still terminate
         (stall-detector) — no BudgetExhaustedError, no hang."""
-        agent = ReactOnAgent(
-            tools=_make_registry(),
-            config=AgentConfig(max_iterations=10, timeout_seconds=30.0),
+        agent = Agent(
+            "react",
+            _make_registry(),
+            max_iterations=10,
+            timeout_seconds=30.0,
             llm_interface=_AlwaysUnderCallLLM(),
         )
         result = agent.run("What is the capital of France?")
 
         # Did not conclude on the first think (the B4 regression would give 1).
-        assert result.iterations_used >= 2, (
+        assert result.detail["iterations_used"] >= 2, (
             "Agent concluded on the first think — B4 under-call regression is back."
         )
         # Terminated within budget (hard ceiling = max_iterations * 3 = 30).
-        assert result.iterations_used <= 30
+        assert result.detail["iterations_used"] <= 30
         assert result.answer  # a non-empty answer was produced
 
 
 class TestNormalToolRunStillConcludes:
     def test_tool_run_then_terminate_concludes_with_observations(self):
         """A run that uses a tool then terminates must conclude normally."""
-        agent = ReactOnAgent(
-            tools=_make_registry(),
-            config=AgentConfig(max_iterations=10, timeout_seconds=30.0),
+        agent = Agent(
+            "react",
+            _make_registry(),
+            max_iterations=10,
+            timeout_seconds=30.0,
             llm_interface=_ToolThenTerminateLLM(),
         )
         result = agent.run("What is the capital of France?")
 
-        assert "search" in result.tools_used, "the tool should have executed"
+        assert "search" in result.detail["tools_used"], "the tool should have executed"
         assert result.success, "a tool-backed run should report success"
-        assert result.iterations_used <= 30
+        assert result.detail["iterations_used"] <= 30

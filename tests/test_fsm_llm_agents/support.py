@@ -10,6 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.core.definitions import (
@@ -24,7 +25,7 @@ from fsm_llm.core.names import NameRegistry
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
-from tests.pattern_runs import ReactOnAgent
+from tests.agent_reads import watch
 
 
 def _bug_fixes_search(params: dict) -> str:
@@ -170,13 +171,11 @@ class _DecisionLLM(LLMInterface):
 def _run_recording_states(agent: Any, task: str) -> tuple[Any, list[str]]:
     """Run the agent; return (result, state before each loop turn)."""
     states: list[str] = []
-    real_hook = agent._on_loop_iteration
 
     def _hook(api: Any, conversation_id: str, iteration: int) -> None:
         states.append(api.get_current_state(conversation_id))
-        real_hook(api, conversation_id, iteration)
 
-    agent._on_loop_iteration = _hook
+    watch(agent, on_step=_hook)
     return agent.run(task), states
 
 
@@ -252,10 +251,11 @@ _PLAIN_FSM = {
 }
 
 
-def _react(**kw: Any) -> ReactOnAgent:
-    return ReactOnAgent(
+def _react(**kw: Any) -> Agent:
+    return Agent(
+        "react",
         runs._tools(flagged=kw.pop("flagged", False)),
-        config=runs._config(),
+        **runs._config(),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
     )

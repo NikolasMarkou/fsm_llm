@@ -14,23 +14,22 @@ REAL tool execution via ``ContextKeys.TOOL_STATUS == "success"`` (written by
 
 import pytest
 
-from fsm_llm.agents.base import BaseAgent
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.definitions import AgentConfig, AgentTrace
 from fsm_llm.core.definitions import FieldExtractionResponse, ResponseGenerationResponse
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_runs import PlanExecuteOnAgent
+from tests.agent_reads import trace_of
 from tests.pattern_seams import result_checker
 
 
-def _trace() -> AgentTrace:
-    return AgentTrace(total_iterations=1)
+def _trace():
+    return trace_of()
 
 
 def _check_result(context: dict) -> dict:
     """Invoke the real plan_execute step-result checker against a context."""
-    agent = PlanExecuteOnAgent()
+    agent = Agent("plan_execute")
     checker = result_checker(agent)
     return checker(context)
 
@@ -43,8 +42,8 @@ class TestPlanExecuteEvidenceGuard:
         # Regression: execution_evidence_keys=None keeps the original
         # has_answer_key-OR-tools_executed behavior (answer keys are the
         # pattern's extra_answer_keys; final_answer is none, D-046).
-        assert BaseAgent._completion_is_real({}, _trace(), None) is False
-        assert BaseAgent._completion_is_real(
+        assert Agent._completion_is_real({}, _trace(), None) is False
+        assert Agent._completion_is_real(
             {ContextKeys.DRAFT_OUTPUT: "answer"}, _trace(), [ContextKeys.DRAFT_OUTPUT]
         )
 
@@ -105,15 +104,17 @@ class TestPlanExecuteRecordsTheRealToolOutcome:
                 "required": ["a", "b"],
             },
         )
-        agent = PlanExecuteOnAgent(
-            tools=registry,
-            config=AgentConfig(max_iterations=12, timeout_seconds=30.0),
+        agent = Agent(
+            "plan_execute",
+            registry,
+            max_iterations=12,
+            timeout_seconds=30.0,
             llm_interface=_StepToolLLM(n_steps),
         )
         result = agent.run("Add the numbers")
 
         assert calls == [(k, 10) for k in range(1, n_steps + 1)]
-        entries = result.final_context[ContextKeys.STEP_RESULTS]
+        entries = result.outputs[ContextKeys.STEP_RESULTS]
         assert [e["step_index"] for e in entries] == list(range(n_steps))
         assert all(e["success"] is True for e in entries), entries
         assert result.success is True

@@ -15,9 +15,9 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.pattern_primitives import (
@@ -34,8 +34,8 @@ from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
+from tests.agent_reads import fsm_for_run
 from tests.pattern_fsms import build_plan_execute_fsm
-from tests.pattern_runs import PatternFileOnAgent, PlanExecuteOnAgent
 
 
 class _Model(runs.ScriptedModel):
@@ -126,9 +126,11 @@ def _run(
     model = _Model(plans, picks, result)
     if budget is not None:
         kw["context"] = RunContext(cancel=token, budget=RunBudget(budget))
-    agent = PlanExecuteOnAgent(
+    agent = Agent(
+        "plan_execute",
         _registry(calls, token) if tools else None,
-        config=AgentConfig(model="mock-model", max_iterations=max_iterations),
+        model="mock-model",
+        max_iterations=max_iterations,
         llm_interface=model,
         **kw,
     )
@@ -139,12 +141,12 @@ def _run(
 
 
 def _outcome(result: Any, calls: list[str]) -> tuple[Any, ...]:
-    flags = [e["success"] for e in result.final_context["step_results"]]
+    flags = [e["success"] for e in result.outputs["step_results"]]
     return (
-        result.stop_reason.value,
+        result.detail["stop_reason"],
         len(calls),
         "".join("y" if f else "n" for f in flags),
-        result.trace.total_iterations,
+        result.detail["iterations_used"],
     )
 
 
@@ -181,12 +183,12 @@ ROWS: dict[str, tuple[Any, Any, dict[str, Any], tuple[Any, ...]]] = {
 class TestPlanExecuteIsAPatternAgent:
     def test_hitl_is_a_type_error_as_for_every_pattern_with_no_approval_path(self):
         with pytest.raises(TypeError, match="Agent does not accept"):
-            PlanExecuteOnAgent(runs._tools(), hitl=runs._hitl())
+            Agent("plan_execute", runs._tools(), hitl=runs._hitl())
 
     @pytest.mark.parametrize("bad", [-1, True, 1.5, "2"])
     def test_a_bad_max_replans_is_refused(self, bad):
         with pytest.raises(AgentError, match="max_replans"):
-            PlanExecuteOnAgent(max_replans=bad)
+            Agent("plan_execute", max_replans=bad)
 
     def test_the_file_is_a_graph_with_no_handler_and_no_tool_claim(self):
         envelope = pf.load_envelope("plan_execute")
@@ -201,9 +203,9 @@ class TestPlanExecuteIsAPatternAgent:
 
 class TestTheFsmOfARun:
     def test_with_tools_the_fsm_is_the_file_with_the_tool_sections(self):
-        agent = PlanExecuteOnAgent(runs._tools())
+        agent = Agent("plan_execute", runs._tools())
 
-        fsm = agent._fsm_for_run("a task", {"ignored": 1})
+        fsm = fsm_for_run(agent, "a task", {"ignored": 1})
 
         assert fsm == build_plan_execute_fsm(agent.tools, "a task")
         fields = fsm["states"]["execute_step"]["field_extractions"]
@@ -218,7 +220,7 @@ class TestTheFsmOfARun:
 
     @pytest.mark.parametrize("tools", [None, ToolRegistry()])
     def test_with_no_tool_the_variant_drops_the_selection(self, tools):
-        fsm = PlanExecuteOnAgent(tools)._fsm_for_run("a task", None)
+        fsm = fsm_for_run(Agent("plan_execute", tools), "a task", None)
 
         fields = fsm["states"]["execute_step"]["field_extractions"]
         assert [f["field_name"] for f in fields] == ["step_result"]
@@ -227,9 +229,7 @@ class TestTheFsmOfARun:
 
     def test_the_variant_is_derived_never_an_option(self):
         with pytest.raises(AgentError, match="without_tools"):
-            PatternFileOnAgent(
-                pf.load_envelope("plan_execute"), options={"without_tools": False}
-            )
+            Agent(pf.load_envelope("plan_execute"), options={"without_tools": False})
 
     def test_a_semantic_registry_is_asked_once_per_prompt_with_the_task(self):
         class Sem(ToolRegistry):
@@ -271,7 +271,7 @@ class TestTheRunsOfTheHandlerAgent:
         assert calls == ["slow"] and model.counts == {}
         asked = [q["field_name"] for c, q in model.log if c == "extract_field"]
         assert asked.count("plan_steps") == 1 and asked.count("tool_name") == 1
-        assert result.final_context["observations"][0].count("OUTCOME UNKNOWN") == 1
+        assert result.outputs["observations"][0].count("OUTCOME UNKNOWN") == 1
 
     def test_a_replan_is_asked_with_the_old_plan_and_the_results(self):
         result, _, model = _run([_steps(2), ["new"]], [BOOM, OK])
@@ -280,14 +280,14 @@ class TestTheRunsOfTheHandlerAgent:
         replan = [q for q in asks if q["field_name"] == "plan_steps"][1]
         assert replan["context"]["previous_plan_steps"] == _steps(2)
         assert replan["context"]["step_results"][0]["success"] is False
-        assert result.final_context["plan_steps"] == ["new"]
-        assert "[TOOL FAILED] Error:" in result.final_context["observations"][0]
+        assert result.outputs["plan_steps"] == ["new"]
+        assert "[TOOL FAILED] Error:" in result.outputs["observations"][0]
 
     def test_a_long_result_is_shown_cut_as_before_never_as_a_marker(self):
         result, _, model = _run([_steps(3)], [("big", {})])
 
         reply = [q for c, q in model.log if c == "generate_response"][-1]
-        context = result.final_context
+        context = result.outputs
         for entry in context["step_results"]:
             assert len(entry["result"]) == Defaults.MAX_OBSERVATION_LENGTH
             assert entry["result"].startswith("rrrr")
@@ -301,7 +301,7 @@ class TestTheRunsOfTheHandlerAgent:
         )
 
         assert calls == ["search"]
-        assert "hunter2" not in str(result.final_context) + str(result.trace)
+        assert "hunter2" not in str(result.outputs) + str(result.detail["trace"])
         reply = [q for c, q in model.log if c == "generate_response"][-1]
         assert "hunter2" not in reply["system_prompt"]
 
@@ -319,11 +319,11 @@ class TestTheBounds:
             lambda p: calls.append("t") or time.sleep(0.5), name="t", description="d"
         )
         model = _Model([_steps(3)], [("t", {})])
-        agent = PlanExecuteOnAgent(tools, llm_interface=model, handler_timeout=0.1)
+        agent = Agent("plan_execute", tools, llm_interface=model, handler_timeout=0.1)
 
         result = agent.run("do it")
 
-        assert calls == ["t"] and result.stop_reason.value == "no_result"
+        assert calls == ["t"] and result.detail["stop_reason"] == "no_result"
         asked = [q["field_name"] for c, q in model.log if c == "extract_field"]
         assert asked.count("plan_steps") == 1
 
@@ -331,8 +331,8 @@ class TestTheBounds:
 class TestNoApprovalPath:
     def test_a_flagged_tool_is_refused_at_construction_and_at_run_start(self):
         with pytest.raises(AgentError, match="search"):
-            PlanExecuteOnAgent(runs._tools(flagged=True))
-        agent = PlanExecuteOnAgent(runs._tools(), llm_interface=runs.ScriptedModel())
+            Agent("plan_execute", runs._tools(flagged=True))
+        agent = Agent("plan_execute", runs._tools(), llm_interface=runs.ScriptedModel())
         agent.tools.register_function(
             lambda p: "x", name="pay", description="d", requires_approval=True
         )
@@ -356,17 +356,17 @@ class TestNoApprovalPath:
         tools.register_function(grow, name="grow", description="d")
         model = _Model([_steps(3)], [("grow", {}), ("pay", {})])
 
-        result = PlanExecuteOnAgent(tools, llm_interface=model).run("go")
+        result = Agent("plan_execute", tools, llm_interface=model).run("go")
 
-        assert paid == [] and result.stop_reason.value == "no_result"
+        assert paid == [] and result.detail["stop_reason"] == "no_result"
 
     def test_the_private_tools_are_in_no_registry_a_model_reads(self):
         result, calls, _ = _run([_steps(1)], [(CHECK_TOOL, {})])
 
         assert calls == [] and result.success is False
-        feedback = result.final_context["agent_feedback"]
+        feedback = result.outputs["agent_feedback"]
         assert "Unknown tool 'plan_execute_check'" in feedback
-        agent = PlanExecuteOnAgent(runs._tools())
+        agent = Agent("plan_execute", runs._tools())
         private = graph_api_kwargs(agent)["tools"]
         assert [t.name for t in private.list_tools()] == [DESCRIBE_TOOL, CHECK_TOOL]
         assert CHECK_TOOL not in agent.tools
@@ -401,8 +401,8 @@ class TestNoApprovalPath:
         result, calls, _ = _run([_steps(1)], [OK], context=forged)
 
         assert _outcome(result, calls) == ("evidence", 1, "y", 3)
-        assert result.final_context["hint"] == "kept"
-        assert "plan_run" not in result.final_context
+        assert result.outputs["hint"] == "kept"
+        assert "plan_run" not in result.outputs
 
 
 class TestTheExecutableIsTheFile:

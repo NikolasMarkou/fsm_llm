@@ -275,9 +275,9 @@ class AgentServer:
                 return _InvokeResponse(
                     answer=result.answer,
                     success=result.success,
-                    stop_reason=getattr(result, "stop_reason", None),
-                    iterations=result.trace.total_iterations,
-                    tools_used=result.trace.tools_used,
+                    stop_reason=result.detail.get("stop_reason"),
+                    iterations=result.detail.get("iterations_used", 0),
+                    tools_used=result.detail.get("tools_used", []),
                 )
             except TimeoutError:
                 raise HTTPException(
@@ -314,8 +314,8 @@ class AgentServer:
                         {
                             "answer": result.answer,
                             "success": result.success,
-                            "stop_reason": getattr(result, "stop_reason", None),
-                            "iterations": result.trace.total_iterations,
+                            "stop_reason": result.detail.get("stop_reason"),
+                            "iterations": result.detail.get("iterations_used", 0),
                         }
                     )
                     yield f"data: {data}\n\n"

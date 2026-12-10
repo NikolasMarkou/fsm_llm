@@ -67,20 +67,12 @@ from typing import Any
 from pydantic import BaseModel
 
 from fsm_llm import agents as A
-from fsm_llm.agents import AgentConfig
+from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.pattern_graph import is_graph_pattern
 from tests import handler_frozen as hf
 from tests import pattern_runs as R
-from tests.pattern_runs import (
-    AutoMemoryOnAgent,
-    DebateOnAgent,
-    EvaluatorOptimizerOnAgent,
-    MakerCheckerOnAgent,
-    PatternFileOnAgent,
-    PromptChainOnAgent,
-    VerifiedReactOnAgent,
-)
+from tests.agent_reads import tool_calls
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 PATH = (
@@ -169,7 +161,9 @@ _DRAFTS = {"draft_output": lambda n: f"draft-{n}"}
 
 def _kw(model: WaveModel, **config: Any) -> dict[str, Any]:
     return {
-        "config": AgentConfig(model="mock-model", **{"max_iterations": 5, **config}),
+        "model": "mock-model",
+        "max_iterations": 5,
+        **config,
         "llm_interface": model,
     }
 
@@ -178,9 +172,10 @@ def _kw(model: WaveModel, **config: Any) -> dict[str, Any]:
 
 
 def _maker(max_revisions: int = 3, **config: Any) -> Callable[..., Any]:
-    return lambda m, rec: MakerCheckerOnAgent(
-        "make it",
-        "check it",
+    return lambda m, rec: Agent(
+        "maker_checker",
+        maker_instructions="make it",
+        checker_instructions="check it",
         max_revisions=max_revisions,
         **_kw(m, **config),
     )
@@ -226,7 +221,7 @@ def _maker_checker() -> dict[str, Scenario]:
 
 
 def _debate(num_rounds: int, **kw: Any) -> Callable[..., Any]:
-    return lambda m, rec: DebateOnAgent(num_rounds=num_rounds, **kw, **_kw(m))
+    return lambda m, rec: Agent("debate", max_rounds=num_rounds, **kw, **_kw(m))
 
 
 def _debates() -> dict[str, Scenario]:
@@ -319,8 +314,9 @@ def _evalopt(
     max_refinements: int = 3,
     **flags: bool,
 ) -> Callable[..., Any]:
-    return lambda m, rec: EvaluatorOptimizerOnAgent(
-        _evaluator(passes_from, rec, **flags),
+    return lambda m, rec: Agent(
+        "evaluator_optimizer",
+        evaluation_fn=_evaluator(passes_from, rec, **flags),
         max_refinements=max_refinements,
         **_kw(m),
     )
@@ -400,7 +396,9 @@ def _steps(
 def _chain(count: int, **gates: bool | None) -> Callable[..., Any]:
     """A chain of *count* steps; ``gates`` maps ``i<n>`` to the verdict of the gate of step n."""
     by_index = {int(name[1:]): verdict for name, verdict in gates.items()}
-    return lambda m, rec: PromptChainOnAgent(_steps(count, by_index, rec), **_kw(m))
+    return lambda m, rec: Agent(
+        "prompt_chain", chain=_steps(count, by_index, rec), **_kw(m)
+    )
 
 
 def _prompt_chain() -> dict[str, Scenario]:
@@ -452,11 +450,12 @@ def _preset(
     hitl: Callable[[], Any] | None = None,
     **config: Any,
 ) -> Callable[..., Any]:
-    """``PatternAgent`` over the shipped preset file *name* (the route ``create_agent`` and the registry take)."""
-    return lambda m, rec: PatternFileOnAgent(
+    """``Agent`` over the shipped preset file *name* (the route ``create_agent`` and the registry take)."""
+    return lambda m, rec: Agent(
         pf.load_envelope(name),
         tools(),
-        config=AgentConfig(model="mock-model", **config),
+        model="mock-model",
+        **config,
         hitl=hitl() if hitl is not None else None,
         llm_interface=m,
     )
@@ -535,7 +534,8 @@ def _verified(
 ) -> Callable[..., Any]:
     def build(m: WaveModel, rec: dict[str, Any]) -> Any:
         extra = {"verification_fn": _verifier(accept_from)} if accept_from else {}
-        return VerifiedReactOnAgent(
+        return Agent(
+            "verified_react",
             R._tools(),
             max_verify_retries=retries,
             **_kw(m, **extra, **config),
@@ -576,8 +576,8 @@ def _verified_react() -> dict[str, Scenario]:
         ),
         "verified_react/approval_denied": Scenario(
             3,
-            lambda m, rec: VerifiedReactOnAgent(
-                R._tools(flagged=True), hitl=R._denying(), **_kw(m)
+            lambda m, rec: Agent(
+                "verified_react", R._tools(flagged=True), hitl=R._denying(), **_kw(m)
             ),
             "a flagged tool and an approver that says no: the tool never runs, the cap stops the run",
         ),
@@ -586,7 +586,8 @@ def _verified_react() -> dict[str, Scenario]:
 
 def _auto_memory(**options: Any) -> Callable[..., Any]:
     def build(m: WaveModel, rec: dict[str, Any]) -> Any:
-        agent = AutoMemoryOnAgent(
+        agent = Agent(
+            "auto_memory",
             R._tools(),
             memory=R._memory_store(),
             **{"recall_min_score": 0.0, **options},
@@ -660,10 +661,10 @@ def _table() -> dict[str, Scenario]:
 SCENARIOS = _table()
 
 
-def _outcome(result: Any) -> dict[str, Any]:
+def _outcome(result: Any, parsed: Any = None) -> dict[str, Any]:
     return {
-        **hf.fields(result),
-        "trace_tools": [call.tool_name for call in result.trace.tool_calls],
+        **hf.fields(result, parsed),
+        "trace_tools": [call.tool_name for call in tool_calls(result)],
     }
 
 
@@ -687,7 +688,8 @@ def run_scenario(name: str) -> dict[str, Any]:
     with _frozen_today():
         model, agent, rec = _build(name)
         try:
-            outcome: dict[str, Any] = _outcome(agent.run(scenario.task))
+            result = agent.run(scenario.task)
+            outcome: dict[str, Any] = _outcome(result, agent.parsed(result))
         except Exception as exc:  # recorded, never propagated
             outcome = {"raised": type(exc).__name__}
     texts = [R.normalise(json.dumps(req, sort_keys=True)) for _call, req in model.log]

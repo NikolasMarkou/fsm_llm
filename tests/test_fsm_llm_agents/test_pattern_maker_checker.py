@@ -16,9 +16,9 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys, Defaults, MakerCheckerStates
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
 from fsm_llm.agents.pattern_graph import graph_step_ceiling
 from fsm_llm.agents.pattern_inputs import pattern_fsm
@@ -26,26 +26,17 @@ from fsm_llm.agents.prompts import build_maker_checker_field_instructions
 from fsm_llm.core.definitions.executable_instance import InstantiationError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
+from tests.agent_reads import fsm_for_run
 from tests.pattern_fsms import build_maker_checker_fsm
-from tests.pattern_runs import MakerCheckerOnAgent
 from tests.wave2_frozen import WaveModel
 
-#: The class the run rows build: the fixture ``maker_class`` sets it to the class and then to ``Agent``
-#: through its adapter (plan f2de25c6 step 3.2), so every row runs on both.
-_MAKER: Any = MakerCheckerOnAgent
 
-
-@pytest.fixture(params=[MakerCheckerOnAgent], ids=["on_agent"])
-def maker_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setattr(f"{__name__}._MAKER", request.param)
-    return request.param
-
-
-def _agent(**kw: Any) -> MakerCheckerOnAgent:
-    return MakerCheckerOnAgent(
-        kw.pop("maker", "make it"),
-        kw.pop("checker", "check it"),
-        config=kw.pop("config", runs._config()),
+def _agent(**kw: Any) -> Agent:
+    return Agent(
+        "maker_checker",
+        maker_instructions=kw.pop("maker", "make it"),
+        checker_instructions=kw.pop("checker", "check it"),
+        **kw.pop("config", runs._config()),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
     )
@@ -60,17 +51,27 @@ class TestMakerCheckerIsAPatternAgent:
     @pytest.mark.parametrize("bad", [-1, True, "3", 1.5])
     def test_a_cap_below_zero_or_not_an_int_is_refused(self, bad):
         with pytest.raises(Exception, match="max_revisions"):
-            MakerCheckerOnAgent("m", "c", max_revisions=bad)
+            Agent(
+                "maker_checker",
+                maker_instructions="m",
+                checker_instructions="c",
+                max_revisions=bad,
+            )
 
     def test_a_cap_of_zero_is_a_cap(self):
-        fsm = _agent(max_revisions=0)._fsm_for_run("t", None)
+        fsm = fsm_for_run(_agent(max_revisions=0), "t", None)
 
         assert _cap_disjuncts(fsm) == [{">=": [{"var": "visits.check"}, 0]}]
 
     @pytest.mark.parametrize("name", ["tools", "hitl"])
     def test_tools_and_hitl_are_refused_the_pattern_has_no_hitl_path(self, name):
         with pytest.raises(TypeError, match="Agent does not accept"):
-            MakerCheckerOnAgent("m", "c", **{name: runs._hitl()})
+            Agent(
+                "maker_checker",
+                maker_instructions="m",
+                checker_instructions="c",
+                **{name: runs._hitl()},
+            )
 
     def test_the_default_options_of_the_file_are_the_defaults_of_the_package(self):
         options = pf.load_envelope("maker_checker").body.options
@@ -82,7 +83,7 @@ class TestMakerCheckerIsAPatternAgent:
     def test_the_cap_edge_carries_the_agents_cap_and_nothing_else_moves(self):
         agent = _agent(max_revisions=2)
 
-        fsm = agent._fsm_for_run("t", {"hint": "x", "draft_output": "forged"})
+        fsm = fsm_for_run(agent, "t", {"hint": "x", "draft_output": "forged"})
 
         assert fsm == build_maker_checker_fsm(
             "make it", "check it", 2, max_iterations=agent.config.max_iterations
@@ -99,7 +100,7 @@ class TestMakerCheckerIsAPatternAgent:
         ]
 
     def test_each_prompt_is_the_one_of_its_state_and_field(self):
-        fsm = _agent(maker="MAKERTEXT", checker="CHECKERTEXT")._fsm_for_run("t", None)
+        fsm = fsm_for_run(_agent(maker="MAKERTEXT", checker="CHECKERTEXT"), "t", None)
         texts = build_maker_checker_field_instructions("MAKERTEXT", "CHECKERTEXT")
 
         def field(state: str, name: str) -> str:
@@ -116,7 +117,7 @@ class TestMakerCheckerIsAPatternAgent:
             assert field("check", name).endswith(texts[name])
 
     def test_each_text_reaches_only_the_prompts_that_name_it(self):
-        fsm = _agent(maker="MAKERTEXT", checker="CHECKERTEXT")._fsm_for_run("t", None)
+        fsm = fsm_for_run(_agent(maker="MAKERTEXT", checker="CHECKERTEXT"), "t", None)
 
         def prompts(state: str) -> str:
             fields = fsm["states"][state].get("field_extractions", [])
@@ -156,10 +157,12 @@ class TestMakerCheckerIsAPatternAgent:
 def _run(answers: dict[str, Any], max_iterations: int = 10, **kw: Any):
     """One real run over a scripted model: ``(result, the field names asked, in order)``."""
     model = WaveModel("search", answers=answers, reply=lambda n: f"reply-{n}")
-    agent = _MAKER(
-        "make it",
-        "check it",
-        config=AgentConfig(model="mock-model", max_iterations=max_iterations),
+    agent = Agent(
+        "maker_checker",
+        maker_instructions="make it",
+        checker_instructions="check it",
+        model="mock-model",
+        max_iterations=max_iterations,
         llm_interface=model,
         **kw,
     )
@@ -182,7 +185,6 @@ def _rejecting(**override: Any) -> dict[str, Any]:
     }
 
 
-@pytest.mark.usefixtures("maker_class")
 class TestTheRulesOfTheGraph:
     """The rules the removed handlers held (plan 791517ca step 4), on real runs."""
 
@@ -192,20 +194,20 @@ class TestTheRulesOfTheGraph:
             max_revisions=2,
         )
 
-        assert result.final_context[ContextKeys.REVISION_COUNT] == 2
-        assert result.final_context[ContextKeys.AGENT_TRACE] == []
-        assert result.stop_reason.value == "forced_pass"
+        assert result.outputs[ContextKeys.REVISION_COUNT] == 2
+        assert result.outputs[ContextKeys.AGENT_TRACE] == []
+        assert result.detail["stop_reason"] == "forced_pass"
 
     def test_each_judged_check_is_one_trace_entry(self):
         result, _ = _run(_rejecting(), max_revisions=3)
 
-        assert result.final_context[ContextKeys.AGENT_TRACE] == [
+        assert result.outputs[ContextKeys.AGENT_TRACE] == [
             {"type": "check", "revision_count": n, "quality_score": 0.1}
             for n in (1, 2, 3)
         ]
-        assert result.final_context[ContextKeys.ITERATION_COUNT] == 6
-        assert type(result.final_context[ContextKeys.ITERATION_COUNT]) is int
-        assert type(result.trace.total_iterations) is int
+        assert result.outputs[ContextKeys.ITERATION_COUNT] == 6
+        assert type(result.outputs[ContextKeys.ITERATION_COUNT]) is int
+        assert type(result.detail["iterations_used"]) is int
 
     @pytest.mark.parametrize("threshold,passes", [(0.5, True), (0.7, False)])
     def test_a_score_at_the_threshold_passes_without_the_verdict(
@@ -225,15 +227,15 @@ class TestTheRulesOfTheGraph:
             quality_threshold=0.0,
         )
 
-        assert result.stop_reason.value == "forced_pass"
+        assert result.detail["stop_reason"] == "forced_pass"
 
     def test_a_budget_spent_on_a_check_ships_the_judged_draft(self):
         result, asked = _run(_rejecting(), max_iterations=2, max_revisions=99)
 
         assert result.answer == "d-1"
         assert asked.count("draft_output") == 1
-        assert result.stop_reason.value == "forced_pass"
-        assert result.final_context[ContextKeys.MAX_ITERATIONS_REACHED] is True
+        assert result.detail["stop_reason"] == "forced_pass"
+        assert result.outputs[ContextKeys.MAX_ITERATIONS_REACHED] is True
 
     def test_a_budget_spent_with_no_draft_asks_for_one_once_more(self):
         result, asked = _run(
@@ -243,7 +245,7 @@ class TestTheRulesOfTheGraph:
         )
 
         assert asked.count("draft_output") == 3 and result.answer == "d-3"
-        assert result.stop_reason.value == "forced_pass"
+        assert result.detail["stop_reason"] == "forced_pass"
 
     def test_the_second_review_of_a_forced_draft_records_a_late_score_once(self):
         result, _ = _run(
@@ -253,11 +255,11 @@ class TestTheRulesOfTheGraph:
             max_revisions=99,
         )
 
-        assert result.final_context[ContextKeys.AGENT_TRACE] == [
+        assert result.outputs[ContextKeys.AGENT_TRACE] == [
             {"type": "check", "revision_count": 1, "quality_score": 0.0},
             {"type": "check", "revision_count": 2, "quality_score": 0.2},
         ]
-        assert "unscored_draft" not in result.final_context
+        assert "unscored_draft" not in result.outputs
 
     def test_the_budget_does_not_end_the_loop_one_check_early(self):
         _, asked = _run(_rejecting(), max_iterations=5, max_revisions=99)
@@ -269,15 +271,16 @@ class TestTheRulesOfTheGraph:
         result, _ = _run(_rejecting(), max_iterations=40, max_revisions=999)
 
         assert pf.load_envelope("maker_checker").body.run.step_budget == 1
-        assert result.final_context[ContextKeys.ITERATION_COUNT] == 42
+        assert result.outputs[ContextKeys.ITERATION_COUNT] == 42
         assert graph_step_ceiling(40, 1)[0] == 56
 
     def test_the_by_id_run_without_the_cap_edge_still_stops_at_the_cap(self):
         model = WaveModel("search", answers=_rejecting(), reply=lambda n: "r")
-        agent = _MAKER(
-            "make it",
-            "check it",
-            config=AgentConfig(model="mock-model"),
+        agent = Agent(
+            "maker_checker",
+            maker_instructions="make it",
+            checker_instructions="check it",
+            model="mock-model",
             llm_interface=model,
             max_revisions=2,
         )
@@ -286,8 +289,8 @@ class TestTheRulesOfTheGraph:
 
         result = agent.run("Find the thing")
 
-        assert result.final_context[ContextKeys.REVISION_COUNT] == 3
-        assert result.stop_reason.value == "forced_pass"
+        assert result.outputs[ContextKeys.REVISION_COUNT] == 3
+        assert result.detail["stop_reason"] == "forced_pass"
         assert result.answer == "d-2"
 
 

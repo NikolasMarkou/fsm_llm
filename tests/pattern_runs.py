@@ -36,8 +36,8 @@ Interface contract:
   same shape, so one row compares both paths. ``run_graph_case`` returns ``{"requests", "outcome"}`` of
   ``run_case``. Failure mode: a run that raises is recorded as ``{"raised": <type name>}``; a pattern
   name that is not shipped is a ``KeyError``.
-- ``GraphAgent.run(task)`` returns a ``GraphResult`` with the fields ``_outcome`` reads. Three outcome
-  fields are DERIVED because a ``RunResult`` cannot hold them: ``stop_reason`` (from the terminal ``result``
+- ``GraphAgent.run(task)`` returns a ``RunResult`` whose ``detail`` holds what ``_outcome`` reads. Three outcome
+  fields are DERIVED from the graph run (``detail["stop_reason"]`` and the tool calls of ``detail["trace"]``): ``stop_reason`` (from the terminal ``result``
   of the graph: ``ok`` is ``answered``, ``aborted/budget_spent`` is ``max_iterations``, ``failed`` with no
   reason is ``stalled``, the lossy inverse of ``core.codes.status_of_stop_reason``), ``tools`` (the tool
   name and the KEY names of its input parsed back from the ``observations`` output, the one place a graph
@@ -56,13 +56,11 @@ are pinned there, not here, so ``request_bytes()`` leaves them out).
 from __future__ import annotations
 
 import ast
-import contextlib
-import copy
 import hashlib
 import json
 import re
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -70,8 +68,8 @@ from typing import Any
 from unittest import mock
 
 from fsm_llm import agents as A
-from fsm_llm.agents.constants import Defaults as _Defaults
-from fsm_llm.agents.definitions import AgentConfig, ChainStep, EvaluationResult
+from fsm_llm.agents import Agent
+from fsm_llm.agents.definitions import ChainStep, EvaluationResult
 from fsm_llm.core.definitions import (
     DataExtractionResponse,
     FieldExtractionResponse,
@@ -83,6 +81,7 @@ from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import hash_embed
 from fsm_llm.tools import ToolRegistry
+from tests.agent_reads import spied, tool_calls
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 _TS = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?")
@@ -184,7 +183,6 @@ class ScriptedModel(LLMInterface):
 class Case:
     """One scripted run: ``build(model)`` makes the agent, ``task`` is what it runs.
 
-    ``stream`` runs ``run_stream`` instead of ``run`` (the outcome is then the normalised chunks);
     ``extra(agent)`` adds fields to the outcome after the run (what a memory backend stored).
     """
 
@@ -192,7 +190,6 @@ class Case:
     task: str = _TASK
     tool: str = "search"
     native: bool = False
-    stream: bool = False
     extra: Callable[[Any], dict[str, Any]] | None = None
     #: keyword options of ``ScriptedModel`` (``terminate_at``, ``pass_at``, ``tool_input``)
     script: Mapping[str, Any] = field(default_factory=dict)
@@ -252,8 +249,9 @@ def _slow_tools() -> ToolRegistry:
     return registry
 
 
-def _config(model: str = "mock-model", max_iterations: int = 5) -> AgentConfig:
-    return AgentConfig(max_iterations=max_iterations, model=model)
+def _config(model: str = "mock-model", max_iterations: int = 5) -> dict[str, Any]:
+    """The settings of a scripted run, as the keywords of ``Agent``."""
+    return {"max_iterations": max_iterations, "model": model}
 
 
 def _chain(gated: bool = True) -> list[ChainStep]:
@@ -279,7 +277,7 @@ def _passing(output: str, context: dict[str, Any]) -> EvaluationResult:
 
 
 def _kw(model: ScriptedModel) -> dict[str, Any]:
-    return {"config": _config(), "llm_interface": model}
+    return {**_config(), "llm_interface": model}
 
 
 def _rejecting(accept_from: int) -> Callable[[str, dict[str, Any]], bool]:
@@ -304,7 +302,7 @@ def _memory_store() -> Any:
 
 def _stored(agent: Any) -> dict[str, Any]:
     """What the auto-memory store holds after the run (the remember text)."""
-    store = agent.memory  # type: ignore[attr-defined]
+    store = agent._callables["memory"]  # the store the memory hooks read
     return {
         "memory": sorted(text for text, _score, _meta in store.search("alpha", k=50))
     }
@@ -372,26 +370,18 @@ _OBSERVATION_LINE = re.compile(
 )
 
 
-@dataclass(frozen=True)
-class GraphResult:
-    """What ``GraphAgent.run`` returns: the fields ``_outcome`` reads (see the module docstring)."""
-
-    answer: str
-    status: str
-    stop_reason: str
-    trace: Any
-
-
 def _graph_tool_calls(observations: Any) -> list[Any]:
     """The tool calls a graph run made, parsed from its ``observations`` lines (name and parameters)."""
     calls = []
     for line in observations if isinstance(observations, list) else []:
         found = _OBSERVATION_LINE.match(str(line))
         if found is not None:
+            keys = ast.literal_eval(found.group(2))
             calls.append(
                 SimpleNamespace(
                     tool_name=found.group(1),
-                    parameters=ast.literal_eval(found.group(2)),
+                    # the observation line names the KEYS of the input: a mapping whose keys are the names
+                    parameters=dict.fromkeys(keys) if isinstance(keys, list) else keys,
                 )
             )
     return calls
@@ -401,7 +391,7 @@ class GraphAgent:
     """A graph template run through ``FsmBodyExecutable`` machinery (the graph twin of ``PatternAgent``).
 
     Interface contract: ``GraphAgent(path, *, tools, approver, model, config, variants=())``; ``run(task)``
-    returns a ``GraphResult`` and never keeps state between runs (a fresh instance per run). The document is
+    returns a ``RunResult`` (its ``detail`` holds the derived ``stop_reason`` and ``trace``) and never keeps state between runs (a fresh instance per run). The document is
     a kind ``pattern`` envelope whose ``body.fsm`` is a template (handlers empty); each run derives its
     options from the tools (``agents.pattern_tools.tool_options``, ``max_iterations`` of the config and
     ``max_reflections`` of the defaults, only the ones the document declares), its text variables the way
@@ -418,7 +408,7 @@ class GraphAgent:
         tools: ToolRegistry | None,
         approver: HumanInTheLoop | None,
         model: LLMInterface,
-        config: AgentConfig,
+        config: Mapping[str, Any],
         variants: tuple[str, ...] = (),
     ) -> None:
         from fsm_llm.core.verify.executable import load_executable
@@ -449,7 +439,7 @@ class GraphAgent:
 
         values = {
             "tools": tool_options(self.tools),
-            "max_iterations": self.config.max_iterations,
+            "max_iterations": self.config["max_iterations"],
             "max_reflections": Defaults.MAX_REFLECTIONS,
         }
         declared = self.envelope.body.options_schema.properties
@@ -493,7 +483,7 @@ class GraphAgent:
 
     def run(
         self, task: str, initial_context: dict[str, Any] | None = None
-    ) -> GraphResult:
+    ) -> RunResult:
         from fsm_llm.core.definitions.executable_instance import definition_digest
         from fsm_llm.engine.context import RunContext
         from fsm_llm.engine.executables.adapters import FsmBodyExecutable, FsmInstance
@@ -509,19 +499,23 @@ class GraphAgent:
         )
         status = result.status.value
         reason = result.reason.value if result.reason is not None else None
-        return GraphResult(
+        calls = _graph_tool_calls(result.outputs.get("observations"))
+        return RunResult(
+            status=result.status,
+            reason=result.reason,
             answer=result.answer or "",
-            status=status,
-            stop_reason=_STOP_REASON_OF.get((status, reason), f"{status}/{reason}"),
-            trace=SimpleNamespace(
-                tool_calls=_graph_tool_calls(result.outputs.get("observations"))
-            ),
+            detail={
+                "stop_reason": _STOP_REASON_OF.get(
+                    (status, reason), f"{status}/{reason}"
+                ),
+                "trace": {
+                    "tool_calls": [
+                        {"tool_name": c.tool_name, "parameters": c.parameters}
+                        for c in calls
+                    ]
+                },
+            },
         )
-
-    def run_stream(
-        self, task: str, initial_context: dict[str, Any] | None = None
-    ) -> Any:
-        raise NotImplementedError("a graph run has no stream path yet")
 
 
 def _is_graph_document(pattern: str | Path) -> bool:
@@ -538,27 +532,28 @@ def graph_agent(
     tools: ToolRegistry | None,
     approver: HumanInTheLoop | None,
     model: LLMInterface,
-    config: AgentConfig | None = None,
+    config: Mapping[str, Any] | None = None,
     options: Mapping[str, Any] | None = None,
     callables: Mapping[str, Any] | None = None,
     variants: tuple[str, ...] = (),
 ) -> Any:
-    """The agent that runs *pattern* with *tools* and *approver* (``run`` and ``run_stream``).
+    """The agent that runs *pattern* with *tools* and *approver* (``run``).
 
-    The seam of the graph conversion (plan 31d45e86): a pattern name or pattern document runs on
-    ``PatternAgent`` and the handler library; a graph template (a pattern document whose ``body.fsm``
-    carries a ``template`` header, plan b6b24aef) runs on ``GraphAgent`` with the *variants* given. The
-    signature is the same, so a row built on it compares the two paths unchanged.
+    The seam of the graph conversion (plan 31d45e86): the ``react`` and ``reflexion`` files run on ``Agent``
+    (plan f2de25c6 steps 1.2 and 3.1); another graph template (a pattern document whose ``body.fsm`` carries a
+    ``template`` header, plan b6b24aef) runs on the ``GraphAgent`` prototype with the *variants* given; any
+    other file or document runs on ``Agent``. *config* is the dict of ``Agent`` settings (``_config()``); a
+    host callable of *callables* is the keyword of ``Agent`` that carries it.
     """
+    settings = dict(config or _config())
     if not isinstance(pattern, str) and pattern.stem in _ON_AGENT:
-        # the react and reflexion rows run on the one engine body (plan f2de25c6 steps 1.2 and 3.1) and
-        # read the ``AgentResult`` surface; the other graph templates stay on the prototype
-        return _ON_AGENT[pattern.stem](
+        return Agent(
+            pattern.stem,
             tools,
-            config or _config(),
             hitl=approver,
             llm_interface=model,
-            options=dict(options or {}),
+            options=dict(options or {}) or None,
+            **settings,
         )
     if not isinstance(pattern, str) and _is_graph_document(pattern):
         return GraphAgent(
@@ -566,613 +561,25 @@ def graph_agent(
             tools=tools,
             approver=approver,
             model=model,
-            config=config or _config(),
+            config=settings,
             variants=variants,
         )
-    return PatternFileOnAgent(
+    return Agent(
         _document(pattern),
-        tools=tools,
-        config=config or _config(),
+        tools,
         hitl=approver,
-        options=dict(options or {}),
-        callables=dict(callables or {}),
+        options=dict(options or {}) or None,
         llm_interface=model,
+        **settings,
+        **dict(callables or {}),
     )
-
-
-class _ViaAgent(A.AgentResult):
-    """An ``AgentResult`` built from the ``RunResult`` of an ``Agent`` run."""
-
-
-class _ViaGraphAgent(_ViaAgent):
-    """A ``_ViaAgent`` of the react family: its trace holds the key names of a tool input, never the values
-    (``input_values_dropped``, plan b6b24aef D-001), so a row reads them as a list of names."""
-
-
-class PatternOnAgent:
-    """The constructor and the result surface of a pattern class over ``Agent`` (plan f2de25c6 steps 1.2, 3).
-
-    A proof tool of the strangler: the HITL, trust and byte rows that build a pattern class and read an
-    ``AgentResult`` run unchanged on the engine body through a subclass (``ReactOnAgent``,
-    ``ReflexionOnAgent``, ``RewooOnAgent``, ``DebateOnAgent``, ``MakerCheckerOnAgent``,
-    ``EvaluatorOptimizerOnAgent``): each takes the constructor of the class it stands for and builds
-    ``Agent(<pattern>, ...)`` (the config fields the caller set become keywords; an API keyword ``Agent``
-    has no home for, such as ``handler_timeout``, is the ``TypeError`` of ``Agent`` itself, so a row that
-    needs one fails visibly). ``run(task, initial_context=None)`` returns an ``AgentResult`` built from the
-    ``RunResult`` (``final_context`` is ``outputs``); an engine stop that has no stop reason (a spent budget
-    or a cancel, the VALUES of D-004) keeps its ``status`` and ``reason``. Other attributes are the agent's.
-    ``run_stream`` is not built (D-007): a stream row stays on the class.
-    """
-
-    #: True for the react family, whose graph trace holds the key names of a tool input only
-    keys_only_parameters = False
-
-    def _build(
-        self,
-        pattern: str,
-        tools: ToolRegistry | None,
-        config: AgentConfig | None,
-        /,
-        *,
-        hitl: HumanInTheLoop | None = None,
-        options: Mapping[str, Any] | None = None,
-        **keywords: Any,
-    ) -> None:
-        from fsm_llm.agents.agent import Agent
-
-        # a ``tools=`` the class had no parameter for reaches ``Agent`` as itself (its own refusal)
-        tools = keywords.pop("tools", tools)
-
-        # `Agent` has no `handler_error_mode` (D-023: a graph registers no handler of its own), so the one
-        # value it always has is accepted here and any other reaches `Agent` as the `TypeError` it is
-        if (
-            str(
-                getattr(
-                    keywords.get("handler_error_mode"),
-                    "value",
-                    keywords.get("handler_error_mode"),
-                )
-            )
-            == "continue"
-        ):
-            keywords.pop("handler_error_mode")
-        settings: dict[str, Any] = {}
-        if config is not None:
-            for name in config.model_fields_set:
-                if name in _AGENT_SETTINGS:
-                    settings[name] = getattr(config, name)
-        self.handlers_seen: list[list[Any]] = []
-        self.agent = Agent(
-            pattern,
-            tools,
-            hitl=hitl,
-            options=dict(options or {}) or None,
-            **settings,
-            **keywords,
-        )
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self.__dict__["agent"], name)
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        # a row that replaces the solve of the ``reason`` tool or sets the policy of a ``native_fc`` run means the agent
-        if name in {"_solve", "system_policy"} and "agent" in self.__dict__:
-            setattr(self.__dict__["agent"], name, value)
-        else:
-            super().__setattr__(name, value)
-
-    def _on_loop_iteration(
-        self, api: Any, conversation_id: str, iteration: int
-    ) -> None:
-        """What a row replaces to see every step (the hook of ``PatternAgent``): called before each step."""
-
-    def _fsm_for_run(
-        self, task: str, initial_context: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
-        """The FSM an ``Agent`` instantiates for one run of *task* (the dict of ``graph_definition``), with no
-        model call: the run is stopped at the point the definition is built."""
-        from fsm_llm.agents import agent as agent_module
-
-        class _Stop(Exception):
-            pass
-
-        built: dict[str, Any] = {}
-        real = agent_module.graph_definition
-
-        def capture(*args: Any, **kwargs: Any) -> dict[str, Any]:
-            built["fsm"] = real(*args, **kwargs)
-            raise _Stop
-
-        with mock.patch.object(agent_module, "graph_definition", capture):
-            try:
-                self.agent.run(task, initial_context)
-            except _Stop:
-                pass
-        return copy.deepcopy(built["fsm"])
-
-    def _create_api(self, fsm_def: dict[str, Any]) -> Any:
-        """What a row replaces to see the FSM of the run (the API factory of ``PatternAgent``): called with the
-        definition as a dict before the run starts; its result is not used."""
-
-    @contextlib.contextmanager
-    def _spied(self) -> Iterator[None]:
-        """Run the agent with the hooks of a row in place: its ``_create_api`` and ``_on_loop_iteration`` called
-        where the run builds its ``API`` and before each step, and the handlers of the ``API`` recorded."""
-        from fsm_llm.engine.executables.adapters import FsmInstance
-
-        adapter = self
-
-        class Spy(FsmInstance):
-            async def arun(self, inputs: Any, *, setup: Any = None, **kw: Any) -> Any:
-                adapter._create_api(
-                    self.definition.model_dump(mode="json", exclude_none=True)
-                )
-
-                def wrapped(api: Any) -> Any:
-                    hook = setup(api) if setup is not None else None
-                    adapter.handlers_seen.append(
-                        [handler_tuple(h) for h in api.handler_system.handlers]
-                    )
-
-                    def before(conversation_id: str, step: int) -> None:
-                        if hook is not None:
-                            hook(conversation_id, step)
-                        adapter._on_loop_iteration(api, conversation_id, step)
-
-                    return before
-
-                return await super().arun(inputs, setup=wrapped, **kw)
-
-        with mock.patch("fsm_llm.agents.agent.FsmInstance", Spy):
-            yield
-
-    def run(
-        self, task: str, initial_context: dict[str, Any] | None = None
-    ) -> A.AgentResult:
-        with self._spied():
-            result = self.agent.run(task, initial_context)
-        return self.as_agent_result(result)
-
-    async def arun(
-        self, task: str, initial_context: dict[str, Any] | None = None
-    ) -> A.AgentResult:
-        with self._spied():
-            result = await self.agent.arun(task, initial_context)
-        return self.as_agent_result(result)
-
-    def as_agent_result(self, result: RunResult) -> A.AgentResult:
-        """The ``AgentResult`` view of *result* (the fields ``ReactAgent`` rows read)."""
-        from fsm_llm.agents.constants import StopReason
-        from fsm_llm.agents.definitions import AgentTrace
-
-        detail = result.detail
-        stop = detail.get("stop_reason")
-        fields: dict[str, Any] = {
-            "answer": result.answer or "",
-            "final_context": dict(result.outputs),
-            "structured_output": self.agent.parsed(result),
-            "trace": AgentTrace(**detail["trace"])
-            if "trace" in detail
-            else AgentTrace(),
-        }
-        via = _ViaGraphAgent if self.keys_only_parameters else _ViaAgent
-        if stop is not None:
-            return via(stop_reason=StopReason.from_string(stop), **fields)
-        return via(status=result.status, reason=result.reason, **fields)
-
-
-class ReactOnAgent(PatternOnAgent):
-    """``ReactAgent(tools, config=None, hitl=None, use_classification=False, **api_kwargs)`` over ``Agent``."""
-
-    keys_only_parameters = True
-
-    def __init__(
-        self,
-        tools: ToolRegistry | None = None,
-        config: AgentConfig | None = None,
-        hitl: HumanInTheLoop | None = None,
-        use_classification: bool = False,
-        options: Mapping[str, Any] | None = None,
-        **api_kwargs: Any,
-    ) -> None:
-        self._build(
-            "react",
-            tools,
-            config,
-            hitl=hitl,
-            options={
-                **(options or {}),
-                **({"classification": True} if use_classification else {}),
-            },
-            **api_kwargs,
-        )
-
-
-class ReflexionOnAgent(PatternOnAgent):
-    """``ReflexionAgent(tools, config=None, max_reflections=3, hitl=None, **api_kwargs)`` over ``Agent``."""
-
-    keys_only_parameters = True
-
-    def __init__(
-        self,
-        tools: ToolRegistry | None = None,
-        config: AgentConfig | None = None,
-        max_reflections: int | None = None,
-        hitl: HumanInTheLoop | None = None,
-        options: Mapping[str, Any] | None = None,
-        **api_kwargs: Any,
-    ) -> None:
-        if max_reflections is not None:
-            api_kwargs["max_reflections"] = max_reflections
-        self._build(
-            "reflexion", tools, config, hitl=hitl, options=options, **api_kwargs
-        )
-
-
-class VerifiedReactOnAgent(PatternOnAgent):
-    """``VerifiedReactAgent(tools, config=None, hitl=None, use_classification=False, max_verify_retries=1,
-    **api_kwargs)`` over ``Agent`` (the verifier and the reflection cadence are ``config`` fields, handed on as
-    the ``verification_fn`` and ``reflect_every_n`` keywords)."""
-
-    keys_only_parameters = (
-        False  # the preset golden holds the placeholder dict of each input
-    )
-
-    def __init__(
-        self,
-        tools: ToolRegistry | None = None,
-        config: AgentConfig | None = None,
-        hitl: HumanInTheLoop | None = None,
-        use_classification: bool = False,
-        options: Mapping[str, Any] | None = None,
-        max_verify_retries: int = 1,
-        **api_kwargs: Any,
-    ) -> None:
-        self._build(
-            "verified_react",
-            tools,
-            config,
-            hitl=hitl,
-            options={
-                **(options or {}),
-                **({"classification": True} if use_classification else {}),
-            },
-            max_verify_retries=max_verify_retries,
-            **api_kwargs,
-        )
-
-
-class AutoMemoryOnAgent(PatternOnAgent):
-    """``AutoMemoryReactAgent(tools, config=None, hitl=None, memory=None, recall_k=3, recall_min_score=0.25,
-    auto_remember=True, remember_only_on_success=False, enable_respond=True, **api_kwargs)`` over ``Agent``
-    (the class default store is a new ``SemanticMemoryStore``; ``Agent`` has the same default)."""
-
-    keys_only_parameters = (
-        False  # the preset golden holds the placeholder dict of each input
-    )
-
-    def __init__(
-        self,
-        tools: ToolRegistry | None = None,
-        config: AgentConfig | None = None,
-        hitl: HumanInTheLoop | None = None,
-        memory: Any = None,
-        recall_k: int = 3,
-        recall_min_score: float = 0.25,
-        auto_remember: bool = True,
-        remember_only_on_success: bool = False,
-        enable_respond: bool = True,
-        options: Mapping[str, Any] | None = None,
-        **api_kwargs: Any,
-    ) -> None:
-        from fsm_llm.agents import SemanticMemoryStore
-
-        self.memory = memory if memory is not None else SemanticMemoryStore()
-        self._build(
-            "auto_memory",
-            tools,
-            config,
-            hitl=hitl,
-            options=options,
-            memory=self.memory,
-            recall_k=recall_k,
-            recall_min_score=recall_min_score,
-            auto_remember=auto_remember,
-            remember_only_on_success=remember_only_on_success,
-            enable_respond=enable_respond,
-            **api_kwargs,
-        )
-
-
-class NativeFcOnAgent(PatternOnAgent):
-    """``NativeFunctionCallingReactAgent(tools, config=None, system_policy=None, *, seed=None, **api_kwargs)``
-    over ``Agent`` (``force_final_tool`` and ``output_schema`` are ``config`` fields, handed on as keywords;
-    ``system_policy`` and ``seed`` are keywords of ``Agent``)."""
-
-    def __init__(
-        self,
-        tools: ToolRegistry,
-        config: AgentConfig | None = None,
-        system_policy: str | None = None,
-        *,
-        seed: int | None = None,
-        **api_kwargs: Any,
-    ) -> None:
-        if system_policy is not None:
-            api_kwargs["system_policy"] = system_policy
-        if seed is not None:
-            api_kwargs["seed"] = seed
-        self._build("native_fc", tools, config, **api_kwargs)
-
-
-class ReasoningReactOnAgent(PatternOnAgent):
-    """``ReasoningReactAgent(tools, config=None, hitl=None, reasoning_model=None, registry=None, **api_kwargs)``
-    over ``Agent("reasoning_react")`` (the registry that serves the solve is ``reasoning_registry``: ``registry``
-    of ``Agent`` is not a keyword, the one name does not serve two jobs)."""
-
-    keys_only_parameters = True
-
-    def __init__(
-        self,
-        tools: ToolRegistry,
-        config: AgentConfig | None = None,
-        hitl: HumanInTheLoop | None = None,
-        reasoning_model: str | None = None,
-        registry: Any = None,
-        **api_kwargs: Any,
-    ) -> None:
-        if reasoning_model is not None:
-            api_kwargs["reasoning_model"] = reasoning_model
-        if registry is not None:
-            api_kwargs["reasoning_registry"] = registry
-        self._build("reasoning_react", tools, config, hitl=hitl, **api_kwargs)
-
-
-class RewooOnAgent(PatternOnAgent):
-    """``REWOOAgent(tools, config=None, **api_kwargs)`` over ``Agent``."""
-
-    def __init__(
-        self,
-        tools: ToolRegistry | None = None,
-        config: AgentConfig | None = None,
-        **api_kwargs: Any,
-    ) -> None:
-        self._build("rewoo", tools, config, **api_kwargs)
-
-
-class DebateOnAgent(PatternOnAgent):
-    """``DebateAgent(config=None, num_rounds=3, proposer_persona="", critic_persona="", judge_persona="",
-    **api_kwargs)`` over ``Agent`` (``num_rounds`` is ``max_rounds``, the one rename of the pattern)."""
-
-    def __init__(
-        self,
-        config: AgentConfig | None = None,
-        num_rounds: int | None = None,
-        proposer_persona: str = "",
-        critic_persona: str = "",
-        judge_persona: str = "",
-        **api_kwargs: Any,
-    ) -> None:
-        if num_rounds is not None:
-            api_kwargs["max_rounds"] = num_rounds
-        self._build(
-            "debate",
-            None,
-            config,
-            proposer_persona=proposer_persona,
-            critic_persona=critic_persona,
-            judge_persona=judge_persona,
-            **api_kwargs,
-        )
-
-
-class MakerCheckerOnAgent(PatternOnAgent):
-    """``MakerCheckerAgent(maker_instructions, checker_instructions, config=None, max_revisions=3,
-    quality_threshold=0.7, **api_kwargs)`` over ``Agent``."""
-
-    def __init__(
-        self,
-        maker_instructions: str,
-        checker_instructions: str,
-        config: AgentConfig | None = None,
-        max_revisions: int | None = None,
-        quality_threshold: float | None = None,
-        **api_kwargs: Any,
-    ) -> None:
-        if max_revisions is not None:
-            api_kwargs["max_revisions"] = max_revisions
-        if quality_threshold is not None:
-            api_kwargs["quality_threshold"] = quality_threshold
-        self._build(
-            "maker_checker",
-            None,
-            config,
-            maker_instructions=maker_instructions,
-            checker_instructions=checker_instructions,
-            **api_kwargs,
-        )
-
-
-class EvaluatorOptimizerOnAgent(PatternOnAgent):
-    """``EvaluatorOptimizerAgent(evaluation_fn, config=None, max_refinements=3, evaluation_context_keys=(),
-    **api_kwargs)`` over ``Agent``."""
-
-    def __init__(
-        self,
-        evaluation_fn: Callable[[str, dict[str, Any]], Any],
-        config: AgentConfig | None = None,
-        max_refinements: int | None = None,
-        evaluation_context_keys: Sequence[str] | None = None,
-        **api_kwargs: Any,
-    ) -> None:
-        if max_refinements is not None:
-            api_kwargs["max_refinements"] = max_refinements
-        if evaluation_context_keys is not None:
-            api_kwargs["evaluation_context_keys"] = (
-                list(evaluation_context_keys)
-                if isinstance(evaluation_context_keys, (list, tuple))
-                else evaluation_context_keys
-            )
-        self._build(
-            "evaluator_optimizer",
-            None,
-            config,
-            evaluation_fn=evaluation_fn,
-            **api_kwargs,
-        )
-
-
-class PlanExecuteOnAgent(PatternOnAgent):
-    """``PlanExecuteAgent(tools=None, config=None, max_replans=2, **api_kwargs)`` over ``Agent``."""
-
-    def __init__(
-        self,
-        tools: ToolRegistry | None = None,
-        config: AgentConfig | None = None,
-        max_replans: int | None = None,
-        **api_kwargs: Any,
-    ) -> None:
-        if max_replans is not None:
-            api_kwargs["max_replans"] = max_replans
-        self._build("plan_execute", tools, config, **api_kwargs)
-
-
-class PromptChainOnAgent(PatternOnAgent):
-    """``PromptChainAgent(chain, config=None, validation_context_keys=(), **api_kwargs)`` over ``Agent``."""
-
-    def __init__(
-        self,
-        chain: list[ChainStep],
-        config: AgentConfig | None = None,
-        validation_context_keys: Sequence[str] | None = None,
-        **api_kwargs: Any,
-    ) -> None:
-        if validation_context_keys is not None:
-            api_kwargs["validation_context_keys"] = (
-                list(validation_context_keys)
-                if isinstance(validation_context_keys, (list, tuple))
-                else validation_context_keys
-            )
-        self._build("prompt_chain", None, config, chain=chain, **api_kwargs)
-
-
-class OrchestratorOnAgent(PatternOnAgent):
-    """``OrchestratorAgent(worker_factory=None, tools=None, config=None, max_workers=5, **api_kwargs)`` over
-    ``Agent``."""
-
-    def __init__(
-        self,
-        worker_factory: Callable[[str], Any] | None = None,
-        tools: ToolRegistry | None = None,
-        config: AgentConfig | None = None,
-        max_workers: int | None = None,
-        **api_kwargs: Any,
-    ) -> None:
-        if max_workers is not None:
-            api_kwargs["max_workers"] = max_workers
-        if worker_factory is not None:
-            api_kwargs["worker_factory"] = worker_factory
-        self._build("orchestrator", tools, config, **api_kwargs)
-
-
-class AdaptOnAgent(PatternOnAgent):
-    """``ADaPTAgent(tools=None, config=None, max_depth=3, **api_kwargs)`` over ``Agent``."""
-
-    def __init__(
-        self,
-        tools: ToolRegistry | None = None,
-        config: AgentConfig | None = None,
-        max_depth: int | None = None,
-        **api_kwargs: Any,
-    ) -> None:
-        if max_depth is not None:
-            api_kwargs["max_depth"] = max_depth
-        self._build("adapt", tools, config, **api_kwargs)
-
-
-class SelfConsistencyOnAgent(PatternOnAgent):
-    """``SelfConsistencyAgent(config=None, num_samples=5, aggregation_fn=None, max_workers=1, **api_kwargs)``
-    over ``Agent``."""
-
-    def __init__(
-        self,
-        config: AgentConfig | None = None,
-        num_samples: int = _Defaults.NUM_SAMPLES,
-        aggregation_fn: Callable[[list[str]], str] | None = None,
-        max_workers: int = 1,
-        **api_kwargs: Any,
-    ) -> None:
-        if aggregation_fn is not None:
-            api_kwargs["aggregation_fn"] = aggregation_fn
-        self._build(
-            "self_consistency",
-            None,
-            config,
-            num_samples=num_samples,
-            max_workers=max_workers,
-            **api_kwargs,
-        )
-
-
-class ParallelReactOnAgent(PatternOnAgent):
-    """``ParallelReactAgent(tools, config=None, max_parallel=4, **api_kwargs)`` over ``Agent``."""
-
-    def __init__(
-        self,
-        tools: ToolRegistry,
-        config: AgentConfig | None = None,
-        max_parallel: int | None = None,
-        **api_kwargs: Any,
-    ) -> None:
-        if max_parallel is not None:
-            api_kwargs["max_parallel"] = max_parallel
-        self._build("parallel_react", tools, config, **api_kwargs)
-
-
-class PatternFileOnAgent(PatternOnAgent):
-    """``PatternAgent(envelope, tools=None, config=None, hitl=None, options=None, callables=None, **api_kwargs)``
-    over ``Agent`` (the class is gone, plan f2de25c6 step 7.1.2): *envelope* is a loaded pattern envelope or the
-    id of a shipped file; a host callable of ``callables`` is the keyword of ``Agent`` that carries it."""
-
-    def __init__(
-        self,
-        envelope: Any,
-        tools: ToolRegistry | None = None,
-        config: AgentConfig | None = None,
-        hitl: HumanInTheLoop | None = None,
-        options: Mapping[str, Any] | None = None,
-        callables: Mapping[str, Any] | None = None,
-        **api_kwargs: Any,
-    ) -> None:
-        api_kwargs.update(callables or {})
-        self._build(envelope, tools, config, hitl=hitl, options=options, **api_kwargs)
 
 
 #: The pattern stems ``graph_agent`` runs on ``Agent`` (react: step 1.2, reflexion: step 3.1).
-_ON_AGENT: dict[str, Callable[..., PatternOnAgent]] = {
-    "react": ReactOnAgent,
-    "reflexion": ReflexionOnAgent,
-}
+_ON_AGENT = frozenset({"react", "reflexion"})
 
-#: The ``AgentConfig`` fields ``PatternOnAgent`` hands to ``Agent`` when the caller set them.
-_AGENT_SETTINGS = frozenset(
-    {
-        "model",
-        "max_iterations",
-        "timeout_seconds",
-        "temperature",
-        "max_tokens",
-        "max_history_size",
-        "enable_prompt_cache",
-        "output_schema",
-        "transition_config",
-        "instructions",
-        "auto_summarize_after",
-        "verification_fn",
-        "reflect_every_n",
-        "force_final_tool",
-    }
-)
+#: The patterns whose graph trace records the KEY names of a tool input, never the values (D-001 of plan b6b24aef).
+_KEYS_ONLY = frozenset({"react", "reflexion"})
 
 
 def graph_pattern_agent(
@@ -1181,7 +588,7 @@ def graph_pattern_agent(
     tools: ToolRegistry | None,
     approver: HumanInTheLoop | None,
     model: LLMInterface,
-    config: AgentConfig | None = None,
+    config: Mapping[str, Any] | None = None,
     options: Mapping[str, Any] | None = None,
     **api_kwargs: Any,
 ) -> Any:
@@ -1191,13 +598,13 @@ def graph_pattern_agent(
     agent registers no handler, runs the template on the standard run with ``API(tools=, approver=)``
     and the ``approval`` variant under its own HITL predicate (``variants`` is not an argument).
     """
-    return PatternFileOnAgent(
+    return Agent(
         _document(path),
-        tools=tools,
-        config=config or _config(),
+        tools,
         hitl=approver,
-        options=dict(options or {}),
+        options=dict(options or {}) or None,
         llm_interface=model,
+        **dict(config or _config()),
         **api_kwargs,
     )
 
@@ -1206,14 +613,13 @@ def run_pattern_graph_case(
     name: str,
     *,
     task: str | None = None,
-    stream: bool = False,
     initial_context: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Run the graph row *name* of ``GRAPH_ROWS`` through ``PatternAgent`` graph mode.
+    """Run the graph row *name* of ``GRAPH_ROWS`` through ``Agent`` (graph mode).
 
     The same row as ``run_graph_row`` (same task, scripted model, tools and approver) on the production
     run path instead of ``GraphAgent``. Returns ``{"requests", "outcome", "texts", "result", "model"}``;
-    ``result`` is the ``AgentResult`` (``None`` for a stream or a run that raised) and ``model`` the
+    ``result`` is the ``RunResult`` (``None`` for a run that raised) and ``model`` the
     ``ScriptedModel``.
     """
     document, tools, approver, max_iterations = GRAPH_ROWS[name]
@@ -1232,13 +638,8 @@ def run_pattern_graph_case(
         run_task = case.task if task is None else task
         result = None
         try:
-            if stream:
-                outcome: Any = {
-                    "chunks": [normalise(c) for c in agent.run_stream(run_task)]
-                }
-            else:
-                result = agent.run(run_task, dict(initial_context or {}) or None)
-                outcome = _outcome(result)
+            result = agent.run(run_task, dict(initial_context or {}) or None)
+            outcome: Any = _outcome(result, keys_only=True)
         except Exception as exc:  # recorded, never propagated
             outcome = {"raised": type(exc).__name__, "error": exc}
     return {
@@ -1317,38 +718,48 @@ def agent_cases() -> dict[str, Case]:
     """
     return {
         "maker_checker": Case(
-            lambda m: MakerCheckerOnAgent("make it", "check it", **_kw(m))
-        ),
-        "evaluator_optimizer": Case(
-            lambda m: EvaluatorOptimizerOnAgent(_passing, **_kw(m))
-        ),
-        "prompt_chain": Case(lambda m: PromptChainOnAgent(_chain(), **_kw(m))),
-        "prompt_chain_ungated": Case(
-            lambda m: PromptChainOnAgent(_chain(gated=False), **_kw(m))
-        ),
-        "plan_execute": Case(lambda m: PlanExecuteOnAgent(_tools(many=True), **_kw(m))),
-        "plan_execute_empty": Case(lambda m: PlanExecuteOnAgent(None, **_kw(m))),
-        "plan_execute_semantic": Case(
-            lambda m: PlanExecuteOnAgent(_semantic(), **_kw(m)), tool="t0"
-        ),
-        "orchestrator": Case(
-            lambda m: OrchestratorOnAgent(
-                worker_factory=lambda sub: A.AgentResult(answer="done"), **_kw(m)
+            lambda m: Agent(
+                "maker_checker",
+                maker_instructions="make it",
+                checker_instructions="check it",
+                **_kw(m),
             )
         ),
-        "adapt": Case(lambda m: AdaptOnAgent(**_kw(m))),
-        "adapt_one_level": Case(lambda m: AdaptOnAgent(max_depth=1, **_kw(m))),
+        "evaluator_optimizer": Case(
+            lambda m: Agent("evaluator_optimizer", evaluation_fn=_passing, **_kw(m))
+        ),
+        "prompt_chain": Case(lambda m: Agent("prompt_chain", chain=_chain(), **_kw(m))),
+        "prompt_chain_ungated": Case(
+            lambda m: Agent("prompt_chain", chain=_chain(gated=False), **_kw(m))
+        ),
+        "plan_execute": Case(
+            lambda m: Agent("plan_execute", _tools(many=True), **_kw(m))
+        ),
+        "plan_execute_empty": Case(lambda m: Agent("plan_execute", None, **_kw(m))),
+        "plan_execute_semantic": Case(
+            lambda m: Agent("plan_execute", _semantic(), **_kw(m)), tool="t0"
+        ),
+        "orchestrator": Case(
+            lambda m: Agent(
+                "orchestrator",
+                worker_factory=_worker_that_raises,
+                **_kw(m),
+            )
+        ),
+        "adapt": Case(lambda m: Agent("adapt", **_kw(m))),
+        "adapt_one_level": Case(lambda m: Agent("adapt", max_depth=1, **_kw(m))),
         "self_consistency": Case(
-            lambda m: SelfConsistencyOnAgent(num_samples=3, **_kw(m))
+            lambda m: Agent("self_consistency", num_samples=3, **_kw(m))
         ),
-        "rewoo": Case(lambda m: RewooOnAgent(_tools(many=True), **_kw(m))),
+        "rewoo": Case(lambda m: Agent("rewoo", _tools(many=True), **_kw(m))),
         "rewoo_semantic": Case(
-            lambda m: RewooOnAgent(_semantic(), **_kw(m)), tool="t0"
+            lambda m: Agent("rewoo", _semantic(), **_kw(m)), tool="t0"
         ),
-        "debate": Case(lambda m: DebateOnAgent(**_kw(m))),
+        "debate": Case(lambda m: Agent("debate", **_kw(m))),
         "debate_personas": Case(
-            lambda m: DebateOnAgent(
-                num_rounds=2,
+            lambda m: Agent(
+                "debate",
+                max_rounds=2,
                 proposer_persona="A cautious systems engineer",
                 critic_persona="A bold product designer",
                 judge_persona="A neutral technical editor",
@@ -1358,18 +769,33 @@ def agent_cases() -> dict[str, Case]:
     }
 
 
-def _verified_on_agent(m: ScriptedModel, *, accept_from: int) -> VerifiedReactOnAgent:
-    config = AgentConfig(
-        max_iterations=5, model="mock-model", verification_fn=_rejecting(accept_from)
-    )
-    return VerifiedReactOnAgent(
-        _tools(), config=config, llm_interface=m, max_verify_retries=1
+def _worker_that_raises(subtask: str) -> RunResult:
+    """The ``worker_factory`` of the ``orchestrator`` row. On the parent it built ``AgentResult(answer="done")``
+    with no status, which raised this ``ValueError`` for every subtask, so each worker ended as a ``Worker
+    error`` entry and the golden (``pattern_request_bytes.json``) holds that text in its requests. The row
+    keeps the failing worker byte for byte: the golden is the parent's and is never regenerated."""
+    raise ValueError("AgentResult needs a status or a stop_reason: give one of them")
+
+
+def _verified_on_agent(m: ScriptedModel, *, accept_from: int) -> Agent:
+    return Agent(
+        "verified_react",
+        _tools(),
+        max_iterations=5,
+        model="mock-model",
+        verification_fn=_rejecting(accept_from),
+        llm_interface=m,
+        max_verify_retries=1,
     )
 
 
-def _memory_on_agent(m: ScriptedModel, floor: float = 0.0) -> AutoMemoryOnAgent:
-    return AutoMemoryOnAgent(
-        _tools(), memory=_memory_store(), recall_min_score=floor, **_kw(m)
+def _memory_on_agent(m: ScriptedModel, floor: float = 0.0) -> Agent:
+    return Agent(
+        "auto_memory",
+        _tools(),
+        memory=_memory_store(),
+        recall_min_score=floor,
+        **_kw(m),
     )
 
 
@@ -1386,7 +812,9 @@ def preset_agent_cases() -> dict[str, Case]:
         ),
         "auto_memory": Case(_memory_on_agent, extra=_stored),
         "verified_react_approval": Case(
-            lambda m: VerifiedReactOnAgent(_tools(flagged=True), hitl=_hitl(), **_kw(m))
+            lambda m: Agent(
+                "verified_react", _tools(flagged=True), hitl=_hitl(), **_kw(m)
+            )
         ),
         "auto_memory_floor": Case(lambda m: _memory_on_agent(m, 0.82), extra=_stored),
     }
@@ -1403,7 +831,7 @@ def _base_cases() -> dict[str, Case]:
     parallel ``react`` and ``native_fc``, run on ``Agent`` (plan f2de25c6 steps 3.4, 4.2 and 7.1)."""
     return {
         "parallel_react": Case(
-            lambda m: ParallelReactOnAgent(_tools(many=True), **_kw(m))
+            lambda m: Agent("parallel_react", _tools(many=True), **_kw(m))
         ),
         "native_fc": Case(lambda m: _native_agent(), native=True),
     }
@@ -1412,9 +840,7 @@ def _base_cases() -> dict[str, Case]:
 def _native_agent() -> Any:
     from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
-    return NativeFcOnAgent(
-        golden._registry(), config=AgentConfig(model="gpt-4o-mini", max_iterations=5)
-    )
+    return Agent("native_fc", golden._registry(), model="gpt-4o-mini", max_iterations=5)
 
 
 CASES = _cases
@@ -1456,20 +882,16 @@ def _request_text(call: str, request: dict[str, Any]) -> dict[str, Any]:
     return {"call": call, "label": _label(call, request), "request": json.loads(text)}
 
 
-def _outcome(result: Any) -> dict[str, Any]:
-    trace = result.trace
+def _outcome(result: RunResult, *, keys_only: bool = False) -> dict[str, Any]:
+    """The record of a run the goldens pin: answer, status, stop reason (``"None"`` for a value stop that
+    carries none) and the tool calls (the KEY names of an input when *keys_only*, a graph trace's rule)."""
     return {
-        "answer": normalise(str(result.answer)),
-        "status": str(getattr(result.status, "value", result.status)),
-        "stop_reason": str(getattr(result.stop_reason, "value", result.stop_reason)),
+        "answer": normalise(str(result.answer or "")),
+        "status": str(result.status.value),
+        "stop_reason": str(result.detail.get("stop_reason")),
         "tools": [
-            [
-                c.tool_name,
-                list(c.parameters)
-                if isinstance(result, _ViaGraphAgent)
-                else c.parameters,
-            ]
-            for c in trace.tool_calls
+            [c.tool_name, list(c.parameters) if keys_only else c.parameters]
+            for c in tool_calls(result)
         ],
     }
 
@@ -1482,21 +904,23 @@ def make_model(case: Case) -> ScriptedModel:
 def _run(case: Case) -> dict[str, Any]:
     """Run *case* once: handlers, request hashes and outcome (the body of ``run_case``).
 
-    The handlers are the ones the run registered on its ``API``, read where ``PatternOnAgent.run`` sees
-    the ``API`` of the run (``handlers_seen``: one list per ``API`` built)."""
+    The handlers are the ones the run registered on its ``API`` (one list per ``API`` built, read through
+    ``spied(on_api=)``)."""
     model = make_model(case)
+    seen: list[list[Any]] = []
     with _frozen_today():
         if case.native:
-            result_or_error, agent = _run_native(case)
+            result_or_error, agent = _run_native(case, seen)
             requests: list[dict[str, str]] = []
             texts: list[dict[str, Any]] = []
         else:
             agent = case.build(model)
             try:
-                if case.stream:
-                    chunks = [normalise(c) for c in agent.run_stream(case.task)]
-                    result_or_error = {"chunks": chunks}
-                else:
+                with spied(
+                    on_api=lambda api: seen.append(
+                        [handler_tuple(h) for h in api.handler_system.handlers]
+                    )
+                ):
                     result_or_error = agent.run(case.task)
             except Exception as exc:  # recorded, never propagated
                 result_or_error = {"raised": type(exc).__name__}
@@ -1505,17 +929,25 @@ def _run(case: Case) -> dict[str, Any]:
     outcome = (
         result_or_error
         if isinstance(result_or_error, dict)
-        else _outcome(result_or_error)
+        else _outcome(result_or_error, keys_only=_keys_only(agent))
     )
     if case.extra is not None and not case.native:
         outcome = {**outcome, **case.extra(agent)}
-    seen = list(getattr(agent, "handlers_seen", ()))
     return {
         "handlers": seen[0] if len(seen) == 1 else seen,
         "requests": requests,
         "outcome": outcome,
         "texts": texts,
     }
+
+
+def _keys_only(agent: Any) -> bool:
+    """True for an agent of a pattern whose graph trace holds the key names of a tool input only."""
+    envelope = getattr(agent, "envelope", None)
+    return (
+        getattr(envelope, "id", None) in _KEYS_ONLY
+        or getattr(agent, "_agent_type", None) == "reasoning_react"
+    )
 
 
 def run_graph_case(
@@ -1671,7 +1103,7 @@ def graph_request_bytes() -> dict[str, Any]:
     return out
 
 
-def _run_native(case: Case) -> tuple[Any, Any]:
+def _run_native(case: Case, seen: list[list[Any]]) -> tuple[Any, Any]:
     from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
     recorder = golden._Recorder(
@@ -1681,6 +1113,11 @@ def _run_native(case: Case) -> tuple[Any, Any]:
     with (
         mock.patch(golden._BINDINGS[0], recorder),
         mock.patch(golden._BINDINGS[1], recorder),
+        spied(
+            on_api=lambda api: seen.append(
+                [handler_tuple(h) for h in api.handler_system.handlers]
+            )
+        ),
     ):
         result = agent.run("What is the weather in Paris?")
     return result, agent

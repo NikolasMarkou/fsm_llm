@@ -12,19 +12,15 @@ from typing import Any
 import pytest
 
 from fsm_llm import RoleCatalog
-from fsm_llm.agents import AgentConfig, ToolDefinition, ToolRegistry
+from fsm_llm.agents import Agent, ToolDefinition, ToolRegistry
 from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.agents.semantic_memory import SemanticMemoryStore
 from fsm_llm.agents.tool_registries import CachingToolRegistry
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import hash_embed
 from fsm_llm.tools import ToolCall, ToolResult, smart_truncate
-from tests.pattern_runs import (
-    PatternFileOnAgent,
-    ReactOnAgent,
-    ReflexionOnAgent,
-    ScriptedModel,
-)
+from tests.agent_reads import tool_calls
+from tests.pattern_runs import ScriptedModel
 
 _LIMIT = 2000
 _MARK = "| Result: "
@@ -86,14 +82,16 @@ def _returning(value: Any) -> Any:
     return search
 
 
-def _config(**extra: Any) -> AgentConfig:
-    return AgentConfig(**{"model": "mock-model", "max_iterations": 5, **extra})
+def _config(**extra: Any) -> dict[str, Any]:
+    return {"model": "mock-model", "max_iterations": 5, **extra}
 
 
-def _run(cls: Any, registry: ToolRegistry, *, model: Any = None, **kwargs: Any) -> Any:
+def _run(
+    pattern: str, registry: ToolRegistry, *, model: Any = None, **kwargs: Any
+) -> Any:
     model = model or ScriptedModel()
     config = kwargs.pop("config", None) or _config()
-    return cls(registry, config=config, llm_interface=model, **kwargs).run("t")
+    return Agent(pattern, registry, **config, llm_interface=model, **kwargs).run("t")
 
 
 def _expected(value: Any) -> str:
@@ -103,10 +101,10 @@ def _expected(value: Any) -> str:
 
 def _check(result: Any, value: Any) -> None:
     text = _expected(value)
-    entry = result.final_context["agent_trace"][0]
+    entry = result.outputs["agent_trace"][0]
     # a machine-size int stays a number; its text is the same
     assert entry["observation"] == (7 if value == 7 else text)
-    observation = result.final_context["observations"][0]
+    observation = result.outputs["observations"][0]
     head = observation.split(_MARK)[0] if _MARK in observation else None
     assert head is not None, observation[:200]
     assert observation == smart_truncate(head + _MARK + text, _LIMIT)
@@ -118,13 +116,13 @@ def _check(result: Any, value: Any) -> None:
 class TestTheResultTextOfAGraph:
     def test_react_shows_the_reference_text(self, shape):
         value = _SHAPES[shape]
-        result = _run(ReactOnAgent, _registry(_returning(value)))
+        result = _run("react", _registry(_returning(value)))
         assert result.success
         _check(result, value)
 
     def test_reflexion_shows_the_same_text(self, shape):
         value = _SHAPES[shape]
-        _check(_run(ReflexionOnAgent, _registry(_returning(value))), value)
+        _check(_run("reflexion", _registry(_returning(value))), value)
 
 
 @pytest.mark.parametrize(
@@ -136,8 +134,8 @@ def test_a_preset_shows_a_large_dict_cut(preset):
     kwargs: dict[str, Any] = {}
     if preset == "auto_memory":
         memory = SemanticMemoryStore(embed_fn=hash_embed)
-        kwargs["callables"] = {"memory": memory}
-    agent = PatternFileOnAgent(
+        kwargs["memory"] = memory
+    agent = Agent(
         load_envelope(preset),
         _registry(_returning(value)),
         llm_interface=ScriptedModel(),
@@ -154,10 +152,10 @@ def test_the_verifier_reads_the_text_not_the_raw_value():
         return True
 
     value = _SHAPES["dict_9000"]
-    PatternFileOnAgent(
+    Agent(
         load_envelope("verified_react"),
         _registry(_returning(value)),
-        config=_config(verification_fn=verify),
+        **_config(verification_fn=verify),
         llm_interface=ScriptedModel(),
     ).run("t")
     assert seen == [_expected(value)]
@@ -167,45 +165,45 @@ def test_the_verifier_reads_the_text_not_the_raw_value():
 @pytest.mark.parametrize("calls", [3, 5, 6])
 def test_several_long_results_fit(value, calls):
     result = _run(
-        ReactOnAgent,
+        "react",
         _registry(_returning(value)),
         model=ScriptedModel(terminate_at=None),
         config=_config(max_iterations=calls + 1),
     )
-    assert len(result.trace.tool_calls) == calls
+    assert len(tool_calls(result)) == calls
 
 
 @pytest.mark.parametrize("size, calls", [(250, 40), (100, 60), (960, 12)])
 def test_a_long_run_fits_and_keeps_the_last_observations(size, calls):
     result = _run(
-        ReactOnAgent,
+        "react",
         _registry(_returning("y" * size)),
         model=ScriptedModel(terminate_at=None),
         config=_config(max_iterations=calls + 1),
     )
-    assert len(result.trace.tool_calls) == calls
-    assert len(result.final_context["observations"]) == min(calls, 20)
+    assert len(tool_calls(result)) == calls
+    assert len(result.outputs["observations"]) == min(calls, 20)
 
 
 def test_a_long_result_is_not_shown_twice():
-    result = _run(ReactOnAgent, _registry(_returning("y" * 900)))
-    assert "value" not in result.final_context["call_result"]
-    assert "y" * 900 in result.final_context["observations"][0]
+    result = _run("react", _registry(_returning("y" * 900)))
+    assert "value" not in result.outputs["call_result"]
+    assert "y" * 900 in result.outputs["observations"][0]
 
 
 def test_a_short_result_stays_in_the_record():
-    result = _run(ReactOnAgent, _registry(_returning("NEEDLE")))
-    assert result.final_context["call_result"]["value"] == "NEEDLE"
+    result = _run("react", _registry(_returning("NEEDLE")))
+    assert result.outputs["call_result"]["value"] == "NEEDLE"
 
 
 def test_every_long_observation_of_a_run_is_cut():
     result = _run(
-        ReactOnAgent,
+        "react",
         _registry(_returning("y" * 5000)),
         model=ScriptedModel(terminate_at=None),
         config=_config(max_iterations=4),
     )
-    observations = result.final_context["observations"]
+    observations = result.outputs["observations"]
     assert len(observations) == 3
     assert all(len(o) <= _LIMIT for o in observations)
 
@@ -224,7 +222,7 @@ class TestWhatTheViewKeeps:
             return True
 
         result = _run(
-            ReactOnAgent,
+            "react",
             _registry(search, flagged=True),
             hitl=HumanInTheLoop(approval_callback=approve),
         )
@@ -235,14 +233,14 @@ class TestWhatTheViewKeeps:
     def test_the_callers_registry_is_not_changed(self):
         registry = _registry(_returning(_SHAPES["dict_9000"]))
         definition = registry.get("search")
-        _run(ReactOnAgent, registry)
+        _run("react", registry)
         assert registry.get("search") is definition
         raw = registry.execute(ToolCall(tool_name="search", parameters={"x": "1"}))
         assert raw.result == _SHAPES["dict_9000"]
 
     def test_a_cache_keeps_the_raw_value(self):
         registry = _registry(_returning(_SHAPES["dict_9000"]), cls=CachingToolRegistry)
-        _run(ReactOnAgent, registry)
+        _run("react", registry)
         call = ToolCall(tool_name="search", parameters={"x": "1"})
         assert registry.execute(call).result == _SHAPES["dict_9000"]
         assert registry.cache_hits == 1
@@ -270,12 +268,12 @@ class TestWhatTheViewKeeps:
             parameter_schema={"properties": {"x": {"type": "string"}}},
         )
         result = _run(
-            ReactOnAgent,
+            "react",
             registry,
             model=ScriptedModel(terminate_at=None),
             config=_config(max_iterations=3),
         )
-        assert [e["observation"] for e in result.final_context["agent_trace"]] == [
+        assert [e["observation"] for e in result.outputs["agent_trace"]] == [
             "first",
             "second",
         ]
@@ -283,7 +281,7 @@ class TestWhatTheViewKeeps:
     def test_a_catalog_holding_the_agents_own_tools_still_runs(self):
         registry = _registry(_returning(_SHAPES["dict_9000"]))
         catalog = RoleCatalog(tools=registry)
-        result = _run(ReactOnAgent, registry, roles=catalog)
+        result = _run("react", registry, roles=catalog)
         _check(result, _SHAPES["dict_9000"])
         assert catalog.tools is registry
 
@@ -294,8 +292,8 @@ class TestWhatTheViewKeeps:
             ran.append(x)
             return _Broken()
 
-        result = _run(ReactOnAgent, _registry(search))
+        result = _run("react", _registry(search))
         assert ran == ["1"]
-        entry = result.final_context["agent_trace"][0]
+        entry = result.outputs["agent_trace"][0]
         assert entry["tool_status"] == "success"
         assert "could not be shown" in entry["observation"]

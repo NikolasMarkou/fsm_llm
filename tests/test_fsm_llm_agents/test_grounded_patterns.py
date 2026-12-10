@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from fsm_llm import typed_field_extraction
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.fsm_definitions import loop_field_context_keys
 from fsm_llm.core.codes import Status
@@ -30,26 +31,12 @@ from fsm_llm.core.definitions import (
     ModelToolCall,
     ResponseGenerationRequest,
 )
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.handlers import clear_keys_on_entry
 from fsm_llm.testing import PromptGroundedLLM, state_in_prompt
+from tests.agent_reads import fsm_for_run, tool_calls, watch
 from tests.conftest import network_exempt
-from tests.pattern_runs import (
-    AdaptOnAgent,
-    DebateOnAgent,
-    EvaluatorOptimizerOnAgent,
-    MakerCheckerOnAgent,
-    NativeFcOnAgent,
-    OrchestratorOnAgent,
-    ParallelReactOnAgent,
-    PlanExecuteOnAgent,
-    PromptChainOnAgent,
-    ReactOnAgent,
-    ReasoningReactOnAgent,
-    ReflexionOnAgent,
-    RewooOnAgent,
-    SelfConsistencyOnAgent,
-)
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 
@@ -244,11 +231,11 @@ class TestDebateGrounding:
                 ContextKeys.CRITIQUE: (self.CRITIQUE, self.PROPOSITION),
             }
         )
-        agent = DebateOnAgent(num_rounds=1, llm_interface=llm)
+        agent = Agent("debate", max_rounds=1, llm_interface=llm)
 
         result = agent.run(task)
 
-        assert result.final_context.get(ContextKeys.CRITIQUE) == self.CRITIQUE
+        assert result.outputs.get(ContextKeys.CRITIQUE) == self.CRITIQUE
 
 
 _TASK = "Assess the claim that TASK-7731 cut latency."
@@ -765,20 +752,21 @@ class TestSuccessContract:
     ``success=False`` (c1d5bfbc D-022 forbids raising, not reporting)."""
 
     def test_stop_reason_is_an_optional_serialisable_field(self):
-        from fsm_llm.agents.definitions import AgentResult
-
-        legacy = AgentResult(answer="a", status=Status.OK)
-        assert legacy.stop_reason is None
-        dumped = AgentResult(answer="a", stop_reason="stalled")
+        # a result that carries no stop reason (a value stop, a foreign run) has none in its detail
+        legacy = RunResult(answer="a", status=Status.OK)
+        assert legacy.detail.get("stop_reason") is None
+        dumped = RunResult(
+            answer="a", status=Status.FAILED, detail={"stop_reason": "stalled"}
+        )
         assert '"stop_reason":"stalled"' in dumped.model_dump_json()
 
     def test_evalopt_forced_pass_at_max_refinements_reports_failure(self):
-        from fsm_llm.agents import AgentConfig
 
-        agent = EvaluatorOptimizerOnAgent(
+        agent = Agent(
+            "evaluator_optimizer",
+            max_iterations=10,
             evaluation_fn=_failing_evaluation,
             max_refinements=1,
-            config=AgentConfig(max_iterations=10),
             llm_interface=PromptGroundedLLM(
                 facts={"generated_output": (_HAIKU, "haiku")}
             ),
@@ -787,31 +775,31 @@ class TestSuccessContract:
 
         assert result.answer == _HAIKU  # the forced output still ships
         assert result.success is False
-        assert result.stop_reason == "forced_pass"
+        assert result.detail["stop_reason"] == "forced_pass"
 
     def test_evalopt_real_pass_is_answered(self):
-        from fsm_llm.agents import AgentConfig
 
-        agent = EvaluatorOptimizerOnAgent(
+        agent = Agent(
+            "evaluator_optimizer",
+            max_iterations=10,
             evaluation_fn=_passing_evaluation,
             max_refinements=1,
-            config=AgentConfig(max_iterations=10),
             llm_interface=PromptGroundedLLM(
                 facts={"generated_output": (_HAIKU, "haiku")}
             ),
         )
         result = agent.run("Write a haiku about rain")
 
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def _maker_checker(self, facts: dict[str, tuple[object, str]]):
-        from fsm_llm.agents import AgentConfig
 
-        return MakerCheckerOnAgent(
+        return Agent(
+            "maker_checker",
+            max_iterations=10,
             maker_instructions="Write a haiku.",
             checker_instructions="Review the haiku.",
             max_revisions=1,
-            config=AgentConfig(max_iterations=10),
             llm_interface=PromptGroundedLLM(facts=facts),
         )
 
@@ -827,7 +815,7 @@ class TestSuccessContract:
 
         assert result.answer == _HAIKU  # the forced draft still ships
         assert result.success is False
-        assert result.stop_reason == "forced_pass"
+        assert result.detail["stop_reason"] == "forced_pass"
 
     def test_maker_checker_quality_pass_is_answered(self):
         agent = self._maker_checker(
@@ -838,61 +826,61 @@ class TestSuccessContract:
         )
         result = agent.run("Write a haiku about rain")
 
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def test_react_answer_is_answered(self):
-        from fsm_llm.agents import AgentConfig
 
         runs: list[str] = []
-        agent = ReactOnAgent(
-            tools=_lookup_registry(runs),
-            config=AgentConfig(max_iterations=6),
+        agent = Agent(
+            "react",
+            _lookup_registry(runs),
+            max_iterations=6,
             llm_interface=PromptGroundedLLM(facts=_REACT_FACTS),
         )
         result = agent.run("What is the capital of France?")
 
         assert runs == ["capital of France"]
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def test_react_forced_stop_reports_max_iterations(self):
-        from fsm_llm.agents import AgentConfig
 
         runs: list[str] = []
         facts = {k: v for k, v in _REACT_FACTS.items() if k != "should_terminate"}
-        agent = ReactOnAgent(
-            tools=_lookup_registry(runs),
-            config=AgentConfig(max_iterations=6),
+        agent = Agent(
+            "react",
+            _lookup_registry(runs),
+            max_iterations=6,
             llm_interface=PromptGroundedLLM(facts=facts),
         )
         result = agent.run("What is the capital of France?")
 
         assert runs, "the tool never ran"
-        assert result.final_context[ContextKeys.MAX_ITERATIONS_REACHED] is True
+        assert result.outputs[ContextKeys.MAX_ITERATIONS_REACHED] is True
         assert result.answer  # the last answer still ships
         assert result.success is False
-        assert result.stop_reason == "max_iterations"
+        assert result.detail["stop_reason"] == "max_iterations"
 
     def test_react_stall_reports_stalled(self):
-        from fsm_llm.agents import AgentConfig
 
         runs: list[str] = []
-        agent = ReactOnAgent(
-            tools=_lookup_registry(runs),
-            config=AgentConfig(max_iterations=10),
+        agent = Agent(
+            "react",
+            _lookup_registry(runs),
+            max_iterations=10,
             llm_interface=PromptGroundedLLM(facts={}),
         )
         result = agent.run("What is the capital of France?")
 
         assert runs == []
-        assert (result.success, result.stop_reason) == (False, "stalled")
+        assert (result.success, result.detail["stop_reason"]) == (False, "stalled")
 
     def test_caller_cannot_seed_the_forced_reason(self):
-        from fsm_llm.agents import AgentConfig
 
         runs: list[str] = []
-        agent = ReactOnAgent(
-            tools=_lookup_registry(runs),
-            config=AgentConfig(max_iterations=6),
+        agent = Agent(
+            "react",
+            _lookup_registry(runs),
+            max_iterations=6,
             llm_interface=PromptGroundedLLM(facts=_REACT_FACTS),
         )
         result = agent.run(
@@ -900,10 +888,9 @@ class TestSuccessContract:
             initial_context={ContextKeys.FORCED_STOP_REASON: "forced_pass"},
         )
 
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def test_native_fc_exhausted_loop_reports_max_iterations(self):
-        from fsm_llm.agents import AgentConfig
 
         runs: list[str] = []
         call = CompletionResponse(
@@ -912,40 +899,45 @@ class TestSuccessContract:
                 ModelToolCall(id="c1", name="lookup", arguments={"query": "France"}),
             ),
         )
-        agent = NativeFcOnAgent(
-            tools=_lookup_registry(runs),
-            config=AgentConfig(model="mock/model", max_iterations=2),
+        agent = Agent(
+            "native_fc",
+            _lookup_registry(runs),
+            model="mock/model",
+            max_iterations=2,
             llm_interface=_ScriptedLLM(call, call),
         )
         result = agent.run("What is the capital of France?")
 
         assert len(runs) == 2
-        assert (result.success, result.stop_reason) == (False, "max_iterations")
+        assert (result.success, result.detail["stop_reason"]) == (
+            False,
+            "max_iterations",
+        )
 
     def test_native_fc_answer_is_answered(self):
-        from fsm_llm.agents import AgentConfig
 
-        agent = NativeFcOnAgent(
-            tools=_lookup_registry([]),
-            config=AgentConfig(model="mock/model"),
+        agent = Agent(
+            "native_fc",
+            _lookup_registry([]),
+            model="mock/model",
             llm_interface=_ScriptedLLM(CompletionResponse(kind="final", text="Paris")),
         )
         result = agent.run("What is the capital of France?")
 
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def test_self_consistency_empty_aggregate_is_no_result(self):
-        from fsm_llm.agents import AgentConfig
 
-        agent = SelfConsistencyOnAgent(
+        agent = Agent(
+            "self_consistency",
+            max_iterations=5,
             num_samples=2,
             aggregation_fn=lambda samples: "",
-            config=AgentConfig(max_iterations=5),
             llm_interface=PromptGroundedLLM(default_response="Paris"),
         )
         result = agent.run("What is the capital of France?")
 
-        assert (result.success, result.stop_reason) == (False, "no_result")
+        assert (result.success, result.detail["stop_reason"]) == (False, "no_result")
 
     def test_swarm_handoff_cap_is_a_forced_stop(self):
         from fsm_llm.agents.swarm import SwarmAgent
@@ -983,12 +975,15 @@ class TestSuccessContract:
         pytest.importorskip("fastapi")
         from fastapi.testclient import TestClient
 
-        from fsm_llm.agents.definitions import AgentResult
         from fsm_llm.agents.remote import AgentServer
 
         class _Forced:
-            def run(self, task: str, initial_context: object = None) -> AgentResult:
-                return AgentResult(answer="best effort", stop_reason="forced_pass")
+            def run(self, task: str, initial_context: object = None) -> RunResult:
+                return RunResult(
+                    answer="best effort",
+                    status=Status.FAILED,
+                    detail={"stop_reason": "forced_pass"},
+                )
 
         client = TestClient(AgentServer(agent=_Forced()).app)  # type: ignore[arg-type]
         body = client.post("/invoke", json={"task": "t"}).json()
@@ -1037,11 +1032,11 @@ class TestReactLoop:
     and executor/HITL feedback reaches the next think turn."""
 
     def _agent(self, llm, runs, max_iterations=6, **kwargs):
-        from fsm_llm.agents import AgentConfig
 
-        return ReactOnAgent(
-            tools=_lookup_registry(runs),
-            config=AgentConfig(max_iterations=max_iterations),
+        return Agent(
+            "react",
+            _lookup_registry(runs),
+            max_iterations=max_iterations,
             llm_interface=llm,
             **kwargs,
         )
@@ -1054,8 +1049,8 @@ class TestReactLoop:
         result = agent.run("What is the capital of France?")
 
         assert len(runs) == 5
-        assert result.final_context[ContextKeys.ITERATION_COUNT] == 6
-        assert result.stop_reason == "max_iterations"
+        assert result.outputs[ContextKeys.ITERATION_COUNT] == 6
+        assert result.detail["stop_reason"] == "max_iterations"
 
     def test_think_prompt_contains_the_previous_executor_warning(self):
         # LOOP-06: the no-tool WARNING lived in tool_result, which the
@@ -1078,7 +1073,7 @@ class TestReactLoop:
             in str((r.context or {}).get(ContextKeys.AGENT_FEEDBACK))
         ]
         assert seen, "no think prompt carried the executor warning"
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def test_no_field_prompt_contains_agent_trace(self):
         # LOOP-08: agent_trace is unbounded; it must stay out of every prompt.
@@ -1119,7 +1114,7 @@ class TestReactLoop:
         result = self._agent(llm, runs).run("What is the capital of France?")
 
         assert runs == ["capital of France"]
-        assert [call.reasoning for call in result.trace.tool_calls] == [""]
+        assert [call.reasoning for call in tool_calls(result)] == [""]
         assert _field_requests(llm, "reasoning") == []
 
     def test_caller_hint_stays_in_the_think_prompt(self):
@@ -1160,7 +1155,6 @@ class TestReactLoop:
     def test_hitl_denial_reaches_the_next_think_turn_without_evidence(self):
         # LOOP-06: a denial wrote nothing the model could see, so it asked for
         # the same gated call again. It must not count as evidence either.
-        from fsm_llm.agents import AgentConfig
 
         def tool_name(text: str, context: dict) -> object:
             return "lookup" if "denied the call" in text else "danger"
@@ -1172,9 +1166,10 @@ class TestReactLoop:
             "should_terminate": (True, "is Paris"),
         }
         llm = _TurnAwareLLM({"tool_name": tool_name}, facts=facts)
-        agent = ReactOnAgent(
-            tools=self._danger_registry(runs),
-            config=AgentConfig(max_iterations=6),
+        agent = Agent(
+            "react",
+            self._danger_registry(runs),
+            max_iterations=6,
             hitl=self._hitl(False, asked),
             llm_interface=llm,
         )
@@ -1182,13 +1177,12 @@ class TestReactLoop:
 
         assert asked == ["danger"]
         assert runs == ["capital of France"]
-        assert result.final_context[ContextKeys.OBSERVATION_COUNT] == 1
-        assert not any("danger" in o for o in result.final_context["observations"])
+        assert result.outputs[ContextKeys.OBSERVATION_COUNT] == 1
+        assert not any("danger" in o for o in result.outputs["observations"])
 
     def test_approved_call_runs_before_an_early_terminate_concludes(self):
         # Step 5 gap: think set should_terminate with the gated call, and
         # await_approval -> conclude (p1) beat the approved -> act edge.
-        from fsm_llm.agents import AgentConfig
 
         runs: list[str] = []
         asked: list[str] = []
@@ -1197,9 +1191,10 @@ class TestReactLoop:
             "tool_input": ({"query": "capital of France"}, "capital"),
             "should_terminate": (True, "capital"),
         }
-        agent = ReactOnAgent(
-            tools=self._danger_registry(runs),
-            config=AgentConfig(max_iterations=6),
+        agent = Agent(
+            "react",
+            self._danger_registry(runs),
+            max_iterations=6,
             hitl=self._hitl(True, asked),
             llm_interface=PromptGroundedLLM(facts=facts),
         )
@@ -1207,37 +1202,34 @@ class TestReactLoop:
 
         assert asked == ["danger"]
         assert runs == ["danger:capital of France"]
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def test_parallel_react_counts_think_turns_and_narrows_prompts(self):
         # Sibling: ParallelReact shares the limiter and the typed think fields.
-        from fsm_llm.agents import AgentConfig
 
         runs: list[str] = []
         calls = [{"tool_name": "lookup", "tool_input": {"query": "capital"}}]
         llm = PromptGroundedLLM(facts={"tool_calls": (calls, "capital")})
-        agent = ParallelReactOnAgent(
-            tools=_lookup_registry(runs),
-            config=AgentConfig(max_iterations=4),
+        agent = Agent(
+            "parallel_react",
+            _lookup_registry(runs),
+            max_iterations=4,
             llm_interface=llm,
         )
         result = agent.run("What is the capital of France?")
 
         assert len(runs) == 3
-        assert result.stop_reason == "max_iterations"
+        assert result.detail["stop_reason"] == "max_iterations"
         assert not llm.calls("extract_bulk_data")
         for request in llm.calls("extract_field"):
             assert ContextKeys.AGENT_TRACE not in (request.context or {})
 
     def test_reflexion_think_prompt_keeps_episodic_memory_without_trace(self):
-        from fsm_llm.agents import AgentConfig
 
         runs: list[str] = []
         llm = PromptGroundedLLM(facts=_REACT_FACTS)
-        agent = ReflexionOnAgent(
-            tools=_lookup_registry(runs),
-            config=AgentConfig(max_iterations=6),
-            llm_interface=llm,
+        agent = Agent(
+            "reflexion", _lookup_registry(runs), max_iterations=6, llm_interface=llm
         )
         agent.run("What is the capital of France?")
 
@@ -1285,11 +1277,11 @@ class TestReflexionLoop:
     silent intermediate states."""
 
     def _agent(self, llm, runs, **kwargs):
-        from fsm_llm.agents import AgentConfig
 
-        return ReflexionOnAgent(
-            tools=_lookup_registry(runs),
-            config=AgentConfig(max_iterations=10),
+        return Agent(
+            "reflexion",
+            _lookup_registry(runs),
+            max_iterations=10,
             max_reflections=2,
             llm_interface=llm,
             **kwargs,
@@ -1307,7 +1299,7 @@ class TestReflexionLoop:
         # (the never-cleared reflection was extracted once).
         _, runs, result = self._run()
 
-        memory = result.final_context[ContextKeys.EPISODIC_MEMORY]
+        memory = result.outputs[ContextKeys.EPISODIC_MEMORY]
         assert len(runs) == 2
         assert [m["reflection"] for m in memory] == [
             "reflection after 0 episodes",
@@ -1423,13 +1415,9 @@ class TestPlanExecuteLoop:
     silent and typed."""
 
     def _agent(self, llm, registry, **kwargs):
-        from fsm_llm.agents import AgentConfig
 
-        return PlanExecuteOnAgent(
-            tools=registry,
-            config=AgentConfig(max_iterations=20),
-            llm_interface=llm,
-            **kwargs,
+        return Agent(
+            "plan_execute", registry, max_iterations=20, llm_interface=llm, **kwargs
         )
 
     def test_failed_step_replans_and_the_new_plan_replaces_the_old(self):
@@ -1443,7 +1431,7 @@ class TestPlanExecuteLoop:
 
         assert runs == ["bad", "good"]
         assert len(_replan_requests(llm)) == 1
-        final = result.final_context
+        final = result.outputs
         assert final[ContextKeys.PLAN_STEPS] == ["use good source"]
         assert _PREVIOUS_PLAN not in final
         entries = final[ContextKeys.STEP_RESULTS]
@@ -1477,8 +1465,8 @@ class TestPlanExecuteLoop:
             "What is the capital of France?"
         )
 
-        assert result.final_context.get(ContextKeys.CURRENT_STEP_INDEX, 0) <= 1
-        assert len(result.final_context.get(ContextKeys.STEP_RESULTS) or []) <= 1
+        assert result.outputs.get(ContextKeys.CURRENT_STEP_INDEX, 0) <= 1
+        assert len(result.outputs.get(ContextKeys.STEP_RESULTS) or []) <= 1
 
     def test_intermediate_states_are_silent_and_typed(self):
         runs: list[str] = []
@@ -1548,7 +1536,7 @@ class TestDebateLoop:
             _debate_derived(**derived_kw),
             responses={"conclude": _CONCLUDE_TEXT},
         )
-        result = DebateOnAgent(num_rounds=num_rounds, llm_interface=llm).run(
+        result = Agent("debate", max_rounds=num_rounds, llm_interface=llm).run(
             _DEBATE_TASK
         )
         return llm, result
@@ -1573,7 +1561,7 @@ class TestDebateLoop:
         # prompt showed none of them.
         _, result = self._run()
 
-        rounds = result.final_context[ContextKeys.DEBATE_ROUNDS]
+        rounds = result.outputs[ContextKeys.DEBATE_ROUNDS]
         assert [r["proposition"] for r in rounds] == [_P1, _P2]
         assert [r["critique"] for r in rounds] == [_C1, _C2]
         assert rounds[1]["counter_argument"] == f"K answers {_C2}"
@@ -1594,17 +1582,17 @@ class TestDebateLoop:
 
         assert result.answer == _CONCLUDE_TEXT
         # The judge never agreed: num_rounds forced the consensus (D-051).
-        assert (result.success, result.stop_reason) == (False, "forced_pass")
+        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
 
     def test_consensus_concludes_after_one_round(self):
         _, result = self._run(num_rounds=3, consensus=True)
 
-        assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == 1
+        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == 1
         assert result.answer == _CONCLUDE_TEXT
 
     def test_no_proposition_is_no_result(self):
         llm = PromptGroundedLLM(responses={"conclude": _CONCLUDE_TEXT})
-        result = DebateOnAgent(num_rounds=1, llm_interface=llm).run(_DEBATE_TASK)
+        result = Agent("debate", max_rounds=1, llm_interface=llm).run(_DEBATE_TASK)
 
         assert result.answer == _CONCLUDE_TEXT
         assert result.success is False
@@ -1613,8 +1601,8 @@ class TestDebateLoop:
         # the consensus: a forced stop outranks no_result (D-051 of plan
         # 06a5ec0a). Before the fix the handler never ran and the generic
         # limiter forced it (max_iterations) after more turns.
-        assert result.stop_reason == "forced_pass"
-        assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == 1
+        assert result.detail["stop_reason"] == "forced_pass"
+        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == 1
 
     def test_only_conclude_speaks_and_no_bulk_call_runs(self):
         llm, _ = self._run()
@@ -1664,10 +1652,10 @@ class TestSelfConsistencyVote:
     )
 
     def _run(self, replies):
-        from fsm_llm.agents import AgentConfig
 
-        agent = SelfConsistencyOnAgent(
-            config=AgentConfig(model="mock/model"),
+        agent = Agent(
+            "self_consistency",
+            model="mock/model",
             num_samples=len(replies),
             llm_interface=_SequenceLLM(replies),
         )
@@ -1677,9 +1665,9 @@ class TestSelfConsistencyVote:
         result = self._run(self.REPLIES)
 
         assert result.answer == self.REPLIES[1]
-        assert result.final_context[ContextKeys.CONFIDENCE] == 0.75
+        assert result.outputs[ContextKeys.CONFIDENCE] == 0.75
         assert result.success is True
-        assert result.stop_reason == "answered"
+        assert result.detail["stop_reason"] == "answered"
 
     def test_text_without_answer_line_votes_casefolded(self):
         from fsm_llm.agents.self_consistency_steps import (
@@ -1690,10 +1678,9 @@ class TestSelfConsistencyVote:
 
     def test_sample_prompt_asks_for_an_answer_line(self):
         llm = _SequenceLLM(["Answer: 42"])
-        from fsm_llm.agents import AgentConfig
 
-        SelfConsistencyOnAgent(
-            config=AgentConfig(model="mock/model"), num_samples=1, llm_interface=llm
+        Agent(
+            "self_consistency", model="mock/model", num_samples=1, llm_interface=llm
         ).run("What is 6 times 7?")
 
         (request,) = llm.calls("generate_response")
@@ -1752,7 +1739,7 @@ class TestPromptChainLoop:
             for i in range(3)
         ]
         llm = _TurnAwareLLM(_chain_derived(), responses={"output": "Final note."})
-        result = PromptChainOnAgent(chain=chain, llm_interface=llm).run(_CHAIN_TASK)
+        result = Agent("prompt_chain", chain=chain, llm_interface=llm).run(_CHAIN_TASK)
         return llm, result
 
     def test_chain_results_hold_each_steps_grounded_output(self):
@@ -1760,13 +1747,13 @@ class TestPromptChainLoop:
         # bulk instructions and froze after step 0, so chain_results was [].
         _, result = self._run()
 
-        assert result.final_context[ContextKeys.CHAIN_RESULTS] == [
+        assert result.outputs[ContextKeys.CHAIN_RESULTS] == [
             _stage(0),
             _stage(1),
             _stage(2),
         ]
         assert result.answer == _stage(2)
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def test_step_prompts_show_task_and_earlier_results_not_trace(self):
         llm, _ = self._run()
@@ -1786,11 +1773,11 @@ class TestPromptChainLoop:
         # edge was unconditional, so the chain ran every step anyway.
         llm, result = self._run(gates={0: lambda ctx: False})
 
-        assert result.final_context[ContextKeys.CHAIN_RESULTS] == [_stage(0)]
+        assert result.outputs[ContextKeys.CHAIN_RESULTS] == [_stage(0)]
         assert len(_field_requests(llm, ContextKeys.CHAIN_STEP_RESULT)) == 1
         assert result.success is False
-        assert result.stop_reason == "gate_failed"
-        assert result.final_context[ContextKeys.GATE_PASSED] is False
+        assert result.detail["stop_reason"] == "gate_failed"
+        assert result.outputs[ContextKeys.GATE_PASSED] is False
 
     def test_passing_gate_sees_the_step_result(self):
         seen: list[object] = []
@@ -1802,12 +1789,12 @@ class TestPromptChainLoop:
         _, result = self._run(gates={1: gate})
 
         assert seen == [_stage(1)]
-        assert result.final_context[ContextKeys.CHAIN_RESULTS] == [
+        assert result.outputs[ContextKeys.CHAIN_RESULTS] == [
             _stage(0),
             _stage(1),
             _stage(2),
         ]
-        assert result.stop_reason == "answered"
+        assert result.detail["stop_reason"] == "answered"
 
 
 _MC_TASK = "Write a haiku about rain"
@@ -1849,14 +1836,14 @@ class TestMakerCheckerLoop:
     reviser sees the checker's feedback, and only ``output`` speaks."""
 
     def _run(self):
-        from fsm_llm.agents import AgentConfig
 
         llm = _TurnAwareLLM(_maker_checker_derived())
-        agent = MakerCheckerOnAgent(
+        agent = Agent(
+            "maker_checker",
+            max_iterations=10,
             maker_instructions="Write a haiku.",
             checker_instructions="Check the syllables.",
             max_revisions=3,
-            config=AgentConfig(max_iterations=10),
             llm_interface=llm,
         )
         return llm, agent.run(_MC_TASK)
@@ -1871,7 +1858,7 @@ class TestMakerCheckerLoop:
         assert revise[ContextKeys.CHECKER_FEEDBACK] == "FIX-SYLLABLES"
         assert revise[ContextKeys.PREVIOUS_DRAFT] == "DRAFT-1"
         assert result.answer == "DRAFT-2"
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def test_checker_fields_are_typed_and_judge_each_draft(self):
         llm, result = self._run()
@@ -1881,8 +1868,8 @@ class TestMakerCheckerLoop:
             for r in _field_requests(llm, "quality_score")
         ]
         assert judged == ["DRAFT-1", "DRAFT-2"]
-        assert result.final_context["quality_score"] == 0.9
-        assert result.final_context[ContextKeys.REVISION_COUNT] == 2
+        assert result.outputs["quality_score"] == 0.9
+        assert result.outputs[ContextKeys.REVISION_COUNT] == 2
 
     def test_only_output_speaks_and_no_bulk_call_runs(self):
         llm, _ = self._run()
@@ -1899,7 +1886,6 @@ class TestEvaluatorOptimizerLoop:
     speaks."""
 
     def _run(self):
-        from fsm_llm.agents import AgentConfig
         from fsm_llm.agents.definitions import EvaluationResult
 
         def output(text: str, _ctx: dict) -> object:
@@ -1916,10 +1902,11 @@ class TestEvaluatorOptimizerLoop:
             )
 
         llm = _TurnAwareLLM({ContextKeys.GENERATED_OUTPUT: output})
-        agent = EvaluatorOptimizerOnAgent(
+        agent = Agent(
+            "evaluator_optimizer",
+            max_iterations=10,
             evaluation_fn=evaluate,
             max_refinements=3,
-            config=AgentConfig(max_iterations=10),
             llm_interface=llm,
         )
         return llm, agent.run("Write a haiku about rain")
@@ -1933,7 +1920,7 @@ class TestEvaluatorOptimizerLoop:
         assert refine[ContextKeys.REFINEMENT_FEEDBACK] == "ADD-IMAGERY"
         assert refine[ContextKeys.PREVIOUS_OUTPUT] == "HAIKU-1"
         assert result.answer == "HAIKU-2"
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def test_only_output_speaks_and_prompts_exclude_trace(self):
         # generate/refine spoke every turn (an unread Pass-2 call each) and
@@ -1957,7 +1944,6 @@ class TestCutOffArtifactEnvelopeNeverShips:
     )
 
     def _run(self):
-        from fsm_llm.agents import AgentConfig
         from fsm_llm.agents.definitions import EvaluationResult
         from fsm_llm.llm import LiteLLMInterface
 
@@ -1981,9 +1967,10 @@ class TestCutOffArtifactEnvelopeNeverShips:
             seen.append(out)
             return EvaluationResult(passed=True, score=1.0, feedback="ok")
 
-        agent = EvaluatorOptimizerOnAgent(
+        agent = Agent(
+            "evaluator_optimizer",
+            max_iterations=6,
             evaluation_fn=evaluate,
-            config=AgentConfig(max_iterations=6),
             llm_interface=llm,
         )
         return seen, agent.run("Write a carbonara recipe as JSON")
@@ -2000,7 +1987,6 @@ class TestCutOffArtifactEnvelopeNeverShips:
         # evaluator and the answer as JSON text, so output_schema parses it.
         from pydantic import BaseModel
 
-        from fsm_llm.agents import AgentConfig
         from fsm_llm.agents.base import artifact_text
         from fsm_llm.agents.definitions import EvaluationResult
 
@@ -2009,9 +1995,10 @@ class TestCutOffArtifactEnvelopeNeverShips:
             steps: list[str]
 
         recipe = {"name": "Carbonara", "steps": ["Boil", "Toss"]}
-        agent = EvaluatorOptimizerOnAgent(
+        agent = Agent(
+            "evaluator_optimizer",
+            output_schema=Recipe,
             evaluation_fn=lambda out, _ctx: EvaluationResult(passed=True),
-            config=AgentConfig(output_schema=Recipe),
             llm_interface=PromptGroundedLLM(),
         )
         answer = agent._extract_answer(
@@ -2055,7 +2042,7 @@ def _rewoo_run(plan: list, *, fail: bool = False) -> tuple:
             "final_answer": ("Paris", "capital of France"),
         }
     )
-    agent = RewooOnAgent(tools=_rewoo_registry(calls, fail=fail), llm_interface=llm)
+    agent = Agent("rewoo", _rewoo_registry(calls, fail=fail), llm_interface=llm)
     return agent.run(_REWOO_TASK), calls, llm
 
 
@@ -2076,8 +2063,8 @@ class TestREWOOOutcome:
 
         assert calls == ["capital"]
         assert result.success is False
-        assert result.stop_reason == "no_result"
-        assert result.final_context[ContextKeys.EVIDENCE_STATUS] == [
+        assert result.detail["stop_reason"] == "no_result"
+        assert result.outputs[ContextKeys.EVIDENCE_STATUS] == [
             {
                 "id": "E1",
                 "tool_name": "lookup",
@@ -2089,7 +2076,7 @@ class TestREWOOOutcome:
     def test_one_successful_tool_is_evidence(self):
         result, _, _ = _rewoo_run([_lookup_step(1, "capital")])
 
-        assert (result.success, result.stop_reason) == (True, "evidence")
+        assert (result.success, result.detail["stop_reason"]) == (True, "evidence")
 
     @pytest.mark.parametrize("plan_id", ["E1", "#E1", "e1", "1", 1.0])
     def test_string_plan_id_resolves_its_reference(self, plan_id):
@@ -2097,14 +2084,14 @@ class TestREWOOOutcome:
         result, calls, _ = _rewoo_run(plan)
 
         assert calls == ["capital", "verify found[capital]"]
-        assert list(result.final_context[ContextKeys.EVIDENCE]) == ["E1", "E2"]
+        assert list(result.outputs[ContextKeys.EVIDENCE]) == ["E1", "E2"]
 
     def test_missing_plan_id_is_the_step_position(self):
         plan = [_lookup_step(None, "capital"), _lookup_step(None, "verify #E1")]
         result, calls, _ = _rewoo_run(plan)
 
         assert calls == ["capital", "verify found[capital]"]
-        assert list(result.final_context[ContextKeys.EVIDENCE]) == ["E1", "E2"]
+        assert list(result.outputs[ContextKeys.EVIDENCE]) == ["E1", "E2"]
 
     def test_only_solve_speaks(self):
         _, _, llm = _rewoo_run([_lookup_step(1, "capital")])
@@ -2117,7 +2104,6 @@ class TestOrchestratorWorkers:
     worker's budget or timeout error ends the run."""
 
     def _agent(self, worker, max_workers: int = 5):
-        from fsm_llm.agents import AgentConfig
 
         llm = PromptGroundedLLM(
             facts={
@@ -2125,21 +2111,21 @@ class TestOrchestratorWorkers:
                 "final_answer": ("A plan", "Plan the trip"),
             }
         )
-        return OrchestratorOnAgent(
+        return Agent(
+            "orchestrator",
+            max_iterations=8,
             worker_factory=worker,
-            config=AgentConfig(max_iterations=8),
             max_workers=max_workers,
             llm_interface=llm,
         )
 
     def test_subtasks_over_max_workers_are_skipped_with_a_warning(self):
-        from fsm_llm.agents import AgentResult
 
         calls: list[str] = []
 
-        def worker(subtask: str) -> AgentResult:
+        def worker(subtask: str) -> RunResult:
             calls.append(subtask)
-            return AgentResult(answer=f"done {subtask}", status=Status.OK)
+            return RunResult(answer=f"done {subtask}", status=Status.OK)
 
         warnings: list[str] = []
         from fsm_llm.logging import logger
@@ -2155,19 +2141,18 @@ class TestOrchestratorWorkers:
         assert calls == ["part one"]
         # D-049: skipped subtasks are reported beside, not inside,
         # worker_results.
-        entries = result.final_context[ContextKeys.WORKER_RESULTS]
+        entries = result.outputs[ContextKeys.WORKER_RESULTS]
         assert [e["subtask"] for e in entries] == ["part one"]
-        assert result.final_context[ContextKeys.SKIPPED_SUBTASKS] == ["part two"]
+        assert result.outputs[ContextKeys.SKIPPED_SUBTASKS] == ["part two"]
         assert any("skipping 1" in w for w in warnings)
         assert result.success is True
 
     def test_collect_prompt_never_shows_skipped_subtasks(self):
         # D-049: the collect judge read skipped entries in worker_results as
         # unfinished work and re-delegated (live 23 -> 66 calls).
-        from fsm_llm.agents import AgentResult
 
-        def worker(subtask: str) -> AgentResult:
-            return AgentResult(answer=f"done {subtask}", status=Status.OK)
+        def worker(subtask: str) -> RunResult:
+            return RunResult(answer=f"done {subtask}", status=Status.OK)
 
         agent = self._agent(worker, max_workers=1)
         agent.run("Plan the trip")
@@ -2190,10 +2175,9 @@ _SILENT_ROOT_ATTEMPT = "Direct answer to the root task."
 
 def _silent_orchestrator_run() -> tuple[object, PromptGroundedLLM]:
     """One delegation round: one subtask, collected as soon as it is back."""
-    from fsm_llm.agents import AgentConfig, AgentResult
 
-    def worker(subtask: str) -> AgentResult:
-        return AgentResult(answer=f"done {subtask}", status=Status.OK)
+    def worker(subtask: str) -> RunResult:
+        return RunResult(answer=f"done {subtask}", status=Status.OK)
 
     llm = _TurnAwareLLM(
         {
@@ -2209,8 +2193,8 @@ def _silent_orchestrator_run() -> tuple[object, PromptGroundedLLM]:
             "synthesize": "The trip: dates first.",
         },
     )
-    agent = OrchestratorOnAgent(
-        worker_factory=worker, config=AgentConfig(max_iterations=12), llm_interface=llm
+    agent = Agent(
+        "orchestrator", max_iterations=12, worker_factory=worker, llm_interface=llm
     )
     return agent.run(_SILENT_TASK), llm
 
@@ -2218,7 +2202,6 @@ def _silent_orchestrator_run() -> tuple[object, PromptGroundedLLM]:
 def _silent_adapt_run(*, decompose: bool) -> tuple[object, PromptGroundedLLM]:
     """The root attempt is judged a failure when ``decompose`` and split into
     one subtask; every subtask attempt succeeds."""
-    from fsm_llm.agents import AgentConfig
 
     def is_root(ctx: dict) -> bool:
         return ctx.get(ContextKeys.TASK) == _SILENT_TASK
@@ -2241,9 +2224,7 @@ def _silent_adapt_run(*, decompose: bool) -> tuple[object, PromptGroundedLLM]:
             "combine": "Combined final reply.",
         },
     )
-    agent = AdaptOnAgent(
-        config=AgentConfig(max_iterations=10), max_depth=1, llm_interface=llm
-    )
+    agent = Agent("adapt", max_iterations=10, max_depth=1, llm_interface=llm)
     return agent.run(_SILENT_TASK), llm
 
 
@@ -2283,7 +2264,6 @@ class TestIntermediateStatesAreSilent:
         assert result.answer == _SILENT_ROOT_ATTEMPT
 
     def test_adapt_depth_one_decomposition_makes_ten_calls(self):
-        from fsm_llm.agents import AgentConfig
 
         # The root attempt is grounded in the task and judged a failure; the
         # one subtask run finds no evidence for its attempt (parent: 15 calls,
@@ -2301,9 +2281,9 @@ class TestIntermediateStatesAreSilent:
                 "combine": "FINAL",
             },
         )
-        result = AdaptOnAgent(
-            config=AgentConfig(max_iterations=10), max_depth=1, llm_interface=llm
-        ).run(_SILENT_TASK)
+        result = Agent("adapt", max_iterations=10, max_depth=1, llm_interface=llm).run(
+            _SILENT_TASK
+        )
 
         # 8 typed-field calls and one `combine` reply per run (root and subtask).
         assert [kind for kind, _ in llm.requests].count("extract_field") == 8
@@ -2358,19 +2338,19 @@ class TestForcedStopBeforeTheSpeakingState:
     states spoke, so the last non-empty reply was one of them."""
 
     @staticmethod
-    def _closing(base, stop_at):
-        class Closing(base):
-            def _on_loop_iteration(self, api, conversation_id, iteration):
-                if iteration == stop_at:
-                    api.end_conversation(conversation_id)
-                    return
-                super()._on_loop_iteration(api, conversation_id, iteration)
+    def _closing(pattern, stop_at, **settings):
+        """The ``Agent`` of *pattern* whose run is closed from outside at step *stop_at*."""
+        agent = Agent(pattern, **settings)
 
-        return Closing
+        def close(api, conversation_id, iteration):
+            if iteration == stop_at:
+                api.end_conversation(conversation_id)
+
+        watch(agent, on_step=close)
+        return agent
 
     @pytest.mark.parametrize("stop_at", [1, 2, 3])
     def test_orchestrator_answers_no_answer(self, stop_at):
-        from fsm_llm.agents import AgentConfig, AgentResult
         from fsm_llm.agents.constants import ErrorMessages
 
         llm = _TurnAwareLLM(
@@ -2387,21 +2367,22 @@ class TestForcedStopBeforeTheSpeakingState:
                 "synthesize": "The trip: dates first.",
             },
         )
-        agent = self._closing(OrchestratorOnAgent, stop_at)(
-            worker_factory=lambda t: AgentResult(answer=f"done {t}", status=Status.OK),
-            config=AgentConfig(max_iterations=12),
+        agent = self._closing(
+            "orchestrator",
+            stop_at,
+            worker_factory=lambda t: RunResult(answer=f"done {t}", status=Status.OK),
+            max_iterations=12,
             llm_interface=llm,
         )
         result = agent.run(_SILENT_TASK)
 
         assert result.answer == ErrorMessages.NO_ANSWER
         assert result.success is False
-        assert result.stop_reason == "ended"
+        assert result.detail["stop_reason"] == "ended"
         assert not llm.calls("generate_response")
 
     @pytest.mark.parametrize("stop_at", [1, 2, 3])
     def test_adapt_answers_no_answer(self, stop_at):
-        from fsm_llm.agents import AgentConfig
         from fsm_llm.agents.constants import ErrorMessages
 
         llm = _TurnAwareLLM(
@@ -2418,21 +2399,20 @@ class TestForcedStopBeforeTheSpeakingState:
                 "combine": "Combined final reply.",
             },
         )
-        agent = self._closing(AdaptOnAgent, stop_at)(
-            config=AgentConfig(max_iterations=10), max_depth=1, llm_interface=llm
+        agent = self._closing(
+            "adapt", stop_at, max_iterations=10, max_depth=1, llm_interface=llm
         )
         result = agent.run(_SILENT_TASK)
 
         assert result.answer == ErrorMessages.NO_ANSWER
         assert result.success is False
-        assert result.stop_reason == "ended"
+        assert result.detail["stop_reason"] == "ended"
         assert not llm.calls("generate_response")
 
 
 def _no_trace_run_requests(pattern: str) -> tuple[PromptGroundedLLM, dict]:
     """Run ``pattern`` through the real API on the grounded fake with a
     caller hint; returns the fake and the caller context used."""
-    from fsm_llm.agents import AgentConfig, AgentResult
 
     hint = {"audience": "hint-for-kids"}
     if pattern == "rewoo":
@@ -2442,7 +2422,7 @@ def _no_trace_run_requests(pattern: str) -> tuple[PromptGroundedLLM, dict]:
                 "final_answer": ("Paris", "capital of France"),
             }
         )
-        RewooOnAgent(tools=_rewoo_registry([]), llm_interface=llm).run(
+        Agent("rewoo", _rewoo_registry([]), llm_interface=llm).run(
             _REWOO_TASK, initial_context=hint
         )
     elif pattern == "orchestrator":
@@ -2452,9 +2432,10 @@ def _no_trace_run_requests(pattern: str) -> tuple[PromptGroundedLLM, dict]:
                 "all_collected": (True, "done part one"),
             }
         )
-        OrchestratorOnAgent(
-            worker_factory=lambda t: AgentResult(answer=f"done {t}", status=Status.OK),
-            config=AgentConfig(max_iterations=8),
+        Agent(
+            "orchestrator",
+            worker_factory=lambda t: RunResult(answer=f"done {t}", status=Status.OK),
+            max_iterations=8,
             llm_interface=llm,
         ).run("Plan the trip", initial_context=hint)
     elif pattern.startswith("adapt"):
@@ -2466,12 +2447,12 @@ def _no_trace_run_requests(pattern: str) -> tuple[PromptGroundedLLM, dict]:
                 "subtasks": (["pick dates"], "A direct answer"),
             }
         )
-        AdaptOnAgent(
-            config=AgentConfig(max_iterations=10), max_depth=1, llm_interface=llm
-        ).run("Plan the trip", initial_context=hint)
+        Agent("adapt", max_iterations=10, max_depth=1, llm_interface=llm).run(
+            "Plan the trip", initial_context=hint
+        )
     else:
         llm = _TurnAwareLLM(_debate_derived(), responses={"conclude": _CONCLUDE_TEXT})
-        DebateOnAgent(num_rounds=2, llm_interface=llm).run(_DEBATE_TASK)
+        Agent("debate", max_rounds=2, llm_interface=llm).run(_DEBATE_TASK)
     return llm, hint
 
 
@@ -2881,12 +2862,12 @@ class TestSuccessReflectsWhoConcluded:
     # -- EvalOpt / MakerChecker: forced_pass only on an overridden verdict --
 
     def _evalopt(self, max_iterations: int):
-        from fsm_llm.agents import AgentConfig
 
-        return EvaluatorOptimizerOnAgent(
+        return Agent(
+            "evaluator_optimizer",
+            max_iterations=max_iterations,
             evaluation_fn=_haiku_evaluation,
             max_refinements=3,
-            config=AgentConfig(max_iterations=max_iterations),
             llm_interface=_TurnAwareLLM({ContextKeys.GENERATED_OUTPUT: _haiku_output}),
         ).run("Write a haiku about rain")
 
@@ -2895,23 +2876,23 @@ class TestSuccessReflectsWhoConcluded:
         result = self._evalopt(max_iterations)
 
         assert result.answer == "HAIKU-2"
-        assert result.final_context[ContextKeys.EVALUATION_RESULT]["passed"] is True
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert result.outputs[ContextKeys.EVALUATION_RESULT]["passed"] is True
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def test_evalopt_budget_forced_failing_output_is_forced_pass(self):
         result = self._evalopt(2)
 
         assert result.answer == "HAIKU-1"
-        assert (result.success, result.stop_reason) == (False, "forced_pass")
+        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
 
     def _maker_checker(self, max_iterations: int):
-        from fsm_llm.agents import AgentConfig
 
-        return MakerCheckerOnAgent(
+        return Agent(
+            "maker_checker",
+            max_iterations=max_iterations,
             maker_instructions="Write a haiku.",
             checker_instructions="Check.",
             max_revisions=3,
-            config=AgentConfig(max_iterations=max_iterations),
             llm_interface=_TurnAwareLLM(_maker_checker_derived()),
         ).run(_MC_TASK)
 
@@ -2920,58 +2901,57 @@ class TestSuccessReflectsWhoConcluded:
         result = self._maker_checker(max_iterations)
 
         assert result.answer == "DRAFT-2"
-        assert result.final_context["quality_score"] == 0.9
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert result.outputs["quality_score"] == 0.9
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def test_maker_checker_budget_forced_failing_draft_is_forced_pass(self):
         result = self._maker_checker(2)
 
         assert result.answer == "DRAFT-1"
-        assert (result.success, result.stop_reason) == (False, "forced_pass")
+        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
 
     # -- Reflexion: the max_reflections cap is a forced stop --
 
     def test_reflexion_cap_without_a_pass_is_forced_pass(self):
-        from fsm_llm.agents import AgentConfig
 
         runs: list[str] = []
         llm = _TurnAwareLLM(_reflect_derived(), facts=_REFLEXION_FACTS)
-        result = ReflexionOnAgent(
-            tools=_lookup_registry(runs),
-            config=AgentConfig(max_iterations=10),
+        result = Agent(
+            "reflexion",
+            _lookup_registry(runs),
+            max_iterations=10,
             max_reflections=2,
             llm_interface=llm,
         ).run("What is the capital of France?")
 
-        assert len(result.final_context[ContextKeys.EPISODIC_MEMORY]) == 2
-        assert result.final_context.get(ContextKeys.EVALUATION_PASSED) is not True
+        assert len(result.outputs[ContextKeys.EPISODIC_MEMORY]) == 2
+        assert result.outputs.get(ContextKeys.EVALUATION_PASSED) is not True
         assert result.answer
-        assert (result.success, result.stop_reason) == (False, "forced_pass")
+        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
 
     def test_reflexion_pass_on_the_last_allowed_turn_is_success(self):
-        from fsm_llm.agents import AgentConfig
 
         runs: list[str] = []
         facts = dict(_REFLEXION_FACTS, evaluation_passed=(True, "is Paris"))
-        result = ReflexionOnAgent(
-            tools=_lookup_registry(runs),
-            config=AgentConfig(max_iterations=2),
+        result = Agent(
+            "reflexion",
+            _lookup_registry(runs),
+            max_iterations=2,
             llm_interface=_TurnAwareLLM(_reflect_derived(), facts=facts),
         ).run("What is the capital of France?")
 
         assert runs == ["capital of France"]
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     # -- ReAct family: a model conclusion on the last think turn succeeds --
 
     def _react_family(self, pattern: str, facts: dict, max_iterations: int):
-        from fsm_llm.agents import AgentConfig
 
-        cls = {"react": ReactOnAgent, "reasoning_react": ReasoningReactOnAgent}[pattern]
         runs: list[str] = []
-        result = cls(
+        result = Agent(
+            pattern,
             tools=_lookup_registry(runs),
-            config=AgentConfig(max_iterations=max_iterations),
+            max_iterations=max_iterations,
             llm_interface=PromptGroundedLLM(facts=facts),
         ).run("What is the capital of France?")
         return runs, result
@@ -2984,8 +2964,8 @@ class TestSuccessReflectsWhoConcluded:
         runs, result = self._react_family(pattern, _REACT_FACTS, max_iterations)
 
         assert runs == ["capital of France"]
-        assert result.final_context[ContextKeys.SHOULD_TERMINATE] is True
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert result.outputs[ContextKeys.SHOULD_TERMINATE] is True
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     @pytest.mark.parametrize("pattern", ["react", "reasoning_react"])
     @pytest.mark.parametrize("max_iterations", [1, 2, 3])
@@ -2996,7 +2976,10 @@ class TestSuccessReflectsWhoConcluded:
 
         assert runs
         assert result.answer
-        assert (result.success, result.stop_reason) == (False, "max_iterations")
+        assert (result.success, result.detail["stop_reason"]) == (
+            False,
+            "max_iterations",
+        )
 
     @pytest.mark.parametrize(
         ("max_iterations", "tool_turns", "think_turns"),
@@ -3010,20 +2993,22 @@ class TestSuccessReflectsWhoConcluded:
         runs, result = self._react_family("react", _NO_TERMINATE, max_iterations)
 
         assert len(runs) == tool_turns
-        assert result.final_context[ContextKeys.ITERATION_COUNT] == think_turns
+        assert result.outputs[ContextKeys.ITERATION_COUNT] == think_turns
 
     # -- Debate: a forced consensus is forced; the success key survives --
 
     def _debate(self, derived: dict, num_rounds: int = 2):
         llm = _TurnAwareLLM(derived, responses={"conclude": _CONCLUDE_TEXT})
-        return DebateOnAgent(num_rounds=num_rounds, llm_interface=llm).run(_DEBATE_TASK)
+        return Agent("debate", max_rounds=num_rounds, llm_interface=llm).run(
+            _DEBATE_TASK
+        )
 
     def test_debate_consensus_forced_by_num_rounds_is_forced_pass(self):
         result = self._debate(_debate_derived(consensus=False))
 
-        assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == 2
+        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == 2
         assert result.answer == _CONCLUDE_TEXT
-        assert (result.success, result.stop_reason) == (False, "forced_pass")
+        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
 
     def test_debate_judge_consensus_on_the_last_round_is_success(self):
         derived = _debate_derived()
@@ -3033,8 +3018,8 @@ class TestSuccessReflectsWhoConcluded:
         )
         result = self._debate(derived)
 
-        assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == 2
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == 2
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     def test_debate_final_round_without_proposition_keeps_the_success_key(self):
         derived = _debate_derived()
@@ -3048,8 +3033,8 @@ class TestSuccessReflectsWhoConcluded:
         )
         result = self._debate(derived)
 
-        assert result.final_context[ContextKeys.PROPOSITION] == _P1
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert result.outputs[ContextKeys.PROPOSITION] == _P1
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
     # -- Swarm --
 
@@ -3074,7 +3059,7 @@ class TestSuccessReflectsWhoConcluded:
             pf.build_adapt_fsm(),
             pf.build_reflexion_fsm(registry, "t"),
             pf.build_plan_execute_fsm(registry, "t"),
-            ReactOnAgent(registry, llm_interface=object())._fsm_for_run("t", None),
+            fsm_for_run(Agent("react", registry, llm_interface=object()), "t", None),
             pf.build_self_consistency_fsm(),
             pf.build_debate_fsm(),
             pf.build_rewoo_fsm(registry, "t"),
@@ -3123,7 +3108,6 @@ class TestSuccessReflectsWhoConcluded:
         # ends the run before the tool runs).
         from types import SimpleNamespace
 
-        from fsm_llm.agents import AgentConfig
         from fsm_llm.core.definitions import ClassificationResult
 
         def classify(message: object, context: object = None) -> ClassificationResult:
@@ -3137,16 +3121,17 @@ class TestSuccessReflectsWhoConcluded:
         llm = _PlantingLLM(
             planted, facts=_REACT_FACTS, default_response="Paris is the capital."
         )
-        result = ReactOnAgent(
-            tools=_lookup_registry(runs),
-            config=AgentConfig(max_iterations=6),
-            use_classification=True,
+        result = Agent(
+            "react",
+            _lookup_registry(runs),
+            max_iterations=6,
+            classification=True,
             llm_interface=llm,
         ).run("What is the capital of France?")
 
         assert llm.calls("extract_bulk_data"), "no bulk channel was exercised"
         assert runs == ["capital of France"]
-        assert result.final_context[ContextKeys.MAX_ITERATIONS_REACHED] is False
-        assert ContextKeys.FORCED_STOP_REASON not in result.final_context
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert result.outputs[ContextKeys.MAX_ITERATIONS_REACHED] is False
+        assert ContextKeys.FORCED_STOP_REASON not in result.outputs
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
         assert result.answer == "Paris is the capital."

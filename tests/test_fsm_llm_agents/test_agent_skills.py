@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import AgentConfig, ToolRegistry, create_agent, create_skill_tools
+from fsm_llm.agents import Agent, ToolRegistry, create_agent, create_skill_tools
 from fsm_llm.agents import __all__ as agents_all
 from fsm_llm.agents import okf as agents_okf
 from fsm_llm.agents.agent_skills import SKILL_TOOL_DESCRIPTIONS, SKILL_TOOL_PARAMETERS
@@ -41,7 +41,7 @@ from fsm_llm.skills import SkillLimits, load_skills
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolAnnotations, ToolCall
 from fsm_llm.tools.constants import Defaults as ToolDefaults
-from tests.pattern_runs import ReactOnAgent
+from tests.agent_reads import tool_calls
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents.agent_preview_cells import captured_fsm
 
@@ -579,15 +579,17 @@ class TestReactEndToEnd:
                 (None, {}),
             ]
         )
-        agent = ReactOnAgent(
-            tools=_registry(hostile),
-            config=AgentConfig(max_iterations=8, model="mock/model"),
+        agent = Agent(
+            "react",
+            _registry(hostile),
+            max_iterations=8,
+            model="mock/model",
             llm_interface=script,
         )
         result = agent.run("What is the Zephyr gateway payload limit?")
         assert result.success is True and result.answer == "The limit is 6218 KB."
-        assert [c.tool_name for c in result.trace.tool_calls] == list(_TOOLS)
-        observed = result.final_context["observations"]
+        assert [c.tool_name for c in tool_calls(result)] == list(_TOOLS)
+        observed = result.outputs["observations"]
         assert len(observed) == 3
         for entry in observed:  # the loop did not cut a reply
             assert SKILL_UNTRUSTED_LABEL in entry and "...[truncated" not in entry

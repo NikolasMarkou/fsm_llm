@@ -15,9 +15,9 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import create_agent
+from fsm_llm.agents import Agent, create_agent
 from fsm_llm.agents.constants import ContextKeys, StopReason
-from fsm_llm.agents.definitions import AgentConfig, ChainStep
+from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.agents.pattern_chain import chain_options, chain_records
 from fsm_llm.agents.pattern_files import load_document, load_envelope
 from fsm_llm.agents.pattern_graph import graph_api_kwargs
@@ -26,7 +26,7 @@ from fsm_llm.core.definitions.executable import InstantiationError
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import namespace_resolver
 from tests import pattern_runs as runs
-from tests.pattern_runs import PatternFileOnAgent, PromptChainOnAgent
+from tests.agent_reads import fsm_for_run, tool_calls
 
 
 def _step(n: int, gate: Any = None, **kw: Any) -> ChainStep:
@@ -72,10 +72,11 @@ class _Gate:
         return self.verdict
 
 
-def _agent(chain: list[ChainStep], model: Any = None, **kw: Any) -> PromptChainOnAgent:
-    return PromptChainOnAgent(
-        chain,
-        config=AgentConfig(model="mock-model"),
+def _agent(chain: list[ChainStep], model: Any = None, **kw: Any) -> Agent:
+    return Agent(
+        "prompt_chain",
+        model="mock-model",
+        chain=chain,
         llm_interface=model or _Model(),
         **kw,
     )
@@ -91,8 +92,8 @@ def _run(
     return _agent(chain, model, **kw).run("the task", context), model
 
 
-def _fsm(agent: PromptChainOnAgent) -> dict[str, Any]:
-    return agent._fsm_for_run("a task", {"hint": "x"})
+def _fsm(agent: Agent) -> dict[str, Any]:
+    return fsm_for_run(agent, "a task", {"hint": "x"})
 
 
 def _sent(model: Any) -> str:
@@ -135,9 +136,9 @@ class TestPromptChainIsAPatternAgent:
         result, model = _run([_step(0, gate), _step(1, gate), _step(2, gate)])
 
         assert result.success
-        assert result.final_context[ContextKeys.CHAIN_STEP_INDEX] == 3
-        assert type(result.final_context[ContextKeys.CHAIN_STEP_INDEX]) is int
-        assert type(result.final_context[ContextKeys.ITERATION_COUNT]) is int
+        assert result.outputs[ContextKeys.CHAIN_STEP_INDEX] == 3
+        assert type(result.outputs[ContextKeys.CHAIN_STEP_INDEX]) is int
+        assert type(result.outputs[ContextKeys.ITERATION_COUNT]) is int
         assert '"chain_step_index\\\\": 3.0' not in _sent(model)
 
     def test_the_task_never_enters_definition_text(self):
@@ -151,8 +152,8 @@ class TestPromptChainIsAPatternAgent:
         first = agent.run("one")
         second = agent.run("two")
 
-        assert len(first.final_context[ContextKeys.CHAIN_RESULTS]) == 2
-        assert len(second.final_context[ContextKeys.CHAIN_RESULTS]) == 2
+        assert len(first.outputs[ContextKeys.CHAIN_RESULTS]) == 2
+        assert len(second.outputs[ContextKeys.CHAIN_RESULTS]) == 2
 
     def test_a_caller_cannot_forge_what_the_chain_records(self):
         forged = {
@@ -166,19 +167,22 @@ class TestPromptChainIsAPatternAgent:
 
         result, _ = _run([_step(0, gate), _step(1)], context=forged)
 
-        assert len(gate.seen) == 1 and result.stop_reason == StopReason.GATE_FAILED
-        assert result.final_context[ContextKeys.CHAIN_RESULTS] == ["result-1"]
+        assert (
+            len(gate.seen) == 1
+            and result.detail["stop_reason"] == StopReason.GATE_FAILED
+        )
+        assert result.outputs[ContextKeys.CHAIN_RESULTS] == ["result-1"]
 
     def test_an_empty_chain_is_refused_before_the_file_is_read(self):
         with pytest.raises(AgentError, match="empty"):
-            PromptChainOnAgent([])
+            Agent("prompt_chain", chain=[])
 
     def test_a_chain_has_no_tool_and_no_hitl_path(self):
         for bad in ({"tools": object()}, {"hitl": object()}):
             with pytest.raises(TypeError):
                 create_agent("prompt_chain", chain=[_step(0)], **bad)
         with pytest.raises(TypeError):
-            PromptChainOnAgent([_step(0)], hitl=object())
+            Agent("prompt_chain", chain=[_step(0)], hitl=object())
 
 
 class TestOperatorTextStaysText:
@@ -251,14 +255,17 @@ class TestTheGate:
 
         result, _ = _run([_step(i, g) for i, g in enumerate(gates)])
 
-        assert (result.success, result.stop_reason) == (False, StopReason.GATE_FAILED)
+        assert (result.success, result.detail["stop_reason"]) == (
+            False,
+            StopReason.GATE_FAILED,
+        )
         assert result.answer == f"result-{failing + 1}"
         assert [len(g.seen) for g in gates] == [int(i <= failing) for i in range(3)]
-        assert result.final_context[ContextKeys.CHAIN_RESULTS] == [
+        assert result.outputs[ContextKeys.CHAIN_RESULTS] == [
             f"result-{n}" for n in range(1, failing + 2)
         ]
-        assert result.final_context[ContextKeys.CHAIN_STEP_RESULT] == result.answer
-        assert result.final_context[ContextKeys.GATE_PASSED] is False
+        assert result.outputs[ContextKeys.CHAIN_STEP_RESULT] == result.answer
+        assert result.outputs[ContextKeys.GATE_PASSED] is False
 
     def test_a_raising_gate_records_nothing_and_the_next_step_reuses_the_result(self):
         """D-012: the behaviour of the handler path, kept as it was."""
@@ -272,7 +279,7 @@ class TestTheGate:
         assert result.success
         assert later.seen[0]["chain_step_result"] == "result-1"
         assert model.counts["chain_step_result"] == 2
-        assert result.final_context[ContextKeys.CHAIN_RESULTS] == [
+        assert result.outputs[ContextKeys.CHAIN_RESULTS] == [
             "result-1",
             "result-2",
         ]
@@ -287,7 +294,7 @@ class TestTheGate:
         result, _ = _run([_step(0, slow), _step(1)], handler_timeout=0.05)
 
         assert result.success
-        assert ContextKeys.GATE_PASSED not in result.final_context
+        assert ContextKeys.GATE_PASSED not in result.outputs
 
     @pytest.mark.parametrize(
         "verdict,recorded",
@@ -308,7 +315,7 @@ class TestTheGate:
         result, _ = _run([_step(0, _Gate(verdict))])
 
         assert result.success
-        assert result.final_context[ContextKeys.GATE_PASSED] == recorded
+        assert result.outputs[ContextKeys.GATE_PASSED] == recorded
 
     @pytest.mark.parametrize("n", [1, 2, 20])
     def test_every_step_gated_runs_every_gate_once_within_the_ceiling(self, n):
@@ -328,10 +335,13 @@ class TestTheAnswerOfAGatedLastStepThatWasCut:
     def test_a_cut_result_of_the_gated_last_step_fails_the_run(self, verdict):
         result, _ = _run([_step(0), _step(1, _Gate(verdict))], _Model(cut=2))
 
-        assert result.stop_reason in (StopReason.TRUNCATED, StopReason.GATE_FAILED)
+        assert result.detail["stop_reason"] in (
+            StopReason.TRUNCATED,
+            StopReason.GATE_FAILED,
+        )
         assert not result.success
         if verdict:
-            assert result.stop_reason == StopReason.TRUNCATED
+            assert result.detail["stop_reason"] == StopReason.TRUNCATED
 
     def test_a_cut_result_of_an_earlier_gated_step_does_not(self):
         result, _ = _run([_step(0, _Gate()), _step(1)], _Model(cut=1))
@@ -380,8 +390,8 @@ class TestWhatAGateIsHanded:
             validation_context_keys=["limits"],
         )
 
-        assert result.final_context[ContextKeys.CHAIN_RESULTS] == [["a"]]
-        assert result.final_context["limits"] == {"max": 3}
+        assert result.outputs[ContextKeys.CHAIN_RESULTS] == [["a"]]
+        assert result.outputs["limits"] == {"max": 3}
 
     @pytest.mark.parametrize(
         "bad",
@@ -414,7 +424,7 @@ class TestHandlerTimeoutOfAGate:
     def test_no_limit_and_a_limit_past_what_a_wait_takes_apply_the_verdict(self, limit):
         result, _ = _run([_step(0, _Gate(False))], handler_timeout=limit)
 
-        assert result.stop_reason == StopReason.GATE_FAILED
+        assert result.detail["stop_reason"] == StopReason.GATE_FAILED
 
     @pytest.mark.parametrize("limit", [0, -1, float("nan"), True, "5"])
     def test_a_limit_that_is_no_positive_number_is_refused_at_construction(self, limit):
@@ -430,7 +440,7 @@ class TestTheModelCannotReachAGate:
         result, model = _run([_step(0, gate), _step(1, gate), _step(2)])
 
         assert "chain_gate" not in _sent(model)
-        assert result.trace.tool_calls == []
+        assert tool_calls(result) == []
 
     @pytest.mark.parametrize(
         "said",
@@ -445,7 +455,7 @@ class TestTheModelCannotReachAGate:
 
         result, _ = _run([_step(0, gate), _step(1)], _Model([said, said]))
 
-        assert len(gate.seen) == 1 and result.trace.tool_calls == []
+        assert len(gate.seen) == 1 and tool_calls(result) == []
 
     def test_the_registry_is_its_own_and_new_for_every_api(self):
         agent = _agent([_step(0, _Gate()), _step(1), _step(2, _Gate())])
@@ -528,10 +538,10 @@ class TestTheFileAndItsDefaults:
         )
 
         drawn = pattern_adapter(envelope).preview_definition()
-        result = PatternFileOnAgent(
-            envelope, config=AgentConfig(model="mock-model"), llm_interface=_Model()
-        ).run("the task")
+        result = Agent(envelope, model="mock-model", llm_interface=_Model()).run(
+            "the task"
+        )
 
         assert list(drawn["states"]) == ["step_0", "step_1", "step_2", "output"]
         assert result.success
-        assert result.final_context[ContextKeys.CHAIN_STEP_INDEX] == 3
+        assert result.outputs[ContextKeys.CHAIN_STEP_INDEX] == 3

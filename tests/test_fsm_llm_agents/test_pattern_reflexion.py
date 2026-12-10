@@ -14,17 +14,19 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
+from tests.agent_reads import fsm_for_run
 from tests.pattern_fsms import build_reflexion_fsm
-from tests.pattern_runs import ReflexionOnAgent
 
 
-def _agent(**kw: Any) -> ReflexionOnAgent:
-    return ReflexionOnAgent(
+def _agent(**kw: Any) -> Agent:
+    return Agent(
+        "reflexion",
         runs._tools(flagged=kw.pop("flagged", False)),
-        config=kw.pop("config", runs._config()),
+        **kw.pop("config", runs._config()),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
     )
@@ -41,7 +43,7 @@ class TestReflexionIsAPatternAgent:
         # the helper instantiates with the default budget, so the agent takes the default budget too
         agent = _agent(config=runs._config(max_iterations=Defaults.MAX_ITERATIONS))
 
-        fsm = agent._fsm_for_run("a task", {"hint": "x"})
+        fsm = fsm_for_run(agent, "a task", {"hint": "x"})
 
         assert fsm == build_reflexion_fsm(agent.tools, "a task", False, ("hint",))
         keys = fsm["states"]["think"]["field_extractions"][0]["context_keys"]

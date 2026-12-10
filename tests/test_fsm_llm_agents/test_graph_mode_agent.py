@@ -38,7 +38,7 @@ from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.agent import Agent
 from fsm_llm.agents.base.outcome import TRACE_INPUT_OMITTED
 from fsm_llm.agents.constants import Defaults, StopReason
-from fsm_llm.agents.definitions import AgentConfig, ChainStep
+from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
@@ -50,16 +50,8 @@ from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import handler_frozen as hf
 from tests import pattern_runs as runs
+from tests.agent_reads import fsm_for_run, tool_calls, watch
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
-from tests.pattern_runs import (
-    DebateOnAgent,
-    EvaluatorOptimizerOnAgent,
-    PatternFileOnAgent,
-    PromptChainOnAgent,
-    ReactOnAgent,
-    ReflexionOnAgent,
-    RewooOnAgent,
-)
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 from tests.test_fsm_llm_agents.test_graph_templates import _Shop
 
@@ -70,7 +62,7 @@ _SECRET = "sk-live-0123456789abcdefSECRETVALUE"
 
 
 def _handler_result(name: str) -> Any:
-    """The recorded ``AgentResult`` of the handler-path row *name* (frozen from 63e19c04)."""
+    """The recorded result of the handler-path row *name* (frozen from 63e19c04)."""
     return hf.Frozen(hf.cell("rows", name)["result"])
 
 
@@ -86,7 +78,7 @@ def _agent(
     model: runs.ScriptedModel | None = None,
     max_iterations: int = 5,
     **kw: Any,
-) -> PatternFileOnAgent:
+) -> Agent:
     return runs.graph_pattern_agent(
         runs.graph_doc(document),
         tools=runs._tools() if tools is None else tools,
@@ -231,9 +223,7 @@ class TestDetection:
     def test_a_graph_with_private_primitives_refuses_a_hitl(self):
         # its tools run inside the primitive, which asks no approval
         with pytest.raises(AgentError, match="asks no approval"):
-            PatternFileOnAgent(
-                load_envelope("rewoo"), tools=runs._tools(), hitl=HumanInTheLoop()
-            )
+            Agent(load_envelope("rewoo"), runs._tools(), hitl=HumanInTheLoop())
 
     def test_a_graph_pattern_takes_a_hitl(self):
         hitl, _ = _counting_hitl()
@@ -301,19 +291,20 @@ class TestParityWithTheHandlerPath:
     def test_the_agent_result_equals_the_handler_path_on_every_whitelisted_field(
         self, name
     ):
-        handler, graph = _handler_result(name), _graph_run(name)["result"]
+        handler, run = _handler_result(name), _graph_run(name)
+        graph = run["result"]
         assert graph.answer == handler.answer
-        assert graph.status == handler.status
+        assert graph.status.value == handler.status
         assert graph.success == handler.success
-        assert graph.stop_reason == handler.stop_reason
-        assert graph.trace.total_iterations == handler.trace.total_iterations
-        assert [c.tool_name for c in graph.trace.tool_calls] == [
+        assert graph.detail["stop_reason"] == handler.stop_reason
+        assert graph.detail["iterations_used"] == handler.trace.total_iterations
+        assert [c.tool_name for c in tool_calls(graph)] == [
             c.tool_name for c in handler.trace.tool_calls
         ]
-        assert [c.reasoning for c in graph.trace.tool_calls] == [
+        assert [c.reasoning for c in tool_calls(graph)] == [
             c.reasoning for c in handler.trace.tool_calls
         ]
-        assert graph.structured_output == handler.structured_output
+        assert run["agent"].parsed(graph) == handler.structured_output
 
     # the matrix beyond the 16 rows: every ending the two patterns have, in both modes
     @pytest.mark.parametrize("document", ["react", "reflexion"])
@@ -334,10 +325,10 @@ class TestParityWithTheHandlerPath:
             ).run(runs._TASK)
         assert [
             graph.answer,
-            str(graph.stop_reason.value),
+            str(graph.detail["stop_reason"]),
             graph.success,
-            graph.trace.total_iterations,
-            len(graph.trace.tool_calls),
+            graph.detail["iterations_used"],
+            len(tool_calls(graph)),
         ] == expected
 
     def test_the_stop_reasons_the_patterns_can_end_with_are_all_reached(self):
@@ -354,7 +345,7 @@ class TestParityWithTheHandlerPath:
                 model=runs.ScriptedModel(tool, **script),
                 max_iterations=iterations,
             ).run(runs._TASK)
-            reasons.add(result.stop_reason)
+            reasons.add(result.detail["stop_reason"])
         assert reasons == {
             StopReason.ANSWERED,
             StopReason.MAX_ITERATIONS,
@@ -369,7 +360,7 @@ class TestParityWithTheHandlerPath:
                 return response.model_copy(update={"truncated": True})
 
         result = _agent(model=Cutting("search")).run(runs._TASK)
-        assert result.stop_reason == StopReason.TRUNCATED
+        assert result.detail["stop_reason"] == StopReason.TRUNCATED
         assert result.success is False
 
     def test_a_cut_in_an_earlier_turn_does_not_truncate_the_answer(self):
@@ -388,7 +379,10 @@ class TestParityWithTheHandlerPath:
                 return response
 
         result = _agent(model=CutOnce("search")).run(runs._TASK)
-        assert result.stop_reason == StopReason.ANSWERED and result.success is True
+        assert (
+            result.detail["stop_reason"] == StopReason.ANSWERED
+            and result.success is True
+        )
 
     def test_a_cut_of_a_think_field_in_the_answer_turn_truncates_like_the_handler_path(
         self,
@@ -404,11 +398,11 @@ class TestParityWithTheHandlerPath:
                 return response
 
         result = _agent(model=CutAtTheEnd("search")).run(runs._TASK)
-        assert result.stop_reason == StopReason.TRUNCATED
+        assert result.detail["stop_reason"] == StopReason.TRUNCATED
 
     def test_a_forged_carried_cut_record_is_dropped_with_the_other_run_keys(self):
         result = _agent().run(runs._TASK, {"_answer_cut_off": {"reply": True}})
-        assert result.stop_reason == StopReason.ANSWERED
+        assert result.detail["stop_reason"] == StopReason.ANSWERED
 
     # The named differences of AgentResult.final_context, the whole list: each is pinned below and
     # written in docs/executables.md. Nothing else in the final context may differ.
@@ -417,7 +411,7 @@ class TestParityWithTheHandlerPath:
     @pytest.mark.parametrize("name", _ROWS)
     def test_the_final_context_differs_in_the_named_keys_only(self, name):
         handler, graph = _handler_result(name), _graph_run(name)["result"]
-        h, g = handler.final_context, graph.final_context
+        h, g = handler.final_context, graph.outputs
         differing = {
             k
             for k in set(h) | set(g)
@@ -427,14 +421,14 @@ class TestParityWithTheHandlerPath:
 
     def test_call_result_is_the_one_key_the_graph_adds(self):
         graph = _graph_run("react")["result"]
-        record = graph.final_context["call_result"]
+        record = graph.outputs["call_result"]
         assert record["status"] == "ok" and record["target"] == "search"
         assert "call_result" not in _handler_result("react").final_context
 
     @pytest.mark.parametrize("name", ["react_denied", "reflexion_denied"])
     def test_a_refusal_record_names_the_keys_of_the_call_not_its_values(self, name):
         handler, graph = _handler_result(name), _graph_run(name)["result"]
-        assert graph.final_context["refused_actions"] == [
+        assert graph.outputs["refused_actions"] == [
             "search(['x']): was refused by the human approver and was not performed."
         ]
         assert handler.final_context["refused_actions"] == [
@@ -442,9 +436,9 @@ class TestParityWithTheHandlerPath:
         ]
 
     def test_a_graph_trace_entry_shows_each_input_key_with_a_fixed_mark(self):
-        calls = _graph_run("react")["result"].trace.tool_calls
+        calls = tool_calls(_graph_run("react")["result"])
         assert [c.parameters for c in calls] == [{"x": TRACE_INPUT_OMITTED}]
-        raw = _graph_run("react")["result"].final_context["agent_trace"][0]
+        raw = _graph_run("react")["result"].outputs["agent_trace"][0]
         assert raw["tool_input_keys"] == ["x"] and "tool_input" not in raw
 
     def test_the_handler_trace_still_carries_its_parameters(self):
@@ -459,8 +453,8 @@ class TestMultiParameterTools:
             "report it"
         )
         assert shop.calls == [("report", {"title": "T", "body": "B", "level": "info"})]
-        assert result.stop_reason == StopReason.ANSWERED
-        assert [c.parameters for c in result.trace.tool_calls] == [
+        assert result.detail["stop_reason"] == StopReason.ANSWERED
+        assert [c.parameters for c in tool_calls(result)] == [
             {
                 "title": TRACE_INPUT_OMITTED,
                 "body": TRACE_INPUT_OMITTED,
@@ -475,7 +469,7 @@ class TestMultiParameterTools:
             "look it up"
         )
         assert shop.asks == [] and shop.calls == [("lookup", {"query": "q"})]
-        assert result.stop_reason == StopReason.ANSWERED
+        assert result.detail["stop_reason"] == StopReason.ANSWERED
 
     def test_the_flagged_multi_parameter_call_is_asked_once_then_runs(self):
         shop = _Shop()
@@ -493,7 +487,7 @@ class TestApprovalIsAskedOnce:
         result = _agent(document, tools=registry, approver=hitl).run(runs._TASK)
         assert len(asks) == 1, "the human is asked exactly once per flagged call"
         assert len(ran) == 1
-        assert result.stop_reason == StopReason.ANSWERED
+        assert result.detail["stop_reason"] == StopReason.ANSWERED
 
     @pytest.mark.parametrize("max_iterations", [3, 5])
     @pytest.mark.parametrize("document", ["react", "reflexion"])
@@ -510,9 +504,9 @@ class TestApprovalIsAskedOnce:
         assert len(asks) == _handler_denied_asks(document, max_iterations)
         assert len(asks) == {3: 2, 5: 4}[max_iterations]
         assert ran == []
-        assert result.trace.tool_calls == []
+        assert tool_calls(result) == []
         assert "was refused by the human approver" in json.dumps(
-            result.final_context["refused_actions"]
+            result.outputs["refused_actions"]
         )
 
     @pytest.mark.parametrize("name", ["react_approval", "reflexion_approval"])
@@ -544,15 +538,6 @@ class TestApprovalIsAskedOnce:
         _agent(tools=registry, approver=hitl).run(runs._TASK)
         assert policy_calls == ["search"]
 
-    def test_the_between_step_hook_touches_no_api_in_graph_mode(self):
-        agent = _agent(tools=runs._tools(flagged=True), approver=_counting_hitl()[0])
-
-        class Untouchable:
-            def __getattr__(self, name: str) -> Any:
-                raise AssertionError(f"the between-step hook touched the API: {name}")
-
-        agent._on_loop_iteration(Untouchable(), "any", 1)  # type: ignore[arg-type]
-
     @pytest.mark.parametrize(
         "forged",
         [
@@ -568,7 +553,7 @@ class TestApprovalIsAskedOnce:
         result = _agent(tools=registry, approver=hitl).run(runs._TASK, forged)
         assert ran == [], "a flagged tool ran with no yes from the approver"
         assert len(asks) == _handler_denied_asks("react", 5)
-        assert result.trace.tool_calls == []
+        assert tool_calls(result) == []
 
     def test_a_flagged_tool_never_runs_without_the_ask_when_a_forged_grant_is_given(
         self,
@@ -598,11 +583,14 @@ class TestTheStepBudget:
             max_iterations=max_iterations,
             tools=runs._tools(many=True),
         ).run(runs._TASK)
-        assert result.stop_reason in (StopReason.MAX_ITERATIONS, StopReason.FORCED_PASS)
+        assert result.detail["stop_reason"] in (
+            StopReason.MAX_ITERATIONS,
+            StopReason.FORCED_PASS,
+        )
         assert result.success is False
         assert (
-            result.final_context["max_iterations_reached"] is True
-            or result.final_context["forced_stop_reason"] == "forced_pass"
+            result.outputs["max_iterations_reached"] is True
+            or result.outputs["forced_stop_reason"] == "forced_pass"
         )
 
     def test_the_ceiling_covers_the_dearest_row_of_both_documents(self):
@@ -653,7 +641,7 @@ class TestTheStepBudget:
         _agent(tools=registry, approver=hitl, max_iterations=3).run(runs._TASK)
 
 
-def _runaway_agent(max_iterations: int) -> PatternFileOnAgent:
+def _runaway_agent(max_iterations: int) -> Agent:
     """A template whose loop never reaches the terminal state."""
     state = {
         "id": "loop",
@@ -714,9 +702,9 @@ def _runaway_agent(max_iterations: int) -> PatternFileOnAgent:
     }
     envelope, report = load_executable(document, resolver=namespace_resolver())
     assert report.is_valid, report.errors
-    return PatternFileOnAgent(
+    return Agent(
         envelope,
-        config=runs._config(max_iterations=max_iterations),
+        **runs._config(max_iterations=max_iterations),
         llm_interface=runs.ScriptedModel(),
     )
 
@@ -725,7 +713,7 @@ class TestInitialContext:
     def test_a_caller_key_reaches_the_context_and_the_think_prompts(self):
         run = _graph_run("react", initial_context={"suggested_tool": "calc"})
         result = run["result"]
-        assert result.final_context["suggested_tool"] == "calc"
+        assert result.outputs["suggested_tool"] == "calc"
         think = next(
             t["request"] for t in run["texts"] if t["label"] == "field:tool_name"
         )
@@ -758,9 +746,13 @@ class TestInitialContext:
         clean = _graph_run("react")["result"]
         run = _graph_run("react", initial_context=forged)
         result = run["result"]
-        assert result.stop_reason == clean.stop_reason == StopReason.ANSWERED
+        assert (
+            result.detail["stop_reason"]
+            == clean.detail["stop_reason"]
+            == StopReason.ANSWERED
+        )
         assert result.answer == clean.answer
-        assert result.final_context.get("refused_actions") == clean.final_context.get(
+        assert result.outputs.get("refused_actions") == clean.outputs.get(
             "refused_actions"
         )
         assert run["requests"] == _graph_run("react")["requests"]
@@ -783,7 +775,7 @@ class TestInitialContext:
                 "max_iterations_reached": True,
             },
         )
-        context = run["result"].final_context
+        context = run["result"].outputs
         assert context["hint"] == "h"
         assert "_approval_granted" not in context
         # the seeds a run owns are set by the graph itself, never by the caller
@@ -794,28 +786,20 @@ class TestInitialContext:
 class TestStreamStepCallbacksAndCancel:
     def test_the_step_callback_runs_before_every_step(self):
         steps: list[int] = []
-
-        class Counting(PatternFileOnAgent):
-            def _on_loop_iteration(
-                self, api: Any, conversation_id: str, iteration: int
-            ) -> None:
-                steps.append(iteration)
-                super()._on_loop_iteration(api, conversation_id, iteration)
-
-        envelope = runs._document(runs.graph_doc("react"))
-        agent = Counting(
-            envelope,
+        agent = Agent(
+            runs._document(runs.graph_doc("react")),
             tools=runs._tools(),
-            config=runs._config(),
+            **runs._config(),
             llm_interface=runs.ScriptedModel("search"),
         )
+        watch(agent, on_step=lambda api, conversation_id, step: steps.append(step))
         agent.run(runs._TASK)
         assert steps and steps == list(range(1, len(steps) + 1))
         assert len(steps) == 9  # the engine steps of one answered tool run
 
     def test_the_async_name_runs_the_same_graph(self):
         result = asyncio.run(_agent().arun(runs._TASK))
-        assert result.stop_reason == StopReason.ANSWERED
+        assert result.detail["stop_reason"] == StopReason.ANSWERED
 
 
 class TestNoSecretGrowsOnTheGraphPath:
@@ -858,10 +842,7 @@ class TestNoSecretGrowsOnTheGraphPath:
         for result in (denied, ran):
             assert _SECRET not in result.answer
             assert _SECRET not in json.dumps(
-                [
-                    (c.tool_name, c.parameters, c.reasoning)
-                    for c in result.trace.tool_calls
-                ]
+                [(c.tool_name, c.parameters, c.reasoning) for c in tool_calls(result)]
             )
             for key in (
                 "observations",
@@ -871,7 +852,7 @@ class TestNoSecretGrowsOnTheGraphPath:
                 "call_result",
             ):
                 assert _SECRET not in json.dumps(
-                    result.final_context.get(key), default=str
+                    result.outputs.get(key), default=str
                 ), key
 
     def test_where_the_secret_shows_in_the_result_is_where_the_handler_path_shows_it(
@@ -886,9 +867,7 @@ class TestNoSecretGrowsOnTheGraphPath:
             ).run(case.task)
 
         holders = {
-            k
-            for k, v in graph.final_context.items()
-            if _SECRET in json.dumps(v, default=str)
+            k for k, v in graph.outputs.items() if _SECRET in json.dumps(v, default=str)
         }
         # the model's own extraction stays in the context it was extracted into (D-001)
         assert holders <= set(hf.data()["secret_holders"]) | {"tool_input"}
@@ -906,7 +885,7 @@ class TestAGraphToolRunsOncePerCall:
         ).run(runs._TASK)
         assert len(ran) == 3
         # each call was applied afresh: the three observations hold three different results
-        text = json.dumps(result.final_context["observations"], default=str)
+        text = json.dumps(result.outputs["observations"], default=str)
         assert {"result1", "result2", "result3"} <= set(re.findall(r"result\d", text))
 
 
@@ -935,19 +914,19 @@ class TestAFailedToolIsNotAnUnknownOutcome:
     @pytest.mark.parametrize("document", ["react", "reflexion"])
     def test_a_tool_that_raised_reads_as_failed_with_its_reason(self, document):
         result = _agent(document, tools=self._raising()).run(runs._TASK)
-        text = json.dumps(result.final_context["observations"])
+        text = json.dumps(result.outputs["observations"])
         assert "[TOOL FAILED] Error: Tool 'search' failed (" in text
         assert "OUTCOME UNKNOWN" not in text
-        entry = result.final_context["agent_trace"][0]
+        entry = result.outputs["agent_trace"][0]
         assert entry["tool_status"] == "failed"
         assert entry["observation"].startswith("[TOOL FAILED]")
 
     @pytest.mark.parametrize("document", ["react", "reflexion"])
     def test_a_tool_that_timed_out_still_reads_as_unknown(self, document):
         result = _agent(document, tools=runs._slow_tools()).run(runs._TASK)
-        text = json.dumps(result.final_context["observations"])
+        text = json.dumps(result.outputs["observations"])
         assert "[TOOL OUTCOME UNKNOWN]" in text and "[TOOL FAILED]" not in text
-        assert result.final_context["agent_trace"][0]["tool_status"] == "unknown"
+        assert result.outputs["agent_trace"][0]["tool_status"] == "unknown"
 
 
 class TestTheHitlRuleOfAGraphPattern:
@@ -994,12 +973,15 @@ def _unused(
 
 
 def _limit_agent(name: str, model: Any) -> Any:
-    config = AgentConfig(model="mock-model")
+    config = {"model": "mock-model"}
     if name == "debate":
-        return DebateOnAgent(config=config, llm_interface=model)
+        return Agent("debate", **config, llm_interface=model)
     if name == "evaluator_optimizer":
-        return EvaluatorOptimizerOnAgent(
-            evaluation_fn=lambda *a: True, config=config, llm_interface=model
+        return Agent(
+            "evaluator_optimizer",
+            evaluation_fn=lambda *a: True,
+            **config,
+            llm_interface=model,
         )
     if name == "prompt_chain":
         step = ChainStep(
@@ -1008,11 +990,8 @@ def _limit_agent(name: str, model: Any) -> Any:
             extraction_instructions="e",
             response_instructions="r",
         )
-        return PromptChainOnAgent(chain=[step], config=config, llm_interface=model)
-    cls = {"react": ReactOnAgent, "reflexion": ReflexionOnAgent, "rewoo": RewooOnAgent}[
-        name
-    ]
-    return cls(tools=runs._tools(), config=config, llm_interface=model)
+        return Agent("prompt_chain", chain=[step], **config, llm_interface=model)
+    return Agent(name, tools=runs._tools(), **config, llm_interface=model)
 
 
 class TestTheCallerKeyLimit:
@@ -1048,4 +1027,4 @@ class TestTheCallerKeyLimit:
         agent = _limit_agent(name, runs.ScriptedModel())
         context = {f"k{i}": i for i in range(self.LIMITS[name])}
 
-        assert agent._fsm_for_run("go", context)["states"]
+        assert fsm_for_run(agent, "go", context)["states"]

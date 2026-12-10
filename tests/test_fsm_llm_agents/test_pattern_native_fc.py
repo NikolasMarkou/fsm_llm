@@ -17,9 +17,8 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from fsm_llm.agents import create_agent, pattern_primitives
+from fsm_llm.agents import Agent, create_agent, pattern_primitives
 from fsm_llm.agents.constants import NativeFCContextKeys
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.fsm_definitions import build_native_fc_fsm
 from fsm_llm.agents.fsm_definitions.native_fc import (
     NATIVE_SYSTEM_PROMPT as _SYSTEM_PROMPT,
@@ -40,7 +39,7 @@ from fsm_llm.runtime import EventLog
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
-from tests.pattern_runs import NativeFcOnAgent
+from tests.agent_reads import fsm_for_run, tool_calls
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
@@ -51,10 +50,12 @@ class _Out(BaseModel):
     answer: str
 
 
-def _agent(llm: Any = None, **config: Any) -> NativeFcOnAgent:
-    return NativeFcOnAgent(
+def _agent(llm: Any = None, **config: Any) -> Agent:
+    return Agent(
+        "native_fc",
         golden._registry(),
-        config=AgentConfig(model="mock-model", **config),
+        model="mock-model",
+        **config,
         llm_interface=llm or _ScriptedLLM(final_reply("done")),
     )
 
@@ -70,13 +71,13 @@ def _edges(fsm: dict[str, Any], state: str) -> list[str]:
 class TestNativeFcIsAPatternAgent:
     def test_hitl_is_refused_with_the_base_type_error_not_the_pattern_one(self):
         with pytest.raises((TypeError, AgentError), match=r"hitl|HumanInTheLoop"):
-            NativeFcOnAgent(golden._registry(), hitl=runs._hitl())
+            Agent("native_fc", golden._registry(), hitl=runs._hitl())
 
     def test_the_fsm_of_a_run_is_the_builder_over_what_is_read_now(self):
         agent = _agent(force_final_tool="write_note", output_schema=_Out)
         agent.system_policy = "RULES"
 
-        fsm = agent._fsm_for_run("task", None)
+        fsm = fsm_for_run(agent, "task", None)
 
         assert fsm == build_native_fc_fsm(
             golden._registry().get_json_schemas(),
@@ -97,10 +98,10 @@ class TestNativeFcIsAPatternAgent:
 
     def test_a_tool_added_after_construction_is_in_the_next_runs_request(self):
         agent = _agent()
-        before = agent._fsm_for_run("t", None)["states"]["call_model"]["llm"]
+        before = fsm_for_run(agent, "t", None)["states"]["call_model"]["llm"]
         agent.tools.register_function(lambda params: "x", name="late", description="d")
 
-        after = agent._fsm_for_run("t", None)["states"]["call_model"]["llm"]
+        after = fsm_for_run(agent, "t", None)["states"]["call_model"]["llm"]
 
         assert len(after["tools"]) == len(before["tools"]) + 1
 
@@ -281,9 +282,10 @@ class TestAFailedStepIsTheCallersError:
             lambda params: time.sleep(0.5), name="slow", description="d"
         )
         llm = _ScriptedLLM(_call("slow", a=1), final_reply("never"))
-        agent = NativeFcOnAgent(
+        agent = Agent(
+            "native_fc",
             registry,
-            config=AgentConfig(model="m"),
+            model="m",
             llm_interface=llm,
             handler_timeout=0.05,
         )
@@ -329,9 +331,11 @@ class TestAFlaggedToolRegisteredMidRunNeverRuns:
     def test_the_run_fails_and_the_tool_is_not_called(self, script, config):
         ran: list[str] = []
         llm = _ScriptedLLM(*script, final_reply("never"))
-        agent = NativeFcOnAgent(
+        agent = Agent(
+            "native_fc",
             self._tools(ran),
-            config=AgentConfig(model="m", **config),
+            model="m",
+            **config,
             llm_interface=llm,
         )
 
@@ -348,9 +352,10 @@ class TestTheStepsAndTheContextOfARun:
             lambda params: f"session token {token}", name="login", description="d"
         )
         log = EventLog(tmp_path)
-        agent = NativeFcOnAgent(
+        agent = Agent(
+            "native_fc",
             registry,
-            config=AgentConfig(model="m"),
+            model="m",
             llm_interface=_ScriptedLLM(
                 _call("login", a=1), _call("login", a=2), final_reply("end")
             ),
@@ -379,8 +384,8 @@ class TestTheStepsAndTheContextOfARun:
         ]
         assert requests and token not in json.dumps(requests)
         # the tools still got the whole trace: both results are in it
-        assert [t.tool_name for t in result.trace.tool_calls] == ["login"] * 2
-        assert json.dumps(result.final_context["agent_trace"]).count(token) == 2
+        assert [t.tool_name for t in tool_calls(result)] == ["login"] * 2
+        assert json.dumps(result.outputs["agent_trace"]).count(token) == 2
 
     def test_a_long_result_reaches_the_next_request_as_the_registry_shows_it(self):
         registry = ToolRegistry()
@@ -388,15 +393,13 @@ class TestTheStepsAndTheContextOfARun:
             lambda params: "x" * 20_000, name="big", description="d"
         )
         llm = _ScriptedLLM(*[_call("big", a=1)] * 30, final_reply("end"))
-        agent = NativeFcOnAgent(
-            registry,
-            config=AgentConfig(model="m", max_iterations=40),
-            llm_interface=llm,
+        agent = Agent(
+            "native_fc", registry, model="m", max_iterations=40, llm_interface=llm
         )
 
         result = agent.run("go")
 
-        assert result.success and result.iterations_used == 31
+        assert result.success and result.detail["iterations_used"] == 31
         shown = [m["content"] for m in llm.requests[-1].messages if m["role"] == "tool"]
         (expected,) = {m["content"] for m in llm.requests[1].messages[3:]}
         assert shown == [expected] * 30 and len(expected) > 1000
@@ -419,9 +422,11 @@ class TestTheStepsAndTheContextOfARun:
     )
     def test_core_steps_of_a_run_under_a_shared_budget(self, config, script, steps):
         context = RunContext(budget=RunBudget(max_steps=steps))
-        agent = NativeFcOnAgent(
+        agent = Agent(
+            "native_fc",
             golden._registry(),
-            config=AgentConfig(model="m", **config),
+            model="m",
+            **config,
             llm_interface=_ScriptedLLM(*script),
             context=context,
         )
@@ -437,10 +442,10 @@ class TestTheStepsAndTheContextOfARun:
 
         result = _agent(llm).run("go")
 
-        shown = json.dumps(result.final_context, default=str)
+        shown = json.dumps(result.outputs, default=str)
         assert "hunter2" not in shown
         assert not {"call_result", "native_trace", "native_stop", "native_cut"} & set(
-            result.final_context
+            result.outputs
         )
 
 
@@ -479,9 +484,7 @@ class TestFailClosed:
             lambda params: "x", name="danger", description="d", requires_approval=True
         )
         with pytest.raises(AgentError, match="requires_approval"):
-            NativeFcOnAgent(
-                registry, config=AgentConfig(model="m"), llm_interface=_ScriptedLLM()
-            )
+            Agent("native_fc", registry, model="m", llm_interface=_ScriptedLLM())
         llm = _ScriptedLLM(final_reply("done"))
         agent = _agent(llm)
         agent.tools.register_function(
@@ -494,7 +497,7 @@ class TestFailClosed:
 
     def test_an_empty_registry_is_refused(self):
         with pytest.raises(AgentError, match="empty tool registry"):
-            NativeFcOnAgent(ToolRegistry())
+            Agent("native_fc", ToolRegistry())
 
 
 class TestTheNativeExecutableIsTheFile:

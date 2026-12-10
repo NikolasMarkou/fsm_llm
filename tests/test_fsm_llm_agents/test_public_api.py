@@ -11,16 +11,17 @@ import ast
 import warnings
 from pathlib import Path
 from typing import ClassVar
+from unittest import mock
 
 import pytest
 from pydantic import ValidationError
 
 from fsm_llm import ModelNotConfiguredError
-from fsm_llm.agents import Agent, AgentConfig, AgentError, ToolRegistry, create_agent
+from fsm_llm.agents import Agent, AgentError, ToolRegistry, create_agent
+from fsm_llm.agents import agent as agent_module
 from fsm_llm.agents.base.helpers import _with_instructions
 from fsm_llm.agents.definitions import MetaBuilderConfig
 from fsm_llm.testing import PromptGroundedLLM
-from tests.pattern_runs import NativeFcOnAgent, ReactOnAgent
 
 
 def _search(query: str) -> str:
@@ -109,24 +110,25 @@ class TestCreateAgentPatternFirst:
 
 class TestNativeFcPolicyPrecedence:
     def test_explicit_system_policy_wins(self):
-        agent = NativeFcOnAgent(
-            tools=_registry(),
-            config=AgentConfig(instructions="from config"),
+        agent = Agent(
+            "native_fc",
+            _registry(),
+            instructions="from config",
             system_policy="explicit",
         )
 
         assert agent.system_policy == "explicit"
 
     def test_no_policy_and_no_instructions_leaves_policy_unset(self):
-        agent = NativeFcOnAgent(tools=_registry())
+        agent = Agent("native_fc", _registry())
 
         assert agent.system_policy is None
 
 
-class TestAgentConfigStrict:
-    def test_unknown_field_raises(self):
-        with pytest.raises(ValidationError, match="bogus"):
-            AgentConfig(bogus=1)
+class TestAgentSettingsStrict:
+    def test_unknown_setting_raises(self):
+        with pytest.raises(TypeError, match="bogus"):
+            Agent("react", _registry(), model="m", bogus=1)
 
     def test_meta_builder_config_is_strict_too(self):
         with pytest.raises(ValidationError, match="bogus"):
@@ -134,21 +136,21 @@ class TestAgentConfigStrict:
         assert MetaBuilderConfig(max_turns=3).max_turns == 3
 
     def test_instructions_are_length_capped(self):
-        with pytest.raises(ValidationError, match="instructions"):
-            AgentConfig(instructions="x" * 2001)
+        with pytest.raises(ValueError, match="instructions"):
+            Agent("react", _registry(), model="m", instructions="x" * 2001)
 
 
 class TestModelResolution:
     def test_llm_model_env_is_the_default(self, monkeypatch):
         monkeypatch.setenv("LLM_MODEL", "foo")
 
-        assert AgentConfig().model == "foo"
+        assert Agent("react", _registry()).config.model == "foo"
         assert MetaBuilderConfig().model == "foo"
 
     def test_explicit_model_wins_over_env(self, monkeypatch):
         monkeypatch.setenv("LLM_MODEL", "foo")
 
-        assert AgentConfig(model="bar").model == "bar"
+        assert Agent("react", _registry(), model="bar").config.model == "bar"
 
     @pytest.mark.parametrize("value", [None, "", "   "])
     def test_unset_or_blank_env_raises_the_core_error(self, monkeypatch, value):
@@ -158,7 +160,7 @@ class TestModelResolution:
             monkeypatch.setenv("LLM_MODEL", value)
 
         with pytest.raises(ModelNotConfiguredError):
-            AgentConfig()
+            Agent("react", _registry())
 
 
 class TestPromptSlotOverflow:
@@ -178,9 +180,10 @@ class TestPromptSlotOverflow:
         return registry
 
     def test_overflow_raises_agent_error_naming_the_budget(self):
-        agent = ReactOnAgent(
-            tools=self._big_registry(8),
-            config=AgentConfig(instructions="Be careful. " * 100),
+        agent = Agent(
+            "react",
+            self._big_registry(8),
+            instructions="Be careful. " * 100,
             llm_interface=PromptGroundedLLM(),
         )
 
@@ -188,17 +191,22 @@ class TestPromptSlotOverflow:
             agent.run("hello")
 
         message = str(info.value)
-        assert "AgentConfig.instructions (1199 characters)" in message
+        assert "instructions (1199 characters)" in message
         assert "(8 tools)" in message
         assert "5000-character" in message
         assert "states.think" in message
         assert isinstance(info.value.__cause__, ValueError)
 
     def test_other_load_errors_are_not_rewritten(self):
-        agent = ReactOnAgent(tools=_registry(), llm_interface=None)
+        agent = Agent("react", _registry(), llm_interface=None)
 
-        with pytest.raises(ValueError, match="Invalid FSM definition"):
-            agent.agent._create_api({"name": "x"})
+        with (
+            mock.patch.object(
+                agent_module, "graph_definition", return_value={"name": "x"}
+            ),
+            pytest.raises(ValueError, match="Invalid FSM definition"),
+        ):
+            agent.run("t")
 
 
 class TestWithInstructions:

@@ -17,7 +17,7 @@ import pytest
 from pydantic import BaseModel
 
 from fsm_llm import API
-from fsm_llm.agents import AgentConfig, ToolRegistry
+from fsm_llm.agents import Agent, ToolRegistry
 from fsm_llm.agents.base.helpers import _output_response_format, run_owned_keys
 from fsm_llm.agents.constants import (
     FRAMEWORK_ONLY_KEYS,
@@ -45,7 +45,7 @@ from fsm_llm.core.visualize import build_fsm_graph, to_mermaid
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.llm import check_tool_transcript
 from fsm_llm.testing import final_reply, tool_call_reply
-from tests.pattern_runs import NativeFcOnAgent
+from tests.agent_reads import fsm_for_run
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 _K = NativeFCContextKeys
@@ -116,25 +116,24 @@ def _run(
     extra_context: dict[str, Any] | None = None,
 ) -> tuple[API, str, list[Any]]:
     """Run the graph through core to its terminal; return the run."""
-    agent = NativeFcOnAgent(
+    agent = Agent(
+        "native_fc",
         tools.registry,
-        AgentConfig(
-            model="m",
-            max_iterations=max_tool_turns,
-            force_final_tool=force_final_tool,
-            output_schema=_Answer if repair else None,
-        ),
+        model="m",
+        max_iterations=max_tool_turns,
+        force_final_tool=force_final_tool,
+        output_schema=_Answer if repair else None,
         llm_interface=llm,
     )
     # the pieces ``Agent`` joins for one run: the FSM, the filtered caller context under the seed, the tools
-    inner = agent.agent
+    inner = agent
     caller = filter_caller_inputs(
         extra_context,
         side=InputSide.IN_PROCESS,
         source="initial_context",
         owned=run_owned_keys(graph_run_output_keys(inner.envelope)),
     )
-    fsm = agent._fsm_for_run(task, extra_context)
+    fsm = fsm_for_run(agent, task, extra_context)
     context = inner._seed(task, caller)
     api = API.from_definition(fsm, llm_interface=llm, **graph_api_kwargs(inner))
     conv_id, greeting = api.start_conversation(context)

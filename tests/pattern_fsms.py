@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
@@ -21,7 +22,7 @@ from fsm_llm.agents.pattern_chain import chain_options
 from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_runs import ReactOnAgent
+from tests.agent_reads import fsm_for_run
 
 
 def build_evalopt_fsm() -> dict[str, Any]:
@@ -109,7 +110,7 @@ def build_react_fsm(
 ) -> dict[str, Any]:
     """The FSM a ``ReactAgent`` run over *registry* uses (the shipped graph); a registry with no
     tool is refused, as a run does."""
-    from fsm_llm.agents import AgentConfig, HumanInTheLoop
+    from fsm_llm.agents import HumanInTheLoop
 
     hitl = None
     if include_approval_state:
@@ -117,14 +118,15 @@ def build_react_fsm(
             approval_policy=lambda call, context: True,
             approval_callback=lambda request: True,
         )
-    agent = ReactOnAgent(
+    agent = Agent(
+        "react",
         registry,
-        config=AgentConfig(model="mock-model"),
+        model="mock-model",
         llm_interface=object(),
         hitl=hitl,
-        use_classification=use_classification,
+        classification=use_classification,
     )
-    return agent._fsm_for_run(task_description, dict.fromkeys(context_keys, 1))
+    return fsm_for_run(agent, task_description, dict.fromkeys(context_keys, 1))
 
 
 def build_reflexion_fsm(

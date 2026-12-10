@@ -16,26 +16,15 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.tools import recover_tool_input, tool_call_from_context
 from fsm_llm.core.definitions import FieldExtractionRequest, FieldExtractionResponse
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_runs import ReactOnAgent
 from tests.test_fsm_llm_agents.test_hitl_security import _ForgingLLM
 
 TASK = "read the secret file"
-
-#: The class the rows of ``_run`` build: the react agent on the engine body (``Agent``, plan f2de25c6
-#: steps 1.2 and 7.1); the ``react_class`` fixture sets it per row.
-_REACT: Any = ReactOnAgent
-
-
-@pytest.fixture(params=[ReactOnAgent], ids=["react_on_agent"])
-def react_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setattr(f"{__name__}._REACT", request.param)
-    return request.param
 
 
 class _EmptyInputLLM(_ForgingLLM):
@@ -81,9 +70,11 @@ def _run(
         asked.append(dict(request.parameters))
         return decide(len(asked))
 
-    agent = _REACT(
+    agent = Agent(
+        "react",
         tools=_registry(ran, schema),
-        config=AgentConfig(max_iterations=6, model="mock/model"),
+        max_iterations=6,
+        model="mock/model",
         llm_interface=llm or _EmptyInputLLM(),
         hitl=HumanInTheLoop(approval_policy=policy, approval_callback=callback),
     )
@@ -95,7 +86,6 @@ def _inspects_params(call: Any, ctx: Any) -> bool:
     return "secret" in str(call.parameters)
 
 
-@pytest.mark.usefixtures("react_class")
 class TestPolicyJudgesTheRecoveredCall:
     def test_a_param_inspecting_policy_gates_the_recovered_call(self):
         """Parent: the policy saw ``{}``, did not gate, and the tool ran on the task."""
@@ -120,7 +110,6 @@ class TestPolicyJudgesTheRecoveredCall:
         assert ran[0] == {"xs": [TASK]}
 
 
-@pytest.mark.usefixtures("react_class")
 class TestNoRecoveryIsUnchanged:
     def test_two_required_parameters_stay_empty_for_the_human(self):
         schema = {

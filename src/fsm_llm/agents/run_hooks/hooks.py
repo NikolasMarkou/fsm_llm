@@ -105,10 +105,14 @@ def rewoo_cut_off_answer(
     # prefix and do NOT retry at a higher cap here.
     def rewrite() -> None:
         result = ctx.scope.get(RUN_RESULT)
-        if result is not None and (answer := plan_cut_off_answer(result.final_context)):
-            ctx.scope[RUN_RESULT] = result.model_copy(
-                update={"answer": answer, "structured_output": None}
-            )
+        if result is not None and (
+            answer := plan_cut_off_answer(result_view(result)[1])
+        ):
+            # a `RunResult` holds no structured output (`Agent.parsed` reads the answer, which is now the cause)
+            update: dict[str, Any] = {"answer": answer}
+            if not isinstance(result, RunResult):
+                update["structured_output"] = None
+            ctx.scope[RUN_RESULT] = result.model_copy(update=update)
 
     return rewrite
 

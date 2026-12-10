@@ -26,12 +26,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from fsm_llm.agents.definitions import AgentConfig
+from fsm_llm.agents import Agent
 from fsm_llm.core.definitions import FieldExtractionResponse
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
-from tests.pattern_runs import RewooOnAgent
+from tests.agent_reads import tool_calls
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 PATH = (
@@ -195,7 +195,7 @@ ROWS: dict[str, Row] = {
 
 
 def _build(registry: ToolRegistry, **kwargs: Any) -> Any:
-    return RewooOnAgent(registry, **kwargs)
+    return Agent("rewoo", registry, **kwargs)
 
 
 def run(name: str, build: Callable[..., Any] | None = None) -> dict[str, Any]:
@@ -205,7 +205,8 @@ def run(name: str, build: Callable[..., Any] | None = None) -> dict[str, Any]:
     token = CancelToken()
     model = PlanModel(row.plan, cut=row.cut)
     kwargs: dict[str, Any] = {
-        "config": AgentConfig(model="mock-model", max_iterations=row.max_iterations),
+        "model": "mock-model",
+        "max_iterations": row.max_iterations,
         "llm_interface": model,
     }
     if row.budget is not None:
@@ -217,19 +218,18 @@ def run(name: str, build: Callable[..., Any] | None = None) -> dict[str, Any]:
         except Exception as error:
             return {"raised": type(error).__name__, "calls": calls}
     replies = [req for call, req in model.log if call == "generate_response"]
-    public = {k: v for k, v in result.final_context.items() if k != "call_result"}
+    public = {k: v for k, v in result.outputs.items() if k != "call_result"}
     return json.loads(
         json.dumps(
             {
                 "status": result.status.value,
-                "stop_reason": str(getattr(result.stop_reason, "value", None)),
+                "stop_reason": str(result.detail.get("stop_reason")),
                 "answer": result.answer,
                 "calls": calls,
                 "trace": [
-                    [c.tool_name, c.parameters, c.reasoning]
-                    for c in result.trace.tool_calls
+                    [c.tool_name, c.parameters, c.reasoning] for c in tool_calls(result)
                 ],
-                "iterations": result.trace.total_iterations,
+                "iterations": result.detail.get("iterations_used", 0),
                 "context": public,
                 "reply": runs._request_text("generate_response", replies[-1])
                 if replies

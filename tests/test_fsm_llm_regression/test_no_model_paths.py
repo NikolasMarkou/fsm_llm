@@ -41,7 +41,7 @@ import pytest
 
 from fsm_llm import API, Classifier, FSMManager, ModelNotConfiguredError
 from fsm_llm.agents import (
-    AgentConfig,
+    Agent,
     ChainStep,
     EvaluationResult,
     MetaBuilderAgent,
@@ -50,7 +50,6 @@ from fsm_llm.agents import (
     create_agent,
     tool,
 )
-from fsm_llm.agents.definitions import default_agent_config
 from fsm_llm.agents.meta_builders import AgentArtifactBuilder
 from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.constants import ENV_LLM_MODEL
@@ -76,7 +75,6 @@ from fsm_llm.workflows import (
     auto_step,
     create_workflow,
 )
-from tests.pattern_runs import PatternFileOnAgent
 
 _FSM: dict[str, Any] = {
     "name": "NoModel",
@@ -172,15 +170,15 @@ def _core_classifier(tmp_path: Path) -> None:
 
 
 def _agents_config_injected(tmp_path: Path) -> None:
-    assert default_agent_config(_double()).model
+    assert create_agent("react", [_echo], llm_interface=_double()).config.model
 
 
 def _agents_config_named(tmp_path: Path) -> None:
-    AgentConfig(model="provider/named")
+    create_agent("react", [_echo], model="provider/named")
 
 
 def _preset_document(name: str, options: dict[str, Any]) -> dict[str, Any]:
-    """A user preset of ``react`` that sets AgentConfig-named options (no ``model``)."""
+    """A user preset of ``react`` that sets options named like an agent setting (no ``model``)."""
     kinds = {"temperature": "number", "max_iterations": "integer"}
     properties = {name: {"type": kinds[name]} for name in options}
     return {
@@ -234,16 +232,15 @@ def _preset_from_dict_and_file(tmp_path: Path) -> None:
 
 
 def _preset_agent_injected(tmp_path: Path) -> None:
-    agent = PatternFileOnAgent(
+    agent = Agent(
         load_envelope("code-review"), registry_from([_echo]), llm_interface=_double()
     )
     assert agent.config.temperature == 0.3 and agent.config.model
 
 
 def _preset_agent_named(tmp_path: Path) -> None:
-    config = AgentConfig(model="provider/named")
-    agent = PatternFileOnAgent(
-        load_envelope("code-review"), registry_from([_echo]), config
+    agent = Agent(
+        load_envelope("code-review"), registry_from([_echo]), model="provider/named"
     )
     assert agent.config.model == "provider/named" and agent.config.temperature == 0.3
 
@@ -363,9 +360,7 @@ def _agents_context_with_a_double(tmp_path: Path) -> None:
     """Plan 7efd5cb4 D-008: `context=` supplies the interface, a preset reads it too."""
     context = RunContext(llm_interface=_double())
     create_agent("react", [_echo], context=context).run("hi")
-    PatternFileOnAgent(
-        load_envelope("code-review"), registry_from([_echo]), context=context
-    )
+    Agent(load_envelope("code-review"), registry_from([_echo]), context=context)
 
 
 def _reasoning_context_with_a_double(tmp_path: Path) -> None:
@@ -404,9 +399,9 @@ _NO_MODEL_NEEDED: dict[str, Any] = {
     ),
     "core: FSMManager(llm_interface=)": _core_fsm_manager,
     "core: Classifier(llm_interface=)": _core_classifier,
-    "agents: default_agent_config(injected interface)": _agents_config_injected,
-    "agents: AgentConfig(model=named)": _agents_config_named,
-    "agents: a preset with AgentConfig options registers, no model key": (
+    "agents: an agent with an injected interface": _agents_config_injected,
+    "agents: an agent with a named model": _agents_config_named,
+    "agents: a preset with setting-named options registers, no model key": (
         _preset_register_without_model_key
     ),
     "agents: the built-in presets load": _preset_builtin_registry,
@@ -534,7 +529,7 @@ def _need_classifier(tmp_path: Path) -> None:
 
 
 def _need_agent_config(tmp_path: Path) -> None:
-    AgentConfig()
+    create_agent("react", [_echo])
 
 
 def _need_create_agent(tmp_path: Path) -> None:
@@ -542,7 +537,7 @@ def _need_create_agent(tmp_path: Path) -> None:
 
 
 def _need_preset_agent(tmp_path: Path) -> None:
-    PatternFileOnAgent(load_envelope("code-review"), registry_from([_echo]))
+    Agent(load_envelope("code-review"), registry_from([_echo]))
 
 
 def _need_agent_context_without_interface(tmp_path: Path) -> None:
@@ -550,9 +545,7 @@ def _need_agent_context_without_interface(tmp_path: Path) -> None:
 
 
 def _need_preset_agent_context_without_interface(tmp_path: Path) -> None:
-    PatternFileOnAgent(
-        load_envelope("code-review"), registry_from([_echo]), context=RunContext()
-    )
+    Agent(load_envelope("code-review"), registry_from([_echo]), context=RunContext())
 
 
 def _need_reasoning_solve(tmp_path: Path) -> None:
@@ -595,7 +588,7 @@ def _need_monitor_launch_agent(tmp_path: Path) -> None:
 _MODEL_REQUIRED: dict[str, Any] = {
     "core: API.from_definition without an interface": _need_api,
     "core: Classifier without an interface": _need_classifier,
-    "agents: AgentConfig()": _need_agent_config,
+    "agents: an agent with no model": _need_agent_config,
     "agents: create_agent without an interface": _need_create_agent,
     "agents: a preset agent without an interface": _need_preset_agent,
     "agents: create_agent(context=RunContext()) names no interface": (
@@ -824,7 +817,12 @@ def _classifier_model(model: str | None) -> str | None:
 
 
 def _agent_config_model(model: str | None) -> str | None:
-    return AgentConfig(model=model).model if model else AgentConfig().model
+    agent = (
+        create_agent("react", [_echo], model=model)
+        if model
+        else create_agent("react", [_echo])
+    )
+    return agent.config.model
 
 
 def _reasoning_model(model: str | None) -> str | None:
@@ -844,7 +842,7 @@ def _eval_label(model: str | None) -> str:
 _PRECEDENCE = {
     "core: API": _api_model,
     "core: Classifier": _classifier_model,
-    "agents: AgentConfig": _agent_config_model,
+    "agents: an agent": _agent_config_model,
     "reasoning: solve": _reasoning_model,
     "eval: the run label": _eval_label,
 }

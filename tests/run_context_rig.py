@@ -48,12 +48,8 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from tests.pattern_runs import (
-    ParallelReactOnAgent,
-    PromptChainOnAgent,
-    ReactOnAgent,
-    ReflexionOnAgent,
-)
+from fsm_llm.agents import Agent
+from tests.agent_reads import tool_calls
 
 #: keys that carry a wall clock, an id or a content hash: never part of a parity record
 _UNSTABLE_KEYS = frozenset(
@@ -332,16 +328,16 @@ def run_async(coro: Any) -> Any:
 
 
 def _agent_outcome(result: Any) -> dict[str, Any]:
-    """What an ``AgentResult`` says: answer, status, reasons, the tool trace and the iterations."""
+    """What a ``RunResult`` of an agent says: answer, status, reasons, the tool trace and the iterations."""
     return {
         "answer": result.answer,
         "status": result.status,
         "reason": result.reason,
-        "stop_reason": result.stop_reason,
+        "stop_reason": result.detail["stop_reason"],
         "success": result.success,
-        "tools": [[c.tool_name, c.parameters] for c in result.trace.tool_calls],
-        "iterations": result.trace.total_iterations,
-        "context_keys": sorted(result.final_context),
+        "tools": [[c.tool_name, c.parameters] for c in tool_calls(result)],
+        "iterations": result.detail["iterations_used"],
+        "context_keys": sorted(result.outputs),
     }
 
 
@@ -415,7 +411,7 @@ def _agent_case(
     mode: str = "run",
     clock: bool = False,
 ) -> dict[str, Any]:
-    """One agent case: ``build(model, event_log)`` makes the agent, ``mode`` is run, stream, arun."""
+    """One agent case: ``build(model, event_log)`` makes the agent, ``mode`` is run or arun."""
     models = _models()
 
     def body(log: Any) -> dict[str, Any]:
@@ -427,9 +423,7 @@ def _agent_case(
         try:
             with stand_in:
                 agent = build(double, log)
-                if mode == "stream":
-                    out["result"] = {"chunks": list(agent.run_stream(_TASK))}
-                elif mode == "arun":
+                if mode == "arun":
                     out["result"] = _agent_outcome(run_async(agent.arun(_TASK)))
                 else:
                     out["result"] = _agent_outcome(agent.run(_TASK))
@@ -443,63 +437,62 @@ def _agent_case(
 
 def agent_section(work_dir: Path) -> dict[str, Any]:
     """PG-agent: react, reflexion, a pattern file, parallel react, every stop path."""
-    from fsm_llm.agents.definitions import AgentConfig
     from tests import pattern_runs as pr
 
     def kw(model: Any, log: Any, **over: Any) -> dict[str, Any]:
         return {
-            "config": pr._config(),
+            **pr._config(),
             "llm_interface": model,
             "event_log": log,
             **over,
         }
 
     def react(model: Any, log: Any) -> Any:
-        return ReactOnAgent(pr._tools(many=True), **kw(model, log))
+        return Agent("react", pr._tools(many=True), **kw(model, log))
 
     work_dir.mkdir(parents=True, exist_ok=True)
-    one = AgentConfig(max_iterations=1, model="mock-model")
-    timed = AgentConfig(max_iterations=5, model="mock-model", timeout_seconds=2.5)
+    one = {"max_iterations": 1}
+    timed = {"max_iterations": 5, "timeout_seconds": 2.5}
     cases: dict[str, dict[str, Any]] = {
         "react_ok": _agent_case(work_dir, "react_ok", react),
         "react_arun": _agent_case(work_dir, "react_arun", react, mode="arun"),
         "reflexion_ok": _agent_case(
             work_dir,
             "reflexion_ok",
-            lambda m, log: ReflexionOnAgent(pr._tools(many=True), **kw(m, log)),
+            lambda m, log: Agent("reflexion", pr._tools(many=True), **kw(m, log)),
         ),
         "prompt_chain_ok": _agent_case(
             work_dir,
             "prompt_chain_ok",
-            lambda m, log: PromptChainOnAgent(pr._chain(), **kw(m, log)),
+            lambda m, log: Agent("prompt_chain", chain=pr._chain(), **kw(m, log)),
         ),
         "parallel_react_ok": _agent_case(
             work_dir,
             "parallel_react_ok",
-            lambda m, log: ParallelReactOnAgent(pr._tools(many=True), **kw(m, log)),
+            lambda m, log: Agent("parallel_react", pr._tools(many=True), **kw(m, log)),
         ),
         "react_max_iterations": _agent_case(
             work_dir,
             "react_max_iterations",
-            lambda m, log: ReactOnAgent(pr._tools(), **kw(m, log, config=one)),
+            lambda m, log: Agent("react", pr._tools(), **kw(m, log, **one)),
             model="never_done",
         ),
         "react_timeout": _agent_case(
             work_dir,
             "react_timeout",
-            lambda m, log: ReactOnAgent(pr._tools(), **kw(m, log, config=timed)),
+            lambda m, log: Agent("react", pr._tools(), **kw(m, log, **timed)),
             model="never_done",
             clock=True,
         ),
         "react_tool_error": _agent_case(
             work_dir,
             "react_tool_error",
-            lambda m, log: ReactOnAgent(_failing_tools(), **kw(m, log)),
+            lambda m, log: Agent("react", _failing_tools(), **kw(m, log)),
         ),
         "react_flagged_no_hitl": _agent_case(
             work_dir,
             "react_flagged_no_hitl",
-            lambda m, log: ReactOnAgent(pr._tools(flagged=True), **kw(m, log)),
+            lambda m, log: Agent("react", pr._tools(flagged=True), **kw(m, log)),
         ),
         "react_cut_reply": _agent_case(work_dir, "react_cut_reply", react, model="cut"),
     }

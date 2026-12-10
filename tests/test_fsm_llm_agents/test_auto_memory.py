@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 from fsm_llm.agents import (
-    AgentConfig,
+    Agent,
     SemanticMemoryStore,
     ToolRegistry,
     augment_task_with_memories,
     remember_interaction,
     tool,
 )
-from fsm_llm.agents.definitions import AgentResult, AgentTrace
-from fsm_llm.core.codes import Status
-from tests.pattern_runs import AutoMemoryOnAgent
 
 
 def _fake_embed(text: str) -> list[float]:
@@ -76,43 +73,6 @@ class TestHelpers:
 
 
 class TestAutoMemoryReactAgent:
-    def _agent(self, monkeypatch, store, **kw):
-        agent = AutoMemoryOnAgent(
-            tools=_registry(),
-            config=AgentConfig(model="mock/model"),
-            memory=store,
-            **kw,
-        )
-        captured = {}
-
-        def fake_run(self, task, initial_context=None, handlers=None):
-            captured["task"] = task
-            return AgentResult(
-                answer="Python",
-                status=Status.OK,
-                trace=AgentTrace(tool_calls=[], total_iterations=1),
-            )
-
-        # Patch the inner attempt the hook chain wraps (D-032).
-        monkeypatch.setattr(
-            "fsm_llm.agents.pattern_agent.PatternAgent._run_loop", fake_run
-        )
-        return agent, captured
-
     def test_defaults_to_semantic_store(self):
-        agent = AutoMemoryOnAgent(
-            tools=_registry(), config=AgentConfig(model="mock/model")
-        )
-        assert isinstance(agent.memory, SemanticMemoryStore)
-
-    def _patch_fail(self, monkeypatch):
-        def fake_run(self, task, initial_context=None, handlers=None):
-            return AgentResult(
-                answer="garbage",
-                status=Status.FAILED,
-                trace=AgentTrace(tool_calls=[], total_iterations=1),
-            )
-
-        monkeypatch.setattr(
-            "fsm_llm.agents.pattern_agent.PatternAgent._run_loop", fake_run
-        )
+        agent = Agent("auto_memory", _registry(), model="mock/model")
+        assert isinstance(agent._callables["memory"], SemanticMemoryStore)

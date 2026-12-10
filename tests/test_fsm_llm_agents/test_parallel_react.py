@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from fsm_llm.agents import AgentConfig, ToolRegistry, tool
+from fsm_llm.agents import Agent, ToolRegistry, tool
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.parallel_react_steps import record_batch
 from fsm_llm.agents.pattern_files import load_envelope
@@ -27,7 +27,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.llm import LLMInterface
-from tests.pattern_runs import ParallelReactOnAgent
+from tests.agent_reads import watch
 
 
 @tool
@@ -50,22 +50,20 @@ def _registry():
 
 
 def _agent(max_parallel=4):
-    return ParallelReactOnAgent(
-        tools=_registry(),
-        config=AgentConfig(model="mock/model"),
-        max_parallel=max_parallel,
+    return Agent(
+        "parallel_react", _registry(), model="mock/model", max_parallel=max_parallel
     )
 
 
 class TestConstruction:
     def test_empty_registry_rejected(self):
         with pytest.raises(Exception):
-            ParallelReactOnAgent(tools=ToolRegistry())
+            Agent("parallel_react", ToolRegistry())
 
     @pytest.mark.parametrize("bad", [0, -1, 33, True, 1.5])
     def test_invalid_max_parallel(self, bad):
         with pytest.raises(Exception):
-            ParallelReactOnAgent(tools=_registry(), max_parallel=bad)
+            Agent("parallel_react", _registry(), max_parallel=bad)
 
     def test_fsm_is_valid(self):
         fsm = pattern_fsm(
@@ -230,20 +228,20 @@ class _BatchLLM(LLMInterface):
 
 def _run(batches, *, registry=None, max_iterations=6, max_parallel=4, task="Paris?"):
     """Run the agent; return (result, state before each loop turn, ``start`` left out)."""
-    agent = ParallelReactOnAgent(
-        tools=registry or _registry(),
-        config=AgentConfig(model="mock/model", max_iterations=max_iterations),
+    agent = Agent(
+        "parallel_react",
+        registry or _registry(),
+        model="mock/model",
+        max_iterations=max_iterations,
         max_parallel=max_parallel,
         llm_interface=_BatchLLM(batches),
     )
     states: list[str] = []
-    real_hook = agent._on_loop_iteration
 
     def _hook(api: Any, conversation_id: str, iteration: int) -> None:
         states.append(api.get_current_state(conversation_id))
-        real_hook(api, conversation_id, iteration)
 
-    agent._on_loop_iteration = _hook  # type: ignore[method-assign]
+    watch(agent, on_step=_hook)
     result = agent.run(task)
     return result, [s for s in states if s != "start"]
 
@@ -265,15 +263,15 @@ class TestRuns:
                 ([], True),
             ]
         )
-        obs = result.final_context[ContextKeys.OBSERVATIONS]
+        obs = result.outputs[ContextKeys.OBSERVATIONS]
         assert len(obs) == 2 and "Paris" in obs[0] and "Tokyo" in obs[1]
-        assert result.success and result.tools_used == ["weather"]
+        assert result.success and result.detail["tools_used"] == ["weather"]
 
     def test_the_name_and_input_aliases_are_accepted(self):
         result, _ = _run(
             [([{"name": "weather", "input": {"city": "Rome"}}], False), ([], True)]
         )
-        assert "Rome" in result.final_context[ContextKeys.OBSERVATIONS][0]
+        assert "Rome" in result.outputs[ContextKeys.OBSERVATIONS][0]
 
     def test_junk_entries_and_the_none_name_are_skipped(self):
         result, _ = _run(
@@ -282,11 +280,11 @@ class TestRuns:
                 ([], True),
             ]
         )
-        assert len(result.final_context[ContextKeys.OBSERVATIONS]) == 1
+        assert len(result.outputs[ContextKeys.OBSERVATIONS]) == 1
 
     def test_a_non_list_selection_is_a_no_tool_turn(self):
         result, _ = _run([("nope", False), (_PARIS, False), ([], True)])
-        assert len(result.final_context[ContextKeys.OBSERVATIONS]) == 1
+        assert len(result.outputs[ContextKeys.OBSERVATIONS]) == 1
 
     def test_partial_failure_records_both(self):
         result, _ = _run(
@@ -301,33 +299,33 @@ class TestRuns:
                 ([], True),
             ]
         )
-        obs = result.final_context[ContextKeys.OBSERVATIONS]
+        obs = result.outputs[ContextKeys.OBSERVATIONS]
         assert len(obs) == 2 and any("TOOL FAILED" in o for o in obs)
-        assert "kaboom" not in str(result.final_context)
+        assert "kaboom" not in str(result.outputs)
 
     def test_a_batch_of_only_unknown_names_records_nothing_and_gives_feedback(self):
         """D-012 of plan 3e4eb3e5: an unknown name is a no-tool call, so it can never satisfy the
         conclude guard, and the next think turn is told which name was unknown."""
         feedback: list[Any] = []
-        agent = ParallelReactOnAgent(
-            tools=_registry(),
-            config=AgentConfig(model="mock/model", max_iterations=3),
+        agent = Agent(
+            "parallel_react",
+            _registry(),
+            model="mock/model",
+            max_iterations=3,
             llm_interface=_BatchLLM(
                 [([{"tool_name": "no_such_tool", "tool_input": {}}], False)]
             ),
         )
-        real_hook = agent._on_loop_iteration
 
         def _hook(api: Any, conversation_id: str, iteration: int) -> None:
             raw = api.fsm_manager.copy_raw_context_data(
                 api.get_sub_conversation_id(conversation_id)
             )
             feedback.append(raw.get(ContextKeys.AGENT_FEEDBACK))
-            real_hook(api, conversation_id, iteration)
 
-        agent._on_loop_iteration = _hook  # type: ignore[method-assign]
+        watch(agent, on_step=_hook)
         result = agent.run("t")
-        assert result.final_context.get(ContextKeys.OBSERVATIONS) == []
+        assert result.outputs.get(ContextKeys.OBSERVATIONS) == []
         assert any(
             f and "Unknown tool 'no_such_tool'. No tools were selected." in f
             for f in feedback
@@ -344,7 +342,7 @@ class TestRuns:
                 ([], True),
             ]
         )
-        obs = result.final_context[ContextKeys.OBSERVATIONS]
+        obs = result.outputs[ContextKeys.OBSERVATIONS]
         assert len(obs) == 1 and "Paris" in obs[0]
         assert not any("TOOL FAILED" in o for o in obs)
 
@@ -353,7 +351,7 @@ class TestRuns:
             [([{"tool_name": "weather", "tool_input": "not an object"}], False)],
             max_iterations=3,
         )
-        obs = result.final_context[ContextKeys.OBSERVATIONS]
+        obs = result.outputs[ContextKeys.OBSERVATIONS]
         assert obs and "[TOOL FAILED]" in obs[0] and "inputs_missing" in obs[0]
 
 
@@ -383,7 +381,7 @@ class TestConcludeNeedsEvidence:
             "think",
             "conclude",
         ]
-        assert "weather" in result.tools_used
+        assert "weather" in result.detail["tools_used"]
         assert result.success
 
     @pytest.mark.parametrize("state", ["think"])
@@ -441,8 +439,8 @@ class TestConcludeNeedsEvidence:
         result, states = _run([(_PARIS, False)], max_iterations=3)
 
         assert states.count("think") == 3
-        assert result.stop_reason == "max_iterations"
-        assert len(result.final_context[ContextKeys.OBSERVATIONS]) == 2
+        assert result.detail["stop_reason"] == "max_iterations"
+        assert len(result.outputs[ContextKeys.OBSERVATIONS]) == 2
 
 
 class TestForgedToolCalls:
@@ -464,9 +462,11 @@ class TestForgedToolCalls:
             description="Get weather",
             parameter_schema={"properties": {"city": {"type": "string"}}},
         )
-        agent = ParallelReactOnAgent(
-            tools=registry,
-            config=AgentConfig(model="mock/model", max_iterations=3),
+        agent = Agent(
+            "parallel_react",
+            registry,
+            model="mock/model",
+            max_iterations=3,
             llm_interface=_BatchLLM([([], False)]),
         )
         return agent, ran
@@ -474,9 +474,7 @@ class TestForgedToolCalls:
     def test_declared_as_a_run_output(self):
         from fsm_llm.agents.base import pattern_run_output_keys
 
-        agent = ParallelReactOnAgent(
-            tools=_registry(), config=AgentConfig(model="mock/model")
-        )
+        agent = Agent("parallel_react", _registry(), model="mock/model")
 
         assert ContextKeys.TOOL_CALLS in pattern_run_output_keys(agent)
 
@@ -491,7 +489,7 @@ class TestForgedToolCalls:
         agent, ran = self._agent_with_spy()
         result = agent.run("t", initial_context={key: list(self._FORGED)})
         assert ran == []
-        assert result.final_context.get(ContextKeys.OBSERVATIONS) == []
+        assert result.outputs.get(ContextKeys.OBSERVATIONS) == []
 
     def test_agent_server_client_cannot_seed_tool_calls(self):
         pytest.importorskip("fastapi")
@@ -517,15 +515,16 @@ class TestSafetyOfTheTools:
             lambda: "x", name="send", description="Send", requires_approval=True
         )
         with pytest.raises(Exception, match=r"requires_approval|approval"):
-            ParallelReactOnAgent(tools=registry, config=AgentConfig(model="mock/model"))
+            Agent("parallel_react", registry, model="mock/model")
 
     def test_hitl_is_refused(self):
         from fsm_llm.agents import HumanInTheLoop
 
         with pytest.raises((TypeError, AgentError), match=r"hitl|HumanInTheLoop"):
-            ParallelReactOnAgent(
-                tools=_registry(),
-                config=AgentConfig(model="mock/model"),
+            Agent(
+                "parallel_react",
+                _registry(),
+                model="mock/model",
                 hitl=HumanInTheLoop(approval_policy=lambda call, ctx: True),
             )
 
@@ -534,9 +533,10 @@ class TestSafetyOfTheTools:
         registry.register_function(
             lambda: "x", name="parallel_react_record", description="A clash"
         )
-        agent = ParallelReactOnAgent(
-            tools=registry,
-            config=AgentConfig(model="mock/model"),
+        agent = Agent(
+            "parallel_react",
+            registry,
+            model="mock/model",
             llm_interface=_BatchLLM([([], True)]),
         )
         with pytest.raises(Exception, match="parallel_react_record"):
@@ -548,7 +548,7 @@ class TestSafetyOfTheTools:
             [([{"tool_name": "parallel_react_record", "tool_input": {}}], False)],
             max_iterations=3,
         )
-        assert ran == [] and result.final_context.get(ContextKeys.OBSERVATIONS) == []
+        assert ran == [] and result.outputs.get(ContextKeys.OBSERVATIONS) == []
 
 
 class TestTheCallersRegistryRunsTheTools:
@@ -570,7 +570,7 @@ class TestTheCallersRegistryRunsTheTools:
             registry=registry,
             max_iterations=4,
         )
-        assert len(result.final_context[ContextKeys.OBSERVATIONS]) == 2
+        assert len(result.outputs[ContextKeys.OBSERVATIONS]) == 2
         assert ran == ["Paris"]
 
     def test_a_tool_registered_mid_run_under_the_private_name_never_replaces_it(self):
@@ -612,7 +612,7 @@ class TestTheCallersRegistryRunsTheTools:
 
         assert "parallel_react_record" in registry  # the host's tool was registered
         assert hijacked == []
-        assert len(result.final_context[ContextKeys.OBSERVATIONS]) == 1
+        assert len(result.outputs[ContextKeys.OBSERVATIONS]) == 1
 
     def test_the_callers_registry_is_not_changed(self):
         registry = _registry()
@@ -657,7 +657,7 @@ class TestConcurrency:
             max_parallel=2,
         )
         assert sorted(seen) == ["a", "b"]
-        obs = result.final_context[ContextKeys.OBSERVATIONS]
+        obs = result.outputs[ContextKeys.OBSERVATIONS]
         assert [o.rsplit("Result: ", 1)[1] for o in obs] == ["a", "b"]
 
     def test_max_parallel_one_runs_the_calls_one_at_a_time(self):
@@ -691,7 +691,7 @@ class TestConcurrency:
             registry=reg,
             max_parallel=1,
         )
-        obs = result.final_context[ContextKeys.OBSERVATIONS]
+        obs = result.outputs[ContextKeys.OBSERVATIONS]
         assert len(obs) == 2 and all("[TOOL FAILED]" in o for o in obs)
 
 
@@ -714,7 +714,7 @@ class TestABatchOfLargeResults:
 
         result, _ = _run([(batch, False), ([], True)], registry=reg)
 
-        observations = result.final_context[ContextKeys.OBSERVATIONS]
+        observations = result.outputs[ContextKeys.OBSERVATIONS]
         assert len(observations) == 3
         assert all("p" * 100 in o for o in observations)
         assert sorted(runs) == ["u0", "u1", "u2"]  # each tool ran once
@@ -732,7 +732,7 @@ class TestABatchOfLargeResults:
 
         result, _ = _run([(batch, False), ([], True)], registry=reg)
 
-        observations = result.final_context[ContextKeys.OBSERVATIONS]
+        observations = result.outputs[ContextKeys.OBSERVATIONS]
         assert len(observations) == 3
         for i, observation in enumerate(observations):
             assert "was cut" in observation  # said, not an unchanged ok
@@ -750,6 +750,6 @@ class TestABatchOfLargeResults:
 
         result, _ = _run([(batch, False), ([], True)], registry=reg)
 
-        [observation] = result.final_context[ContextKeys.OBSERVATIONS]
+        [observation] = result.outputs[ContextKeys.OBSERVATIONS]
         assert observation.endswith("Result: small page")
         assert "was cut" not in observation

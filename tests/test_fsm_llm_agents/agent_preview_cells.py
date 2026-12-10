@@ -274,16 +274,12 @@ def compute_g2(old_way: bool = False) -> dict[str, Any]:
     gone from the tree (plan f2de25c6 step 7.1), so only the run that writes the golden from a ``git archive`` of
     the parent asks for it."""
     from fsm_llm.agents import create_agent
-    from fsm_llm.agents.definitions import AgentConfig
-
-    def config() -> Any:
-        return AgentConfig(model="stub/double", max_iterations=4)
 
     old: dict[str, Any] = {}
     new: dict[str, Any] = {}
     for name, pattern in OLD_TYPES.items():
         tools = name in OLD_TOOL_BASED
-        kwargs = {"config": config(), "llm_interface": _llm()}
+        kwargs = {"model": "stub/double", "max_iterations": 4, "llm_interface": _llm()}
         if tools:
             kwargs["tools"] = stub_registry()
         if old_way:

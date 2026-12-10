@@ -21,7 +21,6 @@ import pytest
 from fsm_llm.agents import Agent, run_guards
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.definitions import AgentConfig, AgentResult
 from fsm_llm.agents.exceptions import AgentTimeoutError
 from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
 from fsm_llm.agents.pattern_primitives import (
@@ -44,17 +43,18 @@ from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
 from tests import pattern_runs as runs
+from tests.agent_reads import fsm_for_run, tool_calls
 from tests.pattern_fsms import build_orchestrator_fsm
-from tests.pattern_runs import OrchestratorOnAgent, PatternFileOnAgent, ReflexionOnAgent
 
 
-def _worker(subtask: str) -> AgentResult:
-    return AgentResult(answer=f"did {subtask}", status=Status.OK)
+def _worker(subtask: str) -> RunResult:
+    return RunResult(answer=f"did {subtask}", status=Status.OK)
 
 
-def _agent(**kw: Any) -> OrchestratorOnAgent:
-    return OrchestratorOnAgent(
-        config=kw.pop("config", runs._config()),
+def _agent(**kw: Any) -> Agent:
+    return Agent(
+        "orchestrator",
+        **kw.pop("config", runs._config()),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
     )
@@ -94,16 +94,18 @@ def _run(
     """``(result or the raised error, the subtasks the workers got, the model)``."""
     calls: list[str] = []
 
-    def counted(subtask: str) -> AgentResult:
+    def counted(subtask: str) -> RunResult:
         calls.append(subtask)
         return worker(subtask)
 
     model = _Model(subtasks, collected)
     if budget is not None:
         kw["context"] = RunContext(budget=RunBudget(budget))
-    agent = OrchestratorOnAgent(
+    agent = Agent(
+        "orchestrator",
+        model="mock-model",
+        max_iterations=max_iterations,
         worker_factory=None if worker is None else counted,
-        config=AgentConfig(model="mock-model", max_iterations=max_iterations),
         llm_interface=model,
         **kw,
     )
@@ -125,11 +127,11 @@ class TestOrchestratorIsAPatternAgent:
     @pytest.mark.parametrize("bad", [0, -1, True, "3", 1.5])
     def test_a_cap_below_one_or_not_an_int_is_refused(self, bad):
         with pytest.raises(Exception, match="max_workers"):
-            OrchestratorOnAgent(max_workers=bad)
+            Agent("orchestrator", max_workers=bad)
 
     def test_hitl_stays_a_type_error_as_for_every_tool_less_pattern(self):
         with pytest.raises(TypeError, match="Agent does not accept"):
-            OrchestratorOnAgent(hitl=runs._hitl())
+            Agent("orchestrator", hitl=runs._hitl())
 
     def test_a_tool_flagged_during_the_run_is_still_no_business_of_the_run(self):
         agent = _agent(tools=runs._tools())
@@ -149,8 +151,8 @@ class TestOrchestratorIsAPatternAgent:
         # the builder takes the file's default `max_iterations`; a run takes the config's
         agent = _agent(config=runs._config(max_iterations=10))
 
-        fsm = agent._fsm_for_run(
-            "a task", {"hint": "x", "subtasks": ["a"], "worker_results": [1]}
+        fsm = fsm_for_run(
+            agent, "a task", {"hint": "x", "subtasks": ["a"], "worker_results": [1]}
         )
 
         assert fsm == build_orchestrator_fsm(("hint",))
@@ -158,18 +160,21 @@ class TestOrchestratorIsAPatternAgent:
         assert keys == ["task", "observations", "worker_results", "hint"]
 
     def test_the_react_loop_lists_every_caller_key_as_the_builders_did(self):
-        reflexion = ReflexionOnAgent(
-            runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
+        reflexion = Agent(
+            "reflexion",
+            runs._tools(),
+            **runs._config(),
+            llm_interface=runs.ScriptedModel(),
         )
 
-        fsm = reflexion._fsm_for_run("t", {"reflection": "r", "hint": "x"})
+        fsm = fsm_for_run(reflexion, "t", {"reflection": "r", "hint": "x"})
 
         keys = fsm["states"]["think"]["field_extractions"][0]["context_keys"]
         assert keys[-2:] == ["reflection", "hint"]
 
     def test_only_synthesize_speaks_and_no_handler_is_bound(self):
         # D-013 of plan 0068b055: an intermediate state makes no model call
-        states = _agent()._fsm_for_run("t", None)["states"]
+        states = fsm_for_run(_agent(), "t", None)["states"]
 
         assert [
             sid for sid, state in states.items() if state.get("response_instructions")
@@ -195,29 +200,29 @@ class TestTheDelegation:
         answer = _text(size)
 
         result, _, model = _run(
-            [["a"]], [True], lambda s: AgentResult(answer=answer, status=Status.OK)
+            [["a"]], [True], lambda s: RunResult(answer=answer, status=Status.OK)
         )
 
-        assert result.final_context["worker_results"][0]["answer"] == answer
+        assert result.outputs["worker_results"][0]["answer"] == answer
         sent = _requests(model, "extract_field")[1]["context"]["worker_results"]
         assert sent[0]["answer"] == answer
         assert answer in _requests(model)[0]["system_prompt"]
-        assert "value" not in result.final_context["call_result"]
+        assert "value" not in result.outputs["call_result"]
         assert "call_result" not in _requests(model)[0]["system_prompt"]
 
     def test_control_characters_survive(self):
         answer = '\x00\x01\x1f\n\t"\\' * 400
 
         result, _, _ = _run(
-            [["a"]], [True], lambda s: AgentResult(answer=answer, status=Status.OK)
+            [["a"]], [True], lambda s: RunResult(answer=answer, status=Status.OK)
         )
 
-        assert result.final_context["worker_results"][0]["answer"] == answer
+        assert result.outputs["worker_results"][0]["answer"] == answer
 
     def test_no_factory_stores_a_placeholder_per_subtask(self):
         result, _, _ = _run([["a", "b"]], [True], None)
 
-        entries = result.final_context["worker_results"]
+        entries = result.outputs["worker_results"]
         assert [e["answer"] for e in entries] == [
             "[Pending LLM processing: a]",
             "[Pending LLM processing: b]",
@@ -229,7 +234,7 @@ class TestTheDelegation:
         result, calls, model = _run([subtasks], [True])
 
         assert calls == [] and result.success is False
-        assert result.final_context["worker_results"] == []
+        assert result.outputs["worker_results"] == []
         assert result.answer == "Answer: ok" and len(_requests(model)) == 1
 
     @pytest.mark.parametrize(
@@ -251,11 +256,11 @@ class TestTheDelegation:
             [["a", "b", "c"], ["c", "d", "e", "f"]], [False, True], max_workers=2
         )
 
-        context = result.final_context
+        context = result.outputs
         assert calls == ["a", "b", "c", "d"]
         assert [r["subtask"] for r in context["worker_results"]] == calls
         assert context["skipped_subtasks"] == ["e", "f"]
-        assert result.trace.tool_calls[0].tool_name == "delegate"
+        assert tool_calls(result)[0].tool_name == "delegate"
         assert [t["subtasks_skipped"] for t in context["agent_trace"]] == [1, 2]
         assert "subtasks" not in context and "worker_delegation" not in context
 
@@ -267,44 +272,44 @@ class TestTheDelegation:
         result, calls, model = _run([["a"]], [False], max_iterations=max_iterations)
 
         asked = [q["field_name"] for q in _requests(model, "extract_field")]
-        context = result.final_context
+        context = result.outputs
         assert len(calls) == rounds and result.success is True
         assert asked.count("all_collected") == rounds - 1
-        assert result.trace.total_iterations == iterations
+        assert result.detail["iterations_used"] == iterations
         assert context["all_collected"] is context["should_terminate"] is True
         assert context["max_iterations_reached"] is False
 
     def test_the_last_iteration_below_the_limit_ends_flagged_as_before(self):
         result, _, _ = _run([["a"]], [True], max_iterations=4)
 
-        assert result.final_context["should_terminate"] is True
+        assert result.outputs["should_terminate"] is True
         result, _, _ = _run([["a"]], [True], max_iterations=5)
-        assert "should_terminate" not in result.final_context
+        assert "should_terminate" not in result.outputs
 
     def test_a_first_decomposition_with_nothing_counts_one_iteration(self):
         result, _, _ = _run([None], [True])
 
-        assert result.trace.total_iterations == 1
+        assert result.detail["iterations_used"] == 1
 
     def test_a_nested_orchestrator_inside_a_worker(self):
-        def nested(subtask: str) -> AgentResult:
+        def nested(subtask: str) -> RunResult:
             inner, calls, _ = _run([["i1", "i2"]], [True])
             assert calls == ["i1", "i2"]
-            return AgentResult(answer=f"inner {subtask}", status=inner.status)
+            return RunResult(answer=f"inner {subtask}", status=inner.status)
 
         result, calls, _ = _run([["a", "b"]], [True], nested)
 
         assert calls == ["a", "b"] and result.success is True
-        assert result.final_context["worker_results"][1]["answer"] == "inner b"
+        assert result.outputs["worker_results"][1]["answer"] == "inner b"
 
     def test_a_handler_timeout_ends_the_run_without_running_a_worker_again(self):
-        def slow(subtask: str) -> AgentResult:
+        def slow(subtask: str) -> RunResult:
             time.sleep(0.5)
             return _worker(subtask)
 
         result, calls, model = _run([["a"]], [False], slow, handler_timeout=0.1)
 
-        assert calls == ["a"] and result.stop_reason.value == "no_result"
+        assert calls == ["a"] and result.detail["stop_reason"] == "no_result"
         assert [q["field_name"] for q in _requests(model, "extract_field")] == [
             "subtasks"
         ]
@@ -312,7 +317,7 @@ class TestTheDelegation:
     def test_an_abandoned_round_starts_no_further_worker(self):
         release = threading.Event()
 
-        def blocked(subtask: str) -> AgentResult:
+        def blocked(subtask: str) -> RunResult:
             release.wait(10)
             return _worker(subtask)
 
@@ -325,7 +330,7 @@ class TestTheDelegation:
             if thread.name == f"fsm-llm-tool-{DELEGATE_TOOL}":
                 thread.join(10)
 
-        assert result.stop_reason.value == "no_result" and calls == ["a"]
+        assert result.detail["stop_reason"] == "no_result" and calls == ["a"]
 
 
 class TestTheWorkerToolIsPrivate:
@@ -371,25 +376,25 @@ class TestTheWorkerToolIsPrivate:
 
         result, _, model = _run([["a"]], [True], None, context=forged)
 
-        context = result.final_context
+        context = result.outputs
         assert [r["subtask"] for r in context["worker_results"]] == ["a"]
         assert context["skipped_subtasks"] == [] and context["hint"] == "kept"
         assert result.success is False and "forced_stop_reason" not in context
         assert len(_requests(model, "extract_field")) == 2
 
 
-def _timeout_worker(subtask: str) -> AgentResult:
+def _timeout_worker(subtask: str) -> RunResult:
     raise AgentTimeoutError(1.0)
 
 
 class TestTheRunReRaisesAWorkersEndOfRun:
     def test_any_other_worker_error_is_a_failed_result_and_the_run_ends(self):
-        def worker(subtask: str) -> AgentResult:
+        def worker(subtask: str) -> RunResult:
             raise ValueError("boom")
 
         result = _agent(worker_factory=worker).run("go")
 
-        entries = result.final_context[ContextKeys.WORKER_RESULTS]
+        entries = result.outputs[ContextKeys.WORKER_RESULTS]
         assert entries and all(e["success"] is False for e in entries)
         assert "Worker error: boom" in entries[0]["answer"]
         assert result.success is False
@@ -397,7 +402,7 @@ class TestTheRunReRaisesAWorkersEndOfRun:
     def test_a_run_that_succeeds_with_a_worker_reports_it(self):
         result = _agent(worker_factory=_worker).run("go")
 
-        assert result.final_context[ContextKeys.WORKER_RESULTS][0]["success"] is True
+        assert result.outputs[ContextKeys.WORKER_RESULTS][0]["success"] is True
         assert result.success is True
 
 
@@ -414,30 +419,12 @@ def _envelope(doc: dict[str, Any]) -> PatternEnvelope:
     return envelope
 
 
-def _hooked(
-    monkeypatch, events: list[str], hooks: dict[str, Any]
-) -> PatternFileOnAgent:
-    """A PatternAgent over the orchestrator file with *hooks* (name -> callable) bound, in order."""
-    for name, call in hooks.items():
-        monkeypatch.setitem(HANDLERS._objects, name, lambda ctx, binding, c=call: c)
-
-    def loop(self: Any, *args: Any, **kwargs: Any) -> AgentResult:
-        events.append("loop")
-        return AgentResult(answer="ok", status=Status.OK)
-
-    monkeypatch.setattr(PatternFileOnAgent, "_standard_run", loop)
-    doc = _user_doc([{"hook": name, "at": "after_run"} for name in hooks])
-    return PatternFileOnAgent(
-        _envelope(doc), config=runs._config(), llm_interface=runs.ScriptedModel()
-    )
-
-
 class TestAfterRunHooks:
     def test_a_name_that_builds_no_callable_is_no_hook(self, monkeypatch):
         monkeypatch.setitem(HANDLERS._objects, "test.none", lambda ctx, binding: None)
-        agent = PatternFileOnAgent(
+        agent = Agent(
             _envelope(_user_doc([{"hook": "test.none", "at": "after_run"}])),
-            config=runs._config(),
+            **runs._config(),
             llm_interface=runs.ScriptedModel(),
         )
 
@@ -452,9 +439,9 @@ class TestAfterRunHooks:
             _envelope(doc)
 
     def test_an_unknown_hook_name_fails_the_run_closed(self):
-        agent = PatternFileOnAgent(
+        agent = Agent(
             _envelope(_user_doc([{"hook": "agents.nothing", "at": "after_run"}])),
-            config=runs._config(),
+            **runs._config(),
             llm_interface=runs.ScriptedModel(),
         )
 

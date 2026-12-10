@@ -20,8 +20,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from fsm_llm.agents import AgentConfig, ToolRegistry, tool
-from fsm_llm.agents.base import BaseAgent
+from fsm_llm.agents import Agent, ToolRegistry, tool
 from fsm_llm.agents.base.helpers import _output_response_format
 from fsm_llm.agents.constants import (
     ContextKeys,
@@ -29,7 +28,6 @@ from fsm_llm.agents.constants import (
     NativeFCStates,
     StopReason,
 )
-from fsm_llm.agents.definitions import AgentTrace
 from fsm_llm.agents.fsm_definitions.native_fc import (
     NATIVE_SYSTEM_PROMPT as _SYSTEM_PROMPT,
 )
@@ -40,8 +38,8 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.testing import final_reply
 from fsm_llm.tools import ToolCall, ToolResult
+from tests.agent_reads import run_outcome, tool_calls, trace_of
 from tests.conftest import bind_api_clock
-from tests.pattern_runs import NativeFcOnAgent
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
@@ -73,12 +71,12 @@ def _calls(*calls: tuple[str, dict[str, Any]], text: str | None = None) -> Any:
 _MALFORMED = CompletionResponse(kind="malformed")
 
 
-def _agent(
-    llm: Any, *, registry: ToolRegistry | None = None, **config: Any
-) -> NativeFcOnAgent:
-    return NativeFcOnAgent(
+def _agent(llm: Any, *, registry: ToolRegistry | None = None, **config: Any) -> Agent:
+    return Agent(
+        "native_fc",
         tools=registry or _registry(),
-        config=AgentConfig(model="mock/model", **config),
+        model="mock/model",
+        **config,
         llm_interface=llm,
     )
 
@@ -127,7 +125,7 @@ def _stub_provider(
 class TestConstruction:
     def test_empty_registry_rejected(self):
         with pytest.raises(AgentError, match="empty tool registry"):
-            NativeFcOnAgent(tools=ToolRegistry())
+            Agent("native_fc", ToolRegistry())
 
 
 class TestSystemPolicy:
@@ -147,11 +145,8 @@ class TestSystemPolicy:
         return llm.requests[0].messages
 
     def _agent(self, llm, **kwargs):
-        return NativeFcOnAgent(
-            tools=_registry(),
-            config=AgentConfig(model="mock/model"),
-            llm_interface=llm,
-            **kwargs,
+        return Agent(
+            "native_fc", _registry(), model="mock/model", llm_interface=llm, **kwargs
         )
 
     def test_no_policy_leaves_the_system_message_exactly_as_it_was(self):
@@ -221,20 +216,22 @@ class TestOutputResponseFormatHelper:
 class TestLoop:
     def test_direct_answer_no_tools(self):
         llm = _ScriptedLLM(final_reply("42"))
-        result = _agent(llm).run("what is the answer?")
+        agent = _agent(llm)
+        result = agent.run("what is the answer?")
         assert result.answer == "42"
         assert result.success is True
-        assert result.stop_reason == StopReason.ANSWERED
-        assert result.tools_used == []
+        assert result.detail["stop_reason"] == StopReason.ANSWERED
+        assert result.detail["tools_used"] == []
         assert len(llm.requests) == 1
 
     def test_single_tool_then_answer(self):
         llm = _ScriptedLLM(
             _calls(("weather", {"city": "Paris"})), final_reply("It's sunny in Paris.")
         )
-        result = _agent(llm).run("weather in Paris?")
+        agent = _agent(llm)
+        result = agent.run("weather in Paris?")
         assert result.answer == "It's sunny in Paris."
-        assert result.tools_used == ["weather"]
+        assert result.detail["tools_used"] == ["weather"]
         assert result.success
         tool_message = llm.requests[1].messages[-1]
         assert tool_message == {
@@ -248,8 +245,9 @@ class TestLoop:
             _calls(("weather", {"city": "Paris"}), ("weather", {"city": "Rome"})),
             final_reply("Done."),
         )
-        result = _agent(llm).run("compare weather")
-        assert [c.parameters for c in result.trace.tool_calls] == [
+        agent = _agent(llm)
+        result = agent.run("compare weather")
+        assert [c.parameters for c in tool_calls(result)] == [
             {"city": "Paris"},
             {"city": "Rome"},
         ]
@@ -257,13 +255,14 @@ class TestLoop:
 
     def test_max_iterations_exhausted(self):
         llm = _ScriptedLLM(*[_calls(("weather", {"city": "X"})) for _ in range(3)])
-        result = _agent(llm, max_iterations=3).run("loop")
+        agent = _agent(llm, max_iterations=3)
+        result = agent.run("loop")
         # No final answer; the tool calls still land in the trace. Whether that
         # counts as success is D-005's question, asserted in TestSuccessSignal.
         assert result.answer == ""
-        assert len(result.trace.tool_calls) == 3
+        assert len(tool_calls(result)) == 3
         assert len(llm.requests) == 3
-        assert result.iterations_used == 3
+        assert result.detail["iterations_used"] == 3
 
     def test_uses_get_json_schemas(self):
         llm = _ScriptedLLM(final_reply("ok"))
@@ -284,24 +283,27 @@ class TestSuccessSignal:
 
     def test_tool_calls_without_a_final_answer_are_not_success(self):
         llm = _ScriptedLLM(_calls(("weather", {"city": "Oslo"})), final_reply(""))
-        result = _agent(llm).run("q")
-        assert result.tools_used == ["weather"]
+        agent = _agent(llm)
+        result = agent.run("q")
+        assert result.detail["tools_used"] == ["weather"]
         assert result.answer == ""
         assert result.success is False
-        assert result.stop_reason == StopReason.NO_RESULT
+        assert result.detail["stop_reason"] == StopReason.NO_RESULT
 
     def test_exhausted_max_iterations_is_not_success(self):
         llm = _ScriptedLLM(*[_calls(("weather", {"city": "X"})) for _ in range(3)])
-        result = _agent(llm, max_iterations=3).run("loop")
-        assert len(result.trace.tool_calls) == 3
+        agent = _agent(llm, max_iterations=3)
+        result = agent.run("loop")
+        assert len(tool_calls(result)) == 3
         assert result.success is False
-        assert result.stop_reason == StopReason.MAX_ITERATIONS
+        assert result.detail["stop_reason"] == StopReason.MAX_ITERATIONS
 
     def test_final_answer_after_tool_use_is_success(self):
         llm = _ScriptedLLM(
             _calls(("weather", {"city": "Oslo"})), final_reply("It is sunny.")
         )
-        result = _agent(llm).run("q")
+        agent = _agent(llm)
+        result = agent.run("q")
         assert result.answer == "It is sunny."
         assert result.success is True
 
@@ -314,24 +316,27 @@ class TestTerminalConstrainedDecoding:
 
     def test_does_not_fire_without_an_output_schema(self):
         llm = _ScriptedLLM(final_reply("just prose"))
-        result = _agent(llm).run("q")
+        agent = _agent(llm)
+        result = agent.run("q")
         assert len(llm.requests) == 1
         assert result.answer == "just prose"
 
     def test_does_not_fire_when_the_answer_already_parses(self):
         llm = _ScriptedLLM(final_reply(_VALID_PAYLOAD))
-        result = _agent(llm, output_schema=_Answer).run("q")
+        agent = _agent(llm, output_schema=_Answer)
+        result = agent.run("q")
         assert len(llm.requests) == 1
-        assert result.structured_output.findings_count == 3
+        assert agent.parsed(result).findings_count == 3
 
     def test_fires_once_when_the_answer_does_not_parse(self):
         llm = _ScriptedLLM(
             final_reply("I looked at three files."), final_reply(_VALID_PAYLOAD)
         )
-        result = _agent(llm, output_schema=_Answer).run("q")
+        agent = _agent(llm, output_schema=_Answer)
+        result = agent.run("q")
         # EXACTLY one repair attempt: no retry loop.
         assert len(llm.requests) == 2
-        assert result.structured_output.findings_count == 3
+        assert agent.parsed(result).findings_count == 3
         assert result.answer == _VALID_PAYLOAD
         repair = llm.requests[1]
         assert repair.tools is None
@@ -347,28 +352,31 @@ class TestTerminalConstrainedDecoding:
             final_reply("It was sunny."),
             final_reply(_VALID_PAYLOAD),
         )
-        result = _agent(llm, output_schema=_Answer).run("q")
+        agent = _agent(llm, output_schema=_Answer)
+        result = agent.run("q")
         assert len(llm.requests) == 3
         roles = [m["role"] for m in llm.requests[2].messages]
         assert "tool" in roles
-        assert result.structured_output.needs_explore is False
+        assert agent.parsed(result).needs_explore is False
 
     def test_unparseable_repair_leaves_the_original_answer_intact(self):
         llm = _ScriptedLLM(
             final_reply("a perfectly usable prose answer"),
             final_reply("still not JSON"),
         )
-        result = _agent(llm, output_schema=_Answer).run("q")
+        agent = _agent(llm, output_schema=_Answer)
+        result = agent.run("q")
         assert len(llm.requests) == 2
         assert result.answer == "a perfectly usable prose answer"
-        assert result.structured_output is None
+        assert agent.parsed(result) is None
         assert result.success is True
 
     def test_repair_can_rescue_an_empty_final_answer(self):
         """The measured live failure: Ollama returns empty content on the final
         turn. Success is decided AFTER the repair, so the rescue counts."""
         llm = _ScriptedLLM(final_reply(""), final_reply(_VALID_PAYLOAD))
-        result = _agent(llm, output_schema=_Answer).run("q")
+        agent = _agent(llm, output_schema=_Answer)
+        result = agent.run("q")
         assert result.answer == _VALID_PAYLOAD
         assert result.success is True
 
@@ -380,10 +388,11 @@ class TestTerminalConstrainedDecoding:
             _calls(("weather", {"city": "X"})),
             final_reply(_VALID_PAYLOAD),
         )
-        result = _agent(llm, output_schema=_Answer, max_iterations=2).run("loop")
-        assert result.structured_output.findings_count == 3
+        agent = _agent(llm, output_schema=_Answer, max_iterations=2)
+        result = agent.run("loop")
+        assert agent.parsed(result).findings_count == 3
         assert result.success is False
-        assert result.stop_reason == StopReason.MAX_ITERATIONS
+        assert result.detail["stop_reason"] == StopReason.MAX_ITERATIONS
 
 
 class TestForcedFinalTool:
@@ -409,9 +418,8 @@ class TestForcedFinalTool:
             final_reply("here is my prose answer"),
             _calls(("weather", {"city": "Paris"})),
         )
-        result = _agent(llm, registry=reg, force_final_tool="weather").run(
-            "explore the tree"
-        )
+        agent = _agent(llm, registry=reg, force_final_tool="weather")
+        result = agent.run("explore the tree")
 
         # One loop turn + exactly one forced turn.
         assert len(llm.requests) == 2
@@ -422,15 +430,16 @@ class TestForcedFinalTool:
         }
         assert forced.response_format is None
         assert executed == ["weather"]
-        assert [c.tool_name for c in result.trace.tool_calls] == ["weather"]
+        assert [c.tool_name for c in tool_calls(result)] == ["weather"]
         assert result.answer == "here is my prose answer"
 
     def test_default_off_issues_no_forced_turn(self):
         llm = _ScriptedLLM(final_reply("prose answer"))
-        result = _agent(llm).run("q")
+        agent = _agent(llm)
+        result = agent.run("q")
 
         assert len(llm.requests) == 1
-        assert result.trace.tool_calls == []
+        assert tool_calls(result) == []
 
     def test_forced_turn_fires_exactly_once(self):
         llm = _ScriptedLLM(final_reply("prose"), _calls(("weather", {"city": "X"})))
@@ -442,25 +451,28 @@ class TestForcedFinalTool:
 
     def test_malformed_forced_turn_is_absorbed(self):
         llm = _ScriptedLLM(final_reply("prose"), _MALFORMED)
-        result = _agent(llm, force_final_tool="weather").run("q")
+        agent = _agent(llm, force_final_tool="weather")
+        result = agent.run("q")
 
         assert result.answer == "prose"
-        assert [c.tool_name for c in result.trace.tool_calls] == []
+        assert [c.tool_name for c in tool_calls(result)] == []
         assert result.success is True
 
     def test_forced_turn_skipped_when_tool_already_called(self):
         llm = _ScriptedLLM(_calls(("weather", {"city": "Paris"})), final_reply("done"))
-        result = _agent(llm, force_final_tool="weather", max_iterations=3).run("q")
+        agent = _agent(llm, force_final_tool="weather", max_iterations=3)
+        result = agent.run("q")
 
         assert len(llm.requests) == 2
-        assert [c.tool_name for c in result.trace.tool_calls] == ["weather"]
+        assert [c.tool_name for c in tool_calls(result)] == ["weather"]
 
     def test_forced_turn_skipped_when_tool_absent_from_registry(self):
         llm = _ScriptedLLM(final_reply("prose"))
-        result = _agent(llm, force_final_tool="not_a_tool").run("q")
+        agent = _agent(llm, force_final_tool="not_a_tool")
+        result = agent.run("q")
 
         assert len(llm.requests) == 1
-        assert result.trace.tool_calls == []
+        assert tool_calls(result) == []
 
 
 class TestMalformedToolCallDegrades:
@@ -475,27 +487,30 @@ class TestMalformedToolCallDegrades:
             _calls(("weather", {"city": "Oslo"}), text="checking the weather"),
             _MALFORMED,
         )
-        result = _agent(llm, max_iterations=6).run("q")
+        agent = _agent(llm, max_iterations=6)
+        result = agent.run("q")
 
-        assert [c.tool_name for c in result.trace.tool_calls] == ["weather"]
+        assert [c.tool_name for c in tool_calls(result)] == ["weather"]
         assert result.success is False
-        assert result.stop_reason == StopReason.NO_RESULT
+        assert result.detail["stop_reason"] == StopReason.NO_RESULT
         assert len(llm.requests) == 2
 
     def test_the_repair_turn_still_runs_after_a_malformed_tool_turn(self):
         llm = _ScriptedLLM(_MALFORMED, final_reply(_VALID_PAYLOAD))
-        result = _agent(llm, output_schema=_Answer).run("q")
+        agent = _agent(llm, output_schema=_Answer)
+        result = agent.run("q")
 
         assert llm.requests[1].tools is None
-        assert result.structured_output.findings_count == 3
+        assert agent.parsed(result).findings_count == 3
         assert result.success is False  # the loop never concluded (D-005)
 
     def test_a_malformed_repair_turn_keeps_the_original_answer(self):
         llm = _ScriptedLLM(final_reply("a usable prose answer"), _MALFORMED)
-        result = _agent(llm, output_schema=_Answer).run("q")
+        agent = _agent(llm, output_schema=_Answer)
+        result = agent.run("q")
 
         assert result.answer == "a usable prose answer"
-        assert result.structured_output is None
+        assert agent.parsed(result) is None
         assert result.success is True
 
 
@@ -521,10 +536,8 @@ class TestMalformedArgumentsAreNotExecuted:
         return reg, invocations
 
     @staticmethod
-    def _agent(reg: ToolRegistry, **config: Any) -> NativeFcOnAgent:
-        return NativeFcOnAgent(
-            tools=reg, config=AgentConfig(model="mock/model", **config)
-        )
+    def _agent(reg: ToolRegistry, **config: Any) -> Agent:
+        return Agent("native_fc", tools=reg, model="mock/model", **config)
 
     @pytest.mark.parametrize("bad", ["{not json", "[1, 2]", '"text"', "null", 7, ["a"]])
     def test_turn_with_bad_arguments_runs_nothing(self, bad, monkeypatch):
@@ -534,7 +547,7 @@ class TestMalformedArgumentsAreNotExecuted:
         result = self._agent(reg, max_iterations=5).run("q")
 
         assert invocations == []
-        assert result.trace.tool_calls == []
+        assert tool_calls(result) == []
         # The loop ENDS (D-016), it does not retry the same turn.
         assert len(sent) == 1
         assert result.success is False
@@ -551,7 +564,7 @@ class TestMalformedArgumentsAreNotExecuted:
         result = self._agent(reg, max_iterations=5).run("q")
 
         assert invocations == [{"note": "one"}]
-        assert [c.parameters for c in result.trace.tool_calls] == [{"note": "one"}]
+        assert [c.parameters for c in tool_calls(result)] == [{"note": "one"}]
 
     @pytest.mark.parametrize("empty", ["", "  ", None, {}])
     def test_blank_arguments_still_mean_no_arguments(self, empty, monkeypatch):
@@ -576,7 +589,7 @@ class TestMalformedArgumentsAreNotExecuted:
         result = self._agent(reg, force_final_tool="ping").run("q")
 
         assert invocations == []
-        assert result.trace.tool_calls == []
+        assert tool_calls(result) == []
         assert result.answer == "prose answer"
 
 
@@ -600,7 +613,8 @@ class TestRunsOnCore:
             final_reply("Sunny."),
             final_reply(_VALID_PAYLOAD),
         )
-        result = _agent(llm, output_schema=_Answer).run("q")
+        agent = _agent(llm, output_schema=_Answer)
+        result = agent.run("q")
 
         assert len(llm.requests) == 3
         assert llm.other_calls == []
@@ -611,9 +625,7 @@ class TestRunsOnCore:
         default). Parent: no ``timeout`` key (no bound on a hung provider)."""
         sent = _stub_provider(monkeypatch, _provider_reply("done"))
 
-        NativeFcOnAgent(tools=_registry(), config=AgentConfig(model="mock/model")).run(
-            "q"
-        )
+        Agent("native_fc", _registry(), model="mock/model").run("q")
 
         assert sent[0]["timeout"] == 120.0
 
@@ -622,7 +634,8 @@ class TestRunsOnCore:
         (parent: ignored, ``final_context == {"task": task}``); run outputs
         and the pattern's own keys are stripped, and the model never sees it."""
         llm = _ScriptedLLM(final_reply("real answer"))
-        result = _agent(llm).run(
+        agent = _agent(llm)
+        result = agent.run(
             "q",
             initial_context={
                 "domain": "weather",
@@ -632,10 +645,13 @@ class TestRunsOnCore:
             },
         )
 
-        assert result.final_context["domain"] == "weather"
-        assert ContextKeys.FINAL_ANSWER not in result.final_context
+        assert result.outputs["domain"] == "weather"
+        assert ContextKeys.FINAL_ANSWER not in result.outputs
         assert result.answer == "real answer"
-        assert (result.success, result.stop_reason) == (True, StopReason.ANSWERED)
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            StopReason.ANSWERED,
+        )
         assert "PWNED" not in json.dumps(llm.requests[0].messages)
         assert "weather" not in json.dumps(llm.requests[0].messages)
 
@@ -652,17 +668,19 @@ class TestRunsOnCore:
             lambda text: f"saved {text}", name="write_note", description="Save."
         )
 
-        result = _agent(
+        agent = _agent(
             llm,
             registry=registry,
             max_iterations=max_iterations,
             force_final_tool="write_note",
             output_schema=_Answer,
-        ).run("q")
+        )
+
+        result = agent.run("q")
 
         assert llm.replies == []
-        assert result.stop_reason == StopReason.MAX_ITERATIONS
-        assert result.structured_output.findings_count == 3
+        assert result.detail["stop_reason"] == StopReason.MAX_ITERATIONS
+        assert agent.parsed(result).findings_count == 3
 
 
 class TestSuccessSeam:
@@ -670,11 +688,8 @@ class TestSuccessSeam:
 
     def test_recorded_no_result_beats_a_traced_tool_call(self):
         """Parent: a run with a tool call read as ``(True, "answered")``."""
-        trace = AgentTrace(
-            tool_calls=[ToolCall(tool_name="weather", parameters={})],
-            total_iterations=2,
-        )
-        outcome = BaseAgent._run_outcome(
+        trace = trace_of("weather", total_iterations=2)
+        outcome = run_outcome(
             {ContextKeys.FORCED_STOP_REASON: StopReason.NO_RESULT},
             trace,
             [NativeFCContextKeys.ANSWER],
@@ -682,8 +697,8 @@ class TestSuccessSeam:
         assert outcome == (False, StopReason.NO_RESULT)
 
     def test_without_a_recorded_reason_the_rule_is_unchanged(self):
-        trace = AgentTrace(tool_calls=[], total_iterations=1)
-        assert BaseAgent._run_outcome(
+        trace = trace_of()
+        assert run_outcome(
             {NativeFCContextKeys.ANSWER: "Paris"}, trace, [NativeFCContextKeys.ANSWER]
         ) == (True, StopReason.ANSWERED)
 
@@ -703,7 +718,7 @@ def _recording_native(**config: Any) -> tuple[Any, _RecordingRegistry]:
     for tool_def in golden._registry().list_tools():
         registry.register(tool_def)
     settings: dict[str, Any] = {"model": "gpt-4o-mini", **config}
-    agent = NativeFcOnAgent(registry, config=AgentConfig(**settings))
+    agent = Agent("native_fc", registry, **settings)
     return agent, registry
 
 
@@ -752,9 +767,9 @@ def _timed_recorder(
     return recorder
 
 
-def _native(**config: Any) -> NativeFcOnAgent:
+def _native(**config: Any) -> Agent:
     settings: dict[str, Any] = {"model": "gpt-4o-mini", "max_iterations": 5, **config}
-    return NativeFcOnAgent(golden._registry(), config=AgentConfig(**settings))
+    return Agent("native_fc", golden._registry(), **settings)
 
 
 class TestRawArgumentsStayOut:
@@ -771,9 +786,9 @@ class TestRawArgumentsStayOut:
             monkeypatch.setattr(binding, recorder)
         result = _native(force_final_tool="write_note").run("t")
         assert result.success is True
-        assert _SECRET not in json.dumps(result.final_context, default=str)
-        assert _K.FORCED_REPLY not in result.final_context
-        shown = result.trace.tool_calls[-1].parameters
+        assert _SECRET not in json.dumps(result.outputs, default=str)
+        assert _K.FORCED_REPLY not in result.outputs
+        shown = tool_calls(result)[-1].parameters
         assert shown["api_key"] == "<redacted>"
 
     def test_a_refused_turn_keeps_no_reply(self, monkeypatch):
@@ -781,8 +796,8 @@ class TestRawArgumentsStayOut:
         for binding in golden._BINDINGS:
             monkeypatch.setattr(binding, recorder)
         result = _native().run("t")
-        assert result.stop_reason == "no_result"
-        assert _SECRET not in json.dumps(result.final_context, default=str)
+        assert result.detail["stop_reason"] == "no_result"
+        assert _SECRET not in json.dumps(result.outputs, default=str)
 
 
 class TestSystemPolicyType:
@@ -791,7 +806,12 @@ class TestSystemPolicyType:
             return {}
 
         with pytest.raises(TypeError, match="system_policy must be a str or None"):
-            NativeFcOnAgent(golden._registry(), AgentConfig(model="m"), legacy_complete)
+            Agent(
+                "native_fc",
+                golden._registry(),
+                model="m",
+                system_policy=legacy_complete,
+            )
 
 
 class TestEmptyToolNameIsMalformed:
@@ -804,8 +824,8 @@ class TestEmptyToolNameIsMalformed:
         result = _native().run("t")
         assert len(recorder.requests) == 1
         assert result.success is False
-        assert result.stop_reason == "no_result"
-        assert result.trace.tool_calls == []
+        assert result.detail["stop_reason"] == "no_result"
+        assert tool_calls(result) == []
 
 
 def _scripted(monkeypatch: pytest.MonkeyPatch, script: list[Any]) -> golden._Recorder:
@@ -820,7 +840,7 @@ class TestSurvivingMutants:
         _scripted(monkeypatch, [golden._calls(golden._PARIS), golden._final("   ")])
         result = _native().run("t")
         assert result.success is False
-        assert result.stop_reason == "no_result"
+        assert result.detail["stop_reason"] == "no_result"
 
     def test_m16_answer_is_the_model_text_verbatim(self, monkeypatch):
         _scripted(monkeypatch, [golden._final("  Paris is sunny.\n")])
@@ -832,11 +852,12 @@ class TestSurvivingMutants:
             monkeypatch,
             [golden._final("not json"), golden._final("still not json")],
         )
-        result = _native(output_schema=golden._WeatherReport).run(
+        agent = _native(output_schema=golden._WeatherReport)
+        result = agent.run(
             "t", initial_context={"city": "Forged", "conditions": "forged"}
         )
-        assert result.final_context["city"] == "Forged"
-        assert result.structured_output is None
+        assert result.outputs["city"] == "Forged"
+        assert agent.parsed(result) is None
 
     @pytest.mark.parametrize(
         ("script", "max_iterations", "expected"),
@@ -852,7 +873,7 @@ class TestSurvivingMutants:
     ):
         _scripted(monkeypatch, script)
         result = _native(max_iterations=max_iterations).run("t")
-        assert result.iterations_used == expected
+        assert result.detail["iterations_used"] == expected
 
     def test_m19_a_raising_registry_fails_the_run(self, monkeypatch):
         class Broken(ToolRegistry):
@@ -865,7 +886,7 @@ class TestSurvivingMutants:
         recorder = _scripted(
             monkeypatch, [golden._calls(golden._PARIS), golden._final("x")]
         )
-        agent = NativeFcOnAgent(registry, config=AgentConfig(model="gpt-4o-mini"))
+        agent = Agent("native_fc", registry, model="gpt-4o-mini")
         with pytest.raises(AgentError, match="never-raise"):
             agent.run("t")
         assert len(recorder.requests) == 1

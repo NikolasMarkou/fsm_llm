@@ -19,11 +19,13 @@ Interface contract:
   ``classification``, ``streams``, ``cap``, ``messages``, ``secret_holders``. A missing key is a ``KeyError``
   naming the section and the key, never a silent default: a test that asks for a cell the freeze never ran
   fails loudly.
-- ``fields(result) -> dict``: the JSON record of an ``AgentResult`` the tests compare (answer, status,
-  success, stop reason, structured output as a dict, tools used, iterations, the reasoning of each tool call).
-- ``Frozen(record)``: the record read back as an object with the attributes of the ``AgentResult`` the tests
-  used (``answer``, ``status``, ``success``, ``stop_reason``, ``structured_output``, ``trace.tools_used``,
-  ``trace.total_iterations``, ``trace.tool_calls[*].tool_name|reasoning|parameters``, ``final_context``).
+- ``fields(result, parsed=None) -> dict``: the JSON record of a ``RunResult`` the tests compare (answer,
+  status, success, stop reason, structured output as a dict, tools used, iterations, the reasoning of each
+  tool call); ``parsed`` is ``agent.parsed(result)``.
+- ``Frozen(record)``: the recorded handler-path result read back as an object with the attributes the tests
+  used then (``answer``, ``status``, ``success``, ``stop_reason``, ``structured_output``, ``trace.tools_used``,
+  ``trace.total_iterations``, ``trace.tool_calls[*].tool_name|reasoning|parameters``, ``final_context``): a
+  RECORD of the deleted path (plan f2de25c6 step 6, D-040), not a result type; a live run is a ``RunResult``.
 - ``pair_key(...)``, ``model_signature(model)``: the key of a ``pairs`` cell, built from what the cell was
   asked (document, approval, schema, classification, the scripted model class and its script, iterations,
   approver), so a test and the freeze script name a cell the same way.
@@ -38,6 +40,9 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+
+from fsm_llm.core.results import RunResult
+from tests.agent_reads import tool_calls
 
 PATH = (
     Path(__file__).resolve().parent
@@ -79,40 +84,41 @@ def _plain(value: Any) -> Any:
     return json.loads(json.dumps(value, default=str))
 
 
-def fields(result: Any) -> dict[str, Any]:
-    """The record of an ``AgentResult`` that a frozen cell and a live graph run are compared on."""
-    structured = result.structured_output
-    dump = getattr(structured, "model_dump", None)
+def fields(result: RunResult, parsed: Any = None) -> dict[str, Any]:
+    """The record of a run that a frozen cell and a live graph run are compared on: *result* is the
+    ``RunResult`` of an ``Agent`` run and *parsed* what ``agent.parsed(result)`` gave (the structured
+    output, a model or ``None``); the stop reason, tools and iterations are ``detail`` keys."""
+    dump = getattr(parsed, "model_dump", None)
     return {
-        "answer": result.answer,
-        "status": str(getattr(result.status, "value", result.status)),
+        "answer": result.answer if result.answer is not None else "",
+        "status": str(result.status.value),
         "success": bool(result.success),
-        "stop_reason": str(getattr(result.stop_reason, "value", result.stop_reason)),
-        "structured_output": dump() if callable(dump) else structured,
-        "tools_used": list(result.trace.tools_used),
-        "total_iterations": result.trace.total_iterations,
-        "reasoning": [c.reasoning for c in result.trace.tool_calls],
+        "stop_reason": str(result.detail.get("stop_reason")),
+        "structured_output": dump() if callable(dump) else parsed,
+        "tools_used": list(result.detail.get("tools_used", [])),
+        "total_iterations": result.detail.get("iterations_used", 0),
+        "reasoning": [c.reasoning for c in tool_calls(result)],
     }
 
 
-def full_record(result: Any) -> dict[str, Any]:
+def full_record(result: RunResult, parsed: Any = None) -> dict[str, Any]:
     """``fields`` plus the tool calls and the final context (the 16 rows keep both)."""
     return {
-        **fields(result),
+        **fields(result, parsed),
         "tool_calls": [
             {
                 "tool_name": c.tool_name,
                 "reasoning": c.reasoning,
                 "parameters": _plain(c.parameters),
             }
-            for c in result.trace.tool_calls
+            for c in tool_calls(result)
         ],
-        "final_context": _plain(result.final_context),
+        "final_context": _plain(result.outputs),
     }
 
 
 class Frozen(SimpleNamespace):
-    """A recorded ``AgentResult`` read back with the attributes the tests used."""
+    """A recorded handler-path result read back with the attributes the tests used."""
 
     def __init__(self, record: dict[str, Any]) -> None:
         calls = [SimpleNamespace(**c) for c in record.get("tool_calls", [])]

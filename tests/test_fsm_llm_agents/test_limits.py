@@ -10,6 +10,7 @@ int past 4300 digits makes an f-string raise ``ValueError``).
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import Defaults
 from fsm_llm.agents.semantic_memory import SemanticMemoryStore
 from fsm_llm.agents.swarm import SwarmAgent
@@ -17,18 +18,6 @@ from fsm_llm.agents.tool_registries import CachingToolRegistry, RetryingToolRegi
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.testing import MockLLM2Interface
 from fsm_llm.tools import ToolRegistry, bounded_repr, check_timeout, require_int_limit
-from tests.pattern_runs import (
-    AdaptOnAgent,
-    DebateOnAgent,
-    EvaluatorOptimizerOnAgent,
-    MakerCheckerOnAgent,
-    OrchestratorOnAgent,
-    ParallelReactOnAgent,
-    PlanExecuteOnAgent,
-    ReflexionOnAgent,
-    SelfConsistencyOnAgent,
-    VerifiedReactOnAgent,
-)
 
 HUGE = 10**5000
 
@@ -71,40 +60,39 @@ def _memory(**kw):
 _SIBLINGS = [
     (
         "reflexion",
-        lambda **kw: ReflexionOnAgent(tools=_registry(), llm_interface=_llm(), **kw),
+        lambda **kw: Agent("reflexion", _registry(), llm_interface=_llm(), **kw),
         "max_reflections",
         1,
         AgentError,
     ),
     (
         "plan_execute",
-        lambda **kw: PlanExecuteOnAgent(tools=_registry(), llm_interface=_llm(), **kw),
+        lambda **kw: Agent("plan_execute", _registry(), llm_interface=_llm(), **kw),
         "max_replans",
         0,
         AgentError,
     ),
     (
         "parallel_react",
-        lambda **kw: ParallelReactOnAgent(
-            tools=_registry(), llm_interface=_llm(), **kw
-        ),
+        lambda **kw: Agent("parallel_react", _registry(), llm_interface=_llm(), **kw),
         "max_parallel",
         1,
         AgentError,
     ),
     (
         "verified_react",
-        lambda **kw: VerifiedReactOnAgent(
-            tools=_registry(), llm_interface=_llm(), **kw
-        ),
+        lambda **kw: Agent("verified_react", _registry(), llm_interface=_llm(), **kw),
         "max_verify_retries",
         0,
         AgentError,
     ),
     (
         "evaluator_optimizer",
-        lambda **kw: EvaluatorOptimizerOnAgent(
-            evaluation_fn=lambda output, context: None, llm_interface=_llm(), **kw
+        lambda **kw: Agent(
+            "evaluator_optimizer",
+            evaluation_fn=lambda output, context: None,
+            llm_interface=_llm(),
+            **kw,
         ),
         "max_refinements",
         0,
@@ -112,42 +100,48 @@ _SIBLINGS = [
     ),
     (
         "maker_checker",
-        lambda **kw: MakerCheckerOnAgent("make", "check", llm_interface=_llm(), **kw),
+        lambda **kw: Agent(
+            "maker_checker",
+            maker_instructions="make",
+            checker_instructions="check",
+            llm_interface=_llm(),
+            **kw,
+        ),
         "max_revisions",
         0,
         AgentError,
     ),
     (
         "debate",
-        lambda **kw: DebateOnAgent(llm_interface=_llm(), **kw),
+        lambda **kw: Agent("debate", llm_interface=_llm(), **kw),
         "max_rounds",
         1,
         AgentError,
     ),
     (
         "adapt",
-        lambda **kw: AdaptOnAgent(llm_interface=_llm(), **kw),
+        lambda **kw: Agent("adapt", llm_interface=_llm(), **kw),
         "max_depth",
         0,
         AgentError,
     ),
     (
         "orchestrator",
-        lambda **kw: OrchestratorOnAgent(llm_interface=_llm(), **kw),
+        lambda **kw: Agent("orchestrator", llm_interface=_llm(), **kw),
         "max_workers",
         1,
         AgentError,
     ),
     (
         "self_consistency_samples",
-        lambda **kw: SelfConsistencyOnAgent(llm_interface=_llm(), **kw),
+        lambda **kw: Agent("self_consistency", llm_interface=_llm(), **kw),
         "num_samples",
         1,
         AgentError,
     ),
     (
         "self_consistency_workers",
-        lambda **kw: SelfConsistencyOnAgent(llm_interface=_llm(), **kw),
+        lambda **kw: Agent("self_consistency", llm_interface=_llm(), **kw),
         "max_workers",
         1,
         AgentError,
@@ -249,8 +243,8 @@ class TestEverySiblingKeepsItsMinimum:
 class TestStoredValues:
     def test_an_integral_numpy_value_is_stored_as_a_plain_int(self):
         np = pytest.importorskip("numpy")
-        agent = ReflexionOnAgent(
-            tools=_registry(), llm_interface=_llm(), max_reflections=np.int64(2)
+        agent = Agent(
+            "reflexion", _registry(), llm_interface=_llm(), max_reflections=np.int64(2)
         )
         assert agent._options["max_reflections"] == 2
         assert type(agent._options["max_reflections"]) is int
@@ -258,7 +252,7 @@ class TestStoredValues:
     @pytest.mark.parametrize("cls_kwargs", [{"max_rounds": 3}, {"max_rounds": 1}])
     def test_debate_keeps_a_valid_value(self, cls_kwargs):
         assert (
-            DebateOnAgent(llm_interface=_llm(), **cls_kwargs)._options["max_rounds"]
+            Agent("debate", llm_interface=_llm(), **cls_kwargs)._options["max_rounds"]
             == (cls_kwargs["max_rounds"])
         )
 
@@ -270,17 +264,24 @@ class TestStoredValues:
             == 0
         )
         assert (
-            AdaptOnAgent(llm_interface=_llm(), max_depth=0)._options["max_depth"] == 0
+            Agent("adapt", llm_interface=_llm(), max_depth=0)._options["max_depth"] == 0
         )
         assert (
-            MakerCheckerOnAgent(
-                "m", "c", llm_interface=_llm(), max_revisions=0
+            Agent(
+                "maker_checker",
+                maker_instructions="m",
+                checker_instructions="c",
+                llm_interface=_llm(),
+                max_revisions=0,
             )._options["max_revisions"]
             == 0
         )
         assert (
-            EvaluatorOptimizerOnAgent(
-                evaluation_fn=lambda o, c: None, llm_interface=_llm(), max_refinements=0
+            Agent(
+                "evaluator_optimizer",
+                evaluation_fn=lambda o, c: None,
+                llm_interface=_llm(),
+                max_refinements=0,
             )._options["max_refinements"]
             == 0
         )
@@ -353,12 +354,14 @@ class TestSelfConsistencyCeilings:
         ("name", "ceiling"), [("num_samples", 64), ("max_workers", 32)]
     )
     def test_the_ceiling_is_accepted_and_one_more_refused(self, name, ceiling):
-        assert SelfConsistencyOnAgent(llm_interface=_llm(), **{name: ceiling})
+        assert Agent("self_consistency", llm_interface=_llm(), **{name: ceiling})
         with pytest.raises(AgentError, match=name):
-            SelfConsistencyOnAgent(llm_interface=_llm(), **{name: ceiling + 1})
+            Agent("self_consistency", llm_interface=_llm(), **{name: ceiling + 1})
 
     def test_a_huge_int_is_refused_at_once(self):
         with pytest.raises(AgentError):
-            SelfConsistencyOnAgent(
-                llm_interface=_llm(), num_samples=Defaults.MAX_INT_LIMIT
+            Agent(
+                "self_consistency",
+                llm_interface=_llm(),
+                num_samples=Defaults.MAX_INT_LIMIT,
             )

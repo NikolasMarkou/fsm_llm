@@ -16,7 +16,7 @@ from typing import Any
 import pydantic
 import pytest
 
-from fsm_llm.agents import AgentConfig, ToolAnnotations
+from fsm_llm.agents import Agent, ToolAnnotations
 from fsm_llm.agents.constants import ContextKeys, StopReason, ToolRunStatus
 from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.agents.tool_registries import RetryingToolRegistry
@@ -25,11 +25,6 @@ from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry, ToolResult
 from fsm_llm.tools.timeouts import ToolTimedOut, call_abandoned, call_with_timeout
 from tests.pattern_runs import (
-    NativeFcOnAgent,
-    ParallelReactOnAgent,
-    PlanExecuteOnAgent,
-    ReactOnAgent,
-    RewooOnAgent,
     ScriptedModel,
 )
 from tests.pattern_seams import execute_all_plans, result_checker
@@ -105,9 +100,11 @@ def _gated_pay_run(registry: ToolRegistry) -> tuple[dict[str, Any], list[Any]]:
         seen.append(request)
         return len(seen) == 1
 
-    result = ReactOnAgent(
+    result = Agent(
+        "react",
         registry,
-        config=AgentConfig(model="m", max_iterations=3),
+        model="m",
+        max_iterations=3,
         hitl=HumanInTheLoop(
             approval_policy=_policy_gates_everything, approval_callback=approve
         ),
@@ -115,7 +112,7 @@ def _gated_pay_run(registry: ToolRegistry) -> tuple[dict[str, Any], list[Any]]:
             "pay", tool_input={"amount": "9"}, terminate_at=None
         ),
     ).run("pay")
-    return result.final_context, seen
+    return result.outputs, seen
 
 
 class TestTimedOutCallIsUnknown:
@@ -157,9 +154,11 @@ class TestTimedOutCallIsUnknown:
         ran: list[str] = []
         registry = _hanging_registry(release, ran, gated=False)
         registry.register_function(lambda q: q, name="echo", description="Echo q")
-        agent = ParallelReactOnAgent(
+        agent = Agent(
+            "parallel_react",
             registry,
-            config=AgentConfig(model="m", max_iterations=3),
+            model="m",
+            max_iterations=3,
             llm_interface=_BatchLLM(
                 [
                     (
@@ -174,9 +173,9 @@ class TestTimedOutCallIsUnknown:
             ),
         )
         result = agent.run("t")
-        steps = result.final_context[ContextKeys.AGENT_TRACE]
+        steps = result.outputs[ContextKeys.AGENT_TRACE]
         assert [s[ContextKeys.TOOL_STATUS] for s in steps] == ["success", "unknown"]
-        assert "[TOOL OUTCOME UNKNOWN]" in result.final_context["observations"][1]
+        assert "[TOOL OUTCOME UNKNOWN]" in result.outputs["observations"][1]
 
     def test_the_batch_status_is_unknown_over_success_and_success_over_failed(self):
         from fsm_llm.agents.parallel_react_steps import record_batch
@@ -198,10 +197,7 @@ class TestTimedOutCallIsUnknown:
 
     def test_rewoo_evidence_status_says_unknown(self, release):
         ran: list[str] = []
-        agent = RewooOnAgent(
-            _hanging_registry(release, ran, gated=False),
-            config=AgentConfig(model="m"),
-        )
+        agent = Agent("rewoo", _hanging_registry(release, ran, gated=False), model="m")
         delta = execute_all_plans(
             agent,
             {
@@ -229,11 +225,9 @@ class TestTimedOutCallIsUnknown:
         )
         for binding in golden._BINDINGS:
             monkeypatch.setattr(binding, recorder)
-        agent = NativeFcOnAgent(
-            registry, config=AgentConfig(model="gpt-4o-mini", max_iterations=5)
-        )
+        agent = Agent("native_fc", registry, model="gpt-4o-mini", max_iterations=5)
         result = agent.run("t")
-        step = result.final_context[ContextKeys.AGENT_TRACE][-1]
+        step = result.outputs[ContextKeys.AGENT_TRACE][-1]
         assert step[ContextKeys.TOOL_STATUS] == "unknown"
         tool_turn = recorder.requests[1]["messages"][-1]
         assert tool_turn["content"].startswith("[TOOL OUTCOME UNKNOWN]")
@@ -246,9 +240,7 @@ class TestPlanExecuteNeverReRunsAnUnknownStep:
     def _checker(self) -> Any:
         registry = ToolRegistry()
         registry.register_function(lambda amount: "paid", name="pay", description="d")
-        return result_checker(
-            PlanExecuteOnAgent(registry, config=AgentConfig(model="m"), max_replans=2)
-        )
+        return result_checker(Agent("plan_execute", registry, model="m", max_replans=2))
 
     def _context(self, status: str, result: str) -> dict[str, Any]:
         return {
@@ -288,9 +280,11 @@ class TestPlanExecuteNeverReRunsAnUnknownStep:
             },
             default_response="All three steps completed.",
         )
-        agent = PlanExecuteOnAgent(
+        agent = Agent(
+            "plan_execute",
             registry,
-            config=AgentConfig(model="m", max_iterations=10),
+            model="m",
+            max_iterations=10,
             max_replans=2,
             llm_interface=llm,
         )
@@ -304,14 +298,14 @@ class TestPlanExecuteNeverReRunsAnUnknownStep:
         registry.execute = counting  # type: ignore[method-assign]
         result = agent.run("pay the invoice, pay the second invoice and email it")
         assert calls == ["pay", "pay"], "the unknown-outcome step was run again"
-        assert result.final_context.get("_replan_count", 0) == 0
-        assert result.final_context[ContextKeys.STEP_FAILED] is False
-        assert [e["success"] for e in result.final_context["step_results"]] == [
+        assert result.outputs.get("_replan_count", 0) == 0
+        assert result.outputs[ContextKeys.STEP_FAILED] is False
+        assert [e["success"] for e in result.outputs["step_results"]] == [
             True,
             False,
         ]
         assert result.success is False
-        assert result.stop_reason == StopReason.NO_RESULT
+        assert result.detail["stop_reason"] == StopReason.NO_RESULT
 
 
 def _counting_tool(ran: list[int], seconds: float = 0.0) -> Any:

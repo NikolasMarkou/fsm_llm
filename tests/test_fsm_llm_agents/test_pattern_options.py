@@ -13,17 +13,14 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
 
 from fsm_llm.agents import Agent, SemanticMemoryStore, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import Defaults
-from fsm_llm.agents.definitions import AgentConfig, config_with
 from fsm_llm.agents.run_hooks import hooks
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
-from tests.pattern_runs import PatternFileOnAgent
 
 
 def lookup(query: str) -> str:
@@ -287,11 +284,8 @@ class TestTheResolvedMappingIsTheAgentsOwn:
     def test_a_list_default_is_a_copy_not_the_files_own(self):
         envelope = pf.load_envelope("native_fc")
         tools = runs._tools()
-        agent = PatternFileOnAgent(
-            envelope,
-            tools=tools,
-            max_iterations=5,
-            llm_interface=runs.ScriptedModel(),
+        agent = Agent(
+            envelope, tools, max_iterations=5, llm_interface=runs.ScriptedModel()
         )
         before = list(envelope.body.options["tool_schemas"])
 
@@ -301,7 +295,7 @@ class TestTheResolvedMappingIsTheAgentsOwn:
 
 
 class TestInstructionsKeepThePresetDefaults:
-    """``system_prompt=`` (now ``instructions=``) rebuilt the config through ``config_with``, which passed every field, so every
+    """``system_prompt=`` (now ``instructions=``) rebuilt the settings through a helper that passed every field, so every
     field looked host-set and a preset's ``temperature`` and ``max_iterations`` defaults never applied
     (the p3 probe of the review: 0.3 and 5 became 0.5 and 10)."""
 
@@ -336,21 +330,7 @@ class TestInstructionsKeepThePresetDefaults:
         assert (agent.config.temperature, agent.config.max_iterations) == (0.9, 7)
 
     def test_a_field_the_host_set_to_the_library_default_is_still_the_hosts(self):
-        default = AgentConfig(model="m").max_iterations
+        default = Defaults.MAX_ITERATIONS
         agent = self._agent(model="m", max_iterations=default, instructions="Be terse.")
 
         assert agent.config.max_iterations == default
-
-    def test_config_with_keeps_what_the_host_set_and_adds_what_it_updates(self):
-        base = AgentConfig(model="m", temperature=0.2)
-
-        updated = config_with(base, instructions="x")
-
-        assert updated.model_fields_set == {"model", "temperature", "instructions"}
-        assert base.model_fields_set == {"model", "temperature"}
-        assert updated.temperature == 0.2 and updated.instructions == "x"
-        assert updated.max_iterations == base.max_iterations
-
-    def test_config_with_still_validates_its_updates(self):
-        with pytest.raises(ValidationError):
-            config_with(AgentConfig(model="m"), max_iterations=0)

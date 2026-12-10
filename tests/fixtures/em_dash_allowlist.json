@@ -170,7 +170,7 @@
  "tests/test_fsm_llm_agents/test_definitions.py": 2,
  "tests/test_fsm_llm_agents/test_memory_persistence.py": 2,
  "tests/test_fsm_llm_agents/test_premature_terminate_guard.py": 2,
- "tests/test_fsm_llm_agents/test_structured_output.py": 2,
+ "tests/test_fsm_llm_agents/test_structured_output.py": 1,
  "tests/test_fsm_llm_agents/test_tools.py": 5,
  "tests/test_fsm_llm_agents/test_truncation.py": 1,
  "tests/test_fsm_llm_meta/test_agent.py": 4,

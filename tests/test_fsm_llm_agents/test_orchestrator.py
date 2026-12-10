@@ -3,18 +3,18 @@ from __future__ import annotations
 """Tests for fsm_llm.agents.orchestrator module."""
 
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
 )
-from fsm_llm.agents.definitions import AgentConfig, AgentResult
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
     FSMDefinition,
 )
+from fsm_llm.core.results import RunResult
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_orchestrator_fsm
-from tests.pattern_runs import OrchestratorOnAgent
 from tests.test_fsm_llm_agents.support import _DecisionLLM, _run_recording_states
 
 
@@ -28,8 +28,8 @@ def _make_registry() -> ToolRegistry:
     return registry
 
 
-def _dummy_worker(subtask: str) -> AgentResult:
-    return AgentResult(answer=f"Solved: {subtask}", status=Status.OK)
+def _dummy_worker(subtask: str) -> RunResult:
+    return RunResult(answer=f"Solved: {subtask}", status=Status.OK)
 
 
 class TestOrchestratorCreation:
@@ -37,21 +37,20 @@ class TestOrchestratorCreation:
 
     def test_create_with_tools(self):
         registry = _make_registry()
-        agent = OrchestratorOnAgent(tools=registry)
+        agent = Agent("orchestrator", registry)
         assert agent.tools is registry
 
     def test_create_without_tools(self):
-        agent = OrchestratorOnAgent()
+        agent = Agent("orchestrator")
         assert agent.tools is None
 
     def test_create_with_config_override(self):
-        config = AgentConfig(max_iterations=20, model="gpt-4")
-        agent = OrchestratorOnAgent(config=config)
+        agent = Agent("orchestrator", max_iterations=20, model="gpt-4")
         assert agent.config.max_iterations == 20
         assert agent.config.model == "gpt-4"
 
     def test_has_run_method(self):
-        agent = OrchestratorOnAgent()
+        agent = Agent("orchestrator")
         assert callable(getattr(agent, "run", None))
 
 
@@ -165,15 +164,13 @@ class TestAllCollectedTypedExtraction:
         # synthesize after the second delegation, not replay round 1's False.
         workers: list[str] = []
 
-        def worker(subtask: str) -> AgentResult:
+        def worker(subtask: str) -> RunResult:
             workers.append(subtask)
-            return AgentResult(answer="w", status=Status.OK)
+            return RunResult(answer="w", status=Status.OK)
 
         llm = _DecisionLLM(ContextKeys.ALL_COLLECTED, [False, True])
-        agent = OrchestratorOnAgent(
-            worker_factory=worker,
-            config=AgentConfig(max_iterations=12),
-            llm_interface=llm,
+        agent = Agent(
+            "orchestrator", max_iterations=12, worker_factory=worker, llm_interface=llm
         )
         result, states = _run_recording_states(agent, "task")
 

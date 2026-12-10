@@ -15,8 +15,8 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.meta_builders.executables import compile_agent, default_registry
 from fsm_llm.agents.plan_execute_steps import make_result_checker
 from fsm_llm.agents.tools import has_tools
@@ -24,7 +24,6 @@ from fsm_llm.core.codes import Status
 from fsm_llm.engine.context import RunContext
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_runs import PlanExecuteOnAgent
 
 _PLAN = ["draft the text", "polish the text"]
 
@@ -91,8 +90,10 @@ class TestTheCheckerWithNoTool:
 
 class TestARunWithNoTool:
     def _run(self, llm: ScriptedLLM, **kwargs: Any):
-        agent = PlanExecuteOnAgent(
-            config=AgentConfig(max_iterations=20, timeout_seconds=30.0),
+        agent = Agent(
+            "plan_execute",
+            max_iterations=20,
+            timeout_seconds=30.0,
             llm_interface=llm,
             **kwargs,
         )
@@ -100,14 +101,14 @@ class TestARunWithNoTool:
 
     def test_a_run_that_walked_its_plan_and_answered_is_ok(self):
         result = self._run(_llm())
-        assert result.final_context[ContextKeys.ALL_STEPS_COMPLETE] is True
-        assert [e["success"] for e in result.final_context["step_results"]] == [
+        assert result.outputs[ContextKeys.ALL_STEPS_COMPLETE] is True
+        assert [e["success"] for e in result.outputs["step_results"]] == [
             True,
             True,
         ]
         assert result.answer == "Here is the plan."
         assert result.status is Status.OK and result.success is True
-        assert result.stop_reason == "evidence"
+        assert result.detail["stop_reason"] == "evidence"
 
     def test_the_reply_is_not_shown_a_failed_step(self):
         """The ``synthesize`` reply reads ``step_results``: no false flag may reach it."""
@@ -119,10 +120,10 @@ class TestARunWithNoTool:
 
     def test_a_run_whose_steps_produced_nothing_stays_failed_with_an_answer(self):
         result = self._run(_llm(step_result=None))
-        assert result.final_context["step_results"] == []
+        assert result.outputs["step_results"] == []
         assert result.answer == "Here is the plan."  # text alone is not a result
         assert result.status is Status.FAILED
-        assert result.stop_reason == "no_result"
+        assert result.detail["stop_reason"] == "no_result"
 
     def test_a_run_that_said_nothing_stays_failed(self):
         llm = ScriptedLLM(
@@ -131,19 +132,19 @@ class TestARunWithNoTool:
         )
         result = self._run(llm)
         assert result.answer == ErrorMessages.NO_ANSWER
-        assert result.final_context["step_results"]  # the steps did record results
+        assert result.outputs["step_results"]  # the steps did record results
         assert result.status is Status.FAILED
-        assert result.stop_reason == "no_result"
+        assert result.detail["stop_reason"] == "no_result"
 
     def test_a_run_with_tools_that_names_no_tool_stays_failed(self):
         llm = _llm(tool_name="none", tool_input={})
         result = self._run(llm, tools=_registry())
-        assert [e["success"] for e in result.final_context["step_results"]] == [
+        assert [e["success"] for e in result.outputs["step_results"]] == [
             False,
             False,
         ]
         assert result.status is Status.FAILED
-        assert result.stop_reason == "no_result"
+        assert result.detail["stop_reason"] == "no_result"
 
     @pytest.mark.parametrize("replans", [0, 1])
     def test_a_capped_plan_with_no_tool_is_still_forced_to_no_result(self, replans):

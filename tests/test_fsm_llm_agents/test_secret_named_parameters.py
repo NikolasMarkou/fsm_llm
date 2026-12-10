@@ -49,7 +49,7 @@ from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
-from tests.pattern_runs import AutoMemoryOnAgent, ReactOnAgent
+from tests.agent_reads import fsm_for_run
 from tests.test_fsm_llm import kind_corpus as kc
 from tests.test_fsm_llm.test_call_executor import _initial_call
 from tests.test_fsm_llm.test_call_state import _call, _parent
@@ -126,7 +126,7 @@ def _context_spy(seen: set[str]) -> Iterator[None]:
 
 
 def _run(
-    cls: type[ReactOnAgent],
+    pattern: str,
     root: Path,
     parameter: str,
     *,
@@ -148,10 +148,11 @@ def _run(
     )
     seen: set[str] = set()
     with _logs() as lines, _context_spy(seen), EventLog(root) as log:
-        result = cls(
+        result = Agent(
+            pattern,
             tools=_tool(parameter, got, flagged=flagged, fails=fails),
             hitl=HumanInTheLoop(approval_callback=approve) if flagged else None,
-            config=runs._config(max_iterations=3),
+            **runs._config(max_iterations=3),
             llm_interface=model,
             event_log=log,
         ).run("log in")
@@ -178,11 +179,11 @@ def _run(
 class TestATheToolRuns:
     @pytest.mark.parametrize("parameter", _NAMES)
     def test_a_secret_named_parameter_gets_the_value(self, tmp_path, parameter):
-        row = _run(ReactOnAgent, tmp_path, parameter)
+        row = _run("react", tmp_path, parameter)
         assert row["got"] == [{parameter: _SECRET}]
 
-    @pytest.mark.parametrize("cls", [ReactOnAgent, AutoMemoryOnAgent])
-    def test_the_memory_tool_remember_key_value_works(self, cls):
+    @pytest.mark.parametrize("pattern", ["react", "auto_memory"])
+    def test_the_memory_tool_remember_key_value_works(self, pattern):
         memory = WorkingMemory()
         registry = ToolRegistry()
         for definition in create_memory_tools(memory):
@@ -190,13 +191,13 @@ class TestATheToolRuns:
         model = runs.ScriptedModel(
             "remember", tool_input={"key": "deadline", "value": "March 15"}
         )
-        extra = {"memory": WorkingMemory()} if cls is AutoMemoryOnAgent else {}
-        result = cls(
-            tools=registry, config=runs._config(), llm_interface=model, **extra
+        extra = {"memory": WorkingMemory()} if pattern == "auto_memory" else {}
+        result = Agent(
+            pattern, tools=registry, **runs._config(), llm_interface=model, **extra
         ).run("remember the deadline")
         assert result.success
         assert memory.get("core", "deadline") == "March 15"
-        assert "remember" in result.tools_used
+        assert "remember" in result.detail["tools_used"]
 
 
 #: What the secret reached on the handler loop (measured at 1a6f1063, before it was deleted):
@@ -219,7 +220,7 @@ class TestNothingGrowsAgainstTheHandlerPath:
     @pytest.mark.parametrize("row", _ROWS)
     def test_requests_logs_context_and_event_log(self, tmp_path, row):
         options = _ROWS[row]
-        graph = _run(ReactOnAgent, tmp_path, "password", **options)
+        graph = _run("react", tmp_path, "password", **options)
         requests, files, lines = _HANDLER_BASELINE[row]
 
         assert graph["requests"] <= requests
@@ -233,7 +234,7 @@ class TestNothingGrowsAgainstTheHandlerPath:
 
         result = graph["result"]
         assert _SECRET not in result.answer
-        assert _SECRET not in result.trace.model_dump_json()
+        assert _SECRET not in json.dumps(result.detail["trace"], default=str)
         for key in (
             "observations",
             "agent_trace",
@@ -241,9 +242,7 @@ class TestNothingGrowsAgainstTheHandlerPath:
             "agent_feedback",
             "call_result",
         ):
-            assert _SECRET not in json.dumps(
-                result.final_context.get(key), default=str
-            ), key
+            assert _SECRET not in json.dumps(result.outputs.get(key), default=str), key
         for event in graph["events"]:
             if event["type"] in ("tool/call", "approval/request"):
                 assert event["arguments"] == {"password": "<redacted>"}
@@ -254,13 +253,13 @@ class TestNothingGrowsAgainstTheHandlerPath:
 
     def test_the_records_say_the_call_was_made_and_name_the_key_only(self, tmp_path):
         """Plan 791517ca D-017: the exact observation and denial texts of a graph."""
-        ran = _run(ReactOnAgent, tmp_path / "ran", "password")["result"]
-        assert ran.final_context["observations"][0] == (
+        ran = _run("react", tmp_path / "ran", "password")["result"]
+        assert ran.outputs["observations"][0] == (
             "[Step 1] Tool: login | Input: your earlier tool_input (keys ['password'], "
             "values not repeated here) | Result: welcome"
         )
         denied = _run(
-            ReactOnAgent, tmp_path / "denied", "password", flagged=True, answer=False
+            "react", tmp_path / "denied", "password", flagged=True, answer=False
         )
         # the feedback is cleared by the next turn: read it where the model does
         assert any(
@@ -271,8 +270,8 @@ class TestNothingGrowsAgainstTheHandlerPath:
             for _call, request in denied["log"]
         )
 
-    @pytest.mark.parametrize("cls", [ReactOnAgent, AutoMemoryOnAgent])
-    def test_a_schema_default_of_a_secret_named_parameter_is_not_written(self, cls):
+    @pytest.mark.parametrize("pattern", ["react", "auto_memory"])
+    def test_a_schema_default_of_a_secret_named_parameter_is_not_written(self, pattern):
         got: list[str] = []
 
         def login(user: str, token: str = "own") -> str:
@@ -297,8 +296,8 @@ class TestNothingGrowsAgainstTheHandlerPath:
         model = runs.ScriptedModel(
             "login", tool_input={"user": "ann", "token": "model-value"}
         )
-        agent = cls(tools=registry, config=runs._config(), llm_interface=model)
-        assert _SECRET not in json.dumps(agent._fsm_for_run("log in", None))
+        agent = Agent(pattern, tools=registry, **runs._config(), llm_interface=model)
+        assert _SECRET not in json.dumps(fsm_for_run(agent, "log in", None))
 
         agent.run("log in")
         # the tool's own default applies; the model's value for it is dropped (D-005)

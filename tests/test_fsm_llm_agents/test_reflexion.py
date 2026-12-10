@@ -6,13 +6,13 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
 )
 from fsm_llm.agents.definitions import (
-    AgentConfig,
     EvaluationResult,
 )
 from fsm_llm.core.definitions import (
@@ -27,8 +27,8 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
+from tests.agent_reads import watch
 from tests.pattern_fsms import build_reflexion_fsm
-from tests.pattern_runs import ReactOnAgent, ReflexionOnAgent
 from tests.test_fsm_llm_agents.support import (
     _make_registry,
 )
@@ -43,25 +43,24 @@ class TestReflexionAgentCreation:
 
     def test_create_with_tools(self):
         registry = _make_registry()
-        agent = ReflexionOnAgent(tools=registry)
+        agent = Agent("reflexion", registry)
         assert agent.tools is registry
         assert agent.config is not None
         assert agent.hitl is None
 
     def test_create_with_config(self):
         registry = _make_registry()
-        config = AgentConfig(max_iterations=5, model="gpt-4o-mini")
-        agent = ReflexionOnAgent(tools=registry, config=config)
+        agent = Agent("reflexion", registry, max_iterations=5, model="gpt-4o-mini")
         assert agent.config.max_iterations == 5
         assert agent.config.model == "gpt-4o-mini"
 
     def test_create_empty_registry_raises(self):
         registry = ToolRegistry()
         with pytest.raises(AgentError, match="empty tool registry"):
-            ReflexionOnAgent(tools=registry)
+            Agent("reflexion", registry)
 
     def test_create_without_evaluation_fn(self):
-        agent = ReflexionOnAgent(tools=_make_registry())
+        agent = Agent("reflexion", _make_registry())
         assert not hasattr(agent, "evaluation_fn")
 
     @pytest.mark.parametrize("value", [0, -1])
@@ -71,7 +70,7 @@ class TestReflexionAgentCreation:
         with pytest.raises(
             AgentError, match=r"max_reflections must be an int from 1 to"
         ):
-            ReflexionOnAgent(tools=_make_registry(), max_reflections=value)
+            Agent("reflexion", _make_registry(), max_reflections=value)
 
     def test_create_with_hitl(self):
         from fsm_llm.policy import HumanInTheLoop
@@ -81,18 +80,18 @@ class TestReflexionAgentCreation:
             approval_policy=lambda call, ctx: True,
             approval_callback=lambda req: True,
         )
-        agent = ReflexionOnAgent(tools=registry, hitl=hitl)
+        agent = Agent("reflexion", registry, hitl=hitl)
         assert agent.hitl is hitl
 
     def test_has_run_method(self):
         registry = _make_registry()
-        agent = ReflexionOnAgent(tools=registry)
+        agent = Agent("reflexion", registry)
         assert hasattr(agent, "run")
         assert callable(agent.run)
 
     def test_stores_tools_reference(self):
         registry = _make_registry()
-        agent = ReflexionOnAgent(tools=registry)
+        agent = Agent("reflexion", registry)
         assert agent.tools is registry
         assert len(agent.tools) == 2
 
@@ -240,13 +239,11 @@ class _FieldMapLLM(LLMInterface):
 def _run_recording_states(agent: Any) -> tuple[Any, list[str]]:
     """Run the agent; return (result, state before each loop turn)."""
     states: list[str] = []
-    real_hook = agent._on_loop_iteration
 
     def _hook(api: Any, conversation_id: str, iteration: int) -> None:
         states.append(api.get_current_state(conversation_id))
-        real_hook(api, conversation_id, iteration)
 
-    agent._on_loop_iteration = _hook
+    watch(agent, on_step=_hook)
     return agent.run("What is 2 + 2?"), states
 
 
@@ -279,9 +276,10 @@ class TestReflexionConcludeNeedsEvidence:
     ``premature`` state sends the run back to think with the instruction to use a tool first."""
 
     def test_turn_one_terminate_without_tool_does_not_conclude(self):
-        agent = ReflexionOnAgent(
-            tools=_make_registry(),
-            config=AgentConfig(max_iterations=6),
+        agent = Agent(
+            "reflexion",
+            _make_registry(),
+            max_iterations=6,
             llm_interface=_FieldMapLLM(_ANSWER_FROM_MEMORY),
         )
         result, states = _run_recording_states(agent)
@@ -293,9 +291,10 @@ class TestReflexionConcludeNeedsEvidence:
         assert len(states) <= pg.graph_step_ceiling(6)[0]
 
     def test_a_terminate_after_a_tool_ran_may_conclude(self):
-        agent = ReflexionOnAgent(
-            tools=_make_registry(),
-            config=AgentConfig(max_iterations=6),
+        agent = Agent(
+            "reflexion",
+            _make_registry(),
+            max_iterations=6,
             llm_interface=_FieldMapLLM(
                 {
                     **_ANSWER_FROM_MEMORY,
@@ -307,21 +306,22 @@ class TestReflexionConcludeNeedsEvidence:
         )
         result, states = _run_recording_states(agent)
         assert "premature" not in states
-        assert result.success is True and result.trace.tools_used == ["search"]
+        assert result.success is True and result.detail["tools_used"] == ["search"]
 
     def test_self_passed_memory_answer_reflects_until_the_forced_stop(self):
         """Pre-fix: think, act, evaluate, conclude with zero tools (3 turns)."""
         field_map = {**_ANSWER_FROM_MEMORY, ContextKeys.EVALUATION_PASSED: True}
-        agent = ReflexionOnAgent(
-            tools=_make_registry(),
-            config=AgentConfig(max_iterations=8),
+        agent = Agent(
+            "reflexion",
+            _make_registry(),
+            max_iterations=8,
             llm_interface=_FieldMapLLM(field_map),
         )
         result, states = _run_recording_states(agent)
 
         assert result.success is False
-        assert result.stop_reason != "answered"
-        assert result.trace.tools_used == []
+        assert result.detail["stop_reason"] != "answered"
+        assert result.detail["tools_used"] == []
         assert len(states) <= pg.graph_step_ceiling(8)[0]
 
 
@@ -409,14 +409,16 @@ class TestForcedStopFromEvaluate:
             description="d",
             parameter_schema={"properties": {"q": {"type": "string"}}},
         )
-        agent = ReflexionOnAgent(
-            tools=registry,
-            config=AgentConfig(max_iterations=budget, model="mock/m"),
+        agent = Agent(
+            "reflexion",
+            registry,
+            max_iterations=budget,
+            model="mock/m",
             llm_interface=_ScriptedBehaviourLLM(_BUDGET_MODES[mode]),
         )
         result = agent.run("t")  # pre-fix: BudgetExhaustedError at budget 1
 
-        assert result.trace.total_iterations <= 3 * budget
+        assert result.detail["iterations_used"] <= 3 * budget
         if mode in ("memory", "none_noterm"):
             assert ran == [] and result.success is False
 
@@ -425,10 +427,10 @@ class TestThinkTurnsPerLimit:
     """A graph run counts think turns, as ``AgentConfig.max_iterations`` says (D-017 of plan
     b6b24aef): a run that never concludes gets N think turns and N - 1 tool turns."""
 
-    @pytest.mark.parametrize("cls", [ReactOnAgent, ReflexionOnAgent])
+    @pytest.mark.parametrize("pattern", ["react", "reflexion"])
     @pytest.mark.parametrize("budget", [1, 2, 3, 4])
     def test_a_graph_run_that_never_concludes_runs_the_tool_on_all_but_the_last_think_turn(
-        self, cls, budget
+        self, pattern, budget
     ):
         ran: list[str] = []
         registry = ToolRegistry()
@@ -438,9 +440,11 @@ class TestThinkTurnsPerLimit:
             description="d",
             parameter_schema={"properties": {"q": {"type": "string"}}},
         )
-        agent = cls(
-            tools=registry,
-            config=AgentConfig(max_iterations=budget, model="mock/m"),
+        agent = Agent(
+            pattern,
+            registry,
+            max_iterations=budget,
+            model="mock/m",
             llm_interface=_ScriptedBehaviourLLM(_BUDGET_MODES["tool_fail_eval"]),
         )
 

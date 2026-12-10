@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm.agents import AgentConfig, ToolRegistry, make_observation_summarizer, tool
+from fsm_llm.agents import (
+    Agent,
+    ToolRegistry,
+    make_observation_summarizer,
+    tool,
+)
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from tests.pattern_runs import ReactOnAgent
 
 
 @tool
@@ -63,10 +67,7 @@ class TestWiring:
         """When auto_summarize_after is set, the handler is registered."""
         from unittest.mock import MagicMock
 
-        agent = ReactOnAgent(
-            tools=_registry(),
-            config=AgentConfig(model="mock/model", auto_summarize_after=5),
-        )
+        agent = Agent("react", _registry(), model="mock/model", auto_summarize_after=5)
         api = MagicMock()
         agent._register_lifecycle_handlers(api, "react")
         names = [c.args[0] for c in api.create_handler.call_args_list if c.args]
@@ -75,7 +76,7 @@ class TestWiring:
     def test_not_registered_by_default(self):
         from unittest.mock import MagicMock
 
-        agent = ReactOnAgent(tools=_registry(), config=AgentConfig(model="mock/model"))
+        agent = Agent("react", _registry(), model="mock/model")
         api = MagicMock()
         agent._register_lifecycle_handlers(api, "react")
         names = [c.args[0] for c in api.create_handler.call_args_list if c.args]
@@ -113,6 +114,16 @@ class TestSummariserDoesNotRewrapItsSummary:
         assert new[1:] == observations[5 - keep_last :]
 
     def test_a_threshold_the_list_can_never_reach_is_refused(self):
-        AgentConfig(auto_summarize_after=Defaults.MAX_OBSERVATIONS - 1)
+        Agent(
+            "react",
+            _registry(),
+            model="m",
+            auto_summarize_after=Defaults.MAX_OBSERVATIONS - 1,
+        )
         with pytest.raises(ValueError, match="auto_summarize_after"):
-            AgentConfig(auto_summarize_after=Defaults.MAX_OBSERVATIONS)
+            Agent(
+                "react",
+                _registry(),
+                model="m",
+                auto_summarize_after=Defaults.MAX_OBSERVATIONS,
+            )

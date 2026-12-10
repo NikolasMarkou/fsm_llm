@@ -18,8 +18,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.pattern_graph import graph_step_ceiling
+from fsm_llm.agents import Agent
 from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.core.definitions import (
     DataExtractionResponse,
@@ -31,15 +30,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_runs import (
-    ParallelReactOnAgent,
-    PlanExecuteOnAgent,
-    ReactOnAgent,
-    ReasoningReactOnAgent,
-    ReflexionOnAgent,
-)
 
-MAX_ITERATIONS = 6
 _MISSING = object()
 
 
@@ -105,118 +96,22 @@ _PARALLEL_MISSING = {"should_terminate": False}
 _PARALLEL_EMPTY = {"tool_calls": [], "should_terminate": False}
 
 
-def _build_reasoning_react(registry: ToolRegistry, config: AgentConfig, llm):
+def _build_reasoning_react(registry: ToolRegistry, settings: dict[str, Any], llm):
     pytest.importorskip("fsm_llm.reasoning")
 
-    return ReasoningReactOnAgent(tools=registry, config=config, llm_interface=llm)
+    return Agent("reasoning_react", registry, **settings, llm_interface=llm)
 
 
-def _build(agent_cls):
-    def factory(registry: ToolRegistry, config: AgentConfig, llm):
-        return agent_cls(tools=registry, config=config, llm_interface=llm)
+def _build(pattern: str):
+    def factory(registry: ToolRegistry, settings: dict[str, Any], llm):
+        return Agent(pattern, registry, **settings, llm_interface=llm)
 
     return factory
-
-
-# Loop-turn bounds. The hard ceiling is FSM_BUDGET_MULTIPLIER x max_iterations
-# (18 here). max_iterations counts think turns (LOOP-04, D-028 of plan
-# 06a5ec0a): a 2-state pattern the limiter stops runs max_iterations think turns
-# and max_iterations - 1 act turns. Reflexion's cycle is 4 turns (think, act,
-# evaluate, reflect); a tool-free run ends at the stall detector, at most 4
-# cycles in (one premature-terminate rejection, then 3 tool-free acts).
-_TWO_STATE_BOUND = 2 * MAX_ITERATIONS - 1
-_REFLEXION_BOUND = 4 * 4
-_HARD_CEILING = 3 * MAX_ITERATIONS
-# ``react`` and ``reflexion`` are graphs since plan b6b24aef step 5, ``reasoning_react`` is the graph
-# ``react`` and ``parallel_react`` a graph since plan e2f26d0e step 10.2 (the handler loop above is the
-# history of the 2-state and reflexion bounds). A
-# graph think turn is several engine steps (seed, think, select, no_tool, ...), so its bounds are measured
-# in engine steps: the run stalls after three tool-free turns (react 14 steps) or, for reflexion, after
-# the evaluate and reflect states of each (20), and the hard ceiling is the graph's own step budget.
-_GRAPH_REACT_BOUND = 14
-_GRAPH_REFLEXION_BOUND = 20
-# parallel_react: the start, then a think and a select per turn, and the limiter stops it after
-# ``MAX_ITERATIONS`` think turns
-_GRAPH_PARALLEL_BOUND = 2 * MAX_ITERATIONS + 1
-_GRAPH_CEILING = graph_step_ceiling(MAX_ITERATIONS)[0]
-
-_CASES = [
-    pytest.param(
-        _build(ReactOnAgent), _REACT_NULL, _GRAPH_REACT_BOUND, id="react-null"
-    ),
-    pytest.param(
-        _build(ReactOnAgent), _REACT_UNKNOWN, _GRAPH_REACT_BOUND, id="react-unknown"
-    ),
-    pytest.param(
-        _build(ReflexionOnAgent),
-        _REACT_NULL,
-        _GRAPH_REFLEXION_BOUND,
-        id="reflexion-null",
-    ),
-    pytest.param(
-        _build(ReflexionOnAgent),
-        _REACT_UNKNOWN,
-        _GRAPH_REFLEXION_BOUND,
-        id="reflexion-unknown",
-    ),
-    pytest.param(
-        _build(ParallelReactOnAgent),
-        _PARALLEL_MISSING,
-        _GRAPH_PARALLEL_BOUND,
-        id="parallel-missing",
-    ),
-    pytest.param(
-        _build_reasoning_react,
-        _REACT_NULL,
-        _GRAPH_REACT_BOUND,
-        id="reasoning_react-null",
-    ),
-    pytest.param(
-        _build_reasoning_react,
-        _REACT_UNKNOWN,
-        _GRAPH_REACT_BOUND,
-        id="reasoning_react-unknown",
-    ),
-]
-
-
-def _run_and_count(factory, field_map) -> tuple[Any, int]:
-    """Run the agent; return (result, conversation-loop iteration count)."""
-    config = AgentConfig(max_iterations=MAX_ITERATIONS)
-    agent = factory(_make_registry(), config, _NoSelectionLLM(field_map))
-
-    loop_counts: list[int] = []
-    real_loop = agent._run_conversation_loop
-
-    def _recording_loop(*args: Any, **kwargs: Any):
-        responses, final_context, iteration = real_loop(*args, **kwargs)
-        loop_counts.append(iteration)
-        return responses, final_context, iteration
-
-    agent._run_conversation_loop = _recording_loop  # type: ignore[method-assign]
-
-    result = agent.run("What is 2 + 2?")
-    assert loop_counts, "conversation loop never completed"
-    return result, loop_counts[0]
 
 
 # D-002 review concern 3: an unknown tool name is not evidence. It must take
 # the no-tool path (corrective feedback, stall counter, no observation), so a
 # hallucinated call cannot satisfy the think->conclude evidence guard.
-_UNKNOWN_TERMINATE = {
-    "tool_name": "made_up",
-    "tool_input": {},
-    "should_terminate": True,
-}
-
-_UNKNOWN_TERMINATE_CASES = [
-    # the premature-terminate rejection of the graph is one more think turn before the stall: 17 and 26
-    pytest.param(_build(ReactOnAgent), 17, id="react"),
-    pytest.param(_build(ReflexionOnAgent), 26, id="reflexion"),
-    pytest.param(_build_reasoning_react, 17, id="reasoning_react"),
-]
-
-
 class TestUnknownToolIsNotEvidence:
     def test_unknown_tool_feedback_names_it_and_counts_as_stall(self):
         handlers = StepTools(_make_registry())
@@ -285,14 +180,13 @@ class _UnknownThenRealLLM(LLMInterface):
         raise LLMResponseError("not scripted")
 
 
-def _build_plan_execute(registry: ToolRegistry, config: AgentConfig, llm):
-
-    return PlanExecuteOnAgent(tools=registry, config=config, llm_interface=llm)
+def _build_plan_execute(registry: ToolRegistry, settings: dict[str, Any], llm):
+    return Agent("plan_execute", registry, **settings, llm_interface=llm)
 
 
 _UNKNOWN_THEN_REAL_CASES = [
-    pytest.param(_build(ReactOnAgent), id="react"),
-    pytest.param(_build(ReflexionOnAgent), id="reflexion"),
+    pytest.param(_build("react"), id="react"),
+    pytest.param(_build("reflexion"), id="reflexion"),
     pytest.param(_build_reasoning_react, id="reasoning_react"),
     pytest.param(_build_plan_execute, id="plan_execute"),
 ]
@@ -334,7 +228,7 @@ class TestUnknownToolThenRealTool:
                 "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}}
             },
         )
-        agent = factory(registry, AgentConfig(max_iterations=8), _UnknownThenRealLLM())
+        agent = factory(registry, {"max_iterations": 8}, _UnknownThenRealLLM())
         result = agent.run("What is 1 + 2?")
 
         assert calls, "add_numbers never ran after one unknown tool name"
@@ -344,21 +238,21 @@ class TestUnknownToolThenRealTool:
         # plan 06a5ec0a), and Reflexion on max_reflections without a passing
         # evaluation, a forced pass (D-051); plan_execute finishes its plan
         # and succeeds.
-        context = result.final_context
+        context = result.outputs
         if context.get("max_iterations_reached") is True:
             assert result.success is False, context
-            assert result.stop_reason == "max_iterations"
+            assert result.detail["stop_reason"] == "max_iterations"
         elif context.get("forced_stop_reason"):
             assert result.success is False, context
-            assert result.stop_reason == "forced_pass"
+            assert result.detail["stop_reason"] == "forced_pass"
         else:
-            assert result.success, result.final_context
-        observations = [str(o) for o in result.final_context.get("observations", [])]
+            assert result.success, result.outputs
+        observations = [str(o) for o in result.outputs.get("observations", [])]
         assert any("add_numbers" in o and "Result: 3" in o for o in observations), (
             observations
         )
         assert not any("[TOOL FAILED]" in o for o in observations), observations
-        steps = result.final_context.get("step_results")
+        steps = result.outputs.get("step_results")
         if steps is not None:  # plan_execute: the add step records success
             assert any(e["success"] is True for e in steps), steps
 

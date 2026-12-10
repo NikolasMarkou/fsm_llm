@@ -28,7 +28,7 @@ import fsm_llm.agents.constants as agents_constants
 import fsm_llm.policy.constants as policy_constants
 import fsm_llm.tools as tools_pkg
 import fsm_llm.tools.constants as tool_constants
-from fsm_llm.agents.definitions import AgentConfig
+from fsm_llm.agents import Agent
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import (
@@ -137,7 +137,9 @@ def _probe_int_limit(mp: pytest.MonkeyPatch) -> object:
     except AgentError as exc:
         seen.append(str(exc))
     try:
-        AgentConfig(model="m", max_iterations=50)
+        reg = ToolRegistry()
+        reg.register_function(lambda params: "ok", name="t", description="d")
+        Agent("react", reg, model="m", max_iterations=50)
         seen.append("accepted")
     except ValueError as exc:
         seen.append("rejected" if "at most" in str(exc) else str(exc))

@@ -7,13 +7,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from fsm_llm.agents.base import BaseAgent
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
     StopReason,
 )
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.exceptions import BudgetExhaustedError
 from fsm_llm.core.definitions import (
     AgentError,
@@ -27,8 +26,8 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolRegistry
+from tests.agent_reads import fsm_for_run, tool_calls
 from tests.pattern_fsms import build_adapt_fsm
-from tests.pattern_runs import AdaptOnAgent
 from tests.test_fsm_llm_agents.support import _Out
 
 
@@ -47,28 +46,27 @@ class TestADaPTCreation:
 
     def test_create_with_tools(self):
         registry = _make_registry()
-        agent = AdaptOnAgent(tools=registry)
+        agent = Agent("adapt", registry)
         assert agent.tools is registry
 
     def test_create_without_tools(self):
-        agent = AdaptOnAgent()
+        agent = Agent("adapt")
         assert agent.tools is None
 
     def test_create_with_config_override(self):
-        config = AgentConfig(max_iterations=15, model="gpt-4o-mini")
-        agent = AdaptOnAgent(config=config)
+        agent = Agent("adapt", max_iterations=15, model="gpt-4o-mini")
         assert agent.config.max_iterations == 15
         assert agent.config.model == "gpt-4o-mini"
 
     def test_has_run_method(self):
-        agent = AdaptOnAgent()
+        agent = Agent("adapt")
         assert callable(getattr(agent, "run", None))
 
     def test_run_takes_no_depth_or_clock_parameter(self):
         """The depth and the clock of a sub-run ride the attempt's options and scope, not run()."""
         import inspect
 
-        assert list(inspect.signature(AdaptOnAgent.run).parameters) == [
+        assert list(inspect.signature(Agent.run).parameters) == [
             "self",
             "task",
             "initial_context",
@@ -195,21 +193,21 @@ class TestADaPTJSONLeakFix:
 
     # --- Part B: _extract_answer skips the envelope --------------------------
     def test_extract_answer_skips_envelope_returns_default(self):
-        agent = AdaptOnAgent()
+        agent = Agent("adapt")
         answer = agent._extract_answer(
             {}, ['{"extracted_data": {}, "reasoning": "Continue. has no info"}']
         )
         assert answer == "Agent could not determine an answer."
 
     def test_extract_answer_keeps_prose_response(self):
-        agent = AdaptOnAgent()
+        agent = Agent("adapt")
         answer = agent._extract_answer({}, ["Paris is the capital of France."])
         assert answer == "Paris is the capital of France."
 
     def test_extract_answer_ignores_a_final_answer_key(self):
         # D-046 (plan 07ad3f8c): no pattern writes final_answer; it is no
         # answer source, so the combine reply wins over a planted key.
-        agent = AdaptOnAgent()
+        agent = Agent("adapt")
         answer = agent._extract_answer(
             {ContextKeys.FINAL_ANSWER: "A planted final answer."},
             ["The capital names are equal length.", '{"extracted_data": {}}'],
@@ -269,10 +267,7 @@ class TestADaPTLoopStatesNeverBlock:
         )
 
     def _run(self, llm: LLMInterface) -> tuple[Any, list[int]]:
-        agent = AdaptOnAgent(
-            config=AgentConfig(max_iterations=self.MAX_ITERATIONS),
-            llm_interface=llm,
-        )
+        agent = Agent("adapt", max_iterations=self.MAX_ITERATIONS, llm_interface=llm)
         loop_counts: list[int] = []
         real_loop = agent._run_conversation_loop
 
@@ -366,9 +361,11 @@ class _DecomposeScriptLLM(LLMInterface):
         )
 
 
-def _adapt(llm: LLMInterface, max_depth: int = 1) -> AdaptOnAgent:
-    return AdaptOnAgent(
-        config=AgentConfig(max_iterations=10, timeout_seconds=60.0),
+def _adapt(llm: LLMInterface, max_depth: int = 1) -> Agent:
+    return Agent(
+        "adapt",
+        max_iterations=10,
+        timeout_seconds=60.0,
         max_depth=max_depth,
         llm_interface=llm,
     )
@@ -397,7 +394,7 @@ class TestADaPTFanOutCap:
         llm = _DecomposeScriptLLM([f"sub {i}" for i in range(50)])
         result = _adapt(llm).run("root task")
         assert len(llm.sub_tasks_seen) == Defaults.ADAPT_MAX_SUBTASKS
-        assert len(result.final_context[ContextKeys.SUBTASK_RESULTS]) == (
+        assert len(result.outputs[ContextKeys.SUBTASK_RESULTS]) == (
             Defaults.ADAPT_MAX_SUBTASKS
         )
 
@@ -410,7 +407,7 @@ class TestADaPTDecomposedOutcome:
             root_final="Combined text that papers over two failed subtasks.",
         )
         result = _adapt(llm).run("root task")
-        assert [e["success"] for e in result.final_context["subtask_results"]] == [
+        assert [e["success"] for e in result.outputs["subtask_results"]] == [
             False,
             False,
         ]
@@ -447,7 +444,10 @@ class TestADaPTDecomposedOutcome:
         result = _adapt(llm).run("root task")
         assert result.answer == "Synthesised: a and b together."
         assert _DecomposeScriptLLM.ROOT_ATTEMPT not in result.answer
-        assert (result.success, result.stop_reason) == (True, StopReason.EVIDENCE)
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            StopReason.EVIDENCE,
+        )
 
     def test_an_envelope_combine_reply_falls_back_to_the_subtask_answers(self):
         llm = _DecomposeScriptLLM(
@@ -455,13 +455,19 @@ class TestADaPTDecomposedOutcome:
         )
         result = _adapt(llm).run("root task")
         assert result.answer == "answer for sub a\n\nanswer for sub b"
-        assert (result.success, result.stop_reason) == (True, StopReason.EVIDENCE)
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            StopReason.EVIDENCE,
+        )
 
     def test_an_empty_combine_reply_falls_back_to_the_subtask_answers(self):
         llm = _DecomposeScriptLLM(["sub a", "sub b"], combine_message="")
         result = _adapt(llm).run("root task")
         assert result.answer == "answer for sub a\n\nanswer for sub b"
-        assert (result.success, result.stop_reason) == (True, StopReason.EVIDENCE)
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            StopReason.EVIDENCE,
+        )
 
     def test_a_failed_decomposition_still_fails_with_a_combine_reply(self):
         llm = _DecomposeScriptLLM(
@@ -471,7 +477,10 @@ class TestADaPTDecomposedOutcome:
         )
         result = _adapt(llm).run("root task")
         assert result.answer == "Papered over."
-        assert (result.success, result.stop_reason) == (False, StopReason.NO_RESULT)
+        assert (result.success, result.detail["stop_reason"]) == (
+            False,
+            StopReason.NO_RESULT,
+        )
 
     def test_a_cut_combine_reply_is_shipped_and_flagged_truncated(self):
         class _CutCombine(_DecomposeScriptLLM):
@@ -484,7 +493,10 @@ class TestADaPTDecomposedOutcome:
         llm = _CutCombine(["sub a", "sub b"], combine_message="Synthesised: a and")
         result = _adapt(llm).run("root task")
         assert result.answer == "Synthesised: a and"
-        assert (result.success, result.stop_reason) == (False, StopReason.TRUNCATED)
+        assert (result.success, result.detail["stop_reason"]) == (
+            False,
+            StopReason.TRUNCATED,
+        )
 
     def test_a_cut_combine_reply_that_is_not_shipped_is_not_flagged(self):
         class _CutCombine(_DecomposeScriptLLM):
@@ -497,18 +509,21 @@ class TestADaPTDecomposedOutcome:
         llm = _CutCombine(["sub a", "sub b"], combine_message="")
         result = _adapt(llm).run("root task")
         assert result.answer == "answer for sub a\n\nanswer for sub b"
-        assert (result.success, result.stop_reason) == (True, StopReason.EVIDENCE)
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            StopReason.EVIDENCE,
+        )
 
     def test_a_reply_before_combine_is_never_shipped_as_the_answer(self):
         # No decomposition ran: _extract_answer keeps its old order.
-        agent = AdaptOnAgent()
+        agent = Agent("adapt")
         ctx = {ContextKeys.ATTEMPT_RESULT: "the attempt"}
         assert agent._extract_answer(ctx, ["an earlier reply"]) == "the attempt"
 
     def test_decompose_is_not_a_tool_call(self):
         llm = _DecomposeScriptLLM(["sub a"], sub_success={"sub a": False})
         result = _adapt(llm).run("root task")
-        assert all(c.tool_name != "decompose" for c in result.trace.tool_calls)
+        assert all(c.tool_name != "decompose" for c in tool_calls(result))
         assert result.success is False
 
 
@@ -518,21 +533,21 @@ class TestShortAnswer:
 
     @pytest.mark.parametrize("value", ["Paris", "42", "Yes"])
     def test_a_short_attempt_result_is_the_answer(self, value: str):
-        answer = AdaptOnAgent()._extract_answer(
+        answer = Agent("adapt")._extract_answer(
             {ContextKeys.ATTEMPT_RESULT: value}, ["A long unrelated closing reply."]
         )
         assert answer == value
 
     @pytest.mark.parametrize("value", ["Paris", "42", "Yes"])
     def test_a_short_reply_is_the_answer(self, value: str):
-        assert AdaptOnAgent()._extract_answer({}, [value]) == value
+        assert Agent("adapt")._extract_answer({}, [value]) == value
 
     def test_a_short_envelope_is_still_skipped(self):
-        answer = AdaptOnAgent()._extract_answer({}, ['{"extracted_data": {}}'])
+        answer = Agent("adapt")._extract_answer({}, ['{"extracted_data": {}}'])
         assert answer == "Agent could not determine an answer."
 
     def test_an_empty_run_still_ends_on_the_failure_sentence(self):
-        answer = AdaptOnAgent()._extract_answer(
+        answer = Agent("adapt")._extract_answer(
             {ContextKeys.ATTEMPT_RESULT: "  "}, ["  ", ""]
         )
         assert answer == "Agent could not determine an answer."
@@ -592,9 +607,9 @@ class TestADaPTRunsNoTool:
                 ContextKeys.ATTEMPT_SUCCEEDED: True,
             },
         )
-        agent = AdaptOnAgent(tools=_marker_registry([]), llm_interface=llm)
+        agent = Agent("adapt", _marker_registry([]), llm_interface=llm)
         assert "zzz_marker_tool" not in "\n".join(
-            _instruction_strings(agent._fsm_for_run("some task", None))
+            _instruction_strings(fsm_for_run(agent, "some task", None))
         )
 
     def test_build_adapt_fsm_has_no_registry_parameter(self):
@@ -623,10 +638,10 @@ class TestADaPTRunsNoTool:
                 ContextKeys.ATTEMPT_SUCCEEDED: True,
             },
         )
-        agent = AdaptOnAgent(tools=registry, llm_interface=llm)
+        agent = Agent("adapt", registry, llm_interface=llm)
         assert agent.tools is registry
         result = agent.run("Name the capital of France")
-        assert result.tools_used == []
+        assert result.detail["tools_used"] == []
         assert calls == []
 
 
@@ -667,8 +682,10 @@ class TestADaPTSubtaskExecution:
     def test_subtasks_are_run_by_the_primitive(self, monkeypatch):
         seen = self._spy(monkeypatch)
         llm = _DecomposeScriptLLM(["Define neural networks", "Explain backprop"])
-        agent = AdaptOnAgent(
-            config=AgentConfig(max_iterations=15, timeout_seconds=30.0),
+        agent = Agent(
+            "adapt",
+            max_iterations=15,
+            timeout_seconds=30.0,
             max_depth=2,
             llm_interface=llm,
         )
@@ -683,7 +700,7 @@ class TestADaPTSubtaskExecution:
         assert call["context"]["operator"] == "AND"
         assert call["context"]["current_depth"] == 0
         assert call["max_depth"] == 2
-        assert [e["depth"] for e in result.final_context["subtask_results"]] == [1, 1]
+        assert [e["depth"] for e in result.outputs["subtask_results"]] == [1, 1]
         assert result.success is True
 
     def test_subtasks_not_executed_when_attempt_succeeds(self, monkeypatch):
@@ -695,8 +712,10 @@ class TestADaPTSubtaskExecution:
                 ContextKeys.ATTEMPT_SUCCEEDED: True,
             },
         )
-        agent = AdaptOnAgent(
-            config=AgentConfig(max_iterations=15, timeout_seconds=30.0),
+        agent = Agent(
+            "adapt",
+            max_iterations=15,
+            timeout_seconds=30.0,
             max_depth=2,
             llm_interface=llm,
         )
@@ -709,7 +728,7 @@ class TestADaPTSubtaskExecution:
     def test_a_sub_run_is_one_level_down_and_cannot_decompose_past_max_depth(self):
         llm = _DecomposeScriptLLM(["sub a", "sub b"])
         result = _adapt(llm, max_depth=1).run("root task")
-        assert [e["depth"] for e in result.final_context["subtask_results"]] == [1, 1]
+        assert [e["depth"] for e in result.outputs["subtask_results"]] == [1, 1]
         # the sub-runs of depth 1 attempt only: no entry of depth 2 exists
         assert llm.sub_tasks_seen == ["sub a", "sub b"]
 
@@ -734,34 +753,37 @@ class TestADaPTStructuredOutputAndLifecycle:
 
     def _run(self, monkeypatch, **extra):
         calls: list[str] = []
-        original = BaseAgent._register_lifecycle_handlers
+        original = Agent._register_lifecycle_handlers
 
         def spy(self, api, agent_type):
             calls.append(agent_type)
             return original(self, api, agent_type)
 
-        monkeypatch.setattr(BaseAgent, "_register_lifecycle_handlers", spy)
+        monkeypatch.setattr(Agent, "_register_lifecycle_handlers", spy)
         llm = PromptGroundedLLM(
             facts={
                 "attempt_result": ('{"answer": "x"}', "Plan the trip"),
                 "attempt_succeeded": (True, '{"answer": "x"}'),
             }
         )
-        agent = AdaptOnAgent(
-            config=AgentConfig(max_iterations=10, output_schema=_Out),
+        agent = Agent(
+            "adapt",
+            max_iterations=10,
+            output_schema=_Out,
             max_depth=1,
             llm_interface=llm,
             **extra,
         )
-        return agent.run("Plan the trip"), calls
+        result = agent.run("Plan the trip")
+        return result, agent.parsed(result), calls
 
     def test_structured_output_is_filled(self, monkeypatch):
-        result, _ = self._run(monkeypatch)
+        result, parsed, _ = self._run(monkeypatch)
         assert result.answer == '{"answer": "x"}'
-        assert result.structured_output == _Out(answer="x")
+        assert parsed == _Out(answer="x")
 
     def test_a_sub_run_does_not_fill_the_schema(self, monkeypatch):
-        agent = AdaptOnAgent(max_depth=1, llm_interface=object())
+        agent = Agent("adapt", max_depth=1, llm_interface=object())
         agent._options = {**agent._options, "depth": 1}
         assert agent._try_parse_structured_output('{"answer": "x"}') is None
 
@@ -811,19 +833,21 @@ class TestAdaptOperatorIsARunOutput:
     @pytest.mark.parametrize("seed", ["OR", "or"])
     def test_caller_operator_cannot_change_the_outcome(self, seed: str):
         llm = _AdaptLLM()
-        agent = AdaptOnAgent(
-            config=AgentConfig(max_iterations=6, model="mock/model"),
+        agent = Agent(
+            "adapt",
+            max_iterations=6,
+            model="mock/model",
             max_depth=1,
             llm_interface=llm,
         )
 
         result = agent.run("root task", initial_context={"operator": seed})
 
-        ran = [entry["subtask"] for entry in result.final_context["subtask_results"]]
+        ran = [entry["subtask"] for entry in result.outputs["subtask_results"]]
         assert ran == ["good sub", "bad sub"]
-        assert (result.success, result.stop_reason) == (False, "no_result")
+        assert (result.success, result.detail["stop_reason"]) == (False, "no_result")
         assert llm.fields.count("operator") == 1
-        assert result.final_context["operator"] == "AND"
+        assert result.outputs["operator"] == "AND"
 
 
 class TestADaPTRequestDifferences:
@@ -835,8 +859,10 @@ class TestADaPTRequestDifferences:
         from tests.pattern_runs import ScriptedModel
 
         model = ScriptedModel()
-        agent = AdaptOnAgent(
-            config=AgentConfig(model="mock-model", max_iterations=5),
+        agent = Agent(
+            "adapt",
+            model="mock-model",
+            max_iterations=5,
             max_depth=1,
             llm_interface=model,
         )
@@ -860,16 +886,16 @@ class TestADaPTRequestDifferences:
         reply = [r for call, r in model.log if call == "generate_response"][-1]
         assert "<extracted_data>" not in reply["system_prompt"]
         assert '"call_result"' in reply["system_prompt"]
-        assert result.final_context["call_result"]["target"] == "adapt_subtasks"
-        assert result.final_context["call_result"]["status"] == "ok"
+        assert result.outputs["call_result"]["target"] == "adapt_subtasks"
+        assert result.outputs["call_result"]["status"] == "ok"
 
     def test_the_decomposition_is_traced_and_counted_as_before(self):
         result, _ = self._run()
-        assert result.final_context["agent_trace"] == [
+        assert result.outputs["agent_trace"] == [
             {"event": "decompose", "depth": 0, "max_depth": 1}
         ]
-        assert result.trace.total_iterations == 3
-        assert result.final_context.get(ContextKeys.SUBTASKS) is None
+        assert result.detail["iterations_used"] == 3
+        assert result.outputs.get(ContextKeys.SUBTASKS) is None
 
     def test_a_direct_answer_counts_two_iterations_and_has_no_call_record(self):
         from tests.pattern_runs import ScriptedModel
@@ -881,11 +907,13 @@ class TestADaPTRequestDifferences:
                     return out.model_copy(update={"value": True})
                 return out
 
-        agent = AdaptOnAgent(
-            config=AgentConfig(model="mock-model", max_iterations=5),
+        agent = Agent(
+            "adapt",
+            model="mock-model",
+            max_iterations=5,
             max_depth=1,
             llm_interface=_Passing(),
         )
         result = agent.run("Plan a trip")
-        assert result.trace.total_iterations == 2
-        assert "call_result" not in result.final_context
+        assert result.detail["iterations_used"] == 2
+        assert "call_result" not in result.outputs

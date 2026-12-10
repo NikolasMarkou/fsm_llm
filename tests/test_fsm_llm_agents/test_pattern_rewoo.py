@@ -16,9 +16,9 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
-from fsm_llm.agents.definitions import AgentResult
 from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.agents.pattern_primitives import (
     PLAN_TOOL,
@@ -33,6 +33,7 @@ from fsm_llm.agents.run_hooks import RUN_RESULT, HookContext
 from fsm_llm.agents.run_hooks import hooks as run_hooks
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError
+from fsm_llm.core.results import RunResult
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -42,37 +43,33 @@ from fsm_llm.tools import ToolCall, ToolRegistry
 from fsm_llm.tools.models import handler_tool
 from tests import pattern_runs as runs
 from tests import rewoo_rows as rows
+from tests.agent_reads import fsm_for_run
 from tests.pattern_fsms import build_rewoo_fsm
-from tests.pattern_runs import RewooOnAgent
 
 
-def _agent(**kw: Any) -> RewooOnAgent:
-    return RewooOnAgent(
+def _agent(**kw: Any) -> Agent:
+    return Agent(
+        "rewoo",
         runs._tools(flagged=kw.pop("flagged", False)),
-        config=kw.pop("config", runs._config()),
+        **kw.pop("config", runs._config()),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
     )
 
 
-def _result(**context: Any) -> AgentResult:
-    return AgentResult(
-        answer="filler",
-        status=Status.OK,
-        final_context=context,
-        structured_output={"a": 1},
-    )
+def _result(**context: Any) -> RunResult:
+    return RunResult(answer="filler", status=Status.OK, outputs=context)
 
 
 class TestRewooIsAPatternAgent:
     def test_hitl_is_a_type_error_as_for_every_pattern_with_no_approval_path(self):
         # the file asks no approval: a ``HumanInTheLoop`` given to it could never be consulted (``AgentError``)
         with pytest.raises((TypeError, AgentError), match=r"hitl|HumanInTheLoop"):
-            RewooOnAgent(runs._tools(), hitl=runs._hitl())
+            Agent("rewoo", runs._tools(), hitl=runs._hitl())
 
     def test_an_empty_registry_is_refused(self):
         with pytest.raises(AgentError, match="empty tool registry"):
-            RewooOnAgent(ToolRegistry())
+            Agent("rewoo", ToolRegistry())
 
     def test_a_flagged_tool_is_refused_at_construction_and_at_run_start(self):
         with pytest.raises(AgentError, match="search"):
@@ -104,8 +101,8 @@ class TestTheFsmAndTheSeedOfARun:
         agent = _agent()
         tools = agent.tools
 
-        fsm = agent._fsm_for_run(
-            "a task", {"hint": "x", "evidence": {}, "plan_blueprint": []}
+        fsm = fsm_for_run(
+            agent, "a task", {"hint": "x", "evidence": {}, "plan_blueprint": []}
         )
 
         assert fsm == build_rewoo_fsm(tools, "a task", ("hint",))
@@ -113,7 +110,7 @@ class TestTheFsmAndTheSeedOfARun:
         assert keys == ["task", "observations", "hint"]
 
     def test_the_plan_prompt_lists_the_tools_and_the_key_names(self):
-        fsm = _agent()._fsm_for_run("t", {"hint": "x"})
+        fsm = fsm_for_run(_agent(), "t", {"hint": "x"})
 
         text = fsm["states"]["plan_all"]["field_extractions"][0][
             "extraction_instructions"
@@ -122,7 +119,7 @@ class TestTheFsmAndTheSeedOfARun:
         assert "'task', 'observations', 'hint'" in text
 
     def test_only_solve_speaks(self):
-        states = _agent()._fsm_for_run("t", None)["states"]
+        states = fsm_for_run(_agent(), "t", None)["states"]
 
         assert [s for s, st in states.items() if st.get("response_instructions")] == [
             "solve"
@@ -240,14 +237,13 @@ class TestTheCutOffHook:
         ctx = HookContext()
         return ctx, dict(run_hooks.HOOKS)["agents.rewoo_cut_off_answer"](ctx)
 
-    def test_a_cut_plan_replaces_the_answer_and_drops_the_structured_output(self):
+    def test_a_cut_plan_replaces_the_answer_with_its_cause(self):
         ctx, hook = self._hook()
         ctx.scope[RUN_RESULT] = _result(**{ContextKeys.PLAN_CUT_OFF: True})
 
         hook()
 
         assert ctx.scope[RUN_RESULT].answer == ErrorMessages.REWOO_PLAN_CUT_OFF
-        assert ctx.scope[RUN_RESULT].structured_output is None
 
     @pytest.mark.parametrize("marker", [False, "true", 1, None])
     def test_only_a_marker_that_is_true_counts(self, marker):
@@ -271,23 +267,23 @@ class TestTheRun:
     def test_a_run_ships_the_evidence_and_succeeds(self):
         result = _agent().run("go")
 
-        assert result.final_context[ContextKeys.EVIDENCE] == {"E1": "result"}
+        assert result.outputs[ContextKeys.EVIDENCE] == {"E1": "result"}
         assert result.success is True
 
     def test_the_returned_value_is_not_kept_twice(self):
         result = _agent().run("go")
 
-        record = result.final_context["call_result"]
+        record = result.outputs["call_result"]
         assert record["status"] == "ok" and record["target"] == PLAN_TOOL
         assert "value" not in record
-        assert ContextKeys.REWOO_TRACE not in result.final_context
+        assert ContextKeys.REWOO_TRACE not in result.outputs
 
     def test_a_role_catalog_with_tools_is_not_a_second_tool_source(self):
         catalog = RoleCatalog(tools=runs._tools())
 
         result = _agent(roles=catalog).run("go")
 
-        assert result.final_context[ContextKeys.EVIDENCE] == {"E1": "result"}
+        assert result.outputs[ContextKeys.EVIDENCE] == {"E1": "result"}
         assert catalog.tools.tool_names == runs._tools().tool_names
 
     def test_a_handler_timeout_the_primitive_cannot_use_is_refused(self):
@@ -336,7 +332,7 @@ class TestAgainstTheHandlerAgent:
 
         result = agent.run("go")
 
-        holders = [k for k, v in result.final_context.items() if "hunter2" in repr(v)]
+        holders = [k for k, v in result.outputs.items() if "hunter2" in repr(v)]
         assert holders == [ContextKeys.PLAN_BLUEPRINT]
 
     @pytest.mark.parametrize(
@@ -347,9 +343,10 @@ class TestAgainstTheHandlerAgent:
         """The one difference (D-005): the handler agent took two core steps. A spent budget is the value
         ``aborted`` (D-004 of plan f2de25c6), no longer a raised ``BudgetExhaustedError``."""
         ran: list[Any] = []
-        agent = RewooOnAgent(
+        agent = Agent(
+            "rewoo",
             rows.tools(ran),
-            config=runs._config(),
+            **runs._config(),
             llm_interface=rows.PlanModel(rows.ROWS["success"].plan),
             context=RunContext(budget=RunBudget(budget)),
         )

@@ -1,7 +1,8 @@
-"""The 0.16 adoption in agents: StopReason is an Enum, AgentResult carries status.
+"""The 0.16 adoption in agents: StopReason is an Enum and maps to a core status.
 
-Plan ace7a8c8 step 10, decision D-046. The truth table below is the OLD one, as
-literals: success only for ``answered`` and ``evidence``.
+Plan ace7a8c8 step 10, decision D-046; the result half moved to ``RunResult`` with plan f2de25c6 (step 6, D-040:
+``AgentResult`` is gone, a run returns ``RunResult`` and keeps the stop reason in ``detail``). The truth table
+below is the OLD one, as literals: success only for ``answered`` and ``evidence``.
 """
 
 from __future__ import annotations
@@ -10,14 +11,13 @@ import json
 from enum import Enum
 
 import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
-from fsm_llm.agents import AgentResult
 from fsm_llm.agents.constants import FORCED_STOP_REASONS, StopReason
-from fsm_llm.agents.definitions import AgentTrace, MetaBuilderResult
+from fsm_llm.agents.definitions import MetaBuilderResult
 from fsm_llm.agents.remote import RemoteAgentTool
 from fsm_llm.core.codes import Reason, Status, status_of_stop_reason
-from fsm_llm.core.results import Identity, RunResult
+from fsm_llm.core.results import RunResult
 
 # (member name, wire string, old success)
 OLD_TABLE = [
@@ -74,128 +74,39 @@ class TestSuccessIsDerivedFromStatus:
     def test_success_equals_status_ok_with_the_old_truth_table(
         self, name, wire, old_success
     ):
-        result = AgentResult(answer="a", stop_reason=StopReason[name])
-        assert result.success is old_success
-        assert result.success == (result.status is Status.OK)
-        status, reason = status_of_stop_reason(wire)
-        assert (result.status, result.reason) == (status, reason)
+        status, reason = status_of_stop_reason(StopReason[name])
+        run = RunResult(
+            status=status, reason=reason, detail={"stop_reason": StopReason[name].value}
+        )
+        assert run.success is old_success
+        assert run.success == (run.status is Status.OK)
+        assert (status, reason) == status_of_stop_reason(wire)
 
     @pytest.mark.parametrize(("name", "wire", "_ok"), OLD_TABLE)
-    def test_a_wire_string_is_accepted_and_dumps_as_the_wire_string(
+    def test_a_wire_string_is_a_member_and_dumps_as_the_wire_string(
         self, name, wire, _ok
     ):
-        result = AgentResult(answer="a", stop_reason=wire)
-        assert result.stop_reason is StopReason[name]
-        dumped = result.model_dump(mode="json")
-        assert dumped["stop_reason"] == wire
-        assert dumped["status"] == status_of_stop_reason(wire)[0].value
-        assert json.loads(result.model_dump_json())["stop_reason"] == wire
-        assert json.dumps({"s": result.stop_reason}) == json.dumps({"s": wire})
+        assert StopReason.from_string(wire) is StopReason[name]
+        assert json.dumps({"s": StopReason[name]}) == json.dumps({"s": wire})
 
-    def test_success_is_not_a_field_and_is_not_dumped(self):
-        assert "success" not in AgentResult.model_fields
-        assert "success" not in AgentResult(answer="a", status=Status.OK).model_dump()
+    def test_the_budget_stop_carries_the_budget_reason(self):
+        status, reason = status_of_stop_reason(StopReason.MAX_ITERATIONS)
+        assert status is Status.ABORTED
+        assert reason is Reason.BUDGET_SPENT
 
-    @pytest.mark.parametrize("flag", [True, False])
-    def test_the_old_success_keyword_is_refused(self, flag):
-        with pytest.raises(ValidationError):
-            AgentResult(answer="a", success=flag, stop_reason=StopReason.ANSWERED)
-
-    def test_neither_status_nor_stop_reason_raises_value_error(self):
-        with pytest.raises(ValueError):
-            AgentResult(answer="a")
+    def test_the_answered_stops_are_ok_with_no_reason(self):
+        for stop in (StopReason.ANSWERED, StopReason.EVIDENCE):
+            assert status_of_stop_reason(stop) == (Status.OK, None)
 
     def test_an_unknown_stop_reason_is_refused(self):
         with pytest.raises(ValueError):
-            AgentResult(answer="a", stop_reason="brand_new")
-
-    def test_an_explicit_status_wins_over_the_derivation(self):
-        result = AgentResult(
-            answer="a", status=Status.OK, stop_reason=StopReason.NO_RESULT
-        )
-        assert result.success is True
-        assert result.stop_reason is StopReason.NO_RESULT
-
-    def test_a_status_alone_is_enough(self):
-        failed = AgentResult(answer="a", status=Status.FAILED)
-        assert failed.success is False and failed.stop_reason is None
-        assert failed.reason is None
-        assert AgentResult(answer="a", status="ok").success is True
-
-    def test_an_explicit_reason_wins_over_the_derived_one(self):
-        result = AgentResult(
-            answer="a",
-            stop_reason=StopReason.MAX_ITERATIONS,
-            reason=Reason.CANCELLED,
-        )
-        assert result.status is Status.ABORTED
-        assert result.reason is Reason.CANCELLED
-
-    def test_the_budget_stop_carries_the_budget_reason(self):
-        result = AgentResult(answer="a", stop_reason=StopReason.MAX_ITERATIONS)
-        assert result.status is Status.ABORTED
-        assert result.reason is Reason.BUDGET_SPENT
+            status_of_stop_reason("brand_new")
 
     def test_meta_builder_result_keeps_its_default_ok(self):
         assert MetaBuilderResult().success is True
         assert MetaBuilderResult(status=Status.FAILED).success is False
         with pytest.raises(ValidationError):
             MetaBuilderResult(success=False)
-
-
-class TestRunResultProjection:
-    def test_status_reason_and_the_detail_of_a_budget_stop(self):
-        trace = AgentTrace(total_iterations=3)
-        result = AgentResult(
-            answer="partial", stop_reason=StopReason.MAX_ITERATIONS, trace=trace
-        )
-        run = result.run_result()
-        assert isinstance(run, RunResult)
-        status, reason = status_of_stop_reason("max_iterations")
-        assert (run.status, run.reason) == (status, reason)
-        assert run.answer == "partial"
-        assert run.detail == {
-            "stop_reason": "max_iterations",
-            "iterations_used": 3,
-            "tools_used": [],
-        }
-        assert type(run.detail["stop_reason"]) is str
-        assert run.outputs == {}
-        assert run.identity == Identity()
-        assert run.handle is None
-
-    def test_success_agrees_with_the_agent_result(self):
-        for _, wire, old_success in OLD_TABLE:
-            run = AgentResult(answer="a", stop_reason=wire).run_result()
-            assert run.success is old_success
-
-    def test_outputs_come_from_a_structured_output(self):
-        class Out(BaseModel):
-            city: str
-
-        run = AgentResult(
-            answer="a", stop_reason=StopReason.ANSWERED, structured_output=Out(city="X")
-        ).run_result()
-        assert run.outputs == {"city": "X"}
-        mapping = AgentResult(
-            answer="a", stop_reason=StopReason.ANSWERED, structured_output={"k": 1}
-        ).run_result()
-        assert mapping.outputs == {"k": 1}
-        scalar = AgentResult(
-            answer="a", stop_reason=StopReason.ANSWERED, structured_output=5
-        ).run_result()
-        assert scalar.outputs == {}
-
-    def test_a_result_with_no_stop_reason_uses_its_status(self):
-        run = AgentResult(answer="a", status=Status.FAILED).run_result()
-        assert run.status is Status.FAILED
-        assert run.detail["stop_reason"] is None
-
-    def test_the_run_result_is_json_ready(self):
-        run = AgentResult(answer="a", stop_reason=StopReason.ENDED).run_result()
-        dumped = json.loads(run.model_dump_json())
-        assert dumped["status"] == "aborted"
-        assert dumped["detail"]["stop_reason"] == "ended"
 
 
 class TestAPeerStopReasonStaysText:
@@ -242,7 +153,8 @@ class TestAPeerStopReasonStaysText:
 
 
 class TestTheServerKeepsTheWireString:
-    """An A2A server answers with the plain wire string of a StopReason member."""
+    """An A2A server answers with the plain wire string of a StopReason member, read from the ``RunResult`` an
+    ``Agent`` returns (its stop reason, iterations and tools are ``detail`` keys)."""
 
     @pytest.mark.parametrize("route", ["/invoke", "/stream"])
     def test_a_real_agent_result_goes_out_as_text(self, route):
@@ -254,7 +166,16 @@ class TestTheServerKeepsTheWireString:
 
         class _Agent:
             def run(self, task, initial_context=None):
-                return AgentResult(answer="a", stop_reason=StopReason.MAX_ITERATIONS)
+                return RunResult(
+                    status=Status.ABORTED,
+                    reason=Reason.BUDGET_SPENT,
+                    answer="a",
+                    detail={
+                        "stop_reason": "max_iterations",
+                        "iterations_used": 3,
+                        "tools_used": ["search"],
+                    },
+                )
 
         client = TestClient(AgentServer(agent=_Agent()).app)
         resp = client.post(route, json={"task": "t"})
@@ -265,3 +186,6 @@ class TestTheServerKeepsTheWireString:
         data = json.loads(body)
         assert data["stop_reason"] == "max_iterations"
         assert data["success"] is False
+        assert data["iterations"] == 3
+        if route == "/invoke":
+            assert data["tools_used"] == ["search"]

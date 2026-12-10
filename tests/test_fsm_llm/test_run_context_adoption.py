@@ -290,8 +290,8 @@ class _Rig:
 
     def agent(self, tools: Any = None, **kw: Any) -> Any:
 
-        kw.setdefault("config", self.pr._config())
-        return ReactOnAgent(tools or _agent_tools(), context=self.ctx, **kw)
+        settings = {**self.pr._config(), **kw}
+        return Agent("react", tools or _agent_tools(), context=self.ctx, **settings)
 
     def types(self) -> list[str]:
         return rig.event_types(self.log)
@@ -307,7 +307,7 @@ def no_model(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("no_model")
 class TestAgentUnderContext:
-    """ONE log, ONE cancel, ONE budget for ``BaseAgent(context=)``; every refusal by name."""
+    """ONE log, ONE cancel, ONE budget for ``Agent(context=)``; every refusal by name."""
 
     @pytest.mark.parametrize("how", ["run", "arun"])
     def test_one_log_and_the_interface_of_the_context(
@@ -321,7 +321,7 @@ class TestAgentUnderContext:
             else rig.run_async(agent.arun(r.pr._TASK))
         )
         assert (
-            result.stop_reason == "answered" and r.model.log
+            result.detail["stop_reason"] == "answered" and r.model.log
         )  # no LLM_MODEL, the double ran
         assert len(r.log.conversation_ids()) == 1
         assert "llm/request" in r.types() and r.paired()
@@ -350,18 +350,24 @@ class TestAgentUnderContext:
 
         r = _Rig(tmp_path)
         with pytest.raises(ValueError, match="max_iterations"):
-            ReactOnAgent(
-                _agent_tools(), config=r.pr._config(), context=RunContext(max_steps=5)
+            Agent(
+                "react",
+                _agent_tools(),
+                **r.pr._config(),
+                context=RunContext(max_steps=5),
             )
         with pytest.raises(TypeError, match="RunContext, got dict"):
-            ReactOnAgent(_agent_tools(), config=r.pr._config(), context={"a": 1})
+            Agent("react", _agent_tools(), **r.pr._config(), context={"a": 1})
         for cls, args in (
             (
                 A.SwarmAgent,
                 (
                     {
-                        "a": ReactOnAgent(
-                            _agent_tools(), config=r.pr._config(), llm_interface=r.model
+                        "a": Agent(
+                            "react",
+                            _agent_tools(),
+                            **r.pr._config(),
+                            llm_interface=r.model,
                         )
                     },
                     "a",
@@ -381,7 +387,7 @@ class TestAgentUnderContext:
         r = _Rig(tmp_path)
         mine, mine_log = pr.ScriptedModel(), EventLog(tmp_path / "mine")
         agent = r.agent(llm_interface=mine, event_log=mine_log)
-        assert agent.run(pr._TASK).stop_reason == "answered"
+        assert agent.run(pr._TASK).detail["stop_reason"] == "answered"
         assert mine.log and r.model.log == []
         assert mine_log.conversation_ids() and r.log.conversation_ids() == []
 
@@ -397,8 +403,11 @@ class TestAgentUnderContext:
             made.append(pr.ScriptedModel())
             return made[-1]
 
-        agent = ReactOnAgent(
-            _agent_tools(), config=pr._config(), context=RunContext(llm_factory=factory)
+        agent = Agent(
+            "react",
+            _agent_tools(),
+            **pr._config(),
+            context=RunContext(llm_factory=factory),
         )
         agent.run(pr._TASK)
         agent.run(pr._TASK)
@@ -418,7 +427,7 @@ class TestAgentUnderContext:
         from fsm_llm.engine.context import RunContext
 
         with pytest.raises(ModelNotConfiguredError):
-            ReactOnAgent(_agent_tools(), context=RunContext())
+            Agent("react", _agent_tools(), context=RunContext())
 
     def test_a_standalone_pattern_file_reads_the_interface_of_the_context(
         self, tmp_path: Path
@@ -428,9 +437,7 @@ class TestAgentUnderContext:
         from fsm_llm.agents.pattern_files import load_envelope
 
         r = _Rig(tmp_path)
-        agent = PatternFileOnAgent(
-            load_envelope("summarize"), tools=_agent_tools(), context=r.ctx
-        )
+        agent = Agent(load_envelope("summarize"), _agent_tools(), context=r.ctx)
         assert agent._context is r.ctx and agent._api_kwargs["llm_interface"] is r.model
 
     def test_a_cancelled_adapt_subtask_ends_the_run(self, tmp_path: Path) -> None:
@@ -451,7 +458,7 @@ class TestAgentUnderContext:
         from tests import pattern_runs as pr
 
         r = _Rig(tmp_path)
-        agent = ReasoningReactOnAgent(pr._tools(), config=pr._config(), context=r.ctx)
+        agent = Agent("reasoning_react", pr._tools(), **pr._config(), context=r.ctx)
         assert agent._api_kwargs["llm_interface"] is r.model
         assert agent._solve_context.llm_interface is r.model
         assert agent._solve_context.event_log is r.log
@@ -819,7 +826,7 @@ class TestReasoningReactUnderContext:
     def _agent(self, ctx: Any) -> Any:
         from tests import pattern_runs as pr
 
-        return ReasoningReactOnAgent(pr._tools(), config=pr._config(), context=ctx)
+        return Agent("reasoning_react", pr._tools(), **pr._config(), context=ctx)
 
     def test_the_context_reaches_the_inner_solve(self) -> None:
         """Kills: the context not forwarded (the inner solve runs unhooked)."""
@@ -833,7 +840,7 @@ class TestReasoningReactUnderContext:
         ctx = RunContext(llm_interface=self._models()(), budget=RunBudget())
         with rig.HookSpy() as spy:
             result = self._agent(ctx).run(pr._TASK)
-        assert result.stop_reason == "answered"
+        assert result.detail["stop_reason"] == "answered"
         runs = [(run["max_steps"], run["steps"]) for run in spy.runs]
         assert [len(steps) for _limit, steps in runs] == [
             9,
@@ -941,11 +948,7 @@ class TestEveryRunLoopPassesTheHook:
 import asyncio
 import threading
 
-from tests.pattern_runs import (
-    PatternFileOnAgent,
-    ReactOnAgent,
-    ReasoningReactOnAgent,
-)
+from fsm_llm.agents import Agent
 
 #: the steps of each runner under the rig below (agent: react; solve: the deductive solve, its
 #: classifier frame included; workflow: prep and call, then the child FSM `a -> b -> c`)
@@ -1061,8 +1064,8 @@ class _Three:
             registry=registry,
             **context,
         )
-        self.agent = ReactOnAgent(
-            _agent_tools(on_call=on_tool), config=pr._config(), context=self.ctx
+        self.agent = Agent(
+            "react", _agent_tools(on_call=on_tool), **pr._config(), context=self.ctx
         )
         self.apis: list[Any] = []
 
@@ -1190,7 +1193,7 @@ class TestOneLog:
         solved, e2 = await t.attempt(t.solve, how)
         flow, e3 = await t.attempt(t.flow, how)
         assert (e1, e2, e3) == (None, None, None)  # no LogLockedError, no refusal
-        assert agent.stop_reason == "answered"
+        assert agent.detail["stop_reason"] == "answered"
         assert solved.answer == sc._VALID_SCRIPT["final_solution"]
         assert flow.outputs == {"final": "text"}
         roots = _roots(t)
@@ -1411,9 +1414,10 @@ class TestNoGrant:
         from tests import pattern_runs as pr
 
         asked: list[str] = []
-        agent = ReactOnAgent(
+        agent = Agent(
+            "react",
             _agent_tools(flagged=True),
-            config=pr._config(),
+            **pr._config(),
             llm_interface=pr.ScriptedModel(),
             hitl=HumanInTheLoop(
                 approval_policy=lambda c, x: asked.append("policy") or True,

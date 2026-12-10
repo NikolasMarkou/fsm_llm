@@ -22,7 +22,7 @@ from unittest import mock
 import pytest
 
 from fsm_llm import API, HandlerTiming, create_handler
-from fsm_llm.agents import AgentConfig
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.tool_registries import CachingToolRegistry, RetryingToolRegistry
 from fsm_llm.core.codes import ToolErrorCode
@@ -38,7 +38,6 @@ from fsm_llm.tools import (
 )
 from fsm_llm.tools.constants import Defaults, ErrorMessages
 from tests.conftest import current_timing_factor
-from tests.pattern_runs import ParallelReactOnAgent, ReactOnAgent
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm.event_log_support import (
     CHILD_MODULE,
@@ -370,9 +369,10 @@ class TestTheApprovalBoundaryIsUntouched:
         log: EventLog, answer: bool, executions: list[str]
     ) -> list[dict[str, Any]]:
         """One ``ReactAgent`` run that selects the gated ``danger``; every logged event."""
-        ReactOnAgent(
-            tools=_gated_registry(executions, "danger"),
-            config=_config(),
+        Agent(
+            "react",
+            _gated_registry(executions, "danger"),
+            **_config(),
             llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
             hitl=_hitl(lambda n: answer, []),
             event_log=log,
@@ -568,9 +568,11 @@ class TestParallelReact:
 
         registry = ToolRegistry().register_function(meet, name="meet")
         calls = [{"tool_name": "meet", "tool_input": {"n": i}} for i in range(3)]
-        agent = ParallelReactOnAgent(
+        agent = Agent(
+            "parallel_react",
             registry,
-            config=AgentConfig(model="m", max_iterations=3),
+            model="m",
+            max_iterations=3,
             llm_interface=_BatchLLM([(calls, False), ([], True)]),
             event_log=log,
         )

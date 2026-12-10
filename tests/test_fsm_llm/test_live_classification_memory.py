@@ -30,6 +30,7 @@ from typing import Any
 import litellm
 
 from fsm_llm import API, FileSessionStore
+from fsm_llm.agents import Agent
 from fsm_llm.core.definitions import (
     ClassificationSchema,
     HierarchicalSchema,
@@ -38,7 +39,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.engine.classification import Classifier, HierarchicalClassifier
 from fsm_llm.memory import BUFFER_CORE, WorkingMemory
 from tests.conftest import ollama_available
-from tests.pattern_runs import ReactOnAgent
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -480,21 +480,20 @@ class TestLiveMemoryAgent:
         ``examples/agents/memory_agent/run.py`` (0.7 / 5) so this test and the
         example exercise the same configuration; the assertions are unchanged.
         """
-        from fsm_llm.agents import AgentConfig, ToolRegistry, create_memory_tools
+        from fsm_llm.agents import ToolRegistry, create_memory_tools
 
         memory = WorkingMemory()
         registry = ToolRegistry()
         for tool_def in create_memory_tools(memory):
             registry.register(tool_def)
-        agent = ReactOnAgent(
-            tools=registry,
-            config=AgentConfig(
-                model=MODEL,
-                max_iterations=5,
-                temperature=0.7,
-                max_tokens=MAX_TOKENS,
-                timeout_seconds=CALL_TIMEOUT,
-            ),
+        agent = Agent(
+            "react",
+            registry,
+            model=MODEL,
+            max_iterations=5,
+            temperature=0.7,
+            max_tokens=MAX_TOKENS,
+            timeout_seconds=CALL_TIMEOUT,
         )
 
         agent.run(

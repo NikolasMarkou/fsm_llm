@@ -10,8 +10,8 @@ Two fixes for the recall/chat-turn filler:
 """
 
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.semantic_memory import SemanticMemoryStore
 from fsm_llm.core.definitions import (
     FieldExtractionRequest,
@@ -22,7 +22,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolCall, ToolRegistry, tool
 from tests.pattern_fsms import build_react_fsm
-from tests.pattern_runs import AutoMemoryOnAgent
 
 
 @tool
@@ -97,21 +96,18 @@ def test_augment_min_score_zero_keeps_all():
 class TestRespondRegistration:
     def test_auto_registered_and_idempotent(self):
         reg = _registry()
-        AutoMemoryOnAgent(
-            tools=reg, config=AgentConfig(model="x"), memory=SemanticMemoryStore()
-        )
+        Agent("auto_memory", reg, model="x", memory=SemanticMemoryStore())
         assert "respond" in reg
         # second agent on the same registry must not double-register or error
-        AutoMemoryOnAgent(
-            tools=reg, config=AgentConfig(model="x"), memory=SemanticMemoryStore()
-        )
+        Agent("auto_memory", reg, model="x", memory=SemanticMemoryStore())
         assert sum(1 for t in reg.list_tools() if t.name == "respond") == 1
 
     def test_opt_out(self):
         reg = _registry()
-        AutoMemoryOnAgent(
-            tools=reg,
-            config=AgentConfig(model="x"),
+        Agent(
+            "auto_memory",
+            reg,
+            model="x",
             memory=SemanticMemoryStore(),
             enable_respond=False,
         )
@@ -119,9 +115,7 @@ class TestRespondRegistration:
 
     def test_respond_echoes_answer(self):
         reg = _registry()
-        AutoMemoryOnAgent(
-            tools=reg, config=AgentConfig(model="x"), memory=SemanticMemoryStore()
-        )
+        Agent("auto_memory", reg, model="x", memory=SemanticMemoryStore())
         result = reg.execute(
             ToolCall(tool_name="respond", parameters={"answer": "Hi!"})
         )
@@ -186,16 +180,21 @@ class _RespondLLM(LLMInterface):
 
 def test_recall_turn_answers_via_respond_without_flailing():
     reg = _registry()
-    agent = AutoMemoryOnAgent(
-        tools=reg,
-        config=AgentConfig(model="x", max_iterations=10, timeout_seconds=30.0),
+    agent = Agent(
+        "auto_memory",
+        reg,
+        model="x",
+        max_iterations=10,
+        timeout_seconds=30.0,
         memory=SemanticMemoryStore(),
         llm_interface=_RespondLLM("Your name is Nikolas."),
     )
     result = agent.run("What is my name?")
 
-    assert "respond" in result.tools_used, "the respond action should have executed"
+    assert "respond" in result.detail["tools_used"], (
+        "the respond action should have executed"
+    )
     assert result.success, "a respond-backed turn should report success"
     assert "Nikolas" in result.answer
     # Concluded promptly via respond -> observation -> conclude (no 3-cycle stall).
-    assert result.iterations_used <= 4
+    assert result.detail["iterations_used"] <= 4

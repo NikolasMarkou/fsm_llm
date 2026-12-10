@@ -23,6 +23,7 @@ from unittest import mock
 import pytest
 
 from fsm_llm import API, HandlerTiming, create_handler
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.tool_observer import (
@@ -36,7 +37,6 @@ from fsm_llm.policy import ApprovalDeniedError, ApprovalRequest, HumanInTheLoop
 from fsm_llm.runtime import EventLog, LogWriteError
 from fsm_llm.runtime.stores import fold_stack
 from fsm_llm.tools import ToolCall
-from tests.pattern_runs import ReactOnAgent
 from tests.test_fsm_llm import event_log_child as child
 from tests.test_fsm_llm.event_log_support import tree_files
 from tests.test_fsm_llm_agents.test_hitl_security import (
@@ -76,12 +76,13 @@ def _agent(
     decide: Callable[[int], bool],
     asks: list[Any],
     executions: list[str],
-) -> ReactOnAgent:
+) -> Agent:
     """A ``ReactAgent`` that selects the gated tool ``danger`` and asks ``decide(n)``."""
     llm = _ForgingLLM(lambda: "danger", forge=lambda: False)
-    return ReactOnAgent(
-        tools=_registry(executions, "danger"),
-        config=_config(),
+    return Agent(
+        "react",
+        _registry(executions, "danger"),
+        **_config(),
         llm_interface=llm,
         hitl=_hitl(decide, asks),
         event_log=log,
@@ -580,9 +581,10 @@ def _observed(log: EventLog | None, *, use_async: bool) -> dict[str, Any]:
         return n % 2 == 0
 
     llm = _ForgingLLM(lambda: "danger", forge=lambda: False)
-    agent = ReactOnAgent(
-        tools=_registry(executions, "danger"),
-        config=_config(),
+    agent = Agent(
+        "react",
+        _registry(executions, "danger"),
+        **_config(),
         llm_interface=llm,
         hitl=HumanInTheLoop(
             approval_policy=lambda call, ctx: True,
@@ -594,7 +596,7 @@ def _observed(log: EventLog | None, *, use_async: bool) -> dict[str, Any]:
         result = asyncio.run(agent.arun("do it")) if use_async else agent.run("do it")
     approval_keys = {
         key: value
-        for key, value in result.final_context.items()
+        for key, value in result.outputs.items()
         if "approv" in key or key == ContextKeys.REFUSED_ACTIONS
     }
     return _no_clock(

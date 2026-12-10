@@ -16,8 +16,9 @@ from typing import Any, ClassVar
 
 import pytest
 
-from fsm_llm.agents import Agent, AgentConfig
+from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
+from fsm_llm.agents.constants import Defaults
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import (
@@ -40,7 +41,6 @@ from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.conftest import run_unless_fifo_blocks
-from tests.pattern_runs import DebateOnAgent, PatternFileOnAgent
 
 #: ``task_template`` and ``config_overrides`` of the deleted ``BUILTIN_SOPS`` (``str.format`` text).
 OLD_SOPS: dict[str, tuple[str, dict[str, Any], dict[str, Any]]] = {
@@ -295,7 +295,7 @@ class TestBuiltInPresetsRunById:
         assert model.log == []
 
     def test_the_preset_agent_takes_the_config_options_of_its_file(self):
-        agent = PatternFileOnAgent(
+        agent = Agent(
             pf.load_envelope("code-review"),
             runs._tools(),
             llm_interface=runs.ScriptedModel(),
@@ -307,20 +307,23 @@ class TestBuiltInPresetsRunById:
         self,
     ):
         envelope = pf.load_envelope("code-review")
-        host = AgentConfig(model="m", temperature=0.9)
 
-        kept = PatternFileOnAgent(envelope, runs._tools(), host)
-        given = PatternFileOnAgent(
-            envelope, runs._tools(), host, options={"temperature": 0.5}
+        kept = Agent(envelope, runs._tools(), model="m", temperature=0.9)
+        given = Agent(
+            envelope,
+            runs._tools(),
+            model="m",
+            temperature=0.9,
+            options={"temperature": 0.5},
         )
 
         assert (kept.config.temperature, kept.config.max_iterations) == (0.9, 5)
         assert given.config.temperature == 0.5
 
     def test_a_class_that_stands_behind_a_file_keeps_its_own_options(self):
-        agent = DebateOnAgent(llm_interface=runs.ScriptedModel())
+        agent = Agent("debate", llm_interface=runs.ScriptedModel())
 
-        assert agent.config.max_iterations == AgentConfig(model="m").max_iterations
+        assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
 
 
 class TestAFileThatDeclaresAnOptionNamedModel:
@@ -352,7 +355,7 @@ class TestAFileThatDeclaresAnOptionNamedModel:
         )
 
     def test_a_given_model_option_is_never_applied_to_the_config(self):
-        agent = PatternFileOnAgent(
+        agent = Agent(
             pf.load_envelope("code-review"),
             runs._tools(),
             llm_interface=runs.ScriptedModel(),
@@ -415,9 +418,7 @@ class TestExtends:
         envelope, _ = _load(_preset("mine"))
 
         assert envelope.body.run == pf.load_envelope("react").body.run
-        agent = PatternFileOnAgent(
-            envelope, runs._tools(), llm_interface=runs.ScriptedModel()
-        )
+        agent = Agent(envelope, runs._tools(), llm_interface=runs.ScriptedModel())
         assert agent.envelope is envelope
         assert (
             _registry().add_document(_preset("mine", "react")).template_identity
@@ -550,10 +551,8 @@ class TestRequiredToolsAndInstructionText:
         other.register_function(lambda params: "r", name="calc", description="calc")
 
         with pytest.raises(AgentError, match=r"requires the tools \['search'\]"):
-            PatternFileOnAgent(envelope, other, llm_interface=runs.ScriptedModel())
-        assert PatternFileOnAgent(
-            envelope, runs._tools(), llm_interface=runs.ScriptedModel()
-        )
+            Agent(envelope, other, llm_interface=runs.ScriptedModel())
+        assert Agent(envelope, runs._tools(), llm_interface=runs.ScriptedModel())
 
     def test_a_template_placeholder_in_instruction_text_is_refused_by_v4(self):
         base = pf.load_document("react")

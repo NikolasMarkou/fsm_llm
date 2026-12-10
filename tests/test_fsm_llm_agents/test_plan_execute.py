@@ -6,11 +6,11 @@ from typing import ClassVar
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
 )
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.plan_execute_steps import track_step
 from fsm_llm.core.definitions import (
     AgentError,
@@ -21,7 +21,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_plan_execute_fsm
-from tests.pattern_runs import PlanExecuteOnAgent
 from tests.pattern_seams import result_checker
 from tests.test_fsm_llm_agents.support import _make_registry
 
@@ -35,31 +34,29 @@ class TestPlanExecuteAgentCreation:
 
     def test_create_with_tools(self):
         registry = _make_registry()
-        agent = PlanExecuteOnAgent(tools=registry)
+        agent = Agent("plan_execute", registry)
         assert agent.tools is registry
         assert agent.config is not None
 
     def test_create_without_tools(self):
         """PlanExecuteAgent supports tool-less mode (LLM-only execution)."""
-        agent = PlanExecuteOnAgent()
+        agent = Agent("plan_execute")
         assert agent.tools is None
         assert agent.config is not None
 
     def test_create_with_none_tools(self):
-        agent = PlanExecuteOnAgent(tools=None)
+        agent = Agent("plan_execute", None)
         assert agent.tools is None
 
     def test_create_with_config(self):
         registry = _make_registry()
-        config = AgentConfig(max_iterations=5, model="gpt-4o-mini")
-        agent = PlanExecuteOnAgent(tools=registry, config=config)
+        agent = Agent("plan_execute", registry, max_iterations=5, model="gpt-4o-mini")
         assert agent.config.max_iterations == 5
         assert agent.config.model == "gpt-4o-mini"
 
     def test_create_default_config(self):
         registry = _make_registry()
-        agent = PlanExecuteOnAgent(tools=registry)
-        assert isinstance(agent.config, AgentConfig)
+        agent = Agent("plan_execute", registry)
         assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
 
     def test_negative_max_replans_is_refused(self):
@@ -67,23 +64,23 @@ class TestPlanExecuteAgentCreation:
         with pytest.raises(
             AgentError, match=r"max_replans must be an int from 0 to \d+, got int -1"
         ):
-            PlanExecuteOnAgent(tools=_make_registry(), max_replans=-1)
+            Agent("plan_execute", _make_registry(), max_replans=-1)
 
     def test_has_run_method(self):
         registry = _make_registry()
-        agent = PlanExecuteOnAgent(tools=registry)
+        agent = Agent("plan_execute", registry)
         assert hasattr(agent, "run")
         assert callable(agent.run)
 
     def test_no_persistent_handlers_attribute(self):
         """Per-run objects are call-local, never stored on self (D-014 of plan 089d0ec7)."""
         registry = _make_registry()
-        agent = PlanExecuteOnAgent(tools=registry)
+        agent = Agent("plan_execute", registry)
         assert not hasattr(agent, "_handlers")
 
     def test_stores_tools_reference(self):
         registry = _make_registry()
-        agent = PlanExecuteOnAgent(tools=registry)
+        agent = Agent("plan_execute", registry)
         assert agent.tools is registry
         assert len(agent.tools) == 2
 
@@ -299,9 +296,11 @@ class _PlanScriptedLLM(LLMInterface):
 class TestPlanIsExtractedThroughTheAgentPath:
     def test_run_extracts_a_non_empty_plan_instead_of_skipping_the_seed(self):
         llm = _PlanScriptedLLM()
-        agent = PlanExecuteOnAgent(
-            tools=_make_registry(),
-            config=AgentConfig(max_iterations=12, timeout_seconds=30.0),
+        agent = Agent(
+            "plan_execute",
+            _make_registry(),
+            max_iterations=12,
+            timeout_seconds=30.0,
             llm_interface=llm,
         )
         result = agent.run("Find the capital of France")
@@ -309,9 +308,9 @@ class TestPlanIsExtractedThroughTheAgentPath:
         # RED on the seeded `plan_steps: []`: the skip-if-set filter treats
         # the empty list as set, so no extraction is ever asked.
         assert "plan_steps" in llm.asked
-        assert result.final_context["plan_steps"] == _PlanScriptedLLM.PLAN
+        assert result.outputs["plan_steps"] == _PlanScriptedLLM.PLAN
         # the executor walked the extracted plan, it did not finish at once
-        assert result.final_context["current_step_index"] == len(_PlanScriptedLLM.PLAN)
+        assert result.outputs["current_step_index"] == len(_PlanScriptedLLM.PLAN)
 
 
 class _NullPlanLLM(_PlanScriptedLLM):
@@ -335,9 +334,11 @@ class TestUnplannableTaskEndsAsAFailedResult:
 
     def test_run_returns_a_failed_result_after_a_bounded_number_of_asks(self):
         llm = _NullPlanLLM()
-        agent = PlanExecuteOnAgent(
-            tools=_make_registry(),
-            config=AgentConfig(max_iterations=6, timeout_seconds=30.0),
+        agent = Agent(
+            "plan_execute",
+            _make_registry(),
+            max_iterations=6,
+            timeout_seconds=30.0,
             llm_interface=llm,
         )
         result = agent.run("Find the capital of France")
@@ -349,13 +350,15 @@ class TestUnplannableTaskEndsAsAFailedResult:
     def test_a_scripted_plan_is_still_extracted_and_walked(self):
         """GUARD: the empty seed must not hide a plan the model can produce."""
         llm = _PlanScriptedLLM()
-        agent = PlanExecuteOnAgent(
-            tools=_make_registry(),
-            config=AgentConfig(max_iterations=12, timeout_seconds=30.0),
+        agent = Agent(
+            "plan_execute",
+            _make_registry(),
+            max_iterations=12,
+            timeout_seconds=30.0,
             llm_interface=llm,
         )
         result = agent.run("Find the capital of France")
-        assert result.final_context["plan_steps"] == _PlanScriptedLLM.PLAN
+        assert result.outputs["plan_steps"] == _PlanScriptedLLM.PLAN
 
 
 # ---------------------------------------------------------------------------
@@ -365,7 +368,7 @@ class TestUnplannableTaskEndsAsAFailedResult:
 
 class TestPlanHandlers:
     def _checker(self, **kwargs):
-        return result_checker(PlanExecuteOnAgent(**kwargs))
+        return result_checker(Agent("plan_execute", **kwargs))
 
     def test_tracker_turns_a_string_plan_into_one_step(self):
         updates = track_step({ContextKeys.PLAN_STEPS: "look it up"})
@@ -461,9 +464,10 @@ class TestPlanExecuteNormalPlan:
     @pytest.mark.parametrize("n_steps", [4, 5, 8])
     def test_normal_plan_runs_every_tool_and_succeeds(self, n_steps):
         ran: list[int] = []
-        agent = PlanExecuteOnAgent(
-            tools=_work_registry(ran),
-            config=AgentConfig(timeout_seconds=30.0),
+        agent = Agent(
+            "plan_execute",
+            _work_registry(ran),
+            timeout_seconds=30.0,
             llm_interface=_StepPlanLLM(n_steps),
         )
         assert agent.config.max_iterations == Defaults.MAX_ITERATIONS == 10
@@ -471,13 +475,13 @@ class TestPlanExecuteNormalPlan:
         result = agent.run("Do the work")
 
         assert ran == list(range(1, n_steps + 1))
-        entries = result.final_context[ContextKeys.STEP_RESULTS]
+        entries = result.outputs[ContextKeys.STEP_RESULTS]
         assert [e["success"] for e in entries] == [True] * n_steps
-        assert result.final_context[ContextKeys.MAX_ITERATIONS_REACHED] is False
+        assert result.outputs[ContextKeys.MAX_ITERATIONS_REACHED] is False
         assert result.success is True
-        assert result.stop_reason == "evidence"
+        assert result.detail["stop_reason"] == "evidence"
         # the trace reports the model turns: one plan and two per step
-        assert result.trace.total_iterations == 1 + 2 * n_steps
+        assert result.detail["iterations_used"] == 1 + 2 * n_steps
 
 
 class TestPlanExecuteReplanCap:
@@ -486,9 +490,10 @@ class TestPlanExecuteReplanCap:
 
     def test_replan_cap_ends_as_a_failed_run_with_no_result(self):
         ran: list[int] = []
-        agent = PlanExecuteOnAgent(
-            tools=_work_registry(ran),
-            config=AgentConfig(timeout_seconds=30.0),
+        agent = Agent(
+            "plan_execute",
+            _work_registry(ran),
+            timeout_seconds=30.0,
             max_replans=0,
             llm_interface=_StepPlanLLM(3, failing=frozenset({2})),
         )
@@ -496,7 +501,7 @@ class TestPlanExecuteReplanCap:
         result = agent.run("Do the work")
 
         assert ran == [1, 2]  # s3 never ran
-        entries = result.final_context[ContextKeys.STEP_RESULTS]
+        entries = result.outputs[ContextKeys.STEP_RESULTS]
         assert [e["success"] for e in entries] == [True, False]
         assert result.success is False
-        assert result.stop_reason == "no_result"
+        assert result.detail["stop_reason"] == "no_result"

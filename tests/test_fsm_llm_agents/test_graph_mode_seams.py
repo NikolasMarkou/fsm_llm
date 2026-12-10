@@ -23,7 +23,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import AgentConfig, SemanticMemoryStore
+from fsm_llm.agents import Agent, SemanticMemoryStore
 from fsm_llm.agents.constants import StopReason
 from fsm_llm.agents.meta_builders.executables import agent_bases
 from fsm_llm.agents.pattern_graph import (
@@ -40,7 +40,6 @@ from fsm_llm.engine.executables.namespaces import (
 )
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
-from tests.pattern_runs import PatternFileOnAgent
 from tests.test_fsm_llm_agents.support import _plain_doc
 
 _REFLECT = "agents.periodic_reflection"
@@ -85,15 +84,14 @@ def _agent(
     doc: dict[str, Any],
     *,
     model: runs.ScriptedModel | None = None,
-    config: AgentConfig | None = None,
+    config: dict[str, Any] | None = None,
     tools: ToolRegistry | None = None,
-    cls: type[PatternFileOnAgent] = PatternFileOnAgent,
     **kwargs: Any,
 ) -> Any:
-    return cls(
+    return Agent(
         _envelope(doc),
         tools=tools if tools is not None else runs._tools(),
-        config=config or runs._config(),
+        **(config or runs._config()),
         llm_interface=model or runs.ScriptedModel(),
         **kwargs,
     )
@@ -117,7 +115,7 @@ class TestHooksRunInGraphMode:
         agent = _agent(
             _hooked_doc((_RECALL, "before_run"), (_REMEMBER, "after_run")),
             model=model,
-            callables={"memory": store},
+            memory=store,
         )
 
         result = agent.run("alpha thing please")
@@ -134,7 +132,7 @@ class TestHooksRunInGraphMode:
         agent = _agent(
             _hooked_doc((_REFLECT, "on_iteration")),
             model=model,
-            config=AgentConfig(model="mock-model", max_iterations=3, reflect_every_n=1),
+            config=dict(model="mock-model", max_iterations=3, reflect_every_n=1),
         )
 
         agent.run(runs._TASK)
@@ -146,7 +144,7 @@ class TestHooksRunInGraphMode:
         agent = _agent(
             _hooked_doc((_VERIFY, "after_run")),
             model=model,
-            config=AgentConfig(
+            config=dict(
                 model="mock-model",
                 max_iterations=5,
                 verification_fn=runs._rejecting(accept_from=2),
@@ -155,7 +153,7 @@ class TestHooksRunInGraphMode:
 
         result = agent.run(runs._TASK)
 
-        assert result.stop_reason != StopReason.VERIFICATION_FAILED
+        assert result.detail["stop_reason"] != StopReason.VERIFICATION_FAILED
         assert "rejected by verification" in _requests(model)
         # two attempts: the final answer was asked for twice
         assert sum(1 for call, _ in model.log if call == "generate_response") == 2
@@ -163,7 +161,7 @@ class TestHooksRunInGraphMode:
     def test_the_last_rejected_attempt_ships_as_verification_failed(self):
         agent = _agent(
             _preset_with_retries(),
-            config=AgentConfig(
+            config=dict(
                 model="mock-model",
                 max_iterations=5,
                 verification_fn=lambda answer, context: False,
@@ -172,7 +170,7 @@ class TestHooksRunInGraphMode:
 
         result = agent.run(runs._TASK)
 
-        assert result.stop_reason == StopReason.VERIFICATION_FAILED
+        assert result.detail["stop_reason"] == StopReason.VERIFICATION_FAILED
         assert not result.success
 
     def test_a_hook_that_raises_ends_the_graph_run(self, monkeypatch):
@@ -246,16 +244,12 @@ def _preset_with_retries() -> dict[str, Any]:
 
 class TestCallablesOfAGraphPattern:
     def test_a_hook_declares_the_host_object_it_reads(self):
-        agent = _agent(
-            _hooked_doc((_RECALL, "before_run")), callables={"memory": _store()}
-        )
+        agent = _agent(_hooked_doc((_RECALL, "before_run")), memory=_store())
 
         assert set(agent._callables) == {"memory"}
 
     def test_a_callable_added_after_construction_is_refused_at_run_start(self):
-        agent = _agent(
-            _hooked_doc((_RECALL, "before_run")), callables={"memory": _store()}
-        )
+        agent = _agent(_hooked_doc((_RECALL, "before_run")), memory=_store())
         agent._callables["other"] = object()
 
         with pytest.raises(AgentError, match="other"):
@@ -443,13 +437,6 @@ def _toy_doc(*, tools: bool = True) -> dict[str, Any]:
     }
 
 
-class _Noted(PatternFileOnAgent):
-    """A pattern agent that fills the text variable of the toy template (as ``MakerCheckerAgent`` does)."""
-
-    def _text_variables(self) -> dict[str, str] | None:
-        return {"seam_note": _NOTE}
-
-
 class TestTextVariablesOfAGraphRun:
     def test_a_variable_nobody_fills_still_fails_the_instantiation(self):
         agent = _agent(_toy_doc())
@@ -495,12 +482,12 @@ class TestStepCeilingOfAGraphDocument:
 
         result = agent.run(runs._TASK)
 
-        assert result.stop_reason == StopReason.MAX_ITERATIONS
+        assert result.detail["stop_reason"] == StopReason.MAX_ITERATIONS
 
     def test_a_healthy_run_fits_a_one_step_iteration_document(self):
         agent = _agent(_react_doc(step_budget=1))
 
-        assert agent.run(runs._TASK).stop_reason == StopReason.ANSWERED
+        assert agent.run(runs._TASK).detail["stop_reason"] == StopReason.ANSWERED
 
     def test_the_shipped_react_and_reflexion_keep_the_default(self):
         for name in ("react", "reflexion"):
@@ -514,10 +501,10 @@ class TestStepCeilingOfAGraphDocument:
         doc["body"]["run"] = {"step_budget": 5}
 
         with pytest.raises(AgentError, match="not served by Agent yet"):
-            PatternFileOnAgent(
+            Agent(
                 _envelope(doc),
-                tools=runs._tools(),
-                config=runs._config(),
+                runs._tools(),
+                **runs._config(),
                 llm_interface=runs.ScriptedModel(),
             )
 

@@ -31,10 +31,10 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import Defaults
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.verify.executable import load_executable
@@ -44,12 +44,8 @@ from fsm_llm.tools import ToolRegistry
 from tests import graph_differences as diff
 from tests import pattern_runs as runs
 from tests import preset_handler_rows as phr
+from tests.agent_reads import fsm_for_run, tool_calls
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
-from tests.pattern_runs import (
-    AutoMemoryOnAgent,
-    PatternFileOnAgent,
-    VerifiedReactOnAgent,
-)
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 PRESETS = (
@@ -136,7 +132,7 @@ class TestThePresetDocuments:
     def test_the_plain_presets_still_apply_their_defaults_to_the_config(
         self, name, temperature, cap
     ):
-        agent = PatternFileOnAgent(
+        agent = Agent(
             pf.load_envelope(name), runs._tools(), llm_interface=runs.ScriptedModel()
         )
 
@@ -148,11 +144,11 @@ class TestThePresetDocuments:
     @pytest.mark.parametrize("name", sorted(HOOK_PRESETS))
     def test_a_standalone_hook_preset_keeps_the_cap_of_the_config_default(self, name):
         """Re-based on ``react`` (default 5) a file that names no ``max_iterations`` would have halved its cap."""
-        agent = PatternFileOnAgent(
+        agent = Agent(
             pf.load_envelope(name), runs._tools(), llm_interface=runs.ScriptedModel()
         )
 
-        assert agent.config.max_iterations == AgentConfig(model="m").max_iterations
+        assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
 
     @pytest.mark.parametrize("name", sorted(HOOK_PRESETS))
     def test_a_hook_preset_keeps_the_hooks_its_file_named(self, name):
@@ -252,10 +248,7 @@ class TestWhatTheRowsReach:
         model = runs.make_model(case)
         agent = case.build(model)
         with _frozen_today():
-            if case.stream:
-                list(agent.run_stream(case.task))
-            else:
-                agent.run(case.task)
+            agent.run(case.task)
         return [
             runs.normalise(json.dumps(request, sort_keys=True))
             for _call, request in model.log
@@ -296,22 +289,23 @@ class TestADeviationIsNamed:
     def test_a_trace_entry_names_the_keys_of_a_tool_input_and_omits_its_values(self):
         """D-006 of plan b6b24aef carried to the presets: the handler path kept ``{"x": "1"}``."""
         model = runs.ScriptedModel()
-        agent = VerifiedReactOnAgent(
-            runs._tools(), config=runs._config(), llm_interface=model
+        agent = Agent(
+            "verified_react", runs._tools(), **runs._config(), llm_interface=model
         )
         with _frozen_today():
             result = agent.run(runs._TASK)
 
-        assert [c.parameters for c in result.trace.tool_calls] == [{"x": "<omitted>"}]
+        assert [c.parameters for c in tool_calls(result)] == [{"x": "<omitted>"}]
         handler = phr.row("verified_react_retry")["outcome"]["tools"]
         assert handler == [["search", {"x": "1"}]]
 
     @pytest.mark.parametrize("tool", ["_lookup", "-lookup"])
     def test_a_tool_name_that_is_no_call_target_is_refused_by_name(self, tool):
         """The handler loop took any name; a graph makes the name a call target."""
-        agent = VerifiedReactOnAgent(
+        agent = Agent(
+            "verified_react",
             _lookup_tools(tool),
-            config=runs._config(),
+            **runs._config(),
             llm_interface=runs.ScriptedModel(),
         )
 
@@ -328,9 +322,10 @@ class TestADeviationIsNamed:
         registry = ToolRegistry()
         for tool in create_memory_tools(memory):
             registry.register(tool)
-        agent = AutoMemoryOnAgent(
+        agent = Agent(
+            "auto_memory",
             registry,
-            config=runs._config(),
+            **runs._config(),
             llm_interface=runs.ScriptedModel(
                 "remember", tool_input={"key": "buy", "value": "milk"}
             ),
@@ -342,7 +337,7 @@ class TestADeviationIsNamed:
 
     def test_the_name_of_a_preset_run_is_the_id_of_the_preset(self):
         for name in ("code-review", "verified_react", "auto_memory"):
-            agent = PatternFileOnAgent(
+            agent = Agent(
                 pf.load_envelope(name),
                 runs._tools(),
                 llm_interface=runs.ScriptedModel(),
@@ -351,26 +346,33 @@ class TestADeviationIsNamed:
             assert agent.envelope.id == name
 
     def test_the_respond_tool_of_auto_memory_is_one_more_target_of_the_call_state(self):
-        agent = AutoMemoryOnAgent(
-            runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
-        )
-        off = AutoMemoryOnAgent(
+        agent = Agent(
+            "auto_memory",
             runs._tools(),
+            **runs._config(),
+            llm_interface=runs.ScriptedModel(),
+        )
+        off = Agent(
+            "auto_memory",
+            runs._tools(),
+            **runs._config(),
             enable_respond=False,
-            config=runs._config(),
             llm_interface=runs.ScriptedModel(),
         )
 
         def targets(of):
-            states = of._fsm_for_run("t", None)["states"]
+            states = fsm_for_run(of, "t", None)["states"]
             return states["run_tool"]["call"]["choose"]["targets"]
 
         assert "respond" in targets(agent)
         assert "respond" not in targets(off)
 
     def test_the_step_ceiling_of_a_preset_is_the_graph_rule(self):
-        agent = VerifiedReactOnAgent(
-            runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
+        agent = Agent(
+            "verified_react",
+            runs._tools(),
+            **runs._config(),
+            llm_interface=runs.ScriptedModel(),
         )
 
         assert (
@@ -379,17 +381,21 @@ class TestADeviationIsNamed:
         )
 
     def test_a_preset_class_takes_use_classification_as_the_graph_variant(self):
-        plain = VerifiedReactOnAgent(
-            runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
-        )
-        classified = VerifiedReactOnAgent(
+        plain = Agent(
+            "verified_react",
             runs._tools(),
-            use_classification=True,
-            config=runs._config(),
+            **runs._config(),
+            llm_interface=runs.ScriptedModel(),
+        )
+        classified = Agent(
+            "verified_react",
+            runs._tools(),
+            **runs._config(),
+            classification=True,
             llm_interface=runs.ScriptedModel(),
         )
 
-        assert classified._fsm_for_run("t", None) != plain._fsm_for_run("t", None)
+        assert fsm_for_run(classified, "t", None) != fsm_for_run(plain, "t", None)
         assert classified._options["classification"] is True
 
 
@@ -412,19 +418,20 @@ class TestTheGuardsThatStay:
             asks.append(dict(request.parameters))
             return True
 
-        agent = VerifiedReactOnAgent(
+        agent = Agent(
+            "verified_react",
             runs._tools(flagged=True),
+            model="m",
+            max_iterations=5,
+            verification_fn=self._verifier(2),
             hitl=HumanInTheLoop(approval_callback=callback),
-            config=AgentConfig(
-                model="m", max_iterations=5, verification_fn=self._verifier(2)
-            ),
             llm_interface=runs.ScriptedModel(),
         )
         with _frozen_today():
             result = agent.run(runs._TASK)
 
         assert len(asks) == 2
-        assert (result.success, result.trace.tools_used) == (True, ["search"])
+        assert (result.success, result.detail["tools_used"]) == (True, ["search"])
 
     def test_a_denied_tool_never_runs_on_any_attempt(self):
         ran: list[str] = []
@@ -436,12 +443,13 @@ class TestTheGuardsThatStay:
             parameter_schema={"properties": {"x": {"type": "string"}}},
             requires_approval=True,
         )
-        agent = VerifiedReactOnAgent(
+        agent = Agent(
+            "verified_react",
             registry,
+            model="m",
+            max_iterations=3,
+            verification_fn=self._verifier(99),
             hitl=runs._denying(),
-            config=AgentConfig(
-                model="m", max_iterations=3, verification_fn=self._verifier(99)
-            ),
             llm_interface=runs.ScriptedModel(),
         )
         with _frozen_today():

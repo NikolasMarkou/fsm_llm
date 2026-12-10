@@ -362,7 +362,18 @@
    ],
    "status": "aborted",
    "stop_reason": "max_iterations",
-   "trace": "AgentTrace(tool_calls=[ToolCall(tool_name='danger', parameters={'x': '<omitted>'}, reasoning='')], total_iterations=3)",
+   "trace": {
+    "tool_calls": [
+     {
+      "parameters": {
+       "x": "<omitted>"
+      },
+      "reasoning": "",
+      "tool_name": "danger"
+     }
+    ],
+    "total_iterations": 3
+   },
    "usage": {
     "by_kind": {
      "extract": {
@@ -580,7 +591,18 @@
    ],
    "status": "aborted",
    "stop_reason": "max_iterations",
-   "trace": "AgentTrace(tool_calls=[ToolCall(tool_name='danger', parameters={'x': '<omitted>'}, reasoning='')], total_iterations=3)",
+   "trace": {
+    "tool_calls": [
+     {
+      "parameters": {
+       "x": "<omitted>"
+      },
+      "reasoning": "",
+      "tool_name": "danger"
+     }
+    ],
+    "total_iterations": 3
+   },
    "usage": {
     "by_kind": {
      "extract": {
@@ -1085,7 +1107,19 @@
    ],
    "status": "ok",
    "stop_reason": "answered",
-   "trace": "AgentTrace(tool_calls=[ToolCall(tool_name='add', parameters={'a': '<omitted>', 'b': '<omitted>'}, reasoning='')], total_iterations=2)",
+   "trace": {
+    "tool_calls": [
+     {
+      "parameters": {
+       "a": "<omitted>",
+       "b": "<omitted>"
+      },
+      "reasoning": "",
+      "tool_name": "add"
+     }
+    ],
+    "total_iterations": 2
+   },
    "usage": {
     "by_kind": {
      "extract": {
@@ -1192,7 +1226,19 @@
    ],
    "status": "ok",
    "stop_reason": "answered",
-   "trace": "AgentTrace(tool_calls=[ToolCall(tool_name='add', parameters={'a': '<omitted>', 'b': '<omitted>'}, reasoning='')], total_iterations=2)",
+   "trace": {
+    "tool_calls": [
+     {
+      "parameters": {
+       "a": "<omitted>",
+       "b": "<omitted>"
+      },
+      "reasoning": "",
+      "tool_name": "add"
+     }
+    ],
+    "total_iterations": 2
+   },
    "usage": {
     "by_kind": {
      "extract": {

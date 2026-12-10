@@ -6,12 +6,12 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
     MakerCheckerStates,
 )
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
     DataExtractionResponse,
@@ -23,7 +23,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from tests.pattern_fsms import build_maker_checker_fsm
-from tests.pattern_runs import MakerCheckerOnAgent
 from tests.test_fsm_llm_agents.support import _run_recording_states
 
 # -------------------------------------------------------------------------
@@ -35,42 +34,39 @@ class TestMakerCheckerCreation:
     """Tests for MakerCheckerAgent initialization."""
 
     def test_create_with_custom_config(self):
-        config = AgentConfig(max_iterations=8, model="gpt-4o")
-        agent = MakerCheckerOnAgent(
+        agent = Agent(
+            "maker_checker",
+            max_iterations=8,
+            model="gpt-4o",
             maker_instructions="draft",
             checker_instructions="review",
-            config=config,
         )
         assert agent.config.max_iterations == 8
         assert agent.config.model == "gpt-4o"
 
     def test_has_run_method(self):
-        agent = MakerCheckerOnAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
+        agent = Agent(
+            "maker_checker", maker_instructions="draft", checker_instructions="review"
         )
         assert hasattr(agent, "run")
         assert callable(agent.run)
 
     def test_no_tool_registry_needed(self):
         """MakerCheckerAgent does not require a ToolRegistry."""
-        agent = MakerCheckerOnAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
+        agent = Agent(
+            "maker_checker", maker_instructions="draft", checker_instructions="review"
         )
         assert agent.tools is None
 
     def test_config_override_works(self):
-        config = AgentConfig(
+        agent = Agent(
+            "maker_checker",
             model="gpt-4",
             max_iterations=15,
             timeout_seconds=120.0,
             temperature=0.3,
-        )
-        agent = MakerCheckerOnAgent(
             maker_instructions="draft",
             checker_instructions="review",
-            config=config,
         )
         assert agent.config.model == "gpt-4"
         assert agent.config.max_iterations == 15
@@ -258,18 +254,16 @@ class TestMakerCheckerAnswer:
     # D-046 (plan 07ad3f8c): ``final_answer`` is no answer source; only a
     # model bulk reply ever wrote it.
     def test_extract_answer_ignores_a_final_answer_key(self):
-        agent = MakerCheckerOnAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
+        agent = Agent(
+            "maker_checker", maker_instructions="draft", checker_instructions="review"
         )
         context = {ContextKeys.FINAL_ANSWER: "A planted final answer"}
         answer = agent._extract_answer(context, ["The reply of the final state."])
         assert answer == "The reply of the final state."
 
     def test_extract_answer_from_draft_output(self):
-        agent = MakerCheckerOnAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
+        agent = Agent(
+            "maker_checker", maker_instructions="draft", checker_instructions="review"
         )
         context = {ContextKeys.DRAFT_OUTPUT: "The draft output content here"}
         answer = agent._extract_answer(
@@ -278,18 +272,16 @@ class TestMakerCheckerAnswer:
         assert answer == "The draft output content here"
 
     def test_extract_answer_fallback_to_response(self):
-        agent = MakerCheckerOnAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
+        agent = Agent(
+            "maker_checker", maker_instructions="draft", checker_instructions="review"
         )
         context = {}
         answer = agent._extract_answer(context, ["", "A valid long response here"])
         assert answer == "A valid long response here"
 
     def test_extract_answer_default(self):
-        agent = MakerCheckerOnAgent(
-            maker_instructions="draft",
-            checker_instructions="review",
+        agent = Agent(
+            "maker_checker", maker_instructions="draft", checker_instructions="review"
         )
         answer = agent._extract_answer({}, ["", ""])
         assert "could not" in answer.lower()
@@ -392,10 +384,11 @@ class _TwoRoundLLM(LLMInterface):
 class TestEachRoundIsRejudged:
     def test_second_check_sees_revised_draft_and_new_verdict(self):
         llm = _TwoRoundLLM()
-        agent = MakerCheckerOnAgent(
+        agent = Agent(
+            "maker_checker",
+            max_iterations=10,
             maker_instructions="Write a haiku",
             checker_instructions="Check the syllables",
-            config=AgentConfig(max_iterations=10),
             llm_interface=llm,
         )
         result = agent.run("Write a haiku about rain")
@@ -403,18 +396,19 @@ class TestEachRoundIsRejudged:
         # Pre-fix: checker_passed was extracted once ([False]), revision_count
         # stayed 1 and the draft stayed d1 until the limiter forced a pass.
         assert llm.verdicts == [False, True]
-        assert result.final_context[ContextKeys.REVISION_COUNT] == 2
-        assert result.final_context[ContextKeys.DRAFT_OUTPUT] == "d2"
-        assert not result.final_context.get(ContextKeys.MAX_ITERATIONS_REACHED)
+        assert result.outputs[ContextKeys.REVISION_COUNT] == 2
+        assert result.outputs[ContextKeys.DRAFT_OUTPUT] == "d2"
+        assert not result.outputs.get(ContextKeys.MAX_ITERATIONS_REACHED)
 
     def test_checker_judges_at_smallest_budget(self):
         # D-014: with the shared `-1` the limiter forced a pass before the
         # first check turn at max_iterations=2, so the checker never judged.
         llm = _TwoRoundLLM()
-        agent = MakerCheckerOnAgent(
+        agent = Agent(
+            "maker_checker",
+            max_iterations=2,
             maker_instructions="Write a haiku",
             checker_instructions="Check the syllables",
-            config=AgentConfig(max_iterations=2),
             llm_interface=llm,
         )
         agent.run("Write a haiku about rain")
@@ -424,10 +418,11 @@ class TestEachRoundIsRejudged:
         # D-014: five turns allow the draft, two reviews and their redrafts; the
         # forced pass lands on the review that follows, never one turn early.
         llm = _AlwaysRejectLLM()
-        agent = MakerCheckerOnAgent(
+        agent = Agent(
+            "maker_checker",
+            max_iterations=5,
             maker_instructions="w",
             checker_instructions="c",
-            config=AgentConfig(max_iterations=5),
             max_revisions=100,
             llm_interface=llm,
         )
@@ -464,16 +459,17 @@ class TestForcedPassShipsJudgedDraft:
         # turn and routes through revise; revise entry used to move d1 aside
         # anyway, so the maker wrote d2 and check shipped it unjudged.
         llm = _HighScoreRejectLLM()
-        agent = MakerCheckerOnAgent(
+        agent = Agent(
+            "maker_checker",
+            max_iterations=10,
             maker_instructions="Write a haiku",
             checker_instructions="Check the syllables",
-            config=AgentConfig(max_iterations=10),
             llm_interface=llm,
         )
         result = agent.run("Write a haiku about rain")
 
         assert llm.verdicts == [False]
-        assert result.final_context[ContextKeys.DRAFT_OUTPUT] == "d1"
+        assert result.outputs[ContextKeys.DRAFT_OUTPUT] == "d1"
         assert result.answer == "d1"
 
 
@@ -518,29 +514,31 @@ class TestLimiterForcesPassOnlyInCheck:
         # and forced checker_passed there, so the next check turn skipped the
         # (already set) verdict and shipped the fresh, unjudged redraft.
         llm = _AlwaysRejectLLM()
-        agent = MakerCheckerOnAgent(
+        agent = Agent(
+            "maker_checker",
+            max_iterations=max_iterations,
             maker_instructions="Write a haiku",
             checker_instructions="Check the syllables",
-            config=AgentConfig(max_iterations=max_iterations),
-            max_revisions=100,  # isolate the budget from the revision cap
+            max_revisions=100,
             llm_interface=llm,
         )
         result = agent.run("Write a haiku about rain")
 
-        assert result.final_context.get(ContextKeys.MAX_ITERATIONS_REACHED) is True
+        assert result.outputs.get(ContextKeys.MAX_ITERATIONS_REACHED) is True
         assert result.answer in llm.judged
         assert result.answer == llm.judged[-1]
 
     def test_the_turn_count_covers_the_non_check_turns(self):
-        agent = MakerCheckerOnAgent(
+        agent = Agent(
+            "maker_checker",
+            max_iterations=10,
             maker_instructions="w",
             checker_instructions="c",
-            config=AgentConfig(max_iterations=10),
             llm_interface=_TwoRoundLLM(),
         )
         result = agent.run("Write a haiku about rain")
 
-        assert result.final_context[ContextKeys.ITERATION_COUNT] == 4
+        assert result.outputs[ContextKeys.ITERATION_COUNT] == 4
 
 
 class _PromptRecordingTwoRoundLLM(_TwoRoundLLM):
@@ -564,19 +562,20 @@ class TestPreviousDraftStaysOutOfFinalContext:
 
     def test_revise_cycle_result_has_no_previous_draft(self):
         llm = _PromptRecordingTwoRoundLLM()
-        agent = MakerCheckerOnAgent(
+        agent = Agent(
+            "maker_checker",
+            max_iterations=10,
             maker_instructions="Write a haiku",
             checker_instructions="Check the syllables",
-            config=AgentConfig(max_iterations=10),
             llm_interface=llm,
         )
         result = agent.run("Write a haiku about rain")
 
         # A revise cycle happened (round 1 rejected, round 2 approved).
         assert llm.verdicts == [False, True]
-        assert result.final_context[ContextKeys.DRAFT_OUTPUT] == "d2"
-        assert ContextKeys.PREVIOUS_DRAFT not in result.final_context
-        assert ContextKeys.PREVIOUS_OUTPUT not in result.final_context
+        assert result.outputs[ContextKeys.DRAFT_OUTPUT] == "d2"
+        assert ContextKeys.PREVIOUS_DRAFT not in result.outputs
+        assert ContextKeys.PREVIOUS_OUTPUT not in result.outputs
 
         # During the run the round-2 checker still saw the previous draft.
         assert len(llm.checker_contexts) == 2
@@ -602,35 +601,37 @@ class TestMakerCheckerNullExtraction:
     @pytest.mark.parametrize("llm_cls", [_CheckerSilentLLM, _NullCheckerLLM])
     @pytest.mark.parametrize("max_revisions", [1, 2, 3])
     def test_null_checker_stops_at_the_revision_cap(self, llm_cls, max_revisions):
-        agent = MakerCheckerOnAgent(
+        agent = Agent(
+            "maker_checker",
+            max_iterations=40,
             maker_instructions="Write",
             checker_instructions="Check",
             max_revisions=max_revisions,
-            config=AgentConfig(max_iterations=40),
             llm_interface=llm_cls(),
         )
         result, states = _run_recording_states(agent, "Write a haiku")
 
         assert states.count("check") == max_revisions
-        assert result.final_context[ContextKeys.REVISION_COUNT] == max_revisions
-        assert (result.success, result.stop_reason) == (False, "forced_pass")
-        assert not result.final_context.get(ContextKeys.MAX_ITERATIONS_REACHED)
+        assert result.outputs[ContextKeys.REVISION_COUNT] == max_revisions
+        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
+        assert not result.outputs.get(ContextKeys.MAX_ITERATIONS_REACHED)
 
     @pytest.mark.parametrize("max_revisions", [2, 4])
     def test_always_rejecting_checker_keeps_exact_revision_counts(self, max_revisions):
         llm = _AlwaysRejectLLM()
-        agent = MakerCheckerOnAgent(
+        agent = Agent(
+            "maker_checker",
+            max_iterations=40,
             maker_instructions="Write",
             checker_instructions="Check",
             max_revisions=max_revisions,
-            config=AgentConfig(max_iterations=40),
             llm_interface=llm,
         )
         result, states = _run_recording_states(agent, "Write a haiku")
 
         assert states.count("check") == max_revisions
-        assert result.final_context[ContextKeys.REVISION_COUNT] == max_revisions
-        assert (result.success, result.stop_reason) == (False, "forced_pass")
+        assert result.outputs[ContextKeys.REVISION_COUNT] == max_revisions
+        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
         assert result.answer == llm.judged[-1]
 
     @pytest.mark.parametrize("max_revisions", [0, 1])
@@ -639,16 +640,17 @@ class TestMakerCheckerNullExtraction:
         # CHECKS, so 0 and 1 both end at the first check with no revision. This
         # row passes on the parent: it pins current behaviour.
         llm = _AlwaysRejectLLM()
-        agent = MakerCheckerOnAgent(
+        agent = Agent(
+            "maker_checker",
+            max_iterations=40,
             maker_instructions="Write",
             checker_instructions="Check",
             max_revisions=max_revisions,
-            config=AgentConfig(max_iterations=40),
             llm_interface=llm,
         )
         result, states = _run_recording_states(agent, "Write a haiku")
 
         assert states.count("check") == 1
         assert "revise" not in states
-        assert result.final_context[ContextKeys.REVISION_COUNT] == 1
-        assert (result.success, result.stop_reason) == (False, "forced_pass")
+        assert result.outputs[ContextKeys.REVISION_COUNT] == 1
+        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")

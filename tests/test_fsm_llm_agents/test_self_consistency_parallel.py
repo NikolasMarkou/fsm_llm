@@ -13,17 +13,17 @@ import threading
 
 import pytest
 
-from fsm_llm.agents import AgentConfig
+from fsm_llm.agents import Agent
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.testing import PromptGroundedLLM
-from tests.pattern_runs import SelfConsistencyOnAgent
 
 _TAKE = "fsm_llm.agents.pattern_primitives.take_sample"
 
 
 def _make_agent(num_samples, max_workers):
-    return SelfConsistencyOnAgent(
-        config=AgentConfig(model="mock/model"),
+    return Agent(
+        "self_consistency",
+        model="mock/model",
         num_samples=num_samples,
         max_workers=max_workers,
         llm_interface=PromptGroundedLLM(),
@@ -40,11 +40,11 @@ def _answer_encodes_temperature(monkeypatch):
 class TestParallelSelfConsistency:
     def test_max_workers_validation(self):
         with pytest.raises(AgentError):
-            SelfConsistencyOnAgent(num_samples=3, max_workers=0)
+            Agent("self_consistency", num_samples=3, max_workers=0)
 
     def test_max_workers_has_an_upper_bound(self):
         with pytest.raises(AgentError):
-            SelfConsistencyOnAgent(num_samples=3, max_workers=33)
+            Agent("self_consistency", num_samples=3, max_workers=33)
 
     def test_parallel_matches_serial(self, monkeypatch):
         _answer_encodes_temperature(monkeypatch)
@@ -52,13 +52,13 @@ class TestParallelSelfConsistency:
         r_parallel = _make_agent(5, 4).run("q")
 
         # Samples assembled in identical (index) order, so the aggregation is the same.
-        assert r_serial.final_context["samples"] == r_parallel.final_context["samples"]
+        assert r_serial.outputs["samples"] == r_parallel.outputs["samples"]
         assert r_serial.answer == r_parallel.answer
 
     def test_parallel_runs_all_samples(self, monkeypatch):
         _answer_encodes_temperature(monkeypatch)
         result = _make_agent(6, 3).run("q")
-        assert len(result.final_context["samples"]) == 6
+        assert len(result.outputs["samples"]) == 6
 
     def test_parallel_actually_concurrent(self, monkeypatch):
         """Two samples are in flight together when max_workers > 1: a two-party Barrier is passed
@@ -75,7 +75,7 @@ class TestParallelSelfConsistency:
         result = _make_agent(2, 2).run("q")
 
         assert len(passed) == 2
-        assert result.final_context["samples"] == ["ans", "ans"]
+        assert result.outputs["samples"] == ["ans", "ans"]
 
     def test_serial_never_overlaps(self, monkeypatch):
         active = {"now": 0, "max": 0}
@@ -103,9 +103,9 @@ class TestParallelSelfConsistency:
         result = _make_agent(5, 5).run("q")
         # Some samples dropped, but survivors aggregate fine.
         assert result.success
-        assert result.final_context["samples"]
-        assert all(s == "ok" for s in result.final_context["samples"])
-        assert len(result.final_context["samples"]) < 5
+        assert result.outputs["samples"]
+        assert all(s == "ok" for s in result.outputs["samples"])
+        assert len(result.outputs["samples"]) < 5
 
     def test_every_sample_failing_is_an_agent_error(self, monkeypatch):
         def fake(context, **_kw):
@@ -129,7 +129,7 @@ class TestParallelContextAndBudget:
             result = _make_agent(4, 4).run("q")
         finally:
             marker.reset(token)
-        assert result.final_context["samples"] == ["caller"] * 4
+        assert result.outputs["samples"] == ["caller"] * 4
 
     def test_a_spent_clock_before_any_sample_raises(self):
         from fsm_llm.agents.exceptions import AgentTimeoutError
@@ -163,12 +163,12 @@ class TestLargeSamples:
         )
         result = _make_agent(3, 3).run("q")
 
-        assert len(result.final_context["samples"]) == 3
+        assert len(result.outputs["samples"]) == 3
         assert "Answer: 42" in result.answer  # the end of a cut sample stays
         # the answer the engine cut in the middle is no ok answer (step 9.5, D-053)
         assert not result.success
-        assert result.stop_reason == "truncated"
-        assert result.final_context["answer_truncated"] is True
+        assert result.detail["stop_reason"] == "truncated"
+        assert result.outputs["answer_truncated"] is True
 
     def test_three_samples_that_fit_the_cap_whole_are_an_ok_answer(self, monkeypatch):
         text = "s" * 300_000 + "\nAnswer: 42"
@@ -177,12 +177,12 @@ class TestLargeSamples:
 
         assert result.success
         assert result.answer == text
-        assert result.final_context["answer_truncated"] is False
+        assert result.outputs["answer_truncated"] is False
 
     def test_sixty_four_long_samples_are_not_an_ok_answer(self, monkeypatch):
         text = ("Reasoning line. " * 1250) + "\nAnswer: 42"  # about 20,000 characters
         monkeypatch.setattr(_TAKE, lambda context, **_kw: {"sample": text})
         result = _make_agent(64, 8).run("q")
 
-        assert not result.success and result.stop_reason == "truncated"
+        assert not result.success and result.detail["stop_reason"] == "truncated"
         assert result.answer.rstrip().endswith("Answer: 42")

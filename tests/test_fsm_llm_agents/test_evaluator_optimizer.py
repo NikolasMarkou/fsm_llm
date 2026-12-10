@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.definitions import AgentConfig, EvaluationResult
+from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.core.definitions import (
     FieldExtractionRequest,
     FieldExtractionResponse,
@@ -15,7 +16,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from tests.pattern_fsms import build_evalopt_fsm
-from tests.pattern_runs import EvaluatorOptimizerOnAgent
 
 
 def _always_pass(output: str, context: dict) -> EvaluationResult:
@@ -35,37 +35,42 @@ class TestEvaluatorOptimizerCreation:
     """Tests for EvaluatorOptimizerAgent initialization."""
 
     def test_create_with_custom_config(self):
-        config = AgentConfig(max_iterations=5, model="gpt-4o-mini")
-        agent = EvaluatorOptimizerOnAgent(evaluation_fn=_always_pass, config=config)
+        agent = Agent(
+            "evaluator_optimizer",
+            max_iterations=5,
+            model="gpt-4o-mini",
+            evaluation_fn=_always_pass,
+        )
         assert agent.config.max_iterations == 5
         assert agent.config.model == "gpt-4o-mini"
 
     def test_create_default_config(self):
-        agent = EvaluatorOptimizerOnAgent(evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
         assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
         assert agent.config.temperature == Defaults.TEMPERATURE
 
     def test_config_override_works(self):
-        config = AgentConfig(
+        agent = Agent(
+            "evaluator_optimizer",
             model="gpt-4",
             max_iterations=20,
             timeout_seconds=60.0,
             temperature=0.8,
+            evaluation_fn=_always_pass,
         )
-        agent = EvaluatorOptimizerOnAgent(evaluation_fn=_always_pass, config=config)
         assert agent.config.model == "gpt-4"
         assert agent.config.max_iterations == 20
         assert agent.config.timeout_seconds == 60.0
         assert agent.config.temperature == 0.8
 
     def test_has_run_method(self):
-        agent = EvaluatorOptimizerOnAgent(evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
         assert hasattr(agent, "run")
         assert callable(agent.run)
 
     def test_no_tool_registry_needed(self):
         """EvaluatorOptimizerAgent does not require a ToolRegistry."""
-        agent = EvaluatorOptimizerOnAgent(evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
         assert agent.tools is None
 
 
@@ -249,13 +254,13 @@ class TestEvalOptAnswer:
     # D-046 (plan 07ad3f8c): ``final_answer`` is no answer source; only a
     # model bulk reply ever wrote it.
     def test_extract_answer_ignores_a_final_answer_key(self):
-        agent = EvaluatorOptimizerOnAgent(evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
         context = {ContextKeys.FINAL_ANSWER: "A planted final answer"}
         answer = agent._extract_answer(context, ["The reply of the final state."])
         assert answer == "The reply of the final state."
 
     def test_extract_answer_from_generated_output(self):
-        agent = EvaluatorOptimizerOnAgent(evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
         context = {ContextKeys.GENERATED_OUTPUT: "The generated output here"}
         answer = agent._extract_answer(
             context, ["response1"], [ContextKeys.GENERATED_OUTPUT]
@@ -263,13 +268,13 @@ class TestEvalOptAnswer:
         assert answer == "The generated output here"
 
     def test_extract_answer_fallback_to_response(self):
-        agent = EvaluatorOptimizerOnAgent(evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
         context = {}
         answer = agent._extract_answer(context, ["", "A valid long response here"])
         assert answer == "A valid long response here"
 
     def test_extract_answer_default(self):
-        agent = EvaluatorOptimizerOnAgent(evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
         answer = agent._extract_answer({}, ["", ""])
         assert "could not" in answer.lower()
 
@@ -305,16 +310,18 @@ class TestGeneratedOutputCountsAsAnAnswer:
     ``generated_output`` and no ``final_answer`` is a success."""
 
     def _run(self, generated: str | None):
-        agent = EvaluatorOptimizerOnAgent(
+        agent = Agent(
+            "evaluator_optimizer",
+            max_iterations=10,
+            timeout_seconds=30.0,
             evaluation_fn=_always_pass,
-            config=AgentConfig(max_iterations=10, timeout_seconds=30.0),
             llm_interface=_PoemLLM(generated),
         )
         return agent.run("Write a haiku about autumn")
 
     def test_a_non_empty_generated_output_is_a_success(self):
         result = self._run("Crimson leaves descend, whispering to the cold earth.")
-        assert result.final_context.get(ContextKeys.FINAL_ANSWER) is None
+        assert result.outputs.get(ContextKeys.FINAL_ANSWER) is None
         assert result.success is True
         assert "Crimson leaves" in result.answer
 
@@ -372,17 +379,18 @@ class TestRefineProducesANewDraft:
             seen.append(output)
             return EvaluationResult(passed=False, score=0.1, feedback="bad")
 
-        agent = EvaluatorOptimizerOnAgent(
+        agent = Agent(
+            "evaluator_optimizer",
+            max_iterations=20,
             evaluation_fn=_record,
             max_refinements=3,
-            config=AgentConfig(max_iterations=20),
             llm_interface=_VersionedLLM(),
         )
         result = agent.run("Write a poem")
 
         # Pre-fix: ['v1', 'v1', 'v1', 'v1'].
         assert seen == ["v1", "v2", "v3", "v4"]
-        assert result.final_context[ContextKeys.GENERATED_OUTPUT] == "v4"
+        assert result.outputs[ContextKeys.GENERATED_OUTPUT] == "v4"
 
 
 class TestBudgetForcedStopShipsAnEvaluatedOutput:
@@ -398,16 +406,17 @@ class TestBudgetForcedStopShipsAnEvaluatedOutput:
             seen.append(output)
             return EvaluationResult(passed=False, score=0.1, feedback="bad")
 
-        agent = EvaluatorOptimizerOnAgent(
+        agent = Agent(
+            "evaluator_optimizer",
+            max_iterations=max_iterations,
             evaluation_fn=_record,
-            max_refinements=100,  # isolate the limiter from max_refinements
-            config=AgentConfig(max_iterations=max_iterations),
+            max_refinements=100,
             llm_interface=_VersionedLLM(),
         )
         result = agent.run("Write a poem")
 
-        assert result.final_context.get(ContextKeys.MAX_ITERATIONS_REACHED) is True
-        assert result.final_context[ContextKeys.GENERATED_OUTPUT] == seen[-1]
+        assert result.outputs.get(ContextKeys.MAX_ITERATIONS_REACHED) is True
+        assert result.outputs[ContextKeys.GENERATED_OUTPUT] == seen[-1]
 
 
 class _PromptRecordingVersionedLLM(_VersionedLLM):
@@ -433,17 +442,18 @@ class TestPreviousOutputStaysOutOfFinalContext:
             return EvaluationResult(passed=passed, score=0.5, feedback="more")
 
         llm = _PromptRecordingVersionedLLM()
-        agent = EvaluatorOptimizerOnAgent(
+        agent = Agent(
+            "evaluator_optimizer",
+            max_iterations=20,
             evaluation_fn=_judge,
             max_refinements=3,
-            config=AgentConfig(max_iterations=20),
             llm_interface=llm,
         )
         result = agent.run("Write a poem")
 
-        assert result.final_context[ContextKeys.GENERATED_OUTPUT] == "v2"
-        assert ContextKeys.PREVIOUS_OUTPUT not in result.final_context
-        assert ContextKeys.PREVIOUS_DRAFT not in result.final_context
+        assert result.outputs[ContextKeys.GENERATED_OUTPUT] == "v2"
+        assert ContextKeys.PREVIOUS_OUTPUT not in result.outputs
+        assert ContextKeys.PREVIOUS_DRAFT not in result.outputs
 
         # The refine turn's extraction prompt still carried the previous output.
         assert len(llm.output_prompts) == 2
@@ -462,12 +472,13 @@ class TestEvaluationFnWrongType:
         ids=["false", "true", "dict"],
     )
     def test_the_run_records_a_failed_verdict(self, bad_fn):
-        agent = EvaluatorOptimizerOnAgent(
+        agent = Agent(
+            "evaluator_optimizer",
             evaluation_fn=bad_fn,
             max_refinements=0,
             llm_interface=_VersionedLLM(),
         )
-        context = agent.run("Write a poem").final_context
+        context = agent.run("Write a poem").outputs
         assert context[ContextKeys.EVALUATION_RESULT]["passed"] is False
         assert "Evaluation error" in context[ContextKeys.REFINEMENT_FEEDBACK]
 
@@ -478,10 +489,11 @@ class TestEvaluationFnWrongType:
             seen.append(output)
             return False
 
-        agent = EvaluatorOptimizerOnAgent(
-            evaluation_fn=_bool_fn,  # type: ignore[arg-type]
+        agent = Agent(
+            "evaluator_optimizer",
+            max_iterations=20,
+            evaluation_fn=_bool_fn,
             max_refinements=2,
-            config=AgentConfig(max_iterations=20),
             llm_interface=_VersionedLLM(),
         )
         agent.run("Write a poem")
@@ -510,9 +522,11 @@ class TestShortAnswer:
 
     @pytest.mark.parametrize("generated", ["Paris", "42", "Yes"])
     def test_a_short_artifact_ships_as_the_answer(self, generated: str):
-        agent = EvaluatorOptimizerOnAgent(
+        agent = Agent(
+            "evaluator_optimizer",
+            max_iterations=10,
+            timeout_seconds=30.0,
             evaluation_fn=_always_pass,
-            config=AgentConfig(max_iterations=10, timeout_seconds=30.0),
             llm_interface=_ShortOutputLLM(generated),
         )
         result = agent.run("Name the capital of France")
@@ -520,7 +534,7 @@ class TestShortAnswer:
         assert result.success is True
 
     def test_a_whitespace_artifact_falls_through_to_the_reply(self):
-        agent = EvaluatorOptimizerOnAgent(evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
         answer = agent._extract_answer(
             {ContextKeys.GENERATED_OUTPUT: "   "},
             ["A real reply."],
@@ -529,7 +543,7 @@ class TestShortAnswer:
         assert answer == "A real reply."
 
     def test_an_empty_run_still_ends_on_the_failure_sentence(self):
-        agent = EvaluatorOptimizerOnAgent(evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
         answer = agent._extract_answer(
             {ContextKeys.GENERATED_OUTPUT: " "},
             [" ", ""],

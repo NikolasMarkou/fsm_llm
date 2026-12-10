@@ -18,11 +18,11 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_callables as pc
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.prompts import build_debate_field_instructions
@@ -35,24 +35,15 @@ from fsm_llm.engine.roles import RoleCatalog
 from fsm_llm.runtime import EventLog
 from fsm_llm.tools import ToolDefinition, ToolRegistry
 from tests import pattern_runs as runs
+from tests.agent_reads import fsm_for_run, watch
 from tests.pattern_fsms import build_debate_fsm
-from tests.pattern_runs import DebateOnAgent, PatternFileOnAgent
 from tests.wave2_frozen import WaveModel
 
-#: The class the run rows build: the fixture ``debate_class`` sets it to the class and then to ``Agent``
-#: through its adapter (plan f2de25c6 step 3.2), so every row that uses it runs on both.
-_DEBATE: Any = DebateOnAgent
 
-
-@pytest.fixture(params=[DebateOnAgent], ids=["on_agent"])
-def debate_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setattr(f"{__name__}._DEBATE", request.param)
-    return request.param
-
-
-def _agent(**kw: Any) -> DebateOnAgent:
-    return DebateOnAgent(
-        config=kw.pop("config", runs._config()),
+def _agent(**kw: Any) -> Agent:
+    return Agent(
+        "debate",
+        **kw.pop("config", runs._config()),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
     )
@@ -76,7 +67,7 @@ class TestDebateIsAPatternAgent:
     @pytest.mark.parametrize("name", ["tools", "hitl"])
     def test_tools_and_hitl_are_refused_the_pattern_has_no_hitl_path(self, name):
         with pytest.raises(TypeError, match="Agent does not accept"):
-            DebateOnAgent(**{name: runs._hitl()})
+            Agent("debate", **{name: runs._hitl()})
 
     def test_the_default_options_of_the_file_are_the_defaults_of_the_package(self):
         options = pf.load_envelope("debate").body.options
@@ -92,7 +83,7 @@ class TestDebateIsAPatternAgent:
 
         agent = _agent()
 
-        fsm = agent._fsm_for_run("t", None)
+        fsm = fsm_for_run(agent, "t", None)
 
         assert fsm == build_debate_fsm(
             DEFAULT_PROPOSER_PERSONA,
@@ -108,7 +99,7 @@ class TestDebateIsAPatternAgent:
 
     @pytest.mark.parametrize("rounds", [1, 2, 5, 100])
     def test_the_round_cap_is_the_option_in_the_judge_edge(self, rounds):
-        fsm = _agent(num_rounds=rounds)._fsm_for_run("t", {"hint": "x"})
+        fsm = fsm_for_run(_agent(max_rounds=rounds), "t", {"hint": "x"})
 
         assert _cap(fsm) == {">=": [{"var": "current_round"}, rounds]}
         assert f"at most {rounds} in total" in _prompts(fsm)["consensus_reached"]
@@ -123,7 +114,7 @@ class TestDebateIsAPatternAgent:
 
     def test_the_judge_edge_keeps_the_round_disjunct_and_the_fallback(self):
         # D-009 of plan c1d5bfbc: the cap reads current_round, never an extracted value
-        edges = _agent()._fsm_for_run("t", None)["states"]["judge"]["transitions"]
+        edges = fsm_for_run(_agent(), "t", None)["states"]["judge"]["transitions"]
 
         assert [(e["target_state"], e["priority"]) for e in edges] == [
             ("conclude", 10),
@@ -136,7 +127,7 @@ class TestDebateIsAPatternAgent:
 
     def test_the_consensus_prompt_lists_the_history_and_not_the_trace(self):
         # D-054 of plan 06a5ec0a: without debate_rounds the judge declined consensus every round
-        fsm = _agent()._fsm_for_run("t", None)
+        fsm = fsm_for_run(_agent(), "t", None)
         field = next(
             f
             for f in fsm["states"]["judge"]["field_extractions"]
@@ -154,11 +145,15 @@ class TestDebateIsAPatternAgent:
         assert verdict["field_name"] == "judge_verdict" and verdict["required"] is False
 
     def test_each_persona_reaches_only_the_prompts_that_name_it(self):
-        fsm = _agent(
-            proposer_persona="PROPTEXT",
-            critic_persona="CRITTEXT",
-            judge_persona="JUDGETEXT",
-        )._fsm_for_run("t", None)
+        fsm = fsm_for_run(
+            _agent(
+                proposer_persona="PROPTEXT",
+                critic_persona="CRITTEXT",
+                judge_persona="JUDGETEXT",
+            ),
+            "t",
+            None,
+        )
         prompts = _prompts(fsm)
 
         def holders(text: str) -> set[str]:
@@ -205,7 +200,7 @@ class TestDebateIsAPatternAgent:
         assert set(envelope.body.variants) == set()
         assert "approval" not in envelope.body.options_schema.properties
         with pytest.raises(AgentError, match="approval"):
-            PatternFileOnAgent(envelope, options={"approval": True})
+            Agent(envelope, options={"approval": True})
 
 
 class TestTheFileBindsNoHandler:
@@ -218,8 +213,8 @@ class TestTheFileBindsNoHandler:
     def test_a_run_spends_six_turns_a_round_and_one_to_record_it(self):
         # four model turns, and two for the primitive: one applies it, one reads its record
         steps: list[int] = []
-        agent = _agent(num_rounds=3, llm=_model(_rejecting()))
-        agent._on_loop_iteration = lambda *a, **k: steps.append(1)  # type: ignore[method-assign]
+        agent = _agent(max_rounds=3, llm=_model(_rejecting()))
+        watch(agent, on_step=lambda *a, **k: steps.append(1))
 
         agent.run("Find the thing")
 
@@ -246,12 +241,14 @@ def _rejecting(**override: Any) -> dict[str, Any]:
     }
 
 
-def _run(answers: dict[str, Any], num_rounds: int = 3, max_iterations: int = 10):
+def _run(answers: dict[str, Any], max_rounds: int = 3, max_iterations: int = 10):
     """One real run over a scripted model: ``(result, the field names asked, in order)``."""
     model = _model(answers)
-    agent = _DEBATE(
-        num_rounds=num_rounds,
-        config=AgentConfig(model="mock-model", max_iterations=max_iterations),
+    agent = Agent(
+        "debate",
+        max_rounds=max_rounds,
+        model="mock-model",
+        max_iterations=max_iterations,
         llm_interface=model,
     )
     result = agent.run("Find the thing")
@@ -269,14 +266,13 @@ def _round(n: int, **override: str) -> dict[str, Any]:
     }
 
 
-@pytest.mark.usefixtures("debate_class")
 class TestTheRulesOfTheGraph:
     """The rules the removed handlers held (plan 791517ca step 5), on real runs."""
 
     def test_each_round_is_recorded_once_and_asked_afresh(self):
-        result, asked = _run(_rejecting(), num_rounds=3)
+        result, asked = _run(_rejecting(), max_rounds=3)
 
-        context = result.final_context
+        context = result.outputs
         assert context[ContextKeys.DEBATE_ROUNDS] == [_round(n) for n in (1, 2, 3)]
         assert (
             asked
@@ -293,33 +289,34 @@ class TestTheRulesOfTheGraph:
         assert context[ContextKeys.ITERATION_COUNT] == 12
         assert type(context[ContextKeys.ITERATION_COUNT]) is int
         assert type(context[ContextKeys.CURRENT_ROUND]) is int
-        assert type(result.trace.total_iterations) is int
+        assert type(result.detail["iterations_used"]) is int
 
     def test_the_cap_is_a_forced_pass_and_no_success(self):
-        result, _ = _run(_rejecting(), num_rounds=2)
+        result, _ = _run(_rejecting(), max_rounds=2)
 
-        assert result.stop_reason.value == "forced_pass" and not result.success
-        assert result.final_context[ContextKeys.CONSENSUS_REACHED] is True
+        assert result.detail["stop_reason"] == "forced_pass" and not result.success
+        assert result.outputs[ContextKeys.CONSENSUS_REACHED] is True
 
     @pytest.mark.parametrize("rounds,at", [(3, 1), (3, 2), (2, 2)])
     def test_a_consensus_of_the_judge_is_a_success(self, rounds, at):
         result, _ = _run(
-            _rejecting(consensus_reached=lambda n: n >= at), num_rounds=rounds
+            _rejecting(consensus_reached=lambda n: n >= at), max_rounds=rounds
         )
 
-        assert result.success and result.stop_reason.value == "answered"
-        assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == at
-        assert ContextKeys.FORCED_STOP_REASON not in result.final_context
+        assert result.success and result.detail["stop_reason"] == "answered"
+        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == at
+        assert ContextKeys.FORCED_STOP_REASON not in result.outputs
 
     def test_a_judge_that_extracts_nothing_still_counts_the_round(self):
         result, _ = _run(
-            _rejecting(judge_verdict=None, consensus_reached=None), num_rounds=2
+            _rejecting(judge_verdict=None, consensus_reached=None), max_rounds=2
         )
 
-        assert [
-            r["round_num"] for r in result.final_context[ContextKeys.DEBATE_ROUNDS]
-        ] == [1, 2]
-        assert result.stop_reason.value == "forced_pass"
+        assert [r["round_num"] for r in result.outputs[ContextKeys.DEBATE_ROUNDS]] == [
+            1,
+            2,
+        ]
+        assert result.detail["stop_reason"] == "forced_pass"
 
     @pytest.mark.parametrize("empty", [None, ""])
     def test_a_round_without_a_proposition_does_not_erase_the_position(self, empty):
@@ -331,7 +328,7 @@ class TestTheRulesOfTheGraph:
             )
         )
 
-        context = result.final_context
+        context = result.outputs
         assert context[ContextKeys.PROPOSITION] == "first" and result.success
         assert context[ContextKeys.DEBATE_ROUNDS][0]["proposition"] == ("first")
         assert context[ContextKeys.DEBATE_ROUNDS][-1]["proposition"] == ""
@@ -340,53 +337,54 @@ class TestTheRulesOfTheGraph:
         # a required field is asked a second time in the turn, so both asks of round 3 are empty
         result, _ = _run(_rejecting(proposition=lambda n: None if n >= 3 else f"p-{n}"))
 
-        assert result.final_context[ContextKeys.PROPOSITION] == "p-2"
+        assert result.outputs[ContextKeys.PROPOSITION] == "p-2"
 
     def test_a_debate_with_no_proposition_at_all_is_no_result(self):
         result, _ = _run(
-            _rejecting(proposition=None, consensus_reached=True), num_rounds=2
+            _rejecting(proposition=None, consensus_reached=True), max_rounds=2
         )
 
-        assert not result.success and result.stop_reason.value == "no_result"
-        assert ContextKeys.PROPOSITION not in result.final_context
+        assert not result.success and result.detail["stop_reason"] == "no_result"
+        assert ContextKeys.PROPOSITION not in result.outputs
 
     def test_a_null_critique_records_empty_text(self):
-        result, _ = _run(_rejecting(critique=None, counter_argument=None), num_rounds=1)
+        result, _ = _run(_rejecting(critique=None, counter_argument=None), max_rounds=1)
 
-        assert result.final_context[ContextKeys.DEBATE_ROUNDS] == [
+        assert result.outputs[ContextKeys.DEBATE_ROUNDS] == [
             _round(1, critique="", counter_argument="")
         ]
 
     def test_non_text_fields_still_record_the_round_as_text(self):
         result, _ = _run(
-            _rejecting(counter_argument={"point": "x"}, judge_verdict=7), num_rounds=1
+            _rejecting(counter_argument={"point": "x"}, judge_verdict=7), max_rounds=1
         )
 
-        (entry,) = result.final_context[ContextKeys.DEBATE_ROUNDS]
+        (entry,) = result.outputs[ContextKeys.DEBATE_ROUNDS]
         # core drops an object for a ``str`` field and writes a number as text
         assert entry["counter_argument"] == ""
         assert entry["judge_verdict"] == "7"
-        assert result.stop_reason.value == "forced_pass"
+        assert result.detail["stop_reason"] == "forced_pass"
 
     @pytest.mark.parametrize("max_iterations", [1, 10])
     def test_the_config_budget_does_not_cut_a_debate(self, max_iterations):
-        result, _ = _run(_rejecting(), num_rounds=5, max_iterations=max_iterations)
+        result, _ = _run(_rejecting(), max_rounds=5, max_iterations=max_iterations)
 
-        assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == 5
-        assert result.stop_reason.value == "forced_pass"
+        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == 5
+        assert result.detail["stop_reason"] == "forced_pass"
 
     def test_a_persona_with_template_marks_stays_text(self):
         model = _model(_rejecting())
         persona = 'a {{x}} $y {"$hole": "max_rounds"}'
-        agent = DebateOnAgent(
-            num_rounds=1,
+        agent = Agent(
+            "debate",
+            model="mock-model",
+            max_rounds=1,
             proposer_persona=persona,
-            config=AgentConfig(model="mock-model"),
             llm_interface=model,
         )
 
-        assert agent._fsm_for_run("t", None)["persona"] == persona
-        assert agent.run("Find the thing").stop_reason.value == "forced_pass"
+        assert fsm_for_run(agent, "t", None)["persona"] == persona
+        assert agent.run("Find the thing").detail["stop_reason"] == "forced_pass"
 
 
 BLANK = " \n\t "
@@ -406,22 +404,21 @@ def _debate(propositions: tuple[Any, ...], consensus: tuple[bool, ...], rounds: 
             proposition=_said(*propositions), consensus_reached=_said(*consensus)
         )
     )
-    result = _DEBATE(num_rounds=rounds, config=runs._config(), llm_interface=model).run(
-        "Find the thing"
-    )
+    result = Agent(
+        "debate", max_rounds=rounds, **runs._config(), llm_interface=model
+    ).run("Find the thing")
     replies = [q for kind, q in model.log if kind == "generate_response"]
     return result, replies[-1]["system_prompt"] if replies else ""
 
 
 def _ending(result: Any) -> tuple[str, str]:
-    return result.status.value, result.stop_reason.value
+    return result.status.value, result.detail["stop_reason"]
 
 
 def _recorded(result: Any) -> list[str]:
-    return [r["proposition"] for r in result.final_context[ContextKeys.DEBATE_ROUNDS]]
+    return [r["proposition"] for r in result.outputs[ContextKeys.DEBATE_ROUNDS]]
 
 
-@pytest.mark.usefixtures("debate_class")
 class TestABlankRoundKeepsThePosition:
     """A round whose proposer said nothing (empty after ``strip()``) never erases the position."""
 
@@ -429,7 +426,7 @@ class TestABlankRoundKeepsThePosition:
         result, reply = _debate(("P1", BLANK), (False, True), rounds=2)
 
         assert _ending(result) == ("ok", "answered")
-        assert result.final_context[ContextKeys.PROPOSITION] == "P1"
+        assert result.outputs[ContextKeys.PROPOSITION] == "P1"
         assert _recorded(result) == ["P1", BLANK]
         assert '"proposition": "P1"' in reply
 
@@ -438,7 +435,7 @@ class TestABlankRoundKeepsThePosition:
         result, _ = _debate(("P1", "P2", blank), (False,), rounds=3)
 
         assert _ending(result) == ("failed", "forced_pass")
-        assert result.final_context[ContextKeys.PROPOSITION] == "P2"
+        assert result.outputs[ContextKeys.PROPOSITION] == "P2"
         assert _recorded(result) == ["P1", "P2", blank]
 
     @pytest.mark.parametrize("blank", BLANKS)
@@ -446,7 +443,7 @@ class TestABlankRoundKeepsThePosition:
         result, _ = _debate((blank, "P2"), (False, True), rounds=3)
 
         assert _ending(result) == ("ok", "answered")
-        assert result.final_context[ContextKeys.PROPOSITION] == "P2"
+        assert result.outputs[ContextKeys.PROPOSITION] == "P2"
         assert _recorded(result) == [blank, "P2"]
 
     @pytest.mark.parametrize("blank", BLANKS)
@@ -454,21 +451,21 @@ class TestABlankRoundKeepsThePosition:
         result, _ = _debate((blank,), (True,), rounds=1)
 
         assert _ending(result) == ("failed", "no_result")
-        assert result.final_context[ContextKeys.PROPOSITION] == blank
+        assert result.outputs[ContextKeys.PROPOSITION] == blank
 
     @pytest.mark.parametrize("blank", BLANKS)
     def test_a_middle_blank_round_does_not_stop_a_later_position(self, blank):
         result, _ = _debate(("P1", blank, "P3"), (False, False, True), rounds=3)
 
         assert _ending(result) == ("ok", "answered")
-        assert result.final_context[ContextKeys.PROPOSITION] == "P3"
+        assert result.outputs[ContextKeys.PROPOSITION] == "P3"
         assert _recorded(result) == ["P1", blank, "P3"]
 
     def test_a_middle_and_a_final_blank_round_keep_the_first_position(self):
         result, _ = _debate(("P1", BLANK, BLANK), (False, False, True), rounds=3)
 
         assert _ending(result) == ("ok", "answered")
-        assert result.final_context[ContextKeys.PROPOSITION] == "P1"
+        assert result.outputs[ContextKeys.PROPOSITION] == "P1"
         assert _recorded(result) == ["P1", BLANK, BLANK]
 
     def test_a_long_position_is_restored_whole(self):
@@ -476,7 +473,7 @@ class TestABlankRoundKeepsThePosition:
         result, reply = _debate((long, BLANK), (False, True), rounds=2)
 
         assert _ending(result) == ("ok", "answered")
-        assert result.final_context[ContextKeys.PROPOSITION] == long
+        assert result.outputs[ContextKeys.PROPOSITION] == long
         assert long in reply
 
     def test_a_long_final_position_stays_whole(self):
@@ -484,7 +481,7 @@ class TestABlankRoundKeepsThePosition:
         result, _ = _debate(("P1", long), (False, True), rounds=2)
 
         assert _ending(result) == ("ok", "answered")
-        assert result.final_context[ContextKeys.PROPOSITION] == long
+        assert result.outputs[ContextKeys.PROPOSITION] == long
         assert _recorded(result) == ["P1", long]
 
 
@@ -501,7 +498,7 @@ class _CutJudge(WaveModel):
 def test_a_cut_judge_field_on_the_closing_turn_is_truncated():
     model = _CutJudge("search", answers=_rejecting(consensus_reached=True))
 
-    result = _agent(num_rounds=2, llm=model).run("Find the thing")
+    result = _agent(max_rounds=2, llm=model).run("Find the thing")
 
     assert _ending(result) == ("failed", "truncated")
 
@@ -525,7 +522,6 @@ def _hang(proposition: Any, rounds: Any) -> int:
     return 0
 
 
-@pytest.mark.usefixtures("debate_class")
 class TestAFailedPrimitiveNeverEndsOk:
     @pytest.mark.parametrize(
         "body,definition",
@@ -539,7 +535,7 @@ class TestAFailedPrimitiveNeverEndsOk:
             pc, "position_tool", _broken(pc.POSITION_TOOL, body, **definition)
         )
 
-        result, asked = _run(_rejecting(consensus_reached=True), num_rounds=2)
+        result, asked = _run(_rejecting(consensus_reached=True), max_rounds=2)
 
         assert _ending(result) == ("failed", "no_result")
         assert not result.success
@@ -557,7 +553,7 @@ class TestThePrimitiveIsPrivate:
     def test_no_request_names_it(self):
         model = _model(_rejecting())
 
-        _agent(num_rounds=2, llm=model).run("Find the thing")
+        _agent(max_rounds=2, llm=model).run("Find the thing")
 
         assert pc.POSITION_TOOL not in json.dumps([q for _, q in model.log])
 
@@ -599,9 +595,9 @@ class TestThePrimitiveIsPrivate:
         )
 
     def test_a_preset_of_the_file_run_by_the_generic_agent_gets_it_too(self):
-        agent = PatternFileOnAgent(
+        agent = Agent(
             pf.load_envelope("debate"),
-            config=runs._config(),
+            **runs._config(),
             llm_interface=runs.ScriptedModel(),
         )
 
@@ -640,17 +636,18 @@ class TestWhatADebateRefusesFromAHost:
             assert "approver" not in message
 
     def test_a_catalog_without_tools_runs(self):
-        result = _agent(num_rounds=1, roles=RoleCatalog()).run("Find the thing")
+        result = _agent(max_rounds=1, roles=RoleCatalog()).run("Find the thing")
 
-        assert result.final_context[ContextKeys.DEBATE_ROUNDS]
+        assert result.outputs[ContextKeys.DEBATE_ROUNDS]
 
 
 class TestTheRoundClearIsNoExtractionMiss:
     def test_a_debate_logs_no_miss(self, tmp_path):
         log = EventLog(tmp_path)
-        DebateOnAgent(
-            num_rounds=3,
-            config=AgentConfig(model="mock-model"),
+        Agent(
+            "debate",
+            model="mock-model",
+            max_rounds=3,
             llm_interface=_model(_rejecting()),
             event_log=log,
         ).run("Find the thing")
@@ -673,15 +670,11 @@ class TestTheStepBudgetOfADebate:
         context = RunContext(
             llm_interface=_model(_rejecting()), budget=RunBudget(max_steps=max_steps)
         )
-        agent = DebateOnAgent(
-            num_rounds=rounds,
-            config=AgentConfig(model="mock-model"),
-            context=context,
-        )
+        agent = Agent("debate", model="mock-model", max_rounds=rounds, context=context)
         return agent.run("Find the thing")
 
     def test_the_agents_own_ceiling(self):
-        assert _agent(num_rounds=5)._step_ceiling(5) == 7 * 5 + 16
+        assert _agent(max_rounds=5)._step_ceiling(5) == 7 * 5 + 16
 
 
 class TestTheDebateExecutableIsTheFile:

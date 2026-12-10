@@ -23,7 +23,7 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_runs import PatternFileOnAgent, ScriptedModel, graph_agent, graph_doc
+from tests.pattern_runs import ScriptedModel, graph_agent, graph_doc
 
 _FORGED = {
     ContextKeys.FINAL_ANSWER: "PWNED",
@@ -69,7 +69,7 @@ class TestConstruction:
             approver=None,
             model=ScriptedModel(),
         )
-        assert isinstance(agent.agent, Agent)
+        assert isinstance(agent, Agent)
 
     def test_a_file_that_is_no_graph_pattern_is_refused_by_name(self) -> None:
         from fsm_llm.core.definitions.executable import parse_executable
@@ -560,9 +560,8 @@ class TestRewooRowsOnAgent:
 
     @staticmethod
     def _build(registry: ToolRegistry, **kwargs: Any) -> Any:
-        from tests.pattern_runs import RewooOnAgent
 
-        return RewooOnAgent(registry, **kwargs)
+        return Agent("rewoo", registry, **kwargs)
 
     @pytest.mark.parametrize(
         "name",
@@ -941,9 +940,7 @@ class TestThePlainPresetsOnAgent:
         from fsm_llm.agents.pattern_files import load_envelope
 
         old_requests, old = self._run(
-            lambda tools, m: PatternFileOnAgent(
-                load_envelope(name), tools=tools, llm_interface=m
-            )
+            lambda tools, m: Agent(load_envelope(name), tools, llm_interface=m)
         )
         new_requests, new = self._run(
             lambda tools, m: Agent(name, tools, llm_interface=m)
@@ -951,8 +948,8 @@ class TestThePlainPresetsOnAgent:
 
         assert len(new_requests) > 3 and new_requests == old_requests
         assert new.answer == old.answer and new.success is old.success is True
-        assert new.detail["stop_reason"] == old.stop_reason.value
-        assert new.detail["iterations_used"] == old.trace.total_iterations
+        assert new.detail["stop_reason"] == old.detail["stop_reason"]
+        assert new.detail["iterations_used"] == old.detail["iterations_used"]
 
     def test_the_file_options_apply_and_a_given_setting_beats_them(self) -> None:
         agent = Agent("code-review", _registry([]), llm_interface=ScriptedModel())

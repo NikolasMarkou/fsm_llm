@@ -32,6 +32,7 @@ from unittest import mock
 import pytest
 from pydantic import BaseModel
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import StopReason
 from fsm_llm.agents.pattern_inputs import STRUCTURED_VARIANT
 from fsm_llm.core.definitions import AgentError, DataExtractionResponse
@@ -40,7 +41,7 @@ from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import handler_frozen as hf
 from tests import pattern_runs as runs
-from tests.pattern_runs import PatternFileOnAgent, ReactOnAgent, ReflexionOnAgent
+from tests.agent_reads import fsm_for_run, tool_calls
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 _NEVER = {"terminate_at": None, "pass_at": None}
@@ -75,9 +76,14 @@ def _classifier(intent: str = "search"):
         yield
 
 
-def _config(schema: type | None, max_iterations: int = 5) -> Any:
+def _config(schema: type | None, max_iterations: int = 5) -> dict[str, Any]:
     config = runs._config(max_iterations=max_iterations)
-    return config.model_copy(update={"output_schema": schema}) if schema else config
+    return {**config, "output_schema": schema} if schema else config
+
+
+#: ``agent.parsed(result)`` of each run ``_pair`` made, by ``id(result)``: the structured output of a
+#: ``RunResult`` is read through its agent, and the row that compares it holds only the result.
+_PARSED: dict[int, Any] = {}
 
 
 def _ask(asks: list[Any], request: Any) -> bool:
@@ -137,6 +143,7 @@ def _pair(
             options={"classification": True} if classification else None,
         )
         result = agent.run(runs._TASK)
+        _PARSED[id(result)] = agent.parsed(result)
     assert hf.request_hashes(m) == cell["graph_requests"], _STALE
     return cell, (result, m)
 
@@ -147,7 +154,7 @@ def _nothing():
 
 
 def _fields(result: Any) -> dict[str, Any]:
-    return hf.fields(result)
+    return hf.fields(result, _PARSED.get(id(result)))
 
 
 #: The cells of ``(document, approval, ending, max_iterations)`` whose handler-path result differs from the
@@ -304,14 +311,14 @@ class TestStructuredOutput:
         cell, (graph, _) = _pair(
             document, schema=Out, model=lambda: _JsonAnswer("search")
         )
-        assert graph.structured_output == Out(value="from-answer")
+        assert _PARSED[id(graph)] == Out(value="from-answer")
         assert cell["fields"]["structured_output"] == {"value": "from-answer"}
         assert graph.success is True
 
     @pytest.mark.parametrize("document", ["react", "reflexion"])
     def test_a_plain_answer_has_no_structured_output_on_either_path(self, document):
         cell, (graph, _) = _pair(document, schema=Out)
-        assert graph.structured_output is None
+        assert _PARSED[id(graph)] is None
         assert cell["fields"]["structured_output"] is None
 
     @pytest.mark.parametrize("document", ["react", "reflexion"])
@@ -343,8 +350,8 @@ class TestStructuredOutput:
             model=runs.ScriptedModel(),
             config=_config(None),
         )
-        structured = agent._fsm_for_run("go", None)["states"]
-        plain_states = plain._fsm_for_run("go", None)["states"]
+        structured = fsm_for_run(agent, "go", None)["states"]
+        plain_states = fsm_for_run(plain, "go", None)["states"]
         assert structured["conclude"]["transitions"] == []
         assert not {"done_ok", "done_forced", "done_stalled"} & set(structured)
         assert structured["conclude"]["required_context_keys"] == ["value"]
@@ -362,7 +369,7 @@ class TestStructuredOutput:
             model=runs.ScriptedModel(),
             config=_config(Out),
         )
-        conclude = agent._fsm_for_run("go", None)["states"]["conclude"]
+        conclude = fsm_for_run(agent, "go", None)["states"]["conclude"]
         assert not conclude.get("required_context_keys")
         assert conclude["transitions"] == []
 
@@ -384,7 +391,7 @@ class TestStructuredOutput:
             model=lambda: _JsonAnswer("search", **_NEVER),
             max_iterations=3,
         )
-        assert graph.stop_reason == StopReason.MAX_ITERATIONS
+        assert graph.detail["stop_reason"] == StopReason.MAX_ITERATIONS
         assert cell["fields"]["stop_reason"] == "max_iterations"
         assert _fields(graph) == cell["fields"]
 
@@ -409,7 +416,7 @@ class TestTheClassificationVariant:
             config=runs._config(),
             options={"classification": True} if classification else None,
         )
-        return agent._fsm_for_run("go", None)["states"]
+        return fsm_for_run(agent, "go", None)["states"]
 
     def test_the_variant_replaces_the_typed_tool_name_by_a_classification(self):
         think = self._states(True)["think"]
@@ -444,10 +451,8 @@ class TestTheClassificationVariant:
         cell, (graph, _) = _pair(
             "react", classification=True, model=lambda: Thinking("search")
         )
-        assert [c.reasoning for c in graph.trace.tool_calls] == cell["fields"][
-            "reasoning"
-        ]
-        assert [c.reasoning for c in graph.trace.tool_calls] == ["because it helps"]
+        assert [c.reasoning for c in tool_calls(graph)] == cell["fields"]["reasoning"]
+        assert [c.reasoning for c in tool_calls(graph)] == ["because it helps"]
 
     def test_reflexion_has_no_classification_and_refuses_the_option(self):
         with pytest.raises(AgentError, match="classification"):
@@ -469,7 +474,7 @@ class TestTheClassificationVariant:
             config=_config(Out),
             options={"classification": True},
         )
-        states = agent._fsm_for_run("go", None)["states"]
+        states = fsm_for_run(agent, "go", None)["states"]
         assert states["conclude"]["transitions"] == []
         assert "classification_extractions" in states["think"]
 
@@ -507,17 +512,15 @@ class TestTheClassificationVariant:
             outcomes.append((result, m))
         (clean, _), (forged, fm) = outcomes
         assert forged.answer == clean.answer != "PLANTED ANSWER"
-        assert forged.stop_reason == clean.stop_reason
-        assert forged.trace.tools_used == clean.trace.tools_used
-        assert forged.final_context.get("refused_actions") == clean.final_context.get(
+        assert forged.detail["stop_reason"] == clean.detail["stop_reason"]
+        assert forged.detail["tools_used"] == clean.detail["tools_used"]
+        assert forged.outputs.get("refused_actions") == clean.outputs.get(
             "refused_actions"
         )
-        assert forged.final_context.get(
+        assert forged.outputs.get("forced_stop_reason") == clean.outputs.get(
             "forced_stop_reason"
-        ) == clean.final_context.get("forced_stop_reason")
-        assert forged.final_context.get("call_result") == clean.final_context.get(
-            "call_result"
         )
+        assert forged.outputs.get("call_result") == clean.outputs.get("call_result")
         assert "forged" not in json.dumps(
             [r for c, r in fm.log if c == "generate_response"][-1], default=str
         )
@@ -526,10 +529,10 @@ class TestTheClassificationVariant:
 class TestWhatGraphModeRefuses:
     def test_evaluation_fn_is_refused_by_name(self):
         with pytest.raises(AgentError, match=r"takes no evaluation_fn"):
-            PatternFileOnAgent(
+            Agent(
                 runs._document(runs.graph_doc("reflexion")),
-                tools=runs._tools(),
-                callables={"evaluation_fn": lambda context: None},
+                runs._tools(),
+                evaluation_fn=lambda context: None,
                 llm_interface=runs.ScriptedModel(),
             )
 
@@ -547,19 +550,20 @@ class TestWhatGraphModeRefuses:
     def test_reflexion_agent_refuses_evaluation_fn_by_name(self):
         """D-002: ``ReflexionAgent(evaluation_fn=)`` is removed for good (a graph holds no callable)."""
         with pytest.raises(AgentError, match=r"takes no evaluation_fn"):
-            ReflexionOnAgent(
+            Agent(
+                "reflexion",
                 runs._tools(),
-                config=runs._config(),
+                **runs._config(),
                 evaluation_fn=lambda context: None,
                 llm_interface=runs.ScriptedModel("search"),
             )
 
     @pytest.mark.parametrize("name", ["react", "reflexion"])
     def test_a_run_with_no_tools_is_refused_with_the_handler_paths_message(self, name):
-        cls = ReactOnAgent if name == "react" else ReflexionOnAgent
+        pattern = "react" if name == "react" else "reflexion"
         recorded = hf.cell("messages", name)
         with pytest.raises(AgentError, match="empty tool registry") as agent:
-            cls(ToolRegistry(), llm_interface=runs.ScriptedModel())
+            Agent(pattern, ToolRegistry(), llm_interface=runs.ScriptedModel())
         with pytest.raises(AgentError, match="empty tool registry") as graph:
             runs.graph_pattern_agent(
                 runs.graph_doc(name),
@@ -608,7 +612,7 @@ class TestStopReasons:
         graph = runs.run_pattern_graph_case(name)["result"]
         handler = hf.cell("rows", name)["result"]
         want_reason, want_status = self._TABLE[name]
-        assert (graph.stop_reason.value, graph.status.value) == (
+        assert (graph.detail["stop_reason"], graph.status.value) == (
             want_reason,
             want_status,
         )
@@ -643,7 +647,7 @@ class TestStopReasons:
                 config=runs._config(),
             ).run(runs._TASK)
         # the handler path (recorded when the test compared the two: max_iterations, aborted, 0 asks)
-        assert (result.stop_reason, result.status.value, len(asks)) == (
+        assert (result.detail["stop_reason"], result.status.value, len(asks)) == (
             StopReason.STALLED,
             "failed",
             0,
@@ -669,9 +673,9 @@ class TestStopReasons:
             handler["total_iterations"],
         ) == ("max_iterations", "aborted", 3)
         assert (
-            never_g.stop_reason,
+            never_g.detail["stop_reason"],
             never_g.status.value,
-            never_g.trace.total_iterations,
+            never_g.detail["iterations_used"],
         ) == (StopReason.FORCED_PASS, "failed", 4)
         pass_h, (pass_g, _) = _pair(
             "reflexion",
@@ -683,7 +687,10 @@ class TestStopReasons:
             "max_iterations",
             False,
         )
-        assert (pass_g.stop_reason, pass_g.success) == (StopReason.ANSWERED, True)
+        assert (pass_g.detail["stop_reason"], pass_g.success) == (
+            StopReason.ANSWERED,
+            True,
+        )
         assert pass_h["fields"]["answer"] == pass_g.answer
 
     def test_without_approval_the_reflexion_cap_is_the_same_on_both_paths(self):
@@ -700,7 +707,7 @@ class TestStopReasons:
     def test_the_same_unknown_tool_without_a_gating_policy_is_equal(self):
         cell, (graph, _) = _pair("react", model=lambda: runs.ScriptedModel("bogus"))
         assert _fields(graph) == cell["fields"]
-        assert graph.stop_reason == StopReason.STALLED
+        assert graph.detail["stop_reason"] == StopReason.STALLED
 
     def test_a_cut_reply_is_truncated_on_both_paths_with_a_schema(self):
         class Cutting(_JsonAnswer):
@@ -712,6 +719,6 @@ class TestStopReasons:
                 yield from super().generate_response_stream(request)
 
         cell, (graph, _) = _pair("react", schema=Out, model=lambda: Cutting("search"))
-        assert graph.stop_reason == StopReason.TRUNCATED
+        assert graph.detail["stop_reason"] == StopReason.TRUNCATED
         assert cell["fields"]["stop_reason"] == "truncated"
         assert graph.success is cell["fields"]["success"] is False

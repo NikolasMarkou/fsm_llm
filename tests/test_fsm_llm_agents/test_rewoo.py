@@ -4,18 +4,15 @@ from __future__ import annotations
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
-)
-from fsm_llm.agents.definitions import (
-    AgentConfig,
 )
 from fsm_llm.agents.rewoo_plan import substitute_evidence_refs
 from fsm_llm.core.definitions import AgentError, FSMDefinition
 from fsm_llm.tools import ToolRegistry
 from tests.pattern_fsms import build_rewoo_fsm
-from tests.pattern_runs import RewooOnAgent
 from tests.pattern_seams import execute_all_plans
 from tests.test_fsm_llm_agents.support import _make_registry
 
@@ -29,37 +26,35 @@ class TestREWOOAgentCreation:
 
     def test_create_with_tools(self):
         registry = _make_registry()
-        agent = RewooOnAgent(tools=registry)
+        agent = Agent("rewoo", registry)
         assert agent.tools is registry
         assert agent.config is not None
 
     def test_create_with_config(self):
         registry = _make_registry()
-        config = AgentConfig(max_iterations=5, model="gpt-4o-mini")
-        agent = RewooOnAgent(tools=registry, config=config)
+        agent = Agent("rewoo", registry, max_iterations=5, model="gpt-4o-mini")
         assert agent.config.max_iterations == 5
         assert agent.config.model == "gpt-4o-mini"
 
     def test_create_empty_registry_raises(self):
         registry = ToolRegistry()
         with pytest.raises(AgentError, match="empty tool registry"):
-            RewooOnAgent(tools=registry)
+            Agent("rewoo", registry)
 
     def test_create_default_config(self):
         registry = _make_registry()
-        agent = RewooOnAgent(tools=registry)
-        assert isinstance(agent.config, AgentConfig)
+        agent = Agent("rewoo", registry)
         assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
 
     def test_has_run_method(self):
         registry = _make_registry()
-        agent = RewooOnAgent(tools=registry)
+        agent = Agent("rewoo", registry)
         assert hasattr(agent, "run")
         assert callable(agent.run)
 
     def test_stores_tools_reference(self):
         registry = _make_registry()
-        agent = RewooOnAgent(tools=registry)
+        agent = Agent("rewoo", registry)
         assert agent.tools is registry
         assert len(agent.tools) == 2
 
@@ -282,7 +277,7 @@ class TestREWOOPlanExecution:
 
     def test_execute_empty_plan(self):
         registry = _make_registry()
-        agent = RewooOnAgent(tools=registry)
+        agent = Agent("rewoo", registry)
         context = {ContextKeys.PLAN_BLUEPRINT: [], ContextKeys.AGENT_TRACE: []}
         result = execute_all_plans(agent, context)
         assert result[ContextKeys.EVIDENCE] == {}
@@ -290,7 +285,7 @@ class TestREWOOPlanExecution:
 
     def test_execute_non_list_plan_returns_empty(self):
         registry = _make_registry()
-        agent = RewooOnAgent(tools=registry)
+        agent = Agent("rewoo", registry)
         context = {
             ContextKeys.PLAN_BLUEPRINT: "not a list",
             ContextKeys.AGENT_TRACE: [],
@@ -300,7 +295,7 @@ class TestREWOOPlanExecution:
 
     def test_execute_single_plan_step(self):
         registry = _make_registry()
-        agent = RewooOnAgent(tools=registry)
+        agent = Agent("rewoo", registry)
         context = {
             ContextKeys.PLAN_BLUEPRINT: [
                 {
@@ -319,7 +314,7 @@ class TestREWOOPlanExecution:
 
     def test_execute_plan_with_evidence_substitution(self):
         registry = _make_registry()
-        agent = RewooOnAgent(tools=registry)
+        agent = Agent("rewoo", registry)
         context = {
             ContextKeys.PLAN_BLUEPRINT: [
                 {
@@ -344,7 +339,7 @@ class TestREWOOPlanExecution:
 
     def test_execute_plan_skips_non_dict_steps(self):
         registry = _make_registry()
-        agent = RewooOnAgent(tools=registry)
+        agent = Agent("rewoo", registry)
         context = {
             ContextKeys.PLAN_BLUEPRINT: [
                 "not a dict",

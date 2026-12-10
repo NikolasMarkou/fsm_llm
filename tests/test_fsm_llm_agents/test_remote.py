@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,6 +19,8 @@ from fastapi.testclient import TestClient
 
 from fsm_llm.agents import remote
 from fsm_llm.agents.remote import AgentServer, RemoteAgentTool
+from fsm_llm.core.codes import Status
+from fsm_llm.core.results import RunResult
 from fsm_llm.tools import ToolCall, ToolExecutionError, ToolRegistry
 
 KEY = "s3cret-key"
@@ -34,10 +35,10 @@ class _StubAgent:
 
     def run(self, task: str, initial_context: Any = None) -> Any:
         self.calls.append((task, initial_context))
-        return SimpleNamespace(
+        return RunResult(
+            status=Status.OK,
             answer=f"done: {task[:10]}",
-            success=True,
-            trace=SimpleNamespace(total_iterations=1, tools_used=[]),
+            detail={"iterations_used": 1, "tools_used": []},
         )
 
 
@@ -378,10 +379,10 @@ class _BlockingAgent:
         self.started.set()
         if not self.release.wait(10):
             raise RuntimeError("test agent was never released")
-        return SimpleNamespace(
+        return RunResult(
+            status=Status.OK,
             answer=f"done: {task}",
-            success=True,
-            trace=SimpleNamespace(total_iterations=1, tools_used=[]),
+            detail={"iterations_used": 1, "tools_used": []},
         )
 
 

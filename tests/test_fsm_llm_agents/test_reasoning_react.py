@@ -7,13 +7,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys, ReasoningIntegrationKeys
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.results import RunResult
 from fsm_llm.tools import ToolCall, ToolRegistry
 from fsm_llm.tools.errors import ToolExecutionError
-from tests.pattern_runs import ReasoningReactOnAgent
 from tests.test_fsm_llm_agents.support import (
     SequenceMockLLM,
     _bug_fixes_make_registry,
@@ -41,9 +40,10 @@ class TestReasoningReactAgentImport:
     """Tests for optional import handling."""
 
     def test_import_succeeds_when_reasoning_available(self):
-        """fsm_llm.reasoning ships in every install, so the import never fails."""
+        """fsm_llm.reasoning ships in every install, so the import never fails: the agent of the id builds."""
+        agent = Agent("reasoning_react", ToolRegistry(), model="mock/model")
 
-        assert ReasoningReactOnAgent is not None
+        assert agent.envelope.id == "react"
 
 
 class TestReasonReToolAutoRegistration:
@@ -57,7 +57,7 @@ class TestReasonReToolAutoRegistration:
 
         assert "reason" not in registry
 
-        agent = ReasoningReactOnAgent(tools=registry)
+        agent = Agent("reasoning_react", registry)
 
         assert "reason" in agent.tools
         assert len(agent.tools) == 2
@@ -74,7 +74,7 @@ class TestReasonReToolAutoRegistration:
             custom_fn, name="reason", description="Custom reason"
         )
 
-        agent = ReasoningReactOnAgent(tools=registry)
+        agent = Agent("reasoning_react", registry)
 
         # Should keep the original function
         assert agent.tools.get("reason").execute_fn is custom_fn
@@ -84,7 +84,7 @@ class TestReasonReToolAutoRegistration:
 
         registry = ToolRegistry()
         registry.register_function(_dummy_tool, name="search", description="Search")
-        agent = ReasoningReactOnAgent(tools=registry)
+        agent = Agent("reasoning_react", registry)
         agent_reason = agent.tools.get("reason")
 
         registry.register_function(
@@ -108,9 +108,8 @@ class TestReasoningReactAgentConfig:
 
         registry = ToolRegistry()
         registry.register_function(_dummy_tool, name="search", description="Search")
-        config = AgentConfig(max_iterations=5)
 
-        agent = ReasoningReactOnAgent(tools=registry, config=config)
+        agent = Agent("reasoning_react", registry, max_iterations=5)
 
         assert agent.config.max_iterations == 5
 
@@ -118,7 +117,7 @@ class TestReasoningReactAgentConfig:
         """An empty registry does not raise: 'reason' is auto-registered before
         BaseAgent's non-empty check, so the agent holds exactly that tool."""
 
-        agent = ReasoningReactOnAgent(tools=ToolRegistry())
+        agent = Agent("reasoning_react", ToolRegistry())
 
         assert [t.name for t in agent.tools.list_tools()] == ["reason"]
 
@@ -141,9 +140,11 @@ def _run(tool_input, *, registry=None, tool="reason", solve=None, task="Is 97 pr
         ]
     )
     solve = solve or _answered()
-    agent = ReasoningReactOnAgent(
-        tools=registry if registry is not None else ToolRegistry(),
-        config=AgentConfig(max_iterations=6, model="mock/model"),
+    agent = Agent(
+        "reasoning_react",
+        registry if registry is not None else ToolRegistry(),
+        max_iterations=6,
+        model="mock/model",
         llm_interface=llm,
     )
     agent._solve = solve
@@ -151,7 +152,7 @@ def _run(tool_input, *, registry=None, tool="reason", solve=None, task="Is 97 pr
 
 
 def _observations(result):
-    return " ".join(result.final_context.get(ContextKeys.OBSERVATIONS) or [])
+    return " ".join(result.outputs.get(ContextKeys.OBSERVATIONS) or [])
 
 
 class TestReasonToolInputAndShadowing:
@@ -209,7 +210,7 @@ class TestReasonToolInputAndShadowing:
 
         registry = CachingToolRegistry()
         registry.register_function(lookup, name="lookup", description="Lookup")
-        agent = ReasoningReactOnAgent(tools=registry)
+        agent = Agent("reasoning_react", registry)
         assert "reason" not in registry  # caller registry not mutated
         for _ in range(2):
             call = ToolCall(tool_name="lookup", parameters={"q": "x"})
@@ -253,7 +254,7 @@ class TestReasonToolRunsASolve:
         )
 
         llm = _ScriptedLLM(_VALID_SCRIPT)
-        agent = ReasoningReactOnAgent(tools=ToolRegistry(), llm_interface=llm)
+        agent = Agent("reasoning_react", ToolRegistry(), llm_interface=llm)
 
         text = agent._reason("Is Socrates mortal?")
 
@@ -296,10 +297,11 @@ class TestTheSolveIsFoundByName:
     def test_a_registry_without_the_solve_is_a_failed_tool_call_and_one_warning(self):
         from fsm_llm.engine.executables import ExecutableRegistry
 
-        agent = ReasoningReactOnAgent(
-            tools=ToolRegistry(),
+        agent = Agent(
+            "reasoning_react",
+            ToolRegistry(),
             llm_interface=SequenceMockLLM([]),
-            registry=ExecutableRegistry(),
+            reasoning_registry=ExecutableRegistry(),
         )
         with (
             patch("fsm_llm.agents.reasoning_tool.logger") as logger,
@@ -519,35 +521,32 @@ class TestReasoningReactOnAgent:
         interface = agent._solve_context.resolve_llm()
         assert interface.model == "mock/reasoner"
 
-    def test_the_requests_and_the_outcome_equal_those_of_the_class(self):
-        """The same scripted run on the class and on ``Agent``: every request and the ending are equal (no
-        golden row of their own: ``reasoning_react`` has no entry in ``pattern_graph_request_bytes.json``)."""
+    def test_two_runs_of_the_same_script_send_the_same_requests_and_end_the_same(self):
+        """``reasoning_react`` has no entry in ``pattern_graph_request_bytes.json``: the one thing held here is
+        that a scripted run is repeatable (the comparison with the deleted class went with it, plan f2de25c6)."""
         from fsm_llm.agents import Agent
         from tests import pattern_runs as runs
 
-        def drive(build):
+        def drive():
             model = runs.ScriptedModel("reason", terminate_at=2)
+            agent = Agent(
+                "reasoning_react",
+                ToolRegistry(),
+                model="m",
+                max_iterations=5,
+                llm_interface=model,
+            )
             with runs._frozen_today():
-                result = build(model).run(runs._TASK)
+                result = agent.run(runs._TASK)
             return [runs._request_row(c, r) for c, r in model.log], result
 
-        old_requests, old = drive(
-            lambda m: ReasoningReactOnAgent(
-                ToolRegistry(),
-                config=AgentConfig(model="m", max_iterations=5),
-                llm_interface=m,
-            )
-        )
-        new_requests, new = drive(
-            lambda m: Agent(
-                "reasoning_react", ToolRegistry(), llm_interface=m, max_iterations=5
-            )
-        )
+        first_requests, first = drive()
+        second_requests, second = drive()
 
-        assert len(new_requests) > 3 and new_requests == old_requests
-        assert new.answer == old.answer
-        assert new.detail["stop_reason"] == old.stop_reason.value
-        assert new.detail["iterations_used"] == old.trace.total_iterations
+        assert len(first_requests) > 3 and first_requests == second_requests
+        assert first.answer == second.answer
+        assert first.detail["stop_reason"] == second.detail["stop_reason"]
+        assert first.detail["iterations_used"] == second.detail["iterations_used"]
 
     def test_the_solve_writes_to_the_agents_event_log(self, tmp_path):
         from fsm_llm.agents import Agent

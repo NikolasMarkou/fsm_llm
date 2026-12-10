@@ -14,7 +14,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.tools import recover_tool_input
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import FieldExtractionRequest, FieldExtractionResponse
@@ -75,7 +74,8 @@ def _run(
     )
     agent = _build_reasoning_react_on_agent(
         tools=registry,
-        config=AgentConfig(max_iterations=4, model="mock/model"),
+        max_iterations=4,
+        model="mock/model",
         llm_interface=_InputLLM(tool_input),
         hitl=HumanInTheLoop(
             approval_policy=policy or (lambda call, ctx: True),
@@ -113,7 +113,8 @@ class TestJudgedCallIsTheRunCall:
         asked: list[Any] = []
         agent = _build_reasoning_react_on_agent(
             tools=ToolRegistry(),
-            config=AgentConfig(max_iterations=4, model="mock/model"),
+            max_iterations=4,
+            model="mock/model",
             llm_interface=_InputLLM({"problem": "p"}, forge=lambda: False),
             hitl=HumanInTheLoop(
                 approval_policy=lambda call, ctx: True,
@@ -153,7 +154,7 @@ class TestUnchanged:
 
     def test_the_reason_view_never_fills_the_task(self):
         agent = _build_reasoning_react_on_agent(
-            tools=ToolRegistry(), config=AgentConfig(model="mock/model")
+            tools=ToolRegistry(), model="mock/model"
         )
         for raw in ({}, {"problem": ""}):
             assert recover_tool_input(agent.tools, "reason", raw, TASK) == raw

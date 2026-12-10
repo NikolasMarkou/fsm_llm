@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from fsm_llm import API, LiteLLMInterface
+from fsm_llm.agents import Agent
 from fsm_llm.agents.base.runs import RunsMixin
 from fsm_llm.agents.constants import (
     ContextKeys,
@@ -18,7 +19,6 @@ from fsm_llm.agents.constants import (
     ErrorMessages,
     SelfConsistencyStates,
 )
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.self_consistency_steps import (
     SAMPLE_FSM,
     majority_vote,
@@ -27,7 +27,6 @@ from fsm_llm.agents.self_consistency_steps import (
 )
 from fsm_llm.core.definitions import AgentError, FSMDefinition
 from fsm_llm.testing import PromptGroundedLLM
-from tests.pattern_runs import SelfConsistencyOnAgent
 from tests.test_fsm_llm.test_llm_complete import _Provider, _reply
 
 
@@ -36,19 +35,19 @@ class TestSelfConsistencyCreation:
 
     def test_create_with_num_samples_zero_raises(self):
         with pytest.raises(AgentError, match="num_samples must be an int from 1"):
-            SelfConsistencyOnAgent(num_samples=0)
+            Agent("self_consistency", num_samples=0)
 
     def test_create_with_num_samples_negative_raises(self):
         with pytest.raises(AgentError, match="num_samples must be an int from 1"):
-            SelfConsistencyOnAgent(num_samples=-5)
+            Agent("self_consistency", num_samples=-5)
 
     def test_no_tool_registry_needed(self):
         """SelfConsistencyAgent does not require a ToolRegistry."""
-        agent = SelfConsistencyOnAgent()
+        agent = Agent("self_consistency")
         assert not hasattr(agent, "tools") or agent.__dict__.get("tools") is None
 
     def test_has_run_method(self):
-        agent = SelfConsistencyOnAgent()
+        agent = Agent("self_consistency")
         assert callable(getattr(agent, "run", None))
 
 
@@ -179,8 +178,9 @@ class _SampleProbe:
             end(api, conversation_id)
 
         monkeypatch.setattr(API, "end_conversation", _end)
-        self.agent = SelfConsistencyOnAgent(
-            config=AgentConfig(model="mock/model"),
+        self.agent = Agent(
+            "self_consistency",
+            model="mock/model",
             num_samples=num_samples,
             llm_interface=self.llm,
         )
@@ -237,11 +237,12 @@ class TestSampleIsOneTurn:
 class TestAggregationFailureIsAnAgentError:
     """F-AP-04: a failing or non-str ``aggregation_fn`` ends as ``AgentError``."""
 
-    def _agent(self, fn) -> SelfConsistencyOnAgent:
-        return SelfConsistencyOnAgent(
+    def _agent(self, fn) -> Agent:
+        return Agent(
+            "self_consistency",
+            max_iterations=5,
             num_samples=2,
             aggregation_fn=fn,
-            config=AgentConfig(max_iterations=5),
             llm_interface=PromptGroundedLLM(default_response="Paris"),
         )
 
@@ -264,7 +265,7 @@ class TestAggregationFailureIsAnAgentError:
     def test_none_is_no_result(self):
         result = self._agent(lambda _s: None).run("Capital of France?")
         # D-041: the answer is the shared no-answer text of every pattern, no longer ""
-        assert (result.answer, result.success, result.stop_reason) == (
+        assert (result.answer, result.success, result.detail["stop_reason"]) == (
             ErrorMessages.NO_ANSWER,
             False,
             "no_result",
@@ -333,7 +334,7 @@ class TestPrivatePrimitives:
         }
 
     def test_the_sample_binds_the_api_without_the_graph_extras(self):
-        agent = SelfConsistencyOnAgent(llm_interface=PromptGroundedLLM())
+        agent = Agent("self_consistency", llm_interface=PromptGroundedLLM())
         from fsm_llm.agents.pattern_primitives import _PRIMITIVES, SAMPLE_TOOL
 
         body = _PRIMITIVES[SAMPLE_TOOL].bind(agent)
@@ -351,8 +352,9 @@ class TestSelfConsistencySampleTemperatures:
         return [low + (high - low) * i / (n - 1) for i in range(n)]
 
     def test_through_an_injected_interface(self):
-        agent = SelfConsistencyOnAgent(
-            config=AgentConfig(model="gpt-4o"),
+        agent = Agent(
+            "self_consistency",
+            model="gpt-4o",
             num_samples=3,
             llm_interface=LiteLLMInterface("gpt-4o", temperature=0.1),
         )
@@ -363,9 +365,7 @@ class TestSelfConsistencySampleTemperatures:
         assert sent == pytest.approx(self._expected(3))
 
     def test_through_the_interface_core_builds(self):
-        agent = SelfConsistencyOnAgent(
-            config=AgentConfig(model="gpt-4o"), num_samples=3
-        )
+        agent = Agent("self_consistency", model="gpt-4o", num_samples=3)
         with _Provider(_reply('{"message": "Answer: 4"}')) as provider:
             agent.run("What is 2 + 2?")
         sent = [call["temperature"] for call in provider.calls]

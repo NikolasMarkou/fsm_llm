@@ -4,29 +4,23 @@ from __future__ import annotations
 plan_2026-05-30_26c9510a/D-001 [STALE]) — a run with neither an answer key nor a tool
 call must report success=False instead of leaking planner prose."""
 
-from fsm_llm.agents.base import BaseAgent
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.definitions import AgentTrace
-from fsm_llm.tools import ToolCall
+from tests.agent_reads import run_outcome, trace_of
 
-
-def _trace(*tool_names: str) -> AgentTrace:
-    return AgentTrace(
-        tool_calls=[ToolCall(tool_name=n, parameters={}) for n in tool_names],
-        total_iterations=1,
-    )
+_trace = trace_of
 
 
 class TestCompletionGuard:
     def test_no_answer_key_no_tools_is_not_real(self):
         # The planner/orchestrator leak: prose only, nothing executed.
-        assert BaseAgent._completion_is_real({}, _trace(), None) is False
+        assert Agent._completion_is_real({}, _trace(), None) is False
 
     def test_final_answer_key_alone_is_not_real(self):
         # D-046 (plan 07ad3f8c): final_answer is no answer key (no pattern
         # writes it; only a model bulk reply could).
         assert (
-            BaseAgent._completion_is_real(
+            Agent._completion_is_real(
                 {ContextKeys.FINAL_ANSWER: "the result"}, _trace(), None
             )
             is False
@@ -34,15 +28,13 @@ class TestCompletionGuard:
 
     def test_blank_final_answer_is_not_real(self):
         assert (
-            BaseAgent._completion_is_real(
-                {ContextKeys.FINAL_ANSWER: "   "}, _trace(), None
-            )
+            Agent._completion_is_real({ContextKeys.FINAL_ANSWER: "   "}, _trace(), None)
             is False
         )
 
     def test_extra_answer_key_is_real(self):
         # Pattern-specific answer key (e.g. debate JUDGE_VERDICT) counts.
-        assert BaseAgent._completion_is_real(
+        assert Agent._completion_is_real(
             {"judge_verdict": "B wins"}, _trace(), ["judge_verdict"]
         )
 
@@ -55,7 +47,7 @@ class TestCompletionGuard:
         for empty in (False, 0, 0.0, {}, []):
             assert artifact_text(empty) == ""
             assert (
-                BaseAgent._completion_is_real(
+                Agent._completion_is_real(
                     {"chain_step_result": empty}, _trace(), ["chain_step_result"]
                 )
                 is False
@@ -63,13 +55,13 @@ class TestCompletionGuard:
         # Non-empty values still count; a str "0" is the model's text.
         assert artifact_text("0") == "0"
         assert artifact_text(True) == "True"
-        assert BaseAgent._completion_is_real(
+        assert Agent._completion_is_real(
             {"chain_step_result": ["a"]}, _trace(), ["chain_step_result"]
         )
 
     def test_tool_call_alone_is_real(self):
         # Tool ran but no explicit final answer — still genuine work.
-        assert BaseAgent._completion_is_real({}, _trace("search"), None)
+        assert Agent._completion_is_real({}, _trace("search"), None)
 
 
 class TestPlannerExecutionEvidence:
@@ -93,9 +85,7 @@ class TestPlannerExecutionEvidence:
             ],
         }
         assert (
-            BaseAgent._run_outcome(
-                ctx, _trace("delegate"), None, [ContextKeys.WORKER_RESULTS]
-            )[0]
+            run_outcome(ctx, _trace("delegate"), None, [ContextKeys.WORKER_RESULTS])[0]
             is False
         )
 
@@ -106,43 +96,35 @@ class TestPlannerExecutionEvidence:
                 {"subtask": "x", "answer": "Paris", "success": True}
             ],
         }
-        assert BaseAgent._run_outcome(
-            ctx, _trace("delegate"), None, [ContextKeys.WORKER_RESULTS]
-        )[0]
+        assert run_outcome(ctx, _trace("delegate"), None, [ContextKeys.WORKER_RESULTS])[
+            0
+        ]
 
     def test_rewoo_empty_evidence_is_not_real(self):
         ctx = {ContextKeys.FINAL_ANSWER: "synthesized prose", ContextKeys.EVIDENCE: {}}
-        assert (
-            BaseAgent._run_outcome(ctx, _trace(), None, [ContextKeys.EVIDENCE])[0]
-            is False
-        )
+        assert run_outcome(ctx, _trace(), None, [ContextKeys.EVIDENCE])[0] is False
 
     def test_rewoo_nonempty_evidence_is_real(self):
         ctx = {ContextKeys.EVIDENCE: {"E1": "17*23 = 391"}}
-        assert BaseAgent._run_outcome(ctx, _trace(), None, [ContextKeys.EVIDENCE])[0]
+        assert run_outcome(ctx, _trace(), None, [ContextKeys.EVIDENCE])[0]
 
     def test_plan_execute_no_steps_is_not_real(self):
         ctx = {
             ContextKeys.FINAL_ANSWER: "here is the answer",
             ContextKeys.STEP_RESULTS: [],
         }
-        assert (
-            BaseAgent._run_outcome(ctx, _trace(), None, [ContextKeys.STEP_RESULTS])[0]
-            is False
-        )
+        assert run_outcome(ctx, _trace(), None, [ContextKeys.STEP_RESULTS])[0] is False
 
     def test_plan_execute_executed_steps_is_real(self):
         # step_results entries have no `success` flag → non-empty list is evidence.
         ctx = {ContextKeys.STEP_RESULTS: ["step 1 done", "step 2 done"]}
-        assert BaseAgent._run_outcome(ctx, _trace(), None, [ContextKeys.STEP_RESULTS])[
-            0
-        ]
+        assert run_outcome(ctx, _trace(), None, [ContextKeys.STEP_RESULTS])[0]
 
     def test_has_execution_evidence_dict_vs_list(self):
-        assert BaseAgent._has_execution_evidence({"evidence": {"E1": 1}}, ["evidence"])
-        assert not BaseAgent._has_execution_evidence({"evidence": {}}, ["evidence"])
-        assert not BaseAgent._has_execution_evidence({"k": []}, ["k"])
+        assert Agent._has_execution_evidence({"evidence": {"E1": 1}}, ["evidence"])
+        assert not Agent._has_execution_evidence({"evidence": {}}, ["evidence"])
+        assert not Agent._has_execution_evidence({"k": []}, ["k"])
         # all-failed dict entries → not evidence
-        assert not BaseAgent._has_execution_evidence(
+        assert not Agent._has_execution_evidence(
             {"wr": [{"success": False}, {"success": False}]}, ["wr"]
         )

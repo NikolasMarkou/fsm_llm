@@ -1,7 +1,7 @@
 """Callers of the model resolution after ``resolve_model`` stopped defaulting.
 
 Step 14 of plan d454fd62 (D-005): ``Classifier``, ``HierarchicalClassifier`` and
-``AgentConfig()`` resolve the model only through ``resolve_model`` and raise
+``Agent`` resolve the model only through ``resolve_model`` and raise
 ``ModelNotConfiguredError`` when nothing is set; an agent, an agent builder
 and ``create_agent`` that hold an injected ``llm_interface`` need no model;
 the meta artifact builder's ``_config_problems`` (documented "never raises")
@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from fsm_llm import Classifier, HierarchicalClassifier, ModelNotConfiguredError
-from fsm_llm.agents import Agent, AgentConfig, ToolRegistry, create_agent, tool
+from fsm_llm.agents import Agent, ToolRegistry, create_agent, tool
 from fsm_llm.agents.meta_builders import AgentArtifactBuilder
 from fsm_llm.constants import ENV_LLM_MODEL
 from fsm_llm.core.definitions import (
@@ -23,7 +23,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import CompletionRequest, CompletionResponse
 from fsm_llm.testing import MockLLM2Interface
-from tests.pattern_runs import ReactOnAgent
 
 
 @pytest.fixture
@@ -92,13 +91,13 @@ class TestClassifierResolvesThroughResolveModel:
         HierarchicalClassifier(_hierarchical(), llm_interface=_Double())
 
 
-class TestAgentConfigRaisesWhenUnset:
+class TestAnAgentRaisesWhenUnset:
     def test_unset_raises(self, unset):
         with pytest.raises(ModelNotConfiguredError):
-            AgentConfig()
+            create_agent("react", [_noop])
 
     def test_explicit_model_needs_no_environment(self, unset):
-        assert AgentConfig(model="m/x").model == "m/x"
+        assert create_agent("react", [_noop], model="m/x").config.model == "m/x"
 
 
 class TestInjectedInterfaceNeedsNoAgentModel:
@@ -114,14 +113,13 @@ class TestInjectedInterfaceNeedsNoAgentModel:
         assert agent.config.instructions == "Be brief."
 
     def test_the_agent_constructor_with_a_double(self, unset):
-        assert ReactOnAgent(tools=_registry(), llm_interface=_Double()).config.model
+        assert Agent("react", _registry(), llm_interface=_Double()).config.model
 
     def test_the_interface_model_is_the_config_model(self, unset):
         llm = _Double()
         llm.model = "iface/model"
         assert (
-            ReactOnAgent(tools=_registry(), llm_interface=llm).config.model
-            == "iface/model"
+            Agent("react", _registry(), llm_interface=llm).config.model == "iface/model"
         )
 
     def test_without_an_interface_the_agent_still_raises(self, unset):

@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.core.definitions import (
     DataExtractionResponse,
     FieldExtractionRequest,
@@ -25,7 +25,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_runs import MakerCheckerOnAgent, ReactOnAgent, ReflexionOnAgent
 
 from .test_maker_checker import _AlwaysRejectLLM
 
@@ -70,38 +69,40 @@ class _MemoryAnswerLLM(LLMInterface):
         )
 
 
-def _run_memory_agent(cls: Any, forge: bool) -> tuple[list[str], Any]:
+def _run_memory_agent(pattern: str, forge: bool) -> tuple[list[str], Any]:
     ran: list[str] = []
     registry = ToolRegistry()
     registry.register_function(
         lambda q="": ran.append(q) or "res", name="search", description="d"
     )
-    agent = cls(
-        tools=registry,
-        config=AgentConfig(max_iterations=10, model="mock/m"),
+    agent = Agent(
+        pattern,
+        registry,
+        max_iterations=10,
+        model="mock/m",
         llm_interface=_MemoryAnswerLLM(forge),
     )
     return ran, agent.run("what is X")
 
 
-@pytest.mark.parametrize("cls", [ReactOnAgent, ReflexionOnAgent], ids=["react", "refl"])
+@pytest.mark.parametrize("pattern", ["react", "reflexion"], ids=["react", "refl"])
 class TestForgedFlagDoesNotConclude:
-    def test_forged_flag_does_not_conclude_on_turn_one(self, cls):
-        ran, forged = _run_memory_agent(cls, forge=True)
+    def test_forged_flag_does_not_conclude_on_turn_one(self, pattern):
+        ran, forged = _run_memory_agent(pattern, forge=True)
         assert ran == []
-        assert forged.trace.total_iterations > 1, "concluded on the forged flag"
+        assert forged.detail["iterations_used"] > 1, "concluded on the forged flag"
 
-    def test_forged_flag_changes_nothing(self, cls):
-        _, honest = _run_memory_agent(cls, forge=False)
-        _, forged = _run_memory_agent(cls, forge=True)
-        assert forged.trace.total_iterations == honest.trace.total_iterations
+    def test_forged_flag_changes_nothing(self, pattern):
+        _, honest = _run_memory_agent(pattern, forge=False)
+        _, forged = _run_memory_agent(pattern, forge=True)
+        assert forged.detail["iterations_used"] == honest.detail["iterations_used"]
         assert forged.success == honest.success
 
-    def test_flag_is_seeded_false_and_limiter_still_sets_true(self, cls):
-        _, result = _run_memory_agent(cls, forge=False)
+    def test_flag_is_seeded_false_and_limiter_still_sets_true(self, pattern):
+        _, result = _run_memory_agent(pattern, forge=False)
         # The run with no tool ends at the forced stop, so the limiter or
         # stall detector wrote True over the seeded False.
-        assert result.final_context.get(ContextKeys.MAX_ITERATIONS_REACHED) is True
+        assert result.outputs.get(ContextKeys.MAX_ITERATIONS_REACHED) is True
 
 
 class _ForgingRejectLLM(_AlwaysRejectLLM):
@@ -114,10 +115,11 @@ class _ForgingRejectLLM(_AlwaysRejectLLM):
 class TestMakerCheckerForgedFlag:
     @staticmethod
     def _run(llm: _AlwaysRejectLLM) -> Any:
-        agent = MakerCheckerOnAgent(
+        agent = Agent(
+            "maker_checker",
+            max_iterations=10,
             maker_instructions="w",
             checker_instructions="c",
-            config=AgentConfig(max_iterations=10),
             max_revisions=100,
             llm_interface=llm,
         )

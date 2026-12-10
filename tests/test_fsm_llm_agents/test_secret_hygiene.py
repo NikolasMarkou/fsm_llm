@@ -19,8 +19,8 @@ from unittest.mock import patch
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.memory_tools import create_memory_tools
 from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.core.codes import Status
@@ -31,12 +31,8 @@ from fsm_llm.memory import BUFFER_CORE, BUFFER_METADATA, WorkingMemory
 from fsm_llm.policy import ApprovalRequest, HumanInTheLoop
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
+from tests.agent_reads import tool_calls
 from tests.pattern_runs import (
-    NativeFcOnAgent,
-    ParallelReactOnAgent,
-    ReactOnAgent,
-    ReasoningReactOnAgent,
-    RewooOnAgent,
     ScriptedModel,
 )
 from tests.pattern_seams import execute_all_plans
@@ -199,17 +195,19 @@ class TestToolInputIsRedacted:
 
     def test_react_graph_records_no_secret(self):
         tool = _Tool()
-        agent = ReactOnAgent(
+        agent = Agent(
+            "react",
             tool.registry,
-            config=AgentConfig(model="mock/model", max_iterations=4),
+            model="mock/model",
+            max_iterations=4,
             llm_interface=ScriptedModel("lookup", tool_input=_INPUT),
         )
         with _Capture() as lines:
             result = agent.run("q")
         assert tool.calls and tool.calls[0] == {"q": "weather", "api_key": _SECRET}
-        assert [c.tool_name for c in result.trace.tool_calls][:1] == ["lookup"]
-        assert _SECRET not in result.trace.model_dump_json()
-        assert _SECRET not in _dump(result.final_context.get(ContextKeys.OBSERVATIONS))
+        assert [c.tool_name for c in tool_calls(result)][:1] == ["lookup"]
+        assert _SECRET not in json.dumps(result.detail["trace"], default=str)
+        assert _SECRET not in _dump(result.outputs.get(ContextKeys.OBSERVATIONS))
         # the lines of the agent, the tool layer and the primitive call (core's own
         # DEBUG line of an extracted field value is not part of this rule)
         own = ("fsm_llm.agents", "fsm_llm.tools", "fsm_llm.engine.api")
@@ -238,9 +236,11 @@ class TestSiblingExecutors:
         from tests.test_fsm_llm_agents.test_parallel_react import _BatchLLM
 
         tool = _Tool()
-        agent = ParallelReactOnAgent(
-            tools=tool.registry,
-            config=AgentConfig(model="mock/model", max_iterations=3),
+        agent = Agent(
+            "parallel_react",
+            tool.registry,
+            model="mock/model",
+            max_iterations=3,
             llm_interface=_BatchLLM(
                 [
                     ([{"tool_name": "lookup", "tool_input": dict(_INPUT)}], False),
@@ -251,15 +251,13 @@ class TestSiblingExecutors:
         with _Capture() as lines:
             result = agent.run("t")
         tool.assert_got_real_input()
-        assert _SECRET not in _dump(result.final_context)
-        assert _SECRET not in _dump(result.trace.model_dump())
+        assert _SECRET not in _dump(result.outputs)
+        assert _SECRET not in _dump(result.detail["trace"])
         assert _SECRET not in "\n".join(lines)
 
     def test_rewoo_execute_all_plans(self):
         tool = _Tool()
-        agent = RewooOnAgent(
-            tools=tool.registry, config=AgentConfig(model="mock/model")
-        )
+        agent = Agent("rewoo", tool.registry, model="mock/model")
         context = {
             ContextKeys.PLAN_BLUEPRINT: [
                 {"plan_id": 1, "tool_name": "lookup", "tool_input": dict(_INPUT)}
@@ -271,12 +269,7 @@ class TestSiblingExecutors:
         assert _SECRET not in _dump(delta[ContextKeys.REWOO_TRACE])
         assert _SECRET not in "\n".join(lines)
 
-    @pytest.mark.parametrize(
-        "native",
-        [NativeFcOnAgent, NativeFcOnAgent],
-        ids=["class", "agent"],
-    )
-    def test_native_fc_trace(self, native):
+    def test_native_fc_trace(self):
         tool = _Tool()
         llm = _ScriptedLLM(
             CompletionResponse(
@@ -285,17 +278,18 @@ class TestSiblingExecutors:
             ),
             CompletionResponse(kind="final", text="done"),
         )
-        agent = native(
+        agent = Agent(
+            "native_fc",
             tools=tool.registry,
-            config=AgentConfig(model="mock/model"),
+            model="mock/model",
             llm_interface=llm,
         )
         with _Capture() as lines:
             result = agent.run("q")
         tool.assert_got_real_input()
-        assert [c.tool_name for c in result.trace.tool_calls] == ["lookup"]
-        assert _SECRET not in result.trace.model_dump_json()
-        assert _SECRET not in _dump(result.final_context)
+        assert [c.tool_name for c in tool_calls(result)] == ["lookup"]
+        assert _SECRET not in json.dumps(result.detail["trace"], default=str)
+        assert _SECRET not in _dump(result.outputs)
         assert _SECRET not in "\n".join(lines)
 
     @pytest.mark.parametrize(
@@ -320,9 +314,11 @@ class TestSiblingExecutors:
                 return {"tool_name": "reason", "tool_input": tool_input}.get(name)
 
         llm = _OneCall(default_response="done")
-        agent = ReasoningReactOnAgent(
-            tools=registry,
-            config=AgentConfig(model="mock/model", max_iterations=4),
+        agent = Agent(
+            "reasoning_react",
+            registry,
+            model="mock/model",
+            max_iterations=4,
             llm_interface=llm,
         )
         problems: list[str] = []
@@ -337,8 +333,8 @@ class TestSiblingExecutors:
         ):
             result = agent.run("Question")
         assert problems == [problem]  # the engine gets the declared argument
-        assert _SECRET not in result.trace.model_dump_json()
-        assert _SECRET not in _dump(result.final_context)
+        assert _SECRET not in json.dumps(result.detail["trace"], default=str)
+        assert _SECRET not in _dump(result.outputs)
         # the engine's DEBUG line of a field extraction prints the model's reply,
         # as for every graph tool: no line of the call itself carries the value
         assert not [

@@ -1,11 +1,11 @@
 """The run hooks of a pattern file and the react presets (plan a555dcfe step 21, D-032).
 
-``PatternAgent.run`` is the one seam: ``before_run`` once, then attempts (each with its own
+``Agent.run`` is the one seam: ``before_run`` once, then attempts (each with its own
 ``HookContext``) whose ``after_run`` hooks may reject with a ``Retry``; ``on_iteration`` hooks run
 at every step AFTER the HITL driver and write through a writer that refuses an internal-prefixed key.
-``VerifiedReactAgent`` and ``AutoMemoryReactAgent`` are thin classes over the presets
-``patterns/verified_react.json`` and ``patterns/auto_memory.json``. Census rows: D1 (order against the
-HITL driver, no grant path, V7 on hooks), D4 (per-attempt context, nothing kept on the agent).
+The presets ``verified_react`` and ``auto_memory`` are the files ``patterns/verified_react.json`` and
+``patterns/auto_memory.json``. Census rows: D1 (order against the HITL driver, no grant path, V7 on hooks),
+D4 (per-attempt context, nothing kept on the agent).
 """
 
 from __future__ import annotations
@@ -15,101 +15,18 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from fsm_llm.agents import AgentConfig, SemanticMemoryStore
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.base import BaseAgent
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.definitions import AgentResult, AgentTrace
 from fsm_llm.agents.run_hooks import (
     HookContext,
 )
 from fsm_llm.agents.run_hooks import hooks as hook_lib
-from fsm_llm.core.codes import Status
+from fsm_llm.agents.run_hooks.drive import iteration_hook
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executable
+from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
-from tests import pattern_runs as runs
-from tests.pattern_runs import (
-    AutoMemoryOnAgent,
-    PatternFileOnAgent,
-    ReactOnAgent,
-    VerifiedReactOnAgent,
-)
-
-
-def _result(answer: str = "ok", ok: bool = True) -> AgentResult:
-    return AgentResult(
-        answer=answer,
-        status=Status.OK if ok else Status.FAILED,
-        trace=AgentTrace(tool_calls=[], total_iterations=1),
-    )
-
-
-def _verified(verify: Any, retries: int = 1, **kw: Any) -> VerifiedReactOnAgent:
-    return VerifiedReactOnAgent(
-        runs._tools(),
-        config=AgentConfig(model="mock/model", verification_fn=verify, **kw),
-        max_verify_retries=retries,
-        llm_interface=runs.ScriptedModel(),
-    )
-
-
-def _embed(text: str) -> list[float]:
-    t = text.lower()
-    return [float(t.count("python") + t.count("language") + t.count("zephyr")), 0.0]
-
-
-def _store() -> SemanticMemoryStore:
-    return SemanticMemoryStore(embed_fn=_embed)
-
-
-def _memory_agent(store: Any = None, **kw: Any) -> AutoMemoryOnAgent:
-    return AutoMemoryOnAgent(
-        runs._tools(),
-        config=runs._config(),
-        memory=store if store is not None else _store(),
-        llm_interface=runs.ScriptedModel(),
-        **kw,
-    )
-
-
-def _loop(monkeypatch, answers: Any, tasks: list[str] | None = None) -> None:
-    """Replace the inner attempt: each call returns the next answer (an exception is raised)."""
-    queue = iter(answers)
-
-    def attempt(
-        self: Any, task: str, initial_context: Any = None, handlers: Any = None
-    ):
-        if tasks is not None:
-            tasks.append(task)
-        value = next(queue)
-        if isinstance(value, BaseException):
-            raise value
-        return _result(value)
-
-    monkeypatch.setattr(PatternFileOnAgent, "_run_loop", attempt)
-
-
-def _bound(monkeypatch, name: str, factory: Any) -> None:
-    monkeypatch.setitem(HANDLERS._objects, name, factory)
-
-
-def _hooked(hooks: list[tuple[str, str]], **kw: Any) -> PatternFileOnAgent:
-    """A PatternAgent over a copy of the react document that binds *hooks* ``(name, at)``."""
-    doc = pf.load_document("react")
-    doc["id"] = "user.hooked"
-    doc["lifecycle"] = "draft"
-    doc["body"]["run"] = {"hooks": [{"hook": n, "at": at} for n, at in hooks]}
-    envelope = parse_executable(doc)
-    assert isinstance(envelope, PatternEnvelope)
-    return PatternFileOnAgent(
-        envelope,
-        tools=runs._tools(),
-        config=runs._config(),
-        llm_interface=runs.ScriptedModel(),
-        **kw,
-    )
+from tests.agent_reads import settings_of
 
 
 class TestRecallAndRemember:
@@ -121,19 +38,9 @@ class TestRecallAndRemember:
 
 
 class TestOnIterationRunsAfterTheBaseStep:
-    def _agent(self, monkeypatch, events: list[str], hook: Any):
-        _bound(monkeypatch, "test.step", lambda ctx, b: hook)
-        agent = _hooked([("test.step", "on_iteration")])
-        monkeypatch.setattr(
-            BaseAgent,
-            "_on_loop_iteration",
-            lambda self, api, cid, iteration: events.append("base"),
-        )
-        return agent
-
     def test_the_reflection_hook_writes_only_agent_feedback_on_its_cadence(self):
         written: list[dict[str, Any]] = []
-        ctx = HookContext(config=AgentConfig(model="m", reflect_every_n=2))
+        ctx = HookContext(config=settings_of(reflect_every_n=2))
         reflect = hook_lib.periodic_reflection(ctx, None)
 
         for step in (1, 2, 3, 4):
@@ -145,7 +52,7 @@ class TestOnIterationRunsAfterTheBaseStep:
         """Plan 791517ca step 3: a graph think turn takes several core steps and consumes the feedback only
         at its ``select`` step, so the hook fires twice before a read; the second firing must not repeat
         the note (pending executor feedback of another text is still kept ahead of it)."""
-        ctx = HookContext(config=AgentConfig(model="m", reflect_every_n=1))
+        ctx = HookContext(config=settings_of(reflect_every_n=1))
         reflect = hook_lib.periodic_reflection(ctx, None)
         data: dict[str, Any] = {}
 
@@ -163,20 +70,20 @@ class TestOnIterationRunsAfterTheBaseStep:
 
         assert data[ContextKeys.AGENT_FEEDBACK] == f"the tool failed\n{first}"
 
-    def test_no_hooks_means_no_context_is_built_per_step(self, monkeypatch):
-        agent = ReactOnAgent(
-            runs._tools(), config=runs._config(), llm_interface=runs.ScriptedModel()
+    def test_no_hooks_means_no_context_is_built_per_step(self):
+        built: list[HookContext] = []
+        hook = iteration_hook(
+            MagicMock(),
+            [],
+            lambda: built.append(HookContext()) or built[-1],
+            skip=hook_lib.NATIVE_HOOKS,
         )
-        monkeypatch.setattr(
-            agent,
-            "_hook_context",
-            lambda: pytest.fail("a context was built with no on_iteration hook"),
-        )
 
-        agent._on_loop_iteration(MagicMock(), "cid", 1)
+        assert hook is None
+        assert built == []
 
 
-class TestPresetsAndClasses:
+class TestPresets:
     @pytest.mark.parametrize("name", ["verified_react", "auto_memory"])
     def test_a_preset_extends_the_graph_react_and_holds_no_copy_of_its_template(
         self, name

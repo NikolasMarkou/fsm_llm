@@ -6,8 +6,8 @@ import threading
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.core.definitions import (
     AgentError,
     FieldExtractionRequest,
@@ -18,11 +18,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.llm import LLMInterface
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_runs import (
-    ParallelReactOnAgent,
-    ReactOnAgent,
-    RewooOnAgent,
-)
+from tests.agent_reads import fsm_for_run, tool_calls
 from tests.test_fsm_llm_agents.support import _make_registry
 
 
@@ -31,22 +27,21 @@ class TestReactAgentCreation:
 
     def test_create_with_tools(self):
         registry = _make_registry()
-        agent = ReactOnAgent(tools=registry)
+        agent = Agent("react", registry)
         assert agent.tools is registry
         assert agent.config is not None
         assert agent.hitl is None
 
     def test_create_with_config(self):
         registry = _make_registry()
-        config = AgentConfig(max_iterations=5, model="gpt-4o-mini")
-        agent = ReactOnAgent(tools=registry, config=config)
+        agent = Agent("react", registry, max_iterations=5, model="gpt-4o-mini")
         assert agent.config.max_iterations == 5
         assert agent.config.model == "gpt-4o-mini"
 
     def test_create_empty_registry_raises(self):
         registry = ToolRegistry()
         with pytest.raises(AgentError, match="empty tool registry"):
-            ReactOnAgent(tools=registry)
+            Agent("react", registry)
 
     def test_create_with_hitl(self):
         from fsm_llm.policy import HumanInTheLoop
@@ -56,7 +51,7 @@ class TestReactAgentCreation:
             approval_policy=lambda call, ctx: True,
             approval_callback=lambda req: True,
         )
-        agent = ReactOnAgent(tools=registry, hitl=hitl)
+        agent = Agent("react", registry, hitl=hitl)
         assert agent.hitl is hitl
 
 
@@ -80,25 +75,25 @@ class TestReactAgentHitlGating:
         )
 
     def test_hitl_active_true_for_policy_only(self):
-        agent = ReactOnAgent(tools=_make_registry(), hitl=self._policy_only_hitl())
+        agent = Agent("react", _make_registry(), hitl=self._policy_only_hitl())
         assert agent._hitl_active is True
 
     def test_hitl_inactive_without_hitl(self):
-        agent = ReactOnAgent(tools=_make_registry())
+        agent = Agent("react", _make_registry())
         assert agent._hitl_active is False
 
     def test_hitl_inactive_without_policy(self):
         from fsm_llm.policy import HumanInTheLoop
 
         hitl = HumanInTheLoop(approval_callback=lambda req: True)  # no policy
-        agent = ReactOnAgent(tools=_make_registry(), hitl=hitl)
+        agent = Agent("react", _make_registry(), hitl=hitl)
         assert agent._hitl_active is False
 
     def test_policy_only_flags_every_call_state_for_approval(self):
         # The FSM that run() builds for a policy-only HITL must ask: without the flag a
         # call state applies the tool and the policy is never consulted.
-        agent = ReactOnAgent(tools=_make_registry(), hitl=self._policy_only_hitl())
-        states = agent._fsm_for_run("t", None)["states"]
+        agent = Agent("react", _make_registry(), hitl=self._policy_only_hitl())
+        states = fsm_for_run(agent, "t", None)["states"]
         calls = {name: s for name, s in states.items() if "call" in s}
         assert calls
         assert all(s["set"]["approval_required"] is True for s in calls.values())
@@ -171,9 +166,11 @@ class TestParallelReactConcurrentRuns:
         registry.register_function(
             lambda params: "noop-result", name="noop", description="No-op tool"
         )
-        agent = ParallelReactOnAgent(
-            tools=registry,
-            config=AgentConfig(max_iterations=3, model="mock/model"),
+        agent = Agent(
+            "parallel_react",
+            registry,
+            max_iterations=3,
+            model="mock/model",
             llm_interface=_BatchMockLLM(),
         )
         agent.run(
@@ -204,8 +201,8 @@ class TestParallelReactConcurrentRuns:
 
         assert not any(thread.is_alive() for thread in threads)
         for key, task in (("a", "Task A"), ("b", "Task B")):
-            assert results[key].final_context["task"] == task
-            assert results[key].stop_reason == "max_iterations"
+            assert results[key].outputs["task"] == task
+            assert results[key].detail["stop_reason"] == "max_iterations"
 
 
 class TestGraphReactAgentConcurrentRuns:
@@ -226,9 +223,11 @@ class TestGraphReactAgentConcurrentRuns:
             return "noop-result"
 
         registry.register_function(noop, name="noop", description="No-op tool")
-        agent = ReactOnAgent(
-            tools=registry,
-            config=AgentConfig(max_iterations=3, model="mock/model"),
+        agent = Agent(
+            "react",
+            registry,
+            max_iterations=3,
+            model="mock/model",
             llm_interface=_DeterministicMockLLM(),
         )
         agent.run(
@@ -260,11 +259,11 @@ class TestGraphReactAgentConcurrentRuns:
         assert not any(thread.is_alive() for thread in threads)
         for key, task in (("a", "Task A"), ("b", "Task B")):
             result = results[key]
-            assert result.final_context["task"] == task
+            assert result.outputs["task"] == task
             assert result.answer == "ok"
-            assert result.stop_reason == "max_iterations"
-        assert len(calls) == sum(len(r.trace.tool_calls) for r in results.values())
-        assert all(len(r.trace.tool_calls) >= 1 for r in results.values())
+            assert result.detail["stop_reason"] == "max_iterations"
+        assert len(calls) == sum(len(tool_calls(r)) for r in results.values())
+        assert all(len(tool_calls(r)) >= 1 for r in results.values())
 
 
 class _GatedToolMockLLM(_DeterministicMockLLM):
@@ -322,9 +321,11 @@ class TestReactAgentApprovalIsSingleUse:
         hitl = HumanInTheLoop(
             approval_policy=lambda call, ctx: True, approval_callback=callback
         )
-        agent = ReactOnAgent(
-            tools=registry,
-            config=AgentConfig(max_iterations=8, model="mock/model"),
+        agent = Agent(
+            "react",
+            registry,
+            max_iterations=8,
+            model="mock/model",
             llm_interface=_GatedToolMockLLM(),
             hitl=hitl,
         )
@@ -364,8 +365,7 @@ class TestReactFamilySharedSkeleton:
 
     def test_rewoo_trace_is_the_base_trace_and_keeps_a_name_with_a_paren(self):
 
-        assert "_build_trace" not in vars(RewooOnAgent)
-        agent = RewooOnAgent(tools=self._registry(), llm_interface=PromptGroundedLLM())
+        agent = Agent("rewoo", self._registry(), llm_interface=PromptGroundedLLM())
         trace = agent._build_trace(
             {
                 ContextKeys.AGENT_TRACE: [

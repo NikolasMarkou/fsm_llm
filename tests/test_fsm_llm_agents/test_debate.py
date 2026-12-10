@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.core.definitions import (
     AgentError,
     FieldExtractionRequest,
@@ -15,7 +15,6 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.testing import PromptGroundedLLM
 from tests.pattern_fsms import build_debate_fsm
-from tests.pattern_runs import DebateOnAgent
 from tests.test_fsm_llm_agents.support import _DecisionLLM, _run_recording_states
 
 
@@ -23,8 +22,7 @@ class TestDebateAgentCreation:
     """Tests for DebateAgent initialization."""
 
     def test_create_with_config_override(self):
-        config = AgentConfig(max_iterations=5, model="gpt-4o")
-        agent = DebateOnAgent(config=config)
+        agent = Agent("debate", max_iterations=5, model="gpt-4o")
         assert agent.config.max_iterations == 5
         assert agent.config.model == "gpt-4o"
 
@@ -32,15 +30,15 @@ class TestDebateAgentCreation:
     def test_num_rounds_below_one_is_refused_not_clamped(self, value):
         # Before step 12.8 ``max(1, num_rounds)`` made 0 and -3 a silent 1.
         with pytest.raises(AgentError, match="max_rounds must be an int from 1"):
-            DebateOnAgent(num_rounds=value)
+            Agent("debate", max_rounds=value)
 
     def test_no_tool_registry_needed(self):
         """DebateAgent does not require a ToolRegistry."""
-        agent = DebateOnAgent()
+        agent = Agent("debate")
         assert not hasattr(agent, "tools") or agent.__dict__.get("tools") is None
 
     def test_has_run_method(self):
-        agent = DebateOnAgent()
+        agent = Agent("debate")
         assert callable(getattr(agent, "run", None))
 
 
@@ -170,8 +168,9 @@ class TestConsensusTypedExtraction:
         FSMDefinition.model_validate(build_debate_fsm(max_rounds=2))
 
     def test_round_one_consensus_concludes(self):
-        agent = DebateOnAgent(
-            num_rounds=3,
+        agent = Agent(
+            "debate",
+            max_rounds=3,
             llm_interface=_DecisionLLM(ContextKeys.CONSENSUS_REACHED, [True]),
         )
         _, states = _run_recording_states(agent, "topic")
@@ -179,8 +178,9 @@ class TestConsensusTypedExtraction:
         assert states.count("judge") == 1
 
     def test_second_round_consensus_concludes(self):
-        agent = DebateOnAgent(
-            num_rounds=3,
+        agent = Agent(
+            "debate",
+            max_rounds=3,
             llm_interface=_DecisionLLM(ContextKeys.CONSENSUS_REACHED, [False, True]),
         )
         _, states = _run_recording_states(agent, "topic")
@@ -192,14 +192,15 @@ class TestConsensusTypedExtraction:
         # The judge extracts False every round; the round cap must still win
         # (at HEAD, 1 round stopped only because consensus was seeded False
         # and never extracted).
-        agent = DebateOnAgent(
-            num_rounds=rounds,
+        agent = Agent(
+            "debate",
+            max_rounds=rounds,
             llm_interface=_DecisionLLM(ContextKeys.CONSENSUS_REACHED, [False]),
         )
         result, states = _run_recording_states(agent, "topic")
 
         assert states.count("judge") == rounds
-        assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == rounds
+        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == rounds
 
 
 class _NullJudgeLLM(_DecisionLLM):
@@ -234,49 +235,52 @@ class TestDebateNullExtraction:
 
     @pytest.mark.parametrize("rounds", [1, 2, 3])
     def test_null_judge_stops_at_the_round_cap(self, rounds):
-        agent = DebateOnAgent(num_rounds=rounds, llm_interface=_NullJudgeLLM())
+        agent = Agent("debate", max_rounds=rounds, llm_interface=_NullJudgeLLM())
         result, states = _run_recording_states(agent, "topic")
 
         assert states.count("judge") == rounds
-        assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == rounds
-        assert [r["round_num"] for r in result.final_context["debate_rounds"]] == list(
+        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == rounds
+        assert [r["round_num"] for r in result.outputs["debate_rounds"]] == list(
             range(1, rounds + 1)
         )
-        assert (result.success, result.stop_reason) == (False, "forced_pass")
+        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
 
     @pytest.mark.parametrize("rounds", [1, 2, 3, 5, 8])
     def test_non_null_judge_keeps_exact_round_counts(self, rounds):
-        agent = DebateOnAgent(
-            num_rounds=rounds,
+        agent = Agent(
+            "debate",
+            max_rounds=rounds,
             llm_interface=_DecisionLLM(ContextKeys.CONSENSUS_REACHED, [False]),
         )
         result, states = _run_recording_states(agent, "topic")
 
         assert states.count("judge") == rounds
-        assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == rounds
-        assert (result.success, result.stop_reason) == (False, "forced_pass")
+        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == rounds
+        assert (result.success, result.detail["stop_reason"]) == (False, "forced_pass")
 
     def test_judge_consensus_before_the_cap_is_a_success(self):
-        agent = DebateOnAgent(
-            num_rounds=5,
+        agent = Agent(
+            "debate",
+            max_rounds=5,
             llm_interface=_DecisionLLM(ContextKeys.CONSENSUS_REACHED, [False, True]),
         )
         result, states = _run_recording_states(agent, "topic")
 
         assert states.count("judge") == 2
-        assert len(result.final_context[ContextKeys.DEBATE_ROUNDS]) == 2
-        assert (result.success, result.stop_reason) == (True, "answered")
+        assert len(result.outputs[ContextKeys.DEBATE_ROUNDS]) == 2
+        assert (result.success, result.detail["stop_reason"]) == (True, "answered")
 
 
 class TestDebateUsesTheBaseAnswerLookup:
     """F-AP-11: the success key is separate from the answer keys."""
 
     def test_debate_has_no_extract_answer_override(self):
+        from fsm_llm.agents.agent import Agent as _Agent
 
-        assert "_extract_answer" not in vars(DebateOnAgent)
+        assert "_extract_answer" not in vars(_Agent)
 
     def test_the_conclude_reply_is_the_answer(self):
 
-        agent = DebateOnAgent(llm_interface=PromptGroundedLLM())
+        agent = Agent("debate", llm_interface=PromptGroundedLLM())
         ctx = {ContextKeys.PROPOSITION: "a proposition"}
         assert agent._extract_answer(ctx, ["the verdict"]) == "the verdict"

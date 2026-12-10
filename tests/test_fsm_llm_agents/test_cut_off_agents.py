@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
     FORCED_STOP_REASONS,
     ContextKeys,
@@ -28,14 +29,8 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.testing import PromptGroundedLLM
-from tests.pattern_runs import (
-    AdaptOnAgent,
-    EvaluatorOptimizerOnAgent,
-    MakerCheckerOnAgent,
-    PromptChainOnAgent,
-    ReactOnAgent,
-    RewooOnAgent,
-)
+from fsm_llm.tools import ToolRegistry
+from tests.agent_reads import run_outcome, trace_of
 from tests.test_fsm_llm_agents.support import (
     _ANSWER,
     _FACTS,
@@ -122,22 +117,10 @@ class _CutFirstToolNameLLM(PromptGroundedLLM):
         return super().extract_field(request)
 
 
-#: The class ``_react`` builds: the old ``ReactAgent`` and the same agent on the engine body (``Agent``,
-#: plan f2de25c6 step 1.2); the ``react_class`` fixture sets it per row.
-_REACT: Any = ReactOnAgent
-
-
-@pytest.fixture(params=[ReactOnAgent], ids=["react_on_agent"])
-def react_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setattr(f"{__name__}._REACT", request.param)
-    return request.param
-
-
 def _react(llm: PromptGroundedLLM, runs: list[str]) -> Any:
-    return _REACT(tools=_registry(runs), llm_interface=llm)
+    return Agent("react", tools=_registry(runs), llm_interface=llm)
 
 
-@pytest.mark.usefixtures("react_class")
 class TestReactFinalReplyCut:
     def test_a_normal_run_is_unchanged(self):
         runs: list[str] = []
@@ -146,7 +129,10 @@ class TestReactFinalReplyCut:
         result = _react(llm, runs).run(_TASK)
 
         assert runs == ["capital of France"]
-        assert (result.success, result.stop_reason) == (True, StopReason.ANSWERED)
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            StopReason.ANSWERED,
+        )
         assert result.answer == _ANSWER
 
     def test_a_cut_final_reply_is_success_false_truncated(self):
@@ -161,7 +147,7 @@ class TestReactFinalReplyCut:
             "capital of France"
         ]  # the tool ran: it is the answer that is cut
         assert result.success is False
-        assert result.stop_reason == StopReason.TRUNCATED == "truncated"
+        assert result.detail["stop_reason"] == StopReason.TRUNCATED == "truncated"
         assert result.answer == _CUT_OFF_MESSAGE  # the text still ships
 
     def test_an_earlier_cut_that_a_later_turn_recovers_is_not_flagged(self):
@@ -173,7 +159,10 @@ class TestReactFinalReplyCut:
 
         assert llm.cut_calls == 1  # the first think turn lost its tool_name to a cut
         assert runs == ["capital of France"]
-        assert (result.success, result.stop_reason) == (True, StopReason.ANSWERED)
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            StopReason.ANSWERED,
+        )
 
     def test_the_key_is_not_in_the_result_context(self):
         llm = _CutReplyLLM(
@@ -182,7 +171,7 @@ class TestReactFinalReplyCut:
 
         result = _react(llm, []).run(_TASK)
 
-        assert CONTEXT_KEY_CUT_OFF not in result.final_context
+        assert CONTEXT_KEY_CUT_OFF not in result.outputs
 
     def test_a_forced_stop_keeps_its_own_reason(self):
         """max_iterations forced the stop: the cut does not rename it."""
@@ -194,18 +183,18 @@ class TestReactFinalReplyCut:
         llm = _CutReplyLLM(
             facts=lookup_forever, default_response=_ANSWER, cut_states=("conclude",)
         )
-        from fsm_llm.agents import AgentConfig
 
-        agent = _REACT(
+        agent = Agent(
+            "react",
             tools=_registry(runs),
-            config=AgentConfig(max_iterations=3),
+            max_iterations=3,
             llm_interface=llm,
         )
 
         result = agent.run(_TASK)
 
         assert result.success is False
-        assert result.stop_reason == StopReason.MAX_ITERATIONS
+        assert result.detail["stop_reason"] == StopReason.MAX_ITERATIONS
 
     def test_truncated_is_a_forced_reason_with_a_warning(self):
         assert StopReason.TRUNCATED in FORCED_STOP_REASONS
@@ -233,14 +222,6 @@ _REWOO_TASK = "What is the capital of France?"
 
 
 class TestRewooCutPlan:
-    @pytest.fixture(
-        autouse=True,
-        params=[RewooOnAgent],
-        ids=["rewoo_on_agent"],
-    )
-    def _rewoo(self, request):
-        self.rewoo = request.param
-
     def test_a_whole_plan_runs_as_before(self):
         calls: list[str] = []
         llm = PromptGroundedLLM(
@@ -248,38 +229,44 @@ class TestRewooCutPlan:
                 "plan_blueprint": ([_lookup_step(1, "capital")], "capital of France")
             }
         )
-        agent = self.rewoo(tools=_rewoo_registry(calls), llm_interface=llm)
+        agent = Agent("rewoo", tools=_rewoo_registry(calls), llm_interface=llm)
 
         result = agent.run(_REWOO_TASK)
 
         assert calls == ["capital"]
-        assert (result.success, result.stop_reason) == (True, StopReason.EVIDENCE)
-        assert ContextKeys.PLAN_CUT_OFF not in result.final_context
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            StopReason.EVIDENCE,
+        )
+        assert ContextKeys.PLAN_CUT_OFF not in result.outputs
 
     def test_a_cut_plan_runs_no_tool_and_says_why(self):
         calls: list[str] = []
         llm = _CutPlanLLM(default_response="I have planned the tool executions.")
-        agent = self.rewoo(tools=_rewoo_registry(calls), llm_interface=llm)
+        agent = Agent("rewoo", tools=_rewoo_registry(calls), llm_interface=llm)
 
         result = agent.run(_REWOO_TASK)
 
         assert calls == []
         assert result.success is False
-        assert result.stop_reason == StopReason.TRUNCATED
+        assert result.detail["stop_reason"] == StopReason.TRUNCATED
         assert result.answer == ErrorMessages.REWOO_PLAN_CUT_OFF
         assert "max_tokens" in result.answer
-        assert result.final_context[ContextKeys.PLAN_CUT_OFF] is True
+        assert result.outputs[ContextKeys.PLAN_CUT_OFF] is True
 
     def test_a_plan_that_is_just_missing_is_still_the_old_no_result(self):
         """RED guard: no cut, no plan: the old empty-plan outcome is unchanged."""
         calls: list[str] = []
         llm = PromptGroundedLLM(default_response="I have planned the tool executions.")
-        agent = self.rewoo(tools=_rewoo_registry(calls), llm_interface=llm)
+        agent = Agent("rewoo", tools=_rewoo_registry(calls), llm_interface=llm)
 
         result = agent.run(_REWOO_TASK)
 
         assert calls == []
-        assert (result.success, result.stop_reason) == (False, StopReason.NO_RESULT)
+        assert (result.success, result.detail["stop_reason"]) == (
+            False,
+            StopReason.NO_RESULT,
+        )
         assert result.answer == "I have planned the tool executions."
 
     def test_a_caller_cannot_seed_the_marker(self):
@@ -289,14 +276,17 @@ class TestRewooCutPlan:
                 "plan_blueprint": ([_lookup_step(1, "capital")], "capital of France")
             }
         )
-        agent = self.rewoo(tools=_rewoo_registry(calls), llm_interface=llm)
+        agent = Agent("rewoo", tools=_rewoo_registry(calls), llm_interface=llm)
 
         result = agent.run(
             _REWOO_TASK, initial_context={ContextKeys.PLAN_CUT_OFF: True}
         )
 
         assert calls == ["capital"]
-        assert (result.success, result.stop_reason) == (True, StopReason.EVIDENCE)
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            StopReason.EVIDENCE,
+        )
 
 
 class TestTheAnswerSourceDecidesTruncation:
@@ -304,28 +294,24 @@ class TestTheAnswerSourceDecidesTruncation:
     run. EvalOpt, MakerChecker, ADaPT and PromptChain read their answer from a
     context key; only the unused closing reply was cut (review pass 3, WARNING 1)."""
 
-    @pytest.fixture(autouse=True, params=[True], ids=["on_agent"])
-    def _twin(self, request):
-        self.on_agent = request.param
-
     def _evalopt(self, llm: PromptGroundedLLM):
-        from fsm_llm.agents import AgentConfig
 
-        return (EvaluatorOptimizerOnAgent)(
+        return Agent(
+            "evaluator_optimizer",
+            max_iterations=10,
             evaluation_fn=_passing_evaluation,
             max_refinements=1,
-            config=AgentConfig(max_iterations=10),
             llm_interface=llm,
         )
 
     def _maker_checker(self, llm: PromptGroundedLLM):
-        from fsm_llm.agents import AgentConfig
 
-        return MakerCheckerOnAgent(
+        return Agent(
+            "maker_checker",
+            max_iterations=10,
             maker_instructions="Write a haiku.",
             checker_instructions="Review the haiku.",
             max_revisions=1,
-            config=AgentConfig(max_iterations=10),
             llm_interface=llm,
         )
 
@@ -338,7 +324,10 @@ class TestTheAnswerSourceDecidesTruncation:
 
         assert llm.calls("generate_response")  # the closing reply was asked for
         assert result.answer == _HAIKU
-        assert (result.success, result.stop_reason) == (True, StopReason.ANSWERED)
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            StopReason.ANSWERED,
+        )
 
     def test_maker_checker_whole_answer_with_a_cut_closing_reply_is_answered(self):
         llm = _CutReplyLLM(
@@ -352,10 +341,12 @@ class TestTheAnswerSourceDecidesTruncation:
         result = self._maker_checker(llm).run("Write a haiku about rain")
 
         assert result.answer == _HAIKU
-        assert (result.success, result.stop_reason) == (True, StopReason.ANSWERED)
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            StopReason.ANSWERED,
+        )
 
     def test_adapt_whole_attempt_with_a_cut_combine_reply_is_answered(self):
-        from fsm_llm.agents import AgentConfig
 
         llm = _CutReplyLLM(
             facts={
@@ -365,25 +356,30 @@ class TestTheAnswerSourceDecidesTruncation:
             cut_states=("combine",),
         )
 
-        result = AdaptOnAgent(
-            config=AgentConfig(max_iterations=10), max_depth=1, llm_interface=llm
-        ).run(_SILENT_TASK)
+        result = Agent("adapt", max_iterations=10, max_depth=1, llm_interface=llm).run(
+            _SILENT_TASK
+        )
 
         assert result.answer == _SILENT_ROOT_ATTEMPT
-        assert (result.success, result.stop_reason) == (True, StopReason.ANSWERED)
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            StopReason.ANSWERED,
+        )
 
     def test_adapt_without_an_attempt_answers_from_the_cut_reply_and_flags_it(self):
         """The answer IS the reply here: the cut is the answer's."""
-        from fsm_llm.agents import AgentConfig
 
         llm = _CutReplyLLM(default_response="whole", cut_states=("combine",))
 
-        result = AdaptOnAgent(
-            config=AgentConfig(max_iterations=10), max_depth=1, llm_interface=llm
-        ).run(_SILENT_TASK)
+        result = Agent("adapt", max_iterations=10, max_depth=1, llm_interface=llm).run(
+            _SILENT_TASK
+        )
 
         assert result.answer == _CUT_OFF_MESSAGE
-        assert (result.success, result.stop_reason) == (False, StopReason.TRUNCATED)
+        assert (result.success, result.detail["stop_reason"]) == (
+            False,
+            StopReason.TRUNCATED,
+        )
 
     def test_prompt_chain_whole_result_with_a_cut_output_reply_is_answered(self):
         from fsm_llm.agents import ChainStep
@@ -403,12 +399,14 @@ class TestTheAnswerSourceDecidesTruncation:
             responses={"output": "Final note."},
         )
 
-        result = PromptChainOnAgent(chain=chain, llm_interface=llm).run(_CHAIN_TASK)
+        result = Agent("prompt_chain", chain=chain, llm_interface=llm).run(_CHAIN_TASK)
 
         assert result.answer == _stage(1)
-        assert (result.success, result.stop_reason) == (True, StopReason.ANSWERED)
+        assert (result.success, result.detail["stop_reason"]) == (
+            True,
+            StopReason.ANSWERED,
+        )
 
-    @pytest.mark.usefixtures("react_class")
     def test_react_cut_final_reply_is_still_truncated(self):
         """RED guard: the answer IS the reply, so the cut still counts."""
         llm = _CutReplyLLM(
@@ -417,7 +415,10 @@ class TestTheAnswerSourceDecidesTruncation:
 
         result = _react(llm, []).run(_TASK)
 
-        assert (result.success, result.stop_reason) == (False, StopReason.TRUNCATED)
+        assert (result.success, result.detail["stop_reason"]) == (
+            False,
+            StopReason.TRUNCATED,
+        )
         assert result.answer == _CUT_OFF_MESSAGE
 
 
@@ -427,7 +428,8 @@ class TestAnswerWasCutOffSeam:
     @staticmethod
     def _agent(**kw: Any):
 
-        return MakerCheckerOnAgent(
+        return Agent(
+            "maker_checker",
             maker_instructions="m",
             checker_instructions="c",
             llm_interface=PromptGroundedLLM(),
@@ -479,38 +481,31 @@ class TestAnswerWasCutOffSeam:
 
     def test_a_judged_pattern_on_the_limiter_round_still_reports_a_cut(self):
         """Review pass 3 note 4: the bare limiter flag hid the cut."""
-        from fsm_llm.agents.base import BaseAgent
-        from fsm_llm.agents.definitions import AgentTrace
-
         agent = self._agent()
         ctx = {
             ContextKeys.MAX_ITERATIONS_REACHED: True,
             CONTEXT_KEY_CUT_OFF: {"reply": True},
         }
         cut = agent._answer_was_cut_off(ctx, None)
-        trace = AgentTrace(tool_calls=[], total_iterations=1)
+        trace = trace_of()
 
-        assert BaseAgent._run_outcome(
-            ctx, trace, None, judged=True, answer_cut_off=cut
-        ) == (
+        assert run_outcome(ctx, trace, None, judged=True, answer_cut_off=cut) == (
             False,
             StopReason.TRUNCATED,
         )
 
     def test_a_recorded_forced_reason_outranks_a_cut(self):
-        from fsm_llm.agents.base import BaseAgent
-        from fsm_llm.agents.definitions import AgentTrace
-
         ctx = {ContextKeys.FORCED_STOP_REASON: StopReason.FORCED_PASS}
-        trace = AgentTrace(tool_calls=[], total_iterations=1)
+        trace = trace_of()
 
-        assert BaseAgent._run_outcome(
-            ctx, trace, ["k"], judged=True, answer_cut_off=True
-        ) == (False, StopReason.FORCED_PASS)
+        assert run_outcome(ctx, trace, ["k"], judged=True, answer_cut_off=True) == (
+            False,
+            StopReason.FORCED_PASS,
+        )
 
 
 class TestLastTurnCutOffReader:
-    """``BaseAgent._last_turn_cut_off`` (``base/runs.py``): core's record of the run's last turn.
+    """``Agent._run_cut_off``: core's record of the run's last turn.
 
     Step 87 of plan d454fd62 found no test of this reader: a mutant that dropped its first
     guard (a conversation that is no longer active) survived the agents suites and a
@@ -542,9 +537,10 @@ class TestLastTurnCutOffReader:
 
     @staticmethod
     def _read(api: Any, conversation_id: str = "c1") -> dict[str, Any]:
-        from fsm_llm.agents.base import BaseAgent
-
-        return BaseAgent._last_turn_cut_off(api, conversation_id)
+        tools = ToolRegistry()
+        tools.register_function(lambda params: "ok", name="t", description="a tool")
+        agent = Agent("react", tools, model="mock/model")
+        return agent._run_cut_off(api, conversation_id)
 
     def test_a_conversation_that_is_no_longer_active_reads_nothing(self):
         # closed from outside: asking for its sub-conversation would raise

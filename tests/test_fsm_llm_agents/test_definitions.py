@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import Defaults
-from fsm_llm.agents.definitions import AgentConfig, AgentResult, AgentStep, AgentTrace
-from fsm_llm.core.codes import Status
 from fsm_llm.policy import ApprovalRequest
-from fsm_llm.tools import ToolCall, ToolDefinition, ToolResult
+from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry, ToolResult
 
 
 class TestToolDefinition:
@@ -157,57 +156,32 @@ class TestToolResult:
         assert "truncated" in result.summary
 
 
-class TestAgentStep:
-    """Tests for AgentStep model."""
-
-    def test_basic_creation(self):
-        step = AgentStep(
-            iteration=1,
-            thought="Need to search",
-            action="search({query: test})",
-            observation="Found results",
-        )
-        assert step.iteration == 1
-        assert step.timestamp is not None
+def _agent(**settings):
+    """An ``Agent`` of the ``react`` file with the settings given (no model call is made at construction)."""
+    tools = ToolRegistry()
+    tools.register_function(lambda params: "pong", name="ping", description="Ping")
+    settings.setdefault("model", "mock-model")
+    return Agent("react", tools, **settings)
 
 
-class TestAgentTrace:
-    """Tests for AgentTrace model."""
-
-    def test_empty_trace(self):
-        trace = AgentTrace()
-        assert trace.total_iterations == 0
-        assert trace.tools_used == []
-
-    def test_tools_used(self):
-        trace = AgentTrace(
-            tool_calls=[
-                ToolCall(tool_name="search", parameters={}),
-                ToolCall(tool_name="calc", parameters={}),
-                ToolCall(tool_name="search", parameters={"q": "2"}),
-            ],
-            total_iterations=3,
-        )
-        assert set(trace.tools_used) == {"search", "calc"}
-
-
-class TestAgentConfig:
-    """Tests for AgentConfig model."""
+class TestAgentSettings:
+    """The settings of an ``Agent`` (they were the fields of ``AgentConfig`` until plan f2de25c6 step 6)."""
 
     def test_defaults(self):
-        config = AgentConfig()
-        assert config.max_iterations == 10
-        assert config.timeout_seconds == 300.0
-        assert config.temperature == 0.5
+        agent = _agent()
+        assert agent.config.max_iterations == 5  # the default of the ``react`` file
+        assert agent.config.timeout_seconds == 300.0
+        assert agent.config.temperature == 0.5
 
     def test_invalid_max_iterations(self):
         with pytest.raises(ValueError, match="at least 1"):
-            AgentConfig(max_iterations=0)
+            _agent(max_iterations=0)
 
     def test_custom_values(self):
-        config = AgentConfig(model="gpt-4", max_iterations=20, timeout_seconds=60.0)
-        assert config.model == "gpt-4"
-        assert config.max_iterations == 20
+        agent = _agent(model="gpt-4", max_iterations=20, timeout_seconds=60.0)
+        assert agent.config.model == "gpt-4"
+        assert agent.config.max_iterations == 20
+        assert agent.config.timeout_seconds == 60.0
 
 
 _NUMERIC_FIELDS = (
@@ -221,26 +195,26 @@ _NUMERIC_FIELDS = (
 )
 
 
-class TestAgentConfigNumericFields:
+class TestAgentSettingsNumericFields:
     """F-AM-06b: no bool and no non-finite float is a configured number."""
 
     @pytest.mark.parametrize("field", _NUMERIC_FIELDS)
     @pytest.mark.parametrize("value", [True, False])
     def test_a_bool_is_refused_for_every_numeric_field(self, field, value):
         with pytest.raises(ValueError, match="not a bool"):
-            AgentConfig(**{field: value})
+            _agent(**{field: value})
 
     @pytest.mark.parametrize("field", ["timeout_seconds", "temperature"])
     @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
     def test_non_finite_floats_are_refused(self, field, value):
         with pytest.raises(ValueError):
-            AgentConfig(**{field: value})
+            _agent(**{field: value})
 
     @pytest.mark.parametrize("field", ["timeout_seconds", "temperature"])
     def test_a_non_finite_digit_string_is_refused(self, field):
         for text in ("nan", "inf", "-inf"):
             with pytest.raises(ValueError):
-                AgentConfig(**{field: text})
+                _agent(**{field: text})
 
     @pytest.mark.parametrize("field", ["timeout_seconds", "temperature"])
     @pytest.mark.parametrize(
@@ -255,34 +229,34 @@ class TestAgentConfigNumericFields:
         # The error path must not stringify the int in full (the 4300-digit
         # limit would turn it into a ValueError from the formatter).
         with pytest.raises(ValueError) as info:
-            AgentConfig(**{field: big})
+            _agent(**{field: big})
         assert len(str(info.value)) < 2000
 
     def test_the_timeout_message_names_the_rule(self):
         with pytest.raises(ValueError, match="finite positive"):
-            AgentConfig(timeout_seconds=float("nan"))
+            _agent(timeout_seconds=float("nan"))
 
     def test_valid_values_are_exactly_as_before(self):
         """Pin: ints for float fields, digit strings and integral floats coerce."""
-        config = AgentConfig(
+        agent = _agent(
             max_iterations="7",
             timeout_seconds=30,
             temperature=1,
             max_tokens=5.0,
             max_history_size=3,
         )
-        assert config.max_iterations == 7
-        assert config.timeout_seconds == 30.0
-        assert config.temperature == 1.0
-        assert config.max_tokens == 5
-        assert AgentConfig(temperature=0).temperature == 0.0
-        assert AgentConfig(timeout_seconds=1e300).timeout_seconds == 1e300
-        assert AgentConfig(max_history_size=None).max_history_size is None
+        assert agent.config.max_iterations == 7
+        assert agent.config.timeout_seconds == 30.0
+        assert agent.config.temperature == 1.0
+        assert agent.config.max_tokens == 5
+        assert _agent(temperature=0).config.temperature == 0.0
+        assert _agent(timeout_seconds=1e300).config.timeout_seconds == 1e300
+        assert _agent(max_history_size=None).config.max_history_size is None
 
     @pytest.mark.parametrize("blank", ["", "   "])
     def test_a_blank_model_is_refused(self, blank):
         with pytest.raises(ValueError, match="model must not be blank"):
-            AgentConfig(model=blank)
+            _agent(model=blank)
 
     def test_meta_builder_config_inherits_the_rules(self):
         from fsm_llm.agents.definitions import MetaBuilderConfig
@@ -297,10 +271,9 @@ class TestAgentConfigNumericFields:
 _INT_FIELDS = ("max_iterations", "max_tokens", "max_history_size", "reflect_every_n")
 
 
-class TestAgentConfigIntegerBound:
-    """Review pass 3 note 7: ``AgentConfig(max_iterations=10**5000)`` was
-    accepted and its ``repr()`` raised (4300-digit limit), the bug class of
-    ``num_rounds`` in step 12.8. Every int field stops at
+class TestAgentSettingsIntegerBound:
+    """Review pass 3 note 7: ``max_iterations=10**5000`` was accepted and its ``repr()`` raised (4300-digit
+    limit), the bug class of ``num_rounds`` in step 12.8. Every int field stops at
     ``Defaults.MAX_INT_LIMIT``."""
 
     @pytest.mark.parametrize("field", _INT_FIELDS)
@@ -313,19 +286,18 @@ class TestAgentConfigIntegerBound:
     )
     def test_an_int_past_the_limit_is_refused_with_a_short_message(self, field, big):
         with pytest.raises(ValueError, match="must be at most") as info:
-            AgentConfig(**{field: big})
+            _agent(**{field: big})
         assert len(str(info.value)) < 2000
 
     @pytest.mark.parametrize("field", _INT_FIELDS)
-    def test_the_limit_itself_is_accepted_and_the_config_has_a_repr(self, field):
-        config = AgentConfig(**{field: Defaults.MAX_INT_LIMIT})
-        assert getattr(config, field) == Defaults.MAX_INT_LIMIT
-        assert field in repr(config)
-        assert config.model_dump_json()  # serialises
+    def test_the_limit_itself_is_accepted_and_the_settings_have_a_repr(self, field):
+        agent = _agent(**{field: Defaults.MAX_INT_LIMIT})
+        assert getattr(agent.config, field) == Defaults.MAX_INT_LIMIT
+        assert field in repr(agent.config)
 
     def test_a_huge_float_for_an_int_field_is_refused_too(self):
         with pytest.raises(ValueError):
-            AgentConfig(max_tokens=1e30)
+            _agent(max_tokens=1e30)
 
     def test_meta_builder_config_keeps_the_bound(self):
         """``MetaBuilderConfig`` shares the module function of the bound (plan f2de25c6 D-036); it has
@@ -335,25 +307,6 @@ class TestAgentConfigIntegerBound:
         with pytest.raises(ValueError, match="must be at most"):
             MetaBuilderConfig(model="m", max_tokens=10**5000)
         assert repr(MetaBuilderConfig(model="m", max_tokens=Defaults.MAX_INT_LIMIT))
-
-
-class TestAgentResult:
-    """Tests for AgentResult model."""
-
-    def test_basic_result(self):
-        result = AgentResult(answer="42", status=Status.OK)
-        assert result.answer == "42"
-        assert result.iterations_used == 0
-        assert result.tools_used == []
-
-    def test_with_trace(self):
-        trace = AgentTrace(
-            tool_calls=[ToolCall(tool_name="calc", parameters={})],
-            total_iterations=3,
-        )
-        result = AgentResult(answer="42", status=Status.OK, trace=trace)
-        assert result.iterations_used == 3
-        assert result.tools_used == ["calc"]
 
 
 class TestApprovalRequest:

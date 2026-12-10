@@ -20,33 +20,18 @@ from typing import Any
 import pytest
 from pydantic import Field
 
-from fsm_llm.agents import ToolRegistry
+from fsm_llm.agents import Agent, ToolRegistry
 from fsm_llm.agents import pattern_callables as wrapper
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.definitions import AgentConfig, EvaluationResult
+from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.kinds.call_records import MAX_RETURN_VALUE_CHARS
 from tests import pattern_runs as runs
-from tests.pattern_runs import (
-    EvaluatorOptimizerOnAgent,
-    PatternFileOnAgent,
-    ReactOnAgent,
-)
+from tests.agent_reads import fsm_for_run, tool_calls
 from tests.wave2_frozen import WaveModel
-
-#: The class the run rows build: the fixture ``evalopt_class`` sets it to the class and then to ``Agent``
-#: through its adapter (plan f2de25c6 step 3.2), so every row that uses it runs on both.
-_EVALOPT: Any = EvaluatorOptimizerOnAgent
-
-
-@pytest.fixture(params=[EvaluatorOptimizerOnAgent], ids=["on_agent"])
-def evalopt_class(request: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setattr(f"{__name__}._EVALOPT", request.param)
-    return request.param
-
 
 TOOL = wrapper.EVALUATION_TOOL
 
@@ -91,10 +76,11 @@ def _model(output: Any = lambda n: f"gen-{n}", **answers: Any) -> WaveModel:
     )
 
 
-def _agent(**kw: Any) -> EvaluatorOptimizerOnAgent:
-    return EvaluatorOptimizerOnAgent(
-        kw.pop("evaluation_fn", _pass),
-        config=kw.pop("config", runs._config()),
+def _agent(**kw: Any) -> Agent:
+    return Agent(
+        "evaluator_optimizer",
+        evaluation_fn=kw.pop("evaluation_fn", _pass),
+        **kw.pop("config", runs._config()),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
     )
@@ -110,9 +96,11 @@ def _run(
 ):
     """One real run over a scripted model: ``(result, model)``."""
     model = model or _model()
-    agent = _EVALOPT(
-        judge,
-        config=AgentConfig(model="mock-model", max_iterations=max_iterations),
+    agent = Agent(
+        "evaluator_optimizer",
+        evaluation_fn=judge,
+        model="mock-model",
+        max_iterations=max_iterations,
         llm_interface=model,
         **kw,
     )
@@ -128,12 +116,12 @@ class TestEvaluatorOptimizerIsAPatternAgent:
     @pytest.mark.parametrize("bad", [-1, True, "3", 1.5])
     def test_a_cap_below_zero_or_not_an_int_is_refused(self, bad):
         with pytest.raises(Exception, match="max_refinements"):
-            EvaluatorOptimizerOnAgent(_pass, max_refinements=bad)
+            Agent("evaluator_optimizer", evaluation_fn=_pass, max_refinements=bad)
 
     @pytest.mark.parametrize("name", ["tools", "hitl"])
     def test_tools_and_hitl_are_refused_the_pattern_has_no_hitl_path(self, name):
         with pytest.raises(TypeError, match="Agent does not accept"):
-            EvaluatorOptimizerOnAgent(_pass, **{name: runs._hitl()})
+            Agent("evaluator_optimizer", evaluation_fn=_pass, **{name: runs._hitl()})
 
     def test_the_file_defaults_are_the_defaults_of_the_package(self):
         options = pf.load_envelope("evaluator_optimizer").body.options
@@ -142,7 +130,7 @@ class TestEvaluatorOptimizerIsAPatternAgent:
         assert options["evaluation_context_keys"] == []
 
     def test_one_state_calls_the_literal_tool_and_the_reply_cannot_see_the_record(self):
-        states = _agent()._fsm_for_run("t", None)["states"]
+        states = fsm_for_run(_agent(), "t", None)["states"]
 
         calls = {name: s["call"] for name, s in states.items() if "call" in s}
         assert list(calls) == ["evaluate"]
@@ -151,7 +139,6 @@ class TestEvaluatorOptimizerIsAPatternAgent:
         assert "call_result" not in states["output"]["context_scope"]["read_keys"]
 
 
-@pytest.mark.usefixtures("evalopt_class")
 class TestTheModelCannotReachTheEvaluator:
     """S1 of plan 791517ca: the evaluator is a tool, and no value a model returns can route to it."""
 
@@ -164,8 +151,8 @@ class TestTheModelCannotReachTheEvaluator:
         result, model = _run(judge, max_refinements=2)
 
         assert TOOL not in _sent(model)
-        assert result.trace.tool_calls == []
-        assert [s["type"] for s in result.final_context["agent_trace"]] == [
+        assert tool_calls(result) == []
+        assert [s["type"] for s in result.outputs["agent_trace"]] == [
             "evaluation"
         ] * len(judge.calls)
 
@@ -183,8 +170,8 @@ class TestTheModelCannotReachTheEvaluator:
         result, _ = _run(judge, model=_model(lambda n: said))
 
         # one call per entry of `evaluate`, never one the model asked for
-        assert len(judge.calls) == 2 and result.trace.tool_calls == []
-        assert result.final_context[ContextKeys.REFINEMENT_COUNT] == 1
+        assert len(judge.calls) == 2 and tool_calls(result) == []
+        assert result.outputs[ContextKeys.REFINEMENT_COUNT] == 1
 
     def test_the_registry_of_the_wrapper_is_its_own_and_new_for_every_api(self):
         agent = _agent()
@@ -209,14 +196,16 @@ class TestTheModelCannotReachTheEvaluator:
         _run(judge)
         calls_of_the_optimizer = len(judge.calls)
 
-        result = ReactOnAgent(
+        result = Agent(
+            "react",
             registry,
-            config=AgentConfig(model="mock-model", max_iterations=4),
+            model="mock-model",
+            max_iterations=4,
             llm_interface=runs.ScriptedModel(TOOL),
         ).run("Find the thing")
 
         assert len(judge.calls) == calls_of_the_optimizer and searched == []
-        assert TOOL not in [c.tool_name for c in result.trace.tool_calls]
+        assert TOOL not in [c.tool_name for c in tool_calls(result)]
         assert [t.name for t in registry.list_tools()] == ["search"]
 
     def test_a_wrapping_pattern_that_also_runs_tools_is_refused(self):
@@ -231,7 +220,6 @@ class TestTheModelCannotReachTheEvaluator:
             wrapper.check_wrapped(with_tools, {})
 
 
-@pytest.mark.usefixtures("evalopt_class")
 class TestWhatTheEvaluatorIsHanded:
     def test_only_the_task_by_default(self):
         judge = _Judge("fail", "pass")
@@ -282,8 +270,8 @@ class TestWhatTheEvaluatorIsHanded:
             evaluation_context_keys=["limits"],
         )
 
-        assert result.final_context["task"] == "Find the thing"
-        assert result.final_context["limits"] == {"words": 5}
+        assert result.outputs["task"] == "Find the thing"
+        assert result.outputs["limits"] == {"words": 5}
 
     def test_the_output_arrives_as_text(self):
         judge = _Judge()
@@ -314,14 +302,16 @@ class TestWhatTheEvaluatorIsHanded:
     )
     def test_a_key_that_may_not_be_passed_is_refused_at_construction(self, bad):
         with pytest.raises(AgentError, match="evaluation_context_keys"):
-            EvaluatorOptimizerOnAgent(_pass, evaluation_context_keys=bad)
+            Agent(
+                "evaluator_optimizer", evaluation_fn=_pass, evaluation_context_keys=bad
+            )
 
     def test_a_refused_name_given_by_id_is_refused_too(self):
         with pytest.raises(AgentError, match="evaluation_context_keys"):
-            PatternFileOnAgent(
+            Agent(
                 pf.load_envelope("evaluator_optimizer"),
-                callables={TOOL: _pass},
                 options={"evaluation_context_keys": ["api_key"]},
+                **{TOOL: _pass},
             )
 
     def test_a_huge_verdict_is_cut_and_stays_the_verdict_it_was(self):
@@ -334,7 +324,7 @@ class TestWhatTheEvaluatorIsHanded:
             )
 
         result, _ = _run(verbose)
-        value = result.final_context["call_result"]["value"]
+        value = result.outputs["call_result"]["value"]
 
         assert result.success and value["passed"] is True
         size = len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
@@ -385,7 +375,6 @@ def _size(value: Any) -> int:
     )
 
 
-@pytest.mark.usefixtures("evalopt_class")
 class TestTheVerdictIsBounded:
     """``_bounded_verdict`` ends for every verdict a host can return (review of step 9.1)."""
 
@@ -398,7 +387,7 @@ class TestTheVerdictIsBounded:
         result, _ = _returns(lambda: _run(detailed))
 
         assert result.success
-        assert result.final_context["evaluation_result"] == {
+        assert result.outputs["evaluation_result"] == {
             "passed": True,
             "score": 1.0,
             "feedback": "fine",
@@ -476,20 +465,16 @@ def stuck() -> Iterator[Callable[..., EvaluationResult]]:
     release.set()
 
 
-@pytest.mark.usefixtures("evalopt_class")
 class TestHandlerTimeoutLimitsTheEvaluator:
     """D-016 of plan 791517ca: a timed out evaluation is a failing verdict, like a raise."""
 
     # ``Agent`` has no ``handler_error_mode``: a graph has no handler (D-023 of plan f2de25c6), so the one
-    # mode left is ``continue``
-    @pytest.mark.parametrize("mode", ["continue"])
-    def test_a_slow_evaluator_is_a_failing_verdict(self, stuck, mode, evalopt_class):
-        result, _ = _run(
-            stuck, max_refinements=1, handler_timeout=0.1, handler_error_mode=mode
-        )
+    # mode left is ``continue`` and it is not a keyword
+    def test_a_slow_evaluator_is_a_failing_verdict(self, stuck):
+        result, _ = _run(stuck, max_refinements=1, handler_timeout=0.1)
 
-        assert not result.success and result.stop_reason == "forced_pass"
-        entries = result.final_context[ContextKeys.AGENT_TRACE]
+        assert not result.success and result.detail["stop_reason"] == "forced_pass"
+        entries = result.outputs[ContextKeys.AGENT_TRACE]
         assert [(e["passed"], e["score"]) for e in entries] == [(False, 0.0)] * 2
         assert all("tool_timeout" in e["feedback"] for e in entries)
 
@@ -497,7 +482,7 @@ class TestHandlerTimeoutLimitsTheEvaluator:
     def test_no_limit_and_a_limit_past_what_a_wait_takes_apply_the_verdict(self, limit):
         result, _ = _run(_pass, handler_timeout=limit)
 
-        assert result.success and result.stop_reason == "answered"
+        assert result.success and result.detail["stop_reason"] == "answered"
 
     @pytest.mark.parametrize("limit", [0, -1, float("nan"), True, "5"])
     def test_a_limit_that_is_no_positive_number_is_refused_at_construction(self, limit):
@@ -509,19 +494,18 @@ class TestDuplicateExtraKeysGivenById:
     def test_they_are_passed_once_as_the_class_passes_them(self):
         judge = _Judge("pass")
 
-        result = PatternFileOnAgent(
+        result = Agent(
             pf.load_envelope("evaluator_optimizer"),
-            callables={TOOL: judge},
+            **runs._config(),
             options={"evaluation_context_keys": ["audience", "audience"]},
-            config=runs._config(),
             llm_interface=runs.ScriptedModel(),
+            **{TOOL: judge},
         ).run("the task", {"audience": "kids"})
 
         assert result.success
         assert judge.calls[0][1] == {"task": "the task", "audience": "kids"}
 
 
-@pytest.mark.usefixtures("evalopt_class")
 class TestTheRulesOfTheGraph:
     """The rules the removed handlers held (plan 791517ca step 6), on real runs."""
 
@@ -532,7 +516,7 @@ class TestTheRulesOfTheGraph:
 
         assert judge.outputs == ["gen-1", "gen-2", "gen-3"]
         assert result.answer == "gen-3" and result.success
-        assert result.final_context[ContextKeys.AGENT_TRACE] == [
+        assert result.outputs[ContextKeys.AGENT_TRACE] == [
             {
                 "type": "evaluation",
                 "refinement_count": n,
@@ -542,13 +526,13 @@ class TestTheRulesOfTheGraph:
             }
             for n in range(3)
         ]
-        assert result.final_context[ContextKeys.REFINEMENT_COUNT] == 2
-        assert result.final_context[ContextKeys.ITERATION_COUNT] == 6
-        assert type(result.final_context[ContextKeys.ITERATION_COUNT]) is int
-        assert type(result.trace.total_iterations) is int
+        assert result.outputs[ContextKeys.REFINEMENT_COUNT] == 2
+        assert result.outputs[ContextKeys.ITERATION_COUNT] == 6
+        assert type(result.outputs[ContextKeys.ITERATION_COUNT]) is int
+        assert type(result.detail["iterations_used"]) is int
         # a genuine pass is never forced, and its feedback does not replace the last one
-        assert ContextKeys.FORCED_STOP_REASON not in result.final_context
-        assert result.final_context[ContextKeys.REFINEMENT_FEEDBACK] == "feedback-2"
+        assert ContextKeys.FORCED_STOP_REASON not in result.outputs
+        assert result.outputs[ContextKeys.REFINEMENT_FEEDBACK] == "feedback-2"
 
     @pytest.mark.parametrize("cap", [0, 1, 3])
     def test_the_cap_forces_the_last_judged_output(self, cap):
@@ -558,9 +542,9 @@ class TestTheRulesOfTheGraph:
 
         assert judge.outputs == [f"gen-{n}" for n in range(1, cap + 2)]
         assert result.answer == f"gen-{cap + 1}"
-        assert result.stop_reason.value == "forced_pass" and not result.success
-        assert result.final_context[ContextKeys.REFINEMENT_COUNT] == cap
-        assert result.final_context[ContextKeys.EVALUATION_PASSED] is True
+        assert result.detail["stop_reason"] == "forced_pass" and not result.success
+        assert result.outputs[ContextKeys.REFINEMENT_COUNT] == cap
+        assert result.outputs[ContextKeys.EVALUATION_PASSED] is True
 
     @pytest.mark.parametrize("budget,evaluations", [(1, 1), (2, 1), (3, 2), (6, 3)])
     def test_the_turn_budget_forces_the_output_it_just_judged(
@@ -572,8 +556,8 @@ class TestTheRulesOfTheGraph:
 
         assert len(judge.calls) == evaluations
         assert result.answer == f"gen-{evaluations}"
-        assert result.stop_reason.value == "forced_pass"
-        assert result.final_context[ContextKeys.MAX_ITERATIONS_REACHED] is True
+        assert result.detail["stop_reason"] == "forced_pass"
+        assert result.outputs[ContextKeys.MAX_ITERATIONS_REACHED] is True
 
     @pytest.mark.parametrize("verdict", ["raise", "bad"])
     def test_a_broken_evaluator_is_a_failed_verdict_on_every_visit(self, verdict):
@@ -581,11 +565,11 @@ class TestTheRulesOfTheGraph:
 
         result, _ = _run(judge, max_refinements=2)
 
-        assert len(judge.calls) == 3 and result.stop_reason.value == "forced_pass"
-        entry = result.final_context[ContextKeys.AGENT_TRACE][-1]
+        assert len(judge.calls) == 3 and result.detail["stop_reason"] == "forced_pass"
+        entry = result.outputs[ContextKeys.AGENT_TRACE][-1]
         assert entry["passed"] is False and entry["score"] == 0.0
         assert entry["feedback"].startswith("Evaluation error: ")
-        assert result.final_context["call_result"]["status"] == "ok"
+        assert result.outputs["call_result"]["status"] == "ok"
 
     def test_a_call_that_fails_in_the_engine_takes_the_failure_edge(self, monkeypatch):
         def broken(*args: Any) -> Any:
@@ -594,9 +578,9 @@ class TestTheRulesOfTheGraph:
         monkeypatch.setattr(wrapper, "run_evaluation_fn", broken)
 
         result, _ = _run(_pass, max_refinements=1)
-        context = result.final_context
+        context = result.outputs
 
-        assert result.stop_reason.value == "forced_pass" and not result.success
+        assert result.detail["stop_reason"] == "forced_pass" and not result.success
         assert context["call_result"]["status"] == "failed"
         assert context[ContextKeys.EVALUATION_RESULT]["passed"] is False
         assert context[ContextKeys.REFINEMENT_FEEDBACK] == (
@@ -609,13 +593,13 @@ class TestTheRulesOfTheGraph:
         result, _ = _run(judge, model=_model(lambda n: "first" if n == 1 else None))
 
         assert judge.outputs == ["first", "first"] and result.answer == "first"
-        assert ContextKeys.PREVIOUS_OUTPUT not in result.final_context
+        assert ContextKeys.PREVIOUS_OUTPUT not in result.outputs
 
     def test_the_step_ceiling_holds_the_longest_run(self):
         result, _ = _run(_Judge("fail"), max_iterations=40, max_refinements=999)
 
         assert pf.load_envelope("evaluator_optimizer").body.run.step_budget == 2
-        assert result.final_context[ContextKeys.ITERATION_COUNT] == 40
+        assert result.outputs[ContextKeys.ITERATION_COUNT] == 40
 
 
 class TestTheEvaluatorOptimizerExecutableIsTheFile:

@@ -7,6 +7,7 @@ members are ``Agent`` objects whose ``RunResult`` is read through ``outputs`` an
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
@@ -184,12 +185,12 @@ class TestTheMemberContract:
     """D-008, D-029: a member is an ``Agent``; its ``next_agent`` is read from ``outputs``."""
 
     def test_a_member_that_returns_anything_but_a_run_result_is_a_type_error(self):
-        from fsm_llm.agents.definitions import AgentResult
 
         member = Mock()
+        # the shape of a result a host object might return: it has the fields but is no ``RunResult``
         member.run = Mock(
-            return_value=AgentResult(
-                answer="x", status=Status.OK, final_context={"next_agent": "b"}
+            return_value=SimpleNamespace(
+                answer="x", status=Status.OK, outputs={"next_agent": "b"}
             )
         )
         swarm = SwarmAgent(agents={"a": member, "b": _agent()}, entry_agent="a")

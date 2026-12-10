@@ -23,7 +23,7 @@ import pydantic
 import pytest
 from pydantic import BaseModel
 
-from fsm_llm.agents import AgentConfig, ToolAnnotations, tool
+from fsm_llm.agents import Agent, ToolAnnotations, tool
 from fsm_llm.agents.prompts import build_think_extraction_instructions
 from fsm_llm.agents.tool_registries import CachingToolRegistry, RetryingToolRegistry
 from fsm_llm.agents.tools import refuse_execute_without_gated
@@ -38,13 +38,6 @@ from fsm_llm.tools import (
     schema_types,
 )
 from tests.pattern_runs import (
-    NativeFcOnAgent,
-    ParallelReactOnAgent,
-    PlanExecuteOnAgent,
-    ReactOnAgent,
-    ReasoningReactOnAgent,
-    ReflexionOnAgent,
-    RewooOnAgent,
     ScriptedModel,
 )
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
@@ -501,9 +494,11 @@ def _pay_run(registry: ToolRegistry, *, gate: bool) -> list[str]:
         if gate
         else None
     )
-    ReactOnAgent(
+    Agent(
+        "react",
         registry,
-        config=AgentConfig(model="m", max_iterations=4),
+        model="m",
+        max_iterations=4,
         hitl=hitl,
         llm_interface=ScriptedModel("pay", tool_input={"amount": "9"}),
     ).run("pay")
@@ -822,10 +817,8 @@ class TestRefParametersKeepTheirType:
     def test_prompt_mode_agent_is_shown_the_enum_types(self):
         """The text a ReAct agent's model actually receives."""
         llm = PromptGroundedLLM()
-        agent = ReactOnAgent(
-            _enum_registry(),
-            config=AgentConfig(model="m", max_iterations=1),
-            llm_interface=llm,
+        agent = Agent(
+            "react", _enum_registry(), model="m", max_iterations=1, llm_interface=llm
         )
         try:
             agent.run("paint the fence red")
@@ -883,9 +876,11 @@ class TestAgentsThatNeverPassGatedRunOldRegistries:
                 ),
             }
         )
-        agent = ParallelReactOnAgent(
+        agent = Agent(
+            "parallel_react",
             _with_tool(_OldRegistry()),
-            config=AgentConfig(model="m", max_iterations=2),
+            model="m",
+            max_iterations=2,
             llm_interface=llm,
         )
         with pytest.raises(AgentError, match="gated"):
@@ -895,9 +890,9 @@ class TestAgentsThatNeverPassGatedRunOldRegistries:
     @pytest.mark.parametrize(
         "build",
         [
-            lambda r: RewooOnAgent(r, config=AgentConfig(model="m")),
-            lambda r: NativeFcOnAgent(r, config=AgentConfig(model="m")),
-            lambda r: ParallelReactOnAgent(r, config=AgentConfig(model="m")),
+            lambda r: Agent("rewoo", r, model="m"),
+            lambda r: Agent("native_fc", r, model="m"),
+            lambda r: Agent("parallel_react", r, model="m"),
         ],
         ids=["rewoo", "native_fc", "parallel_react"],
     )
@@ -949,10 +944,8 @@ class TestPromptSchemaSource:
     def test_prompt_mode_agent_is_shown_integer_or_null(self):
         """The text a ReAct agent's model actually receives."""
         llm = PromptGroundedLLM()
-        agent = ReactOnAgent(
-            self._registry(),
-            config=AgentConfig(model="m", max_iterations=1),
-            llm_interface=llm,
+        agent = Agent(
+            "react", self._registry(), model="m", max_iterations=1, llm_interface=llm
         )
         try:
             agent.run("find shoes")
@@ -990,12 +983,8 @@ class TestGatedKeywordRequired:
     @pytest.mark.parametrize(
         "build",
         [
-            lambda r, llm: ReactOnAgent(
-                r, config=AgentConfig(model="m"), llm_interface=llm
-            ),
-            lambda r, llm: ReflexionOnAgent(
-                r, config=AgentConfig(model="m"), llm_interface=llm
-            ),
+            lambda r, llm: Agent("react", r, model="m", llm_interface=llm),
+            lambda r, llm: Agent("reflexion", r, model="m", llm_interface=llm),
         ],
         ids=["react", "reflexion"],
     )
@@ -1010,16 +999,14 @@ class TestGatedKeywordRequired:
         pytest.importorskip("fsm_llm.reasoning")
 
         with pytest.raises(AgentError, match="_OldRegistry"):
-            ReasoningReactOnAgent(
-                _with_tool(_OldRegistry()), config=AgentConfig(model="m")
-            )
+            Agent("reasoning_react", _with_tool(_OldRegistry()), model="m")
 
     @pytest.mark.parametrize(
         "build",
         [
-            lambda r: RewooOnAgent(r, config=AgentConfig(model="m")),
-            lambda r: NativeFcOnAgent(r, config=AgentConfig(model="m")),
-            lambda r: PlanExecuteOnAgent(r, config=AgentConfig(model="m")),
+            lambda r: Agent("rewoo", r, model="m"),
+            lambda r: Agent("native_fc", r, model="m"),
+            lambda r: Agent("plan_execute", r, model="m"),
         ],
         ids=["rewoo", "native_fc", "plan_execute"],
     )

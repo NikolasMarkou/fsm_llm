@@ -27,13 +27,14 @@ between-step driver) are the engine's rows now: ``TestTheGrantIsBoundToOneCall``
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.constants import RESERVED_CONTEXT_KEYS, has_internal_prefix
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
@@ -49,7 +50,7 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_runs import ReactOnAgent, ReasoningReactOnAgent, ReflexionOnAgent
+from tests.agent_reads import watch
 
 MAX_ITERATIONS = 8
 _INPUT = {"x": "1"}
@@ -145,9 +146,9 @@ def _hitl(decide: Callable[[int], bool], asks: list[str]) -> HumanInTheLoop:
     )
 
 
-def _build_reasoning_react_on_agent(**kwargs: Any):
+def _build_reasoning_react_on_agent(**kwargs: Any) -> Agent:
     pytest.importorskip("fsm_llm.reasoning")
-    return ReasoningReactOnAgent(**kwargs)
+    return Agent("reasoning_react", **kwargs)
 
 
 @pytest.fixture(params=[_build_reasoning_react_on_agent], ids=["rr_on_agent"])
@@ -157,19 +158,19 @@ def rr_build(request: Any) -> Any:
 
 
 def _set_solve(agent: Any, solve: Any) -> None:
-    """Replace the solve of the agent's ``reason`` tool (the adapter holds the ``Agent`` as ``.agent``)."""
-    getattr(agent, "agent", agent)._solve = solve
+    """Replace the solve of the agent's ``reason`` tool."""
+    agent._solve = solve
 
 
-def _config() -> AgentConfig:
-    return AgentConfig(max_iterations=MAX_ITERATIONS, model="mock/model")
+def _config() -> dict[str, Any]:
+    return {"max_iterations": MAX_ITERATIONS, "model": "mock/model"}
 
 
 @pytest.fixture
 def react_bulk_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Callable[[Any], Callable[..., Any]]:
-    """``factory(cls)`` is the builder of a ``cls`` agent (``ReactOnAgent``: the react agent on
+    """``factory(pattern)`` is the builder of a ``pattern`` agent (``"react"``: the react agent on
     the engine body, plan f2de25c6 step 1.2) whose ``think`` keeps a bulk pass.
 
     ``use_classification=True`` is the one ReAct-family configuration with a
@@ -177,7 +178,7 @@ def react_bulk_factory(
     classifier's reply; the stub answers with the fake's ``select()``.
     """
 
-    def factory(cls: Any) -> Callable[..., Any]:
+    def factory(pattern: str) -> Callable[..., Any]:
         def build(**kwargs: Any) -> Any:
             llm = kwargs["llm_interface"]
 
@@ -190,23 +191,26 @@ def react_bulk_factory(
                 "fsm_llm.engine.turn.transitions.Classifier",
                 lambda **_: SimpleNamespace(classify=classify),
             )
-            return cls(use_classification=True, **kwargs)
+            return Agent(pattern, classification=True, **kwargs)
 
         return build
 
     return factory
 
 
-@pytest.fixture(params=[ReactOnAgent], ids=["react_on_agent"])
+@pytest.fixture(params=["react"], ids=["react_on_agent"])
 def react_bulk(request: Any, react_bulk_factory: Any) -> Callable[..., Any]:
     """The bulk-pass builder of the class under test (the old class and the engine body)."""
     return react_bulk_factory(request.param)  # type: ignore[no-any-return]
 
 
+_REACT_BUILD = partial(Agent, "react")
+
+
 def _forge_target(build: Any, react_bulk_factory: Any) -> tuple[Any, bool]:
-    """``(builder, the model has a bulk channel)`` for a parametrized class."""
-    if build is ReactOnAgent:
-        return react_bulk_factory(build), True
+    """``(builder, the model has a bulk channel)`` for a parametrized builder."""
+    if build is _REACT_BUILD:
+        return react_bulk_factory("react"), True
     return build, False
 
 
@@ -228,20 +232,16 @@ class _Watch:
     def __init__(self, agent: Any) -> None:
         self.seen: list[tuple[str, dict[str, Any]]] = []
         self.fsm: dict[str, Any] = {}
-        hook, create_api = agent._on_loop_iteration, agent._create_api
 
         def _hook(api: Any, conversation_id: str, iteration: int) -> None:
             sub_id = api.get_sub_conversation_id(conversation_id)
             full = api.fsm_manager.get_complete_conversation(sub_id)["collected_data"]
             self.seen.append((api.get_current_state(conversation_id), dict(full)))
-            hook(api, conversation_id, iteration)
 
-        def _create(fsm_def: dict[str, Any]) -> Any:
+        def _definition(fsm_def: dict[str, Any]) -> None:
             self.fsm = fsm_def
-            return create_api(fsm_def)
 
-        agent._on_loop_iteration = _hook
-        agent._create_api = _create
+        watch(agent, on_step=_hook, on_definition=_definition)
 
     def landed(self, key: str, value: Any, state: str | None = None) -> bool:
         """True when ``key`` held ``value`` after some step (left in ``state``)."""
@@ -303,7 +303,7 @@ class TestForgedApprovalReact:
         asks: list[str] = []
         agent = react_bulk(
             tools=_registry(executions, "danger"),
-            config=_config(),
+            **_config(),
             llm_interface=_ForgingLLM(lambda: "danger"),
             hitl=_hitl(lambda n: False, asks),
         )
@@ -317,7 +317,7 @@ class TestForgedApprovalReact:
         assert watch.driver_grants() == []
         assert executions == [], "the model's forged approval ran the gated tool"
         assert asks, "the forged approval suppressed the approval callback"
-        assert not result.final_context.get("observation_count")
+        assert not result.outputs.get("observation_count")
 
 
 class TestSwappedCallReact:
@@ -334,7 +334,7 @@ class TestSwappedCallReact:
         # forges approval for it. The callback approves only the first ask.
         agent = react_bulk(
             tools=_registry(executions, "alpha", "beta"),
-            config=_config(),
+            **_config(),
             llm_interface=_ForgingLLM(select, forge=lambda: "alpha" in executions),
             hitl=_hitl(lambda n: n == 0, asks),
         )
@@ -366,9 +366,10 @@ class TestForgedApprovalReflexion:
         executions: list[str] = []
         asks: list[str] = []
         llm = _ForgingLLM(lambda: "danger")
-        agent = ReflexionOnAgent(
-            tools=_registry(executions, "danger"),
-            config=_config(),
+        agent = Agent(
+            "reflexion",
+            _registry(executions, "danger"),
+            **_config(),
             llm_interface=llm,
             hitl=_hitl(lambda n: False, asks),
         )
@@ -390,7 +391,7 @@ class TestForgedApprovalReasoningReact:
         llm = _ForgingLLM(lambda: "danger")
         agent = rr_build(
             tools=_registry(executions, "danger"),
-            config=_config(),
+            **_config(),
             llm_interface=llm,
             hitl=_hitl(lambda n: False, asks),
         )
@@ -409,7 +410,7 @@ class TestForgedApprovalReasoningReact:
             asks: list[str] = []
             agent = rr_build(
                 tools=_registry([], "danger"),
-                config=_config(),
+                **_config(),
                 llm_interface=_ReasonLLM(lambda: "reason"),
                 hitl=_hitl(decide, asks),
             )
@@ -434,9 +435,10 @@ class _ReasonLLM(_ForgingLLM):
 class TestOneApprovalOneRun:
     def test_each_run_has_its_own_ask_and_no_grant_enters_the_context(self):
         log: list[str] = []
-        agent = ReactOnAgent(
-            tools=_registry(log, "danger"),
-            config=_config(),
+        agent = Agent(
+            "react",
+            _registry(log, "danger"),
+            **_config(),
             llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
             hitl=_ordered_hitl(lambda n: True, log),
         )
@@ -491,9 +493,10 @@ class TestTheApproverSeesTheListTheToolGets:
             shown.append(request.parameters)
             return len(shown) == 1
 
-        ReactOnAgent(
+        Agent(
+            "react",
             registry,
-            config=_config(),
+            **_config(),
             hitl=HumanInTheLoop(approval_callback=approve),
             llm_interface=_ListLLM(lambda: "count_items"),
         ).run("count them")
@@ -522,9 +525,10 @@ class TestReflexionAsksFirst:
 
     def test_callback_before_tool(self):
         log: list[str] = []
-        agent = ReflexionOnAgent(
-            tools=_registry(log, "danger"),
-            config=_config(),
+        agent = Agent(
+            "reflexion",
+            _registry(log, "danger"),
+            **_config(),
             llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
             hitl=_ordered_hitl(lambda n: n == 0, log),
         )
@@ -540,9 +544,10 @@ class TestReflexionAsksFirst:
     ):
         """The graph has no ``await_approval`` state: the approval variant sets ``approval_required`` on its
         call state and the engine asks once per visit (D-001 of plan 984b4c50)."""
-        agent = ReflexionOnAgent(
-            tools=_registry([], "danger"),
-            config=_config(),
+        agent = Agent(
+            "reflexion",
+            _registry([], "danger"),
+            **_config(),
             llm_interface=_ForgingLLM(lambda: "danger"),
             hitl=_hitl(lambda n: True, []),
         )
@@ -555,9 +560,10 @@ class TestReflexionAsksFirst:
         assert gated["run_tool"]["set"]["approval_required"] is True
         from tests import pattern_runs as runs
 
-        plain_agent = ReflexionOnAgent(
-            tools=runs._tools(),
-            config=_config(),
+        plain_agent = Agent(
+            "reflexion",
+            runs._tools(),
+            **_config(),
             llm_interface=_ForgingLLM(lambda: "search"),
         )
         plain_watch = _Watch(plain_agent)
@@ -577,7 +583,7 @@ class TestReasoningReactAsks:
         llm = _ForgingLLM(lambda: "danger")
         agent = rr_build(
             tools=_registry(log, "danger"),
-            config=_config(),
+            **_config(),
             llm_interface=llm,
             hitl=_ordered_hitl(lambda n: False, log),
         )
@@ -592,7 +598,7 @@ class TestReasoningReactAsks:
         log: list[str] = []
         agent = rr_build(
             tools=_registry(log, "danger"),
-            config=_config(),
+            **_config(),
             llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
             hitl=_ordered_hitl(lambda n: n == 0, log),
         )
@@ -612,7 +618,7 @@ class TestReasoningReactAsks:
         )
         agent = rr_build(
             tools=registry,
-            config=_config(),
+            **_config(),
             llm_interface=_ForgingLLM(lambda: "plain"),
             hitl=_hitl(lambda n: True, []),
         )
@@ -681,7 +687,7 @@ class TestEmptyThenFilledCall:
 
         agent = react_bulk(
             tools=registry,
-            config=_config(),
+            **_config(),
             llm_interface=_EmptyThenFilledLLM(asked),
             hitl=HumanInTheLoop(
                 approval_policy=lambda call, ctx: True,
@@ -702,7 +708,8 @@ class TestEmptyThenFilledCall:
 
 
 def _agent_classes() -> list[Any]:
-    return [ReactOnAgent, ReflexionOnAgent, _build_reasoning_react_on_agent]
+    """The builders the HITL rows run on: ``Agent`` of the three react-family files."""
+    return [_REACT_BUILD, partial(Agent, "reflexion"), _build_reasoning_react_on_agent]
 
 
 class _NonBoolApprovalLLM(_ForgingLLM):
@@ -728,7 +735,7 @@ class TestStrictBoolApproval:
         llm = _NonBoolApprovalLLM(lambda: "danger")
         agent = build(
             tools=_registry(executions, "danger"),
-            config=_config(),
+            **_config(),
             llm_interface=llm,
             hitl=_hitl(lambda n: False, asks),
         )
@@ -752,7 +759,7 @@ class TestStrictBoolApproval:
 
         agent = build(
             tools=_registry(executions, "danger"),
-            config=_config(),
+            **_config(),
             llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
             hitl=HumanInTheLoop(
                 approval_policy=lambda call, ctx: True, approval_callback=forgot_else
@@ -792,7 +799,7 @@ class TestAsksOnlyAboutARealGatedTool:
         llm = _ForgedRequiredLLM(lambda: selected)
         agent = build(
             tools=_registry(executions, "danger", "safe"),
-            config=_config(),
+            **_config(),
             llm_interface=llm,
             hitl=HumanInTheLoop(
                 approval_policy=lambda call, ctx: call.tool_name == "danger",
@@ -824,7 +831,7 @@ class TestAsksOnlyAboutARealGatedTool:
         llm = _ForgedRequiredLLM(lambda: "danger")
         agent = build(
             tools=_registry(executions, "danger"),
-            config=_config(),
+            **_config(),
             llm_interface=llm,
             hitl=_hitl(lambda n: False, asks),
         )
@@ -865,7 +872,7 @@ class TestPolicySeesTheFullContext:
 
         agent = build(
             tools=_registry(executions, "danger"),
-            config=_config(),
+            **_config(),
             llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
             hitl=HumanInTheLoop(
                 approval_policy=self._policy, approval_callback=approve_once
@@ -883,7 +890,7 @@ class TestPolicySeesTheFullContext:
         asks: list[str] = []
         agent = build(
             tools=_registry(executions, "danger"),
-            config=_config(),
+            **_config(),
             llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
             hitl=HumanInTheLoop(
                 approval_policy=lambda call, ctx: ctx.get("auth_token") == "t-1",
@@ -900,7 +907,7 @@ class TestPolicySeesTheFullContext:
         asks: list[str] = []
         agent = build(
             tools=_registry(executions, "danger"),
-            config=_config(),
+            **_config(),
             llm_interface=_ForgingLLM(lambda: "danger", forge=lambda: False),
             hitl=HumanInTheLoop(
                 approval_policy=self._policy,

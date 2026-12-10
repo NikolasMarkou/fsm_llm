@@ -17,6 +17,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.core.codes import Status
@@ -25,7 +26,7 @@ from fsm_llm.logging import enable_library_logging, logger
 from fsm_llm.policy import ApprovalRequest
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry
-from tests.pattern_runs import ReasoningReactOnAgent
+from tests.agent_reads import tool_calls
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
 
@@ -74,7 +75,6 @@ def _solved(answer):
 
 def _reason_run(**solve):
     """One graph run in which the model picks ``reason``; the solve is a double."""
-    from fsm_llm.agents.definitions import AgentConfig
 
     llm = PromptGroundedLLM(
         facts={
@@ -84,9 +84,11 @@ def _reason_run(**solve):
         },
         default_response="Done.",
     )
-    agent = ReasoningReactOnAgent(
-        tools=ToolRegistry(),
-        config=AgentConfig(max_iterations=4, model="mock/model"),
+    agent = Agent(
+        "reasoning_react",
+        ToolRegistry(),
+        max_iterations=4,
+        model="mock/model",
         llm_interface=llm,
     )
     agent._solve = MagicMock(**solve)
@@ -98,17 +100,17 @@ class TestReasonPathRecordsLikeEveryExecutor:
 
     def test_entry_is_capped_and_traced(self):
         result = _reason_run(return_value=_solved("x" * 10_000))
-        observations = result.final_context[ContextKeys.OBSERVATIONS]
-        assert result.final_context[ContextKeys.OBSERVATION_COUNT] == 1
+        observations = result.outputs[ContextKeys.OBSERVATIONS]
+        assert result.outputs[ContextKeys.OBSERVATION_COUNT] == 1
         assert len(observations[-1]) <= Defaults.MAX_OBSERVATION_LENGTH
         assert observations[-1].startswith("[Step 1] Tool: reason | Input: ")
-        step = result.final_context[ContextKeys.AGENT_TRACE][-1]
+        step = result.outputs[ContextKeys.AGENT_TRACE][-1]
         assert step["tool_input_keys"] == ["problem"]
         assert step[ContextKeys.TOOL_STATUS] == "success"
         assert step["action"].startswith("reason(")
 
     def test_trace_rebuilds_the_reason_parameters(self):
-        (call,) = _reason_run(return_value=_solved("yes")).trace.tool_calls
+        (call,) = tool_calls(_reason_run(return_value=_solved("yes")))
         assert call.tool_name == "reason"
         assert list(call.parameters) == ["problem"]
 
@@ -118,10 +120,10 @@ class TestFailedReasonCallIsAnObservation:
 
     def test_failure_appends_a_failed_observation(self, logging_on):
         result = _reason_run(side_effect=RuntimeError('engine said {"budget": 170}'))
-        (entry,) = result.final_context[ContextKeys.OBSERVATIONS]
+        (entry,) = result.outputs[ContextKeys.OBSERVATIONS]
         assert "[TOOL FAILED]" in entry and "Tool: reason" in entry
-        assert result.final_context[ContextKeys.OBSERVATION_COUNT] == 1
-        step = result.final_context[ContextKeys.AGENT_TRACE][-1]
+        assert result.outputs[ContextKeys.OBSERVATION_COUNT] == 1
+        step = result.outputs[ContextKeys.AGENT_TRACE][-1]
         assert step[ContextKeys.TOOL_STATUS] == "failed"
         assert any('{"budget": 170}' in line for line in logging_on)
 

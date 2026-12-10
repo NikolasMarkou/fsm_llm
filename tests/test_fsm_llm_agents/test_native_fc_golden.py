@@ -28,9 +28,9 @@ import pytest
 from litellm import ModelResponse
 from pydantic import BaseModel
 
-from fsm_llm.agents import AgentConfig, ToolRegistry
+from fsm_llm.agents import Agent, ToolRegistry
 from fsm_llm.tools import ToolDefinition
-from tests.pattern_runs import NativeFcOnAgent
+from tests.agent_reads import tool_calls
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "native_fc_golden_requests.json"
 
@@ -296,13 +296,13 @@ def _run_scenario(name: str, mp: pytest.MonkeyPatch) -> dict[str, Any]:
     for binding in _BINDINGS:
         mp.setattr(binding, recorder)
     settings: dict[str, Any] = {"max_iterations": 5, **spec.get("config", {})}
-    config = AgentConfig(
-        model=_MODELS[label], temperature=0.5, max_tokens=1000, **settings
-    )
-    build = NativeFcOnAgent
-    agent = build(
+    agent = Agent(
+        "native_fc",
         _registry(),
-        config=config,
+        model=_MODELS[label],
+        temperature=0.5,
+        max_tokens=1000,
+        **settings,
         system_policy=spec.get("system_policy"),
         seed=spec.get("seed"),
     )
@@ -320,11 +320,11 @@ def _run_scenario(name: str, mp: pytest.MonkeyPatch) -> dict[str, Any]:
         "outcome": {
             "answer": result.answer,
             "success": result.success,
-            "stop_reason": result.stop_reason,
+            "stop_reason": result.detail["stop_reason"],
             "tool_calls": [
-                [call.tool_name, call.parameters] for call in result.trace.tool_calls
+                [call.tool_name, call.parameters] for call in tool_calls(result)
             ],
-            "structured_output": _shown(result.structured_output),
+            "structured_output": _shown(agent.parsed(result)),
         },
     }
 
