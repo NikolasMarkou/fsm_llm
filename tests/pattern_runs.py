@@ -569,9 +569,7 @@ def graph_agent(
             config=config or _config(),
             variants=variants,
         )
-    from fsm_llm.agents.pattern_agent import PatternAgent
-
-    return PatternAgent(
+    return PatternFileOnAgent(
         _document(pattern),
         tools=tools,
         config=config or _config(),
@@ -1131,6 +1129,25 @@ class ParallelReactOnAgent(PatternOnAgent):
         self._build("parallel_react", tools, config, **api_kwargs)
 
 
+class PatternFileOnAgent(PatternOnAgent):
+    """``PatternAgent(envelope, tools=None, config=None, hitl=None, options=None, callables=None, **api_kwargs)``
+    over ``Agent`` (the class is gone, plan f2de25c6 step 7.1.2): *envelope* is a loaded pattern envelope or the
+    id of a shipped file; a host callable of ``callables`` is the keyword of ``Agent`` that carries it."""
+
+    def __init__(
+        self,
+        envelope: Any,
+        tools: ToolRegistry | None = None,
+        config: AgentConfig | None = None,
+        hitl: HumanInTheLoop | None = None,
+        options: Mapping[str, Any] | None = None,
+        callables: Mapping[str, Any] | None = None,
+        **api_kwargs: Any,
+    ) -> None:
+        api_kwargs.update(callables or {})
+        self._build(envelope, tools, config, hitl=hitl, options=options, **api_kwargs)
+
+
 #: The pattern stems ``graph_agent`` runs on ``Agent`` (react: step 1.2, reflexion: step 3.1).
 _ON_AGENT: dict[str, Callable[..., PatternOnAgent]] = {
     "react": ReactOnAgent,
@@ -1168,15 +1185,13 @@ def graph_pattern_agent(
     options: Mapping[str, Any] | None = None,
     **api_kwargs: Any,
 ) -> Any:
-    """A ``PatternAgent`` over the graph template at *path* (plan b6b24aef step 3: graph mode).
+    """An ``Agent`` over the graph template at *path* (plan b6b24aef step 3: graph mode).
 
     The production seam of graph mode, built on a test fixture until step 5 ships the documents: the
     agent registers no handler, runs the template on the standard run with ``API(tools=, approver=)``
     and the ``approval`` variant under its own HITL predicate (``variants`` is not an argument).
     """
-    from fsm_llm.agents.pattern_agent import PatternAgent
-
-    return PatternAgent(
+    return PatternFileOnAgent(
         _document(path),
         tools=tools,
         config=config or _config(),

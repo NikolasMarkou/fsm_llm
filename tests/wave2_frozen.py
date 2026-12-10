@@ -69,7 +69,6 @@ from pydantic import BaseModel
 from fsm_llm import agents as A
 from fsm_llm.agents import AgentConfig
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_graph import is_graph_pattern
 from tests import handler_frozen as hf
 from tests import pattern_runs as R
@@ -78,6 +77,7 @@ from tests.pattern_runs import (
     DebateOnAgent,
     EvaluatorOptimizerOnAgent,
     MakerCheckerOnAgent,
+    PatternFileOnAgent,
     PromptChainOnAgent,
     VerifiedReactOnAgent,
 )
@@ -453,7 +453,7 @@ def _preset(
     **config: Any,
 ) -> Callable[..., Any]:
     """``PatternAgent`` over the shipped preset file *name* (the route ``create_agent`` and the registry take)."""
-    return lambda m, rec: PatternAgent(
+    return lambda m, rec: PatternFileOnAgent(
         pf.load_envelope(name),
         tools(),
         config=AgentConfig(model="mock-model", **config),

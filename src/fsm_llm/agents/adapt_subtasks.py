@@ -12,11 +12,10 @@ Interface contract:
   for a subtask. No list of subtasks, or a run already at ``max_depth``, gives ``[]``.
 - ``normalize_operator(value) -> "AND" | "OR"``: any casing or padding of ``or`` is ``OR``, everything
   else is ``AND`` (a WARNING for a value that is neither).
-- ``sub_run(agent, subtask, depth) -> AgentResult | RunResult``: *agent* (the attempt's copy of a
-  ``PatternAgent`` or an ``Agent``, in the middle of a run) runs *subtask* once more, a copy of itself
+- ``sub_run(agent, subtask, depth) -> AgentResult | RunResult``: *agent* (the attempt's copy of an
+  ``Agent``, in the middle of a run) runs *subtask* once more, a copy of itself
   starting at *depth* with what is left of the parent's wall clock and the parent's own ``initial_context``.
-  When nothing is left a ``PatternAgent`` raises ``AgentTimeoutError`` and an ``Agent`` (``stops_are_values``)
-  returns the value ``stopped_result`` gives it.
+  When nothing is left an ``Agent`` (``stops_are_values``) returns the value ``stopped_result`` gives it.
 """
 
 from __future__ import annotations
@@ -38,7 +37,6 @@ from fsm_llm.tools.timeouts import call_abandoned
 if TYPE_CHECKING:
     from .agent import Agent
     from .definitions import AgentResult
-    from .pattern_agent import PatternAgent
     from .run_guards import RunEndingErrorHolder
 
 __all__ = ["adapt_subtasks", "normalize_operator", "sub_run"]
@@ -110,9 +108,7 @@ def adapt_subtasks(
     return {ContextKeys.SUBTASK_RESULTS: results}
 
 
-def sub_run(
-    agent: PatternAgent | Agent, subtask: str, depth: int
-) -> AgentResult | RunResult:
+def sub_run(agent: Agent, subtask: str, depth: int) -> AgentResult | RunResult:
     """One run of *subtask* by a copy of *agent* at *depth*; see the module text."""
     scope = agent._scope or {}
     remaining = scope.get(RUN_DEADLINE, 0.0) - time.monotonic()

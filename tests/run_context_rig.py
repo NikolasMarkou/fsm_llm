@@ -463,7 +463,6 @@ def agent_section(work_dir: Path) -> dict[str, Any]:
     cases: dict[str, dict[str, Any]] = {
         "react_ok": _agent_case(work_dir, "react_ok", react),
         "react_arun": _agent_case(work_dir, "react_arun", react, mode="arun"),
-        "react_stream": _agent_case(work_dir, "react_stream", react, mode="stream"),
         "reflexion_ok": _agent_case(
             work_dir,
             "reflexion_ok",

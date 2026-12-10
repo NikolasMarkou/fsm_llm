@@ -3,7 +3,7 @@
 
 Interface contract:
 
-- ``RUN_RESULT``: the ``scope`` key under which ``PatternAgent`` puts the ``AgentResult`` of a
+- ``RUN_RESULT``: the ``scope`` key under which ``Agent`` puts the ``AgentResult`` of a
   finished run for the ``after_run`` hooks; a hook may replace it, and the value left there is what
   ``run`` returns.
 - ``RUN_TASK`` and ``RUN_ATTEMPT``: the ``scope`` keys the run sets before each attempt, the
@@ -15,7 +15,7 @@ Interface contract:
 - ``Retry(note)``: the verdict of an ``after_run`` hook that rejects the attempt; the run goes again
   on the base task followed by ``note``. A hook that accepts returns ``None`` and owns its own bound.
 - ``HookContext(config=None, options={}, callables={}, scope={})``: what a hook factory reads. A
-  frozen value that ``PatternAgent`` builds per attempt (``config`` the ``AgentConfig``, ``options``
+  frozen value that ``Agent`` builds per attempt (``config`` the ``AgentConfig``, ``options``
   and ``callables`` read-only copies, ``scope`` the attempt's mutable bag). A factory reads it and
   never stores it, or anything built from it, on a registry or on ``self``.
 """
@@ -37,7 +37,7 @@ __all__ = [
     "Retry",
 ]
 
-#: The ``scope`` key under which ``PatternAgent`` puts the ``AgentResult`` of a finished run for the
+#: The ``scope`` key under which ``Agent`` puts the ``AgentResult`` of a finished run for the
 #: ``after_run`` hooks: a hook may replace it, and the value left there is what ``run`` returns.
 RUN_RESULT = "run_result"
 

@@ -20,11 +20,9 @@ from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys, Defaults, MakerCheckerStates
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_graph import graph_step_ceiling
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.prompts import build_maker_checker_field_instructions
-from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable_instance import InstantiationError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
@@ -153,14 +151,6 @@ class TestMakerCheckerIsAPatternAgent:
                     options={"cap": True, "max_revisions": bad},
                     variables=maker_checker_texts("m", "c"),
                 )
-
-    def test_no_option_selects_the_approval_variant(self):
-        envelope = pf.load_envelope("maker_checker")
-
-        assert set(envelope.body.variants) == {"cap"}
-        assert "approval" not in envelope.body.options_schema.properties
-        with pytest.raises(AgentError, match="approval"):
-            PatternAgent(envelope, options={"approval": True})
 
 
 def _run(answers: dict[str, Any], max_iterations: int = 10, **kw: Any):

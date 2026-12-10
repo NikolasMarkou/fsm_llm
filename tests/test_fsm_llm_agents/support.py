@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import re
 import subprocess
 import sys
@@ -9,6 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.core.definitions import (
     DataExtractionResponse,
@@ -17,8 +19,12 @@ from fsm_llm.core.definitions import (
     ResponseGenerationRequest,
     ResponseGenerationResponse,
 )
+from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executable
+from fsm_llm.core.names import NameRegistry
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
+from tests import pattern_runs as runs
+from tests.pattern_runs import ReactOnAgent
 
 
 def _bug_fixes_search(params: dict) -> str:
@@ -224,4 +230,84 @@ def _registry(runs: list[str]) -> ToolRegistry:
         return _ANSWER
 
     registry.register_function(lookup, name="lookup", description="Look up a fact")
+    return registry
+
+
+# The helpers of ``test_graph_mode_agent.py``, ``test_graph_mode_seams.py`` and ``test_pattern_user_dir.py``, which read
+# them from ``test_pattern_agent.py`` until plan f2de25c6 step 7.1.2 deleted that file with the class it pinned.
+_PLAIN_FSM = {
+    "name": "plain",
+    "description": "A plain two state FSM",
+    "initial_state": "start",
+    "states": {
+        "start": {
+            "id": "start",
+            "description": "Start",
+            "purpose": "Start",
+            "response_instructions": "Say hello",
+            "transitions": [{"target_state": "done", "description": "go"}],
+        },
+        "done": {"id": "done", "description": "Done", "purpose": "Done"},
+    },
+}
+
+
+def _react(**kw: Any) -> ReactOnAgent:
+    return ReactOnAgent(
+        runs._tools(flagged=kw.pop("flagged", False)),
+        config=runs._config(),
+        llm_interface=kw.pop("llm", runs.ScriptedModel()),
+        **kw,
+    )
+
+
+def _user_doc(doc_id: str = "user.loop") -> dict[str, Any]:
+    """The react graph with a new id."""
+    doc = pf.load_document("react")
+    doc["id"] = doc_id
+    doc["lifecycle"] = "draft"
+    return doc
+
+
+def _plain_doc(doc_id: str = "user.plain") -> dict[str, Any]:
+    return {
+        "schema": "fsm-llm/executable",
+        "kind": "pattern",
+        "id": doc_id,
+        "name": doc_id,
+        "description": "A plain pattern",
+        "requires": {"tools": "some", "callables": ["tools"]},
+        "body": {"fsm": copy.deepcopy(_PLAIN_FSM)},
+    }
+
+
+def _envelope(doc: dict[str, Any]) -> PatternEnvelope:
+    envelope = parse_executable(doc)
+    assert isinstance(envelope, PatternEnvelope)
+    return envelope
+
+
+def _callables(**named: Any) -> NameRegistry[Any]:
+    registry: NameRegistry[Any] = NameRegistry("callables")
+    for name, value in named.items():
+        registry.register(name, value)
+    return registry
+
+
+def _counting_registry(sink: list[str]) -> Any:
+    """A registry like ``runs._tools()`` whose one tool records each execution."""
+    from fsm_llm.tools import ToolRegistry
+
+    registry = ToolRegistry()
+
+    def search(params: dict[str, Any]) -> str:
+        sink.append("search")
+        return "found"
+
+    registry.register_function(
+        search,
+        name="search",
+        description="Search",
+        parameter_schema={"properties": {"x": {"type": "string"}}},
+    )
     return registry

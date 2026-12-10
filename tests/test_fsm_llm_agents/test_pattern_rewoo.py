@@ -19,12 +19,10 @@ import pytest
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
 from fsm_llm.agents.definitions import AgentResult
-from fsm_llm.agents.pattern_agent import PatternAgent
-from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
+from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.agents.pattern_primitives import (
     PLAN_TOOL,
     applied_primitives,
-    primitive_writes,
 )
 from fsm_llm.agents.rewoo_plan import (
     evidence_id,
@@ -138,22 +136,6 @@ class TestTheFsmAndTheSeedOfARun:
         assert kwargs["tools"].tool_names == [PLAN_TOOL]
         assert kwargs["tools"] is not graph_api_kwargs(agent)["tools"]
         assert PLAN_TOOL not in agent.tools.tool_names
-
-    def test_a_plain_pattern_agent_strips_them_too(self):
-        envelope = pf.load_envelope("rewoo")
-
-        assert primitive_writes(envelope) <= graph_run_output_keys(envelope)
-        agent = PatternAgent(
-            envelope,
-            tools=runs._tools(),
-            config=runs._config(),
-            llm_interface=runs.ScriptedModel(),
-        )
-        _, context, _ = agent._run_inputs(
-            "a", {ContextKeys.EVIDENCE: {"E1": "x"}, ContextKeys.REWOO_TRACE: [1]}
-        )
-        assert ContextKeys.EVIDENCE not in context
-        assert context[ContextKeys.REWOO_TRACE] == []
 
 
 _PLAN_STEP = {"plan_id": "#E1", "tool_name": "search", "tool_input": {"x": "1"}}

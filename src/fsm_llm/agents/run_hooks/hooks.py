@@ -4,7 +4,7 @@ remember.
 
 A hook is a FACTORY registered here, at import, in the ``HANDLERS`` namespace of
 ``fsm_llm.engine.executables.namespaces`` under ``agents.<name>`` and bound under ``run.hooks`` of a
-pattern file; ``PatternAgent`` and ``agents.agent.Agent`` call it at its position (``drive``). ``HOOKS`` is the
+pattern file; ``agents.agent.Agent`` calls it at its position (``drive``). ``HOOKS`` is the
 table, ``RETRY_HOOKS`` the names that can return a ``Retry``, ``NATIVE_HOOKS`` the two that ``Agent`` serves itself and
 ``register_hooks()`` the (idempotent) registration. Interface
 contract (the shape by ``at``):

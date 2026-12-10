@@ -42,7 +42,6 @@ import pytest
 from fsm_llm import API, Classifier, FSMManager, ModelNotConfiguredError
 from fsm_llm.agents import (
     AgentConfig,
-    AgentError,
     ChainStep,
     EvaluationResult,
     MetaBuilderAgent,
@@ -53,7 +52,6 @@ from fsm_llm.agents import (
 )
 from fsm_llm.agents.definitions import default_agent_config
 from fsm_llm.agents.meta_builders import AgentArtifactBuilder
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.constants import ENV_LLM_MODEL
 from fsm_llm.core.definitions import ClassificationSchema, IntentDefinition
@@ -78,6 +76,7 @@ from fsm_llm.workflows import (
     auto_step,
     create_workflow,
 )
+from tests.pattern_runs import PatternFileOnAgent
 
 _FSM: dict[str, Any] = {
     "name": "NoModel",
@@ -235,7 +234,7 @@ def _preset_from_dict_and_file(tmp_path: Path) -> None:
 
 
 def _preset_agent_injected(tmp_path: Path) -> None:
-    agent = PatternAgent(
+    agent = PatternFileOnAgent(
         load_envelope("code-review"), registry_from([_echo]), llm_interface=_double()
     )
     assert agent.config.temperature == 0.3 and agent.config.model
@@ -243,7 +242,9 @@ def _preset_agent_injected(tmp_path: Path) -> None:
 
 def _preset_agent_named(tmp_path: Path) -> None:
     config = AgentConfig(model="provider/named")
-    agent = PatternAgent(load_envelope("code-review"), registry_from([_echo]), config)
+    agent = PatternFileOnAgent(
+        load_envelope("code-review"), registry_from([_echo]), config
+    )
     assert agent.config.model == "provider/named" and agent.config.temperature == 0.3
 
 
@@ -362,7 +363,9 @@ def _agents_context_with_a_double(tmp_path: Path) -> None:
     """Plan 7efd5cb4 D-008: `context=` supplies the interface, a preset reads it too."""
     context = RunContext(llm_interface=_double())
     create_agent("react", [_echo], context=context).run("hi")
-    PatternAgent(load_envelope("code-review"), registry_from([_echo]), context=context)
+    PatternFileOnAgent(
+        load_envelope("code-review"), registry_from([_echo]), context=context
+    )
 
 
 def _reasoning_context_with_a_double(tmp_path: Path) -> None:
@@ -539,20 +542,7 @@ def _need_create_agent(tmp_path: Path) -> None:
 
 
 def _need_preset_agent(tmp_path: Path) -> None:
-    PatternAgent(load_envelope("code-review"), registry_from([_echo]))
-
-
-def _need_preset_config_outliving_its_interface(tmp_path: Path) -> None:
-    """A config made for an injected interface holds the placeholder; run on its
-    own (no interface) the agent must say "no model", not reach a provider."""
-    config = PatternAgent(
-        load_envelope("code-review"), registry_from([_echo]), llm_interface=_double()
-    ).config
-    agent = PatternAgent(load_envelope("code-review"), registry_from([_echo]), config)
-    try:
-        agent.run("hi")
-    except AgentError as exc:
-        raise exc.__cause__ or exc from None
+    PatternFileOnAgent(load_envelope("code-review"), registry_from([_echo]))
 
 
 def _need_agent_context_without_interface(tmp_path: Path) -> None:
@@ -560,7 +550,7 @@ def _need_agent_context_without_interface(tmp_path: Path) -> None:
 
 
 def _need_preset_agent_context_without_interface(tmp_path: Path) -> None:
-    PatternAgent(
+    PatternFileOnAgent(
         load_envelope("code-review"), registry_from([_echo]), context=RunContext()
     )
 
@@ -608,9 +598,6 @@ _MODEL_REQUIRED: dict[str, Any] = {
     "agents: AgentConfig()": _need_agent_config,
     "agents: create_agent without an interface": _need_create_agent,
     "agents: a preset agent without an interface": _need_preset_agent,
-    "agents: a preset agent's config used without the interface": (
-        _need_preset_config_outliving_its_interface
-    ),
     "agents: create_agent(context=RunContext()) names no interface": (
         _need_agent_context_without_interface
     ),

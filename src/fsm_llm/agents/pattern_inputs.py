@@ -1,6 +1,6 @@
 """Turn a pattern envelope and an agent's state into one instantiated FSM.
 
-``PatternAgent`` and the builder wrappers share ``pattern_fsm``, so the FSM a run uses and the FSM a
+``Agent`` and the builder wrappers share ``pattern_fsm``, so the FSM a run uses and the FSM a
 builder returns cannot drift. The envelope is a template: the agent supplies the VARIANTS
 (``approval`` from its HITL predicate, never from an option), the caller's OPTIONS (a boolean option
 with the name of a variant selects it) and the DERIVED inputs, which are the agent's own and which
@@ -159,7 +159,7 @@ _TOOL_TEXTS: dict[str, Callable[..., str]] = {
     "replan_steps_instructions": partial(build_plan_steps_instructions, replan=True),
 }
 _KEYS_TEXT = "context_names"
-#: The variables of a pattern file that a standalone ``PatternAgent`` fills itself. A pattern whose
+#: The variables of a pattern file that a standalone ``Agent`` fills itself. A pattern whose
 #: file declares any other variable (``debate``, ``maker_checker``, ``native_fc``, ``orchestrator``)
 #: runs only through its own class, which owns those texts: a PRESET over it raises
 #: ``InstantiationError`` at run time (read by ``meta_builders.executables.agent_bases``).

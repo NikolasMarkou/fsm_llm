@@ -27,8 +27,8 @@ Interface contract:
   max_history_size=None, enable_prompt_cache=False, transition_config=None, instructions=None,
   output_schema=None, verification_fn=None, force_final_tool=None, reflect_every_n=None, seed=None,
   auto_summarize_after=None, handler_timeout=None, options=None, **pattern_kwargs)``: *pattern* is the id of a shipped file or a loaded ``PatternEnvelope``. The
-  settings are validated by ``AgentConfig`` and follow the precedence of a standalone
-  ``PatternAgent``: a given option of the file, then a setting the host gave, then the file's default
+  settings are validated by ``AgentConfig`` and follow the precedence the pattern classes had:
+  a given option of the file, then a setting the host gave, then the file's default
   (``max_iterations``). ``pattern_kwargs`` are the options of the file (``max_reflections=3``,
   ``max_rounds=2``, ``max_revisions=3``) and the pattern's own keywords (``pattern_inputs``:
   ``proposer_persona``, ``critic_persona`` and ``judge_persona`` of ``debate``, ``maker_instructions``
@@ -436,6 +436,11 @@ class Agent(
         """The refusals of the file's HITL shape (construction and every run start): a flagged tool
         that a private primitive runs with no approval path, or that nobody can decide on, and what
         a graph has no form for (``pattern_graph.refuse_unsupported``)."""
+        # DECISION plan-2026-11-24T043150-a555dcfe/D-035
+        # "This file runs tools" is decided by a `requires.tools` that is not "none" (a list of
+        # names or "some"), never by the claim "some" alone, and by what its private primitive does
+        # (`runs_tools`). A runner with no approval path refuses a flagged tool. Do NOT narrow this
+        # back to `== "some"`, and do NOT trust a claim over what the file applies.
         # a graph with a private primitive gets that registry alone: no tool of the agent can be named, so
         # a flagged one is refused only for a file that CLAIMS tools or a primitive that runs them
         primitives = applied_primitives(self.envelope)
@@ -459,6 +464,10 @@ class Agent(
         """Callable shorthand: ``agent("task")`` is ``agent.run("task")``."""
         return self.run(task, initial_context)
 
+    # DECISION plan-2026-09-12T065608-089d0ec7/D-014 (moved here from the deleted pattern class)
+    # No per-run state on `self` (the scope of a run lives on a copy, see below): an object shared
+    # across concurrent run() calls is the D-004/D-014 race. Each call builds its own call-LOCAL
+    # HookContext.
     def _for_attempt(self, scope: dict[str, Any]) -> Agent:
         """``self``, or for a file with a private primitive a shallow copy that holds this attempt's *scope*
         (the task, the caller's ``initial_context``, the instant the clock runs out, and where a primitive
@@ -507,12 +516,20 @@ class Agent(
         return graph_step_ceiling(iterations, self.envelope.body.run.step_budget)[0]
 
     # DECISION plan-2026-12-09T152531-f2de25c6/D-026
-    # `arun` is the ONE seam of the run hooks on an `Agent` (the seam of `PatternAgent.run`, D-032 of plan
+    # `arun` is the ONE seam of the run hooks on an `Agent` (the seam of the removed pattern class, D-032 of plan
     # a555dcfe, re-targeted): `before_run` once, then attempts, each with its own `HookContext` (`RUN_TASK`,
     # `RUN_ATTEMPT`, `RUN_RESULT` in its scope) and its `after_run` hooks in a `finally`; a `Retry` runs another
     # attempt on the base task plus its note. Do NOT cap the attempts here (the retry hook owns its bound), do
     # NOT wrap `arun` in a second loop and do NOT hand an `on_iteration` hook the `api` (its writer refuses
     # internal-prefixed keys: no grant path).
+    # DECISION plan-2026-11-24T043150-a555dcfe/D-032 (moved here from the deleted pattern class)
+    # `run` is the ONE seam of the run hooks: `before_run` once, then attempts, each with its own
+    # context (`RUN_TASK`, `RUN_ATTEMPT`, `RUN_RESULT` in its scope) and its `after_run` hooks in a
+    # `finally`; a `Retry` runs another attempt on the base task plus its note. Do NOT add a second
+    # wrapper around `run` (a class override that loops or persists is the pattern the file
+    # replaced), do NOT cap the attempts here (the retry hook owns its bound), do NOT hand an
+    # `on_iteration` hook the `api` (its writer refuses internal-prefixed keys: no grant path) and do
+    # NOT run an `on_iteration` hook before the agent's own upkeep.
     async def arun(
         self, task: str, initial_context: dict[str, Any] | None = None
     ) -> RunResult:

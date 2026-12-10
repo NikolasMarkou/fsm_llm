@@ -5,7 +5,7 @@
 ``pattern_primitives`` after the turn committed. No handler and no model call.
 
 Interface contract (each takes the reads that have a value and returns every key it writes, never
-``None``; a body that raises fails the call and ``PatternAgent`` raises it to the caller):
+``None``; a body that raises fails the call and ``Agent`` raises it to the caller):
 
 - ``run_turn(context, tools, max_tool_turns, force_final_tool, parse_structured)``: the reply of
   ``call_model``. A ``calls`` reply runs every call through ``tools.execute`` and appends the paired

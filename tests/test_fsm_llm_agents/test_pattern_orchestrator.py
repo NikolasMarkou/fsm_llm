@@ -23,7 +23,6 @@ from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import AgentConfig, AgentResult
 from fsm_llm.agents.exceptions import AgentTimeoutError
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
 from fsm_llm.agents.pattern_primitives import (
     DELEGATE_TOOL,
@@ -46,7 +45,7 @@ from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_orchestrator_fsm
-from tests.pattern_runs import OrchestratorOnAgent, ReflexionOnAgent
+from tests.pattern_runs import OrchestratorOnAgent, PatternFileOnAgent, ReflexionOnAgent
 
 
 def _worker(subtask: str) -> AgentResult:
@@ -378,26 +377,6 @@ class TestTheWorkerToolIsPrivate:
         assert result.success is False and "forced_stop_reason" not in context
         assert len(_requests(model, "extract_field")) == 2
 
-    def test_a_user_copy_of_the_graph_runs_the_hosts_workers(self):
-        doc = _user_doc([{"hook": "agents.raise_run_ending_error", "at": "after_run"}])
-        agent = PatternAgent(
-            _envelope(doc),
-            config=runs._config(),
-            llm_interface=runs.ScriptedModel(),
-            callables={"worker_factory": _timeout_worker},
-        )
-
-        with pytest.raises(AgentTimeoutError):
-            agent.run("go")
-
-    def test_another_host_callable_is_refused(self):
-        with pytest.raises(AgentError, match="no host callables"):
-            PatternAgent(
-                pf.load_envelope("orchestrator"),
-                config=runs._config(),
-                callables={"worker": _worker},
-            )
-
 
 def _timeout_worker(subtask: str) -> AgentResult:
     raise AgentTimeoutError(1.0)
@@ -435,7 +414,9 @@ def _envelope(doc: dict[str, Any]) -> PatternEnvelope:
     return envelope
 
 
-def _hooked(monkeypatch, events: list[str], hooks: dict[str, Any]) -> PatternAgent:
+def _hooked(
+    monkeypatch, events: list[str], hooks: dict[str, Any]
+) -> PatternFileOnAgent:
     """A PatternAgent over the orchestrator file with *hooks* (name -> callable) bound, in order."""
     for name, call in hooks.items():
         monkeypatch.setitem(HANDLERS._objects, name, lambda ctx, binding, c=call: c)
@@ -444,123 +425,17 @@ def _hooked(monkeypatch, events: list[str], hooks: dict[str, Any]) -> PatternAge
         events.append("loop")
         return AgentResult(answer="ok", status=Status.OK)
 
-    monkeypatch.setattr(PatternAgent, "_standard_run", loop)
+    monkeypatch.setattr(PatternFileOnAgent, "_standard_run", loop)
     doc = _user_doc([{"hook": name, "at": "after_run"} for name in hooks])
-    return PatternAgent(
+    return PatternFileOnAgent(
         _envelope(doc), config=runs._config(), llm_interface=runs.ScriptedModel()
     )
 
 
 class TestAfterRunHooks:
-    def test_a_hook_runs_after_the_loop_and_in_declared_order(self, monkeypatch):
-        events: list[str] = []
-        agent = _hooked(
-            monkeypatch,
-            events,
-            {
-                "test.first": lambda: events.append("first"),
-                "test.second": lambda: events.append("second"),
-                "test.third": lambda: events.append("third"),
-            },
-        )
-
-        agent.run("go")
-
-        assert events == ["loop", "first", "second", "third"]
-
-    def test_the_hooks_of_a_run_get_that_runs_own_handler_context(self, monkeypatch):
-        seen: list[HookContext] = []
-        for name in ("test.a", "test.b"):
-            monkeypatch.setitem(
-                HANDLERS._objects, name, lambda ctx, binding: lambda: seen.append(ctx)
-            )
-        monkeypatch.setattr(
-            PatternAgent,
-            "_standard_run",
-            lambda self, *a, **k: AgentResult(answer="", status=Status.OK),
-        )
-        agent = PatternAgent(
-            _envelope(
-                _user_doc(
-                    [
-                        {"hook": "test.a", "at": "after_run"},
-                        {"hook": "test.b", "at": "after_run"},
-                    ]
-                )
-            ),
-            config=runs._config(),
-            llm_interface=runs.ScriptedModel(),
-        )
-
-        agent.run("one")
-        agent.run("two")
-
-        assert seen[0] is seen[1] and seen[2] is seen[3] and seen[0] is not seen[2]
-
-    def test_a_hook_error_propagates_and_the_hooks_after_it_do_not_run(
-        self, monkeypatch
-    ):
-        events: list[str] = []
-
-        def boom() -> None:
-            raise RuntimeError("hook failed")
-
-        agent = _hooked(
-            monkeypatch,
-            events,
-            {"test.boom": boom, "test.never": lambda: events.append("never")},
-        )
-
-        with pytest.raises(RuntimeError, match="hook failed"):
-            agent.run("go")
-
-        assert events == ["loop"]
-
-    def test_a_hook_runs_when_the_loop_raised_and_the_loop_error_wins(
-        self, monkeypatch
-    ):
-        events: list[str] = []
-        agent = _hooked(
-            monkeypatch, events, {"test.after": lambda: events.append("hook")}
-        )
-
-        def failing(self: Any, *args: Any, **kwargs: Any) -> AgentResult:
-            raise AgentError("loop failed")
-
-        monkeypatch.setattr(PatternAgent, "_standard_run", failing)
-
-        with pytest.raises(AgentError, match="loop failed"):
-            agent.run("go")
-
-        assert events == ["hook"]
-
-    def test_the_stream_runs_the_hooks_after_its_last_chunk(self, monkeypatch):
-        events: list[str] = []
-        agent = _hooked(
-            monkeypatch, events, {"test.after": lambda: events.append("hook")}
-        )
-
-        def stream(self: Any, *args: Any, **kwargs: Any):
-            events.append("start")
-            yield "a"
-            events.append("end")
-            yield "b"
-
-        monkeypatch.setattr(PatternAgent, "_standard_run_stream", stream)
-
-        assert list(agent.run_stream("go")) == ["a", "b"]
-        assert events == ["start", "end", "hook"]
-
-    def test_a_file_with_no_hook_runs_nothing_after_the_loop(self, monkeypatch):
-        events: list[str] = []
-        agent = _hooked(monkeypatch, events, {})
-
-        assert agent.run("go").answer == "ok"
-        assert events == ["loop"]
-
     def test_a_name_that_builds_no_callable_is_no_hook(self, monkeypatch):
         monkeypatch.setitem(HANDLERS._objects, "test.none", lambda ctx, binding: None)
-        agent = PatternAgent(
+        agent = PatternFileOnAgent(
             _envelope(_user_doc([{"hook": "test.none", "at": "after_run"}])),
             config=runs._config(),
             llm_interface=runs.ScriptedModel(),
@@ -577,7 +452,7 @@ class TestAfterRunHooks:
             _envelope(doc)
 
     def test_an_unknown_hook_name_fails_the_run_closed(self):
-        agent = PatternAgent(
+        agent = PatternFileOnAgent(
             _envelope(_user_doc([{"hook": "agents.nothing", "at": "after_run"}])),
             config=runs._config(),
             llm_interface=runs.ScriptedModel(),

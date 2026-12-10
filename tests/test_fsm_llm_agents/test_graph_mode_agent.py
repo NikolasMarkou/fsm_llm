@@ -35,17 +35,14 @@ from unittest import mock
 import pytest
 
 from fsm_llm.agents import pattern_graph as pg
-from fsm_llm.agents.base.agent import BaseAgent
+from fsm_llm.agents.agent import Agent
 from fsm_llm.agents.base.outcome import TRACE_INPUT_OMITTED
 from fsm_llm.agents.constants import Defaults, StopReason
 from fsm_llm.agents.definitions import AgentConfig, ChainStep
-from fsm_llm.agents.exceptions import BudgetExhaustedError
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.engine.context import RunCancelledError, RunContext
 from fsm_llm.engine.executables.namespaces import (
     namespace_resolver,
 )
@@ -57,6 +54,7 @@ from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
 from tests.pattern_runs import (
     DebateOnAgent,
     EvaluatorOptimizerOnAgent,
+    PatternFileOnAgent,
     PromptChainOnAgent,
     ReactOnAgent,
     ReflexionOnAgent,
@@ -64,7 +62,6 @@ from tests.pattern_runs import (
 )
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 from tests.test_fsm_llm_agents.test_graph_templates import _Shop
-from tests.test_fsm_llm_agents.test_pattern_agent import _envelope, _plain_doc
 
 _GOLDEN = json.loads(GRAPH_REQUEST_BYTES_PATH.read_text(encoding="utf-8"))
 _ROWS = tuple(runs.GRAPH_ROWS)
@@ -89,7 +86,7 @@ def _agent(
     model: runs.ScriptedModel | None = None,
     max_iterations: int = 5,
     **kw: Any,
-) -> PatternAgent:
+) -> PatternFileOnAgent:
     return runs.graph_pattern_agent(
         runs.graph_doc(document),
         tools=runs._tools() if tools is None else tools,
@@ -192,14 +189,13 @@ class TestDetection:
 
     def test_a_graph_agent_registers_no_handler_of_the_pattern(self):
         seen: list[API] = []
-        original = BaseAgent._prepare_run_api
+        original = Agent._register_lifecycle_handlers
 
-        def spy(self: Any, *args: Any, **kw: Any) -> Any:
-            api = original(self, *args, **kw)
+        def spy(self: Any, api: Any, *args: Any, **kw: Any) -> None:
+            original(self, api, *args, **kw)
             seen.append(api)
-            return api
 
-        with mock.patch.object(BaseAgent, "_prepare_run_api", spy):
+        with mock.patch.object(Agent, "_register_lifecycle_handlers", spy):
             _graph_run("react")
         names = [h.name for h in seen[0].handler_system.handlers]
         # the lifecycle handlers every agent run registers, and nothing the pattern file binds
@@ -207,37 +203,35 @@ class TestDetection:
 
     def test_the_api_of_a_graph_run_gets_the_tools_and_the_approver(self):
         seen: list[API] = []
-        original = BaseAgent._prepare_run_api
+        original = Agent._register_lifecycle_handlers
 
-        def spy(self: Any, *args: Any, **kw: Any) -> Any:
-            api = original(self, *args, **kw)
+        def spy(self: Any, api: Any, *args: Any, **kw: Any) -> None:
+            original(self, api, *args, **kw)
             seen.append(api)
-            return api
 
         hitl, _ = _counting_hitl()
         registry = runs._tools(flagged=True)
-        with mock.patch.object(BaseAgent, "_prepare_run_api", spy):
+        with mock.patch.object(Agent, "_register_lifecycle_handlers", spy):
             _agent(tools=registry, approver=hitl).run("go")
         assert seen[0]._tools._registry is registry  # a view that shortens results
         assert seen[0]._approver is hitl
 
     def test_no_hitl_means_no_approver_on_the_api(self):
         seen: list[API] = []
-        original = BaseAgent._prepare_run_api
+        original = Agent._register_lifecycle_handlers
 
-        def spy(self: Any, *args: Any, **kw: Any) -> Any:
-            api = original(self, *args, **kw)
+        def spy(self: Any, api: Any, *args: Any, **kw: Any) -> None:
+            original(self, api, *args, **kw)
             seen.append(api)
-            return api
 
-        with mock.patch.object(BaseAgent, "_prepare_run_api", spy):
+        with mock.patch.object(Agent, "_register_lifecycle_handlers", spy):
             _agent().run("go")
         assert seen[0]._approver is None
 
     def test_a_graph_with_private_primitives_refuses_a_hitl(self):
         # its tools run inside the primitive, which asks no approval
         with pytest.raises(AgentError, match="asks no approval"):
-            PatternAgent(
+            PatternFileOnAgent(
                 load_envelope("rewoo"), tools=runs._tools(), hitl=HumanInTheLoop()
             )
 
@@ -256,21 +250,6 @@ class TestConstructionRefusals:
     ):
         with pytest.raises(AgentError, match="nobody can approve"):
             _agent(tools=runs._tools(flagged=True), approver=HumanInTheLoop())
-
-    def test_a_flagged_tool_added_after_construction_is_refused_at_run_start(self):
-        registry = runs._tools()
-        agent = _agent(tools=registry)
-        registry.register_function(
-            lambda params: "x",
-            name="late",
-            description="late",
-            parameter_schema={"properties": {"x": {"type": "string"}}},
-            requires_approval=True,
-        )
-        with pytest.raises(AgentError, match="nobody can approve"):
-            agent.run("go")
-        with pytest.raises(AgentError, match="nobody can approve"):
-            list(agent.run_stream("go"))
 
     def test_no_tools_and_an_empty_registry_are_refused(self):
         document = runs.graph_doc("react")
@@ -608,15 +587,6 @@ class TestTheStepBudget:
         assert "max_iterations 3" in formula and "GRAPH_STEP_MARGIN" in formula
         assert pg.graph_step_ceiling(1)[0] >= 1
 
-    def test_a_plain_pattern_keeps_the_multiplier(self):
-        plain = PatternAgent(
-            _envelope(_plain_doc()),
-            tools=runs._tools(),
-            llm_interface=runs.ScriptedModel(),
-        )
-        assert plain._step_ceiling(5)[0] == 15
-        assert _agent()._step_ceiling(5)[0] == pg.graph_step_ceiling(5)[0]
-
     @pytest.mark.parametrize("document", ["react", "reflexion"])
     @pytest.mark.parametrize("max_iterations", [3, 10])
     def test_a_forced_stop_is_an_outcome_not_a_budget_error(
@@ -682,20 +652,8 @@ class TestTheStepBudget:
         hitl, _asks = _counting_hitl(False)
         _agent(tools=registry, approver=hitl, max_iterations=3).run(runs._TASK)
 
-    def test_a_genuinely_runaway_graph_is_still_stopped_by_the_budget(self):
-        agent = _runaway_agent(max_iterations=2)
-        with pytest.raises(BudgetExhaustedError) as stopped:
-            agent.run("never ends")
-        assert "GRAPH_STEPS_PER_ITERATION" in str(stopped.value)
-        assert str(pg.graph_step_ceiling(2)[0]) in str(stopped.value)
 
-    def test_a_runaway_graph_is_stopped_in_a_stream_too(self):
-        agent = _runaway_agent(max_iterations=2)
-        with pytest.raises(BudgetExhaustedError):
-            list(agent.run_stream("never ends"))
-
-
-def _runaway_agent(max_iterations: int) -> PatternAgent:
+def _runaway_agent(max_iterations: int) -> PatternFileOnAgent:
     """A template whose loop never reaches the terminal state."""
     state = {
         "id": "loop",
@@ -756,7 +714,7 @@ def _runaway_agent(max_iterations: int) -> PatternAgent:
     }
     envelope, report = load_executable(document, resolver=namespace_resolver())
     assert report.is_valid, report.errors
-    return PatternAgent(
+    return PatternFileOnAgent(
         envelope,
         config=runs._config(max_iterations=max_iterations),
         llm_interface=runs.ScriptedModel(),
@@ -834,35 +792,10 @@ class TestInitialContext:
 
 
 class TestStreamStepCallbacksAndCancel:
-    @pytest.mark.parametrize("name", ["react", "reflexion"])
-    def test_a_stream_sends_the_requests_of_the_run_and_ships_its_answer(self, name):
-        run = _graph_run(name)
-        streamed = _graph_run(name, stream=True)
-
-        def plain(texts: list[dict[str, Any]]) -> list[str]:
-            # a stream asks for a plain-text reply: the response_format block is the one difference
-            return [
-                re.sub(
-                    r"<response_format>.*?</response_format>",
-                    "",
-                    json.dumps(t, sort_keys=True),
-                )
-                for t in texts
-            ]
-
-        assert len(streamed["texts"]) == len(run["texts"])
-        assert plain(streamed["texts"]) == plain(run["texts"])
-        chunks = streamed["outcome"]["chunks"]
-        assert chunks and run["result"].answer.strip()[-10:] in "".join(chunks)
-
-    def test_a_streamed_run_stops_at_the_graph_ceiling_not_before(self):
-        run = _graph_run("react_forced_stop", stream=True)
-        assert "raised" not in run["outcome"]
-
     def test_the_step_callback_runs_before_every_step(self):
         steps: list[int] = []
 
-        class Counting(PatternAgent):
+        class Counting(PatternFileOnAgent):
             def _on_loop_iteration(
                 self, api: Any, conversation_id: str, iteration: int
             ) -> None:
@@ -879,44 +812,6 @@ class TestStreamStepCallbacksAndCancel:
         agent.run(runs._TASK)
         assert steps and steps == list(range(1, len(steps) + 1))
         assert len(steps) == 9  # the engine steps of one answered tool run
-
-    def test_a_cancel_token_set_before_the_run_starts_nothing(self):
-        context = RunContext(llm_interface=runs.ScriptedModel("search"))
-        context.cancel.cancel()
-        agent = PatternAgent(
-            runs._document(runs.graph_doc("react")),
-            tools=runs._tools(),
-            config=runs._config(),
-            context=context,
-        )
-        with pytest.raises(RunCancelledError):
-            agent.run(runs._TASK)
-
-    def test_a_cancel_during_the_run_stops_it_at_the_next_step(self):
-        context = RunContext(llm_interface=runs.ScriptedModel("search", **_NEVER))
-        ran: list[int] = []
-
-        def search(params: Any) -> str:
-            ran.append(1)
-            context.cancel.cancel()
-            return "result"
-
-        registry = ToolRegistry()
-        registry.register_function(
-            search,
-            name="search",
-            description="s",
-            parameter_schema={"properties": {"x": {"type": "string"}}},
-        )
-        agent = PatternAgent(
-            runs._document(runs.graph_doc("react")),
-            tools=registry,
-            config=runs._config(max_iterations=10),
-            context=context,
-        )
-        with pytest.raises(RunCancelledError):
-            agent.run(runs._TASK)
-        assert ran == [1], "the tool of the cancelled step ran once and no more"
 
     def test_the_async_name_runs_the_same_graph(self):
         result = asyncio.run(_agent().arun(runs._TASK))

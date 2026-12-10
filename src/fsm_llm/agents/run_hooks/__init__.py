@@ -1,6 +1,6 @@
 """The run hooks of a pattern: the seam names, the library hooks and the memory helpers they call.
 
-``PatternAgent.run`` and ``agents.agent.Agent.arun`` are the one seam of ``run.hooks`` (``before_run``, ``after_run``,
+``agents.agent.Agent.arun`` is the one seam of ``run.hooks`` (``before_run``, ``after_run``,
 ``on_iteration``); ``drive`` holds the steps they share.
 
 - ``seam`` -- ``Retry``, ``RUN_TASK``, ``RUN_ATTEMPT``, ``RUN_RESULT`` and ``HookContext`` (re-exported here)

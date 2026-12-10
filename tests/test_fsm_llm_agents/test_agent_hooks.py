@@ -18,9 +18,7 @@ from fsm_llm.agents import Agent, SemanticMemoryStore
 from fsm_llm.agents import agent as agent_module
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.run_hooks import hooks as hook_lib
-from fsm_llm.agents.run_hooks.drive import hook_write
 from fsm_llm.agents.run_hooks.seam import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, Retry
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import AgentError
@@ -428,9 +426,6 @@ class TestTheSeamShapesOnAgent:
             "go"
         )
         assert built == []
-
-    def test_the_hook_helpers_are_the_ones_of_the_class_path(self) -> None:
-        assert PatternAgent._hook_write is hook_write
 
 
 class TestOnIterationOnAgent:

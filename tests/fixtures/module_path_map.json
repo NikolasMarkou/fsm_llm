@@ -1013,7 +1013,6 @@
     "fsm_llm.agents.meta_prompts",
     "fsm_llm.agents.okf",
     "fsm_llm.agents.parallel_react_steps",
-    "fsm_llm.agents.pattern_agent",
     "fsm_llm.agents.pattern_callables",
     "fsm_llm.agents.pattern_chain",
     "fsm_llm.agents.pattern_files",

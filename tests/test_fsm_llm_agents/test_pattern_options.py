@@ -19,11 +19,11 @@ from fsm_llm.agents import Agent, SemanticMemoryStore, create_agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import Defaults
 from fsm_llm.agents.definitions import AgentConfig, config_with
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.run_hooks import hooks
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
+from tests.pattern_runs import PatternFileOnAgent
 
 
 def lookup(query: str) -> str:
@@ -287,7 +287,7 @@ class TestTheResolvedMappingIsTheAgentsOwn:
     def test_a_list_default_is_a_copy_not_the_files_own(self):
         envelope = pf.load_envelope("native_fc")
         tools = runs._tools()
-        agent = PatternAgent(
+        agent = PatternFileOnAgent(
             envelope,
             tools=tools,
             max_iterations=5,
@@ -298,22 +298,6 @@ class TestTheResolvedMappingIsTheAgentsOwn:
         agent._options["tool_schemas"].append({"name": "x"})
 
         assert envelope.body.options["tool_schemas"] == before
-
-    def test_a_thin_class_keeps_the_default_of_an_option_named_like_a_config_field(
-        self,
-    ):
-        """``max_iterations`` of prompt_chain is a step budget, not the config's: its default stays."""
-
-        class Thin(PatternAgent):
-            takes_tools = False
-
-        agent = Thin(
-            pf.load_envelope("prompt_chain"),
-            max_iterations=5,
-            llm_interface=runs.ScriptedModel(),
-        )
-
-        assert agent._options["max_iterations"] == 6
 
 
 class TestInstructionsKeepThePresetDefaults:

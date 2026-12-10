@@ -18,7 +18,6 @@ import pytest
 
 from fsm_llm.agents import Agent, AgentConfig
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import (
@@ -41,7 +40,7 @@ from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.conftest import run_unless_fifo_blocks
-from tests.pattern_runs import DebateOnAgent
+from tests.pattern_runs import DebateOnAgent, PatternFileOnAgent
 
 #: ``task_template`` and ``config_overrides`` of the deleted ``BUILTIN_SOPS`` (``str.format`` text).
 OLD_SOPS: dict[str, tuple[str, dict[str, Any], dict[str, Any]]] = {
@@ -296,7 +295,7 @@ class TestBuiltInPresetsRunById:
         assert model.log == []
 
     def test_the_preset_agent_takes_the_config_options_of_its_file(self):
-        agent = PatternAgent(
+        agent = PatternFileOnAgent(
             pf.load_envelope("code-review"),
             runs._tools(),
             llm_interface=runs.ScriptedModel(),
@@ -310,8 +309,8 @@ class TestBuiltInPresetsRunById:
         envelope = pf.load_envelope("code-review")
         host = AgentConfig(model="m", temperature=0.9)
 
-        kept = PatternAgent(envelope, runs._tools(), host)
-        given = PatternAgent(
+        kept = PatternFileOnAgent(envelope, runs._tools(), host)
+        given = PatternFileOnAgent(
             envelope, runs._tools(), host, options={"temperature": 0.5}
         )
 
@@ -353,7 +352,7 @@ class TestAFileThatDeclaresAnOptionNamedModel:
         )
 
     def test_a_given_model_option_is_never_applied_to_the_config(self):
-        agent = PatternAgent(
+        agent = PatternFileOnAgent(
             pf.load_envelope("code-review"),
             runs._tools(),
             llm_interface=runs.ScriptedModel(),
@@ -416,7 +415,7 @@ class TestExtends:
         envelope, _ = _load(_preset("mine"))
 
         assert envelope.body.run == pf.load_envelope("react").body.run
-        agent = PatternAgent(
+        agent = PatternFileOnAgent(
             envelope, runs._tools(), llm_interface=runs.ScriptedModel()
         )
         assert agent.envelope is envelope
@@ -551,8 +550,10 @@ class TestRequiredToolsAndInstructionText:
         other.register_function(lambda params: "r", name="calc", description="calc")
 
         with pytest.raises(AgentError, match=r"requires the tools \['search'\]"):
-            PatternAgent(envelope, other, llm_interface=runs.ScriptedModel())
-        assert PatternAgent(envelope, runs._tools(), llm_interface=runs.ScriptedModel())
+            PatternFileOnAgent(envelope, other, llm_interface=runs.ScriptedModel())
+        assert PatternFileOnAgent(
+            envelope, runs._tools(), llm_interface=runs.ScriptedModel()
+        )
 
     def test_a_template_placeholder_in_instruction_text_is_refused_by_v4(self):
         base = pf.load_document("react")

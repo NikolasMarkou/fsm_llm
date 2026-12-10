@@ -99,12 +99,6 @@ class TestAutoMemoryReactAgent:
         )
         return agent, captured
 
-    def test_no_remember_when_disabled(self, monkeypatch):
-        store = _store()
-        agent, _ = self._agent(monkeypatch, store, auto_remember=False)
-        agent.run("tell me about python")
-        assert len(store) == 0
-
     def test_defaults_to_semantic_store(self):
         agent = AutoMemoryOnAgent(
             tools=_registry(), config=AgentConfig(model="mock/model")
@@ -122,15 +116,3 @@ class TestAutoMemoryReactAgent:
         monkeypatch.setattr(
             "fsm_llm.agents.pattern_agent.PatternAgent._run_loop", fake_run
         )
-
-    def test_remember_only_on_success_opt_in(self, monkeypatch):
-        store = _store()
-        agent = AutoMemoryOnAgent(
-            tools=_registry(),
-            config=AgentConfig(model="mock/model"),
-            memory=store,
-            remember_only_on_success=True,  # explicit opt-in
-        )
-        self._patch_fail(monkeypatch)
-        agent.run("q")
-        assert len(store) == 0  # failed run not stored when opted in

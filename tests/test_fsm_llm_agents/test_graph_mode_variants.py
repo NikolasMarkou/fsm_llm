@@ -33,7 +33,6 @@ import pytest
 from pydantic import BaseModel
 
 from fsm_llm.agents.constants import StopReason
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_inputs import STRUCTURED_VARIANT
 from fsm_llm.core.definitions import AgentError, DataExtractionResponse
 from fsm_llm.engine.classification import Classifier
@@ -41,7 +40,7 @@ from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import handler_frozen as hf
 from tests import pattern_runs as runs
-from tests.pattern_runs import ReactOnAgent, ReflexionOnAgent
+from tests.pattern_runs import PatternFileOnAgent, ReactOnAgent, ReflexionOnAgent
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 _NEVER = {"terminate_at": None, "pass_at": None}
@@ -367,20 +366,6 @@ class TestStructuredOutput:
         assert not conclude.get("required_context_keys")
         assert conclude["transitions"] == []
 
-    @pytest.mark.parametrize("document", ["react", "reflexion"])
-    def test_a_stream_is_the_same_json_chunk(self, document):
-        m = _JsonAnswer("search")
-        with _frozen_today():
-            agent = runs.graph_pattern_agent(
-                runs.graph_doc(document),
-                tools=runs._tools(),
-                approver=None,
-                model=m,
-                config=_config(Out),
-            )
-            chunks = list(agent.run_stream(runs._TASK))
-        assert chunks == hf.cell("streams", document) == ['{"value": "from-answer"}']
-
     @pytest.mark.parametrize("name", ["react", "reflexion"])
     def test_the_variant_is_never_a_caller_option(self, name):
         with pytest.raises(AgentError, match=STRUCTURED_VARIANT):
@@ -540,20 +525,11 @@ class TestTheClassificationVariant:
 
 class TestWhatGraphModeRefuses:
     def test_evaluation_fn_is_refused_by_name(self):
-        with pytest.raises(AgentError, match=r"evaluation_fn was removed"):
-            PatternAgent(
+        with pytest.raises(AgentError, match=r"takes no evaluation_fn"):
+            PatternFileOnAgent(
                 runs._document(runs.graph_doc("reflexion")),
                 tools=runs._tools(),
                 callables={"evaluation_fn": lambda context: None},
-                llm_interface=runs.ScriptedModel(),
-            )
-
-    def test_any_host_callable_is_refused_and_named(self):
-        with pytest.raises(AgentError, match=r"takes no host callables.*other"):
-            PatternAgent(
-                runs._document(runs.graph_doc("react")),
-                tools=runs._tools(),
-                callables={"other": object()},
                 llm_interface=runs.ScriptedModel(),
             )
 

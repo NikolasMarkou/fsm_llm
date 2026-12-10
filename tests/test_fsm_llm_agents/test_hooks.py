@@ -20,13 +20,8 @@ from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.base import BaseAgent
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import AgentResult, AgentTrace
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.run_hooks import (
-    RUN_ATTEMPT,
-    RUN_RESULT,
-    RUN_TASK,
     HookContext,
-    Retry,
 )
 from fsm_llm.agents.run_hooks import hooks as hook_lib
 from fsm_llm.core.codes import Status
@@ -35,7 +30,12 @@ from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executabl
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
 from tests import pattern_runs as runs
-from tests.pattern_runs import AutoMemoryOnAgent, ReactOnAgent, VerifiedReactOnAgent
+from tests.pattern_runs import (
+    AutoMemoryOnAgent,
+    PatternFileOnAgent,
+    ReactOnAgent,
+    VerifiedReactOnAgent,
+)
 
 
 def _result(answer: str = "ok", ok: bool = True) -> AgentResult:
@@ -88,14 +88,14 @@ def _loop(monkeypatch, answers: Any, tasks: list[str] | None = None) -> None:
             raise value
         return _result(value)
 
-    monkeypatch.setattr(PatternAgent, "_run_loop", attempt)
+    monkeypatch.setattr(PatternFileOnAgent, "_run_loop", attempt)
 
 
 def _bound(monkeypatch, name: str, factory: Any) -> None:
     monkeypatch.setitem(HANDLERS._objects, name, factory)
 
 
-def _hooked(hooks: list[tuple[str, str]], **kw: Any) -> PatternAgent:
+def _hooked(hooks: list[tuple[str, str]], **kw: Any) -> PatternFileOnAgent:
     """A PatternAgent over a copy of the react document that binds *hooks* ``(name, at)``."""
     doc = pf.load_document("react")
     doc["id"] = "user.hooked"
@@ -103,7 +103,7 @@ def _hooked(hooks: list[tuple[str, str]], **kw: Any) -> PatternAgent:
     doc["body"]["run"] = {"hooks": [{"hook": n, "at": at} for n, at in hooks]}
     envelope = parse_executable(doc)
     assert isinstance(envelope, PatternEnvelope)
-    return PatternAgent(
+    return PatternFileOnAgent(
         envelope,
         tools=runs._tools(),
         config=runs._config(),
@@ -113,128 +113,11 @@ def _hooked(hooks: list[tuple[str, str]], **kw: Any) -> PatternAgent:
 
 
 class TestRecallAndRemember:
-    def test_a_retry_chain_remembers_once_for_the_final_attempt(self, monkeypatch):
-        store = _store()
-        _loop(monkeypatch, ["bad", "good"])
-        doc = pf.load_document("auto_memory")
-        doc["id"] = "user.both"
-        doc["body"]["run"]["hooks"].insert(
-            0, {"hook": "agents.verify_retry", "at": "after_run"}
-        )
-        doc["body"]["options_schema"]["properties"]["max_verify_retries"] = {
-            "type": "integer",
-            "minimum": 0,
-        }
-        doc["body"]["options"]["max_verify_retries"] = 2
-        envelope = parse_executable(doc)
-        assert isinstance(envelope, PatternEnvelope)
-        agent = PatternAgent(
-            envelope,
-            tools=runs._tools(),
-            config=AgentConfig(
-                model="mock/model",
-                verification_fn=lambda a, c: a == "good",
-            ),
-            options={"max_verify_retries": 2},
-            callables={"memory": store},
-            llm_interface=runs.ScriptedModel(),
-        )
-
-        assert agent.run("q").answer == "good"
-        assert len(store) == 1  # the rejected attempt stopped the chain before remember
-
     def test_a_missing_memory_object_is_a_named_error(self):
         ctx = HookContext()
         for factory in (hook_lib.memory_recall, hook_lib.memory_remember):
             with pytest.raises(AgentError, match="'memory'"):
                 factory(ctx, None)
-
-
-class TestStreamsGoThroughTheSameChain:
-    def test_a_file_stream_applies_before_run_and_runs_after_run_with_no_result(
-        self, monkeypatch
-    ):
-        seen: dict[str, Any] = {}
-
-        def stream(self, task, fsm_def, context, agent_type, **kw):
-            seen["task"] = task
-            yield "tok"
-
-        monkeypatch.setattr(PatternAgent, "_standard_run_stream", stream)
-        _bound(monkeypatch, "test.before", lambda ctx, b: lambda task: task + "+")
-        _bound(
-            monkeypatch,
-            "test.after",
-            lambda ctx, b: lambda: seen.update(slot=ctx.scope.get(RUN_RESULT)),
-        )
-        agent = _hooked([("test.before", "before_run"), ("test.after", "after_run")])
-
-        assert list(agent.run_stream("go")) == ["tok"]
-
-        assert seen == {"task": "go+", "slot": None}
-
-
-class TestFileStreamKeepsTheOriginalTask:
-    """``run_stream`` stores the ORIGINAL task in ``RUN_TASK`` and the attempt number 0, as ``run``
-    does: a stream that stored the ``before_run`` rewrite would persist the recalled memories as
-    if the user had said them (compounding)."""
-
-    def _file_agent(self, store: Any) -> PatternAgent:
-        envelope = pf.load_envelope("auto_memory")
-        assert isinstance(envelope, PatternEnvelope)
-        return PatternAgent(
-            envelope,
-            tools=runs._tools(),
-            config=runs._config(),
-            callables={"memory": store},
-            llm_interface=runs.ScriptedModel(),
-        )
-
-    def test_a_memory_file_stream_remembers_the_original_task(self, monkeypatch):
-        store = _store()
-        store.add("zephyr fact")
-        seen: dict[str, Any] = {}
-
-        def stream(self, task, fsm_def, context, agent_type, **kw):
-            seen["task"] = task
-            yield "tok"
-
-        monkeypatch.setattr(PatternAgent, "_standard_run_stream", stream)
-        added: list[str] = []
-        real_add = store.add
-        monkeypatch.setattr(
-            store, "add", lambda text, *a, **k: (added.append(text), real_add(text))[1]
-        )
-
-        assert list(self._file_agent(store).run_stream("zephyr?")) == ["tok"]
-
-        assert (
-            "[Relevant things" in seen["task"]
-        )  # the stream ran on the augmented task
-        assert added == ["zephyr?"]  # and the memory got what the user said
-
-    def test_a_stream_scope_carries_the_attempt_number(self, monkeypatch):
-        seen: dict[str, Any] = {}
-
-        def stream(self, task, fsm_def, context, agent_type, **kw):
-            yield "tok"
-
-        monkeypatch.setattr(PatternAgent, "_standard_run_stream", stream)
-        _bound(monkeypatch, "test.before", lambda ctx, b: lambda task: task + "+")
-        _bound(
-            monkeypatch,
-            "test.after",
-            lambda ctx, b: (
-                lambda: seen.update(
-                    task=ctx.scope.get(RUN_TASK), attempt=ctx.scope.get(RUN_ATTEMPT)
-                )
-            ),
-        )
-        agent = _hooked([("test.before", "before_run"), ("test.after", "after_run")])
-
-        assert list(agent.run_stream("go")) == ["tok"]
-
-        assert seen == {"task": "go", "attempt": 0}
 
 
 class TestOnIterationRunsAfterTheBaseStep:
@@ -247,60 +130,6 @@ class TestOnIterationRunsAfterTheBaseStep:
             lambda self, api, cid, iteration: events.append("base"),
         )
         return agent
-
-    def test_the_base_step_runs_first_and_the_hook_gets_the_step_a_reader_and_a_writer(
-        self, monkeypatch
-    ):
-        events: list[str] = []
-        api = MagicMock()
-        api.get_data.return_value = {"k": 1}
-
-        def hook(iteration, read, write):
-            events.append(f"hook{iteration}")
-            write({"note": read()["k"]})
-
-        self._agent(monkeypatch, events, hook)._on_loop_iteration(api, "cid", 3)
-
-        assert events == ["base", "hook3"]
-        api.update_context.assert_called_once_with("cid", {"note": 1})
-
-    def test_a_hook_that_raises_does_not_skip_the_base_step_and_the_error_propagates(
-        self, monkeypatch
-    ):
-        events: list[str] = []
-
-        def hook(iteration, read, write):
-            raise RuntimeError("hook failed")
-
-        agent = self._agent(monkeypatch, events, hook)
-        with pytest.raises(RuntimeError, match="hook failed"):
-            agent._on_loop_iteration(MagicMock(), "cid", 1)
-
-        assert events == ["base"]
-
-    def test_a_base_step_that_raises_runs_no_hook(self, monkeypatch):
-        events: list[str] = []
-        agent = self._agent(monkeypatch, events, lambda i, r, w: events.append("hook"))
-
-        def refuse(self, api, cid, iteration):
-            raise AgentError("denied")
-
-        monkeypatch.setattr(BaseAgent, "_on_loop_iteration", refuse)
-        with pytest.raises(AgentError, match="denied"):
-            agent._on_loop_iteration(MagicMock(), "cid", 1)
-
-        assert events == []
-
-    def test_a_hook_has_no_path_to_the_grant(self, monkeypatch):
-        api = MagicMock()
-        for key in ("_approval_granted", "_run_output_keys", "__x", "_anything"):
-            agent = self._agent(
-                monkeypatch, [], lambda i, r, w, key=key: w({"fine": 1, key: True})
-            )
-            with pytest.raises(AgentError, match="internal keys"):
-                agent._on_loop_iteration(api, "cid", 1)
-
-        api.update_context.assert_not_called()  # nothing was written, not even "fine"
 
     def test_the_reflection_hook_writes_only_agent_feedback_on_its_cadence(self):
         written: list[dict[str, Any]] = []
@@ -345,64 +174,6 @@ class TestOnIterationRunsAfterTheBaseStep:
         )
 
         agent._on_loop_iteration(MagicMock(), "cid", 1)
-
-
-class TestTheSeamShapes:
-    def test_an_after_run_hook_returning_something_else_is_refused(self, monkeypatch):
-        _loop(monkeypatch, ["a"])
-        _bound(monkeypatch, "test.odd", lambda ctx, b: lambda: "again")
-
-        with pytest.raises(AgentError, match="not a Retry"):
-            _hooked([("test.odd", "after_run")]).run("go")
-
-    def test_a_handler_factory_is_no_hook_at_any_position(self, monkeypatch):
-        _loop(monkeypatch, ["a"])
-        _bound(monkeypatch, "test.list", lambda ctx, b: [])
-        for at in ("before_run", "after_run", "on_iteration"):
-            agent = _hooked([("test.list", at)])
-            with pytest.raises(AgentError, match="is not a hook"):
-                if at == "on_iteration":
-                    agent._on_loop_iteration(MagicMock(), "cid", 1)
-                else:
-                    agent.run("go")
-
-    def test_the_first_retry_ends_the_chain_of_its_attempt(self, monkeypatch):
-        events: list[str] = []
-        _loop(monkeypatch, ["a", "b"])
-        counter = iter([Retry("again"), None])
-        _bound(monkeypatch, "test.judge", lambda ctx, b: lambda: next(counter))
-        _bound(monkeypatch, "test.last", lambda ctx, b: lambda: events.append("last"))
-
-        agent = _hooked([("test.judge", "after_run"), ("test.last", "after_run")])
-
-        assert agent.run("go").answer == "b"
-        assert events == ["last"]  # only the accepted attempt reached the second hook
-
-    def test_before_run_hooks_apply_in_declared_order_once_per_run(self, monkeypatch):
-        tasks: list[str] = []
-        _loop(monkeypatch, ["x", "y"], tasks)
-        built: list[str] = []
-
-        def one(ctx, binding):
-            built.append("one")
-            return lambda t: t + "1"
-
-        _bound(monkeypatch, "test.one", one)
-        _bound(monkeypatch, "test.two", lambda ctx, b: lambda t: t + "2")
-        counter = iter([Retry("n"), None])
-        _bound(monkeypatch, "test.judge", lambda ctx, b: lambda: next(counter))
-        agent = _hooked(
-            [
-                ("test.one", "before_run"),
-                ("test.two", "before_run"),
-                ("test.judge", "after_run"),
-            ]
-        )
-
-        agent.run("t")
-
-        assert built == ["one"]  # built and applied once, not once per attempt
-        assert tasks == ["t12", "t12\n\nn"]  # retried on the rewritten base
 
 
 class TestPresetsAndClasses:

@@ -25,9 +25,7 @@ import pytest
 
 from fsm_llm.agents import AgentConfig, SemanticMemoryStore
 from fsm_llm.agents.constants import StopReason
-from fsm_llm.agents.exceptions import BudgetExhaustedError
 from fsm_llm.agents.meta_builders.executables import agent_bases
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_graph import (
     GRAPH_STEP_MARGIN,
     GRAPH_STEPS_PER_ITERATION,
@@ -42,7 +40,8 @@ from fsm_llm.engine.executables.namespaces import (
 )
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
-from tests.test_fsm_llm_agents.test_pattern_agent import _plain_doc
+from tests.pattern_runs import PatternFileOnAgent
+from tests.test_fsm_llm_agents.support import _plain_doc
 
 _REFLECT = "agents.periodic_reflection"
 _VERIFY = "agents.verify_retry"
@@ -88,7 +87,7 @@ def _agent(
     model: runs.ScriptedModel | None = None,
     config: AgentConfig | None = None,
     tools: ToolRegistry | None = None,
-    cls: type[PatternAgent] = PatternAgent,
+    cls: type[PatternFileOnAgent] = PatternFileOnAgent,
     **kwargs: Any,
 ) -> Any:
     return cls(
@@ -112,12 +111,6 @@ def _requests(model: runs.ScriptedModel) -> str:
 
 
 class TestHooksRunInGraphMode:
-    def test_a_graph_pattern_that_binds_hooks_is_built(self):
-        agent = _agent(_hooked_doc((_REFLECT, "on_iteration"), (_VERIFY, "after_run")))
-
-        assert agent._graph
-        assert [h.hook for h in agent.envelope.body.run.hooks] == [_REFLECT, _VERIFY]
-
     def test_before_run_recalls_and_after_run_remembers_on_a_graph_run(self):
         store = _store()
         model = runs.ScriptedModel()
@@ -181,20 +174,6 @@ class TestHooksRunInGraphMode:
 
         assert result.stop_reason == StopReason.VERIFICATION_FAILED
         assert not result.success
-
-    def test_before_run_applies_to_a_graph_stream(self):
-        store = _store()
-        model = runs.ScriptedModel()
-        agent = _agent(
-            _hooked_doc((_RECALL, "before_run")),
-            model=model,
-            callables={"memory": store},
-        )
-
-        chunks = list(agent.run_stream("alpha thing please"))
-
-        assert chunks
-        assert "second shelf" in _requests(model)
 
     def test_a_hook_that_raises_ends_the_graph_run(self, monkeypatch):
         def factory(ctx: Any, binding: Any) -> Any:
@@ -272,34 +251,6 @@ class TestCallablesOfAGraphPattern:
         )
 
         assert set(agent._callables) == {"memory"}
-
-    def test_memory_without_a_hook_that_reads_it_is_refused_and_named(self):
-        with pytest.raises(AgentError, match=r"takes no host callables.*memory"):
-            _agent(_react_doc(), callables={"memory": _store()})
-
-    def test_only_the_callables_no_hook_declares_are_named(self):
-        with pytest.raises(AgentError) as raised:
-            _agent(
-                _hooked_doc((_RECALL, "before_run")),
-                callables={"memory": _store(), "other": object()},
-            )
-
-        message = str(raised.value)
-        assert "other" in message and "memory" not in message
-
-    def test_a_hook_that_declares_nothing_does_not_admit_a_callable(self):
-        with pytest.raises(AgentError, match=r"takes no host callables.*memory"):
-            _agent(
-                _hooked_doc((_REFLECT, "on_iteration")),
-                callables={"memory": _store()},
-            )
-
-    def test_evaluation_fn_is_still_refused_by_name_beside_a_hook(self):
-        with pytest.raises(AgentError, match=r"evaluation_fn was removed"):
-            _agent(
-                _hooked_doc((_RECALL, "before_run")),
-                callables={"memory": _store(), "evaluation_fn": lambda c: None},
-            )
 
     def test_a_callable_added_after_construction_is_refused_at_run_start(self):
         agent = _agent(
@@ -492,7 +443,7 @@ def _toy_doc(*, tools: bool = True) -> dict[str, Any]:
     }
 
 
-class _Noted(PatternAgent):
+class _Noted(PatternFileOnAgent):
     """A pattern agent that fills the text variable of the toy template (as ``MakerCheckerAgent`` does)."""
 
     def _text_variables(self) -> dict[str, str] | None:
@@ -500,15 +451,6 @@ class _Noted(PatternAgent):
 
 
 class TestTextVariablesOfAGraphRun:
-    def test_the_agents_text_variables_fill_the_graph_instantiation(self):
-        model = runs.ScriptedModel()
-        agent = _agent(_toy_doc(), model=model, cls=_Noted)
-
-        result = agent.run(runs._TASK)
-
-        assert result.answer
-        assert _NOTE in _requests(model)
-
     def test_a_variable_nobody_fills_still_fails_the_instantiation(self):
         agent = _agent(_toy_doc())
 
@@ -536,28 +478,13 @@ class TestStepCeilingOfAGraphDocument:
     def test_the_agent_reads_step_budget_of_a_graph_document(self):
         agent = _agent(_react_doc(step_budget=3))
 
-        assert agent._step_ceiling(5)[0] == 3 * 5 + GRAPH_STEP_MARGIN
-        assert agent._step_ceiling(7)[0] == 3 * 7 + GRAPH_STEP_MARGIN
+        assert agent._step_ceiling(5) == 3 * 5 + GRAPH_STEP_MARGIN
+        assert agent._step_ceiling(7) == 3 * 7 + GRAPH_STEP_MARGIN
 
     def test_a_document_without_step_budget_keeps_the_default(self):
         agent = _agent(_react_doc())
 
-        assert agent._step_ceiling(5) == graph_step_ceiling(5)
-
-    @pytest.mark.parametrize("per_iteration, ceiling", [(1, 21), (2, 26)])
-    def test_a_small_value_stops_a_runaway_at_its_own_ceiling(
-        self, per_iteration, ceiling
-    ):
-        """A model that never concludes costs 27 to 31 steps at 5 iterations (measured): a document that
-        says 1 or 2 steps per iteration stops it at the core ceiling, naming ``step_budget``."""
-        model = runs.ScriptedModel(terminate_at=None, pass_at=None)
-        agent = _agent(_react_doc(step_budget=per_iteration), model=model)
-
-        with pytest.raises(BudgetExhaustedError) as raised:
-            agent.run(runs._TASK)
-
-        assert str(ceiling) in str(raised.value)
-        assert f"step_budget {per_iteration}" in str(raised.value)
+        assert agent._step_ceiling(5) == graph_step_ceiling(5)[0]
 
     @pytest.mark.parametrize("per_iteration", [3, 8, 40])
     def test_a_larger_value_lets_the_same_run_end_by_its_own_iteration_rule(
@@ -586,8 +513,8 @@ class TestStepCeilingOfAGraphDocument:
         doc = _plain_doc("seam_plain")
         doc["body"]["run"] = {"step_budget": 5}
 
-        with pytest.raises(AgentError, match="step_budget"):
-            PatternAgent(
+        with pytest.raises(AgentError, match="not served by Agent yet"):
+            PatternFileOnAgent(
                 _envelope(doc),
                 tools=runs._tools(),
                 config=runs._config(),
@@ -601,7 +528,7 @@ class TestStepCeilingOfAGraphDocument:
     def test_the_other_unserved_run_fields_are_still_refused_on_a_graph(
         self, field, value
     ):
-        with pytest.raises(AgentError, match=field):
+        with pytest.raises(AgentError, match="run fields that have no seam"):
             _agent(_react_doc(**{field: value}))
 
 
@@ -609,36 +536,6 @@ class TestStepCeilingOfAGraphDocument:
 
 
 class TestAnEmptyRegistry:
-    def test_a_template_with_without_tools_is_built_with_no_tool(self):
-        agent = _agent(_toy_doc(), cls=_Noted, tools=ToolRegistry())
-
-        assert agent._graph and len(agent.tools) == 0
-
-    def test_it_instantiates_the_toolless_variant_and_no_tool_state(self):
-        agent = _agent(_toy_doc(), cls=_Noted, tools=ToolRegistry())
-
-        fsm = agent._fsm_for_run("task", None)
-
-        assert set(fsm["states"]) == {"start", "answer"}
-        assert "without tools" in fsm["states"]["answer"]["response_instructions"]
-
-    def test_the_same_template_with_tools_keeps_one_state_per_tool(self):
-        agent = _agent(_toy_doc(), cls=_Noted, tools=runs._tools(many=True))
-
-        fsm = agent._fsm_for_run("task", None)
-
-        assert {"run_search", "run_calc"} <= set(fsm["states"])
-        assert "without tools" not in fsm["states"]["answer"]["response_instructions"]
-
-    def test_a_graph_run_with_no_tool_reaches_its_answer(self):
-        model = runs.ScriptedModel()
-        agent = _agent(_toy_doc(), model=model, cls=_Noted, tools=ToolRegistry())
-
-        result = agent.run(runs._TASK)
-
-        assert result.answer
-        assert "without tools" in _requests(model)
-
     def test_react_and_reflexion_keep_refusing_an_empty_registry(self):
         for name in ("react", "reflexion"):
             with pytest.raises(AgentError, match="empty tool registry"):

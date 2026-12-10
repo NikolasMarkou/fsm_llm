@@ -18,7 +18,6 @@ import pytest
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.pattern_primitives import (
@@ -36,7 +35,7 @@ from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_plan_execute_fsm
-from tests.pattern_runs import PlanExecuteOnAgent
+from tests.pattern_runs import PatternFileOnAgent, PlanExecuteOnAgent
 
 
 class _Model(runs.ScriptedModel):
@@ -228,7 +227,7 @@ class TestTheFsmOfARun:
 
     def test_the_variant_is_derived_never_an_option(self):
         with pytest.raises(AgentError, match="without_tools"):
-            PatternAgent(
+            PatternFileOnAgent(
                 pf.load_envelope("plan_execute"), options={"without_tools": False}
             )
 

@@ -13,10 +13,10 @@ Interface contract:
 
 - ``applied_primitives(envelope) -> tuple[str, ...]``: the private primitives a ``call`` or ``parallel``
   state of the file names as a literal ``target`` (``()`` for every other file). Pure, never raises. None of them
-  asks an approval, so ``PatternAgent`` refuses a ``HumanInTheLoop`` for such a file, and none can name a
+  asks an approval, so ``Agent`` refuses a ``HumanInTheLoop`` for such a file, and none can name a
   tool of the agent's registry (the run's ``API`` gets the private one alone).
 - ``runs_tools(names) -> bool``: whether one of those primitives runs the agent's tools, with NO approval
-  path (``PatternAgent`` then refuses a flagged tool). The delegation does not: it runs the host's callable.
+  path (``Agent`` then refuses a flagged tool). The delegation does not: it runs the host's callable.
 - ``primitive_callables(envelope) -> frozenset[str]``: the ``callables=`` names their bodies read.
 - ``plan_step_ceiling(max_iterations, max_replans) -> (ceiling, formula)``: the core step ceiling of a
   file that applies ``CHECK_TOOL``.
@@ -80,7 +80,6 @@ from fsm_llm.tools.models import handler_tool
 
 if TYPE_CHECKING:
     from .agent import Agent
-    from .pattern_agent import PatternAgent
 
 __all__ = [
     "ADAPT_TOOL",
@@ -144,17 +143,17 @@ class _Primitive(NamedTuple):
     beside_tools: bool = False
 
 
-def _tools_of(agent: PatternAgent, name: str) -> ToolRegistry:
+def _tools_of(agent: Agent, name: str) -> ToolRegistry:
     if agent.tools is None:
         raise AgentError(f"{name} needs the run's tools and the agent has none")
     return agent.tools
 
 
-def _bind_plan(agent: PatternAgent) -> _Body:
+def _bind_plan(agent: Agent) -> _Body:
     return partial(execute_plans, tools=_tools_of(agent, PLAN_TOOL))
 
 
-def _bind_check(agent: PatternAgent) -> _Body:
+def _bind_check(agent: Agent) -> _Body:
     # 0 is a real setting (no replans); a negative cap is refused
     cap = require_int_limit(
         "max_replans",
@@ -169,7 +168,7 @@ def _bind_check(agent: PatternAgent) -> _Body:
     )
 
 
-def _bind_delegate(agent: PatternAgent) -> _Body:
+def _bind_delegate(agent: Agent) -> _Body:
     return partial(
         delegate_to_workers,
         worker_factory=agent._callables.get("worker_factory"),
@@ -182,7 +181,7 @@ def _bind_delegate(agent: PatternAgent) -> _Body:
     )
 
 
-def _bind_adapt(agent: PatternAgent) -> _Body:
+def _bind_adapt(agent: Agent) -> _Body:
     return partial(
         adapt_subtasks,
         run_subtask=partial(sub_run, agent),
@@ -191,7 +190,7 @@ def _bind_adapt(agent: PatternAgent) -> _Body:
     )
 
 
-def _bind_sample(agent: PatternAgent) -> _Body:
+def _bind_sample(agent: Agent) -> _Body:
     scope = {} if agent._scope is None else agent._scope
     return partial(
         take_sample,
@@ -209,18 +208,18 @@ def _bind_sample(agent: PatternAgent) -> _Body:
     )
 
 
-def _bind_vote(agent: PatternAgent) -> _Body:
+def _bind_vote(agent: Agent) -> _Body:
     return partial(tally, aggregate=agent._callables.get("aggregation_fn"))
 
 
-def _parser(agent: PatternAgent) -> Callable[[str], Any] | None:
+def _parser(agent: Agent) -> Callable[[str], Any] | None:
     """The output schema parser of a run, ``None`` with no schema (no repair is then flagged)."""
     if agent.config.output_schema is None:
         return None
     return agent._callables.get("parse_structured")
 
 
-def _bind_native_turn(agent: PatternAgent) -> _Body:
+def _bind_native_turn(agent: Agent) -> _Body:
     return partial(
         run_turn,
         tools=_tools_of(agent, NATIVE_TURN_TOOL),
@@ -497,7 +496,7 @@ def primitive_writes(envelope: PatternEnvelope) -> frozenset[str]:
 # target, not on the pattern id: a preset or a host's copy of the graph needs the tool too.
 # See decisions.md D-005.
 def primitive_registry(
-    agent: PatternAgent | Agent, *, timeout_seconds: float | None = None
+    agent: Agent, *, timeout_seconds: float | None = None
 ) -> ToolRegistry:
     """A new registry of the private primitives of *agent*'s file (see the module text)."""
     names = applied_primitives(agent.envelope)

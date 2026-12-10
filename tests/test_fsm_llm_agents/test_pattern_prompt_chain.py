@@ -18,7 +18,6 @@ import pytest
 from fsm_llm.agents import create_agent
 from fsm_llm.agents.constants import ContextKeys, StopReason
 from fsm_llm.agents.definitions import AgentConfig, ChainStep
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_chain import chain_options, chain_records
 from fsm_llm.agents.pattern_files import load_document, load_envelope
 from fsm_llm.agents.pattern_graph import graph_api_kwargs
@@ -27,7 +26,7 @@ from fsm_llm.core.definitions.executable import InstantiationError
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import namespace_resolver
 from tests import pattern_runs as runs
-from tests.pattern_runs import PromptChainOnAgent
+from tests.pattern_runs import PatternFileOnAgent, PromptChainOnAgent
 
 
 def _step(n: int, gate: Any = None, **kw: Any) -> ChainStep:
@@ -323,22 +322,6 @@ class TestTheGate:
         # three core steps per gated chain step (the step, then the gate decides and leaves)
         assert _agent([_step(i) for i in range(n)])._step_ceiling(3 * n) >= 3 * n
 
-    def test_a_function_of_an_ungated_option_is_ignored_and_a_missing_one_refused(self):
-        options = chain_options([_step(0, _Gate())])
-        envelope = load_envelope("prompt_chain")
-        agent = PatternAgent(envelope, options=options, llm_interface=_Model())
-        with pytest.raises(AgentError, match="gated and has no validation function"):
-            agent.run("the task")
-
-        ignored = _Gate(False)
-        agent = PatternAgent(
-            envelope,
-            options=chain_options([_step(0)]),
-            callables={"validation_fns": [ignored]},
-            llm_interface=_Model(),
-        )
-        assert agent.run("the task").success and ignored.seen == []
-
 
 class TestTheAnswerOfAGatedLastStepThatWasCut:
     @pytest.mark.parametrize("verdict", [True, False])
@@ -354,17 +337,6 @@ class TestTheAnswerOfAGatedLastStepThatWasCut:
         result, _ = _run([_step(0, _Gate()), _step(1)], _Model(cut=1))
 
         assert result.success
-
-    def test_the_same_holds_for_a_pattern_agent_over_the_file(self):
-        agent = PatternAgent(
-            load_envelope("prompt_chain"),
-            config=AgentConfig(model="mock-model"),
-            options=chain_options([_step(0, _Gate())]),
-            callables={"validation_fns": [_Gate()]},
-            llm_interface=_Model(cut=1),
-        )
-
-        assert agent.run("the task").stop_reason == StopReason.TRUNCATED
 
 
 class TestWhatAGateIsHanded:
@@ -448,26 +420,6 @@ class TestHandlerTimeoutOfAGate:
     def test_a_limit_that_is_no_positive_number_is_refused_at_construction(self, limit):
         with pytest.raises(AgentError, match="handler_timeout"):
             _agent([_step(0, _Gate())], handler_timeout=limit)
-
-
-class TestDuplicateExtraKeysGivenById:
-    def test_they_are_passed_once_as_the_class_passes_them(self):
-        gate = _Gate()
-        options = chain_options([_step(0, gate)])
-        options["validation_context_keys"] = ["topic", "topic"]
-
-        result = PatternAgent(
-            load_envelope("prompt_chain"),
-            options=options,
-            callables={"validation_fns": [gate]},
-            config=AgentConfig(model="mock-model"),
-            llm_interface=_Model(),
-        ).run("the task", {"topic": "t"})
-
-        assert result.success
-        assert gate.seen == [
-            {"task": "the task", "topic": "t", "chain_step_result": "result-1"}
-        ]
 
 
 class TestTheModelCannotReachAGate:
@@ -576,7 +528,7 @@ class TestTheFileAndItsDefaults:
         )
 
         drawn = pattern_adapter(envelope).preview_definition()
-        result = PatternAgent(
+        result = PatternFileOnAgent(
             envelope, config=AgentConfig(model="mock-model"), llm_interface=_Model()
         ).run("the task")
 

@@ -23,7 +23,7 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
-from tests.pattern_runs import ScriptedModel, graph_agent, graph_doc
+from tests.pattern_runs import PatternFileOnAgent, ScriptedModel, graph_agent, graph_doc
 
 _FORGED = {
     ContextKeys.FINAL_ANSWER: "PWNED",
@@ -938,11 +938,10 @@ class TestThePlainPresetsOnAgent:
     def test_the_requests_and_the_outcome_equal_those_of_the_class_path(
         self, name: str
     ) -> None:
-        from fsm_llm.agents.pattern_agent import PatternAgent
         from fsm_llm.agents.pattern_files import load_envelope
 
         old_requests, old = self._run(
-            lambda tools, m: PatternAgent(
+            lambda tools, m: PatternFileOnAgent(
                 load_envelope(name), tools=tools, llm_interface=m
             )
         )

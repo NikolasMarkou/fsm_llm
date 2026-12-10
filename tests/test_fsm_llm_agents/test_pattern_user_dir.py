@@ -78,7 +78,7 @@ class TestAUserFileThroughCreateAgent:
 
     def test_the_agent_runs_a_tool_loop_end_to_end(self):
         executions: list[str] = []
-        from tests.test_fsm_llm_agents.test_pattern_agent import _counting_registry
+        from tests.test_fsm_llm_agents.support import _counting_registry
 
         registry = _registry(_loop_doc())
         agent = _make(

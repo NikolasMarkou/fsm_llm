@@ -461,8 +461,8 @@ def applies_position_tool(envelope: PatternEnvelope) -> bool:
 # decisions.md D-002.
 # DECISION plan-2026-12-08T020008-45124f77/D-003
 # Keyed on the call target, not on the id or the class: a host's own copy of the graph with its texts
-# written in, run by `PatternAgent`, needs the tool too (the shipped file itself runs only through
-# `DebateAgent`, which fills its variables). The given registry is copied: do NOT register into it.
+# written in, run by an `Agent`, needs the tool too (the shipped file runs through `Agent("debate")`,
+# which fills its variables). The given registry is copied: do NOT register into it.
 # See decisions.md D-003.
 def with_position_tool(
     envelope: PatternEnvelope, registry: ToolRegistry | None

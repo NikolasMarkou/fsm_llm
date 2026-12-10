@@ -24,7 +24,6 @@ from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.prompts import build_debate_field_instructions
 from fsm_llm.core.definitions import AgentError, FieldExtractionResponse
@@ -37,7 +36,7 @@ from fsm_llm.runtime import EventLog
 from fsm_llm.tools import ToolDefinition, ToolRegistry
 from tests import pattern_runs as runs
 from tests.pattern_fsms import build_debate_fsm
-from tests.pattern_runs import DebateOnAgent
+from tests.pattern_runs import DebateOnAgent, PatternFileOnAgent
 from tests.wave2_frozen import WaveModel
 
 #: The class the run rows build: the fixture ``debate_class`` sets it to the class and then to ``Agent``
@@ -206,7 +205,7 @@ class TestDebateIsAPatternAgent:
         assert set(envelope.body.variants) == set()
         assert "approval" not in envelope.body.options_schema.properties
         with pytest.raises(AgentError, match="approval"):
-            PatternAgent(envelope, options={"approval": True})
+            PatternFileOnAgent(envelope, options={"approval": True})
 
 
 class TestTheFileBindsNoHandler:
@@ -600,7 +599,7 @@ class TestThePrimitiveIsPrivate:
         )
 
     def test_a_preset_of_the_file_run_by_the_generic_agent_gets_it_too(self):
-        agent = PatternAgent(
+        agent = PatternFileOnAgent(
             pf.load_envelope("debate"),
             config=runs._config(),
             llm_interface=runs.ScriptedModel(),

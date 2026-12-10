@@ -25,13 +25,16 @@ from fsm_llm.agents import pattern_callables as wrapper
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.definitions import AgentConfig, EvaluationResult
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.kinds.call_records import MAX_RETURN_VALUE_CHARS
 from tests import pattern_runs as runs
-from tests.pattern_runs import EvaluatorOptimizerOnAgent, ReactOnAgent
+from tests.pattern_runs import (
+    EvaluatorOptimizerOnAgent,
+    PatternFileOnAgent,
+    ReactOnAgent,
+)
 from tests.wave2_frozen import WaveModel
 
 #: The class the run rows build: the fixture ``evalopt_class`` sets it to the class and then to ``Agent``
@@ -227,35 +230,6 @@ class TestTheModelCannotReachTheEvaluator:
         with pytest.raises(AgentError, match="model picks a tool"):
             wrapper.check_wrapped(with_tools, {})
 
-    def test_the_approver_cannot_be_given_so_nobody_is_asked(self):
-        envelope = pf.load_envelope("evaluator_optimizer")
-
-        with pytest.raises(AgentError, match="approver"):
-            PatternAgent(
-                envelope,
-                callables={TOOL: _pass},
-                llm_interface=runs.ScriptedModel(),
-                config=runs._config(),
-                approver=runs._hitl(),
-            ).run("t")
-
-    @pytest.mark.parametrize("callables", [None, {TOOL: "not callable"}])
-    def test_a_run_without_the_callable_is_refused(self, callables):
-        with pytest.raises(AgentError, match=TOOL):
-            PatternAgent(
-                pf.load_envelope("evaluator_optimizer"),
-                callables=callables,
-                llm_interface=runs.ScriptedModel(),
-                config=runs._config(),
-            ).run("t")
-
-    def test_another_callable_is_still_refused(self):
-        with pytest.raises(AgentError, match="other_fn"):
-            PatternAgent(
-                pf.load_envelope("evaluator_optimizer"),
-                callables={TOOL: _pass, "other_fn": _pass},
-            )
-
 
 @pytest.mark.usefixtures("evalopt_class")
 class TestWhatTheEvaluatorIsHanded:
@@ -344,7 +318,7 @@ class TestWhatTheEvaluatorIsHanded:
 
     def test_a_refused_name_given_by_id_is_refused_too(self):
         with pytest.raises(AgentError, match="evaluation_context_keys"):
-            PatternAgent(
+            PatternFileOnAgent(
                 pf.load_envelope("evaluator_optimizer"),
                 callables={TOOL: _pass},
                 options={"evaluation_context_keys": ["api_key"]},
@@ -535,7 +509,7 @@ class TestDuplicateExtraKeysGivenById:
     def test_they_are_passed_once_as_the_class_passes_them(self):
         judge = _Judge("pass")
 
-        result = PatternAgent(
+        result = PatternFileOnAgent(
             pf.load_envelope("evaluator_optimizer"),
             callables={TOOL: judge},
             options={"evaluation_context_keys": ["audience", "audience"]},

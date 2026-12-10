@@ -14,7 +14,7 @@ Interface contract:
 - ``workflow_targets(registry, only=())`` and ``agent_bases(registry, only=())`` return tuples of
   ``Target`` from an ``ExecutableRegistry``: executables that need no callables, take one text
   input (a base: ``task``, and every variable its file declares is one a standalone
-  ``PatternAgent`` fills, ``DERIVED_VARIABLES``) and are neither conversational nor on the deny
+  ``Agent`` fills, ``DERIVED_VARIABLES``) and are neither conversational nor on the deny
   list. A non-empty ``only`` keeps those ids and raises ``ValueError`` for one that does not
   qualify.
 - ``bases_lookup(registry)``: the ``bases=`` argument of ``load_executable`` (file patterns).
@@ -127,7 +127,7 @@ def agent_bases(
     for e in registry.list(kind="pattern"):
         envelope = getattr(e, "envelope", None)
         # DECISION plan-2026-11-28T175224-276ef57a/D-040
-        # A preset runs as a standalone `PatternAgent`, which fills only DERIVED_VARIABLES: a base
+        # A preset runs as a standalone `Agent`, which fills only DERIVED_VARIABLES: a base
         # that declares any other variable (`debate`: six texts only `DebateAgent` fills) built
         # valid, saved, loaded and then raised `InstantiationError` on every run (9b, 3 of 3).
         # Do NOT offer a base on the strength of V1 to V7 alone (they cannot see it) and do NOT

@@ -165,7 +165,7 @@ class TestParallelReactConcurrentRuns:
     graph run keeps no per-run state on the agent (plan e2f26d0e step 10.2: no limiter object is left to share)."""
 
     def test_two_concurrent_runs_on_one_instance_stay_apart(self, monkeypatch):
-        import fsm_llm.agents.pattern_agent as pattern_agent_module
+        import fsm_llm.agents.agent as pattern_agent_module
 
         registry = ToolRegistry()
         registry.register_function(
@@ -181,13 +181,13 @@ class TestParallelReactConcurrentRuns:
         )  # the first pydantic validation is not thread safe on first use
 
         barrier = threading.Barrier(2, timeout=10)
-        original = pattern_agent_module.graph_fsm
+        original = pattern_agent_module.graph_definition
 
         def meeting(*args, **kwargs):
             barrier.wait()  # both runs hold their own FSM before either goes on
             return original(*args, **kwargs)
 
-        monkeypatch.setattr(pattern_agent_module, "graph_fsm", meeting)
+        monkeypatch.setattr(pattern_agent_module, "graph_definition", meeting)
         results: dict[str, object] = {}
 
         def _run(key: str, task: str) -> None:
@@ -214,7 +214,7 @@ class TestGraphReactAgentConcurrentRuns:
     that a graph run registers no handler to isolate)."""
 
     def test_two_concurrent_runs_on_one_instance_stay_apart(self, monkeypatch):
-        import fsm_llm.agents.pattern_agent as pattern_agent_module
+        import fsm_llm.agents.agent as pattern_agent_module
 
         calls: list[str] = []
         lock = threading.Lock()
@@ -237,13 +237,13 @@ class TestGraphReactAgentConcurrentRuns:
         calls.clear()
 
         barrier = threading.Barrier(2, timeout=10)
-        original = pattern_agent_module.graph_fsm
+        original = pattern_agent_module.graph_definition
 
         def meeting(*args, **kwargs):
             barrier.wait()  # both runs hold their own FSM before either goes on
             return original(*args, **kwargs)
 
-        monkeypatch.setattr(pattern_agent_module, "graph_fsm", meeting)
+        monkeypatch.setattr(pattern_agent_module, "graph_definition", meeting)
         results: dict[str, object] = {}
 
         def _run(key: str, task: str) -> None:

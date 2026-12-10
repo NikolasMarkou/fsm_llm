@@ -35,7 +35,6 @@ from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import Defaults
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.verify.executable import load_executable
@@ -46,7 +45,11 @@ from tests import graph_differences as diff
 from tests import pattern_runs as runs
 from tests import preset_handler_rows as phr
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
-from tests.pattern_runs import AutoMemoryOnAgent, VerifiedReactOnAgent
+from tests.pattern_runs import (
+    AutoMemoryOnAgent,
+    PatternFileOnAgent,
+    VerifiedReactOnAgent,
+)
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 PRESETS = (
@@ -133,7 +136,7 @@ class TestThePresetDocuments:
     def test_the_plain_presets_still_apply_their_defaults_to_the_config(
         self, name, temperature, cap
     ):
-        agent = PatternAgent(
+        agent = PatternFileOnAgent(
             pf.load_envelope(name), runs._tools(), llm_interface=runs.ScriptedModel()
         )
 
@@ -145,7 +148,7 @@ class TestThePresetDocuments:
     @pytest.mark.parametrize("name", sorted(HOOK_PRESETS))
     def test_a_standalone_hook_preset_keeps_the_cap_of_the_config_default(self, name):
         """Re-based on ``react`` (default 5) a file that names no ``max_iterations`` would have halved its cap."""
-        agent = PatternAgent(
+        agent = PatternFileOnAgent(
             pf.load_envelope(name), runs._tools(), llm_interface=runs.ScriptedModel()
         )
 
@@ -339,13 +342,13 @@ class TestADeviationIsNamed:
 
     def test_the_name_of_a_preset_run_is_the_id_of_the_preset(self):
         for name in ("code-review", "verified_react", "auto_memory"):
-            agent = PatternAgent(
+            agent = PatternFileOnAgent(
                 pf.load_envelope(name),
                 runs._tools(),
                 llm_interface=runs.ScriptedModel(),
             )
             # the handler base said "react" through its run block; the graph react says nothing
-            assert agent._agent_type == name
+            assert agent.envelope.id == name
 
     def test_the_respond_tool_of_auto_memory_is_one_more_target_of_the_call_state(self):
         agent = AutoMemoryOnAgent(

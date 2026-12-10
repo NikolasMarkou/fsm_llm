@@ -13,14 +13,18 @@ import pytest
 
 from fsm_llm import RoleCatalog
 from fsm_llm.agents import AgentConfig, ToolDefinition, ToolRegistry
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.agents.semantic_memory import SemanticMemoryStore
 from fsm_llm.agents.tool_registries import CachingToolRegistry
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import hash_embed
 from fsm_llm.tools import ToolCall, ToolResult, smart_truncate
-from tests.pattern_runs import ReactOnAgent, ReflexionOnAgent, ScriptedModel
+from tests.pattern_runs import (
+    PatternFileOnAgent,
+    ReactOnAgent,
+    ReflexionOnAgent,
+    ScriptedModel,
+)
 
 _LIMIT = 2000
 _MARK = "| Result: "
@@ -133,7 +137,7 @@ def test_a_preset_shows_a_large_dict_cut(preset):
     if preset == "auto_memory":
         memory = SemanticMemoryStore(embed_fn=hash_embed)
         kwargs["callables"] = {"memory": memory}
-    agent = PatternAgent(
+    agent = PatternFileOnAgent(
         load_envelope(preset),
         _registry(_returning(value)),
         llm_interface=ScriptedModel(),
@@ -150,7 +154,7 @@ def test_the_verifier_reads_the_text_not_the_raw_value():
         return True
 
     value = _SHAPES["dict_9000"]
-    PatternAgent(
+    PatternFileOnAgent(
         load_envelope("verified_react"),
         _registry(_returning(value)),
         config=_config(verification_fn=verify),

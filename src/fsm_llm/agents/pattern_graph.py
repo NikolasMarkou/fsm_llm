@@ -1,10 +1,10 @@
-"""Graph mode of ``PatternAgent``: a handler-free pattern run on the standard run.
+"""Graph mode of ``Agent``: a handler-free pattern run on the one engine body.
 
 A ``pattern`` document whose ``body.fsm`` is a TEMPLATE (a ``template`` header,
 ``core.definitions.expand``) or that applies a private primitive is a GRAPH pattern: the whole loop
-is states, edges, ``set`` and ``call`` states of one graph. ``PatternAgent`` runs it on
-``BaseAgent._standard_run`` (stream, hooks, cancel token, ``initial_context``, the final context and
-the ``AgentResult`` assembly are the standard ones) and this module holds what such a run adds:
+is states, edges, ``set`` and ``call`` states of one graph. ``Agent`` runs it through ``FsmInstance.arun``
+(hooks, cancel token, ``initial_context``, the final context and the ``RunResult`` assembly are the standard
+ones) and this module holds what such a run adds:
 
 - Detection (``is_graph_pattern``). Any other pattern body is a plain FSM run as it stands: no tools
   or approver reach its ``API``.
@@ -12,7 +12,7 @@ the ``AgentResult`` assembly are the standard ones) and this module holds what s
   seam). The engine asks the approver ONCE per flagged call, after the turn committed, and mints the
   digest-bound grant itself (``engine/api/primitive_approval.py``); no agent code asks, so the human
   is never asked twice.
-- The FSM of a run (``graph_fsm``) is ``pattern_fsm`` over the options the agent derives: ``tools``
+- The FSM of a run (``graph_definition`` over ``graph_options``) is ``pattern_fsm`` over the options the agent derives: ``tools``
   (``pattern_tools.tool_options``), ``max_iterations`` (the config's), ``max_reflections`` and
   ``context_keys`` (the lead keys of the file, then the caller's); the ``approval`` variant is
   chosen under the agent's one predicate (``BaseAgent._hitl_active``), never from an option.
@@ -40,7 +40,7 @@ Interface contract:
   ``roles=`` catalog is copied with the private or shown registry in place of its own.
   ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (one value
   would silently beat the other, and a swapped approver is a security hole).
-- ``graph_fsm(agent, task, initial_context) -> dict``: the FSM of one run.
+- ``graph_definition(...) -> dict``: the FSM of one run (the contract is at the function).
 - ``cut_observations(api, conversation_id)``: each recorded observation longer than
   ``Defaults.MAX_OBSERVATION_LENGTH`` is cut with ``smart_truncate`` (a graph builds the entry by an
   expression, which cannot cut) and only the last ``Defaults.MAX_OBSERVATIONS`` entries are kept. In
@@ -53,7 +53,7 @@ Interface contract:
   argument values) runs, and a refused repeat of a call that already ran keeps none. An entry names
   key names only, so it stays while another call of the same names was refused and never ran. It
   reads the states ``tool_ran`` and ``call_failed`` of the shipped graphs; a run without
-  ``PatternAgent`` keeps every entry. No grant and no ask is read or written.
+  ``Agent`` keeps every entry. No grant and no ask is read or written.
 - ``graph_run_output_keys(envelope) -> frozenset[str]``: the keys the graph writes for itself (the
   document's ``handler_only_keys``, the ``call_result`` and ``parallel_result`` records and what a private primitive writes).
   A caller's ``initial_context`` may not seed them (dropped with a WARNING): a forged
@@ -74,10 +74,10 @@ Interface contract:
   bound run hook (``run_hooks.hooks.HOOK_CALLABLES``), such as an ``evaluation_fn`` given to
   ``reflexion``: a graph holds no callable.
 
-Not refused: run hooks (``PatternAgent.run`` is their one seam, with the write guard of
-``PatternAgent._hook_write``; a model-origin document binds none) and structured output
+Not refused: run hooks (``Agent.arun`` is their one seam, with the write guard of
+``run_hooks.drive``; a model-origin document binds none) and structured output
 (``config.output_schema`` is the response format of the context and its field names are the derived
-option ``schema_field_names``). The agent's text variables (``PatternAgent._text_variables``) fill
+option ``schema_field_names``). The agent's text variables (``Agent._texts``) fill
 the instantiation after the derived ones. A run with no tools is refused at construction unless the
 template declares the ``without_tools`` variant.
 """
@@ -88,9 +88,9 @@ import copy
 import hashlib
 import json
 from collections.abc import Callable, Collection, Mapping
-from typing import TYPE_CHECKING, Any, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from fsm_llm.agents.base import caller_prompt_keys, pattern_run_output_keys
+from fsm_llm.agents.base import caller_prompt_keys
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.pattern_callables import (
     GATE_CALLABLES,
@@ -113,7 +113,7 @@ from fsm_llm.agents.pattern_primitives import (
 )
 from fsm_llm.agents.pattern_tools import ShownResults, records_results
 from fsm_llm.agents.run_hooks.hooks import hook_callables
-from fsm_llm.agents.tools import has_tools, refuse_execute_without_gated
+from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
     DEFAULT_CALL_RESULT_KEY,
@@ -126,11 +126,6 @@ from fsm_llm.tools import ToolRegistry, smart_truncate
 
 if TYPE_CHECKING:
     from .agent import Agent
-    from .pattern_agent import PatternAgent
-
-    #: What the graph helpers read of a runner: the attributes the two share (``tools``, ``hitl``, ``envelope``,
-    #: ``config``, ``_options``, ``_callables``, ``_scope``, ``_api_kwargs``).
-    PatternRunner: TypeAlias = PatternAgent | Agent
 
 __all__ = [
     "CARRIED_CUT_OFF",
@@ -142,7 +137,6 @@ __all__ = [
     "cut_observations",
     "graph_api_kwargs",
     "graph_definition",
-    "graph_fsm",
     "graph_options",
     "graph_run_output_keys",
     "graph_step_ceiling",
@@ -197,7 +191,7 @@ def graph_step_ceiling(
     )
 
 
-def graph_api_kwargs(agent: PatternRunner) -> dict[str, Any]:
+def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
     """The ``tools`` and ``approver`` a graph run hands to its ``API`` (see the module text)."""
     if clash := sorted({"tools", "approver"} & set(agent._api_kwargs)):
         raise AgentError(
@@ -240,7 +234,7 @@ def graph_api_kwargs(agent: PatternRunner) -> dict[str, Any]:
     return out
 
 
-def _refuse_beside_position_tool(agent: PatternRunner) -> None:
+def _refuse_beside_position_tool(agent: Agent) -> None:
     """``AgentError`` for a host approver or catalog tools on a graph that brings its own tool."""
     # Said here, before the generic keyword refusal of `graph_api_kwargs` and the engine's
     # two-registries `ValueError`: both name `tools=` and `hitl=`, which such an agent refuses.
@@ -258,9 +252,9 @@ def _refuse_beside_position_tool(agent: PatternRunner) -> None:
         )
 
 
-def refuse_unsupported(agent: PatternRunner) -> None:
+def refuse_unsupported(agent: Agent) -> None:
     """Raise ``AgentError`` for what a graph run has no form for (see the module text)."""
-    # The run hooks are not refused (plan 791517ca step 2, D1): they run in `PatternAgent.run` around the
+    # The run hooks are not refused (plan 791517ca step 2, D1): they run in `Agent.arun` around the
     # standard run. What a graph still holds no form for is a host
     # object nobody declared: the one a bound hook reads (`memory`) is the exception.
     check_wrapped(agent.envelope, agent._options)
@@ -430,7 +424,7 @@ def graph_upkeep(
 ) -> Callable[[str, int], None]:
     """The before-step upkeep of one graph run of ``agents.agent.Agent``: one ``hook(conversation_id, step)``.
 
-    Contract: the work ``PatternAgent._before_step_hook`` does in graph mode, in its order, for the
+    Contract: the work the before-step hook of a graph run does, in its order, for the
     parts a file asks for. A file that records tool results (``records_results``) gets
     ``cut_observations``, and ``refusal_keeper`` when *hitl* is given; a file that applies private
     primitives gets ``drop_record_value`` and the run-ending error of a critical primitive
@@ -470,7 +464,7 @@ def graph_options(
 ) -> dict[str, Any]:
     """The caller's resolved *options* plus the run's own ``max_iterations`` and ``max_reflections``.
 
-    Contract (callers: ``graph_fsm`` and ``agents.agent.Agent``): *envelope* is a graph pattern,
+    Contract (caller: ``agents.agent.Agent``): *envelope* is a graph pattern,
     *options* its resolved options, *max_iterations* the run's limit; returns a new dict, raises
     ``AgentError`` for a bad extra-keys option (``check_wrapped``).
     """
@@ -500,7 +494,7 @@ def graph_definition(
 ) -> dict[str, Any]:
     """The instantiated FSM of one graph run: ``pattern_fsm`` over the options a run derives.
 
-    Contract (callers: ``graph_fsm`` and ``agents.agent.Agent``): *options* are the output of
+    Contract (caller: ``agents.agent.Agent``): *options* are the output of
     ``graph_options``; *approval* selects the ``approval`` variant (the caller's one HITL predicate);
     *hidden* are the keys left out of the field prompt keys; *text_variables* are the agent's own
     texts, merged after the derived ones. Returns the FSM dict; raises ``AgentError``.
@@ -518,33 +512,4 @@ def graph_definition(
         output_schema=output_schema,
         context_keys=caller_prompt_keys(initial_context, hidden),
         variables=variables,
-    )
-
-
-def graph_fsm(
-    agent: PatternAgent, task: str, initial_context: dict[str, Any] | None
-) -> dict[str, Any]:
-    """The instantiated FSM of one graph run: ``pattern_fsm`` over the options the agent derives."""
-    refuse_unsupported(agent)
-    # The engine passes ``gated=True`` to the registry for a call the approver granted: a registry whose
-    # ``execute`` cannot take it is refused here, before any model call (an old override failed deep in
-    # the first approved call otherwise).
-    # a private primitive calls `execute(call)` with no grant: nothing passes `gated=` to the registry
-    if not applied_primitives(agent.envelope):
-        refuse_execute_without_gated(agent.tools)
-    envelope = agent.envelope
-    hidden = graph_run_output_keys(envelope)
-    if applied_primitives(envelope):
-        # the pattern's own outputs stay out of the field prompt keys
-        hidden |= pattern_run_output_keys(agent)
-    return graph_definition(
-        envelope,
-        tools=agent.tools,
-        approval=agent._hitl_active,
-        options=graph_options(envelope, agent._options, agent.config.max_iterations),
-        output_schema=agent.config.output_schema,
-        task=task,
-        initial_context=initial_context,
-        hidden=hidden,
-        text_variables=agent._text_variables(),
     )

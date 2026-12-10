@@ -17,7 +17,6 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.core.definitions import FSMDefinition, definition_digest
 from fsm_llm.core.definitions.executable import (
@@ -46,6 +45,7 @@ from fsm_llm.core.verify.executable_pattern import (
 )
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 from fsm_llm.testing import ScriptedLLM
+from tests.pattern_runs import PatternFileOnAgent
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -834,7 +834,7 @@ class TestAgentBuildsTheDefinitionOnly:
         }  # no registry: the agent builds the FSM and nothing else
         doc["variables"] = []
         doc["body"]["fsm"]["states"]["start"]["response_instructions"] = "Pick one."
-        agent = PatternAgent(
+        agent = PatternFileOnAgent(
             _envelope(doc), options={"picks": ["p"]}, llm_interface=double
         )
         body = agent._fsm_for_run("a task", None)

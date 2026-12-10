@@ -5,7 +5,7 @@ per GATED step (it applies the host's validation function, ``pattern_callables``
 The template holds every expression; this module gives it strings and integers only.
 
 Interface contract (callers: ``pattern_inputs.pattern_fsm``, ``pattern_callables``,
-``PatternAgent``, ``PromptChainAgent``):
+``agents.agent.Agent``):
 
 - ``chain_options(chain) -> dict``: the options of the file for a list of ``ChainStep``: ``steps``
   (``{name, extraction_instructions, response_instructions, gated}``; a step is gated by its

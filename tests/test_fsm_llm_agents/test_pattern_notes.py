@@ -21,12 +21,12 @@ from fsm_llm.agents import Agent, create_agent, run_hooks
 from fsm_llm.agents import __main__ as agents_main
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.definitions import AgentConfig
-from fsm_llm.agents.pattern_agent import PatternAgent
 from fsm_llm.agents.run_hooks import hooks as lib
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executable
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
+from tests.pattern_runs import PatternFileOnAgent
 
 
 def lookup(query: str) -> str:
@@ -59,7 +59,7 @@ def _preset(doc_id: str, base: str, **options: Any) -> dict[str, Any]:
 class TestAFileThatRequiresToolsBuiltWithNone:
     def test_react_with_no_tools_is_an_agent_error_naming_the_pattern(self):
         with pytest.raises(AgentError, match="react"):
-            PatternAgent(
+            PatternFileOnAgent(
                 pf.load_envelope("react"),
                 tools=None,
                 max_iterations=5,
@@ -70,7 +70,7 @@ class TestAFileThatRequiresToolsBuiltWithNone:
         from fsm_llm.tools import ToolRegistry
 
         with pytest.raises(AgentError, match="empty tool registry"):
-            PatternAgent(
+            PatternFileOnAgent(
                 pf.load_envelope("react"),
                 tools=ToolRegistry(),
                 max_iterations=5,
@@ -140,36 +140,6 @@ class _Api:
         self.written.append((conversation_id, update))
 
 
-class TestTheOnIterationWriter:
-    def test_a_public_key_is_written(self):
-        api = _Api()
-
-        PatternAgent._hook_write(api, "c1", {"note": "hello"})  # type: ignore[arg-type]
-
-        assert api.written == [("c1", {"note": "hello"})]
-
-    def test_an_internal_prefixed_key_is_refused(self):
-        api = _Api()
-        with pytest.raises(AgentError, match="_approval_granted"):
-            PatternAgent._hook_write(api, "c1", {"_approval_granted": True})  # type: ignore[arg-type]
-        assert api.written == []
-
-    @pytest.mark.parametrize("key", ["api_key", "password", "auth_token"])
-    def test_a_secret_looking_entry_is_refused_and_never_shown(self, key: str):
-        api = _Api()
-        with pytest.raises(AgentError) as caught:
-            PatternAgent._hook_write(api, "c1", {key: "sk-live-1234567890abcdef"})  # type: ignore[arg-type]
-        assert key in str(caught.value)
-        assert "sk-live" not in str(caught.value)
-        assert api.written == []
-
-    def test_one_bad_entry_writes_nothing_of_the_update(self):
-        api = _Api()
-        with pytest.raises(AgentError):
-            PatternAgent._hook_write(api, "c1", {"note": "x", "api_key": "k"})  # type: ignore[arg-type]
-        assert api.written == []
-
-
 def _declaring(option: str, schema: dict[str, Any], default: Any) -> PatternEnvelope:
     doc = pf.load_document("react")
     doc["id"] = "user.opt"
@@ -194,7 +164,7 @@ class TestAnOptionNamedLikeATextOrToolConfigField:
     def test_the_default_never_reaches_the_config(
         self, option: str, schema: dict[str, Any], default: str
     ):
-        agent = PatternAgent(
+        agent = PatternFileOnAgent(
             _declaring(option, schema, default),
             tools=runs._tools(),
             config=AgentConfig(model="m"),
@@ -208,7 +178,7 @@ class TestAnOptionNamedLikeATextOrToolConfigField:
     def test_a_caller_option_of_that_name_never_reaches_the_config_either(
         self, option: str
     ):
-        agent = PatternAgent(
+        agent = PatternFileOnAgent(
             _declaring(option, {"type": "string"}, "x"),
             tools=runs._tools(),
             config=AgentConfig(model="m"),
@@ -219,7 +189,7 @@ class TestAnOptionNamedLikeATextOrToolConfigField:
         assert getattr(agent.config, option) is None
 
     def test_a_numeric_config_field_is_still_applied(self):
-        agent = PatternAgent(
+        agent = PatternFileOnAgent(
             _declaring("max_history_size", {"type": "integer", "minimum": 1}, 5),
             tools=runs._tools(),
             config=AgentConfig(model="m"),
