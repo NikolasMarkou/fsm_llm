@@ -1987,8 +1987,8 @@ class TestCutOffArtifactEnvelopeNeverShips:
         # evaluator and the answer as JSON text, so output_schema parses it.
         from pydantic import BaseModel
 
-        from fsm_llm.agents.base import artifact_text
         from fsm_llm.agents.definitions import EvaluationResult
+        from fsm_llm.agents.recording import artifact_text
 
         class Recipe(BaseModel):
             name: str

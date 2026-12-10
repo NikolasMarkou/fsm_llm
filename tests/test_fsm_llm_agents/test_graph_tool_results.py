@@ -2,7 +2,7 @@
 
 The reference is ``ToolResult.summary`` (``str`` of the result, cut at ``MAX_OBSERVATION_LENGTH``) for
 the trace entry and ``smart_truncate`` of the whole entry for ``observations``, which is what
-``agents.base.recording.record_tool_step`` writes for the agents that run their own tools.
+``agents.recording.record_tool_step`` writes for the agents that run their own tools.
 """
 
 from __future__ import annotations

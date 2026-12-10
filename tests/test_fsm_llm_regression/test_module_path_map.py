@@ -249,7 +249,7 @@ class TestTheRealMap:
             "fsm_llm",
             "fsm_llm.engine.api.conversation",
             "fsm_llm.agents",
-            "fsm_llm.agents.base",
+            "fsm_llm.agents.outcome",
         } <= set(modules)
         assert all(p.suffix == ".py" for p in modules.values())
 

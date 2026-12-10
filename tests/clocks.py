@@ -18,7 +18,7 @@ class EveryReadLater:
 
     Interface contract (call sites: a spent load budget in the skills catalog, an idle
     sweep in ``fsm_llm.engine.api``, the transition timestamp in
-    ``fsm_llm.engine.turn.transitions``, the run budget of ``fsm_llm.agents.base.runs``):
+    ``fsm_llm.engine.turn.transitions``, the run budget of ``fsm_llm.engine.api.run``):
         - Bind it with ``monkeypatch.setattr(module, "time", EveryReadLater())`` (or
           ``bind_api_clock``); the module keeps calling ``time.monotonic()`` or
           ``time.time()`` unchanged.

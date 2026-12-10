@@ -68,17 +68,9 @@ from pydantic import BaseModel
 
 from fsm_llm import API
 from fsm_llm.agents.agent_context import AgentRunContext
+from fsm_llm.agents.agent_hitl import HitlGateMixin
+from fsm_llm.agents.agent_registration import RegistrationMixin
 from fsm_llm.agents.agent_verdict import AgentVerdict
-from fsm_llm.agents.base.helpers import (
-    _output_response_format,
-    _prompt_overflow_error,
-    _with_instructions,
-    adopt_context,
-    reject_misplaced_kwargs,
-    run_owned_keys,
-)
-from fsm_llm.agents.base.hitl_gate import HitlGateMixin
-from fsm_llm.agents.base.registration import RegistrationMixin
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
@@ -93,6 +85,14 @@ from fsm_llm.agents.fsm_definitions.native_fc import (
     native_run_inputs,
     native_seed,
     native_step_ceiling,
+)
+from fsm_llm.agents.outcome import (
+    _output_response_format,
+    _prompt_overflow_error,
+    _with_instructions,
+    adopt_context,
+    reject_misplaced_kwargs,
+    run_owned_keys,
 )
 from fsm_llm.agents.pattern_callables import (
     EVALUATION_TOOL,

@@ -50,6 +50,12 @@ class AgentVerdict(JudgedOutcome):
         if conversation_id not in api.list_active_conversations() and not ended:
             # closed from outside: no final state was reached, so it is a forced stop, not an answer
             final_context[ContextKeys.FORCED_STOP_REASON] = StopReason.ENDED.value
+        # DECISION plan-2026-11-06T093029-0068b055/D-025 (answer source: D-027; moved here from the deleted run
+        # drivers, plan f2de25c6 step 7.2): the LAST turn's cut-off record rides out in `final_context` and is judged
+        # ONCE, by `_answer_was_cut_off` inside `_run_outcome`, where the answer source is known. Do NOT turn it into a
+        # stop reason here (an answer read from a context key is whole when only an unused reply was cut), do NOT
+        # repeat this per pattern, and do NOT read an earlier turn's cut (the record is cleared every turn). See
+        # decisions.md D-027.
         elif cut := self._run_cut_off(api, conversation_id):
             final_context[CONTEXT_KEY_CUT_OFF] = cut
         run = self.envelope.body.run
@@ -73,6 +79,9 @@ class AgentVerdict(JudgedOutcome):
                 "shipping its last answer."
             )
         status, reason = status_of_stop_reason(stop_reason.value)
+        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-012 (moved here from the deleted run drivers, plan f2de25c6 step
+        # 7.2): the redo stash leaves the result here, not in `_filter_context` (shared with adapt) and not via an
+        # internal prefix (prompts need it).
         outputs = {
             k: v
             for k, v in self._filter_context(final_context).items()

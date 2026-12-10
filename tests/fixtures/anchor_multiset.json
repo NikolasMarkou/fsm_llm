@@ -2529,6 +2529,31 @@
       "delta": -1,
       "reason": "plan f2de25c6 step 7.1 (D-038): the anchors of the constructor code of deleted pattern classes go with it: 089d0ec7/D-014 (call-local run state, restated by pattern_agent until step 7.1.2), 0068b055/D-007 and D-017 (ADaPT stored tools it never ran), 0068b055/D-008 x3 (refuse never clamp in the reflexion, debate and plan_execute constructors; the rule stays at tools/limits.py and in the pattern_keywords option check), 5598b755/D-005 [STALE] (auto_memory respond tool). The anchors that bind a pattern FILE moved to the module that now owns it",
       "token": "plan_2026-05-30_5598b755/D-005"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f2de25c6 step 7.2.1 (D-046): agents/base/ deleted; the rules of D-052 (06a5ec0a), D-008 (7efd5cb4), D-038 (944e2692), D-030 (07ad3f8c), D-025 (0068b055) and D-012 (c1d5bfbc) moved to the live code that states them (pattern_inputs, outcome.adopt_context, agent_context, agent_verdict); lost with the deleted code: c1d5bfbc/D-007 x1 (the other copy stays in Agent._seed), 07ad3f8c/D-050 (the cleanup of an ended conversation is the engine's, D-059 of ace7a8c8), ace7a8c8/D-065 (the default arun that offloaded run), a555dcfe/D-009 (the sync before-step hook), 26c9510a/D-001 [STALE] (the RunsMixin outcome call)",
+      "token": "plan-2026-09-24T091842-c1d5bfbc/D-007"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f2de25c6 step 7.2.1 (D-046): agents/base/ deleted; the rules of D-052 (06a5ec0a), D-008 (7efd5cb4), D-038 (944e2692), D-030 (07ad3f8c), D-025 (0068b055) and D-012 (c1d5bfbc) moved to the live code that states them (pattern_inputs, outcome.adopt_context, agent_context, agent_verdict); lost with the deleted code: c1d5bfbc/D-007 x1 (the other copy stays in Agent._seed), 07ad3f8c/D-050 (the cleanup of an ended conversation is the engine's, D-059 of ace7a8c8), ace7a8c8/D-065 (the default arun that offloaded run), a555dcfe/D-009 (the sync before-step hook), 26c9510a/D-001 [STALE] (the RunsMixin outcome call)",
+      "token": "plan-2026-09-30T062855-07ad3f8c/D-050"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f2de25c6 step 7.2.1 (D-046): agents/base/ deleted; the rules of D-052 (06a5ec0a), D-008 (7efd5cb4), D-038 (944e2692), D-030 (07ad3f8c), D-025 (0068b055) and D-012 (c1d5bfbc) moved to the live code that states them (pattern_inputs, outcome.adopt_context, agent_context, agent_verdict); lost with the deleted code: c1d5bfbc/D-007 x1 (the other copy stays in Agent._seed), 07ad3f8c/D-050 (the cleanup of an ended conversation is the engine's, D-059 of ace7a8c8), ace7a8c8/D-065 (the default arun that offloaded run), a555dcfe/D-009 (the sync before-step hook), 26c9510a/D-001 [STALE] (the RunsMixin outcome call)",
+      "token": "plan-2026-11-20T055240-ace7a8c8/D-065"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f2de25c6 step 7.2.1 (D-046): agents/base/ deleted; the rules of D-052 (06a5ec0a), D-008 (7efd5cb4), D-038 (944e2692), D-030 (07ad3f8c), D-025 (0068b055) and D-012 (c1d5bfbc) moved to the live code that states them (pattern_inputs, outcome.adopt_context, agent_context, agent_verdict); lost with the deleted code: c1d5bfbc/D-007 x1 (the other copy stays in Agent._seed), 07ad3f8c/D-050 (the cleanup of an ended conversation is the engine's, D-059 of ace7a8c8), ace7a8c8/D-065 (the default arun that offloaded run), a555dcfe/D-009 (the sync before-step hook), 26c9510a/D-001 [STALE] (the RunsMixin outcome call)",
+      "token": "plan-2026-11-24T043150-a555dcfe/D-009"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f2de25c6 step 7.2.1 (D-046): agents/base/ deleted; the rules of D-052 (06a5ec0a), D-008 (7efd5cb4), D-038 (944e2692), D-030 (07ad3f8c), D-025 (0068b055) and D-012 (c1d5bfbc) moved to the live code that states them (pattern_inputs, outcome.adopt_context, agent_context, agent_verdict); lost with the deleted code: c1d5bfbc/D-007 x1 (the other copy stays in Agent._seed), 07ad3f8c/D-050 (the cleanup of an ended conversation is the engine's, D-059 of ace7a8c8), ace7a8c8/D-065 (the default arun that offloaded run), a555dcfe/D-009 (the sync before-step hook), 26c9510a/D-001 [STALE] (the RunsMixin outcome call)",
+      "token": "plan_2026-05-30_26c9510a/D-001"
     }
   ]
 }

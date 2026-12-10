@@ -1215,10 +1215,6 @@ fsm_llm.agents.ArtifactType class(str, Enum)
   ArtifactType.FSM = 'fsm'
   ArtifactType.WORKFLOW = 'workflow'
   ArtifactType.AGENT = 'agent'
-fsm_llm.agents.BaseAgent class(ABC)
-  def __init__(self, config: AgentConfig | None = None, *, context: RunContext | None = None, **api_kwargs: Any) -> None
-  def arun(self, task: str, *args: Any, **kwargs: Any) -> AgentResult
-  def run(self, task: str, initial_context: dict[str, Any] | None = None) -> AgentResult
 fsm_llm.agents.BudgetExhaustedError class(AgentError)
   def __init__(self, budget_type: str, limit: int | float, detail: str = '')
 fsm_llm.agents.BuildProgress class(BaseModel)

@@ -67,10 +67,10 @@ import numbers
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from fsm_llm.agents.base.recording import artifact_text
 from fsm_llm.agents.constants import Defaults, LogMessages
 from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.pattern_chain import gate_tool_name
+from fsm_llm.agents.recording import artifact_text
 from fsm_llm.agents.run_guards import run_evaluation_fn
 from fsm_llm.context import clean_context_keys
 from fsm_llm.core.definitions import DEFAULT_CALL_RESULT_KEY, AgentError

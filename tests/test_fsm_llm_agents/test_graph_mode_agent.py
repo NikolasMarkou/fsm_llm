@@ -36,9 +36,9 @@ import pytest
 
 from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.agent import Agent
-from fsm_llm.agents.base.outcome import TRACE_INPUT_OMITTED
 from fsm_llm.agents.constants import Defaults, StopReason
 from fsm_llm.agents.definitions import ChainStep
+from fsm_llm.agents.outcome import TRACE_INPUT_OMITTED
 from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable

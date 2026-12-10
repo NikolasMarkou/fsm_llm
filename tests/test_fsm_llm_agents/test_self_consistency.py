@@ -12,7 +12,7 @@ import pytest
 
 from fsm_llm import API, LiteLLMInterface
 from fsm_llm.agents import Agent
-from fsm_llm.agents.base.runs import RunsMixin
+from fsm_llm.agents.agent_context import AgentRunContext
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
@@ -148,7 +148,7 @@ class _SampleProbe:
         self.llm = PromptGroundedLLM(default_response=self.REPLY)
         self.calls: list[str] = []
         self.sample_apis: list[API] = []
-        create = RunsMixin._create_api
+        create = AgentRunContext._create_api
         probe = self
 
         def _create(agent: Any, fsm_def: dict[str, Any], **kw: Any) -> API:
@@ -157,7 +157,7 @@ class _SampleProbe:
                 probe.sample_apis.append(api)
             return api
 
-        monkeypatch.setattr(RunsMixin, "_create_api", _create)
+        monkeypatch.setattr(AgentRunContext, "_create_api", _create)
         self.histories: list[list[dict[str, str]]] = []
         for name in (
             "start_conversation",

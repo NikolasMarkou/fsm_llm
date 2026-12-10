@@ -28,8 +28,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from fsm_llm.agents.base.loop import forced_stop_skip
-from fsm_llm.agents.base.recording import call_label, record_tool_step, with_feedback
 from fsm_llm.agents.constants import (
     ContextKeys,
     Defaults,
@@ -37,6 +35,8 @@ from fsm_llm.agents.constants import (
     StopReason,
     ToolRunStatus,
 )
+from fsm_llm.agents.outcome import forced_stop_skip
+from fsm_llm.agents.recording import call_label, record_tool_step, with_feedback
 from fsm_llm.agents.tools import (
     flagged_tool_names,
     normalize_tool_input,

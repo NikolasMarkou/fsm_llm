@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.base.recording import record_tool_step
 from fsm_llm.agents.constants import OBSERVATION_ENTRY, Defaults
+from fsm_llm.agents.recording import record_tool_step
 from fsm_llm.core.definitions import (
     FSMDefinition,
     LLMResponseError,

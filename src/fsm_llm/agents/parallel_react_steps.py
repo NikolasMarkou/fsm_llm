@@ -23,8 +23,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from fsm_llm.agents.base.recording import call_label, record_tool_step
 from fsm_llm.agents.constants import ContextKeys, Defaults, ToolRunStatus
+from fsm_llm.agents.recording import call_label, record_tool_step
 from fsm_llm.core.codes import Reason
 from fsm_llm.tools import redact_secret_entries, smart_truncate
 from fsm_llm.tools.models import ToolObservationPrefix

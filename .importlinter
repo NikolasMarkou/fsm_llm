@@ -429,16 +429,20 @@ forbidden_modules =
     fsm_llm.engine.executables
     fsm_llm.engine.context
 
-# Step 87 (agents/base.py became the package agents/base/, D-039). `BaseAgent` is the base of every
-# pattern, so the package imports no pattern module (a pattern imports it; the reverse would be a
-# cycle), no meta-builder module and no transport (`mcp`, `remote`): it reads its sibling support
-# modules (`constants`, `definitions`, `exceptions`, `run_guards`, `summarization`, `tools`) and the
-# layers below `agents`.
+# Step 87 (agents/base.py became the package agents/base/, D-039; the package was deleted by plan f2de25c6
+# step 7.2 and its survivors moved one for one). The support modules that every pattern reads (`outcome`, the
+# outcome rule and the run helpers; `recording`, the writer of a tool step; `agent_hitl` and `agent_registration`,
+# the mixins of `Agent`) import no pattern module (a pattern imports them; the reverse would be a cycle), no
+# meta-builder module and no transport (`mcp`, `remote`): they read their sibling support modules (`constants`,
+# `definitions`, `exceptions`, `run_guards`, `summarization`, `tools`) and the layers below `agents`.
 [importlinter:contract:agents-base-imports-no-pattern]
-name = fsm_llm.agents.base imports no agent pattern, meta-builder or transport module
+name = the run-support modules of fsm_llm.agents import no agent pattern, meta-builder or transport module
 type = forbidden
 source_modules =
-    fsm_llm.agents.base
+    fsm_llm.agents.agent_hitl
+    fsm_llm.agents.agent_registration
+    fsm_llm.agents.outcome
+    fsm_llm.agents.recording
 forbidden_modules =
     fsm_llm.agents.agent
     fsm_llm.agents.agent_skills
@@ -458,24 +462,9 @@ forbidden_modules =
     fsm_llm.agents.swarm
     fsm_llm.agents.tool_registries
 
-[importlinter:contract:agents-base-mixins-do-not-import-the-shell]
-name = the mixins, helpers and surface of fsm_llm.agents.base do not import its shell (agent.py)
-type = forbidden
-source_modules =
-    fsm_llm.agents.base.helpers
-    fsm_llm.agents.base.hitl_gate
-    fsm_llm.agents.base.loop
-    fsm_llm.agents.base.outcome
-    fsm_llm.agents.base.recording
-    fsm_llm.agents.base.registration
-    fsm_llm.agents.base.runs
-    fsm_llm.agents.base.surface
-forbidden_modules =
-    fsm_llm.agents.base.agent
-
 # Step 89 (agents/meta_builders.py became the package agents/meta_builders/, D-041). The artifact
 # builders are what `meta_prompts` and `MetaBuilderAgent` read, so the package imports
-# no pattern module, no other meta-builder module, no transport and not `agents.base`
+# no pattern module, no other meta-builder module, no transport and not the run-support modules (`agents.outcome`)
 # (all of them reach it or sit beside it; the reverse would be a cycle): it reads its
 # sibling support modules (`constants`, `definitions`, `exceptions`) and `core`.
 [importlinter:contract:agents-meta-builders-imports-no-pattern]
@@ -486,7 +475,6 @@ source_modules =
 forbidden_modules =
     fsm_llm.agents.agent
     fsm_llm.agents.agent_skills
-    fsm_llm.agents.base
     fsm_llm.agents.mcp
     fsm_llm.agents.meta_builder
     fsm_llm.agents.meta_cli
@@ -494,6 +482,7 @@ forbidden_modules =
     fsm_llm.agents.meta_output
     fsm_llm.agents.meta_prompts
     fsm_llm.agents.okf
+    fsm_llm.agents.outcome
     fsm_llm.agents.python_tools
     fsm_llm.agents.reasoning_tool
     fsm_llm.agents.remote
@@ -523,7 +512,7 @@ forbidden_modules =
 # Step 90 (agents/meta_builder.py became the package agents/meta_builder/, MetaBuilderAgent as mixins over
 # a shell). The meta-builder agent drives the meta FSM on a core `API` and assembles each build reply on
 # the artifact builders, so the package imports no pattern module, no transport and no consumer of the
-# agent (`meta_cli`: the reverse would be a cycle); it reads `agents.base` (the
+# agent (`meta_cli`: the reverse would be a cycle); it reads `agents.outcome` (the
 # misplaced-keyword refusal), `meta_builders`, `meta_output`, `meta_prompts` and the sibling support
 # modules (`constants`, `definitions`, `exceptions`, `fsm_definitions`) and the layers below `agents`.
 [importlinter:contract:agents-meta-builder-imports-no-pattern]
@@ -566,7 +555,7 @@ forbidden_modules =
 # session, suggestions, run ports and chat loop) is a CONSUMER of `MetaBuilderAgent`, so it sits in a
 # sibling package and not in `agents.meta_builder` (whose contract keeps it free of its consumers):
 # design imports builder, never the reverse (the four forbidden lists above name `meta_design` for
-# that). It may read `meta_builder`, `meta_builders`, `meta_output`, `meta_prompts`, `agents.base`
+# that). It may read `meta_builder`, `meta_builders`, `meta_output`, `meta_prompts`, `agents.outcome`
 # and the sibling support modules (`constants`, `definitions`, `exceptions`) and the layers below
 # `agents` (core, llm, simulation, engine, runtime, tools, policy, the kernel); it imports no agent
 # pattern, no transport and not `meta_cli` (the entry module imports it).

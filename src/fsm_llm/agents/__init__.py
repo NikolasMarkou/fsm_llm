@@ -67,7 +67,6 @@ from fsm_llm.tools import (
 from .__version__ import __version__
 from .agent import Agent
 from .agent_skills import create_skill_tools
-from .base import BaseAgent
 from .definitions import (
     AgentConfig,
     AgentResult,
@@ -326,7 +325,6 @@ EXECUTABLE_KINDS.register("pattern", _pattern_adapter, override=True)
 __all__ = [
     # Main classes
     "Agent",
-    "BaseAgent",
     "MetaBuilderAgent",
     "SwarmAgent",
     "make_observation_summarizer",

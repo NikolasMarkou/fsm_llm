@@ -11,7 +11,6 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.agents.base import reject_misplaced_kwargs
 from fsm_llm.agents.definitions import (
     ArtifactType,
     MetaBuilderConfig,
@@ -19,6 +18,7 @@ from fsm_llm.agents.definitions import (
     config_for_interface,
 )
 from fsm_llm.agents.exceptions import MetaBuilderError
+from fsm_llm.agents.outcome import reject_misplaced_kwargs
 from fsm_llm.core.verify.roles import RoleFacts, read_facts
 from fsm_llm.engine.executables import ExecutableRegistry
 

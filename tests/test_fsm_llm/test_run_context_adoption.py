@@ -913,10 +913,9 @@ class TestEveryRunLoopPassesTheHook:
         )
         # the walk must SEE the known sites, or a rename would blind it
         assert sorted(found) == [
-            "agents/base/runs.py",
             "reasoning/solving.py",
         ]
-        assert [len(found[k]) for k in sorted(found)] == [2, 1]
+        assert [len(found[k]) for k in sorted(found)] == [1]
 
     def test_the_walk_sees_both_forms_and_flags_the_missing_keyword(self) -> None:
         """Negative control: a planted module with each form, once without the hook."""

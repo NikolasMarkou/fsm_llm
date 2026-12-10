@@ -1,5 +1,5 @@
-"""The handler registration helpers of ``BaseAgent`` (``RegistrationMixin``): the lifecycle handlers
-every run registers."""
+"""The handler registration helpers of ``Agent`` (``RegistrationMixin``): the lifecycle handlers every run registers
+(a pure move of ``agents/base/registration.py``, plan f2de25c6 step 7.2 D-015)."""
 
 from __future__ import annotations
 
@@ -11,21 +11,22 @@ from fsm_llm.agents.constants import (
     HandlerNames,
     HandlerPriorities,
 )
+from fsm_llm.agents.definitions import AgentConfig
 from fsm_llm.agents.summarization import make_observation_summarizer
 from fsm_llm.context import ContextCompactor
 from fsm_llm.handlers import HandlerTiming
 from fsm_llm.logging import logger
 
-from .surface import _AgentSurface
 
+class RegistrationMixin:
+    """The handler registration helpers of ``Agent``."""
 
-class RegistrationMixin(_AgentSurface):
-    """The handler registration helpers of ``BaseAgent``."""
+    config: AgentConfig
 
     def _register_lifecycle_handlers(self, api: API, agent_type: str) -> None:
         """Register the ERROR, context-compactor and summarizer handlers.
 
-        Shared by ``_standard_run``, its stream form and ADaPT, so every run
+        Shared by every run (``Agent`` registers them in ``setup``), so every run
         path registers the exact same lifecycle handlers.
         """
 

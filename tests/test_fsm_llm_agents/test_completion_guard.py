@@ -42,7 +42,7 @@ class TestCompletionGuard:
         # D-056 (plan 06a5ec0a, fix 20.2): an `any` artifact key the model
         # filled with an empty container, a bool or zero is "nothing", not an
         # answer; at the parent these rendered as "[]", "{}", "False", "0".
-        from fsm_llm.agents.base import artifact_text
+        from fsm_llm.agents.recording import artifact_text
 
         for empty in (False, 0, 0.0, {}, []):
             assert artifact_text(empty) == ""

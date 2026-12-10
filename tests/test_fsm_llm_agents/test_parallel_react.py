@@ -472,7 +472,7 @@ class TestForgedToolCalls:
         return agent, ran
 
     def test_declared_as_a_run_output(self):
-        from fsm_llm.agents.base import pattern_run_output_keys
+        from fsm_llm.agents.outcome import pattern_run_output_keys
 
         agent = Agent("parallel_react", _registry(), model="mock/model")
 

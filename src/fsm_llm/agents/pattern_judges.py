@@ -1,6 +1,6 @@
 """The answer and verdict rules two patterns add to the standard outcome (``prompt_chain`` and ``adapt``).
 
-The standard outcome rule is ``agents.base.outcome.OutcomeMixin`` and ``BaseAgent._run_outcome``. A pattern
+The standard outcome rule is ``agents.outcome.OutcomeMixin`` (its ``_run_outcome`` is the one success rule). A pattern
 whose answer is not "the first answer key with text, else the last reply" says so here, once, and both the
 class of the pattern (``PromptChainAgent``, ``ADaPTAgent``) and ``agents.agent.Agent`` read it (plan f2de25c6
 steps 3.3 and 3.4: the table is shared, never copied).
@@ -30,8 +30,6 @@ from collections.abc import Callable
 from typing import Any
 
 from fsm_llm.agents.adapt_subtasks import normalize_operator
-from fsm_llm.agents.base import BaseAgent, artifact_text
-from fsm_llm.agents.base.outcome import OutcomeMixin
 from fsm_llm.agents.constants import (
     ContextKeys,
     ErrorMessages,
@@ -39,6 +37,8 @@ from fsm_llm.agents.constants import (
     StopReason,
 )
 from fsm_llm.agents.definitions import AgentTrace
+from fsm_llm.agents.outcome import OutcomeMixin
+from fsm_llm.agents.recording import artifact_text
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, DEFAULT_CALL_RESULT_KEY
 from fsm_llm.logging import logger
 
@@ -195,7 +195,7 @@ def adapt_outcome(
     the base rule, which counts the attempt as the answer only when it was judged a success (a failed
     attempt's text is partial)."""
     entries = subtask_entries(final_context)
-    if entries and BaseAgent._forced_stop_reason(final_context) is None:
+    if entries and OutcomeMixin._forced_stop_reason(final_context) is None:
         oks = [bool(entry.get("success")) for entry in entries]
         operator = normalize_operator(final_context.get(ContextKeys.OPERATOR))
         success = any(oks) if operator == "OR" else all(oks)
@@ -222,7 +222,7 @@ def adapt_outcome(
         if final_context.get(ContextKeys.ATTEMPT_SUCCEEDED)
         else None
     )
-    return BaseAgent._run_outcome(
+    return OutcomeMixin._run_outcome(
         final_context, trace, attempt_keys, answer_cut_off=answer_cut_off
     )
 
@@ -320,8 +320,10 @@ class JudgedOutcome(OutcomeMixin):
         answer_cut_off: bool,
         answered: bool,
     ) -> tuple[bool, StopReason]:
-        """``(success, stop_reason)``: the rule of ``adapt`` for it, else the one rule of ``BaseAgent``."""
-        rule = adapt_outcome if self.envelope.id == "adapt" else BaseAgent._run_outcome
+        """``(success, stop_reason)``: the rule of ``adapt`` for it, else the one rule of ``OutcomeMixin``."""
+        rule = (
+            adapt_outcome if self.envelope.id == "adapt" else OutcomeMixin._run_outcome
+        )
         return rule(
             final_context,
             trace,

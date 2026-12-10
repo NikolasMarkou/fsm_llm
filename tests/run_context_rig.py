@@ -389,16 +389,12 @@ def _failing_tools() -> Any:
 def _stand_in_clocks() -> Iterator[None]:
     """The clocks of a timed agent row: no budget of it is measured on the wall clock.
 
-    The agent's clock moves one second per read, so the run loop is handed what is left of
-    ``timeout_seconds`` after two reads; the engine's loop measures that remainder on a clock that
-    does not move. With the real clock there the row raced its 1.5 second remainder and failed on a
-    loaded machine. The row records that a seconds budget was set, never that it was spent (a spent
-    one is pinned on fake clocks by the run loop and agent driver tests).
+    The engine's loop measures the seconds budget it is handed on a clock that does not move. With the
+    real clock there the row raced its 1.5 second remainder and failed on a loaded machine. The row records
+    that a seconds budget was set, never that it was spent (a spent one is pinned on fake clocks by the run
+    loop and agent driver tests).
     """
-    with (
-        mock.patch("fsm_llm.agents.base.runs.time", StandInClock()),
-        mock.patch("fsm_llm.engine.api.run.time", StandInClock(step=0.0)),
-    ):
+    with mock.patch("fsm_llm.engine.api.run.time", StandInClock(step=0.0)):
         yield
 
 

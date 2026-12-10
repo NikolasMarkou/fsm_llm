@@ -1,7 +1,8 @@
 """How a tool step is written down: ``record_tool_step`` (with ``next_step_number``), the feedback
 delta ``with_feedback``, the one way a call is shown (``call_label``) and ``artifact_text``. Used by the
 step executor of Plan-and-Execute, ParallelReact's batch, the turns of ``native_fc`` and the answer
-extraction of ``BaseAgent``."""
+extraction of the outcome rule (``agents.outcome``). A pure move of ``agents/base/recording.py`` (plan f2de25c6 step 7.2
+D-015)."""
 
 from __future__ import annotations
 

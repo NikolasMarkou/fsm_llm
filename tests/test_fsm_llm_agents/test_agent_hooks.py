@@ -566,7 +566,7 @@ class TestReflectionAndSummaryOnAgent:
             return lambda ctx: {}
 
         monkeypatch.setattr(
-            "fsm_llm.agents.base.registration.make_observation_summarizer", maker
+            "fsm_llm.agents.agent_registration.make_observation_summarizer", maker
         )
         Agent(
             "react", runs._tools(), llm_interface=runs.ScriptedModel(), max_iterations=3

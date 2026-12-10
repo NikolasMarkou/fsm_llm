@@ -168,8 +168,8 @@ DERIVED_VARIABLES = frozenset({*_TOOL_TEXTS, _KEYS_TEXT})
 
 _K = ContextKeys
 
-# Plan 06a5ec0a D-052 (the anchor stays in ``agents/base/agent.py``): each pattern lists the context keys its
-# run writes for itself (answer, draft, verdict, success and progress keys). Caller context and hand-offs
+# DECISION plan-2026-09-29T103145-06a5ec0a/D-052 (moved here from ``BaseAgent._run_output_keys``, plan f2de25c6 step
+# 7.2): each pattern lists the context keys its run writes for itself (answer, draft, verdict, success and progress keys). Caller context and hand-offs
 # never seed them: core skips an extraction while the key is set, so a forged `draft_output` or
 # `generated_output` shipped as a successful answer with no work done. Do NOT fold these into the global
 # RUN_OUTPUT_KEYS (a pattern's run output can be a legitimate input of another pattern) and do NOT list a

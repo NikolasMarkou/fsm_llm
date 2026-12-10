@@ -90,8 +90,8 @@ import json
 from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
-from fsm_llm.agents.base import caller_prompt_keys
 from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.outcome import caller_prompt_keys
 from fsm_llm.agents.pattern_callables import (
     GATE_CALLABLES,
     applies_position_tool,

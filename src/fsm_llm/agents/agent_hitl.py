@@ -1,4 +1,6 @@
-"""The HITL side of ``BaseAgent`` (``HitlGateMixin``): when a run needs approval and what is refused.
+"""The HITL side of ``Agent`` (``HitlGateMixin``): when a run needs approval and what is refused (a pure move of
+``agents/base/hitl_gate.py``, plan f2de25c6 step 7.2 D-015, as ``agent_verdict`` and ``agent_context`` were moved out of
+``agent.py``, which has to stay under its size ceiling).
 
 ``_hitl_active`` selects the ``approval`` variant of a graph pattern; the two refusals keep a
 flagged tool out of a run nobody can decide on. The ask and the grant are the ENGINE's, once,
@@ -14,11 +16,9 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.logging import logger
 from fsm_llm.policy import HumanInTheLoop
 
-from .surface import _AgentSurface
 
-
-class HitlGateMixin(_AgentSurface):
-    """The HITL side of ``BaseAgent``: the predicate and the two refusals."""
+class HitlGateMixin:
+    """The HITL side of ``Agent``: the predicate and the two refusals."""
 
     @property
     def _hitl_active(self) -> bool:

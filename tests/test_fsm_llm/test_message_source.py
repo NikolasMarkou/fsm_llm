@@ -250,7 +250,7 @@ class TestRecordOnly:
         assert readers == ["core/codes.py", "engine/events.py"]
 
     def test_no_decision_layer_names_the_source(self) -> None:
-        for package in ("policy", "handlers", "tools", "agents/base"):
+        for package in ("policy", "handlers", "tools", "agents"):
             for path in (_SRC / package).rglob("*.py"):
                 tree = ast.parse(path.read_text(encoding="utf-8"))
                 names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {

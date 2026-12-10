@@ -20,9 +20,9 @@ import math
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.agents.base.helpers import _prompt_overflow_error, _with_instructions
 from fsm_llm.agents.constants import ErrorMessages
 from fsm_llm.agents.definitions import AgentConfig
+from fsm_llm.agents.outcome import _prompt_overflow_error, _with_instructions
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.engine.context import CancelToken, RunContext
@@ -57,6 +57,9 @@ class AgentRunContext:
 
     def _refuse_prompt_cache_with_injected_interface(self) -> None:
         """``AgentError`` when ``enable_prompt_cache`` meets an injected ``llm_interface``."""
+        # DECISION plan-2026-10-01T093600-944e2692/D-038: refuse, never drop (moved here from `BaseAgent`, plan
+        # f2de25c6 step 7.2). Do NOT add `caching` only when no interface is injected (the flag would then be
+        # ignored silently), and do NOT let core's refusal name a `caching` kwarg the caller never passed. See D-038.
         if self.config.enable_prompt_cache and self._interface is not None:
             raise AgentError(ErrorMessages.PROMPT_CACHE_WITH_INTERFACE)
         if "seed" in self._api_kwargs and self._interface is not None:
@@ -81,6 +84,12 @@ class AgentRunContext:
     def _run_context(self, ceiling: int, graph_kwargs: dict[str, Any]) -> RunContext:
         """The ``RunContext`` of one run: the agent's settings over the cancel token and the shared
         ledger of the context it was given."""
+        # DECISION plan-2026-09-30T062855-07ad3f8c/D-030 (moved here from the deleted run drivers, plan f2de25c6 step
+        # 7.2): the run loop, the step cap and the wall-clock budget are core's (`run_until_terminal`, through
+        # `FsmInstance.arun`); the ceiling and `max_seconds` below are only handed to it. Do NOT bring back a `while`
+        # loop, a step counter or a synthetic `converse` turn in this package, and do NOT filter `[state]` markers: a
+        # step has no user message and a silent state returns no text. If a pattern needs a budget or loop behaviour
+        # core cannot express, extend core's loop with a core test. See decisions.md D-030.
         host = self._context
         settings: dict[str, Any] = {}
         if self.config.max_history_size is not None:

@@ -21,7 +21,6 @@ import pytest
 from pydantic import BaseModel
 
 from fsm_llm.agents import Agent, ToolRegistry, tool
-from fsm_llm.agents.base.helpers import _output_response_format
 from fsm_llm.agents.constants import (
     ContextKeys,
     NativeFCContextKeys,
@@ -31,6 +30,7 @@ from fsm_llm.agents.constants import (
 from fsm_llm.agents.fsm_definitions.native_fc import (
     NATIVE_SYSTEM_PROMPT as _SYSTEM_PROMPT,
 )
+from fsm_llm.agents.outcome import _output_response_format
 from fsm_llm.core.definitions import (
     AgentError,
     CompletionResponse,

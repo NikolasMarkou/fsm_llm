@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-"""The loop helpers of the agents package: ``agents.base.loop`` (the forced-stop skip),
-``agents.base.recording`` and the step executor of Plan-and-Execute (``plan_execute_steps.StepTools``).
+"""The loop helpers of the agents package: ``agents.outcome`` (the forced-stop skip),
+``agents.recording`` and the step executor of Plan-and-Execute (``plan_execute_steps.StepTools``).
 
 Plan e2f26d0e step 10.2: ``ThinkTurnLimiter``, ``make_fresh_keys_handler`` and ``concluded_on_evidence`` left with the
 handler loop of ``parallel_react``; the graph templates carry the same rules as data (``set``, ``clear`` and the
@@ -10,8 +10,8 @@ conclude edge), held by ``test_parallel_react.py`` and ``test_preset_graphs.py``
 
 import pytest
 
-from fsm_llm.agents.base.loop import forced_stop_skip
 from fsm_llm.agents.constants import ContextKeys, Defaults
+from fsm_llm.agents.outcome import forced_stop_skip
 from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.tools import ToolRegistry, tool
 

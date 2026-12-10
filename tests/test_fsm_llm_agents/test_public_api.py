@@ -19,8 +19,8 @@ from pydantic import ValidationError
 from fsm_llm import ModelNotConfiguredError
 from fsm_llm.agents import Agent, AgentError, ToolRegistry, create_agent
 from fsm_llm.agents import agent as agent_module
-from fsm_llm.agents.base.helpers import _with_instructions
 from fsm_llm.agents.definitions import MetaBuilderConfig
+from fsm_llm.agents.outcome import _with_instructions
 from fsm_llm.testing import PromptGroundedLLM
 
 

@@ -142,7 +142,7 @@ class TestTheRealTree:
             pytest.skip("not a git checkout")
         counts = count_dashes(REPO, files)
         assert len(files) > 500 and len(counts) > 50
-        assert "src/fsm_llm/agents/base/__init__.py" in counts
+        assert "src/fsm_llm/agents/memory_persistence.py" in counts
 
 
 class TestTrackedFilesOnly:

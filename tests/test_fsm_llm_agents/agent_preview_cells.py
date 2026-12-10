@@ -188,9 +188,9 @@ def captured_fsm(agent: Any) -> dict[str, Any] | None:
     """The FSM dict a run of *agent* hands to its API (the run stops there), or ``None``.
 
     An ``Agent`` hands its dict to ``API.process_fsm_definition`` before the engine body builds the run's API;
-    a class of the old stack hands it to ``RunsMixin._create_api``."""
+    a sample FSM goes through ``AgentRunContext._create_api``."""
     from fsm_llm import API
-    from fsm_llm.agents.base.runs import RunsMixin
+    from fsm_llm.agents.agent_context import AgentRunContext
 
     seen: list[dict[str, Any]] = []
 
@@ -203,7 +203,7 @@ def captured_fsm(agent: Any) -> dict[str, Any] | None:
         raise _Captured
 
     with (
-        mock.patch.object(RunsMixin, "_create_api", grab),
+        mock.patch.object(AgentRunContext, "_create_api", grab),
         mock.patch.object(API, "process_fsm_definition", staticmethod(grab_processed)),
     ):
         try:

@@ -21,9 +21,9 @@ from typing import Any, ClassVar
 import pytest
 
 from fsm_llm.agents import Agent
-from fsm_llm.agents.base import pattern_run_output_keys, run_owned_keys
 from fsm_llm.agents.constants import RUN_OUTPUT_KEYS, ContextKeys
 from fsm_llm.agents.definitions import EvaluationResult
+from fsm_llm.agents.outcome import pattern_run_output_keys, run_owned_keys
 from fsm_llm.agents.pattern_inputs import PATTERN_RUN_OUTPUTS
 from fsm_llm.agents.swarm import SwarmAgent
 from fsm_llm.core.codes import Status

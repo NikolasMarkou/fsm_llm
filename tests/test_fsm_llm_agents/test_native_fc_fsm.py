@@ -18,7 +18,6 @@ from pydantic import BaseModel
 
 from fsm_llm import API
 from fsm_llm.agents import Agent, ToolRegistry
-from fsm_llm.agents.base.helpers import _output_response_format, run_owned_keys
 from fsm_llm.agents.constants import (
     FRAMEWORK_ONLY_KEYS,
     NATIVE_FC_HANDLER_ONLY_KEYS,
@@ -37,6 +36,7 @@ from fsm_llm.agents.native_fc_turns import (
     _REPAIR_PROMPT,
     run_turn,
 )
+from fsm_llm.agents.outcome import _output_response_format, run_owned_keys
 from fsm_llm.agents.pattern_graph import graph_api_kwargs, graph_run_output_keys
 from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
 from fsm_llm.core.definitions import AgentError, CompletionResponse, FSMDefinition
