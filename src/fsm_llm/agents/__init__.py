@@ -133,12 +133,13 @@ _FILES_BEFORE_CODE = (
 _FILES_AFTER_CODE = (
     "parallel_react native_fc verified_react auto_memory reasoning_react"
 ).split()
-for _name, _class in (
+_PATTERN_ROWS: list[tuple[str, Any]] = [
     *((_id, partial(Agent, _id)) for _id in _FILES_BEFORE_CODE),
     ("meta_builder", MetaBuilderAgent),
     ("swarm", SwarmAgent),
     *((_id, partial(Agent, _id)) for _id in _FILES_AFTER_CODE),
-):
+]
+for _name, _class in _PATTERN_ROWS:
     PATTERN_AGENTS.register(
         _name, _class, override=True
     )  # override: a reload re-registers
