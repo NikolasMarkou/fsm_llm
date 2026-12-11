@@ -7,7 +7,7 @@ from typing import Any, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.codes import SUSPENSION_REASONS, Reason, Status
 
 from .arrival import StateResult
 from .transition import TransitionOption
@@ -138,6 +138,11 @@ class AdvanceResult(BaseModel):
       - ``result``: the ``StateResult`` (``status``, ``reason``) the terminal ``state_after``
         declares, else ``None`` (the step did not end, or the terminal state declares none). A
         label the definition gives its outcome, never read as an authorization.
+      - ``suspended``: why the run stopped without ending, when it did: one of
+        ``SUSPENSION_REASONS`` (``needs_user_input``, ``awaiting_notice``,
+        ``awaiting_approval``), else ``None``. Any other reason is refused, and so is a
+        suspension on a step that ``ended`` (a suspended run has not ended). A label of the
+        step: never an answer to what the run waits for, never an authorization.
 
     Frozen: a result is a record of a finished step.
     """
@@ -156,3 +161,26 @@ class AdvanceResult(BaseModel):
     result: StateResult | None = Field(
         None, description="The result a terminal state_after declares, if any"
     )
+    suspended: Reason | None = Field(
+        None, description="A suspension reason when the run stopped without ending"
+    )
+
+    @model_validator(mode="after")
+    def _validate_suspended(self) -> AdvanceResult:
+        """Refuse a ``suspended`` reason that is no suspension, or one on a step that ended."""
+        if self.suspended is None:
+            return self
+        if self.suspended not in SUSPENSION_REASONS:
+            allowed = [
+                reason.value for reason in Reason if reason in SUSPENSION_REASONS
+            ]
+            raise ValueError(
+                f"suspended must be one of {allowed} or None, "
+                f"got {self.suspended.value!r}"
+            )
+        if self.ended:
+            raise ValueError(
+                "suspended must be None on a step that ended: a suspended run has not "
+                f"ended (got ended=True with suspended={self.suspended.value!r})"
+            )
+        return self

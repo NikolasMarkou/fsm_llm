@@ -11,14 +11,14 @@ Four small pieces of the core that every part of the library builds on: the clos
 | Enum | Members (values) |
 |---|---|
 | `Status` | `ok`, `failed`, `aborted`, `running`, `abstained` |
-| `Reason` | `inputs_missing`, `return_keys_missing`, `provider_error`, `library_error`, `compile_failed`, `push_failed`, `approval_required`, `approval_denied`, `reviewer_error`, `depth_refused`, `completion_unsupported`, `lifecycle_too_low`, `not_simulated`, `budget_spent`, `unexpected_error`, `needs_user_input`, `cancelled`, `unknown_target`, `run_lost`, `prompt_too_large` |
+| `Reason` | `inputs_missing`, `return_keys_missing`, `provider_error`, `library_error`, `compile_failed`, `push_failed`, `approval_required`, `approval_denied`, `reviewer_error`, `depth_refused`, `completion_unsupported`, `lifecycle_too_low`, `not_simulated`, `budget_spent`, `unexpected_error`, `needs_user_input`, `cancelled`, `unknown_target`, `run_lost`, `prompt_too_large`, `malformed_output`, `tool_timeout`, `branch_failed`, `awaiting_notice`, `awaiting_approval` |
 | `Lifecycle` | `draft`, `verified`, `trusted`, `deprecated`, `builtin` |
 | `MessageSource` | `user`, `run`, `remote_client`, `simulator` |
 | `Purpose` | `extract`, `classify`, `tie_break`, `reply`, `complete`, `compile`, `simulate`, `judge`, `summarize` |
 | `LlmFailureCode` | `timeout`, `rate_limited`, `auth`, `context_overflow`, `content_refused`, `malformed_response`, `transport`, `http_error`, `cancelled`, `unknown` |
 | `ToolErrorCode` | `unknown_tool`, `invalid_args`, `execution_failed`, `timeout`, `denied`, `sandbox_violation` |
 
-`Reason.CANCELLED` is a run stopped from outside: its status is `aborted`. `Lifecycle.BUILTIN` marks something that ships in code. Both `Lifecycle` and `MessageSource` are claims or labels, never authorization. In a message use `.value`, not an f-string of a member, because the formatting of a `str` Enum differs between Python versions.
+`Reason.CANCELLED` is a run stopped from outside: its status is `aborted`. Three reasons say why a run stopped without ending, and they form the frozen set `fsm_llm.core.codes.SUSPENSION_REASONS`: `needs_user_input` (the run waits for a user message), `awaiting_notice` (it waits for a notice from the host) and `awaiting_approval` (it waits for the host's approver to answer a pending approval). A suspended run has not ended, so a suspension is no outcome, and `awaiting_approval` is never an answer to the approval it waits for. `AdvanceResult.suspended` holds one of the three or `None`; any other reason, or a suspension on a step that ended, is refused. `Lifecycle.BUILTIN` marks something that ships in code. Both `Lifecycle` and `MessageSource` are claims or labels, never authorization. In a message use `.value`, not an f-string of a member, because the formatting of a `str` Enum differs between Python versions.
 
 The last three rows are the labels of the event log (see the Event Log section of the [API reference](api_reference.md)); they are records, and no code decides on them:
 

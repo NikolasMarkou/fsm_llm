@@ -76,9 +76,9 @@ class TestMembers:
             "abstained",
         ]
 
-    def test_reason_values_are_the_pinned_tuple_then_seven_more(self):
+    def test_reason_values_are_the_pinned_tuple_then_the_added_members(self):
         values = [m.value for m in Reason]
-        assert len(values) == 23
+        assert len(values) == 25
         assert values[:15] == list(synth_constants.REASONS)
         assert values[15] == "needs_user_input"
         assert values[16] == "cancelled"
@@ -88,6 +88,34 @@ class TestMembers:
         assert values[20] == "malformed_output"
         assert values[21] == "tool_timeout"  # plan 31d45e86 step 7
         assert values[22] == "branch_failed"  # plan e2f26d0e step 9.1
+        assert values[23] == "awaiting_notice"  # plan 9ee64bbc step 2
+        assert values[24] == "awaiting_approval"  # plan 9ee64bbc step 2
+
+    def test_the_two_waits_are_outside_the_pinned_reasons(self):
+        # `awaiting_notice` and `awaiting_approval` (plan 9ee64bbc step 2): a run that stopped
+        # without ending, waiting for a notice or for the host's approver. The 24th and 25th
+        # members; no synthesis string names them, so the pinned tuple stays 15 long.
+        assert Reason.AWAITING_NOTICE.value == "awaiting_notice"
+        assert Reason.AWAITING_APPROVAL.value == "awaiting_approval"
+        assert "awaiting_notice" not in synth_constants.REASONS
+        assert "awaiting_approval" not in synth_constants.REASONS
+        assert Reason.from_string("awaiting_notice") is Reason.AWAITING_NOTICE
+        assert Reason.from_string("awaiting_approval") is Reason.AWAITING_APPROVAL
+
+    def test_the_suspension_reasons_are_the_three_waits(self):
+        # The reasons a run may stop on without ending (plan 9ee64bbc step 2): a frozen set of
+        # `Reason` members, so `in` works for a member and for its wire string alike.
+        suspensions = codes.SUSPENSION_REASONS
+        assert type(suspensions) is frozenset
+        assert {type(reason) for reason in suspensions} == {Reason}
+        assert {reason.value for reason in suspensions} == {
+            "needs_user_input",
+            "awaiting_notice",
+            "awaiting_approval",
+        }
+        assert "awaiting_notice" in suspensions
+        assert Reason.CANCELLED not in suspensions
+        assert Reason.BUDGET_SPENT not in suspensions
 
     def test_prompt_too_large_is_outside_the_pinned_reasons(self):
         # `prompt_too_large` (plan 276ef57a D-048): a request refused for an over-cap prompt, which
@@ -481,6 +509,7 @@ class TestSource:
                 "MessageSource",
                 "Purpose",
                 "Reason",
+                "SUSPENSION_REASONS",
                 "Status",
                 "ToolErrorCode",
                 "approval_code",

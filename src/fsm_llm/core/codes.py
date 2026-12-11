@@ -7,7 +7,8 @@ interchangeable for ``==``, hashing, ``in``, ``json.dumps`` and pydantic:
 - ``Status``: how a run, a step or a tool call ended (``ok``, ``failed``, ``aborted``,
   ``running``, ``abstained``).
 - ``Reason``: why, when a status needs one. The first 15 are the reason codes of
-  ``fsm_llm.synthesis`` in their pinned order.
+  ``fsm_llm.synthesis`` in their pinned order. ``SUSPENSION_REASONS`` is the frozen set of
+  the three reasons a run may stop on without ending.
 - ``CompletionKind``: the ``kind`` of a ``CompletionResponse`` (``calls``, ``final``,
   ``malformed``).
 - ``Lifecycle``: the lifecycle claim of an executable or a library procedure (``draft``,
@@ -46,6 +47,7 @@ __all__ = [
     "MessageSource",
     "Purpose",
     "Reason",
+    "SUSPENSION_REASONS",
     "Status",
     "ToolErrorCode",
     "approval_code",
@@ -116,6 +118,11 @@ class Reason(str, Enum):
     is ``failed`` (so the ``on_failure`` edge fires), the reason says the outcome is not known.
     ``BRANCH_FAILED`` is the 23rd: a ``parallel`` state in which at least one branch did not end
     ``ok``; the record keeps one entry, with its own status and reason, per branch.
+    ``AWAITING_NOTICE`` is the 24th: a run that stopped without ending because it waits for a
+    notice the host sends. ``AWAITING_APPROVAL`` is the 25th: a run that stopped without ending
+    because the host's approver has not answered a pending approval yet; it is never an answer.
+    With ``NEEDS_USER_INPUT`` (a run that waits for a user message) they are the suspension
+    reasons, ``SUSPENSION_REASONS``: a suspended run has not ended, so a suspension is no outcome.
     """
 
     INPUTS_MISSING = "inputs_missing"
@@ -141,11 +148,21 @@ class Reason(str, Enum):
     MALFORMED_OUTPUT = "malformed_output"
     TOOL_TIMEOUT = "tool_timeout"
     BRANCH_FAILED = "branch_failed"
+    AWAITING_NOTICE = "awaiting_notice"
+    AWAITING_APPROVAL = "awaiting_approval"
 
     @classmethod
     def from_string(cls, value: Reason | str) -> Reason:
         """The member for a member or an exact value; ``ValueError`` otherwise."""
         return _parse(cls, value, "reason")
+
+
+# The reasons a run may stop on without ending: it waits for something from outside (a user
+# message, a notice, the answer of the host's approver). ``AdvanceResult.suspended`` accepts only
+# these. A set has no order: where the members are shown, list them in ``Reason`` order.
+SUSPENSION_REASONS: frozenset[Reason] = frozenset(
+    {Reason.NEEDS_USER_INPUT, Reason.AWAITING_NOTICE, Reason.AWAITING_APPROVAL}
+)
 
 
 class CompletionKind(str, Enum):

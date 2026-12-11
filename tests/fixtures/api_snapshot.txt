@@ -50,6 +50,7 @@ fsm_llm.AdvanceResult class(BaseModel)
   field response: str | None = None
   field ended: bool required
   field result: StateResult | None = None
+  field suspended: Reason | None = None
 fsm_llm.BUFFER_CORE = 'core'
 fsm_llm.BUFFER_ENVIRONMENT = 'environment'
 fsm_llm.BUFFER_METADATA = 'metadata'
@@ -653,6 +654,9 @@ fsm_llm.core.codes.Reason class(str, Enum)
   Reason.MALFORMED_OUTPUT = 'malformed_output'
   Reason.TOOL_TIMEOUT = 'tool_timeout'
   Reason.BRANCH_FAILED = 'branch_failed'
+  Reason.AWAITING_NOTICE = 'awaiting_notice'
+  Reason.AWAITING_APPROVAL = 'awaiting_approval'
+fsm_llm.core.codes.SUSPENSION_REASONS = {<Reason.AWAITING_APPROVAL: 'awaiting_approval'>, <Reason.AWAITING_NOTICE: 'awaiting_notice'>, <Reason.NEEDS_USER_INPUT: 'needs_user_input'>}
 fsm_llm.core.codes.Status class(str, Enum)
   Status.OK = 'ok'
   Status.FAILED = 'failed'

@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 import fsm_llm
 from fsm_llm import API, AdvanceResult, FSMError, HandlerTiming, create_handler
+from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
     ClassificationResult,
@@ -248,6 +249,100 @@ class TestAdvanceResult:
         assert result.transition_outcome is TransitionEvaluationResult.BLOCKED
         assert (result.state_before, result.state_after) == ("collect", "collect")
         assert result.ended is False
+
+
+# The suspension reasons, spelled out here (not read from the code under test): a run that
+# stopped without ending because it waits for a user message, a notice or the approver.
+_SUSPENSIONS = ("needs_user_input", "awaiting_notice", "awaiting_approval")
+
+
+def _blocked_step(**fields: Any) -> AdvanceResult:
+    """A step that stayed in a non-terminal state, with *fields* added or replaced."""
+    return AdvanceResult(
+        **{
+            "state_before": "collect",
+            "state_after": "collect",
+            "transition_outcome": TransitionEvaluationResult.BLOCKED,
+            "response": None,
+            "ended": False,
+            **fields,
+        }
+    )
+
+
+class TestAdvanceResultSuspended:
+    """``AdvanceResult.suspended`` (plan 9ee64bbc step 2): a suspension reason or ``None``.
+
+    Each row names the mutant it kills. On the parent commit the model has no such field and
+    ignores the keyword, so every refusal row there constructs without an error.
+    """
+
+    def test_old_keyword_constructions_stay_equal(self):
+        # Mutant: a default other than None, or the field placed before an old one.
+        old = _blocked_step()
+        assert old.suspended is None
+        assert old == _blocked_step(suspended=None)
+        assert list(AdvanceResult.model_fields) == [
+            "state_before",
+            "state_after",
+            "transition_outcome",
+            "response",
+            "ended",
+            "result",
+            "suspended",
+        ]
+
+    def test_each_suspension_reason_is_accepted(self, subtests):
+        # Mutant: a validator that refuses a suspension reason, or no coercion of the string.
+        for value in _SUSPENSIONS:
+            with subtests.test(reason=value):
+                member = Reason(value)
+                assert _blocked_step(suspended=member).suspended is member
+                assert _blocked_step(suspended=value).suspended is member
+
+    def test_cancelled_is_refused(self):
+        # Mutant: no membership check (any Reason accepted). A cancel ends a run; it is never a
+        # suspension, and `aborted/cancelled` is its outcome.
+        with pytest.raises(ValidationError) as raised:
+            _blocked_step(suspended=Reason.CANCELLED)
+        message = str(raised.value)
+        assert "suspended must be one of" in message
+        assert "'cancelled'" in message
+
+    def test_every_reason_that_is_no_suspension_is_refused(self, subtests):
+        # Mutant: a membership set that holds an outcome reason too.
+        outcomes = [reason for reason in Reason if reason.value not in _SUSPENSIONS]
+        assert outcomes
+        for reason in outcomes:
+            with subtests.test(reason=reason.value):
+                with pytest.raises(ValidationError, match="suspended must be one of"):
+                    _blocked_step(suspended=reason)
+
+    def test_a_suspension_on_a_step_that_ended_is_refused(self, subtests):
+        # Mutant: no `ended` check. A suspended run has not ended.
+        for value in _SUSPENSIONS:
+            with subtests.test(reason=value):
+                with pytest.raises(ValidationError, match="on a step that ended"):
+                    _blocked_step(state_after="done", ended=True, suspended=value)
+
+    def test_a_value_outside_the_vocabulary_is_refused(self, subtests):
+        # Mutant: a plain `str` field.
+        for bad in ("waiting", "", "AWAITING_NOTICE", 3):
+            with subtests.test(bad=bad):
+                with pytest.raises(ValidationError):
+                    _blocked_step(suspended=bad)
+
+    def test_suspended_is_frozen(self):
+        result = _blocked_step(suspended=Reason.AWAITING_NOTICE)
+        with pytest.raises(ValidationError):
+            result.suspended = None
+
+    def test_a_single_blocked_step_is_no_suspension(self):
+        # A stall is something a run loop observes over several steps, never one step.
+        api, conv_id = _start(_trip_fsm(), _ScriptedLLM())
+        result = api.advance(conv_id)
+        assert result.transition_outcome is TransitionEvaluationResult.BLOCKED
+        assert result.suspended is None
 
 
 class TestAdvanceHandlerParity:
