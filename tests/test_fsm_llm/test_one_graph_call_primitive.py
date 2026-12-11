@@ -22,7 +22,10 @@ from pydantic import ValidationError
 from fsm_llm import API, FileSessionStore
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import FSMDefinition, FSMError, result_key_names
-from fsm_llm.core.definitions.arrival import definition_counts_visits
+from fsm_llm.core.definitions.arrival import (
+    definition_counts_visits,
+    definition_reads_visits,
+)
 from fsm_llm.core.verify.flow import analyze_data_flow
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
@@ -855,6 +858,9 @@ class TestTheAnalysesSeeTheReads:
         assert definition_counts_visits(reading) is True
         assert definition_counts_visits(plain) is False
         assert definition_counts_visits(plain_map) is False
+        # plan 9ee64bbc D-019: an input expression is a READ of the counter (the dwell rule)
+        assert definition_reads_visits(reading) is True
+        assert definition_reads_visits(plain_map) is False
 
 
 class TestByteIdentity:

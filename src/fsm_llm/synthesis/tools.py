@@ -162,11 +162,13 @@ def create_procedure_tools(
           ``status: ok`` and one defanged ``key: value`` line per return key.
         - Run counting: a success counts one run; ``needs_user_input`` after a
           spent budget and ``return_keys_missing`` count one failed run. A run
-          that leaves the state, the public data and the visit counter unchanged
-          for ``policy.dwell_threshold`` steps in a row waits for a user: the
+          that leaves the state and the public data unchanged for
+          ``policy.dwell_threshold`` steps in a row waits for a user: the
           engine's dwell rule (``run_until_terminal(dwell_steps=)``) stops it
           there, the reply is ``needs_user_input`` and it counts no run (the rest
-          of the budget would be wasted calls). ``provider_error`` counts none: an
+          of the budget would be wasted calls). The rule compares the visit
+          counter only for a definition that reads ``visits``, which a compile
+          cannot, so it compares what the deleted stall watch compared. ``provider_error`` counts none: an
           outage core swallowed, which shows only as a stalled child, is told
           from the interface's meter, as the synthesize executor tells it.
           ``push_failed`` is a procedure the sub-``API`` cannot be built for on

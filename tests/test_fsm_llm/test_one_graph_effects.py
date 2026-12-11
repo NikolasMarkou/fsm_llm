@@ -24,6 +24,7 @@ from fsm_llm.core.definitions.arrival import (
     VisitCounts,
     checked_visits,
     definition_counts_visits,
+    definition_reads_visits,
     visit_overlay,
 )
 from fsm_llm.core.verify import FSMValidator
@@ -331,6 +332,38 @@ class TestVisits:
         )
         assert definition_counts_visits(definition) is True
         assert declared_internal_keys(definition) == ("_visits",)
+
+    def test_which_definitions_read_the_counter(self, subtests):
+        """Plan 9ee64bbc D-019: a definition READS the counter only through a gate, a ``set``
+        expression or an input expression (a computed read name counts); ``set``, ``clear`` or
+        ``say`` alone keep it and read nothing. Kills: the read answer taken from the count
+        answer, a ``set`` counted by presence, a computed read not counted."""
+        gate = {"<": [{"var": "visits.a"}, 5]}
+        computed = {"==": [{"var": {"cat": ["vis", "its.a"]}}, 1]}
+        for name, fields, edge_logic, counts, reads in [
+            ("set literal", {"set": {"x": 1}}, None, True, False),
+            (
+                "set reads",
+                {"set": {"x": {"+": [{"var": "visits.a"}, 1]}}},
+                None,
+                True,
+                True,
+            ),
+            ("clear", {"clear": ["x"]}, None, True, False),
+            ("say", {"say": "hi"}, None, True, False),
+            ("say and a gate", {"say": "hi"}, gate, True, True),
+            ("a gate", {}, gate, True, True),
+            ("a computed read", {}, computed, True, True),
+            ("nothing", {}, None, False, False),
+        ]:
+            with subtests.test(name):
+                definition = _definition(
+                    "a",
+                    _state("a", transitions=[_edge("b", 1, edge_logic)], **fields),
+                    _state("b"),
+                )
+                assert definition_counts_visits(definition) is counts
+                assert definition_reads_visits(definition) is reads
 
     def test_the_overlay_and_the_file_rule(self):
         counts = visit_overlay({"_visits": {"a": 2, "b": True, "c": -1, 3: 1}})

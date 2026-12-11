@@ -30,8 +30,9 @@ Interface contract:
   gate or expression reads them as ``visits.<state_id>`` through ``visit_overlay(data)`` (a
   ``VisitCounts``; an unvisited state reads 0). The engine counts only when
   ``definition_counts_visits(definition)`` says so, so the context of any other definition
-  gains no key. ``checked_visits(value, state_ids)`` is the one shape rule for counts read
-  from a file (a session or a log).
+  gains no key; ``definition_reads_visits(definition)`` is the narrower answer (something reads
+  the counter), which the dwell rule of the run loops asks. ``checked_visits(value,
+  state_ids)`` is the one shape rule for counts read from a file (a session or a log).
 
 Nothing here raises on a loaded state or definition. ``FSMDefinition`` and ``State`` raise
 the messages as ``ValueError``, so ``FSMValidator`` reports the same defects and is never
@@ -66,6 +67,7 @@ __all__ = [
     "arrival_state_problem",
     "checked_visits",
     "definition_counts_visits",
+    "definition_reads_visits",
     "visit_overlay",
 ]
 
@@ -203,30 +205,49 @@ def checked_visits(value: Any, state_ids: Collection[str]) -> dict[str, int]:
     }
 
 
-# Identity-keyed memo of `definition_counts_visits` (a definition is loaded once and read on every
-# transition): `(definition, answer)`, the definition held so an id is never reused for another.
-# Bounded by clearing; plain dict operations only, so no lock is needed.
-_COUNTS_MEMO: dict[int, tuple[Any, bool]] = {}
-_COUNTS_MEMO_LIMIT = 256
+# Identity-keyed memo of the two visit answers of a definition (it is loaded once and read on every
+# transition and every round of a run loop): `(definition, counts, reads)`, the definition held so
+# an id is never reused for another. Bounded by clearing; plain dict operations only, no lock.
+_VISITS_MEMO: dict[int, tuple[Any, bool, bool]] = {}
+_VISITS_MEMO_LIMIT = 256
 
 
 def definition_counts_visits(definition: Any) -> bool:
     """Whether the engine keeps the visit counter for *definition*.
 
-    Contract: *definition* is a loaded ``FSMDefinition``. True when a gate, a ``set``
-    expression or a ``call`` input expression reads ``visits`` (a computed read name counts: it
-    may name it), or a state has ``set``, ``clear`` or ``say``; False otherwise, and then the
-    engine writes no ``_visits`` key, so the context, snapshots and log blobs of such a
-    definition hold nothing for it. The answer is memoized per definition object. Never raises.
+    Contract: *definition* is a loaded ``FSMDefinition``. True when the definition reads
+    ``visits`` (``definition_reads_visits``), or a state has ``set``, ``clear`` or ``say``;
+    False otherwise, and then the engine writes no ``_visits`` key, so the context, snapshots
+    and log blobs of such a definition hold nothing for it. The answer is memoized per
+    definition object. Never raises.
     """
-    entry = _COUNTS_MEMO.get(id(definition))
+    return _visits_answers(definition)[0]
+
+
+def definition_reads_visits(definition: Any) -> bool:
+    """Whether anything of *definition* can read the visit counter.
+
+    Contract: *definition* is a loaded ``FSMDefinition``. True when a gate, a ``set`` expression
+    or a ``call`` or ``parallel`` input expression reads ``visits`` (a computed read name counts:
+    it may name it); every other place takes a key NAME, and ``visits`` is no valid one. A
+    counter that a definition keeps but never reads (``set``, ``clear`` or ``say`` alone) can
+    change no decision, so the dwell rule of the run loops compares it only when this is True
+    (plan 9ee64bbc D-019). Memoized with ``definition_counts_visits``. Never raises.
+    """
+    return _visits_answers(definition)[1]
+
+
+def _visits_answers(definition: Any) -> tuple[bool, bool]:
+    """``(counts, reads)`` of *definition*, from the memo or one scan."""
+    entry = _VISITS_MEMO.get(id(definition))
     if entry is not None and entry[0] is definition:
-        return entry[1]
-    answer = _scan_counts_visits(definition)
-    if len(_COUNTS_MEMO) >= _COUNTS_MEMO_LIMIT:
-        _COUNTS_MEMO.clear()
-    _COUNTS_MEMO[id(definition)] = (definition, answer)
-    return answer
+        return entry[1], entry[2]
+    reads = _scan_reads_visits(definition)
+    counts = reads or _has_arrival_effects(definition)
+    if len(_VISITS_MEMO) >= _VISITS_MEMO_LIMIT:
+        _VISITS_MEMO.clear()
+    _VISITS_MEMO[id(definition)] = (definition, counts, reads)
+    return counts, reads
 
 
 def _reads_visits(logic: Any) -> bool:
@@ -249,11 +270,22 @@ def _applications(state: Any) -> list[Any]:
     ]
 
 
-def _scan_counts_visits(definition: Any) -> bool:
+def _has_arrival_effects(definition: Any) -> bool:
+    """True when a state has ``set``, ``clear`` or ``say`` (the engine then keeps the counter)."""
+    return any(
+        getattr(state, "set", None)
+        or getattr(state, "clear", None)
+        or getattr(state, "say", None) is not None
+        for state in getattr(definition, "states", {}).values()
+    )
+
+
+def _scan_reads_visits(definition: Any) -> bool:
     for state in getattr(definition, "states", {}).values():
-        if getattr(state, "set", None) or getattr(state, "clear", None):
-            return True
-        if getattr(state, "say", None) is not None:
+        assignments = getattr(state, "set", None)
+        if isinstance(assignments, Mapping) and any(
+            _reads_visits(expression) for expression in assignments.values()
+        ):
             return True
         for application in _applications(state):
             inputs = getattr(application, "inputs", None)

@@ -1,8 +1,9 @@
-"""The dwell rule of the bounded run loops (plan 9ee64bbc step 3; decisions D-014 to D-017).
+"""The dwell rule of the bounded run loops (plan 9ee64bbc step 3; decisions D-014 to D-017, D-019).
 
 With ``dwell_steps=N``, ``run_until_terminal``, ``arun_until_terminal`` and the two streams
 return, without ending, once N steps in a row changed nothing at the top of the stack: the same
-frame, state, depth, public data and ``_visits``. The last ``AdvanceResult`` then carries
+frame, state, depth, public data and, when the definition reads ``visits``, ``_visits`` (step 5,
+D-019: a counter nothing reads is no progress). The last ``AdvanceResult`` then carries
 ``suspended=Reason.NEEDS_USER_INPUT``; a stream just ends. The rule is off by default. It is
 asked after both budget checks and before the hooks, so a budget spent in the same round still
 raises and the stopping round is no step and charges no ledger; a pending cancel, a spent ledger
@@ -138,6 +139,23 @@ def _visits_loop_fsm() -> dict[str, Any]:
     )
 
 
+def _say_loop_fsm(exit_logic: dict[str, Any]) -> dict[str, Any]:
+    """``loop`` speaks with ``say`` (no model call) and transitions to itself until
+    *exit_logic* passes; ``say`` keeps the visit counter whether or not a gate reads it."""
+    leave = [{"description": "leave", "logic": exit_logic}]
+    loop = {
+        "id": "loop",
+        "description": "loop",
+        "purpose": "loop",
+        "say": "Still here.",
+        "transitions": [
+            kc._go("done", priority=1, conditions=leave),
+            kc._go("loop", priority=2),
+        ],
+    }
+    return kc._fsm("SayLoop", "loop", loop, kc._state("done", response_instructions=""))
+
+
 def _waits_for(key: str, name: str = "Stuck", first: str = "c1") -> dict[str, Any]:
     """A silent state that leaves only once the public key *key* is set."""
     return kc._fsm(
@@ -236,6 +254,25 @@ class TestAStalledRunReturns:
                 assert [r.response for r in results] == [llm.response_text] * 3
                 assert results[-1].suspended is _NEEDS
 
+    def test_a_self_loop_whose_counter_nothing_reads_stands_still(self, subtests):
+        """D-019: ``say`` keeps the visit counter but no gate, ``set`` or input reads it, so a
+        self-transition that only bumps it changes no later decision: the run stops after N
+        steps where it used to spend its budget. Kills: the counter compared whatever the
+        definition reads (the step-3 view)."""
+        for entry in _RUNS:
+            with subtests.test(entry=entry):
+                fsm = _say_loop_fsm({"!!": [{"var": "ready"}]})
+                api = API.from_definition(fsm, llm_interface=MockLLM2Interface())
+                cid, _ = api.start_conversation()
+                results = _run(api, cid, entry, max_steps=10, dwell_steps=3)
+                assert [r.response for r in results] == ["Still here."] * 3
+                assert [r.state_after for r in results] == ["loop"] * 3
+                assert results[-1].suspended is _NEEDS
+                assert not api.has_conversation_ended(cid)
+                api.update_context(cid, {"ready": True})  # what it waited for
+                again = _run(api, cid, entry, max_steps=10, dwell_steps=3)
+                assert again[-1].ended and again[-1].state_after == "done"
+
     def test_progress_only_in_an_internal_key_is_no_progress(self):
         """The view holds the public data and ``_visits`` only (D-002): a handler that counts in
         ``_attempts`` and sets ``ready`` on its fourth call is stopped after three steps; with
@@ -270,8 +307,8 @@ class TestAStalledRunReturns:
 
 class TestProgressIsNoStall:
     def test_a_self_loop_that_bumps_visits_is_progress(self, subtests):
-        """Only ``_visits`` moves for three steps; with ``dwell_steps=2`` the loop still reaches
-        its fourth visit. Kills: ``_visits`` left out of the view."""
+        """Only ``_visits`` moves for three steps (the gate reads it); with ``dwell_steps=2`` the
+        loop still reaches its fourth visit. Kills: ``_visits`` left out of the view."""
         for entry in _RUNS:
             with subtests.test(entry=entry):
                 api = API.from_definition(
@@ -295,6 +332,19 @@ class TestProgressIsNoStall:
                     assert len(results) == 3
                     assert api.has_conversation_ended(cid) is ended
                     assert results[-1].suspended is (None if ended else _NEEDS)
+
+    def test_a_self_loop_whose_gate_reads_visits_reaches_its_exit(self, subtests):
+        """D-019: with ``say`` keeping the counter and a gate that READS it (``visits.loop >=
+        5``), each self-transition is progress and the run reaches ``done`` on step 5. Kills:
+        the counter dropped from the view (the run would stop after three steps)."""
+        for entry in _RUNS:
+            with subtests.test(entry=entry):
+                fsm = _say_loop_fsm({">=": [{"var": "visits.loop"}, 5]})
+                api = API.from_definition(fsm, llm_interface=MockLLM2Interface())
+                cid, _ = api.start_conversation()
+                results = _run(api, cid, entry, max_steps=10, dwell_steps=3)
+                assert [r.state_after for r in results] == ["loop"] * 4 + ["done"]
+                assert results[-1].suspended is None and api.has_conversation_ended(cid)
 
     def test_a_push_is_progress(self):
         """A hook pushes, before step 2, a frame in the same state with the same data: only the

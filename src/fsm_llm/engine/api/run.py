@@ -31,6 +31,7 @@ from fsm_llm.core.definitions import (
     RunBudgetExceededError,
     checked_key_names,
 )
+from fsm_llm.core.definitions.arrival import definition_reads_visits
 from fsm_llm.engine.fsm.budget import (
     EndedFrameOffer,
     _check_dwell_steps,
@@ -181,7 +182,10 @@ async def _run_rounds(
         # lifetime budget): that round goes on and that stop wins. Do NOT read through `get_data` or
         # `get_current_state` (they wait for a turn and refresh the idle timer), and do NOT drop the
         # restart at a budgeted child that settle pops (the engine moves it with no outside input,
-        # the owner's scope of D-015). See decisions.md D-017.
+        # the owner's scope of D-015). The view holds the visit counter only when the top's
+        # definition reads `visits` (`_top_view`, D-019): do NOT compare a counter nothing reads (a
+        # self-loop that only bumps it would never stall), and do NOT drop it where a gate or an
+        # expression reads it (a visit-bounded loop moves). See decisions.md D-017 and D-019.
         if dwell is not None and dwell.stalled(api, conversation_id):
             if outcome is not None:
                 outcome.suspended = Reason.NEEDS_USER_INPUT
@@ -304,10 +308,13 @@ def _top_view(
 
     Contract: the view is ``(frame id, state, depth, public data, _visits)``, the public data as
     ``get_data`` returns it (``_strip_internal_mapping``) and both values deep copies, so a write
-    in place shows as a change. It reads the stack under ``_stack_lock``, then ``peek_turn`` and
-    ``copy_raw_context_data`` (``fsm_manager._lock`` only, never a conversation lock). The view
-    is ``None`` (never equal to another) when the frame or its instance is gone, or when the
-    filter or the copy refuses the data; the frame id is ``None`` when the stack is gone.
+    in place shows as a change. ``_visits`` is the counter only when the top frame's definition
+    reads ``visits`` (``definition_reads_visits``), else ``None``: a counter nothing reads can
+    change no decision, so a self-loop that only bumps it stands still (D-019). It reads the
+    stack under ``_stack_lock``, then ``peek_turn`` and ``copy_raw_context_data``
+    (``fsm_manager._lock`` only, never a conversation lock). The view is ``None`` (never equal
+    to another) when the frame or its instance is gone, or when the filter or the copy refuses
+    the data; the frame id is ``None`` when the stack is gone.
     """
     with api._stack_lock:
         frames = list(api.conversation_stacks.get(conversation_id) or ())
@@ -318,9 +325,10 @@ def _top_view(
     raw = api.fsm_manager.copy_raw_context_data(top)
     if peek is None or raw is None:
         return None, top
+    read = definition_reads_visits(frames[-1].fsm_definition)
     try:
         public = copy.deepcopy(_strip_internal_mapping(raw))
-        visits = copy.deepcopy(raw.get(CONTEXT_KEY_VISITS_INTERNAL))
+        visits = copy.deepcopy(raw.get(CONTEXT_KEY_VISITS_INTERNAL)) if read else None
     except Exception:
         return None, top  # an uncopyable value or a cycle the filter refuses: no stall
     return (top, peek[0], len(frames), public, visits), top
@@ -477,9 +485,11 @@ class RunMixin(_ApiSurface):
                 The run returns, without ending, once that many steps in a
                 row changed nothing at the top of the stack: the same frame,
                 state and stack depth, the same public data (as ``get_data``
-                returns it) and the same visit counter. The history and the
-                other internal keys are not compared, so a state that only
-                speaks stands still. A step taken while the top is a child
+                returns it) and, when the top's definition reads ``visits``
+                (a gate, a ``set`` or an input expression), the same visit
+                counter. The history and the other internal keys are not
+                compared, so a state that only speaks stands still, and so
+                does a self-loop whose counter nothing reads. A step taken while the top is a child
                 that a ``call`` or ``synthesize`` state pushed with a turn
                 budget of its own does not count (the engine pops that child
                 at its end or budget stop). Asked after both budget checks:

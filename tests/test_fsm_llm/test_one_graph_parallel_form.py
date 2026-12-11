@@ -15,7 +15,10 @@ import pytest
 from pydantic import ValidationError
 
 from fsm_llm.core.definitions import FSMDefinition, ParallelStateConfig
-from fsm_llm.core.definitions.arrival import definition_counts_visits
+from fsm_llm.core.definitions.arrival import (
+    definition_counts_visits,
+    definition_reads_visits,
+)
 from fsm_llm.core.definitions.limits import (
     PARALLEL_MAX_BRANCHES,
     PARALLEL_MAX_CONCURRENCY,
@@ -140,6 +143,9 @@ class TestLoads:
         del config["map"]
         assert definition_counts_visits(FSMDefinition(**_definition(config)))
         assert not definition_counts_visits(FSMDefinition(**_definition()))
+        # plan 9ee64bbc D-019: a branch input expression is a READ of the counter
+        assert definition_reads_visits(FSMDefinition(**_definition(config)))
+        assert not definition_reads_visits(FSMDefinition(**_definition()))
 
 
 def _refusals() -> list[tuple[str, dict[str, Any]]]:
