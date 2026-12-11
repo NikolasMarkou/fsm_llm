@@ -17,11 +17,11 @@ hands back only its return values. Approval stays inside the synthesizer (G7).
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import asdict
 from threading import Lock
 from typing import Any
 
+from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import (
     SYNTHESIZE_GOAL_MAX_LENGTH,
     FSMError,
@@ -104,40 +104,11 @@ TOOL_PARAMETERS: dict[str, dict[str, Any]] = {
     },
 }
 
-_BAD_ARGUMENTS = "bad_arguments"  # reply codes local to the tools; the rest are
-_NEEDS_USER_INPUT = "needs_user_input"  # `constants.REASONS`
+_BAD_ARGUMENTS = "bad_arguments"  # local to the tools; the rest are `Reason` values
 _MARGIN = 324  # the agent loop's wrapper slack and model-added keys (D-016, D-017)
 _MIN_ROOM = 600  # when the echoed input alone nearly fills the cap
 _MORE = 40  # room kept for the "... N more" line
 _VALUE_CHARS = 300  # one return value
-
-
-class _Stalled(Exception):
-    """The message-free run stood still (private: raised by ``_stall_watch``)."""
-
-
-# DECISION plan-2026-11-19T025425-51fde95b/D-027
-# A run that stands still waits for a user: it stops with ``needs_user_input``
-# and counts NO run (``record_run`` is not called), so a procedure that needs a
-# person is not marked failing in the library. Do NOT judge it by the text of a
-# reply, do NOT count it as a failed run, and do NOT let it spend the turn budget.
-def _stall_watch(api: API, conversation_id: str, stays: int) -> Callable[[int], None]:
-    """A ``before_step`` hook that raises ``_Stalled`` once ``stays`` steps in a
-    row left the state and the public data exactly as they were: a procedure
-    that waits for a user cannot finish message-free, so the rest of the turn
-    budget would only be wasted calls. Nothing is judged by the text of a reply."""
-    last: tuple[str, dict[str, Any]] | None = None
-    held = 0
-
-    def before_step(step: int) -> None:
-        nonlocal last, held
-        now = (api.get_current_state(conversation_id), api.get_data(conversation_id))
-        held = held + 1 if now == last else 0
-        last = now
-        if held >= stays:
-            raise _Stalled
-
-    return before_step
 
 
 def _room(tool: str, **params: Any) -> int:
@@ -191,10 +162,11 @@ def create_procedure_tools(
           ``status: ok`` and one defanged ``key: value`` line per return key.
         - Run counting: a success counts one run; ``needs_user_input`` after a
           spent budget and ``return_keys_missing`` count one failed run. A run
-          that leaves the state and the public data unchanged for
-          ``policy.dwell_threshold`` steps in a row waits for a user: it stops
-          there with ``needs_user_input`` and counts no run (the rest of the
-          budget would be wasted calls). ``provider_error`` counts none: an
+          that leaves the state, the public data and the visit counter unchanged
+          for ``policy.dwell_threshold`` steps in a row waits for a user: the
+          engine's dwell rule (``run_until_terminal(dwell_steps=)``) stops it
+          there, the reply is ``needs_user_input`` and it counts no run (the rest
+          of the budget would be wasted calls). ``provider_error`` counts none: an
           outage core swallowed, which shows only as a stalled child, is told
           from the interface's meter, as the synthesize executor tells it.
           ``push_failed`` is a procedure the sub-``API`` cannot be built for on
@@ -319,7 +291,7 @@ def create_procedure_tools(
         except (FSMError, ValueError):
             # core's message names the compile's states and fields: a code only (D-030)
             return failed(REASON_PUSH_FAILED, room)
-        ok, values, reason, stalled = False, {}, _NEEDS_USER_INPUT, False
+        ok, values, reason, stalled = False, {}, Reason.NEEDS_USER_INPUT.value, False
         outage = _no_errors
         try:
             with api:
@@ -329,26 +301,32 @@ def create_procedure_tools(
                 outage = watch_provider_errors(
                     runner_llm, getattr(api, "event_log", None), conv, 0
                 )
-                api.run_until_terminal(
-                    conv,
-                    max_steps=policy.max_turns,
-                    before_step=_stall_watch(api, conv, policy.dwell_threshold),
+                steps = api.run_until_terminal(
+                    conv, max_steps=policy.max_turns, dwell_steps=policy.dwell_threshold
                 )
-                data = api.get_data(conv)
-                if any(is_missing(data, k) for k in keys):
-                    reason = REASON_RETURN_KEYS_MISSING
-                else:
-                    ok, values = True, {k: data[k] for k in keys}
+                stalled = bool(steps) and steps[-1].suspended is Reason.NEEDS_USER_INPUT
+                if not stalled:
+                    data = api.get_data(conv)
+                    if any(is_missing(data, k) for k in keys):
+                        reason = REASON_RETURN_KEYS_MISSING
+                    else:
+                        ok, values = True, {k: data[k] for k in keys}
         except RunBudgetExceededError:
             pass  # the budget is spent: close() ended the sub-conversation
-        except _Stalled:
-            stalled = True  # it waits for a user: not a failed run of its own
         except LLMResponseError:
             return failed(REASON_PROVIDER_ERROR, room)  # not the procedure's fault
         if not ok and outage() > 0:  # core swallows an extraction error: a stalled
             return failed(REASON_PROVIDER_ERROR, room)  # child, no fault of the run
+        # DECISION plan-2026-11-19T025425-51fde95b/D-027
+        # A run that stands still waits for a user: the engine's dwell rule stops it
+        # (`dwell_steps`, the last step stamped `suspended`) and it counts NO run
+        # (`record_run` is not called), so a procedure that needs a person is not
+        # marked failing in the library. Do NOT judge it by the text of a reply, do NOT
+        # count it as a failed run, do NOT let it spend the turn budget, and do NOT add
+        # a stall watch of its own here (the rule is the run loop's, D-017 of plan
+        # 9ee64bbc: one stall rule, decided from the top of the stack).
         if stalled:
-            return failed(_NEEDS_USER_INPUT, room)  # counts no run, spends no budget
+            return failed(Reason.NEEDS_USER_INPUT.value, room)  # counts no run
         try:
             library.record_run(
                 procedure_id, ok, trust_after_successes=policy.trust_after_successes

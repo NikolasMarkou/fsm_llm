@@ -147,12 +147,22 @@ class TestMembers:
         assert Reason.from_string("cancelled") is Reason.CANCELLED
 
     def test_needs_user_input_is_outside_the_pinned_reasons(self):
-        # `needs_user_input` is written by `synthesis.tools` but is not in the
-        # pinned REASONS tuple (a bench manifest pins that file). If a later
-        # change adds it there, this assertion is the notice to reconcile.
-        assert synth_tools._NEEDS_USER_INPUT == "needs_user_input"
-        assert Reason.NEEDS_USER_INPUT.value == synth_tools._NEEDS_USER_INPUT
+        # `needs_user_input` is stamped by the dwell rule of the run loops on a run
+        # that stood still, and `synthesis.tools` replies it from the `Reason` member:
+        # its private mirror `_NEEDS_USER_INPUT` went with `_stall_watch` when the
+        # stall rule moved into the engine (plan 9ee64bbc step 4). It is not in the
+        # pinned REASONS tuple (a bench manifest pins that file). If a later change
+        # adds it there, this assertion is the notice to reconcile.
+        assert Reason.NEEDS_USER_INPUT.value == "needs_user_input"
+        assert Reason.from_string("needs_user_input") is Reason.NEEDS_USER_INPUT
         assert "needs_user_input" not in synth_constants.REASONS
+        tree = ast.parse(Path(synth_tools.__file__).read_text(encoding="utf-8"))
+        spelled = [
+            node.lineno
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and node.value == "needs_user_input"
+        ]
+        assert spelled == []  # one spelling: the tools read the member, no mirror
 
     def test_completion_kind_members_and_values(self):
         assert [m.name for m in CompletionKind] == ["CALLS", "FINAL", "MALFORMED"]
