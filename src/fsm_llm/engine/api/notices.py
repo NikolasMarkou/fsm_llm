@@ -33,6 +33,10 @@ Interface contract (``api`` is an ``API``, ``root_id`` a root conversation id):
   else ``None``; reads through ``_stack_lock``, ``peek_turn`` and ``copy_raw_context_data``
   only, so it never waits for a turn. ``notify`` settles only the first: a notice never asks an
   approver, and nothing here answers one.
+- ``awaited(api, conversation_id)``: the ``WaitStateConfig`` of a top that waits for a notice and
+  ``{correlation_key: value}`` (empty with no key), else ``None``; ``notice_entry(notice, payload,
+  correlation)`` checks a notice as ``notify`` does (``ValueError``); ``matches(entry, config,
+  data)`` is THE rule of which wait takes which notice. The ``Runner`` reads all three (D-034).
 - ``NoticesMixin``: ``notify``, ``anotify`` and ``get_suspension`` (their docstrings).
 """
 
@@ -74,7 +78,10 @@ if TYPE_CHECKING:
 
 __all__ = [
     "NoticesMixin",
+    "awaited",
     "drop_inbox",
+    "matches",
+    "notice_entry",
     "rebuilt_inbox",
     "restore_inbox",
     "settle_wait",
@@ -87,7 +94,9 @@ _CORRELATION_MAX = 256
 _PENDING: Any = object()
 
 
-def _entry(notice: object, payload: object, correlation: object) -> dict[str, Any]:
+def notice_entry(
+    notice: object, payload: object, correlation: object
+) -> dict[str, Any]:
     """The inbox entry of a notice (the payload a JSON-safe copy); ``ValueError`` naming what
     ``notify`` refuses."""
     if not (
@@ -116,7 +125,7 @@ def _entry(notice: object, payload: object, correlation: object) -> dict[str, An
     return {"notice": notice, "payload": safe, "correlation": correlation}
 
 
-def _matches(
+def matches(
     entry: Mapping[str, Any], config: WaitStateConfig, data: Mapping[str, Any]
 ) -> bool:
     """Whether the waiting state takes a queued notice (see the module docstring)."""
@@ -175,7 +184,9 @@ def rebuilt_inbox(log: EventLog, root_id: str) -> list[dict[str, Any]]:
     for send in undelivered_notices(log.read(root_id)):
         try:
             body = log.get_json(send["payload_ref"])
-            entry = _entry(send.get("notice"), body["payload"], body["correlation"])
+            entry = notice_entry(
+                send.get("notice"), body["payload"], body["correlation"]
+            )
         except (KeyError, TypeError, ValueError, EventPayloadError):
             raise LogCorruptError(
                 f"notice/send event {send.get('seq')} cannot be given back to the inbox"
@@ -233,7 +244,7 @@ async def settle_wait(
         return write(Status.ABORTED, Reason.CANCELLED)  # a queued notice stays queued
     with api._inbox_lock:
         queued = list(api._inbox.get(root_id) or ())
-    entry = next((e for e in queued if _matches(e, config, data)), None)
+    entry = next((e for e in queued if matches(e, config, data)), None)
     if entry is None:
         return False
     payload = entry["payload"]
@@ -256,8 +267,9 @@ async def settle_wait(
     return done
 
 
-def suspension_of(api: _ApiSurface, conversation_id: str) -> Reason | None:
-    """Why the top frame waits on a record of its own, or ``None`` (see the module docstring)."""
+def _waiting(api: _ApiSurface, conversation_id: str) -> tuple[Reason, Any, Any] | None:
+    """``(reason, config, data)`` of a top frame that waits on a record of its own, or ``None``:
+    the reads of ``suspension_of`` and ``awaited``."""
     with api._stack_lock:
         frames = list(api.conversation_stacks.get(conversation_id) or ())
     if not frames:
@@ -274,10 +286,28 @@ def suspension_of(api: _ApiSurface, conversation_id: str) -> Reason | None:
     data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
     record = data.get(config.result_key)
     if kind == "wait" and is_running_in_mode(record, state.id, WAIT_MODE):
-        return Reason.AWAITING_NOTICE
+        return Reason.AWAITING_NOTICE, config, data
     if kind == "call" and awaits_approval(record, state.id):
-        return Reason.AWAITING_APPROVAL
+        return Reason.AWAITING_APPROVAL, config, data
     return None
+
+
+def suspension_of(api: _ApiSurface, conversation_id: str) -> Reason | None:
+    """Why the top frame waits on a record of its own, or ``None`` (see the module docstring)."""
+    found = _waiting(api, conversation_id)
+    return None if found is None else found[0]
+
+
+def awaited(
+    api: _ApiSurface, conversation_id: str
+) -> tuple[WaitStateConfig, dict[str, Any]] | None:
+    """What a top that waits for a notice takes, or ``None`` (see the module docstring)."""
+    found = _waiting(api, conversation_id)
+    if found is None or found[0] is not Reason.AWAITING_NOTICE:
+        return None
+    config, data = found[1], found[2]
+    key = config.correlation_key
+    return config, ({} if key is None else {key: data.get(key)})
 
 
 class NoticesMixin(_ApiSurface):
@@ -327,7 +357,7 @@ class NoticesMixin(_ApiSurface):
         correlation: str | int | None = None,
     ) -> None:
         """The async twin of ``notify``."""
-        entry = _entry(notice, payload, correlation)
+        entry = notice_entry(notice, payload, correlation)
         logged = self._event_log is not None
         # with the log on the entry is PENDING (its place held, never taken) until it is durable
         entry["seq"] = _PENDING if logged else None

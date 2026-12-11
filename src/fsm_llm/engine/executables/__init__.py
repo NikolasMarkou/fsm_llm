@@ -1,5 +1,6 @@
 """Executables by id: the protocol, the FSM-body adapter, the registry with template retention,
-weighted aliases and the executable namespaces.
+weighted aliases, the executable namespaces and the ``Runner``, the one host of resumable runs
+(``runner.py``: start, resume, notify, publish, load).
 
 Imported by name (``from fsm_llm.engine.executables import ExecutableRegistry``);
 ``import fsm_llm`` loads none of it, and ``fsm_llm.engine.api`` and the engine packages below it
@@ -30,6 +31,7 @@ from .registry import (
     ReloadReport,
 )
 from .resolution import Resolution
+from .runner import Runner
 
 __all__ = [
     "DEFAULT_EXECUTABLE_MAX_STEPS",
@@ -52,6 +54,7 @@ __all__ = [
     "Instance",
     "ReloadReport",
     "Resolution",
+    "Runner",
     "adapter_for",
     "is_template_identity",
     "make_alias",

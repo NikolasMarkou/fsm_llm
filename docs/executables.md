@@ -399,6 +399,41 @@ result = executable.resume(
 
 Limits: a cancelled `await` of `aresume` while `API.resume` folds the log returns at once and the fold goes on in its worker thread (the cancel hazard of `aoffload`): the conversation it rebuilds can stay registered in the leg's closed `API`, holding the writer lock of a shared `EventLog` until that log is closed. A run killed after its body ended and before its `run/end` resumes as ended: a message is not sent (one WARNING) and the leg writes the `run/end`. Nothing closes an open run on purpose yet except a leg that runs it to an end.
 
+#### The Runner
+
+`fsm_llm.engine.executables.Runner` is the one host of resumable runs of one registry (plan 9ee64bbc, D-006, D-034). It starts runs, keeps an index of the OPEN ones (`running`: stopped to wait and detached) and wakes them. It drives nothing of its own: every run is `arun` or `aresume` of the registry entry, and between two legs a run is its event log plus one index entry, so a new `Runner` on the same directory rebuilds the index with `load`. It starts no background task, thread, poll or timer: a leg runs in the caller of the method that needs it.
+
+```python
+from fsm_llm.engine.context import RunContext
+from fsm_llm.engine.executables import ExecutableRegistry, Runner
+
+registry = ExecutableRegistry()
+registry.add_document(document)  # an FSM body whose `hold` state waits for the notice `paid`
+runner = Runner(registry, context=RunContext(llm_interface=llm, event_log="runs/"))
+first = runner.start("checkout", {"order": "o-1"})   # running, awaiting_notice
+second = runner.start("checkout", {"order": "o-2"})  # running, awaiting_notice
+runner.list_waiting()       # {handle: {"target", "reason", "notice", "correlation"}}
+runner.publish("paid", {"receipt": "R-1"}, correlation="o-1")  # {first.handle: RunResult(ok)}
+runner.close()
+# later, in this process or another one, over the same directory:
+runner = Runner(registry, context=RunContext(llm_interface=llm, event_log="runs/"))
+runner.load()               # {"loaded": [second.handle], "left": [], "lost": [], "failed": []}
+runner.notify(second.handle, "paid", {"receipt": "R-2"}, correlation="o-2")  # RunResult(ok)
+```
+
+- `Runner(registry, *, context, max_live=DEFAULT_MAX_LIVE_RUNS)`: *context* is the `RunContext` of every leg and must hold an event log that stores values (`ValueError` otherwise: a continuation lives there). A path is opened as ONE `EventLog` the Runner owns and closes; a given `EventLog` stays the host's. `max_live` (an int of at least 1, default 256) caps the open runs it holds: the indexed ones plus the starts in flight.
+- `start(executable_id, inputs=None)` runs the entry (`Executable.arun`: resumable, since the context holds a log). Over the cap it is `failed/push_failed` with `detail["max_live"]` and nothing starts; the check and the reservation are one lock hold, so two concurrent starts cannot both pass. A `running` result is indexed; any other result is returned as it is.
+- `resume(handle, *, message=None)` is one `aresume` leg of an indexed run: the way on for a run that waits for a user message (*message*) or for its approver, which the leg asks again (only its yes runs the tool).
+- `notify(handle, notice, payload=None, *, correlation=None)` takes the run back with no step (`API.resume`, which rebuilds its durable inbox), gives it the notice through that `API`'s `notify` (durable before it can be taken) and detaches it again. When the run's wait took the notice, one leg drives it to its next suspension or end and its result is returned; otherwise the result is `None` and the notice waits in the run's inbox for a later wait (a notice sent before its wait is consumed on arrival). A notice never answers an approval and never stands in for a user message.
+- `publish(notice, payload=None, *, correlation=None)` gives the notice to every indexed run that waits for it when publish reaches it (the wait's name and, for a wait with a `correlation_key`, the same value and type), one after another, each in its own `try`. It returns `{handle: the leg's result, or the Exception its delivery raised}`: one run's failure never keeps the others from the notice. A run that waits for anything else (an approval, a user message, another notice) is not touched, not even read.
+- `load()` indexes each OPEN run of the log (a `run/start` and no `run/end`) that the Runner does not hold, by one take-back and probe: no step, no model call, no approver asked, no tool run. Up to the cap; it returns `{"loaded", "left", "lost", "failed"}` (lists of handles). `left` runs (past the cap) and `failed` ones (the probe raised, for example an executable the registry no longer serves; one WARNING) stay open in the log, unindexed; a later `load` takes them. `lost` runs had a changed definition and were closed `failed/run_lost`. A run that waits on no record (a user message: `needs_user_input` is never stored) loads with reason `None`.
+- `list_waiting()` lists the indexed runs no caller holds; `close()` makes later calls raise `ExecutableError` and forgets the index (the runs stay open in the log); a log the Runner opened is closed once no caller holds a run or a start.
+- Each method is `run_sync` over its `a` twin (`astart`, `aresume`, `anotify`, `apublish`, `aload`).
+
+One caller holds a run at a time: a take-back, a leg or a probe. `notify` or `resume` of a run that another caller holds raises `ExecutableError` (retry after it) and writes nothing, and a broadcast does not reach it (it does not wait at that moment). The index keeps a run exactly while its log holds no `run/end`.
+
+Costs and limits: a wake costs two folds of the run's log (the take-back that delivers, then the leg) and a leg that stops at a wait one more (the take-back that reads what it waits for); each take-back writes the resume record of `API.resume`. `load` reads every root of the log and folds each open run. Runners on one directory see each other only through the log: a run that another process moved since the last probe has a stale index entry until the next take-back (a broadcast checks the match again on the run itself, so it never queues a notice into a run that does not take it). When the take-back that reads what a run waits for fails after a leg (another process took the log at once), the leg's result is still returned and the run stays indexed with no known notice (one WARNING): a broadcast does not reach it until a later take-back reads its wait, and `notify` still wakes it. A cancelled take-back has the cancel hazard of `aresume` above.
+
 ### A workflow executable
 
 `fsm_llm.workflows.executable.WorkflowExecutable(envelope, *, pins=None)` runs a `workflow` envelope. A host imports that module by name to register the kind (`import fsm_llm.workflows` registers nothing and loads no executable module, and `import fsm_llm` loads none of the workflow modules); the monitor does it for its own registry.

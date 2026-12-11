@@ -442,6 +442,7 @@ class TestImportWorkflowsRegistersNothing:
             "fsm_llm.engine.executables.registry",
             "fsm_llm.engine.executables.resolution",
             "fsm_llm.engine.executables.run_outcome",
+            "fsm_llm.engine.executables.runner",
             "fsm_llm.workflows.executable",
             "fsm_llm.workflows.steps.executable",
         }

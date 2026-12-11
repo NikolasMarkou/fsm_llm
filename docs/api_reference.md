@@ -847,6 +847,22 @@ registry.rebuild(template_identity, record, expected_instance_identity)  # an In
 
 `Executable.resume(handle, *, context=None, message=None)` and `aresume` continue an open run of an FSM-body executable from the context's event log: a run that stopped to wait (`running`, detached) or that was killed before its `run/end`; every other kind raises `ExecutableError` (see [Executables](executables.md#resuming-a-run)).
 
+```python
+from fsm_llm.engine.executables import Runner
+
+runner = Runner(registry, *, context, max_live=DEFAULT_MAX_LIVE_RUNS)  # context: an event log that stores values
+runner.start(executable_id, inputs=None)          # arun; a running result is indexed; over the cap: failed/push_failed
+runner.resume(handle, *, message=None)            # one aresume leg: a user message, or the approver asked again
+runner.notify(handle, notice, payload=None, *, correlation=None)   # the leg's result when the notice woke the run, else None
+runner.publish(notice, payload=None, *, correlation=None)          # {handle: RunResult or the Exception its delivery raised}
+runner.load()                                     # {"loaded", "left", "lost", "failed"}: the open runs of the log, no step
+runner.list_waiting()                             # {handle: {"target", "reason", "notice", "correlation"}}
+runner.close()
+# async twins: astart, aresume, anotify, apublish, aload
+```
+
+`Runner` is the one host of resumable runs of a registry (see [Executables](executables.md#the-runner)). It requires an event log that stores values in its context (`ValueError`; a path is opened as one `EventLog` the Runner owns and closes). Every run is `arun` or `aresume` of the registry entry; `notify` takes a run back with no step, gives it the notice through `API.notify` and drives one leg only when the run's wait took it; `publish` wakes each indexed run that waits for the notice, in turn, each in its own `try`; `load` indexes the open runs (`run/start` and no `run/end`) with no model call, up to the cap. One caller holds a run at a time: `notify` or `resume` of a held run raises `ExecutableError`. `max_live` counts the indexed runs and the starts in flight. A notice never answers an approval and never stands in for a user message.
+
 `RunContext` is a frozen value that compares by identity. `llm_interface` and `llm_factory` are refused together; `max_steps` is an `int` of at least 1, `max_seconds` a number above 0, neither a `bool`; `callables` must be a `NameRegistry`. `registry` must provide `resolve_target`, `budget` must be a `RunBudget`, and `instructions` (a `str` or `None`) is the operator text a pattern applies as a prefix of its configuration's instructions: only the role a `call` state wears sets it, and `derive(instructions=)` appends to the parent's. `derive` raises `ValueError` for a limit above the parent's and shares the ledger by reference; `max_steps` and `max_seconds` are per run, and only a `RunBudget` (`charge()`, `spent()`, `steps_taken`, `last_refusal`) is shared by every runner that holds it, its seconds counted from the first charge. `CancelToken` has `cancel()`, `cancelled` and `raise_if_cancelled()` (`RunCancelledError`, an `FSMError`) and is checked between steps: a model call in flight, a human approval wait and a step that never yields are not interrupted. Runners take a context as `context=`: `Agent` (`SwarmAgent` raises `TypeError`), `reasoning.solve`, `WorkflowEngine`, `API` (by attribute, above) and the `run` of every executable; each reads the interface, log, token and ledger and never the `callables` or a grant, and the per-runner rules, the keyword rule and the known limits are in [Executables](executables.md#the-run-context). Both modules are lazy and imported by name; `import fsm_llm` loads neither, and the engine packages below them import neither (an import contract).
 
 A run returns a `RunResult`. An undeclared or internal-prefixed input key raises `ValueError` before any model call; a missing declared input is `failed` with `inputs_missing`; a spent budget is `aborted` with `budget_spent`; a set token is `aborted` with `cancelled`; an `LLMResponseError` is `failed` with `provider_error`, except a `PromptTooLargeError` (a request refused for a system prompt or user message over the cap, no request sent), which is `failed` with `prompt_too_large`; a declared output absent at the terminal state is `failed` with `return_keys_missing`. The step budget is `max_steps` of the context, else `DEFAULT_EXECUTABLE_MAX_STEPS` (100). Errors of the package are `ExecutableError` (the root, in `fsm_llm.core.definitions.executable`) and `ExecutableNotFoundError`, `ExecutableCollisionError`, `ExecutableKindError` and `ExecutableEvictedError`. `CodeBackedExecutable(*, id, kind, impl, contract, requires=None, capabilities=(), optional_inputs=(), optional_callables=(), version="1")` is the base of an executable whose body is code: implement `async execute(inputs, objects, context, identity) -> RunResult`; its lifecycle is `builtin`, it takes no variable or option, and its instance identity is `None`.
@@ -1920,6 +1936,7 @@ from fsm_llm.constants import (
     DEFAULT_MAX_HISTORY_SIZE, # 5
     DEFAULT_MAX_MESSAGE_LENGTH, # 1000
     DEFAULT_MAX_STACK_DEPTH,  # 10
+    DEFAULT_MAX_LIVE_RUNS,    # 256, the open runs one Runner holds
 )
 ```
 

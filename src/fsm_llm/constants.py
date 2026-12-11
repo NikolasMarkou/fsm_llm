@@ -157,6 +157,11 @@ DEFAULT_DWELL_STEPS = 3
 MAX_NOTICE_INBOX = 100
 MAX_NOTICE_PAYLOAD_CHARS = 100_000
 
+# The open runs one `Runner` holds, indexed or starting (plan 9ee64bbc D-034): a start over it ends
+# `failed/push_failed` and `load` leaves the rest in the log. It bounds the folds of `load` and the
+# wakes of a broadcast (an index entry itself is cheap), as `MAX_RETAINED_TEMPLATES` bounds a registry.
+DEFAULT_MAX_LIVE_RUNS = 256
+
 # --------------------------------------------------------------
 # LLM Interface Constants
 # --------------------------------------------------------------
