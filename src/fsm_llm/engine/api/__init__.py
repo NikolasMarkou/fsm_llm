@@ -8,7 +8,7 @@ Modules:
   ``converse`` and ``advance`` with their streams, and the two helpers every entry shares
   (``_turn_errors``, ``_auto_save_session``).
 - ``run.py``: ``RunMixin``, ``run_until_terminal`` and its stream, the budgets and the
-  ``before_step`` hook rounds.
+  ``before_step`` hook rounds. ``suspension.py`` holds the dwell view the rounds ask.
 - ``stack.py``: ``StackMixin``, ``push_fsm``, ``pop_fsm``, the context merge, the top-of-stack
   lookup, and the public ``FSMStackFrame`` and ``ContextMergeStrategy``. ``push_support.py``
   holds the depth check, the push context and the rollback of a failed push.
