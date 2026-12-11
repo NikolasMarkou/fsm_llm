@@ -86,13 +86,14 @@ Interface contract:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from fsm_llm.aio import run_sync
 from fsm_llm.core.codes import Lifecycle, Reason, Status
 from fsm_llm.core.definitions import (
+    AdvanceResult,
     FSMDefinition,
     LLMResponseError,
     RunBudgetExceededError,
@@ -266,12 +267,6 @@ class FsmInstance:
             )
         )
 
-    # DECISION plan-2026-11-20T055240-ace7a8c8/D-059
-    # The run owns its API and its conversation: the conversation is ended and the API closed
-    # exactly once in the `finally` (`_release`), a cancel (`CancelledError`) is never swallowed
-    # and rolls back whole, and an error in cleanup never replaces the outcome. Do NOT end the
-    # conversation outside `finally`, do NOT catch `BaseException` or `CancelledError` here, and
-    # do NOT let `_release` raise.
     async def arun(
         self,
         inputs: Mapping[str, Any],
@@ -288,9 +283,32 @@ class FsmInstance:
         round whose state is in it runs past a spent ``max_seconds`` (steps still count). It is no
         ``API`` setting and carries no authority; a state id the body does not have is refused by
         the run loop.
+
+        Pieces: ``_open_inputs``, then ``_drive`` with a start that opens a new conversation (the
+        ``API``, the step loop, the stop arms, the one ``finally``), mapping through ``_outcome``.
+        """
+        context = RunContext() if context is None else context
+        initial = self._open_inputs(inputs, seed)
+        if isinstance(initial, RunResult):
+            return initial
+        return await self._drive(
+            context,
+            lambda api: api.astart_conversation(initial),
+            setup=setup,
+            finish=finish,
+            seconds_exempt_states=seconds_exempt_states,
+        )
+
+    def _open_inputs(
+        self, inputs: Mapping[str, Any], seed: Mapping[str, Any] | None
+    ) -> dict[str, Any] | RunResult:
+        """The context a new run starts with, or its ``failed/inputs_missing`` (no model call).
+
+        Contract: runs before anything is pinned or built; ``ValueError`` for an undeclared or
+        internal-prefixed input, ``TypeError`` for a seed that is no mapping; returns a new dict,
+        the filtered seed UNDER the filtered inputs.
         """
         owner = self.executable
-        context = RunContext() if context is None else context
         inputs = render_inputs(owner.contract, inputs)
         check_input_keys(owner.id, inputs, owner.contract.inputs)
         if seed is not None and not isinstance(seed, Mapping):
@@ -302,10 +320,6 @@ class FsmInstance:
             source=f"FSM '{self.definition.name}'",
             definition=self.definition,
             declared_inputs=owner.contract.inputs,
-        )
-        identity = Identity(
-            template_identity=owner.template_identity,
-            instance_identity=self.instance_identity,
         )
         # DECISION plan-2026-12-09T152531-f2de25c6/D-019
         # The three seams (`seed`, `setup`, `finish`) widen THIS body; nothing forks it. The seed is
@@ -329,23 +343,59 @@ class FsmInstance:
                 status=Status.FAILED,
                 reason=Reason.INPUTS_MISSING,
                 detail={"kind": owner.kind, "missing": missing},
-                identity=identity,
+                identity=self._identity(),
             )
+        return {**seeded, **inputs}
+
+    def _open_api(self, context: RunContext) -> API:
+        """The run's own ``API`` from *context* and the executable (no conversation, no model call).
+
+        Contract: one ``context.resolve_llm()`` call; raises what building the ``API`` raises (a
+        tool name collision, ``MissingExecutorError``, the model resolver's error).
+        """
+        owner = self.executable
+        return API.from_definition(
+            self.definition,
+            llm_interface=context.resolve_llm(),
+            event_log=context.event_log,
+            targets=context.registry,
+            tools=with_private_tools(owner.tools, context.registry, context.tools),
+            approver=owner.approver,
+            roles=owner.roles,
+            **(context.api_settings or {}),
+        )
+
+    # DECISION plan-2026-11-20T055240-ace7a8c8/D-059
+    # The run owns its API and its conversation: the conversation is ended and the API closed
+    # exactly once in the `finally` (`_release`), a cancel (`CancelledError`) is never swallowed
+    # and rolls back whole, and an error in cleanup never replaces the outcome. Do NOT end the
+    # conversation outside `finally`, do NOT catch `BaseException` or `CancelledError` here, and
+    # do NOT let `_release` raise.
+    async def _drive(
+        self,
+        context: RunContext,
+        start: Callable[[API], Awaitable[tuple[str, str | None]]],
+        *,
+        setup: SetupSeam | None = None,
+        finish: FinishSeam | None = None,
+        seconds_exempt_states: Collection[str] = (),
+    ) -> RunResult:
+        """Open the run's ``API``, *start* its conversation, run the step loop, map the outcome.
+
+        Contract: ``start(api)`` returns ``(conversation_id, greeting)`` and runs after ``setup``
+        and the token and ledger checks (a stop there makes no model call); a returned loop is
+        ``_outcome``, a spent budget, a set token or a provider failure a stop arm (with the
+        conversation as handle once it exists), anything else propagates. The ``finally`` is the
+        one place the conversation is ended and the ``API`` closed (``_release``).
+        """
+        owner = self.executable
+        identity = self._identity()
         if owner.pins is not None:
             owner.pins.pin(owner)
         api: API | None = None
         conversation_id: str | None = None
         try:
-            api = API.from_definition(
-                self.definition,
-                llm_interface=context.resolve_llm(),
-                event_log=context.event_log,
-                targets=context.registry,
-                tools=with_private_tools(owner.tools, context.registry, context.tools),
-                approver=owner.approver,
-                roles=owner.roles,
-                **(context.api_settings or {}),
-            )
+            api = self._open_api(context)
             hook = setup(api) if setup is not None else None
             context.cancel.raise_if_cancelled()
             # a spent shared ledger refuses the run before the greeting (plan 7efd5cb4 D-007)
@@ -353,9 +403,7 @@ class FsmInstance:
                 return self._stopped(
                     Status.ABORTED, Reason.BUDGET_SPENT, None, identity, **spent
                 )
-            conversation_id, greeting = await api.astart_conversation(
-                {**seeded, **inputs}
-            )
+            conversation_id, greeting = await start(api)
             results = await api.arun_until_terminal(
                 conversation_id,
                 max_steps=context.max_steps or DEFAULT_EXECUTABLE_MAX_STEPS,
@@ -363,45 +411,9 @@ class FsmInstance:
                 before_step=_before_step(context, hook, conversation_id),
                 seconds_exempt_states=seconds_exempt_states,
             )
-            # DECISION plan-2026-12-11T071623-9ee64bbc/D-020
-            # A run the loop stopped without ending (its dwell rule) is `aborted/<reason>` with
-            # `detail["suspended"]`, ended once in `finally` as D-059 says. Do NOT map it before
-            # `raise_if_stopped` (the loop cannot see the token and ledger carried in
-            # `before_step`: a cancel or a spent ledger must still win), do NOT give it a handle
-            # (the conversation is ended, nothing can resume it: D-004) or an answer, and do NOT
-            # call `finish` for it (a stop is no verdict).
-            suspended = results[-1].suspended if results else None
-            if suspended is not None:
-                context.raise_if_stopped()
-                return self._stopped(
-                    Status.ABORTED,
-                    suspended,
-                    None,
-                    identity,
-                    suspended=True,
-                    steps_done=len(results),
-                )
-            data = api.get_data(conversation_id)
-            final_state = api.get_current_state(conversation_id)
-            spoken = [r.response for r in results if r.response]
-            finished = self._finished(
-                data,
-                answer=(spoken[-1] if spoken else greeting) or None,
-                steps=len(results),
-                final_state=final_state,
-                handle=conversation_id,
-                identity=identity,
-                terminal=results[-1].result if results else None,
-                strict=finish is None,
+            return self._outcome(
+                api, conversation_id, results, greeting, context, identity, finish
             )
-            if finish is None:
-                return finished
-            verdict = finish(finished, data)
-            if not isinstance(verdict, RunResult):
-                raise TypeError(
-                    f"finish must return a RunResult, got {type(verdict).__name__}"
-                )
-            return verdict
         except RunBudgetExceededError as error:
             return self._stopped(
                 Status.ABORTED,
@@ -430,6 +442,70 @@ class FsmInstance:
             _release(api, conversation_id)
             if owner.pins is not None:
                 owner.pins.unpin(owner)
+
+    def _outcome(
+        self,
+        api: API,
+        conversation_id: str,
+        results: Sequence[AdvanceResult],
+        greeting: str | None,
+        context: RunContext,
+        identity: Identity,
+        finish: FinishSeam | None,
+    ) -> RunResult:
+        """The result of a run whose step loop returned (the values: the module docstring).
+
+        Contract: called inside the ``try`` of ``_drive`` with the conversation live. A dwell
+        stop is mapped after ``context.raise_if_stopped()`` (a set token or a spent ledger raises
+        to the stop arms); an ended run is ``_finished`` and, with *finish*, the host's verdict
+        (``TypeError`` when it is no ``RunResult``).
+        """
+        # DECISION plan-2026-12-11T071623-9ee64bbc/D-020
+        # A run the loop stopped without ending (its dwell rule) is `aborted/<reason>` with
+        # `detail["suspended"]`, ended once in `finally` as D-059 says. Do NOT map it before
+        # `raise_if_stopped` (the loop cannot see the token and ledger carried in
+        # `before_step`: a cancel or a spent ledger must still win), do NOT give it a handle
+        # (the conversation is ended, nothing can resume it: D-004) or an answer, and do NOT
+        # call `finish` for it (a stop is no verdict).
+        suspended = results[-1].suspended if results else None
+        if suspended is not None:
+            context.raise_if_stopped()
+            return self._stopped(
+                Status.ABORTED,
+                suspended,
+                None,
+                identity,
+                suspended=True,
+                steps_done=len(results),
+            )
+        data = api.get_data(conversation_id)
+        final_state = api.get_current_state(conversation_id)
+        spoken = [r.response for r in results if r.response]
+        finished = self._finished(
+            data,
+            answer=(spoken[-1] if spoken else greeting) or None,
+            steps=len(results),
+            final_state=final_state,
+            handle=conversation_id,
+            identity=identity,
+            terminal=results[-1].result if results else None,
+            strict=finish is None,
+        )
+        if finish is None:
+            return finished
+        verdict = finish(finished, data)
+        if not isinstance(verdict, RunResult):
+            raise TypeError(
+                f"finish must return a RunResult, got {type(verdict).__name__}"
+            )
+        return verdict
+
+    def _identity(self) -> Identity:
+        """Both digests of a run of this instance: the template's and the instance's."""
+        return Identity(
+            template_identity=self.executable.template_identity,
+            instance_identity=self.instance_identity,
+        )
 
     def _stopped(
         self,

@@ -231,6 +231,38 @@ class TestEachKind:
         result = _executable(outputs=()).run({"topic": "t"}, context=_context())
         assert result.outputs == {} and result.status is Status.OK
 
+    def test_the_answer_is_the_last_reply_else_the_greeting(self, subtests) -> None:
+        """The ``answer`` of an ended run is the last reply a step spoke, the greeting when no
+        step spoke, ``None`` when neither did. Plan 9ee64bbc step 6 (D-022): every other row
+        scripts one reply for the greeting and the steps, so a mutant that put the greeting
+        first passed the whole suite. Kills: the greeting before the last reply, the first
+        reply instead of the last, the greeting fallback dropped."""
+        silent_end = _fsm()
+        silent_end["states"]["b"]["response_instructions"] = ""  # "" says nothing
+        silent = kc._fsm(
+            "Quiet",
+            "a",
+            kc._state("a", response_instructions="", transitions=[kc._go("b")]),
+            kc._state("b", response_instructions=""),
+        )
+        cases = {
+            "the last reply": (
+                _long_fsm(),
+                {"a": "hello", "b": "one", "c": "two", "d": "last"},
+                "last",
+            ),
+            "the greeting": (silent_end, {"a": "hello"}, "hello"),
+            "neither": (silent, {}, None),
+        }
+        for name, (fsm, responses, answer) in cases.items():
+            with subtests.test(name):
+                llm = _llm(responses=responses, default_response=None)
+                result = _executable(fsm=fsm, outputs=()).run(
+                    {"topic": "t"}, context=_context(llm)
+                )
+                assert result.status is Status.OK and result.answer == answer
+                assert llm.unexpected == []
+
     def test_the_default_step_budget_is_finite(self) -> None:
         assert 1 <= DEFAULT_EXECUTABLE_MAX_STEPS < 1000
 
