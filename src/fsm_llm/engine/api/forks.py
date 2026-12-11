@@ -34,7 +34,10 @@ Interface contract:
       ``context/record`` ``source: "resume"`` with ``resumed_from: {seq}`` and, for each tool call
       the log could not resolve, a ``tool/result`` ``status: "unknown"``. Those calls are listed
       ONCE in ``state.metadata["unknown_tool_calls"]`` and are never re-run; the next resume
-      reports none. A conversation in a terminal state resumes as an ended one
+      reports none. The notices the log holds as sent and not delivered go back to the inbox,
+      before any new one (``notices.rebuilt_inbox``, plan 9ee64bbc D-032); ``fork`` carries
+      none: a notice is addressed to one conversation id. A conversation in a terminal state
+      resumes as an ended one
       (``has_conversation_ended``); an ended-conversation cache entry of the id is dropped. Needs
       an event log. Failure: ``FSMError`` (no log, no state, live id), ``LogLockedError``,
       ``LogCorruptError`` as ``fork``; any failure after the lock releases the writer and ends
@@ -74,6 +77,7 @@ from .helpers import (
     _require_target_resolver,
 )
 from .ledger import register_pending_push, release_pending_push
+from .notices import rebuilt_inbox, restore_inbox
 from .stack import FSMStackFrame
 from .surface import _ApiSurface
 
@@ -265,6 +269,7 @@ class ForkMixin(_ApiSurface):
                     f"conversation '{conversation_id}' has no recorded state"
                 )
             prepared = [_prepare(self, log, frame) for frame in projection.frames]
+            inbox = rebuilt_inbox(log, conversation_id)  # before anything is built
             state = session_state_from_projection(
                 projection.root, stack_depth=projection.depth
             )
@@ -283,6 +288,7 @@ class ForkMixin(_ApiSurface):
                     top = self.conversation_stacks[root_id]
                     top_id, top_frame = top[-1].conversation_id, len(top) - 1
                 record_resumed(self, root_id, top_id, top_frame, lineage, unknown)
+                restore_inbox(self, root_id, inbox)
 
             self._restore_conversation(state, record, conversation_id=conversation_id)
             resumed = True

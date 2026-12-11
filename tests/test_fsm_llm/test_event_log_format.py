@@ -55,8 +55,9 @@ from tests.test_fsm_llm.test_event_log_producers import (
 RUNTIME_DIR = Path(__file__).resolve().parents[2] / "src" / "fsm_llm" / "runtime"
 
 #: A literal copy of the types of roadmap row 1.1 (docs/2026_roadmap.md), in its order, then the
-#: three run types of row E2.1 (declared by plan ace7a8c8 D-059). The wire strings
-#: are the contract; no count is pinned, the enum is the source of every set below.
+#: three run types of row E2.1 (declared by plan ace7a8c8 D-059), then the notice pair (plan
+#: 9ee64bbc step 10, D-032). The wire strings are the contract; no count is pinned, the enum is
+#: the source of every set below.
 ROADMAP_TYPES = [
     "turn/start",
     "llm/request",
@@ -82,6 +83,8 @@ ROADMAP_TYPES = [
     "executable/resolve",
     "run/start",
     "run/end",
+    "notice/send",
+    "notice/deliver",
 ]
 
 

@@ -2604,6 +2604,11 @@
       "delta": 2,
       "reason": "plan 9ee64bbc D-029 (step 9): two new anchor tokens, engine/api/notices.py (settle_wait) and engine/api/run.py (_run_rounds, the record probe); no existing token moved",
       "token": "plan-2026-12-11T071623-9ee64bbc/D-029"
+    },
+    {
+      "delta": 1,
+      "reason": "step 10 plan 9ee64bbc D-032: one new anchor token in engine/api/notices.py (_durable, the durable notice path and the deliver after the record); the manifest gets one line",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-032"
     }
   ]
 }

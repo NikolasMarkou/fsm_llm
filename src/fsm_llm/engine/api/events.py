@@ -107,6 +107,17 @@ Interface contract (callers: the other ``engine/api`` modules; *api* is an ``API
       (``open_existing``: ``LogLockedError`` while another holder has it, nothing written), then a
       second read under it (a ``run/end`` already there: ``False``, nothing written), then the
       line (``True``), then the release.
+    - ``arecord_notice_send(api, conversation_id, entry, size) -> int | None`` (plan 9ee64bbc
+      step 10, D-032): appends ``notice/send`` of an inbox *entry* (``notice``, ``payload``,
+      ``correlation``) at frame 0 with ``source`` ``user`` (a record: the message-source scope
+      is never read here, D-012 of plan 3f4530d3) and ``payload_chars`` *size*, and at level
+      ``values`` ``payload_ref``: ``{payload, correlation}`` through ``filter_context`` as a
+      ``delta`` blob. A checkpoint written as ONE lane job (inline in sync mode); returns its
+      ``seq``, or ``None`` with the log off or when the conversation is no longer in the API
+      when the job runs (nothing written). Strict: a failure raises.
+    - ``record_notice_deliver(api, conversation_id, frame, **fields)``: appends
+      ``notice/deliver`` (``notice``, ``send_seq``, ``state``) at *frame*, inline, after the final
+      record of the wait that took the notice; a failed write is a WARNING.
     - ``release_event_writer(api, conversation_id)``: closes the writer of a finished root
       conversation (no file descriptor or lock stays with it). ``close_event_log(api)``: closes an
       owned log only.
@@ -125,6 +136,7 @@ from functools import partial
 from typing import Any, TypeVar, cast
 
 from fsm_llm.aio import SYNC, asteps
+from fsm_llm.core.codes import MessageSource
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.engine.events import (
     arecord_state,
@@ -596,6 +608,52 @@ def close_run(log: EventLog, handle: str, **fields: Any) -> bool:
         return True
     finally:
         log.release(handle)
+
+
+async def arecord_notice_send(
+    api: _ApiSurface, conversation_id: str, entry: Mapping[str, Any], size: int
+) -> int | None:
+    """Append ``notice/send`` of a notice about to be queued (see the module docstring)."""
+    log: EventLog | None = getattr(api, "_event_log", None)
+    if log is None:
+        return None
+    body = (  # built here, on the caller's thread, before the job takes it
+        filter_context(
+            {"payload": entry["payload"], "correlation": entry["correlation"]}
+        )
+        if log.stores_values
+        else None
+    )
+
+    def write() -> int | None:
+        with api._inbox_lock:  # a leaf: one dict read
+            if conversation_id not in api.conversation_stacks:
+                return None  # ended or detached meanwhile: a line now would reopen its writer
+        refs: dict[str, Any] = {}
+        if body is not None:
+            refs["payload_ref"] = log.put_json(body, kind=RedactionKind.DELTA)
+        return log.append(
+            conversation_id,
+            EventType.NOTICE_SEND,
+            frame=0,
+            notice=entry["notice"],
+            source=MessageSource.USER.value,
+            payload_chars=size,
+            **refs,
+        )
+
+    return await log.lane_call(conversation_id, write)
+
+
+def record_notice_deliver(
+    api: _ApiSurface, conversation_id: str, frame: int, **fields: Any
+) -> None:
+    """Append ``notice/deliver`` after the final record of a wait (see the module docstring)."""
+    log = getattr(api, "_event_log", None)
+    if log is None:
+        return
+    with warn_on_failure(EventType.NOTICE_DELIVER):
+        log.append(conversation_id, EventType.NOTICE_DELIVER, frame=frame, **fields)
 
 
 def release_event_writer(api: _ApiSurface, conversation_id: str) -> None:

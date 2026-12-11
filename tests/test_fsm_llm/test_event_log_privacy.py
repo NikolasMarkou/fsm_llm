@@ -59,6 +59,7 @@ from tests.test_fsm_llm.test_event_log_producers import (
     _events,
     _Failing,
     _run,
+    _scenario_notice,
     _scenario_resumable_run,
     _script,
 )
@@ -237,6 +238,8 @@ class TestAShapeLog:
             extraction_turn(log, extraction_llm(data={}))  # miss and out_of_scope (5a)
             handler_turn(log, handler_ok())  # a handler event (5b)
             _scenario_resumable_run(log)  # the run pair (plan 9ee64bbc step 7)
+            # the notice pair (plan 9ee64bbc step 10): names and sizes, no payload blob
+            _scenario_notice(log)
             with capped.event_scope(
                 capped_id
             ):  # an approval ask (plan 3f4530d3 step 4)

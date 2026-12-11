@@ -241,6 +241,8 @@ SHAPE_FIELDS: Mapping[EventType, frozenset[str]] = MappingProxyType(
                 "instance_identity",
             }
         ),
+        EventType.NOTICE_SEND: frozenset({"notice", "source", "payload_chars"}),
+        EventType.NOTICE_DELIVER: frozenset({"notice", "send_seq", "state"}),
     }
 )
 

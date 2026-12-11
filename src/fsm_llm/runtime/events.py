@@ -79,6 +79,15 @@ class EventType(str, Enum):
     EXECUTABLE_RESOLVE = "executable/resolve"
     RUN_START = "run/start"
     RUN_END = "run/end"
+    # The notice pair (plan 9ee64bbc step 10, D-032; ``NON_MOVING_TYPES`` of the stack fold):
+    # ``notice/send`` (frame 0, a checkpoint written before the notice can be taken) carries
+    # ``notice``, ``source`` (``user``: the host that called ``API.notify``), ``payload_chars``
+    # and, at level ``values`` only, ``payload_ref`` (the payload and the correlation as one
+    # blob); ``notice/deliver`` (at the frame of the wait that took it, after its final record)
+    # carries ``notice``, ``send_seq`` and ``state``. A send no deliver names is UNDELIVERED and
+    # ``API.resume`` gives it back to the inbox (``runtime.checkpoint.undelivered_notices``).
+    NOTICE_SEND = "notice/send"
+    NOTICE_DELIVER = "notice/deliver"
 
     @classmethod
     def from_string(cls, value: EventType | str) -> EventType:
@@ -116,8 +125,8 @@ class TurnOutcome(str, Enum):
             ) from None
 
 
-#: Every type the format declares (the 21 of roadmap row 1.1 and the three run types).
-#: ``compaction/epoch`` is the one declared type with no producer.
+#: Every type the format declares (the 21 of roadmap row 1.1, the three run types and the notice
+#: pair). ``compaction/epoch`` is the one declared type with no producer.
 DECLARED_TYPES: frozenset[EventType] = frozenset(EventType)
 
 #: The types product code writes today: ``tool/call`` and ``tool/result`` come from
@@ -125,8 +134,9 @@ DECLARED_TYPES: frozenset[EventType] = frozenset(EventType)
 #: record of ``API.resume``), the approval pair from ``HumanInTheLoop.request_approval`` through the
 #: same seam, the extraction family from the Pass-1 seam and the classifier, ``handler`` from
 #: ``HandlerSystem.execute_handlers``, ``executable/resolve`` from the ``call`` executor, the run
-#: pair from a resumable executable run (plan 9ee64bbc step 7). The set test builds the table of
-#: scenarios from product paths only, never from ``EventLog.tool_call`` or ``EventLog.append``.
+#: pair from a resumable executable run (plan 9ee64bbc step 7), the notice pair from ``API.notify``
+#: and the wait part of ``settle`` (step 10). The set test builds the table of scenarios from
+#: product paths only, never from ``EventLog.tool_call`` or ``EventLog.append``.
 PRODUCED_TYPES: frozenset[EventType] = frozenset(
     {
         EventType.TURN_START,
@@ -152,6 +162,8 @@ PRODUCED_TYPES: frozenset[EventType] = frozenset(
         EventType.DECISION,
         EventType.RUN_START,
         EventType.RUN_END,
+        EventType.NOTICE_SEND,
+        EventType.NOTICE_DELIVER,
     }
 )
 

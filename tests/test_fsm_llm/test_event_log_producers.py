@@ -88,6 +88,7 @@ from tests.test_fsm_llm.test_event_log_tools import (
 from tests.test_fsm_llm.test_event_log_tools import (
     _run as _run_registry_tool,
 )
+from tests.test_fsm_llm.test_wait_engine import _definition as _wait_fsm
 
 COMPLETION = "fsm_llm.llm.providers.litellm.completion"
 _ADD: dict[str, Any] = {
@@ -693,6 +694,20 @@ def _scenario_approval(log: EventLog) -> set[str]:
     return _types_of(log, cid)
 
 
+def _scenario_notice(log: EventLog) -> set[str]:
+    """A notice sent before its wait (``API.notify``: ``notice/send``) and taken by the end settle of
+    the turn that arrives there (``notice/deliver``; plan 9ee64bbc step 10, D-032)."""
+    api = API.from_definition(
+        _wait_fsm(returns={"receipt": "value.receipt"}),
+        llm_interface=ScriptedLLM(default_response="r"),
+        event_log=log,
+    )
+    cid, _ = api.start_conversation()
+    api.notify(cid, "paid", {"receipt": "R-1"})
+    assert api.run_until_terminal(cid, max_steps=5)[-1].state_after == "done"
+    return _types_of(log, cid)
+
+
 #: Per type, the product scenario that writes it: through ``API``, ``API.resume`` or an executable
 #: run, never through ``EventLog.tool_call`` or ``EventLog.append`` (an AST row below bans both
 #: in this module). Later steps move a type from ``NOT_YET_PRODUCED`` to this table.
@@ -720,6 +735,8 @@ _PRODUCT_SCENARIOS: dict[EventType, Callable[[EventLog], set[str]]] = {
     EventType.INTENT_OUT_OF_SCOPE: _scenario_extraction_family,
     EventType.RUN_START: _scenario_resumable_run,
     EventType.RUN_END: _scenario_resumable_run,
+    EventType.NOTICE_SEND: _scenario_notice,
+    EventType.NOTICE_DELIVER: _scenario_notice,
 }
 
 #: Declared and with no product producer: compaction/epoch (roadmap row 2.5, out of plan 3f4530d3).

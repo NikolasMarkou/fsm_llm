@@ -9,9 +9,14 @@ the record.
 
 Interface contract (``api`` is an ``API``, ``root_id`` a root conversation id):
 
-- The inbox: one ``deque`` of ``{notice, payload, correlation}`` per root in arrival order, in
-  ``api._inbox`` under ``api._inbox_lock``, a LEAF lock (one dict or deque operation per hold,
-  nothing taken under it), bounded by ``MAX_NOTICE_INBOX``, in memory; ``drop_inbox`` drops it.
+- The inbox: one ``deque`` of ``{notice, payload, correlation, seq}`` per root in arrival order,
+  in ``api._inbox`` under ``api._inbox_lock``, a LEAF lock (one dict or deque operation per hold,
+  nothing taken under it), bounded by ``MAX_NOTICE_INBOX``; ``drop_inbox`` drops it. ``seq`` is
+  ``None`` with the event log off. With the log on (D-032) an entry holds its place as PENDING
+  (never taken) until its ``notice/send`` checkpoint is written, then ``seq`` is that line's;
+  ``rebuilt_inbox(log, root_id)`` reads the sends with no deliver back (``LogCorruptError`` for
+  one the log cannot give back) and ``restore_inbox`` puts them in front of the inbox
+  (``API.resume`` calls both; ``fork`` and ``restore_session`` carry no notice).
 - ``settle_wait(api, root_id, frames, state, config, data) -> bool``: ``True`` when it wrote a
   FINAL record. A ``running`` record of the state in another mode ends ``failed/unknown_target``;
   a set cancel token of the API's run context ends the wait ``aborted/cancelled`` (the notice
@@ -19,8 +24,9 @@ Interface contract (``api`` is an ``API``, ``root_id`` a root conversation id):
   the value of that key, same type) is taken: ONE ``update_context`` of the ``returns`` (the
   primitive rule, ``primitive_run.returned``) and the final record (``ok`` with the payload as
   ``value``, cut by ``bounded_value``, or ``failed/return_keys_missing``), written only while the
-  frame is the idle top (``frame_is_top``); then the notice leaves the inbox. A ``BaseException``
-  propagates with the record ``running`` and the notice queued.
+  frame is the idle top (``frame_is_top``); then its ``notice/deliver`` (log on) and the notice
+  leaves the inbox. A ``BaseException`` propagates with the record ``running`` and the notice
+  queued.
 - ``suspension_of(api, conversation_id)``: ``Reason.AWAITING_NOTICE`` when the top frame is a wait
   state with its own ``running`` record, else ``None``; reads through ``_stack_lock``,
   ``peek_turn`` and ``copy_raw_context_data`` only, so it never waits for a turn.
@@ -52,8 +58,10 @@ from fsm_llm.engine.kinds.call_records import (
 )
 from fsm_llm.engine.kinds.wait import WAIT_MODE
 from fsm_llm.logging import logger
-from fsm_llm.runtime import to_jsonable
+from fsm_llm.runtime import EventLog, EventPayloadError, LogCorruptError, to_jsonable
+from fsm_llm.runtime.checkpoint import undelivered_notices
 
+from .events import arecord_notice_send, record_notice_deliver
 from .primitive_approval import cancelled
 from .primitive_run import frame_is_top, returned
 from .surface import _ApiSurface
@@ -61,10 +69,19 @@ from .surface import _ApiSurface
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
 
-__all__ = ["NoticesMixin", "drop_inbox", "settle_wait", "suspension_of"]
+__all__ = [
+    "NoticesMixin",
+    "drop_inbox",
+    "rebuilt_inbox",
+    "restore_inbox",
+    "settle_wait",
+    "suspension_of",
+]
 
 #: The longest text a correlation may be.
 _CORRELATION_MAX = 256
+#: The ``seq`` of an entry whose ``notice/send`` is not written yet: no settle takes it.
+_PENDING: Any = object()
 
 
 def _entry(notice: object, payload: object, correlation: object) -> dict[str, Any]:
@@ -100,7 +117,7 @@ def _matches(
     entry: Mapping[str, Any], config: WaitStateConfig, data: Mapping[str, Any]
 ) -> bool:
     """Whether the waiting state takes a queued notice (see the module docstring)."""
-    if entry["notice"] != config.notice:
+    if entry.get("seq") is _PENDING or entry["notice"] != config.notice:
         return False
     if config.correlation_key is None:
         return True
@@ -112,6 +129,65 @@ def drop_inbox(api: _ApiSurface, root_id: str) -> None:
     """Forget the inbox of a conversation that ends or is detached (its notices go with it)."""
     with api._inbox_lock:
         api._inbox.pop(root_id, None)
+
+
+def _forget(api: _ApiSurface, root_id: str, entry: Mapping[str, Any]) -> None:
+    """Take *entry* itself (never an equal one) out of the inbox of *root_id*, if it is there."""
+    with api._inbox_lock:
+        box = api._inbox.get(root_id)
+        found = [index for index, queued in enumerate(box or ()) if queued is entry]
+        if box is not None and found:
+            del box[found[0]]
+
+
+# DECISION plan-2026-12-11T071623-9ee64bbc/D-032
+# With an event log a notice is DURABLE before it can be taken: its entry holds its place in the
+# inbox as pending, its `notice/send` checkpoint is written, and only then does the entry get the
+# send's `seq`, which `settle_wait` names in the `notice/deliver` it writes AFTER the final record.
+# Do NOT let a settle take a pending entry (a death would lose an accepted notice and its deliver
+# could name no send), do NOT write the deliver before the record (a death between them would lose
+# the notice; this order delivers it again: at least once), do NOT read the message-source scope
+# for the `source` (one reader, D-012 of plan 3f4530d3), and do NOT write through any log but the
+# API's own (a log-off API writes nothing, under any scope). See decisions.md D-032.
+async def _durable(api: _ApiSurface, root_id: str, entry: dict[str, Any]) -> None:
+    """Log the PENDING *entry* (its ``notice/send``), then give it the line's ``seq``; on a failure
+    or a cancel the entry leaves the inbox and the error propagates (``notify`` queued nothing)."""
+    try:
+        seq = await arecord_notice_send(
+            api, root_id, entry, _json_size(entry["payload"])
+        )
+    except BaseException:
+        _forget(api, root_id, entry)
+        raise
+    if seq is None:  # ended or detached before the line: nothing was logged or queued
+        _forget(api, root_id, entry)
+        raise ValueError(f"Unknown conversation ID: {root_id}")
+    with api._inbox_lock:
+        entry["seq"] = seq  # only now may a settle take it
+
+
+def rebuilt_inbox(log: EventLog, root_id: str) -> list[dict[str, Any]]:
+    """The notices a resume gives back (see the module docstring), checked as ``notify`` checks."""
+    entries = []
+    for send in undelivered_notices(log.read(root_id)):
+        try:
+            body = log.get_json(send["payload_ref"])
+            entry = _entry(send.get("notice"), body["payload"], body["correlation"])
+        except (KeyError, TypeError, ValueError, EventPayloadError):
+            raise LogCorruptError(
+                f"notice/send event {send.get('seq')} cannot be given back to the inbox"
+            ) from None
+        entries.append({**entry, "seq": send["seq"]})
+    return entries
+
+
+def restore_inbox(
+    api: _ApiSurface, root_id: str, entries: list[dict[str, Any]]
+) -> None:
+    """Put rebuilt *entries* in front of the inbox of *root_id* (they were sent first)."""
+    if entries:
+        with api._inbox_lock:
+            api._inbox.setdefault(root_id, deque()).extendleft(reversed(entries))
 
 
 # DECISION plan-2026-12-11T071623-9ee64bbc/D-029
@@ -164,10 +240,16 @@ async def settle_wait(
     else:
         done = write(Status.OK, None, bounded_value(payload), merged)
     if done:  # only now: a cancel or a refused write leaves the notice queued
-        with api._inbox_lock:  # the first equal entry is this one (only settle removes)
-            box = api._inbox.get(root_id)
-            if box is not None and entry in box:
-                box.remove(entry)
+        if entry.get("seq") is not None:  # logged: the deliver follows the record
+            record_notice_deliver(
+                api,
+                root_id,
+                len(frames) - 1,
+                notice=entry["notice"],
+                send_seq=entry["seq"],
+                state=state.id,
+            )
+        _forget(api, root_id, entry)
     return done
 
 
@@ -208,12 +290,16 @@ class NoticesMixin(_ApiSurface):
         the end of the turn in flight, a later arrival at such a state or the next entry takes
         it. Never waits for a turn. ``payload`` is JSON data of at most
         ``MAX_NOTICE_PAYLOAD_CHARS`` characters (a copy is kept); ``correlation`` is ``None``, an
-        int or a text of 1 to 256 characters.
+        int or a text of 1 to 256 characters. With an event log the notice is durable before it
+        can be taken (its ``notice/send`` checkpoint) and ``API.resume`` gives back a notice that
+        was not delivered: delivery is at least once after a crash.
 
         Raises:
             ValueError: a bad name (an ASCII identifier of at most 64 characters), payload or
                 correlation, or a conversation this API does not hold; nothing is queued.
             FSMError: the inbox holds ``MAX_NOTICE_INBOX`` notices; nothing is queued or dropped.
+                With the log on, a ``notice/send`` that cannot be written raises its
+                ``EventLogError`` and nothing is queued.
 
         ``run_sync`` over ``anotify``. Taking it at once is best effort: an ``FSMError`` there (the
         frame got busy) is one WARNING and the notice stays queued.
@@ -232,6 +318,9 @@ class NoticesMixin(_ApiSurface):
     ) -> None:
         """The async twin of ``notify``."""
         entry = _entry(notice, payload, correlation)
+        logged = self._event_log is not None
+        # with the log on the entry is PENDING (its place held, never taken) until it is durable
+        entry["seq"] = _PENDING if logged else None
         with self._inbox_lock:
             # a dict read under the leaf lock only: an end or a detach removes the stack and THEN
             # drops the inbox under this lock, so no notice is left in the inbox of a gone one
@@ -247,6 +336,8 @@ class NoticesMixin(_ApiSurface):
                 f"The notice inbox of conversation {conversation_id} is full "
                 f"({MAX_NOTICE_INBOX} notices): notice {notice!r} is refused"
             )
+        if logged:
+            await _durable(self, conversation_id, entry)
         if suspension_of(self, conversation_id) is None:
             return  # nothing waits now: a later arrival or the end of a turn takes it
         from .calls import settle  # here: `calls` imports this module (`settle_wait`)

@@ -58,11 +58,13 @@ PRODUCED_FINAL = frozenset(
         "tool/call", "tool/result", "approval/request", "approval/outcome", "transition",
         "decision", "executor/start", "executor/result", "stack/push", "stack/pop",
         "context/record", "extraction", "extraction/miss", "intent/out_of_scope",
-        "handler", "executable/resolve", "run/start", "run/end",
+        "handler", "executable/resolve", "run/start", "run/end", "notice/send",
+        "notice/deliver",
     }
 )  # fmt: skip
 #: the declared type nothing writes (``run/start`` and ``run/end`` are produced again by a
-#: resumable executable run since plan 9ee64bbc step 7, D-024)
+#: resumable executable run since plan 9ee64bbc step 7, D-024; the notice pair by ``notify`` and
+#: ``settle`` since step 10, D-032)
 NOT_YET_PRODUCED_FINAL = frozenset({"compaction/epoch"})
 
 
@@ -527,13 +529,16 @@ class TestTheFinalProducedSet:
         # out-of-scope intent (test_event_log_producers.py holds each). A declared key still unset
         # after Pass 1 is reached here since ``react`` is a graph (plan b6b24aef step 5): the
         # ``think`` turn that selects no tool leaves ``tool_input`` unset. The run pair is written
-        # only by a resumable executable run (plan 9ee64bbc step 7): no cell runs one.
+        # only by a resumable executable run (plan 9ee64bbc step 7) and the notice pair only by a
+        # notice (step 10): no cell runs one.
         elsewhere = {
             "provider/error",
             "decision",
             "intent/out_of_scope",
             "run/start",
             "run/end",
+            "notice/send",
+            "notice/deliver",
         }
         assert seen == PRODUCED_FINAL - elsewhere
 
@@ -542,10 +547,10 @@ class TestTheSweepsCoverTheTypes:
     """A type the product writes is killed at every offset by at least one sweep, so a new
     producer cannot join ``PRODUCED_TYPES`` without a sweep that dies inside it."""
 
-    #: The run pair has no per-offset sweep yet (plan 9ee64bbc step 7, D-024): carried to step 10,
-    #: which sweeps the notice pair. Its crash rule is pinned in ``test_executable_resume.py``: a
-    #: run killed before its ``run/end`` reads as open, and a resume ends it.
-    UNSWEPT: frozenset[str] = frozenset({"run/start", "run/end"})
+    #: Every produced type is swept: the run pair, carried from plan 9ee64bbc step 7 (D-024,
+    #: D-026), is swept with the notice pair by ``test_notices.py`` (step 10, D-032), which kills a
+    #: resumable run that sends and takes a notice at every offset.
+    UNSWEPT: frozenset[str] = frozenset()
 
     def test_the_union_of_the_per_offset_sweeps_holds_every_other_produced_type(
         self, tmp_path: Path
@@ -553,6 +558,7 @@ class TestTheSweepsCoverTheTypes:
         from tests.test_fsm_llm import test_call_log as call_sweep
         from tests.test_fsm_llm import test_event_log_crash as crash
         from tests.test_fsm_llm import test_event_log_stack_crash as stack_sweep
+        from tests.test_fsm_llm import test_notices as notice_sweep
 
         swept: dict[str, set[str]] = {}
         for index, scenario in enumerate(
@@ -572,6 +578,9 @@ class TestTheSweepsCoverTheTypes:
         swept["call"] = {
             e["type"] for e in call_sweep._run_golden(tmp_path / "call").events
         }
+        swept["notices"] = {
+            e["type"] for e in notice_sweep._golden(tmp_path / "notices")
+        }
         union = set().union(*swept.values())
         assert union == PRODUCED_FINAL - self.UNSWEPT, sorted(
             PRODUCED_FINAL - self.UNSWEPT ^ union
@@ -582,3 +591,5 @@ class TestTheSweepsCoverTheTypes:
         )
         assert sync == aync
         assert {"executable/resolve"} <= swept["call"]
+        pairs = {"run/start", "run/end", "notice/send", "notice/deliver"}
+        assert pairs <= swept["notices"]
