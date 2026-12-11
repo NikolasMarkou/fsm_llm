@@ -4,7 +4,8 @@ With ``dwell_steps=N``, ``run_until_terminal``, ``arun_until_terminal`` and the 
 return, without ending, once N steps in a row changed nothing at the top of the stack: the same
 frame, state, depth, public data and, when the definition reads ``visits``, ``_visits`` (step 5,
 D-019: a counter nothing reads is no progress). The last ``AdvanceResult`` then carries
-``suspended=Reason.NEEDS_USER_INPUT``; a stream just ends. The rule is off by default. It is
+``suspended=Reason.NEEDS_USER_INPUT``; a stream just ends. The rule is on by default
+(``DEFAULT_DWELL_STEPS``, 3, since step 5); ``dwell_steps=None`` turns it off. It is
 asked after both budget checks and before the hooks, so a budget spent in the same round still
 raises and the stopping round is no step and charges no ledger; a pending cancel, a spent ledger
 and a spent lifetime budget of the top win over it. A step taken at a budgeted child that settle
@@ -179,20 +180,31 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> _FakeClock:
     return fake
 
 
-class TestTheRuleIsOffByDefault:
-    def test_every_run_loop_takes_dwell_steps_none(self, subtests):
-        """Step 5 flips the default; until then a stalled run spends its budget as before.
-        Kills: a default that is already on, a positional parameter."""
+class TestTheRuleIsOnByDefault:
+    def test_every_run_loop_defaults_to_the_constant(self, subtests):
+        """Step 5 (D-013, D-020) turned the rule on: every loop takes ``dwell_steps`` keyword-only
+        with the default ``DEFAULT_DWELL_STEPS``, a stalled run that names no ``dwell_steps``
+        returns after three steps stamped, and ``dwell_steps=None`` keeps the old loop (the stall
+        spends its budget and raises). Red on the parent (default ``None``). Kills: the default
+        left off, a positional parameter, ``None`` not turning the rule off."""
+        from fsm_llm.constants import DEFAULT_DWELL_STEPS
+
         for name in (*_RUNS, *_STREAMS):
             with subtests.test(name=name):
                 parameter = inspect.signature(getattr(API, name)).parameters[
                     "dwell_steps"
                 ]
-                assert parameter.default is None
+                assert parameter.default == DEFAULT_DWELL_STEPS == 3
                 assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
-        api, cid = _start(_trip_fsm(), _ScriptedLLM())
-        with pytest.raises(RunBudgetExceededError):
-            api.run_until_terminal(cid, max_steps=6)
+        for entry in _RUNS:
+            with subtests.test(entry=entry):
+                api, cid = _start(_trip_fsm(), _ScriptedLLM())
+                results = _run(api, cid, entry, max_steps=6)
+                assert len(results) == 3 and results[-1].suspended is _NEEDS
+                assert not api.has_conversation_ended(cid)
+                api, cid = _start(_trip_fsm(), _ScriptedLLM())
+                with pytest.raises(RunBudgetExceededError):
+                    _run(api, cid, entry, max_steps=6, dwell_steps=None)
 
     def test_dwell_steps_is_checked_at_call_time(self, subtests):
         """``None`` or an int of at least 2; the streams refuse before their first ``next()``.
@@ -462,9 +474,11 @@ class TestOtherStopsComeFirst:
 
     def test_a_token_carried_only_by_before_step_is_not_read(self):
         """Known limit: the loop reads the token of ``API(context=)`` only. A caller whose token
-        lives inside its own ``before_step`` (the executables and ``reasoning.solve`` pass
-        ``context.step_hook()`` that way) reads its token after the return itself. Fails when
-        the loop learns to read such a token: then remove this row and its doc sentence."""
+        lives inside its own ``before_step`` reads its token after the return itself: since step
+        5 the executables and ``reasoning.solve``, which pass ``context.step_hook()`` that way,
+        do it through ``RunContext.raise_if_stopped`` (D-020; their rows are in
+        ``test_executable_adapters.py`` and ``test_engine_scripted.py``). Fails when the loop
+        learns to read such a token: then remove this row and its doc sentence."""
         context = RunContext()
         check = context.step_hook()
         api, cid = _start(_trip_fsm(), _ScriptedLLM())
@@ -526,8 +540,9 @@ class TestTheStoppingRoundIsNoStep:
 class TestTheStreamJustEnds:
     def test_a_stream_stopped_by_the_rule_ends_with_no_error(self, subtests):
         """The stream yields one reply per step and ends; the caller tells a stop from an end
-        by ``has_conversation_ended`` (D-016). With the rule off the same stall raises. Kills: a
-        stream that ignores ``dwell_steps`` or raises at the stop."""
+        by ``has_conversation_ended`` (D-016). A stream that names no ``dwell_steps`` stops the
+        same way (the default, step 5); with the rule off (``None``) the same stall raises.
+        Kills: a stream that ignores ``dwell_steps`` or raises at the stop."""
         for entry in _STREAMS:
             with subtests.test(entry=entry):
                 llm = _Late(None)
@@ -536,8 +551,9 @@ class TestTheStreamJustEnds:
                 chunks = _stream(api, cid, entry, max_steps=10, dwell_steps=3)
                 assert chunks == [llm.response_text] * 3
                 assert not api.has_conversation_ended(cid)
+                assert _stream(api, cid, entry, max_steps=10) == [llm.response_text] * 3
                 with pytest.raises(RunBudgetExceededError):
-                    _stream(api, cid, entry, max_steps=4)
+                    _stream(api, cid, entry, max_steps=4, dwell_steps=None)
 
 
 class TestThePureRead:

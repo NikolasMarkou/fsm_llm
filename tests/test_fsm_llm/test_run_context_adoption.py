@@ -50,6 +50,8 @@ A thirteenth deliberate delta (plan f2de25c6 step 5.1, D-029, D-006): a pattern 
 
 A fourteenth deliberate delta (plan f2de25c6 step 7.1, D-038): the two cases of `PG-agent` that read a class surface the removed classes had were edited by hand in the golden and the rig: `react_flagged_no_hitl` (the message of the construction refusal names `Agent`, where it named `react agent`; one leaf) and `react_stream` (the case is deleted from the rig and the golden: the stream of an agent is gone, D-007). The class rows of this file that read a raised `RunCancelledError`, `BudgetExhaustedError` or `AgentTimeoutError` out of an agent run (a cancel or a spent ledger is now the value `aborted/cancelled` or `aborted/budget_spent`, D-004) were removed with the classes (16 test functions and the agent leg of three parametrized rows); the `Agent` rows of `test_agent.py` hold the value form.
 
+A fifteenth deliberate delta (plan 9ee64bbc step 5, D-013, D-021): the run loops stop a run that stands still (`dwell_steps` defaults to 3), and the step-1 census of that plan named the two cases of this matrix that spent their whole budget standing still: `PG-reasoning` `never_ending_7` and `PG-adapters` `solve_budget` (the orchestrator stalls in `problem_analysis` from step 2 on). Both were rewritten in place from the tree, and only those two: each is now `aborted/needs_user_input` after 4 steps with `detail.suspended` true and `steps_done` 4 (no `budget` or `limit`), and its `events`, `requests` and hooked `runs[0].steps` are a strict PREFIX of the parent's (62 of 104 events and 18 of 30 requests, 62 of 90 events, steps 1 to 4): the run is the same run, cut at the round the dwell rule stops it. A script compared the whole matrix on the tree and found every other case equal to the golden.
+
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
 acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
 ``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a
@@ -143,14 +145,19 @@ class TestTheGoldenIsNotVacuous:
         assert agent["react_cut_reply"]["requests"]
         assert agent["react_ok"]["runs"][0]["hook"] is True
 
-    def test_the_reasoning_section_reached_the_solve_and_both_spent_budgets(
+    def test_the_reasoning_section_reached_the_solve_a_stall_and_a_spent_budget(
         self,
     ) -> None:
         reasoning = GOLDEN["PG-reasoning"]
         assert reasoning["deductive_ok"]["result"]["visited"][-1] == "final_answer"
         assert reasoning["calculator_ok"]["result"]["solution"] == "36"
+        # plan 9ee64bbc D-021: the solve that stands still stops for input (it spent its 7 steps)
         never_ending = reasoning["never_ending_7"]["result"]
-        assert (never_ending["reason"], never_ending["limit"]) == ("budget_spent", 7)
+        assert (never_ending["reason"], never_ending["steps_done"]) == (
+            "needs_user_input",
+            4,
+        )
+        assert never_ending["suspended"] is True
         assert never_ending["partial_keys"]
         assert reasoning["classifier_budget"]["result"]["message"] == (
             "Reasoning execution failed in state 'classify': aborted/budget_spent"
@@ -165,7 +172,7 @@ class TestTheGoldenIsNotVacuous:
         assert adapters["fsm_ok"]["result"]["status"] == "ok"
         assert adapters["fsm_budget"]["result"]["status"] == "aborted"
         assert adapters["fsm_cancelled"]["result"]["reason"] == "cancelled"
-        assert adapters["solve_budget"]["result"]["reason"] == "budget_spent"
+        assert adapters["solve_budget"]["result"]["reason"] == "needs_user_input"
         assert adapters["workflow_budget"]["result"]["reason"] == "budget_spent"
         assert adapters["pattern_react_max_steps"]["error"]["type"] == "ValueError"
 

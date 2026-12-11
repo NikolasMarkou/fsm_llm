@@ -12,7 +12,7 @@ from typing import Any
 from fsm_llm.agents.constants import StopReason
 from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
-from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.codes import SUSPENSION_REASONS, Reason, Status
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.logging import logger
@@ -65,12 +65,15 @@ def run_evaluation_fn(
 
 
 #: The reasons the engine ends a run with when it stopped it (``FsmInstance.arun``): the run has no verdict.
+#: A suspension (``SUSPENSION_REASONS``: a run that stood still and needs input it cannot get) is one too
+#: (plan 9ee64bbc D-013, D-020): it has no answer, so it is never judged, retried or rewritten.
 _STOP_REASONS = frozenset(
     {
         Reason.CANCELLED,
         Reason.BUDGET_SPENT,
         Reason.PROVIDER_ERROR,
         Reason.PROMPT_TOO_LARGE,
+        *SUSPENSION_REASONS,
     }
 )
 
@@ -145,7 +148,7 @@ def is_forced_stop(result: RunResult) -> bool:
 
 def run_stopped(result: RunResult) -> bool:
     """True when the engine STOPPED the run (a set cancel token, a spent step ledger or clock, a provider
-    failure) instead of the pattern reaching a verdict: *result* is then no answer, so a consumer that judges,
+    failure, a suspension such as ``aborted/needs_user_input``) instead of the pattern reaching a verdict: *result* is then no answer, so a consumer that judges,
     retries or rewrites answers must leave it as it is. A ``max_iterations`` forced stop is a verdict (see
     ``is_forced_stop``), not a stop. Never raises."""
     return result.reason in _STOP_REASONS and not is_forced_stop(result)
@@ -155,8 +158,10 @@ def ending_error_of(result: RunResult) -> Exception | None:
     """The run-ending error that *result* (a sub-run of an ``Agent``) stands for: ``aborted/cancelled`` is
     ``RunCancelledError``, ``aborted/budget_spent`` with the budget ``seconds`` an ``AgentTimeoutError`` and
     any other spent budget a ``BudgetExhaustedError``; ``None`` for a result that ended any other way, a
-    ``max_iterations`` forced stop included (``is_forced_stop``: it ships an answer and the parent goes on). The
-    inverse of ``stopped_result``, for a parent that keeps the ``RunEndingErrorHolder`` rule. Never raises."""
+    ``max_iterations`` forced stop included (``is_forced_stop``: it ships an answer and the parent goes on), and a
+    suspension (``aborted/needs_user_input``: the sub-run stood still, which ends only that sub-run, so the
+    parent goes on as for a failed one, plan 9ee64bbc D-013). The inverse of ``stopped_result``, for a parent that
+    keeps the ``RunEndingErrorHolder`` rule. Never raises."""
     if result.status is not Status.ABORTED or is_forced_stop(result):
         return None
     if result.reason is Reason.CANCELLED:

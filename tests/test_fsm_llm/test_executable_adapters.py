@@ -327,16 +327,6 @@ class TestMappedErrors:
         assert _executable().run({"topic": "t"}, context=_context()).success
         assert recorded[1].step_calls[0]["max_steps"] == DEFAULT_EXECUTABLE_MAX_STEPS
 
-    def test_a_conversational_body_that_needs_a_user_message_spends_its_budget(
-        self,
-    ) -> None:
-        # the known limit: no stall detection, NEEDS_USER_INPUT is not emitted
-        exe = _executable(fsm=_needs_user(), outputs=())
-        result = exe.run(
-            {"topic": "t"}, context=_context(_llm(extraction_data={}), max_steps=3)
-        )
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-
     @pytest.mark.parametrize("where", ["greeting", "step"])
     def test_a_provider_failure_is_failed_provider_error_and_leaks_no_text(
         self, where: str, recorded: list[_RecordingAPI]
@@ -397,6 +387,87 @@ class _FakeClock:
         import time
 
         return getattr(time, name)
+
+
+class TestASuspendedRun:
+    """Plan 9ee64bbc step 5 (D-013, D-020; the pinned known limit "no stall detection" of the
+    adapter is gone): a body that needs a user message stands still, the run loop's dwell rule
+    stops it after three steps, and the run is ``aborted/needs_user_input`` with
+    ``detail["suspended"]``, no answer and no handle, its conversation ended once. Its token and
+    ledger ride in ``before_step``, which the loop cannot read, so the adapter reads them after
+    the return (``RunContext.raise_if_stopped``): a cancel or a spent ledger still wins."""
+
+    def test_a_body_that_needs_a_user_message_stops_for_input(
+        self, recorded: list[_RecordingAPI]
+    ) -> None:
+        """Red on the parent (``budget_spent`` after ten steps; the pinned limit used
+        ``max_steps=3``, equal to the dwell count, where the budget still wins: the next row).
+        Kills: the suspension read as a finished run, a handle or an answer on it, ``finish``
+        called for it, the conversation not ended."""
+        finished: list[RunResult] = []
+
+        def finish(result: RunResult, data: Any) -> RunResult:
+            finished.append(result)
+            return result
+
+        result = _arun(
+            _instance(fsm=_needs_user(), outputs=()),
+            _context(_llm(extraction_data={}), max_steps=10),
+            finish=finish,
+        )
+        assert (result.status, result.reason) == (
+            Status.ABORTED,
+            Reason.NEEDS_USER_INPUT,
+        )
+        assert result.detail == {"kind": "fsm", "suspended": True, "steps_done": 3}
+        assert result.answer is None and result.outputs == {} and result.handle is None
+        assert finished == []
+        (api,) = recorded
+        assert len(api.ended) == 1 and api.ended[0][1] is True  # once, gate free
+        assert api.list_active_conversations() == []
+
+    def test_a_budget_of_n_steps_still_spends_first(self) -> None:
+        """``max_steps`` equal to the dwell count: the budget is checked first in round N + 1
+        (the old pin of this body). Kills: the dwell rule asked before the budget."""
+        result = _executable(fsm=_needs_user(), outputs=()).run(
+            {"topic": "t"}, context=_context(_llm(extraction_data={}), max_steps=3)
+        )
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+        assert (result.detail["limit"], result.detail["steps_done"]) == (3, 3)
+
+    def test_a_token_set_during_the_last_step_still_cancels(
+        self, recorded: list[_RecordingAPI]
+    ) -> None:
+        """The host hook sets the token before step 3; step 3 runs and the loop stops at round
+        4 before any hook. Green on the parent (its hook raises there). Kills: the suspension
+        mapped before ``raise_if_stopped``."""
+        context = _context(_llm(extraction_data={}), max_steps=10)
+
+        def setup(api: Any) -> Any:
+            def hook(conversation_id: str, step: int) -> None:
+                if step == 3:
+                    context.cancel.cancel()
+
+            return hook
+
+        result = _arun(_instance(fsm=_needs_user(), outputs=()), context, setup=setup)
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
+        assert [cid for cid, _ in recorded[0].ended] == [result.handle]
+
+    def test_a_ledger_spent_by_the_last_step_still_says_budget_spent(self) -> None:
+        """A shared ledger of three steps is spent by step 3; the loop stops at round 4 before
+        the hook would refuse the charge. Green on the parent. Kills: the suspension mapped
+        before ``raise_if_stopped``."""
+        context = _context(
+            _llm(extraction_data={}), max_steps=10, budget=RunBudget(max_steps=3)
+        )
+        result = _executable(fsm=_needs_user(), outputs=()).run(
+            {"topic": "t"}, context=context
+        )
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+        assert result.detail["shared_budget"] == "steps"
+        assert (result.detail["limit"], result.detail["steps_done"]) == (3, 3)
+        assert context.budget is not None and context.budget.steps_taken == 3
 
 
 class TestSecondsExemptStates:

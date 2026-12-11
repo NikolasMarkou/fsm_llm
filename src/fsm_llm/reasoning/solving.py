@@ -189,9 +189,11 @@ async def asolve(
     :return: A ``RunResult``. ``ok``: ``answer`` (also ``outputs["final_solution"]``) and
         ``detail`` with ``reasoning_trace``, ``summary``, ``final_context`` and
         ``all_responses``. Not ``ok`` (``aborted/budget_spent``, ``aborted/cancelled``,
-        ``failed/provider_error``, ``failed/prompt_too_large``, or the record of a failed
-        ``classify``, ``select`` or ``validate`` call): no answer, ``detail["message"]`` says
-        why and ``detail["partial_context"]`` holds what the solve had
+        ``aborted/needs_user_input`` for a solve the run loop's dwell rule stopped, with
+        ``detail["suspended"]`` and ``detail["steps_done"]``, ``failed/provider_error``,
+        ``failed/prompt_too_large``, or the record of a failed ``classify``, ``select`` or
+        ``validate`` call): no answer, ``detail["message"]`` says why and
+        ``detail["partial_context"]`` holds what the solve had
     :raises ValueError: A bad limit, one above the context's, an interface without
         ``complete``, or a ``problem`` that is no ``str``; all before any model call
     :raises ReasoningExecutionError: Any other failure of the run, with
@@ -292,6 +294,7 @@ async def _arun(
     # DECISION plan-2026-10-01T093600-944e2692/D-058: every failed solve (a spent budget or
     # any error) carries what it had. Read it HERE, before `api.close()` ends the
     # conversation.
+    suspended: Reason | None = None
     try:
         conversation_id, greeting = await api.astart_conversation(seed)
         results = await api.arun_until_terminal(
@@ -300,6 +303,13 @@ async def _arun(
             max_seconds=context.max_seconds,
             before_step=context.step_hook(),
         )
+        # DECISION plan-2026-12-11T071623-9ee64bbc/D-020: a solve the loop stopped without
+        # ending (its dwell rule) is `aborted/<reason>` with `detail["suspended"]` and the
+        # partial context. Do NOT map it before `raise_if_stopped` (the loop cannot see the token
+        # and ledger carried in `before_step`: a cancel or a spent ledger must still win).
+        suspended = results[-1].suspended if results else None
+        if suspended is not None:
+            context.raise_if_stopped()
     except Exception as error:
         partial = _partial_context(api, conversation_id)
         for cause in cause_chain(error):
@@ -331,6 +341,16 @@ async def _arun(
             details={"conversation_id": conversation_id, "partial_context": partial},
         ) from error
 
+    if suspended is not None:
+        return _stopped(
+            Status.ABORTED,
+            suspended,
+            _partial_context(api, conversation_id),
+            f"the solve stopped without ending after {len(results)} steps: it stood still "
+            f"and needs user input ({suspended.value})",
+            suspended=True,
+            steps_done=len(results),
+        )
     data = api.get_data(conversation_id)
     if api.get_current_state(conversation_id) == OrchestratorStates.SOLVE_FAILED:
         record = failed_record(data)

@@ -14,6 +14,14 @@ run's result after it never ran on a stop. Four consumers of the value took it f
 
 The tell between a forced stop and a spent budget is ``detail``: a spent budget names ``budget`` (the engine's
 stop); a forced stop has the ``stop_reason`` ``max_iterations`` and no ``budget``.
+
+Plan 9ee64bbc step 5 (D-013, D-020) added a fourth kind of engine stop: a SUSPENSION. A run whose body stands still
+(it waits for a user message no run will send) is stopped by the run loop's dwell rule and returned as
+``aborted/needs_user_input`` with ``detail["suspended"]`` (where it spent its whole budget). ``run_stopped`` reads it
+as a stop (no verdict, no retry, no rewrite, the raw task remembered), and ``ending_error_of`` gives ``None``: it
+ends only its own sub-run, so a swarm, an orchestrator round and ``adapt`` go on as for a failed sub-run. The rows
+of the three parents run a REAL stalled FSM-body executable (``_stalled_run``), so they fail on a tree that still
+spends the budget.
 """
 
 from __future__ import annotations
@@ -27,9 +35,11 @@ from fsm_llm.agents import Agent, run_guards
 from fsm_llm.agents.adapt_subtasks import adapt_subtasks
 from fsm_llm.agents.run_guards import RunEndingErrorHolder, ending_error_of
 from fsm_llm.agents.swarm import SwarmAgent
-from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.codes import SUSPENSION_REASONS, Reason, Status
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import CancelToken, RunContext
+from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.conftest import bind_api_clock
@@ -102,6 +112,63 @@ def _outage() -> RunResult:
     return RunResult(status=Status.FAILED, reason=Reason.PROVIDER_ERROR)
 
 
+def _suspension(reason: Reason = Reason.NEEDS_USER_INPUT) -> RunResult:
+    """What ``FsmInstance.arun`` returns for a run its loop stopped without ending."""
+    return RunResult(
+        status=Status.ABORTED,
+        reason=reason,
+        detail={"kind": "fsm", "suspended": True, "steps_done": 3},
+    )
+
+
+def _stalled_run() -> RunResult:
+    """A REAL run of an FSM body that waits for a user message: the run loop's dwell rule stops it after
+    three steps (``aborted/needs_user_input``); a tree without the rule spends its ten steps
+    (``aborted/budget_spent``), so a row built on it fails there."""
+    asked = {"description": "named", "requires_context_keys": ["name"]}
+    document = {
+        "schema": "fsm-llm/executable",
+        "kind": "fsm",
+        "id": "asks_the_name",
+        "contract": {"inputs": ["task"], "outputs": []},
+        "body": {
+            "fsm": {
+                "name": "Asks",
+                "description": "waits for a name",
+                "initial_state": "ask",
+                "states": {
+                    "ask": {
+                        "id": "ask",
+                        "description": "ask",
+                        "purpose": "Get the name",
+                        "required_context_keys": ["name"],
+                        "extraction_instructions": "Extract the name.",
+                        "response_instructions": "Ask the name.",
+                        "transitions": [
+                            {
+                                "target_state": "done",
+                                "description": "named",
+                                "conditions": [asked],
+                            }
+                        ],
+                    },
+                    "done": {
+                        "id": "done",
+                        "description": "done",
+                        "purpose": "Thank",
+                        "response_instructions": "Thanks.",
+                    },
+                },
+            }
+        },
+    }
+    executable = ExecutableRegistry().add_document(document)
+    model = ScriptedLLM(extraction_data={}, default_response="What is your name?")
+    return executable.run(
+        {"task": "t"}, context=RunContext(llm_interface=model, max_steps=10)
+    )
+
+
 class TestTheTwoPredicates:
     """``is_forced_stop`` and ``run_stopped`` of ``run_guards``: the one rule the consumers share."""
 
@@ -145,6 +212,25 @@ class TestTheTwoPredicates:
             detail={"shared_budget": "steps"},
         )
         assert run_guards.run_stopped(result) is True
+
+    def test_a_suspension_is_a_stop_that_ends_only_its_own_run(self, subtests) -> None:
+        """Plan 9ee64bbc D-013: every suspension reason is a stop (red on the parent, where only the four
+        engine stops were) and no run-ending error (the parent goes on). Kills: a reason left out of
+        ``_STOP_REASONS``, a suspension mapped to a ``BudgetExhaustedError``."""
+        for reason in sorted(SUSPENSION_REASONS):
+            with subtests.test(reason=reason.value):
+                assert run_guards.run_stopped(_suspension(reason)) is True
+                assert run_guards.is_forced_stop(_suspension(reason)) is False
+                assert ending_error_of(_suspension(reason)) is None
+
+    def test_the_real_stalled_run_is_the_value_the_consumers_read(self) -> None:
+        stalled = _stalled_run()
+        assert (stalled.status, stalled.reason) == (
+            Status.ABORTED,
+            Reason.NEEDS_USER_INPUT,
+        )
+        assert stalled.detail["suspended"] is True and stalled.answer is None
+        assert run_guards.run_stopped(stalled) and ending_error_of(stalled) is None
 
 
 class TestVerifyRetryLeavesAStopAlone:
@@ -235,6 +321,30 @@ class TestVerifyRetryLeavesAStopAlone:
         assert (result.status, result.reason) == (Status.FAILED, Reason.PROVIDER_ERROR)
         assert verified == [] and len(attempts) == 1
 
+    def test_a_suspended_run_is_returned_as_it_is(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Plan 9ee64bbc step 5: a run that stood still has no answer to verify. Red on the parent (the
+        verifier ran on it, a retry started, the result was rewritten). Kills: ``needs_user_input`` left out
+        of ``_STOP_REASONS``."""
+        verified: list[str] = []
+        attempts: list[str] = []
+
+        async def attempt(
+            self: Any, task: str, initial_context: Any, scope: Any
+        ) -> Any:
+            attempts.append(task)
+            return _suspension()
+
+        monkeypatch.setattr(Agent, "_arun_once", attempt)
+        result = self._agent(verified, ScriptedModel()).run(runs._TASK)
+        assert (result.status, result.reason) == (
+            Status.ABORTED,
+            Reason.NEEDS_USER_INPUT,
+        )
+        assert result.detail == _suspension().detail
+        assert verified == [] and len(attempts) == 1
+
     def test_a_forced_stop_ships_an_answer_and_the_verifier_still_judges_it(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -292,6 +402,23 @@ class TestMemoryRemembersWhatTheUserSaidWhenARunStops:
         assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
         assert memory.items == [_FACT]
 
+    def test_a_suspended_run_stores_the_raw_task(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Plan 9ee64bbc step 5: a run that stood still has no answer, so the fact the user stated is kept as
+        the raw task. Red on the parent (nothing was stored). Kills: ``needs_user_input`` left out of
+        ``_STOP_REASONS``."""
+        memory = _Memory()
+
+        async def attempt(
+            self: Any, task: str, initial_context: Any, scope: Any
+        ) -> Any:
+            return _suspension()
+
+        monkeypatch.setattr(Agent, "_arun_once", attempt)
+        self._agent(memory, ScriptedModel()).run(_FACT)
+        assert memory.items == [_FACT]
+
     def test_a_stop_that_still_has_an_answer_stores_the_interaction(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -346,6 +473,29 @@ class TestSwarmTellsAForcedStopFromASpentBudget:
         assert b.calls == 0
         assert (result.status, result.reason) == (stop.status, stop.reason)
 
+    def test_a_member_that_stood_still_ends_the_swarm_with_its_suspension(self) -> None:
+        """Plan 9ee64bbc step 5: the member's REAL run stops for input; it is no run-ending error, so the swarm
+        reads it as any member outcome (no handoff: the swarm completes at that member and forwards its status
+        and reason). Red on the parent, where the stall spent the member's budget and ended the swarm at once
+        with that member's own value. Kills: a suspension taken for a run-ending error."""
+
+        class _Stalls:
+            calls = 0
+
+            def run(self, task: str, initial_context: Any = None) -> RunResult:
+                self.calls += 1
+                return _stalled_run()
+
+        a, b = _Stalls(), _Member(RunResult(status=Status.OK, answer="b done"))
+        result = SwarmAgent({"a": a, "b": b}, entry_agent="a").run("task")
+        assert (a.calls, b.calls) == (1, 0)
+        assert (result.status, result.reason) == (
+            Status.ABORTED,
+            Reason.NEEDS_USER_INPUT,
+        )
+        assert result.outputs["_swarm_handoff_chain"] == ["a"]  # completed, not cut off
+        assert result.answer == ""
+
     def test_a_real_member_that_is_cancelled_ends_the_swarm_as_cancelled(self) -> None:
         member = Agent(
             "react", runs._tools(), llm_interface=ScriptedModel(), context=_cancelled()
@@ -380,6 +530,13 @@ class TestAdaptTellsAForcedStopFromASpentBudget:
     def test_a_spent_budget_or_a_cancel_stops_the_others(self, stop: RunResult) -> None:
         ran, holder = self._run(stop)
         assert ran == ["a"] and holder.error is not None
+
+    def test_a_subtask_that_stood_still_does_not_stop_the_others(self) -> None:
+        """Plan 9ee64bbc step 5: the REAL run of subtask ``a`` stops for input; that ends only that sub-run,
+        which counts as not successful, and the next subtasks run. Red on the parent, where the stall spent
+        the budget and stopped the others. Kills: a suspension taken for a run-ending error."""
+        ran, holder = self._run(_stalled_run())
+        assert ran == ["a", "b", "c"] and holder.error is None
 
 
 class _Three(ScriptedModel):
@@ -435,6 +592,30 @@ class TestOrchestratorStopsDelegatingWhenAWorkerStops:
     def test_a_forced_stop_of_a_worker_is_a_worker_answer(self) -> None:
         started, _ = self._run(_forced())
         assert started == ["a", "b", "c"]
+
+    def test_a_worker_that_stood_still_does_not_end_the_round(self) -> None:
+        """Plan 9ee64bbc step 5: a REAL worker run that stops for input ends only that worker (a result with
+        no answer and ``success`` False); the round starts the other workers and the run is not ended by
+        the engine. Red on the parent, where the stall spent the worker's budget and ended the round and
+        the run ``aborted/budget_spent``. Kills: a suspension taken for a run-ending error."""
+        started: list[str] = []
+
+        def worker(subtask: str) -> RunResult:
+            started.append(subtask)
+            return (
+                _stalled_run()
+                if subtask == "a"
+                else RunResult(status=Status.OK, answer=f"done {subtask}")
+            )
+
+        result = Agent(
+            "orchestrator",
+            worker_factory=worker,
+            llm_interface=_Three(),
+            max_iterations=3,
+        ).run(runs._TASK)
+        assert started == ["a", "b", "c"]
+        assert not run_guards.run_stopped(result)
 
     def test_a_real_agent_worker_with_a_set_token_stops_the_round(self) -> None:
         started: list[str] = []

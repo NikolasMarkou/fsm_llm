@@ -26,7 +26,7 @@ llm.assert_exhausted()
 ```
 
 - `ScriptedUser(messages=(), *, rules=(), fallback=None, max_turns=25).run(api, *, initial_context=None, close=False)`: a user that sends its messages, then the answer of the first rule whose regex (or callable) fits the last reply, then the fallback, then stops (also when the conversation ended or `max_turns` is spent). It returns a frozen `ConversationRun` (`api`, `conversation_id`, `greeting`, `messages`, `replies`, `states`, `ended`). `states` is the visited path: the state after the start and after each reply. Exceptions of the API or the LLM propagate.
-- `advance_until_terminal(api, *, max_steps, initial_context=None, max_seconds=None, close=False)`: the same record for an FSM that needs no user message (`API.run_until_terminal`); a spent budget raises `RunBudgetExceededError`.
+- `advance_until_terminal(api, *, max_steps, initial_context=None, max_seconds=None, close=False)`: the same record for an FSM that needs no user message (`API.run_until_terminal`); a spent budget raises `RunBudgetExceededError`, and a run that stands still (three steps in a row that change nothing) returns its record with `ended` False.
 
 ```python
 from fsm_llm import API

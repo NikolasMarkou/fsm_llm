@@ -146,6 +146,8 @@ API.run_until_terminal(conversation_id, *, max_steps, max_seconds=None, before_s
     before_step(n) once (not a step) so the hook can pop it;
     the run then continues on the parent, or returns if nothing was popped
   → RunBudgetExceededError when a budget is spent; a conversation closed mid-run ends it normally
+  → after both budgets: dwell_steps (3 by default) rounds in a row with the top unchanged
+    return early, the last AdvanceResult stamped suspended=needs_user_input
 ```
 
 This is how the agents, the reasoning engine and any program that drives an FSM by itself run a conversation: no synthetic user message is ever sent. The reasoning engine runs one orchestrator run whose `execute_reasoning` state is a `call` state: the engine pushes the chosen strategy FSM as a frame and pops it when it ends or spends its 30 steps. `advance_stream` and `run_until_terminal_stream` are the streaming forms (reply text only).

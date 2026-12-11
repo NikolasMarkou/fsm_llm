@@ -8,6 +8,7 @@ primitives and the validation retry loop.
 
 from __future__ import annotations
 
+import itertools
 import json
 from collections.abc import Callable
 from typing import Any
@@ -30,7 +31,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.names import NameCollisionError
 from fsm_llm.core.results import RunResult
-from fsm_llm.engine.context import RunContext
+from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.llm import LLMInterface
 from fsm_llm.reasoning import ReasoningExecutionError, primitives, solve
 from fsm_llm.reasoning import solving as solve_module
@@ -642,11 +643,49 @@ _NEVER_ENDING_SCRIPT: dict[str, Any] = {
 }
 
 
+class _MovingLLM(_ScriptedLLM):
+    """``_ScriptedLLM`` whose bulk extraction writes one NEW note per call: a solve that keeps
+    moving and never finishes, so only a budget stops it. Plan 9ee64bbc D-021: the run loop's
+    dwell rule stops a solve that stands still (``_NEVER_ENDING_SCRIPT`` alone, see
+    ``TestAStalledSolve``), so the budget rows run on this double."""
+
+    def __init__(self, script: dict[str, Any]) -> None:
+        super().__init__(script)
+        self._notes = itertools.count(1)
+
+    def extract_bulk_data(
+        self, request: BulkExtractionRequest
+    ) -> DataExtractionResponse:
+        self.requests.append(request)
+        note = f"analysis_note_{next(self._notes)}"
+        return DataExtractionResponse(
+            extracted_data={note: "still working"}, confidence=0.9
+        )
+
+
+class _CancelsAtReply(_ScriptedLLM):
+    """``_ScriptedLLM`` that sets ``token`` while it writes its ``at``-th reply (the greeting is
+    the first, step k the (k + 1)-th)."""
+
+    def __init__(self, script: dict[str, Any], token: Any, at: int) -> None:
+        super().__init__(script)
+        self.token, self.at, self.replies = token, at, 0
+
+    def generate_response(
+        self, request: ResponseGenerationRequest
+    ) -> ResponseGenerationResponse:
+        self.replies += 1
+        if self.replies == self.at:
+            self.token.cancel()
+        return super().generate_response(request)
+
+
 class TestSpentBudget:
-    """A solve that does not finish has no answer and keeps its partial context (D-014)."""
+    """A solve that does not finish has no answer and keeps its partial context (D-014). It moves
+    at every step (``_MovingLLM``): one that stands still stops earlier (``TestAStalledSolve``)."""
 
     def test_aborts_with_the_partial_context(self):
-        engine = _engine(_ScriptedLLM(_NEVER_ENDING_SCRIPT))
+        engine = _engine(_MovingLLM(_NEVER_ENDING_SCRIPT))
 
         result = engine.run()
 
@@ -658,6 +697,77 @@ class TestSpentBudget:
         assert partial[ContextKeys.PROBLEM_TYPE] == "logic puzzle"
         assert ContextKeys.PROBLEM_COMPONENTS not in partial
         # The conversation was ended after the context was read.
+        assert engine.idle()
+
+
+class TestAStalledSolve:
+    """Plan 9ee64bbc step 5 (D-013, D-020): a solve that stands still (``problem_components``
+    never arrives, so ``problem_analysis`` changes nothing from step 2 on) is stopped by the run
+    loop's dwell rule after three such steps: ``aborted/needs_user_input`` with the partial
+    context, where it used to spend all 180 steps and end ``aborted/budget_spent``. The solve's
+    token and ledger ride in its ``before_step``, which the loop cannot read, so the solve reads
+    them itself after the return: a cancel or a spent ledger still wins."""
+
+    def test_it_stops_for_input_with_the_partial_context(self):
+        """Red on the parent (``budget_spent`` after 180 steps). Kills: the suspension not mapped
+        (a solve read as finished), a handle or an answer on it."""
+        llm = _ScriptedLLM(_NEVER_ENDING_SCRIPT)
+        engine = _engine(llm)
+
+        result = engine.run()
+
+        assert (result.status, result.reason) == (
+            Status.ABORTED,
+            Reason.NEEDS_USER_INPUT,
+        )
+        assert result.answer is None and result.outputs == {}
+        assert result.handle is None
+        assert result.detail["suspended"] is True
+        assert (
+            result.detail["steps_done"] == 4
+        )  # step 1 moves, steps 2 to 4 stand still
+        assert "needs user input" in result.detail["message"]
+        partial = result.detail["partial_context"]
+        assert partial[ContextKeys.PROBLEM_STATEMENT] == _PROBLEM
+        assert partial[ContextKeys.PROBLEM_TYPE] == "logic puzzle"
+        assert ContextKeys.PROBLEM_COMPONENTS not in partial
+        # the greeting and one reply per step, no more model calls than the four steps
+        assert (
+            len([r for r in llm.requests if isinstance(r, ResponseGenerationRequest)])
+            == 5
+        )
+        assert engine.idle()
+
+    def test_a_token_set_during_the_last_step_still_cancels(self):
+        """The token is set while step 4 runs; the loop stops at round 5 before any hook, so the
+        solve must read its own token. Green on the parent (its hook raises there). Kills: the
+        suspension mapped before ``raise_if_stopped``."""
+        context = RunContext()
+        engine = _engine(
+            _CancelsAtReply(_NEVER_ENDING_SCRIPT, context.cancel, at=5), context=context
+        )
+
+        result = engine.run()
+
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
+        assert (
+            result.detail["partial_context"][ContextKeys.PROBLEM_STATEMENT] == _PROBLEM
+        )
+        assert engine.idle()
+
+    def test_a_ledger_spent_by_the_last_step_still_says_budget_spent(self):
+        """A shared ledger of four steps is spent by step 4; the loop stops at round 5 before
+        the hook would refuse the charge, so the solve must read its own ledger. Green on the
+        parent. Kills: the suspension mapped before ``raise_if_stopped``."""
+        context = RunContext(budget=RunBudget(max_steps=4))
+        engine = _engine(_ScriptedLLM(_NEVER_ENDING_SCRIPT), context=context)
+
+        result = engine.run()
+
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+        assert result.detail["shared_budget"] == "steps"
+        assert (result.detail["limit"], result.detail["steps_done"]) == (4, 4)
+        assert context.budget.steps_taken == 4
         assert engine.idle()
 
 

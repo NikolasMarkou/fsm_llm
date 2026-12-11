@@ -287,6 +287,21 @@ class RunContext:
 
         return hook
 
+    def raise_if_stopped(self) -> None:
+        """Raise what the next ``step_hook()`` call would raise, charging nothing.
+
+        Contract (callers: ``FsmInstance.arun`` and ``reasoning.solve``, after their run loop
+        returned without ending, plan 9ee64bbc D-020): ``RunCancelledError`` when the token is
+        set, then THIS ledger's own ``LedgerRefusal`` when it is spent (a spent ledger refuses
+        every charge without counting it, so the refusal is the one the hook would raise);
+        returns ``None`` otherwise. The run loop cannot see a token or ledger carried only in
+        ``before_step``, and its dwell rule returns before the hooks run, so such a caller asks
+        here before it reports a suspension: a cancel or a spent ledger outranks it.
+        """
+        self.cancel.raise_if_cancelled()
+        if self.budget is not None and self.budget.spent() is not None:
+            self.budget.charge()
+
     def budget_spent(self) -> Literal["steps", "seconds"] | None:
         """The shared budget that is spent (a fact for a caller after a catch), or ``None``."""
         return self.budget.spent() if self.budget is not None else None

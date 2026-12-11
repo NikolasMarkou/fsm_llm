@@ -46,15 +46,18 @@ Interface contract:
   resolves its target like a bare ``API(targets=)`` does (and, with no registry in the context,
   is refused with ``MissingExecutorError`` when the run starts). Results: ``ok``;
   ``aborted/budget_spent`` (``RunBudgetExceededError``); ``aborted/cancelled`` (the token);
-  ``failed/provider_error`` (``LLMResponseError``) or ``failed/prompt_too_large``
-  (``PromptTooLargeError``); ``failed/return_keys_missing`` (a declared output absent at the
-  terminal state). When the last step ended in a terminal state that declares a ``result``
-  (``State.result``), the run reports that ``status`` and ``reason`` instead of ``ok`` (the
-  declared outputs and the answer are kept). Anything else propagates and an
-  ``asyncio.CancelledError`` is never caught: the engine rolls the turn back and the ``finally``
-  ends the conversation once. ``handle`` is the conversation id.
-- Known limit: a body that needs a user message runs message-free steps until the step budget is
-  spent and ends ``aborted/budget_spent`` (no stall detection).
+  ``aborted/needs_user_input`` (the run loop's dwell rule stopped a body that stood still for
+  ``DEFAULT_DWELL_STEPS`` steps: it waits for a user message no run will send; ``detail`` holds
+  ``suspended: True`` and ``steps_done``, there is no ``answer`` and no ``handle``, and a set
+  token or a spent ledger read after that return, ``RunContext.raise_if_stopped``, still gives
+  ``cancelled`` or ``budget_spent``); ``failed/provider_error`` (``LLMResponseError``) or
+  ``failed/prompt_too_large`` (``PromptTooLargeError``); ``failed/return_keys_missing`` (a
+  declared output absent at the terminal state). When the last step ended in a terminal state
+  that declares a ``result`` (``State.result``), the run reports that ``status`` and ``reason``
+  instead of ``ok`` (the declared outputs and the answer are kept). Anything else propagates and
+  an ``asyncio.CancelledError`` is never caught: the engine rolls the turn back and the
+  ``finally`` ends the conversation once. ``handle`` is the conversation id (none for a
+  suspension).
 - Three keyword-only seams of ``arun`` (and of ``run``, its sync name) for a HOST that owns a
   per-run duty the engine must not know (plan f2de25c6 D-003; an agent is the one user, the engine
   imports nothing of ``agents``). Each is optional, ``None`` changes nothing, and none can write a
@@ -72,12 +75,13 @@ Interface contract:
     ledger come first, so a cancel or a spent ledger outranks the hook), inline on the loop thread,
     a sync callable. An error of ``setup`` or of the hook propagates as any run error does.
   - ``finish(result, data) -> RunResult``: called once for a run that reached its end (not for
-    ``inputs_missing``, a spent budget, a cancel or a provider failure, which are values of the
-    engine), inside the ``try`` and BEFORE the conversation is ended, with the engine's ``RunResult``
-    and the public context (``API.get_data``); its return value is the result of the run
-    (``TypeError`` when it is no ``RunResult``). With ``finish`` given, a declared output that was
-    never written does not end ``failed/return_keys_missing``: the result handed to ``finish``
-    holds the declared outputs that exist and the host's verdict decides.
+    ``inputs_missing``, a spent budget, a cancel, a suspension or a provider failure, which are
+    values of the engine), inside the ``try`` and BEFORE the conversation is ended, with the
+    engine's ``RunResult`` and the public context (``API.get_data``); its return value is the
+    result of the run (``TypeError`` when it is no ``RunResult``). With ``finish`` given, a
+    declared output that was never written does not end ``failed/return_keys_missing``: the
+    result handed to ``finish`` holds the declared outputs that exist and the host's verdict
+    decides.
 """
 
 from __future__ import annotations
@@ -359,6 +363,24 @@ class FsmInstance:
                 before_step=_before_step(context, hook, conversation_id),
                 seconds_exempt_states=seconds_exempt_states,
             )
+            # DECISION plan-2026-12-11T071623-9ee64bbc/D-020
+            # A run the loop stopped without ending (its dwell rule) is `aborted/<reason>` with
+            # `detail["suspended"]`, ended once in `finally` as D-059 says. Do NOT map it before
+            # `raise_if_stopped` (the loop cannot see the token and ledger carried in
+            # `before_step`: a cancel or a spent ledger must still win), do NOT give it a handle
+            # (the conversation is ended, nothing can resume it: D-004) or an answer, and do NOT
+            # call `finish` for it (a stop is no verdict).
+            suspended = results[-1].suspended if results else None
+            if suspended is not None:
+                context.raise_if_stopped()
+                return self._stopped(
+                    Status.ABORTED,
+                    suspended,
+                    None,
+                    identity,
+                    suspended=True,
+                    steps_done=len(results),
+                )
             data = api.get_data(conversation_id)
             final_state = api.get_current_state(conversation_id)
             spoken = [r.response for r in results if r.response]

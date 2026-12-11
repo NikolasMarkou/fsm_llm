@@ -111,8 +111,9 @@ The library is organized into these groups of features.
 * **Streaming**: `converse_stream()` yields reply tokens as they arrive.
 * **Steps without a user message**: `advance()` runs one turn and returns an `AdvanceResult`;
   `run_until_terminal()` repeats it within a step and time budget and raises
-  `RunBudgetExceededError` when the budget is spent. Agents and the reasoning engine run on
-  these loops.
+  `RunBudgetExceededError` when the budget is spent; a run that changed nothing for three steps
+  in a row returns early, its last result marked `suspended` (it waits for a user message).
+  Agents and the reasoning engine run on these loops.
 * **Tool calling and structured output**: a state with the optional `completion` field makes
   one native tool-calling or JSON-schema call. Core runs no tool; your handlers do.
 * **Sessions and memory**: `save_session` / `restore_session` with `FileSessionStore`, and

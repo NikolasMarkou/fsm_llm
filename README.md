@@ -109,7 +109,7 @@ Handlers run at `START_CONVERSATION`, `PRE_PROCESSING`, `POST_PROCESSING`, `PRE_
 
 ### Steps without a user message
 
-`advance(conversation_id)` runs one turn with no incoming message and returns an `AdvanceResult`. `run_until_terminal(conversation_id, max_steps=..., max_seconds=...)` repeats it and raises `RunBudgetExceededError` when the budget is spent. Lifetime budgets on `API(max_steps=, max_seconds=)` are charged outside anything a model can write, so no extraction can reset them. Agents, workflow agent steps and the reasoning engine all run on these loops.
+`advance(conversation_id)` runs one turn with no incoming message and returns an `AdvanceResult`. `run_until_terminal(conversation_id, max_steps=..., max_seconds=...)` repeats it and raises `RunBudgetExceededError` when the budget is spent; a run that changed nothing for three steps in a row (it waits for a user message) returns early instead, its last result marked `suspended`. Lifetime budgets on `API(max_steps=, max_seconds=)` are charged outside anything a model can write, so no extraction can reset them. Agents, workflow agent steps and the reasoning engine all run on these loops.
 
 ### One call primitive for tools and structured output
 

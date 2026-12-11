@@ -239,6 +239,10 @@ def advance_until_terminal(
           ``AdvanceResult`` of each step: the state after the start, then each
           ``state_after``.
         - ``max_steps`` is required, as for ``run_until_terminal``.
+        - A run that stands still (``fsm_llm.constants.DEFAULT_DWELL_STEPS``
+          steps in a row that change nothing: it waits for a user message)
+          returns its record with ``ended`` False, as the run loop's dwell
+          rule returns it; ``final_state`` is where it waits.
         - ``close=True`` ends the conversation afterwards, also on an error.
         - Failure modes: ``RunBudgetExceededError`` when a budget is spent, and
           any ``FSMError`` of a failed step, propagate unchanged.

@@ -34,6 +34,7 @@ from .test_engine_scripted import (
     _PROBLEM,
     _VALID_SCRIPT,
     _engine,
+    _MovingLLM,
     _ScriptedLLM,
     _Solver,
 )
@@ -61,7 +62,10 @@ class _TickingClock:
 
 
 def _endless(**options: Any) -> _Solver:
-    return _engine(_ScriptedLLM(_NEVER_ENDING_SCRIPT), **options)
+    """A solve that never finishes and MOVES at every step (``_MovingLLM``), so only a budget stops
+    it: a solve that stands still is stopped earlier by the run loop's dwell rule (plan 9ee64bbc
+    D-021; ``TestAStalledSolve`` of ``test_engine_scripted.py``)."""
+    return _engine(_MovingLLM(_NEVER_ENDING_SCRIPT), **options)
 
 
 def _spent(result: RunResult) -> tuple[str, float, int]:

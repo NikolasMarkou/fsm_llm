@@ -248,7 +248,7 @@ The `synthesize` field gets its meaning from an executor, and an `API` that hold
 
 Per conversation the engine settles these as the host runs (the `settle` step after each turn, `docs/architecture.md`): it pops an ended child, aborts a child whose frame spent `policy.max_turns` turns (the engine's lifetime count: the executor keeps none, writes `{status: aborted, reason: budget_spent}` and ends the child without a merge), and starts a pending synthesize state (obtain, check that the procedure may run, push it as a child with no inherited context). Closing a stream early pops nothing and starts nothing: the next entry does.
 
-- `api.run_until_terminal(conversation_id, *, max_steps, max_seconds=None)` runs message-free. A spent budget raises `RunBudgetExceededError`.
+- `api.run_until_terminal(conversation_id, *, max_steps, max_seconds=None)` runs message-free. A spent budget raises `RunBudgetExceededError`, and a run that stands still for three steps returns early with its last result marked `suspended` (`dwell_steps`); a step taken while the top is a synthesized child with its own turn budget does not count (the engine pops that child at its end or budget stop).
 - `api.converse(message, conversation_id) -> str` is one user turn. A start refused before any push (`inputs_missing`, `compile_failed`, `approval_denied`, `push_failed` and the other refusals) takes the `on_failure` edge in that same turn, so the reply of that turn is the failure state's reply.
 - `api.end_conversation(conversation_id)` ends the conversation; the executor keeps no per-conversation state beyond bounded tables it drops at each pop.
 

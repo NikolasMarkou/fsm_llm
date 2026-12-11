@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fsm_llm.aio import SYNC, acall, acall_stream, iterate_sync, run_sync
-from fsm_llm.constants import CONTEXT_KEY_VISITS_INTERNAL
+from fsm_llm.constants import CONTEXT_KEY_VISITS_INTERNAL, DEFAULT_DWELL_STEPS
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import (
     AdvanceResult,
@@ -433,7 +433,7 @@ class RunMixin(_ApiSurface):
         max_seconds: float | None = None,
         before_step: Callable[[int], None] | None = None,
         seconds_exempt_states: Collection[str] = (),
-        dwell_steps: int | None = None,
+        dwell_steps: int | None = DEFAULT_DWELL_STEPS,
     ) -> tuple[AdvanceResult, ...]:
         """Run message-free steps (``advance``) until the conversation ends.
 
@@ -480,8 +480,10 @@ class RunMixin(_ApiSurface):
                 child state whose id is in the set is exempt too, and the
                 parent's exempt states count again once the child is
                 popped.
-            dwell_steps: ``None`` (the default: the rule is off) or an int of
-                at least 2 (``fsm_llm.constants.DEFAULT_DWELL_STEPS`` is 3).
+            dwell_steps: An int of at least 2, by default
+                ``fsm_llm.constants.DEFAULT_DWELL_STEPS`` (3), or ``None`` to
+                turn the rule off (the loop then runs until the conversation
+                ends or a budget is spent, as before plan 9ee64bbc step 5).
                 The run returns, without ending, once that many steps in a
                 row changed nothing at the top of the stack: the same frame,
                 state and stack depth, the same public data (as ``get_data``
@@ -504,7 +506,9 @@ class RunMixin(_ApiSurface):
             run (``end_conversation`` from ``before_step`` or from another
             thread) ends the run normally with the results so far. When
             ``dwell_steps`` stopped the run, the last result carries
-            ``suspended=Reason.NEEDS_USER_INPUT`` (and ``ended`` False).
+            ``suspended=Reason.NEEDS_USER_INPUT`` (and ``ended`` False): a
+            normal return does not mean the conversation ended, so a caller
+            reads ``results[-1].suspended`` or ``has_conversation_ended``.
 
         Raises:
             ValueError: an invalid ``max_steps``, ``max_seconds`` (wrong
@@ -541,7 +545,7 @@ class RunMixin(_ApiSurface):
         max_seconds: float | None = None,
         before_step: Callable[[int], Awaitable[None] | None] | None = None,
         seconds_exempt_states: Collection[str] = (),
-        dwell_steps: int | None = None,
+        dwell_steps: int | None = DEFAULT_DWELL_STEPS,
     ) -> tuple[AdvanceResult, ...]:
         """The async twin of ``run_until_terminal``: each step awaits ``aadvance``, and an
         async ``before_step`` (one that returns an awaitable) is awaited."""
@@ -583,7 +587,7 @@ class RunMixin(_ApiSurface):
         max_seconds: float | None = None,
         before_step: Callable[[int], None] | None = None,
         seconds_exempt_states: Collection[str] = (),
-        dwell_steps: int | None = None,
+        dwell_steps: int | None = DEFAULT_DWELL_STEPS,
     ) -> Iterator[str]:
         """Run message-free steps until the conversation ends, streaming the
         replies.
@@ -647,7 +651,7 @@ class RunMixin(_ApiSurface):
         max_seconds: float | None = None,
         before_step: Callable[[int], Awaitable[None] | None] | None = None,
         seconds_exempt_states: Collection[str] = (),
-        dwell_steps: int | None = None,
+        dwell_steps: int | None = DEFAULT_DWELL_STEPS,
     ) -> AsyncGenerator[str, None]:
         """The async twin of ``run_until_terminal_stream``: a plain function (arguments and
         id are checked now) that returns a lazy async generator, each step an

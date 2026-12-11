@@ -198,7 +198,7 @@ assert_path(run, ["ask_name", "ask_name", "ask_item", "done"])
 assert run.messages == ("hi", "I am Ada", "tea")
 ```
 
-For an FSM that needs no user message (silent states, llm states, reasoning loops), drive it with `advance_until_terminal(api, *, max_steps)`; it returns the same record and raises `RunBudgetExceededError` when the budget is spent.
+For an FSM that needs no user message (silent states, llm states, reasoning loops), drive it with `advance_until_terminal(api, *, max_steps)`; it returns the same record and raises `RunBudgetExceededError` when the budget is spent. A run that stands still (three steps in a row that change nothing: it waits for a user message) returns its record with `ended` False and `final_state` where it waits.
 
 ```python
 CHAIN = {
