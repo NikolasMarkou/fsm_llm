@@ -577,3 +577,63 @@ class TestTheDetach:
             manager.detach_conversations([conversation_id])
         assert conversation_id in manager.instances
         stream.close()
+
+
+def _leaf_problems(events: list[tuple[str, str, int]], leaf: str) -> list[str]:
+    """Every lock taken while *leaf* is held by the same thread (a leaf takes nothing under it)."""
+    problems: list[str] = []
+    holding: dict[int, int] = {}
+    for index, (name, what, tid) in enumerate(events):
+        if what == "acquire-failed":
+            continue
+        if name == leaf:
+            holding[tid] = holding.get(tid, 0) + (-1 if what == "release" else 1)
+        elif what != "release" and holding.get(tid, 0) > 0:
+            problems.append(f"event {index}: {name} taken under the {leaf} lock")
+    return problems
+
+
+class TestANoticeKeepsTheOrder:
+    """``API.notify`` (plan 9ee64bbc step 9, D-029): the inbox lock is a LEAF (nothing is taken
+    while it is held) and the one write a notice makes, the wait record and its returns, is the
+    update path of ``update_conversation_context``: ``_lock`` held while the conversation lock is
+    taken without waiting. Every other manager lock taken is a ``_lock``-only read
+    (``peek_turn``, ``copy_raw_context_data``). Kills: the inbox lock held across the write."""
+
+    def _recorded(self) -> tuple[object, str, list[tuple[str, str, int]]]:
+        from tests.test_fsm_llm.test_wait_engine import _waiting
+
+        api, cid = _waiting()
+        manager = api.fsm_manager
+        events: list[tuple[str, str, int]] = []
+        manager._lock = _RecLock("lock", manager._lock, events)  # type: ignore[assignment]
+        manager._fsm_cache_lock = _RecLock("cache", manager._fsm_cache_lock, events)  # type: ignore[assignment]
+        manager._conversation_locks = _Recording(manager._conversation_locks, events)  # type: ignore[assignment]
+        api._inbox_lock = _RecLock("inbox", api._inbox_lock, events)  # type: ignore[assignment]
+        return api, cid, events
+
+    def test_a_notice_taken_at_once_takes_the_leaf_inbox_lock_and_the_update_path(self):
+        from tests.test_fsm_llm.test_wait_engine import _record
+
+        api, cid, recording = self._recorded()
+        api.notify(cid, "paid")  # type: ignore[attr-defined]
+        events = list(recording)  # what notify took (the reads below take locks too)
+        assert _record(api, cid)["status"] == "ok"  # type: ignore[arg-type]
+        assert order_problems(events) == []
+        assert _leaf_problems(events, "inbox") == []
+        # the append, the look for a match and the removal: three short holds of the leaf
+        assert [w for n, w, _ in events if n == "inbox"] == ["acquire", "release"] * 3
+        # pinned: the probe of `notify` (peek, copy), the settle round (peek, copy), the idle-top
+        # check, THE ONE WRITE (the update path, never a waiting acquire) and the round after it
+        read = ["lock+", "lock-"]
+        assert _short(events) == [
+            *read * 5,
+            *["lock+", "conv+nb", "lock-", "conv-"],
+            *read * 2,
+        ]
+
+    def test_a_notice_nothing_waits_for_takes_no_conversation_lock(self):
+        api, cid, events = self._recorded()
+        api.notify(cid, "other")  # type: ignore[attr-defined]
+        assert order_problems(events) == [] and _leaf_problems(events, "inbox") == []
+        assert not [e for e in _short(events) if e.startswith("conv")]

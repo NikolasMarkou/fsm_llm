@@ -8,7 +8,10 @@ Kinds and their executors:
 - ``conversation``: field, bulk and classification extraction (``conversation/``).
 - ``llm``: one ``LLMInterface.complete`` call over a consumer-owned transcript (``llm.py``).
 - ``call``: no model call; Pass 1 writes a request or a refusal record that ``settle``
-  (``engine/api/calls.py``) applies after the turn (``call.py``).
+  (``engine/api/calls.py``) applies after the turn (``call.py``); ``parallel`` likewise
+  (``parallel.py``).
+- ``wait``: no model call; Pass 1 (or the arrival) writes the ``running`` record that ``settle``
+  ends when a matching notice is queued (``wait.py``, ``engine/api/notices.py``).
 - ``synthesize``: no executor here. Its spec sets ``requires_executor``, so an engine with no
   executor of that kind refuses a definition holding such a state with
   ``MissingExecutorError``. A host passes ``fsm_llm.synthesis.SynthesizeExecutor`` through

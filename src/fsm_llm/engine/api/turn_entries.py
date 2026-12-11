@@ -26,6 +26,8 @@ from .events import (
     start_event_scope,
 )
 from .helpers import _unexpected_error, refuse_stopped_context
+from .notices import suspension_of
+from .run import _stamped
 from .stack import FSMStackFrame
 from .surface import _ApiSurface
 
@@ -91,10 +93,11 @@ async def _settle_after(api: _ApiSurface, conversation_id: str) -> Settled:
 
     Contract: returns the greetings of the children pushed (empty when none or when settle
     raised an ``Exception``, which is logged at WARNING); saves the session again when settle
-    changed something. A ``BaseException`` propagates.
+    changed something. A ``BaseException`` propagates. A root another entry settles is not refused:
+    its holder looks again (``wake``, plan 9ee64bbc D-029), so no queued notice is left behind.
     """
     try:
-        settled = await settle(api, conversation_id)
+        settled = await settle(api, conversation_id, wake=True)
     except Exception as error:
         logger.warning(
             f"Post-turn settle of conversation {conversation_id} failed; the next entry "
@@ -353,7 +356,9 @@ class TurnEntriesMixin(_ApiSurface):
 
         Returns:
             ``AdvanceResult`` with the state before and after, the transition
-            outcome, the reply (``None`` for a silent state) and ``ended``.
+            outcome, the reply (``None`` for a silent state) and ``ended``;
+            ``suspended`` is ``Reason.AWAITING_NOTICE`` when the step left the
+            conversation waiting for a notice (``get_suspension``).
 
         Raises:
             ValueError: unknown conversation ID.
@@ -385,7 +390,8 @@ class TurnEntriesMixin(_ApiSurface):
                 result = result.model_copy(
                     update={"response": _with_greetings(result.response, before, after)}
                 )
-            return result
+            waiting = None if result.ended else suspension_of(self, conversation_id)
+            return result if waiting is None else _stamped(result, waiting)
 
     def converse_stream(self, user_message: str, conversation_id: str) -> Iterator[str]:
         """Process message, streaming the response tokens.

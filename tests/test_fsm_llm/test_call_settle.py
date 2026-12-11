@@ -1371,7 +1371,8 @@ class TestAnEmptyStreamChunkSpendsNoLeadNewline:
         """One stream whose settle answers ``rounds`` in turn (start, then the normal end)."""
         answers = iter(rounds)
 
-        async def fake_settle(api, conversation_id):
+        async def fake_settle(api, conversation_id, **_options):
+            # the END settle passes `wake=True` (plan 9ee64bbc step 9, D-029)
             return Settled(next(answers, []))
 
         llm = ScriptedLLM(default_response="x", stream_chunks=chunks)

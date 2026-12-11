@@ -25,6 +25,7 @@ from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime.stores.session import public_context
 
 from .events import record_restored, release_event_writer
+from .notices import drop_inbox
 from .surface import _ApiSurface
 
 
@@ -377,6 +378,7 @@ class SessionsMixin(_ApiSurface):
         with self._stack_lock:
             self.conversation_stacks.pop(conv_id, None)
             self._last_accessed.pop(conv_id, None)
+        drop_inbox(self, conv_id)  # after the stack: a racing notify finds it gone
         self._release_unreferenced_temp_definitions()
         release_event_writer(self, conv_id)
 

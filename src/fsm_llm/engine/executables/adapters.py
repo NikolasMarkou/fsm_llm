@@ -605,7 +605,9 @@ class FsmInstance(RunOutcomeMixin):
                 keep=keep,
             )
             # the loop suspended and no stop outranked it (`_outcome` raised then)
-            detach = keep and bool(results) and results[-1].suspended is not None
+            detach = (
+                keep and self._suspension(api, conversation_id, results) is not None
+            )
             return outcome
         except RunBudgetExceededError as error:
             outcome = self._stopped(

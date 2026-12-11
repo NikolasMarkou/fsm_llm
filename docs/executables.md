@@ -354,6 +354,7 @@ The outcome maps to a result:
 | The step or time budget was spent | `aborted` | `budget_spent`; a spent shared ledger adds `detail.shared_budget` (`steps` or `seconds`) |
 | The body stood still: three steps in a row changed nothing (the run loop's dwell rule; it waits for a user message no run sends) | `aborted` | `needs_user_input`, with `detail.suspended` true and `detail.steps_done`; no `answer` and no `handle` (the conversation is ended); a set token or a spent shared ledger read after that stop still gives `cancelled` or `budget_spent` |
 | The same, for a resumable run (the context holds an event log that stores values) | `running` | `needs_user_input`, the same `detail`, no `answer`, and `handle` the conversation id: the conversation is detached, the log keeps it (below) |
+| The body waits for a notice (a `wait` state's own `running` record; also a run that already waited when it started, whose loop returned at once) | `aborted`, or `running` for a resumable run | `awaiting_notice`, with the same `detail`, the same handle rule and the same stops read first; the inbox of the run's `API` goes with it, so a notice for such a run is sent to an `API` that holds the conversation |
 | The cancel token was set | `aborted` | `cancelled` |
 | The provider failed (`LLMResponseError`) | `failed` | `provider_error` |
 | A request was refused for a system prompt or user message over the cap (`PromptTooLargeError`, an `LLMResponseError`) | `failed` | `prompt_too_large` |
@@ -366,7 +367,7 @@ A run whose context holds an event log is RESUMABLE (`FsmBodyExecutable.run` and
 
 From then on the run is held, and it leaves in one of two ways:
 
-- It stopped to wait (the loop's dwell rule) and the log stores values: `running` with its handle, and the conversation is DETACHED, not ended (`API.detach`: no END handler, no `stack/pop`, the writer released, so another `EventLog` on the directory, or another process, can take the lock at once). Nothing marks the end: the log holds a run with a `run/start` and no `run/end`, an OPEN run (`fsm_llm.runtime.checkpoint.run_marks`).
+- It stopped to wait (the loop's dwell rule, or a `wait` state's record) and the log stores values: `running` with its handle, and the conversation is DETACHED, not ended (`API.detach`: no END handler, no `stack/pop`, the writer released, so another `EventLog` on the directory, or another process, can take the lock at once). Nothing marks the end: the log holds a run with a `run/start` and no `run/end`, an OPEN run (`fsm_llm.runtime.checkpoint.run_marks`).
 - Any other way (it ended, a budget, a cancel, a provider failure, a missing output, an error in flight, an `asyncio` cancel): `run/end` (frame 0, best effort: `handle`, `target`, `status`, `reason`, both identities; an error in flight is `failed` with no reason, a cancel or an interrupt in flight `aborted/cancelled`), then the conversation is ended as for any run. On a `shape` log the pair holds names and digests only and a stalled run is ended (`aborted/needs_user_input`): such a log holds no state to continue.
 
 With no event log nothing changes: a stalled run is `aborted/needs_user_input` and ended.

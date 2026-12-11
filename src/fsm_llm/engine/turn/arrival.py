@@ -22,8 +22,8 @@ Interface contract:
   delta); a written value is a deep copy, never the object another key holds; CONTEXT_UPDATE
   handlers run once for the keys the effects wrote or dropped; the counter is kept only for a
   definition that reads it (``definition_counts_visits``), under the internal key ``_visits``.
-- ``blank_stale_record(instance, conversation_id)``: a ``call`` or ``llm`` state entered by a
-  TRANSITION starts a new call. The record the state itself stamped on an earlier visit is set
+- ``blank_stale_record(instance, conversation_id)``: a ``call``, ``parallel``, ``wait`` or ``llm``
+  state entered by a TRANSITION starts a new call (a wait state waits again). The record the state itself stamped on an earlier visit is set
   to ``None`` IN PLACE (the key keeps its slot, so a prompt that shows the context keeps its
   bytes; no handler is told: it is a framework key), so the executor decides again (an llm
   state asks the model again) and ``settle`` applies the call again. The state transition calls
@@ -87,7 +87,7 @@ class ArrivalMixin(_PipelineSurface):
     """``clear``, ``set`` and the visit counter of the state an instance has just entered."""
 
     def blank_stale_record(self, instance: FSMInstance, conversation_id: str) -> None:
-        """Start a new call: blank the record that the call, parallel or llm state *instance* is in now stamped
+        """Start a new call: blank the record that the call, parallel, wait or llm state *instance* is in now stamped
         on an earlier visit (see the module docstring). A state of another kind, no record and a
         record with no stamp or another state's are left alone. Never raises for a loaded state.
         """
@@ -96,6 +96,7 @@ class ArrivalMixin(_PipelineSurface):
         if spec.name not in (
             StateKindName.CALL.value,
             StateKindName.PARALLEL.value,
+            StateKindName.WAIT.value,
             StateKindName.LLM.value,
         ):
             return

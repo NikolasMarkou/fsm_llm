@@ -1,4 +1,5 @@
-"""``settle``: what applies the record of a ``call`` or ``synthesize`` state after the turn.
+"""``settle``: what applies the record of a ``call``, ``parallel``, ``synthesize`` or ``wait`` state
+after the turn.
 
 The executor of such a state only DECIDES (in Pass 1, or on arrival in the state): it writes a
 ``running`` record as handler-only turn data, which rolls back with the turn. Pushing and
@@ -19,7 +20,7 @@ Interface contract:
   turn of the frame is in flight. It is not wait-free: a pop (``pop_fsm``) can wait behind a
   lock a thread holds (up to ``END_CONVERSATION_LOCK_TIMEOUT_SECONDS``), and its event log
   writes are synchronous. A second driver on a root that is being settled is refused with
-  ``FSMError`` (the root mark, released in ``finally``).
+  ``FSMError`` (the root mark, released in ``finally``), unless it passes ``wake``.
 - Pop: the top frame T sits above a parent whose current state holds a ``running`` frame record
   (or T is in ``CallMarks.ending``). When T has ended (its state has no transition) or its
   lifetime budget is spent, ``API.pop_fsm`` pops it with ONE merge of the declared ``returns``
@@ -27,7 +28,15 @@ Interface contract:
 - Push: the state of T holds a ``running`` record of ``mode: frame``: the child is pushed.
 - On a ``call`` state, a ``running`` record of ``mode: primitive`` is applied in place
   (``primitive_run.py``); one of any other mode ends ``failed/unknown_target``; a frame
-  request on a state that wears a role ends ``failed/push_failed``.
+  request on a state that wears a role ends ``failed/push_failed``. On a ``wait`` state, a
+  ``running`` record of ``mode: wait`` takes the first matching queued notice
+  (``notices.settle_wait``).
+- ``settle(api, root_id, *, wake=False, waiting_only=False)``: with ``wake`` a busy root is not
+  refused: the holder of the mark is told to look again before it lets go (``CallMarks.wake``,
+  read and cleared in the same ``_stack_lock`` hold that releases the mark) and nothing is done
+  here; the turn entries' END settle, ``notify`` and the run loop's probe pass it.
+  ``waiting_only`` applies only the record of a waiting top (a wait record): no pop, no push, no
+  tool, so no greeting can be lost (``notify`` and the probe).
 - Another settled kind (``synthesize``) is applied through its executor, and only when
   ``StateExecutor.serves_requests`` is set: ``aplan_push`` (a ``PushPlan``, the final record of
   a refusal, or ``None``), ``arefusal``, ``on_child_turn`` and ``aplan_pop`` (the one merge),
@@ -93,6 +102,7 @@ from fsm_llm.logging import logger
 from fsm_llm.runtime.signals import FrameSignals
 from fsm_llm.runtime.usage import watch_frame_signals, watch_provider_errors
 
+from .notices import settle_wait
 from .parallel_run import settle_parallel
 from .pop_outcome import _child_view, _outcome, _pushed_target
 from .primitive_run import settle_primitive
@@ -101,10 +111,11 @@ if TYPE_CHECKING:
     from .stack import FSMStackFrame
     from .surface import _ApiSurface
 
-#: The state kinds whose records settle applies: ``call`` and ``parallel`` it judges itself
-#: (``parallel`` never pushes a frame, ``parallel_run.py``), ``synthesize`` it asks its executor
-#: about (``StateExecutor.serves_requests``, plan baa37f40 D-038).
-_SETTLED_KINDS = frozenset({"call", "synthesize", "parallel"})
+#: The state kinds whose records settle applies: ``call``, ``parallel`` and ``wait`` it judges
+#: itself (``parallel`` and ``wait`` never push a frame: ``parallel_run.py``, ``notices.py``),
+#: ``synthesize`` it asks its executor about (``StateExecutor.serves_requests``, plan baa37f40
+#: D-038).
+_SETTLED_KINDS = frozenset({"call", "synthesize", "parallel", "wait"})
 
 #: A settle step is one push or one pop; nesting is bounded by the stack depth, so a loop that
 #: does not end by then is a defect, not a long run.
@@ -132,6 +143,8 @@ class CallMarks:
     frame id to the reader of the provider errors made since its push, taken only for an
     executor with ``watches_outage``. ``signals``: child frame id to the reader of its event-log
     signals since its push, taken beside ``errors`` and only with a log; read once, at its end.
+    ``wake``: root ids whose mark holder must look again before it lets go (a ``settle(wake=True)``
+    found the root busy: a notice or a committed turn came while the mark was held).
     """
 
     settling: set[str] = field(default_factory=set)
@@ -139,11 +152,13 @@ class CallMarks:
     pushed: dict[str, ResolvedTarget] = field(default_factory=dict)
     errors: dict[str, Callable[[], int]] = field(default_factory=dict)
     signals: dict[str, Callable[[], FrameSignals]] = field(default_factory=dict)
+    wake: set[str] = field(default_factory=set)
 
     def forget(self, frame_ids: Iterable[str]) -> None:
         """Drop what is kept for these frames (the caller holds ``_stack_lock``)."""
         for frame_id in set(frame_ids):
             self.ending.discard(frame_id)
+            self.wake.discard(frame_id)
             self.pushed.pop(frame_id, None)
             self.errors.pop(frame_id, None)
             self.signals.pop(frame_id, None)
@@ -163,7 +178,9 @@ class CallMarks:
 # cancel leaves the record `running` and the next entry re-requests it). Do NOT merge twice: the
 # pop writes the returns and the final record in ONE `pop_fsm` merge, and a retry of a refused
 # end (`ending`) pops with no merge. Do NOT run it in a stream `finally`. See D-023.
-async def settle(api: _ApiSurface, root_id: str) -> Settled:
+async def settle(
+    api: _ApiSurface, root_id: str, *, wake: bool = False, waiting_only: bool = False
+) -> Settled:
     """Apply the call record at the top of ``root_id``'s stack (see the module docstring)."""
     settled = Settled()
     with api._stack_lock:
@@ -171,32 +188,52 @@ async def settle(api: _ApiSurface, root_id: str) -> Settled:
     if not any(_call_states(frame) for frame in frames):
         return settled
     marks = api._call_marks
-    with api._stack_lock:
-        busy = root_id in marks.settling
-        if not busy:
-            marks.settling.add(root_id)
-    if busy:  # named outside the lock: `_busy_with` reads through the manager
-        raise FSMError(
-            f"Conversation {root_id} is being settled by another turn entry "
-            f"({_busy_with(api, frames)}); retry after it finishes"
-        )
-    try:
-        for _ in range(_MAX_ROUNDS):
-            if not await _round(api, root_id, settled):
-                break
-            settled.changed = True
-        return settled
-    finally:
+    rounds = 0
+    while True:
         with api._stack_lock:
-            marks.settling.discard(root_id)
+            busy = root_id in marks.settling
+            if not busy:
+                marks.settling.add(root_id)
+            elif wake:
+                marks.wake.add(root_id)  # the holder looks again before it lets go
+        if busy and wake:
+            return settled
+        if busy:  # named outside the lock: `_busy_with` reads through the manager
+            raise FSMError(
+                f"Conversation {root_id} is being settled by another turn entry "
+                f"({_busy_with(api, frames)}); retry after it finishes"
+            )
+        done = woken = False
+        try:
+            while rounds < _MAX_ROUNDS and await _round(
+                api, root_id, settled, waiting_only
+            ):
+                rounds += 1
+                settled.changed = True
+            done = True
+        finally:
+            # D-029: the release and the read of a wake are ONE hold, so a notice queued while
+            # the mark was held is never left behind (the lost wake-up); a raise keeps the wake
+            with api._stack_lock:
+                marks.settling.discard(root_id)
+                woken = done and rounds < _MAX_ROUNDS and root_id in marks.wake
+                if woken:
+                    marks.wake.discard(root_id)
+        if not woken:
+            return settled
+        # woken: look again; a driver that took the mark meanwhile is woken instead
+        wake = True
 
 
 def _busy_with(api: _ApiSurface, frames: list[FSMStackFrame]) -> str:
     """What the entry that holds the settle mark is doing, named by the kind of the top state."""
     peek = api.fsm_manager.peek_turn(frames[-1].conversation_id) if frames else None
     state = _settled_state(frames[-1], peek[0]) if peek else None
-    if state is not None and kind_of(state).name == "parallel":
+    kind = kind_of(state).name if state is not None else None
+    if kind == "parallel":
         return "a parallel state's branches are running"
+    if kind == "wait":
+        return "a notice is being delivered"
     return "a call state's child is being pushed or popped"
 
 
@@ -235,7 +272,9 @@ def _is_unknown_mode(record: Any, state_id: str, *, primitive_ok: bool = True) -
     )
 
 
-async def _round(api: _ApiSurface, root_id: str, greetings: list[str]) -> bool:
+async def _round(
+    api: _ApiSurface, root_id: str, greetings: list[str], waiting_only: bool = False
+) -> bool:
     """One pop or one push; ``True`` when the stack or the record changed."""
     with api._stack_lock:
         frames = list(api.conversation_stacks.get(root_id) or ())
@@ -245,6 +284,11 @@ async def _round(api: _ApiSurface, root_id: str, greetings: list[str]) -> bool:
     peek = api.fsm_manager.peek_turn(top.conversation_id)
     if peek is None or peek[1]:  # gone, or a turn is in flight: settle does not act
         return False
+    if waiting_only:  # the record of a waiting top only: never a pop, a push or a tool
+        state = _settled_state(top, peek[0])
+        if state is None or kind_of(state).name != "wait":
+            return False
+        return await _try_push(api, root_id, frames, peek[0], greetings)
     if len(frames) >= 2 and await _try_pop(api, root_id, frames, peek[0]):
         return True
     return await _try_push(api, root_id, frames, peek[0], greetings)
@@ -398,6 +442,11 @@ async def _try_push(
         data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
         assert state.parallel is not None  # kind_of read it
         return await settle_parallel(api, root_id, frames, state, state.parallel, data)
+    if kind == "wait":
+        # a queued notice taken in place after the commit, never pushed (plan 9ee64bbc step 9)
+        data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
+        assert state.wait is not None  # kind_of read it
+        return await settle_wait(api, root_id, frames, state, state.wait, data)
     if kind != "call":
         return await _try_push_requested(api, root_id, frames, state, greetings)
     config = state.call

@@ -28,6 +28,7 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import ConversationBusyError, FSMDefinition, FSMError
 from fsm_llm.engine.fsm import gate as gate_module
 from fsm_llm.engine.fsm.gate import TurnGate
@@ -675,3 +676,124 @@ class TestKnownLimits:
         )
         assert manager.process_message(cid, "hello") == "hi"
         assert seen == {"read_before_the_turn_went_on": True, "state": "chat"}
+
+
+class _ParkedReply(ScriptedLLM):
+    """Once armed, the next sync ``generate_response`` sets ``entered`` and waits for
+    ``release`` (a turn parked in its Pass 2, on a plain thread)."""
+
+    armed = False
+
+    def __init__(self) -> None:
+        super().__init__(default_response="r")
+        self.entered, self.release = threading.Event(), threading.Event()
+
+    def generate_response(self, request):
+        if self.armed:
+            self.armed = False
+            self.entered.set()
+            assert self.release.wait(BOUND_SECONDS)
+        return super().generate_response(request)
+
+
+class TestANoticeIsNoTurn:
+    """``API.notify`` (plan 9ee64bbc step 9, D-029) is no turn: it never waits for one and never
+    raises for one. A notice that comes during a turn is queued and the END settle of that turn
+    takes it; a settle that finds the mark held by another entry only WAKES its holder, which
+    looks again before it lets go, so a notice is never left behind (the lost wake-up)."""
+
+    async def test_a_notice_from_a_sibling_task_mid_turn_is_queued_and_the_turn_end_takes_it(
+        self,
+    ):
+        """Kills: a notify that waits for the turn, or raises for it."""
+        from fsm_llm import API
+        from tests.test_fsm_llm.test_call_settle import _Gate
+        from tests.test_fsm_llm.test_wait_engine import _definition, _inbox, _record
+
+        llm = _Gate(default_response="r")
+        api = API.from_definition(_definition(), llm_interface=llm)
+        cid, _ = await api.astart_conversation()
+        llm.arm()
+        turn = asyncio.create_task(api.aadvance(cid))  # start -> hold, parked in Pass 2
+        await asyncio.wait_for(llm.entered.wait(), BOUND_SECONDS)
+        await asyncio.wait_for(api.anotify(cid, "paid"), BOUND_SECONDS)
+        assert _record(api, cid)["status"] == "running" and len(_inbox(api, cid)) == 1
+        llm.release.set()
+        step = await asyncio.wait_for(turn, BOUND_SECONDS)
+        assert (step.state_after, step.suspended) == ("hold", None)
+        assert _record(api, cid)["status"] == "ok" and _inbox(api, cid) == []
+
+    @pytest.mark.parametrize("holder", ["notifier", "turn"])
+    def test_a_notice_is_never_left_behind_by_the_holder_of_the_settle_mark(
+        self, holder: str
+    ):
+        """The lost wake-up, on plain threads. ``notifier``: the settle of ``notify`` saw the turn
+        in flight and still holds the mark when the turn's END settle runs. ``turn``: the END
+        settle found no notice and still holds the mark when ``notify`` comes. Each time the
+        other side only wakes the holder, which looks again and takes the notice. Red on the
+        naive design (a refused or skipped END settle, a holder that lets go without looking:
+        the notice stays queued and the record ``running``). Kills: the wake flag ignored."""
+        from fsm_llm import API
+        from fsm_llm.engine.api import calls
+        from tests.test_fsm_llm.test_wait_engine import _definition, _inbox, _record
+
+        llm = _ParkedReply()
+        api = API.from_definition(_definition(), llm_interface=llm)
+        cid, _ = api.start_conversation()
+        park_at = {"notifier": ("notifier", 1), "turn": ("turn", 2)}[holder]
+        parked, go = threading.Event(), threading.Event()
+        rounds: dict[str, int] = {}
+        real_round = calls._round
+
+        async def round_(*args: Any, **kwargs: Any) -> bool:
+            changed = await real_round(*args, **kwargs)
+            name = threading.current_thread().name
+            rounds[name] = rounds.get(name, 0) + 1
+            if (
+                name,
+                rounds[name],
+            ) == park_at:  # the holder, after a round that did nothing
+                parked.set()
+                assert go.wait(BOUND_SECONDS)
+            return changed
+
+        steps: list[Any] = []
+        turn = threading.Thread(
+            target=lambda: steps.append(api.advance(cid)), name="turn", daemon=True
+        )
+        notifier = threading.Thread(
+            target=lambda: api.notify(cid, "paid"), name="notifier", daemon=True
+        )
+        with pytest.MonkeyPatch.context() as patched:
+            patched.setattr(calls, "_round", round_)
+            if holder == "notifier":
+                llm.armed = True
+                turn.start()
+                assert llm.entered.wait(
+                    BOUND_SECONDS
+                )  # the turn is in flight at `hold`
+                notifier.start()
+                assert parked.wait(BOUND_SECONDS)  # notify holds the mark, saw the turn
+                llm.release.set()
+                turn.join(BOUND_SECONDS)  # its END settle only woke the holder
+                assert (
+                    not turn.is_alive() and steps[0].suspended is Reason.AWAITING_NOTICE
+                )
+                go.set()
+                notifier.join(BOUND_SECONDS)
+            else:
+                turn.start()
+                assert parked.wait(
+                    BOUND_SECONDS
+                )  # the END settle holds the mark, no notice
+                notifier.start()
+                notifier.join(
+                    BOUND_SECONDS
+                )  # notify only woke the holder: it is back at once
+                assert not notifier.is_alive()
+                go.set()
+                turn.join(BOUND_SECONDS)
+                assert steps[0].suspended is None
+        assert not turn.is_alive() and not notifier.is_alive()
+        assert _record(api, cid)["status"] == "ok" and _inbox(api, cid) == []
+        assert api._call_marks.settling == set() and api._call_marks.wake == set()

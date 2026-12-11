@@ -1,7 +1,8 @@
 """A state kind that requires an executor, and the list form of ``executors=`` (plan baa37f40, steps 3 and 22).
 
 ``KindSpec.requires_executor`` is data (default ``False``); since step 22 (D-041, which supersedes
-2cefeb61/D-002) the ``synthesize`` spec sets it and no other built-in kind does. A flagged kind with
+2cefeb61/D-002) the ``synthesize`` spec sets it, and since plan 9ee64bbc step 8 (D-027) the
+``wait`` spec too, whose executor is in the module table (step 9). A flagged kind with
 no executor, in the per-instance map or the module table, is a named ``MissingExecutorError`` at the
 three sites a definition enters an ``API`` (construction, ``push_fsm``, the frame of ``fork``) and at
 the first Pass 1 of a bare ``FSMManager``. ``executors=`` also takes a list of executors, each
@@ -81,8 +82,15 @@ def _plain_api() -> API:
 
 
 class TestTheFlag:
-    def test_only_the_synthesize_kind_requires_an_executor(self):
-        assert [s.name for s in sk.KINDS if s.requires_executor] == [_SYNTHESIZE]
+    def test_the_synthesize_and_wait_kinds_require_an_executor(self):
+        """Rewritten by plan 9ee64bbc (D-027): the ``wait`` form sets the flag, so an engine with
+        no executor of it refuses the definition instead of running the state as conversation."""
+        assert [s.name for s in sk.KINDS if s.requires_executor] == [
+            _SYNTHESIZE,
+            "wait",
+        ]
+        # the engine's own executor serves it
+        assert "wait" in dict(ex._EXECUTORS.items())
 
     def test_the_default_is_false_and_the_field_is_a_bool(self):
         assert sk.KindSpec(name="x").requires_executor is False

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import os
-    from collections import Counter
+    from collections import Counter, deque
     from collections.abc import AsyncGenerator, Callable, Iterator, Mapping
 
     from fsm_llm.core.definitions import AdvanceResult, FSMDefinition
@@ -56,6 +56,8 @@ class _ApiSurface:
         _last_accessed: dict[str, float]
         _ended_conversations: dict[str, dict[str, Any]]
         _MAX_ENDED_CACHE: int
+        _inbox: dict[str, deque[dict[str, Any]]]
+        _inbox_lock: threading.Lock
         _session_store: SessionStore | None
         _event_log: EventLog | None
         _owns_event_log: bool

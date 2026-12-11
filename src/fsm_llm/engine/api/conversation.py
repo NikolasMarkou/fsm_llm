@@ -13,8 +13,8 @@ handlers.
     reply = api.converse("Hello there!", conversation_id)
 
 This module is the shell (the constructor, the factories, ``close``); the rest are mixins:
-``TurnEntriesMixin`` (``turn_entries.py``), ``RunMixin`` (``run.py``), ``StackMixin``
-(``stack.py``), ``LifecycleMixin`` (``lifecycle.py``), ``SessionsMixin`` (``sessions.py``),
+``TurnEntriesMixin`` (``turn_entries.py``), ``RunMixin`` (``run.py``), ``NoticesMixin``
+(``notices.py``), ``StackMixin`` (``stack.py``), ``LifecycleMixin`` (``lifecycle.py``), ``SessionsMixin`` (``sessions.py``),
 ``HandlerRegistrationMixin`` (``registration.py``) and ``ForkMixin`` (``forks.py``).
 """
 
@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import os
 import threading
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +85,7 @@ from .helpers import (
     adopt_run_context,
 )
 from .lifecycle import MAX_ENDED_CONVERSATIONS_CACHE, LifecycleMixin
+from .notices import NoticesMixin
 from .registration import HandlerRegistrationMixin
 from .run import RunMixin
 from .sessions import SessionsMixin
@@ -99,6 +100,7 @@ from .turn_entries import TurnEntriesMixin
 class API(
     TurnEntriesMixin,
     RunMixin,
+    NoticesMixin,
     StackMixin,
     LifecycleMixin,
     SessionsMixin,
@@ -362,6 +364,9 @@ class API(
         self._last_accessed: dict[str, float] = {}
         self._ended_conversations: dict[str, dict[str, Any]] = {}
         self._MAX_ENDED_CACHE: int = MAX_ENDED_CONVERSATIONS_CACHE
+        # The notice inbox (`notices.py`): one deque per root, under a LEAF lock.
+        self._inbox: dict[str, deque[dict[str, Any]]] = {}
+        self._inbox_lock = threading.Lock()
 
         # Default lifetime turn budget (``engine/api/budget.py``)
         check_turn_limits(max_steps, max_seconds)

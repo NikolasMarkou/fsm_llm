@@ -1,13 +1,14 @@
-"""How a bounded run stops without ending its conversation: the dwell view of the run loop.
+"""How a bounded run stops without ending its conversation: the two probes of the run loop.
 
-``_run_rounds`` (``run.py``) asks ``_DwellWatch.stalled`` once per round (the D-017 anchor there
-says where and why): the run returns with ``needs_user_input`` once the top of the stack stood
-still for ``dwell_steps`` steps in a row. A pure move out of ``run.py`` (plan 9ee64bbc step 9,
-D-028: ``run.py`` would pass the size headroom once the record probe lands there).
+``_run_rounds`` (``run.py``) asks both once per round (the D-029 and D-017 anchors there say where
+and why): ``settled_suspension``, before the budgets, returns the reason the top frame waits on a
+record of its own (a ``wait`` state's running record: ``Reason.AWAITING_NOTICE``); the dwell view
+(``_DwellWatch``, a pure move out of ``run.py``, plan 9ee64bbc step 9, D-028) returns
+``needs_user_input`` once the top of the stack stood still for ``dwell_steps`` steps in a row.
 
-Interface contract (private to ``engine/api``): ``_DwellWatch(steps).stalled(api,
-conversation_id)`` and its reads ``_top_view``, ``_same``, ``_engine_moves`` and
-``_stop_pending``; each docstring states its contract.
+Interface contract (private to ``engine/api``): ``settled_suspension(api, conversation_id)``,
+``_DwellWatch(steps).stalled(api, conversation_id)`` and its reads ``_top_view``, ``_same``,
+``_engine_moves`` and ``_stop_pending``; each docstring states its contract.
 """
 
 from __future__ import annotations
@@ -16,11 +17,31 @@ import copy
 from typing import Any
 
 from fsm_llm.constants import CONTEXT_KEY_VISITS_INTERNAL
+from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions.arrival import definition_reads_visits
 from fsm_llm.engine.fsm.helpers import _strip_internal_mapping
 
-from .calls import pops_ended_child
+from .calls import pops_ended_child, settle
+from .notices import suspension_of
 from .surface import _ApiSurface
+
+
+async def settled_suspension(api: _ApiSurface, conversation_id: str) -> Reason | None:
+    """The record the run's top waits on after ONE settle, or ``None``.
+
+    Contract (caller: ``_run_rounds``, before the budgets): ``None`` at once when the top waits on
+    no record of its own (``notices.suspension_of``); else one waiting-only ``settle`` (it can take
+    a queued notice, never pushes, so no greeting is lost; it wakes a busy holder), the top is asked
+    again, and a reason that still holds is returned after the API's run-context token (set:
+    ``RunCancelledError``, a cancel outranks a suspension). No hook, no charge.
+    """
+    if suspension_of(api, conversation_id) is None:
+        return None
+    await settle(api, conversation_id, wake=True, waiting_only=True)
+    waiting = suspension_of(api, conversation_id)
+    if waiting is not None and api._context is not None:
+        api._context.cancel.raise_if_cancelled()  # read by name, as `API` reads a context
+    return waiting
 
 
 class _DwellWatch:

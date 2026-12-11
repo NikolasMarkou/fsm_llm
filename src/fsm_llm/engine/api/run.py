@@ -38,7 +38,7 @@ from fsm_llm.engine.fsm.budget import (
 from .calls import pops_ended_child, settle
 from .helpers import context_run
 from .surface import _ApiSurface
-from .suspension import _DwellWatch
+from .suspension import _DwellWatch, settled_suspension
 
 #: ``before_step``: called with the number of the next step; an async hook may return an
 #: awaitable, which the run awaits (in sync mode it must not really suspend).
@@ -111,7 +111,9 @@ async def _run_rounds(
     pushed frame (stack depth above 1) and ``before_step(n)``, called once
     for it, pops it (``_hook_popped_ended_frame``), in which case the round
     starts again on the new top (that call is not a step and is not gated
-    by the budgets); raise
+    by the budgets); when the top waits on a record of its own, stop (normal return,
+    ``outcome.suspended`` set to its reason) if it still waits after one settle
+    (``settled_suspension``: no hook, no charge; a set cancel token raises); raise
     ``RunBudgetExceededError`` when ``max_seconds`` have passed since the first
     round began, or when ``max_steps`` steps were already taken (the seconds
     budget is reported when both are spent); with ``dwell_steps``, stop (normal
@@ -167,6 +169,20 @@ async def _run_rounds(
             ):
                 return
             continue
+        # DECISION plan-2026-12-11T071623-9ee64bbc/D-029
+        # A top that waits on a record of its own (a wait state's running record) is asked HERE,
+        # every round, BEFORE both budgets: a waiting run spends nothing. It gets ONE settle that
+        # only applies that record (`settled_suspension`: a queued notice is taken, nothing is
+        # pushed, so no greeting is lost) and the run returns if it still waits, after the cancel
+        # token of the API's run context. Do NOT decide it from `AdvanceResult` (D-027 above), do
+        # NOT ask it after the budgets (a waiting run would raise RunBudgetExceededError), do NOT
+        # run a hook, count a step or charge a ledger for it, and do NOT give it the general settle
+        # (a push there would drop the child's greeting). See decisions.md D-029.
+        waiting = await settled_suspension(api, conversation_id)
+        if waiting is not None:
+            if outcome is not None:
+                outcome.suspended = waiting
+            return
         check_seconds()
         if steps_done >= max_steps:
             raise RunBudgetExceededError("steps", max_steps, steps_done)
@@ -403,13 +419,13 @@ class RunMixin(_ApiSurface):
 
         Returns:
             The ``AdvanceResult`` of every step, in order; ``()`` when the
-            conversation had already ended. A conversation closed during the
-            run (``end_conversation`` from ``before_step`` or from another
-            thread) ends the run normally with the results so far. When
-            ``dwell_steps`` stopped the run, the last result carries
-            ``suspended=Reason.NEEDS_USER_INPUT`` (and ``ended`` False): a
-            normal return does not mean the conversation ended, so a caller
-            reads ``results[-1].suspended`` or ``has_conversation_ended``.
+            conversation had already ended or already waited. A conversation
+            closed during the run ends it normally with the results so far. The
+            last result carries ``suspended``: ``Reason.NEEDS_USER_INPUT`` when
+            ``dwell_steps`` stopped the run, ``Reason.AWAITING_NOTICE`` when the
+            top waits on a ``wait`` record that one settle (before the budgets)
+            did not end. A caller reads ``results[-1].suspended``,
+            ``get_suspension`` (also after ``()``) or ``has_conversation_ended``.
 
         Raises:
             ValueError: an invalid ``max_steps``, ``max_seconds`` (wrong
@@ -476,7 +492,8 @@ class RunMixin(_ApiSurface):
             async for _ in rounds:
                 with _closed_conversation_ends_run(self, conversation_id):
                     results.append(await acall(self, "advance", conversation_id))
-        if outcome.suspended is not None and results:
+        if outcome.suspended is not None and results and not results[-1].ended:
+            # a step that ended a frame cannot carry it: the caller asks `get_suspension`
             results[-1] = _stamped(results[-1], outcome.suspended)
         return tuple(results)
 
@@ -516,7 +533,8 @@ class RunMixin(_ApiSurface):
             dwell_steps: As in ``run_until_terminal``. A stream it stops
                 simply ends, with nothing more yielded: a stream that ended
                 with no error while ``has_conversation_ended`` answers False
-                stopped this way (it needs a user message).
+                stopped this way (it needs a user message), or waits on a
+                record of its own (``get_suspension`` names it).
 
         Yields:
             String chunks of each speaking state's reply as they arrive.

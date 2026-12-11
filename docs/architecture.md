@@ -141,11 +141,14 @@ API.advance(conversation_id)
 
 API.run_until_terminal(conversation_id, *, max_steps, max_seconds=None, before_step=None,
                        seconds_exempt_states=())
-  → per round: ended? → seconds budget → steps budget → before_step(n) → advance()
+  → per round: ended? → waits on a record? → seconds budget → steps budget → before_step(n) → advance()
   → an ended PUSHED FSM on top: a call state's child is popped by settle first; any other:
     before_step(n) once (not a step) so the hook can pop it;
     the run then continues on the parent, or returns if nothing was popped
   → RunBudgetExceededError when a budget is spent; a conversation closed mid-run ends it normally
+  → before both budgets: a top that waits on a record of its own (a wait state's running
+    record) gets one settle (a queued notice is taken) and the run returns if it still waits,
+    the last AdvanceResult stamped suspended=awaiting_notice (get_suspension tells it after ())
   → after both budgets: dwell_steps (3 by default) rounds in a row with the top unchanged
     return early, the last AdvanceResult stamped suspended=needs_user_input
 ```
@@ -205,6 +208,8 @@ State with "call": {target | choose, inputs, returns, on_failure, result_key, ma
 The executor only decides; the stack belongs to `API`, so `settle` (`engine/api/calls.py`, a module-level `async def`) runs in the turn entries after the manager released the conversation lock. It is idempotent, never waits (a second driver on the same root is refused with `FSMError`) and never trusts the record: the target, inputs and budgets are read again from the parent frame's own definition and context, so a forged public `call_result` cannot make it push a target the state does not declare. A cancel during the push or the end settle is never swallowed; the turn stays committed with the request `running`, which the next entry pushes. The resolver is a `TargetResolver` (`engine/kinds/targets.py`); `ExecutableRegistry.resolve_target` answers for the kinds `fsm`, `strategy` and `procedure` and the engine layers below `engine.executables` never import a registry. The kind sets `requires_targets`: an `API` that holds a call state and has no resolver is refused with `MissingExecutorError`. `run_until_terminal` pops an ended call child itself, so a pop whose end the manager refused is retried instead of stranding the run. A target with a body runs in frame mode, or a tool of `API(tools=)` is applied in place (primitive mode). A target that is code (a pattern, a workflow) is refused in Pass 1 with `failed/push_failed`: delegated mode was removed (plan 984b4c50, D-003), and such an executable runs through `Executable.run`, `fsm-llm-run` or an agent.
 
 The reasoning orchestrator is the first user: its `execute_reasoning` state is a `call` with `choose` on the handler-written `classified_problem_type`.
+
+A `wait` state settles the same way with no frame: its executor (`engine/kinds/wait.py`) writes the `running` record on arrival, and `settle` (`engine/api/notices.py`, `settle_wait`) takes the first matching notice of the conversation's inbox after the turn committed, writes the final record and the `returns` in one `update_context` and only then removes the notice. `API.notify` fills the inbox (a leaf lock, bounded) and settles only the waiting record (no push, pop or tool, so no greeting is lost). A settle that finds the root's mark held by another entry is refused, except for the END settle of a turn, `notify` and the run loop's probe, which instead wake the holder: it reads the wake and releases the mark in one `_stack_lock` hold and looks again when woken, so a notice that came while the mark was held is never left behind.
 
 ### State Kinds and Executors
 

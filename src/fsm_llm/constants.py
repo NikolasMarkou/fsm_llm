@@ -151,6 +151,12 @@ DEFAULT_MAX_STACK_DEPTH = 10
 # (step 5); `dwell_steps=None` turns the rule off.
 DEFAULT_DWELL_STEPS = 3
 
+# The notice inbox of a root conversation (`API.notify`, plan 9ee64bbc D-007, D-029): at most this
+# many queued notices (a full inbox refuses a new one with `FSMError` and never drops an old one),
+# each payload at most this many characters of compact JSON (a `ValueError` over it).
+MAX_NOTICE_INBOX = 100
+MAX_NOTICE_PAYLOAD_CHARS = 100_000
+
 # --------------------------------------------------------------
 # LLM Interface Constants
 # --------------------------------------------------------------

@@ -94,7 +94,8 @@ class RunOutcomeMixin:
         ``RunResult``).
         """
         # DECISION plan-2026-12-11T071623-9ee64bbc/D-020
-        # A run the loop stopped without ending (its dwell rule) is `aborted/<reason>` with
+        # A run the loop stopped without ending (its dwell rule, or a record its top waits on:
+        # `_suspension`, which also reads a loop that returned `()`) is `aborted/<reason>` with
         # `detail["suspended"]`, ended once in `finally` as D-059 says. Do NOT map it before
         # `raise_if_stopped` (the loop cannot see the token and ledger carried in
         # `before_step`: a cancel or a spent ledger must still win), do NOT give it a handle
@@ -102,7 +103,7 @@ class RunOutcomeMixin:
         # call `finish` for it (a stop is no verdict). The one exception is a run that keeps
         # its continuation (`keep`: resumable, on a log that stores values): `running` with its
         # handle, detached by `_drive` (D-024), still no answer and no `finish`.
-        suspended = results[-1].suspended if results else None
+        suspended = self._suspension(api, conversation_id, results)
         if suspended is not None:
             context.raise_if_stopped()
             return self._stopped(
@@ -134,6 +135,16 @@ class RunOutcomeMixin:
                 f"finish must return a RunResult, got {type(verdict).__name__}"
             )
         return verdict
+
+    @staticmethod
+    def _suspension(
+        api: API, conversation_id: str, results: Sequence[AdvanceResult]
+    ) -> Reason | None:
+        """Why a returned loop stopped without ending: the stamp of its last step, else the record
+        its top waits on (``API.get_suspension``: a loop that returned ``()`` because the run
+        already waited, or after a step that ended a frame); ``None`` for an ended run."""
+        stamp = results[-1].suspended if results else None
+        return stamp if stamp is not None else api.get_suspension(conversation_id)
 
     def _identity(self) -> Identity:
         """Both digests of a run of this instance: the template's and the instance's."""

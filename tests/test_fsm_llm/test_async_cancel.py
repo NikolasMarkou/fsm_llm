@@ -368,6 +368,58 @@ class TestRunLoops:
             await api.aadvance(cid)
 
 
+class TestTheWaitForm:
+    """A notice is taken in ``settle`` after the turn committed and leaves the inbox only once its
+    final record is written (plan 9ee64bbc step 9, D-029), so a cancel loses no notice."""
+
+    async def test_a_cancel_at_the_write_leaves_the_record_running_and_the_notice_queued(
+        self,
+    ):
+        """The cancel lands where ``settle_wait`` writes (its one cut point): the record stays
+        ``running``, the notice stays queued and the settle mark is free, so the next entry takes
+        it. Kills: a notice taken out of the inbox before the write (lost), a mark released
+        outside ``finally`` (the next entry refused)."""
+        from unittest.mock import patch
+
+        from tests.test_fsm_llm.test_wait_engine import _definition, _inbox, _record
+
+        api = API.from_definition(
+            _definition(), llm_interface=ScriptedLLM(default_response="r")
+        )
+        cid, _ = await api.astart_conversation()
+        await api.arun_until_terminal(cid, max_steps=10)  # waits at `hold`
+        with patch.object(api, "update_context", side_effect=asyncio.CancelledError):
+            with pytest.raises(asyncio.CancelledError):
+                await api.anotify(cid, "paid")
+        assert _record(api, cid)["status"] == "running"
+        assert [e["notice"] for e in _inbox(api, cid)] == ["paid"]
+        assert api._call_marks.settling == set() and _gate_is_free(api, cid)
+        step = await api.aadvance(cid)  # its START settle takes the notice
+        assert step.state_after == "done" and _inbox(api, cid) == []
+
+    async def test_a_cancelled_arriving_turn_takes_no_notice_and_the_next_arrival_does(
+        self,
+    ):
+        """A notice sent early, then the turn that enters the wait is cancelled in its Pass 2:
+        the turn rolls back whole (no running record, the state before it) and the notice is
+        still queued. Kills: a notice taken in Pass 1 or on arrival (a rollback would lose it)."""
+        from tests.test_fsm_llm.test_wait_engine import _definition, _inbox, _record
+
+        llm = _Parking(default_response="r")
+        api = API.from_definition(_definition(), llm_interface=llm)
+        cid, _ = await api.astart_conversation()
+        await api.anotify(cid, "paid")
+        llm.park(1)
+        await _cancel(llm, api.aadvance(cid))
+        assert api.get_current_state(cid) == "start" and _record(api, cid) is None
+        assert [e["notice"] for e in _inbox(api, cid)] == ["paid"]
+        assert _gate_is_free(api, cid)
+        llm.park(-1)
+        step = await api.aadvance(cid)
+        assert (step.state_after, step.suspended) == ("hold", None)
+        assert _record(api, cid)["status"] == "ok" and _inbox(api, cid) == []
+
+
 # ----------------------------------------------------------------------------------------------
 # Step 7.6: limits of the cancel and parity rules that the docs name (D-020). A row that fails
 # here means the limit was fixed: remove its doc sentence and the row together.

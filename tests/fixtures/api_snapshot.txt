@@ -7,6 +7,7 @@ fsm_llm.API class
   def aconverse_stream(self, user_message: str, conversation_id: str) -> AsyncGenerator[str, None]
   def advance(self, conversation_id: str) -> AdvanceResult
   def advance_stream(self, conversation_id: str) -> Iterator[str]
+  def anotify(self, conversation_id: str, notice: str, payload: Any = None, *, correlation: str | int | None = None) -> None
   def apush_fsm(self, conversation_id: str, new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], context_to_pass: dict[str, Any] | None = None, return_context: dict[str, Any] | None = None, shared_context_keys: list[str] | None = None, preserve_history: bool = False, inherit_context: bool = True, *, max_steps: int | None = None, max_seconds: float | None = None) -> str
   def arun_until_terminal(self, conversation_id: str, *, max_steps: int, max_seconds: float | None = None, before_step: Callable[[int], Awaitable[None] | None] | None = None, seconds_exempt_states: Collection[str] = (), dwell_steps: int | None = 3) -> tuple[AdvanceResult, ...]
   def arun_until_terminal_stream(self, conversation_id: str, *, max_steps: int, max_seconds: float | None = None, before_step: Callable[[int], Awaitable[None] | None] | None = None, seconds_exempt_states: Collection[str] = (), dwell_steps: int | None = 3) -> AsyncGenerator[str, None]
@@ -29,9 +30,11 @@ fsm_llm.API class
   def get_llm_interface(self) -> LLMInterface
   def get_stack_depth(self, conversation_id: str) -> int
   def get_sub_conversation_id(self, conversation_id: str) -> str
+  def get_suspension(self, conversation_id: str) -> Reason | None
   def has_conversation_ended(self, conversation_id: str) -> bool
   def list_active_conversations(self) -> list[str]
   def load_session(self, session_id: str) -> SessionState | None
+  def notify(self, conversation_id: str, notice: str, payload: Any = None, *, correlation: str | int | None = None) -> None
   def pop_fsm(self, conversation_id: str, context_to_return: dict[str, Any] | None = None, merge_strategy: str | ContextMergeStrategy = ContextMergeStrategy.UPDATE) -> str
   classmethod def process_fsm_definition(cls, fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str]) -> tuple[FSMDefinition, str]
   def push_fsm(self, conversation_id: str, new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str], context_to_pass: dict[str, Any] | None = None, return_context: dict[str, Any] | None = None, shared_context_keys: list[str] | None = None, preserve_history: bool = False, inherit_context: bool = True, *, max_steps: int | None = None, max_seconds: float | None = None) -> str

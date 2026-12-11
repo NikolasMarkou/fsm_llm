@@ -18,6 +18,7 @@ from fsm_llm.logging import logger
 from .events import record_pop, release_event_writer
 from .helpers import _read_or_ended, handle_conversation_errors
 from .ledger import release_dropped_frames
+from .notices import drop_inbox
 from .surface import _ApiSurface
 
 if TYPE_CHECKING:
@@ -248,6 +249,8 @@ class LifecycleMixin(_ApiSurface):
                 self._ended_conversations[conversation_id] = ended_cache
                 if len(self._ended_conversations) > self._MAX_ENDED_CACHE:
                     self._ended_conversations.pop(next(iter(self._ended_conversations)))
+        # after the stack is gone: a notify that races the end finds no conversation
+        drop_inbox(self, conversation_id)
         if unstacked_error is not None:
             # An id this API never held (unknown, ended, or owned by another API on a shared event
             # log) has nothing of this API's to tear down: raise before the writer release, which

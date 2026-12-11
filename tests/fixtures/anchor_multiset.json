@@ -2599,6 +2599,11 @@
       "delta": 4,
       "reason": "step 8 plan 9ee64bbc D-027: four new anchor tokens of the wait form in core, core/definitions/wait.py (WaitStateConfig returns), core/kind_call.py (wait_raw_declared_targets), core/state_kinds.py (KindSpec WAIT) and core/verify/executable.py (V7); the manifest gets one line",
       "token": "plan-2026-12-11T071623-9ee64bbc/D-027"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 9ee64bbc D-029 (step 9): two new anchor tokens, engine/api/notices.py (settle_wait) and engine/api/run.py (_run_rounds, the record probe); no existing token moved",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-029"
     }
   ]
 }
