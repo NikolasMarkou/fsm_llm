@@ -134,7 +134,6 @@ from fsm_llm.core.definitions.executable import (
     Contract,
     ExecutableEnvelope,
     ExecutableError,
-    InstantiationError,
     Requires,
 )
 from fsm_llm.core.definitions.executable_instance import (
@@ -144,7 +143,7 @@ from fsm_llm.core.definitions.executable_instance import (
     render_inputs,
 )
 from fsm_llm.core.definitions.fsm import definition_digest
-from fsm_llm.core.results import Identity, RunResult
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.api import API
 from fsm_llm.engine.api.events import arecord_run_start
 from fsm_llm.engine.context import RunCancelledError, RunContext
@@ -161,12 +160,11 @@ from fsm_llm.runtime import LogLockedError
 from .protocol import DEFAULT_EXECUTABLE_MAX_STEPS, check_input_keys
 from .run_outcome import (
     RunOutcomeMixin,
-    close_lost,
     has_ended,
     held,
-    open_run,
     record_end,
     run_log_of,
+    taken,
 )
 
 __all__ = [
@@ -322,23 +320,9 @@ class FsmBodyExecutable:
                 f"message must be a str or None, got {type(message).__name__}"
             )
         with run_log_of(context) as log:
-            start, record = await aoffload(open_run, log, handle, self.id)
-            logged = Identity(
-                template_identity=start.get("template_identity"),
-                instance_identity=start.get("instance_identity"),
-            )
-            instance = None
-            if logged.template_identity == self.template_identity:
-                with suppress(InstantiationError):  # the identity check included
-                    instance = self.rebuild(record, logged.instance_identity or "")
-            if instance is None:  # it can never continue under this executable
-                await aoffload(close_lost, log, handle, self.id, logged)
-                return RunResult(
-                    status=Status.FAILED,
-                    reason=Reason.RUN_LOST,
-                    detail={"kind": self.kind},
-                    identity=logged,
-                )
+            instance = await taken(self, log, handle)
+        if isinstance(instance, RunResult):  # lost: it can never continue here
+            return instance
         return await instance._resume(context, handle, message)
 
 

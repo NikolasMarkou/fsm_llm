@@ -23,6 +23,10 @@ The run's record (plan 9ee64bbc step 7, D-024, D-026; callers: ``adapters``, and
 - ``open_run(log, handle, target) -> (run_start, record)``: the ``run/start`` of the OPEN run
   *handle* of executable *target* and its instantiation record. ``ExecutableError`` for no run, a
   run that ended, another executable's run or a run logged at level ``shape`` (no record).
+- ``taken(executable, log, handle) -> FsmInstance | RunResult``: the instance of the open run,
+  rebuilt from its ``run/start`` (``open_run``'s refusals raise); when the logged template or
+  instance identity is not *executable*'s, the run can never continue under it: ``close_lost``
+  closes it and the result is ``failed/run_lost`` (callers: ``aresume`` and the ``Runner``).
 - ``close_lost(log, handle, target, logged)``: closes an open run no API holds as
   ``failed/run_lost`` (``close_run``); ``held(handle)`` (the ``ExecutableError`` of a run whose
   writer lock another leg holds) or "has ended" as ``ExecutableError``; nothing written then.
@@ -34,12 +38,17 @@ from __future__ import annotations
 import asyncio
 import sys
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import TYPE_CHECKING, Any
 
+from fsm_llm.aio import aoffload
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import AdvanceResult, StateResult
-from fsm_llm.core.definitions.executable import ExecutableError, StrategyEnvelope
+from fsm_llm.core.definitions.executable import (
+    ExecutableError,
+    InstantiationError,
+    StrategyEnvelope,
+)
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.api import API
 from fsm_llm.engine.api.events import close_run, record_run_end
@@ -48,7 +57,7 @@ from fsm_llm.runtime import EventLog, LogLockedError
 from fsm_llm.runtime.checkpoint import run_marks
 
 if TYPE_CHECKING:
-    from .adapters import FinishSeam, FsmBodyExecutable
+    from .adapters import FinishSeam, FsmBodyExecutable, FsmInstance
 
 __all__ = [
     "RunOutcomeMixin",
@@ -58,6 +67,7 @@ __all__ = [
     "open_run",
     "record_end",
     "run_log_of",
+    "taken",
 ]
 
 #: The errors in flight a ``run/end`` records as ``aborted/cancelled``.
@@ -286,6 +296,30 @@ def open_run(log: EventLog, handle: str, target: str) -> tuple[dict[str, Any], A
             f"run {handle!r} was logged at privacy level shape: its log holds no continuation"
         )
     return start, log.get_json(ref)
+
+
+async def taken(
+    executable: FsmBodyExecutable, log: EventLog, handle: str
+) -> FsmInstance | RunResult:
+    """The instance of the OPEN run *handle*, or its ``failed/run_lost`` (the module docstring)."""
+    start, record = await aoffload(open_run, log, handle, executable.id)
+    logged = Identity(
+        template_identity=start.get("template_identity"),
+        instance_identity=start.get("instance_identity"),
+    )
+    instance = None
+    if logged.template_identity == executable.template_identity:
+        with suppress(InstantiationError):  # the identity check included
+            instance = executable.rebuild(record, logged.instance_identity or "")
+    if instance is None:  # it can never continue under this executable
+        await aoffload(close_lost, log, handle, executable.id, logged)
+        return RunResult(
+            status=Status.FAILED,
+            reason=Reason.RUN_LOST,
+            detail={"kind": executable.kind},
+            identity=logged,
+        )
+    return instance
 
 
 def held(handle: str) -> ExecutableError:

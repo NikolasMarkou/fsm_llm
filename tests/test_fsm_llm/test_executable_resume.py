@@ -39,7 +39,7 @@ from fsm_llm.engine.executables import (
     ExecutableRegistry,
     FsmBodyExecutable,
 )
-from fsm_llm.engine.executables import adapters as adapters_module
+from fsm_llm.engine.executables import run_outcome as run_outcome_module
 from fsm_llm.runtime import EventLog, LogWriteError, canonical_json
 from fsm_llm.runtime.checkpoint import run_marks
 from fsm_llm.runtime.events import EventType
@@ -773,14 +773,15 @@ class TestTheRefusalsOfAResume:
         model call, no second ``run/end``) and the leg is refused. Kills: no read under the lock
         (the run would be continued past its end)."""
         exe, handle = _suspend(tmp_path)
-        real = adapters_module.open_run
+        real = run_outcome_module.open_run
 
         def then_ended(log: Any, handle_: str, target: str) -> Any:
             opened = real(log, handle_, target)
             close_run(log, handle_, target=target, status="aborted", reason="cancelled")
             return opened
 
-        monkeypatch.setattr(adapters_module, "open_run", then_ended)
+        # the take-back reads the log in `run_outcome.taken` (the module that looks it up)
+        monkeypatch.setattr(run_outcome_module, "open_run", then_ended)
         llm = _named()
         with EventLog(tmp_path) as log:
             with pytest.raises(ExecutableError, match="ended"):
