@@ -331,6 +331,27 @@ class TestTheWholeStateRefused:
         assert record["reason"] == "cancelled" and "started" not in record
         assert CALLS == []
 
+    async def test_a_held_leg_leaves_the_state_running_with_no_marker_and_no_call(self):
+        """Review P1 (D-049): the view of a HELD leg makes a set token write no final record
+        here: the state stays ``running`` with no marker for the next leg. Kills: the state
+        ended ``failed/cancelled`` (the next leg took its failure edge and nothing ran)."""
+        from fsm_llm.engine.executables.run_outcome import _cancel_view
+
+        token = CancelToken()
+        api, cid, frame = await _api(
+            context_run=_cancel_view(RunContext(cancel=token), True)
+        )
+        api.register_handler(
+            api.create_handler("cancel")
+            .at(HandlerTiming.CONTEXT_UPDATE)
+            .when_keys_updated("parallel_result")
+            .do(lambda ctx: token.cancel() or {})
+        )
+        await api.aadvance(cid)
+        record = _record(api, frame)
+        assert record["status"] == "running" and "started" not in record
+        assert CALLS == []
+
     async def test_a_cancel_during_the_fan_out_stops_the_branches_not_started(self):
         token = CancelToken()
 

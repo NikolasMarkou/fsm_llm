@@ -986,6 +986,8 @@ def _maximal_fsm_data():
         "version": "4.1",
         "persona": "A neutral test persona.",
         "initial_state": "start",
+        # the correlation key of the wait state below is host-owned (plan 9ee64bbc D-050)
+        "handler_only_keys": ["order_ref"],
         # Roles (plan 32019baf step 4): anchors `Role`; `speaker` is worn by a
         # conversation state, `runner` by the call state.
         "roles": {

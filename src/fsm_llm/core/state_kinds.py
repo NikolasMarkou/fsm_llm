@@ -418,31 +418,45 @@ def _wait_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
 
 
 # DECISION plan-2026-12-11T071623-9ee64bbc/D-043
-# The correlation key of a wait is HOST-OWNED: no extraction may write it (a required key, a
-# gate's required key, a field or a classification of any state), or the user whose text the model
-# extracts into it would receive another run's notice and payload. A `handler_only_keys` entry is
-# skipped by the plain extractions, never by a classification. Do NOT allow it for "convenience".
+# The correlation key of a wait is HOST-OWNED: it must be listed in `handler_only_keys`, which every
+# plain extraction skips (the bulk reply of `extraction_instructions`, a required key, a field), and
+# no state may classify it (a classification still writes a listed key), or the user whose text the
+# model extracts into it would receive another run's notice and payload. Do NOT enumerate the
+# extraction channels instead (the bulk one was missed), and do NOT allow an unlisted key for
+# "convenience". A `set` copy and the `returns` of a call or another wait stay the author's own flow.
 def _wait_check_definition(
     definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
 ) -> str | None:
-    """Cross-state rules for a wait state: the correlation key is no extraction's (above), then
-    ``kind_call.wait_check_definition``."""
-    key = state.wait.correlation_key
-    handler_only = frozenset(getattr(definition, "handler_only_keys", None) or ())
-    for other in getattr(definition, "states", {}).values():
-        classified = {c.field_name for c in other.classification_extractions or ()}
-        if key in {*kind_of(other).minted_keys(other)} - handler_only | classified:
-            return (
-                f"wait correlation_key {key!r} is written by an extraction of state "
-                f"{other.id!r}: the correlation must be host-owned (seed it as an input or "
-                "write it from a handler, and list it in handler_only_keys)"
-            )
-    return wait_check_definition(
+    """Cross-state rules for a wait state: ``kind_call.wait_check_definition``, then the
+    correlation key is host-owned (above)."""
+    problem = wait_check_definition(
         definition,
         state,
         evaluator,
         logic_keys,
         lambda: owned_result_keys(getattr(definition, "states", {}).values()),
+    )
+    key = state.wait.correlation_key
+    if problem is not None or key is None:
+        return problem
+    listed = key in (getattr(definition, "handler_only_keys", None) or ())
+    classifier = next(
+        (
+            other.id
+            for other in getattr(definition, "states", {}).values()
+            if key in {c.field_name for c in other.classification_extractions or ()}
+        ),
+        None,
+    )
+    if listed and classifier is None:
+        return None
+    why = f"is classified by {classifier!r}"
+    if not listed:
+        why = "is not in handler_only_keys"
+    return (
+        f"wait correlation_key {key!r} {why}: the correlation must be host-owned (seed it "
+        "as an input or write it from a handler, list it in handler_only_keys and classify "
+        "it in no state)"
     )
 
 

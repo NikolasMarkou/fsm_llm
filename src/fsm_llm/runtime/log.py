@@ -269,11 +269,12 @@ class EventLog(ToolEventsMixin):
         with self._guard:
             writer = self._writers.get(conversation_id)
             reopen = writer is None and conversation_id in self._live
-            if held and writer is None and not reopen:
-                raise LogReleasedError(f"conversation {conversation_id} was released")
             if self._closed and writer is None and not reopen:
                 # a queued job meets its own writer, or re-opens a live evicted one
                 raise LogWriteError("the event log is closed")
+            # after "closed": a closed log is not a release (a host that closed it hears so)
+            if held and writer is None and not reopen:
+                raise LogReleasedError(f"conversation {conversation_id} was released")
             if writer is None:
                 self._trim(1)  # room first, so the descriptors never pass the bound
                 try:

@@ -80,7 +80,7 @@ from fsm_llm.engine.kinds.primitives import needs_approval
 from fsm_llm.logging import logger
 
 from .events import event_scope
-from .primitive_approval import cancelled
+from .primitive_approval import cancelled, holds_run
 from .primitive_run import STARTED, failure_reason, frame_is_top, returned
 
 if TYPE_CHECKING:
@@ -176,8 +176,9 @@ async def settle_parallel(
         return end(plan)
     if _needs_approval(api, plan):
         return end(Reason.APPROVAL_REQUIRED)  # the form never asks
+    # no marker: nothing started; a held leg leaves the state as it is (D-049)
     if cancelled(api):
-        return end(Reason.CANCELLED)  # no marker: nothing started
+        return False if holds_run(api) else end(Reason.CANCELLED)
 
     from fsm_llm.tools import ToolCall  # lazy: `import fsm_llm` loads no tool layer
 

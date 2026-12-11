@@ -91,6 +91,10 @@ class Runner:
         log = context.event_log
         if log is None or (isinstance(log, EventLog) and not log.stores_values):
             raise ValueError("a Runner needs an event log that stores values")
+        if context.parent is not None:  # a child run keeps no continuation (D-042)
+            raise ValueError(
+                "a Runner needs a top-level context, not one naming a parent"
+            )
         self._owns_log = not isinstance(log, EventLog)
         self._log = log if isinstance(log, EventLog) else EventLog(log)
         self._context = dataclasses.replace(context, event_log=self._log)
@@ -126,7 +130,12 @@ class Runner:
         except BaseException:
             self._started(executable.id, None, None)
             raise
-        left_open = result.status in (Status.RUNNING, Status.ABORTED)  # D-039
+        # D-039: a stop leaves the run open, but only a run the log holds (D-051: a workflow
+        # instance, a solve and any run that kept no continuation return `aborted` with a handle)
+        left_open = result.status is Status.RUNNING or (
+            result.status is Status.ABORTED
+            and await aoffload(_is_open, self._log, result.handle)
+        )
         handle = result.handle if left_open else None
         template = result.identity.template_identity if result.identity else None
         run = self._started(executable.id, template, handle)
@@ -270,9 +279,10 @@ class Runner:
         with self._lock:
             self._check_open()
             run = self._runs.get(handle)
-            if run is None or run.busy:
-                why = "held by another caller: retry after it" if run else "not indexed"
-                raise ExecutableError(f"run {handle!r} is {why}")
+            if run is None:
+                raise ExecutableError(f"run {handle!r} is not indexed")
+            if run.busy:
+                raise held(handle)
             run.busy = True
         return run
 
@@ -420,6 +430,21 @@ def _listed(run: _Run) -> dict[str, Any]:
     notice = config.notice if config is not None else None
     view = {"target": run.target, "reason": run.reason, "notice": notice}
     return {**view, "correlation": next(iter(data.values()), None)}
+
+
+def _is_open(log: EventLog, handle: str | None) -> bool:
+    """True when *log* holds a ``run/start`` of *handle* and no ``run/end``; False for no handle
+    and, with one WARNING, for a log that cannot be read (the run is then left to ``load``)."""
+    if handle is None:
+        return False
+    try:
+        start, end = run_marks(log.read(handle))
+    except Exception as error:
+        logger.warning(
+            f"Runner: the log of run {handle} is unreadable ({type(error).__name__})"
+        )
+        return False
+    return start is not None and end is None
 
 
 def _ended(log: EventLog, handle: str) -> bool:

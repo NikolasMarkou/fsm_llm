@@ -339,14 +339,13 @@ async def taken(
 
 
 class RunHeldError(ExecutableError):
-    """The writer lock of a run is held by another leg or process: retry after it."""
+    """Another caller holds the run (a leg or take-back of this ``Runner``, or another process
+    that holds its event log lock): retry after it."""
 
 
 def held(handle: str) -> RunHeldError:
-    """The refusal of a run whose writer lock another leg (or process) holds."""
-    return RunHeldError(
-        f"run {handle!r} is held by another leg (its event log is locked): retry after it"
-    )
+    """The refusal of a run another caller holds (``RunHeldError``)."""
+    return RunHeldError(f"run {handle!r} is held by another caller: retry after it")
 
 
 def close_lost(log: EventLog, handle: str, target: str, logged: Identity) -> None:
@@ -396,10 +395,15 @@ def _keeps(is_held: bool, api: API | None) -> bool:
 # would charge the ledger beside `before_step`): the approval gate and the run loop's probe then see
 # a cancel, so it outranks the approver's yes (D-033). Do NOT pass the whole context, and do NOT give
 # the view to a take-back that only reads or delivers (the `Runner`: a cancel there would end a wait).
-def _cancel_view(context: RunContext) -> RunContext:
-    """*context* with its token only: no model, log, targets, tools, ledger or limit."""
+# The view of a HELD leg also says so, and the token then finalizes no record (`holds_run`, D-049).
+def _cancel_view(context: RunContext, is_held: bool = False) -> RunContext:
+    """*context* with its token only: no model, log, targets, tools, ledger or limit; with *is_held*
+    (a leg of a resumable run) it also carries ``held``, read by name by ``holds_run``."""
     unseen: dict[str, Any] = dict.fromkeys(_UNSEEN)
-    return replace(context, **unseen)
+    view = replace(context, **unseen)
+    if is_held:  # frozen: the one write, never a public field
+        object.__setattr__(view, "held", True)
+    return view
 
 
 def _before_step(

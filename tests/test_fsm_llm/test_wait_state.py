@@ -81,6 +81,14 @@ def _definition(config: dict[str, Any] | None = None, **state: Any) -> dict[str,
     }
 
 
+def _owned(**state: Any) -> dict[str, Any]:
+    """`_definition` with a wait keyed by `order_id`, which the definition lists in
+    `handler_only_keys` (the host owns it, D-050)."""
+    data = _definition(_wait(correlation_key="order_id"), **state)
+    data["handler_only_keys"] = ["order_id"]
+    return data
+
+
 def _with_a_call_state(data: dict[str, Any]) -> dict[str, Any]:
     """*data* plus a reachable `call` state whose result key is `call_result` (`done` calls
     it, and `sorry` stays the terminal state)."""
@@ -134,6 +142,7 @@ class TestLoads:
             result_key="paid",
         )
         data = _definition(config)
+        data["handler_only_keys"] = ["order_id"]
         for transition in data["states"]["hold"]["transitions"]:
             condition = transition["conditions"][0]
             condition["requires_context_keys"] = ["paid"]
@@ -340,8 +349,10 @@ class TestTheEdgeRuleIsTheCallKinds:
 
 
 class TestTheCorrelationIsHostOwned:
-    """Review R10 (D-043): the correlation key of a wait may be written by no extraction, or the
-    user whose text the model extracts into it would receive another run's notice."""
+    """Review R10 (D-043) and review P2 (D-050): the correlation key of a wait must be listed in
+    `handler_only_keys`, which every plain extraction skips (the bulk reply of
+    `extraction_instructions` included), and no state may classify it, or the user whose text the
+    model extracts into it would receive another run's notice."""
 
     _CHANNELS: ClassVar[dict[str, dict[str, Any]]] = {
         "required_context_keys": {"required_context_keys": ["order_id"]},
@@ -365,6 +376,9 @@ class TestTheCorrelationIsHostOwned:
                 }
             ]
         },
+        "extraction_instructions (the bulk reply)": {
+            "extraction_instructions": "Extract the order number the user gives as 'order_id'."
+        },
         "classification_extractions": {
             "classification_extractions": [
                 {
@@ -387,38 +401,75 @@ class TestTheCorrelationIsHostOwned:
         return data
 
     @pytest.mark.parametrize("channel", list(_CHANNELS))
-    def test_an_extraction_of_any_state_may_not_write_it(self, channel):
-        """Kills: a correlation key that a required key, a gate, a field or a classification of
-        another state can write (the model would extract it from the user's text)."""
+    def test_a_key_that_is_not_listed_is_refused_whatever_extracts_it(self, channel):
+        """Kills: a rule that enumerates the extraction channels (the bulk reply of
+        `extraction_instructions` was missed: such a key loaded and the model wrote it)."""
         with pytest.raises(
             ValueError, match="correlation must be host-owned"
         ) as raised:
             FSMDefinition(**self._data(channel))
-        assert "'done'" in str(raised.value)  # the state that extracts it is named
+        assert "is not in handler_only_keys" in str(raised.value)
 
-    @pytest.mark.parametrize("channel", list(_CHANNELS))
-    def test_a_handler_only_key_is_skipped_by_the_plain_extractions_never_by_a_classification(
-        self, channel
-    ):
-        """``handler_only_keys`` is how an author says the host writes it: the bulk and per-field
-        channels drop such a key, a classification still writes it. Kills: a rule that reads
-        ``handler_only_keys`` for the classification too (or not at all)."""
+    def test_a_key_that_is_not_listed_is_refused_even_when_nothing_extracts_it(self):
+        """The rule reads the list, not the extractions: a later edit that adds an extraction
+        cannot open the channel. Kills: a rule that judges only the channels it can name."""
+        with pytest.raises(ValueError, match="is not in handler_only_keys"):
+            FSMDefinition(**_definition(_wait(correlation_key="order_id")))
+
+    @pytest.mark.parametrize(
+        "channel", [name for name in _CHANNELS if "classif" not in name]
+    )
+    def test_a_listed_key_loads_with_every_plain_extraction_of_it(self, channel):
+        """Green on the parent by design: `handler_only_keys` is how an author says the host
+        writes the key, and the bulk and per-field channels drop it."""
         data = self._data(channel, handler_only=True)
-        if channel == "classification_extractions":
-            with pytest.raises(ValueError, match="correlation must be host-owned"):
-                FSMDefinition(**data)
-        else:
-            assert (
-                FSMDefinition(**data).states["hold"].wait.correlation_key == "order_id"
-            )
-
-    def test_an_extraction_of_another_key_and_no_key_at_all_load(self):
-        data = _definition(_wait(correlation_key="order_id"))
-        data["states"]["done"]["required_context_keys"] = ["note"]
         assert FSMDefinition(**data).states["hold"].wait.correlation_key == "order_id"
+
+    def test_a_classification_of_the_key_is_refused_even_when_it_is_listed(self):
+        """A classification still writes a listed key (D-002 of plan 52ce5464). Kills: a rule
+        that lets the listing close the classification channel too."""
+        data = self._data("classification_extractions", handler_only=True)
+        with pytest.raises(ValueError, match="is classified by 'done'"):
+            FSMDefinition(**data)
+
+    def test_the_structural_rules_of_the_call_kind_still_speak_first(self):
+        """A key that is also a result key reports that, not the missing listing."""
+        data = _with_a_call_state(_definition(_wait(correlation_key="call_result")))
+        with pytest.raises(ValueError, match="inputs entry 'call_result' collides"):
+            FSMDefinition(**data)
+
+    def test_an_extraction_of_another_key_loads_and_no_key_needs_no_listing(self):
+        data = _owned()
+        data["states"]["done"]["required_context_keys"] = ["note"]
+        FSMDefinition(**data)
         data = _definition(_wait())
         data["states"]["done"]["required_context_keys"] = ["order_id"]
-        FSMDefinition(**data)
+        FSMDefinition(**data)  # no correlation key: nothing to own
+
+    def test_a_listed_key_is_not_written_by_the_bulk_extraction_of_a_run(self):
+        """The P2 repro at run time: the user names an order, the model extracts it as
+        `order_id`, and the bulk channel drops it (the key is listed), so the notice meant for
+        that order is not taken. Kills: a definition whose key the model can write."""
+        data = _owned()
+        data["states"]["ask"] = {
+            "id": "ask",
+            "description": "Ask for the order",
+            "purpose": "Ask for the order number",
+            "extraction_instructions": "Extract the order number as 'order_id'.",
+            "response_instructions": "Ask for the order number.",
+            "transitions": [{"target_state": "hold", "description": "go"}],
+        }
+        data["initial_state"] = "ask"
+        llm = ScriptedLLM(default_response="r", extraction_data={"order_id": "o-1"})
+        api = API.from_definition(data, llm_interface=llm)
+        cid, _ = api.start_conversation({})
+        api.converse("my order is o-1", cid)
+        assert api.get_data(cid).get("order_id") is None
+        assert api.get_current_state(cid) == "hold"
+        api.notify(cid, "paid", {"receipt": "R"}, correlation="o-1")
+        assert api.get_suspension(cid) is not None  # still waiting: not taken
+        assert len(api._inbox[cid]) == 1
+        api.close()
 
 
 class TestTheVersionTier:
@@ -434,7 +485,7 @@ class TestTheVersionTier:
 
 class TestDataFlow:
     def test_the_correlation_key_is_a_read_that_must_be_declared(self):
-        definition = FSMDefinition(**_definition(_wait(correlation_key="order_id")))
+        definition = FSMDefinition(**_owned())
         codes = {f.code: f for f in analyze_data_flow(definition)}
         assert "undeclared-input" in codes
         assert "order_id" in codes["undeclared-input"].message
@@ -467,9 +518,15 @@ class TestDataFlow:
 
 class TestTheValidatorAgrees:
     def test_a_good_wait_definition_is_valid_with_no_warning(self):
-        result = FSMValidator(_definition(_wait(correlation_key="order_id"))).validate()
+        result = FSMValidator(_owned()).validate()
         assert result.is_valid, result.errors
         assert result.warnings == []
+
+    def test_an_unlisted_correlation_key_is_an_error_as_at_the_loader(self):
+        """Review P2 (D-050): the validator is never stricter than the loader and never looser."""
+        result = FSMValidator(_definition(_wait(correlation_key="order_id"))).validate()
+        assert result.is_valid is False
+        assert "is not in handler_only_keys" in result.errors[0]
 
     def test_a_bad_wait_definition_is_an_error_as_at_the_loader(self):
         for label, config in _refusals():

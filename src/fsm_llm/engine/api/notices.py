@@ -70,7 +70,7 @@ from fsm_llm.runtime import EventLog, EventPayloadError, LogCorruptError, to_jso
 from fsm_llm.runtime.checkpoint import undelivered_notices
 
 from .events import arecord_notice_send, record_notice_deliver
-from .primitive_approval import cancelled
+from .primitive_approval import cancelled, holds_run
 from .primitive_run import awaits_approval, frame_is_top, returned
 from .surface import _ApiSurface
 
@@ -257,8 +257,9 @@ async def settle_wait(
         ):
             return write(Status.FAILED, Reason.UNKNOWN_TARGET)  # a mode no one serves
         return False
+    # a queued notice stays queued; a held leg leaves the wait as it is (D-049)
     if cancelled(api):
-        return write(Status.ABORTED, Reason.CANCELLED)  # a queued notice stays queued
+        return False if holds_run(api) else write(Status.ABORTED, Reason.CANCELLED)
     with api._inbox_lock:
         queued = list(api._inbox.get(root_id) or ())
     entry = next((e for e in queued if matches(e, config, data)), None)

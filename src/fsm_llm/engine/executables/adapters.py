@@ -482,12 +482,15 @@ class FsmInstance(RunOutcomeMixin):
             )
         return {**seeded, **inputs}
 
-    def _open_api(self, context: RunContext, *, watch: bool = False) -> API:
+    def _open_api(
+        self, context: RunContext, *, watch: bool = False, is_held: bool = False
+    ) -> API:
         """The run's own ``API`` from *context* and the executable (no conversation, no model call).
 
         Contract: one ``context.resolve_llm()`` call; raises what building the ``API`` raises (a
         tool name collision, ``MissingExecutorError``, the model resolver's error). *watch* hands
-        the API the cancel token of *context* alone (a leg of ``_drive``, D-040).
+        the API the cancel token of *context* alone (a leg of ``_drive``, D-040); *is_held* marks the
+        view as that of a leg of a resumable run, where a set token finalizes no record (D-049).
         """
         owner = self.executable
         return API.from_definition(
@@ -498,7 +501,7 @@ class FsmInstance(RunOutcomeMixin):
             tools=with_private_tools(owner.tools, context.registry, context.tools),
             approver=owner.approver,
             roles=owner.roles,
-            context=_cancel_view(context) if watch else None,
+            context=_cancel_view(context, is_held) if watch else None,
             **(context.api_settings or {}),
         )
 
@@ -522,7 +525,8 @@ class FsmInstance(RunOutcomeMixin):
     # run: the engine rolled the turn back, so the log holds a consistent continuation and a later
     # leg resumes it. It is detached too, `aborted/<reason>` with its handle. Do NOT write `run/end`
     # for it (a host shutdown or one transient error would destroy runs that wait for days), and do
-    # NOT call it `failed`; an `asyncio` cancel, an interrupt and an error in flight still end it.
+    # NOT call it `failed`; an `asyncio` cancel, an interrupt and an error in flight still end it, and
+    # so does a prompt over the cap (every leg would meet it again: `failed/prompt_too_large`, D-052).
     async def _drive(
         self,
         context: RunContext,
@@ -557,7 +561,7 @@ class FsmInstance(RunOutcomeMixin):
         outcome: RunResult | None = None
         is_held = detach = False  # in its log; kept there (suspended or stopped)
         try:
-            api = self._open_api(context, watch=True)
+            api = self._open_api(context, watch=True, is_held=resumable)
             hook = setup(api) if setup is not None else None
             context.cancel.raise_if_cancelled()
             # a spent shared ledger refuses the run before the greeting (plan 7efd5cb4 D-007)
@@ -628,10 +632,12 @@ class FsmInstance(RunOutcomeMixin):
             return outcome
         except LLMResponseError as error:
             # the type only: a provider message can carry text the log should not
-            detach = _keeps(is_held, api)
+            reason = reason_of_llm_error(error)
+            # a prompt over the cap is refused again by every leg: it ENDS the run (D-052)
+            detach = _keeps(is_held, api) and reason is not Reason.PROMPT_TOO_LARGE
             outcome = self._stopped(
                 Status.ABORTED if detach else Status.FAILED,
-                reason_of_llm_error(error),
+                reason,
                 conversation_id,
                 identity,
                 error=type(error).__name__,

@@ -29,7 +29,7 @@ import pytest
 
 from fsm_llm import API, HandlerTiming, create_handler
 from fsm_llm.core.codes import MessageSource, Reason, Status, message_source
-from fsm_llm.core.definitions import FSMError, LLMResponseError
+from fsm_llm.core.definitions import FSMError, LLMResponseError, PromptTooLargeError
 from fsm_llm.core.definitions.executable import ExecutableError, parse_executable
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.api.events import close_run
@@ -571,6 +571,39 @@ class TestAStopOfAHeldRunLeavesItOpen:
         assert done.status is Status.OK
         _, end = run_marks(log.read(handle))
         assert end is not None and end["status"] == "ok"
+
+    def test_a_prompt_over_the_cap_ends_the_run_it_stopped(
+        self, tmp_path: Path
+    ) -> None:
+        """Review P4 (D-052): every leg would meet the same prompt, so the run is not left open
+        (it held a ``max_live`` slot and no leg could end it). Kills: ``detach`` for a
+        ``PromptTooLargeError`` (``aborted/prompt_too_large`` with no ``run/end``)."""
+
+        class _TooBig(ScriptedLLM):
+            def generate_response(self, request: Any) -> Any:
+                if self.calls("generate_response"):
+                    raise PromptTooLargeError("over the cap")
+                return super().generate_response(request)
+
+        log = EventLog(tmp_path)
+        exe = _executable(fsm=_long_fsm())
+        stopped = exe.instantiate().run(
+            {"topic": "t"},
+            context=_context(log, _TooBig(default_response="r")),
+            resumable=True,
+        )
+        assert (stopped.status, stopped.reason) == (
+            Status.FAILED,
+            Reason.PROMPT_TOO_LARGE,
+        )
+        (handle,) = log.conversation_ids()
+        _, end = run_marks(log.read(handle))
+        assert end is not None and (end["status"], end["reason"]) == (
+            "failed",
+            "prompt_too_large",
+        )
+        with pytest.raises(ExecutableError, match="has ended"):
+            exe.resume(handle, context=_context(log, _stalls()))
 
     def test_a_stop_with_no_event_log_is_ended_as_before(self, tmp_path: Path) -> None:
         """Nothing could resume it: the pre-plan behaviour, ``failed/provider_error`` for an

@@ -905,6 +905,7 @@ fsm_llm.engine.executables.MAX_RETAINED_TEMPLATES = 256
 fsm_llm.engine.executables.ReloadReport class
   def __init__(self, ids: tuple[tuple[str, str], ...], failed: Mapping[str, tuple[str, ...]], collisions: tuple[str, ...]) -> None
 fsm_llm.engine.executables.Resolution class(tuple)
+fsm_llm.engine.executables.RunHeldError class(ExecutableError)
 fsm_llm.engine.executables.Runner class
   def __init__(self, registry: ExecutableRegistry, *, context: RunContext, max_live: int = 256) -> None
   def aload(self) -> dict[str, list[str]]

@@ -29,6 +29,7 @@ import pytest
 from fsm_llm import API
 from fsm_llm.constants import MAX_NOTICE_PAYLOAD_CHARS
 from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.definitions.errors import PromptTooLargeError
 from fsm_llm.core.definitions.executable import ExecutableError
 from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -775,6 +776,221 @@ class TestACancelOutranksTheYesOfALeg:
             runner.close()
 
 
+class _ShutdownAt(ScriptedLLM):
+    """Sets ``token`` while its ``n``-th reply is written (a host shutting down mid-leg)."""
+
+    def __init__(self, token: CancelToken, n: int) -> None:
+        super().__init__(default_response="r")
+        self.token, self.n, self.seen = token, n, 0
+
+    def generate_response(self, request: Any) -> Any:
+        self.seen += 1
+        if self.seen == self.n:
+            self.token.cancel()
+        return super().generate_response(request)
+
+
+def _logged(log: EventLog, handle: str, key: str) -> list[Any]:
+    """Every value the blobs of *handle*'s events hold under the context key *key*, in order."""
+    found: list[Any] = []
+
+    def look(node: Any) -> None:
+        if isinstance(node, dict):
+            if key in node:
+                found.append(node[key])
+            for child in node.values():
+                look(child)
+        elif isinstance(node, list):
+            for child in node:
+                look(child)
+
+    for event in log.read(handle):
+        for name, ref in event.items():
+            if not (name.endswith("_ref") and isinstance(ref, str)):
+                continue
+            try:
+                blob = log.get_json(ref)
+            except Exception:  # a blob that is no JSON of the context (a request body)
+                continue
+            look(blob)
+    return found
+
+
+def _fan() -> dict[str, Any]:
+    """``start`` -> ``work`` (a parallel map of the tool ``search`` over ``queries``) -> ``done``."""
+    from tests.test_fsm_llm import test_one_graph_parallel_form as form
+
+    fsm = form._definition()
+    fsm["initial_state"] = "start"
+    fsm["states"]["work"]["response_instructions"] = "Say you are searching."
+    fsm["states"]["start"] = {
+        "id": "start",
+        "description": "Start",
+        "purpose": "Greet",
+        "response_instructions": "Say hello.",
+        "transitions": [{"target_state": "work", "description": "go"}],
+    }
+    return {
+        "schema": "fsm-llm/executable",
+        "kind": "fsm",
+        "id": "fan",
+        "contract": {"inputs": ["queries"], "outputs": ["hits"]},
+        "requires": {"tools": "some"},
+        "body": {"fsm": fsm},
+    }
+
+
+class TestACancelInALegFinalizesNothing:
+    """Review P1 (D-049): a set token STOPS a held leg and writes no final record at a wait, a
+    pending approval or a parallel state, so the run is open and a later leg continues it. On
+    51b14c9c each of these ended the record ``cancelled`` and the next leg took its failure edge
+    (the wait and the approval were destroyed while the run read as open)."""
+
+    def test_a_cancel_while_the_run_enters_its_wait_leaves_the_wait_waiting(
+        self, tmp_path
+    ):
+        """The token is set while the reply of the step that enters ``hold`` is written. Kills:
+        a wait ended ``aborted/cancelled`` (``publish`` then reaches nothing and ``resume`` ends
+        in ``sorry``)."""
+        token = CancelToken()
+        with EventLog(tmp_path) as log:
+            runner = _runner(
+                _registry(_pay()), log, llm=_ShutdownAt(token, 2), cancel=token
+            )
+            first = runner.start("pay")
+            assert (first.status, first.reason) == (Status.ABORTED, Reason.CANCELLED)
+            assert first.handle and run_marks(log.read(first.handle))[1] is None
+            records = _logged(log, first.handle, "wait_result")
+            assert {r["status"] for r in records} == {"running"}
+            runner.close()
+        with EventLog(tmp_path) as log:  # the host came back, with no token set
+            again = _runner(_registry(_pay()), log)
+            assert again.load()["loaded"] == [first.handle]
+            assert again.list_waiting()[first.handle]["reason"] is NOTICE
+            done = again.publish("paid", {"receipt": "R-1"})[first.handle]
+            assert (done.status, done.outputs) == (Status.OK, {"receipt": "R-1"})
+            assert done.detail["final_state"] == "done"
+            again.close()
+
+    async def test_the_async_twin_leaves_the_wait_waiting_too(self, tmp_path):
+        """The same body on the loop (``astart``): the held view reads the token the same way."""
+        token = CancelToken()
+        with EventLog(tmp_path) as log:
+            runner = _runner(
+                _registry(_pay()), log, llm=_ShutdownAt(token, 2), cancel=token
+            )
+            first = await runner.astart("pay")
+            assert (first.status, first.reason) == (Status.ABORTED, Reason.CANCELLED)
+            records = _logged(log, first.handle, "wait_result")
+            assert {r["status"] for r in records} == {"running"}
+            assert run_marks(log.read(first.handle))[1] is None
+            runner.close()
+
+    def test_a_cancel_while_a_pending_approval_is_taken_back_leaves_it_pending(
+        self, tmp_path, monkeypatch
+    ):
+        """The R7 row followed one leg further: the human's yes runs nothing (D-040) and the
+        approval is still pending for the next leg, which asks the approver again and runs the
+        tool once. Kills: a pending approval ended ``failed/cancelled`` (the next leg never
+        asked and the run ended ``ok`` in its failure state with no tool run)."""
+        token = CancelToken()
+        answers = _Answers()  # pending
+        executable = _approval(answers)
+        with EventLog(tmp_path) as log:
+            runner = _runner(
+                _registry(executables=[executable]),
+                log,
+                tools=h._tools(),
+                cancel=token,
+            )
+            first = runner.start("seam", {"topic": "why"})
+            assert (first.status, first.reason) == (RUNNING, Reason.AWAITING_APPROVAL)
+            answers.answer = True
+            real = API.resume
+
+            def resume_then_cancel(self, conversation_id):
+                out = real(self, conversation_id)
+                token.cancel()
+                return out
+
+            monkeypatch.setattr(API, "resume", resume_then_cancel)
+            stopped = runner.resume(first.handle)
+            monkeypatch.setattr(API, "resume", real)
+            assert (stopped.status, stopped.reason) == (
+                Status.ABORTED,
+                Reason.CANCELLED,
+            )
+            assert h.CALLS == [] and run_marks(log.read(first.handle))[1] is None
+            runner.close()
+        asked = answers.asks
+        with EventLog(tmp_path) as log:
+            again = _runner(_registry(executables=[executable]), log, tools=h._tools())
+            assert again.load()["loaded"] == [first.handle]
+            listed = again.list_waiting()[first.handle]
+            assert listed["reason"] is Reason.AWAITING_APPROVAL
+            done = again.resume(first.handle)
+            assert (done.status, done.detail["final_state"]) == (Status.OK, "done")
+            assert answers.asks == asked + 1 and h.CALLS == [("mail", "why")]
+            again.close()
+
+    def test_a_cancel_before_a_parallel_state_starts_leaves_its_branches_to_the_next_leg(
+        self, tmp_path
+    ):
+        """The token is set while the reply of the step that enters ``work`` is written: no
+        branch started, no marker, no final record. Kills: the state ended ``failed/cancelled``
+        (the next leg took ``apology`` and no search ever ran)."""
+        from tests.test_fsm_llm import test_one_graph_parallel as par
+
+        par.CALLS.clear()
+        token = CancelToken()
+        registry = _registry(_fan())
+        with EventLog(tmp_path) as log:
+            runner = _runner(
+                registry,
+                log,
+                llm=_ShutdownAt(token, 2),
+                tools=par._tools(),
+                cancel=token,
+            )
+            first = runner.start("fan", {"queries": ["a", "b", "c"]})
+            assert (first.status, first.reason) == (Status.ABORTED, Reason.CANCELLED)
+            assert first.handle and par.CALLS == []
+            records = _logged(log, first.handle, "parallel_result")
+            assert all(r["status"] == "running" for r in records)
+            assert not any("started" in r for r in records)
+            runner.close()
+        with EventLog(tmp_path) as log:
+            again = _runner(registry, log, tools=par._tools())
+            assert again.load()["loaded"] == [first.handle]
+            done = again.resume(first.handle)
+            assert (done.status, done.detail["final_state"]) == (Status.OK, "done")
+            assert sorted(par.CALLS) == ["search:a", "search:b", "search:c"]
+            again.close()
+        par.CALLS.clear()
+
+    def test_a_run_that_keeps_no_continuation_still_ends_the_wait_cancelled(
+        self, tmp_path
+    ):
+        """Green on the parent by design: the rule is the HELD leg's. A child run (its context
+        names a parent: nothing could resume it) with a log ends the record as before. Kills: a
+        view that says ``held`` for every leg."""
+        token = CancelToken()
+        executable = _registry(_pay()).get("pay")
+        with EventLog(tmp_path) as log:
+            context = RunContext(
+                llm_interface=_ShutdownAt(token, 2),
+                event_log=log,
+                cancel=token,
+                parent="host-request-1",
+            )
+            result = executable.run({}, context=context)
+            assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
+            (handle,) = log.conversation_ids()
+            statuses = [r["status"] for r in _logged(log, handle, "wait_result")]
+            assert "aborted" in statuses
+            assert run_marks(log.read(handle))[0] is None  # and no run is held
+
+
 # ---- one caller at a time, notices are data -----------------------------------------------------
 
 
@@ -836,9 +1052,12 @@ class TestNotify:
             leg.start()
             assert llm.entered.wait(_BOUND)
             try:
-                with pytest.raises(ExecutableError, match="held"):
+                from fsm_llm.engine.executables import RunHeldError
+
+                # review P8 (D-053): one type for "held, retry", from notify and resume alike
+                with pytest.raises(RunHeldError, match="held"):
                     runner.notify(handle, "paid", {"receipt": "R"})
-                with pytest.raises(ExecutableError, match="held"):
+                with pytest.raises(RunHeldError, match="held"):
                     runner.resume(handle)
                 assert runner.publish("paid", {"receipt": "R"}) == {}
                 assert handle not in runner.list_waiting()
@@ -884,7 +1103,9 @@ class TestWhatANotifyAndAPublishTellTheCaller:
                 runner.apublish("paid", {"receipt": "R-1"}),
             )
             assert other is None
-            assert isinstance(published[first.handle], ExecutableError)
+            from fsm_llm.engine.executables import RunHeldError
+
+            assert isinstance(published[first.handle], RunHeldError)
             assert "held" in str(published[first.handle])
             assert (
                 _types(log, first.handle).count("notice/send") == 1
@@ -1024,6 +1245,114 @@ class TestNoZombieRuns:
             assert runner.publish("paid", {"receipt": "R"}) == {}
             runner.close()
 
+    async def test_a_stopped_workflow_run_is_not_indexed_and_holds_no_slot(
+        self, tmp_path
+    ):
+        """Review P3 (D-051): a ``workflow`` run that a budget stops returns ``aborted`` with its
+        instance id as a handle, but no run of the log holds it. Kills: an index that takes every
+        ``aborted`` result with a handle (a zombie entry that held the only ``max_live`` slot, made
+        ``resume`` raise and never left)."""
+        import fsm_llm.workflows.executable  # noqa: F401  (registers the workflow kind)
+        from tests.test_fsm_llm_workflows.test_workflow_executable import (
+            _chain,
+            _document,
+        )
+
+        registry = ExecutableRegistry()
+        registry.add_document(_document(_chain(5), ident="wf"))
+        with EventLog(tmp_path) as log:
+            context = RunContext(llm_interface=_llm(), event_log=log, max_steps=2)
+            from fsm_llm.engine.executables import Runner
+
+            runner = Runner(registry, context=context, max_live=1)
+            first = await runner.astart("wf")
+            assert (first.status, first.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+            assert first.handle and runner.list_waiting() == {}
+            again = await runner.astart(
+                "wf"
+            )  # not refused by the cap: nothing holds the slot
+            assert again.reason is Reason.BUDGET_SPENT
+            runner.close()
+
+    def test_an_open_run_is_a_run_start_with_no_run_end(self, tmp_path):
+        """The test the index applies to an ``aborted`` result (D-051): a waiting run is open, an
+        ended one, an unknown handle and no handle are not. Kills: a test that ignores ``run/end``."""
+        from fsm_llm.engine.executables.runner import _is_open
+
+        with EventLog(tmp_path) as log:
+            runner = _runner(_registry(_pay()), log)
+            waiting, ended = runner.start("pay"), runner.start("pay")
+            runner.notify(ended.handle, "paid", {"receipt": "R"})
+            handles = [waiting.handle, ended.handle, "no-such-run", None]
+            assert [_is_open(log, h) for h in handles] == [True, False, False, False]
+            from unittest.mock import patch
+
+            from fsm_llm.engine.executables import runner as runner_module
+
+            with patch.object(runner_module, "run_marks", side_effect=OSError("disk")):
+                with patch.object(runner_module, "logger") as logged:
+                    assert (
+                        _is_open(log, waiting.handle) is False
+                    )  # unreadable: left to load
+            (call,) = logged.warning.call_args_list
+            assert waiting.handle in call.args[0] and "OSError" in call.args[0]
+            runner.close()
+
+
+class TestADeterministicStopEndsTheRun:
+    """Review P4 (D-052): a prompt over the cap is refused again by every leg, so it ENDS the
+    run (``failed/prompt_too_large`` and its ``run/end``) instead of leaving it open for ever."""
+
+    @staticmethod
+    def _too_large_from(n: int) -> ScriptedLLM:
+        class _Big(ScriptedLLM):
+            seen = 0
+
+            def generate_response(self, request: Any) -> Any:
+                self.seen += 1
+                if self.seen >= n:
+                    raise PromptTooLargeError("the system prompt is over the cap")
+                return super().generate_response(request)
+
+        return _Big(default_response="r")
+
+    def test_a_start_that_meets_it_is_failed_closed_and_holds_no_slot(self, tmp_path):
+        """Kills: ``aborted/prompt_too_large`` left open and indexed (it held the only slot)."""
+        with EventLog(tmp_path) as log:
+            runner = _runner(
+                _registry(_pay()), log, llm=self._too_large_from(2), max_live=1
+            )
+            first = runner.start("pay")
+            assert (first.status, first.reason) == (
+                Status.FAILED,
+                Reason.PROMPT_TOO_LARGE,
+            )
+            end = run_marks(log.read(first.handle))[1]
+            assert (end["status"], end["reason"]) == ("failed", "prompt_too_large")
+            assert runner.list_waiting() == {}
+            assert (
+                runner.start("pay").reason is Reason.PROMPT_TOO_LARGE
+            )  # not push_failed
+            runner.close()
+
+    def test_a_later_leg_that_meets_it_ends_the_run_and_the_index_lets_it_go(
+        self, tmp_path
+    ):
+        """The run waits (two replies), a notice wakes it and the leg meets the prompt. Kills:
+        a leg that leaves such a run open (every later leg would meet it again)."""
+        with EventLog(tmp_path) as log:
+            runner = _runner(_registry(_pay()), log, llm=self._too_large_from(3))
+            run = runner.start("pay")
+            assert (run.status, run.reason) == (RUNNING, NOTICE)
+            done = runner.notify(run.handle, "paid", {"receipt": "R"})
+            assert (done.status, done.reason) == (
+                Status.FAILED,
+                Reason.PROMPT_TOO_LARGE,
+            )
+            assert run_marks(log.read(run.handle))[1]["reason"] == "prompt_too_large"
+            assert runner.list_waiting() == {}
+            runner.close()
+
 
 def test_the_unreadable_log_of_a_held_run_is_a_warning_not_silence(tmp_path):
     """Review R18: ``_ended`` answers False for a log it cannot read (the run stays indexed) and
@@ -1072,12 +1401,22 @@ class TestConstructionAndClose:
             with subtests.test(cap=cap), pytest.raises(ValueError, match="max_live"):
                 _runner(registry, tmp_path / "log", max_live=cap)
 
+    def test_it_refuses_a_context_that_names_a_parent(self, tmp_path):
+        """Review P3 (D-051): a run under a derived context keeps no continuation (D-042), so a
+        Runner on one would end every run that stops to wait. Kills: a Runner that accepts it."""
+        from fsm_llm.engine.executables import Runner
+
+        with EventLog(tmp_path) as log:
+            child = RunContext(llm_interface=_llm(), event_log=log).derive(parent="r-7")
+            with pytest.raises(ValueError, match="parent"):
+                Runner(_registry(_pay()), context=child)
+
     def test_it_is_exported_by_its_package_and_not_loaded_by_import_fsm_llm(self):
         """``fsm_llm.engine.executables`` exports it (the API snapshot lists it); ``import
         fsm_llm`` loads none of that package (the laziness table pins it)."""
         import fsm_llm.engine.executables as executables
 
-        assert "Runner" in executables.__all__
+        assert "Runner" in executables.__all__ and "RunHeldError" in executables.__all__
         assert executables.Runner.__module__ == "fsm_llm.engine.executables.runner"
         probe = (
             "import sys, fsm_llm; print('fsm_llm.engine.executables' in sys.modules)"

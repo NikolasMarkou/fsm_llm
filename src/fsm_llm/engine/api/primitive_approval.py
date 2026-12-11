@@ -57,7 +57,7 @@ import copy
 import hashlib
 import hmac
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -165,15 +165,41 @@ def cancelled(api: _ApiSurface) -> bool:
     return bool(getattr(token, "cancelled", False))
 
 
+# DECISION plan-2026-12-11T071623-9ee64bbc/D-049
+# A set token STOPS a held leg and finalizes nothing: at a wait, a pending approval and the start of a
+# `parallel` state the record stays `running` and the run returns `aborted/cancelled` with its handle,
+# so the next leg continues it. Do NOT end such a record `cancelled` there (the next leg would take its
+# `on_failure` edge: a host shutdown would destroy a wait or an approval the run reports as open), do
+# NOT make a yes outrank the token (D-033: nothing runs and nothing is written), and do NOT read this
+# from anything but the leg's own view of its context (`run_outcome._cancel_view`): a bare
+# `API(context=)` keeps ending the record `cancelled`.
+def holds_run(api: _ApiSurface) -> bool:
+    """Whether the API serves a HELD leg of a resumable run: its context view says so."""
+    return getattr(getattr(api, "_context", None), "held", False) is True
+
+
+def _stopped(api: _ApiSurface) -> Review:
+    """The verdict of a call whose run token is set: nothing written, nothing run in a held leg."""
+    return Review.moved_on() if holds_run(api) else Review.refuse(Reason.CANCELLED)
+
+
 # DECISION plan-2026-09-24T091842-c1d5bfbc/D-023
 # Only the value `True` is a yes. Do NOT test truthiness: a "yes", a 1 or a dict is a denial.
 def _ask_sync(
-    approver: Any, decide: bool, call: Any, context: dict[str, Any]
+    approver: Any,
+    decide: bool,
+    call: Any,
+    context: dict[str, Any],
+    stopped: Callable[[], bool],
 ) -> bool | Reason | None:
     """On the worker: the policy when *decide* (``None``: no ask), then the callback; ``True`` only
-    for a yes, the member ``Reason.AWAITING_APPROVAL`` itself for a pending answer."""
+    for a yes, the member ``Reason.AWAITING_APPROVAL`` itself for a pending answer, and
+    ``Reason.CANCELLED`` when the run's token was set after the policy gated the call: nobody is
+    asked about a stopped run (D-053)."""
     if decide and not approver.requires_approval(call, context):
         return None
+    if stopped():
+        return Reason.CANCELLED
     answer = approver.request_approval(call, copy.deepcopy(context))
     return answer if answer is Reason.AWAITING_APPROVAL else answer is True
 
@@ -212,7 +238,12 @@ async def _ask(
     try:
         with event_scope(api, root_id):
             return await aoffload(
-                _ask_sync, approver, policy, call, copy.deepcopy(dict(data))
+                _ask_sync,
+                approver,
+                policy,
+                call,
+                copy.deepcopy(dict(data)),
+                lambda: cancelled(api),
             )
     except Exception as error:  # fail closed: the class only, never the text
         logger.warning(
@@ -285,7 +316,7 @@ async def review(
         return Review.run(inputs)  # nothing gates this call: no ask, no suspension
     if not approver.has_approval_policy and cancelled(api):
         # a flagged tool is certainly asked about: do not ask a human about a stopped run
-        return Review.refuse(Reason.CANCELLED)
+        return _stopped(api)
     try:
         digest = call_digest(target, inputs, top.conversation_id, state.id)
         answer = await _ask(
@@ -306,13 +337,16 @@ async def review(
         again = call_inputs(config, fresh, copy_values=True)
         same = again is not None and chosen_target(config, fresh) == target
         return Review.run(again) if same and again is not None else Review.moved_on()
+    # nobody was asked: the token was set after the policy gated the call
+    if answer is Reason.CANCELLED:
+        return _stopped(api)
     # not decided yet: no yes, and a cancel outranks it
     if answer is Reason.AWAITING_APPROVAL:
-        return Review.refuse(Reason.CANCELLED) if cancelled(api) else Review.pending()
+        return _stopped(api) if cancelled(api) else Review.pending()
     if answer is not True:
         return Review.refuse(Reason.APPROVAL_DENIED)
     if cancelled(api):
-        return Review.refuse(Reason.CANCELLED)  # a cancel that landed during the ask
+        return _stopped(api)  # a cancel that landed during the ask
     grant = ApprovalGrant(digest)
     again = call_inputs(config, fresh, copy_values=True)
     now = chosen_target(config, fresh)

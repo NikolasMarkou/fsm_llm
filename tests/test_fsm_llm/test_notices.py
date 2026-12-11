@@ -257,6 +257,23 @@ class TestDurableFirst:
             assert _queued(resumer, cid) == []
             resumer.close()
 
+    def test_a_notice_for_a_live_conversation_on_a_closed_log_says_the_log_is_closed(
+        self, tmp_path: Path
+    ) -> None:
+        """Review P7 (D-053): the host closed the shared log first. The held append names the
+        closed log (``LogWriteError``), not "unknown conversation" (a ``ValueError`` that read
+        as a conversation that was gone), and queues nothing. Kills: the released-id check
+        before the closed check."""
+        log = EventLog(tmp_path)
+        api = _api(log)
+        cid, _ = api.start_conversation()
+        api.run_until_terminal(cid, max_steps=10)
+        log.close()
+        with pytest.raises(LogWriteError, match="closed"):
+            api.notify(cid, "paid", {"receipt": "R"})
+        assert _queued(api, cid) == []
+        api.close()
+
     def test_a_detach_on_another_thread_while_the_send_is_written_leaves_no_writer(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

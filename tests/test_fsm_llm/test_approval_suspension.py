@@ -594,6 +594,87 @@ class TestACancelOutranksAPendingAnswer:
         assert "started" not in _waiting(api, frame) and h.CALLS == []
 
 
+def _held(token: CancelToken) -> RunContext:
+    """The view a HELD leg gives its ``API`` (``_cancel_view``): the token, and ``held``."""
+    from fsm_llm.engine.executables.run_outcome import _cancel_view
+
+    return _cancel_view(RunContext(cancel=token), True)
+
+
+def _cancel_when_the_call_starts(api: API, token: CancelToken) -> None:
+    """Set the token after the turn entered and before ``settle`` judges the call."""
+    from fsm_llm import HandlerTiming
+
+    api.register_handler(
+        api.create_handler("cancel")
+        .at(HandlerTiming.CONTEXT_UPDATE)
+        .when_keys_updated("call_result")
+        .do(lambda ctx: token.cancel() or {})
+    )
+
+
+class TestAHeldLegWritesNothingOnACancel:
+    """Review P1 (D-049): in a HELD leg a set token leaves a call as it was (nothing written,
+    nothing run), so the next leg asks the approver again. A bare ``API(context=)`` ends the
+    call ``cancelled`` (the rows above)."""
+
+    async def test_a_token_set_while_pending_leaves_the_approval_pending(self):
+        """Kills: the pending record ended ``failed/cancelled`` (the next leg never asked)."""
+        token = CancelToken()
+        approver = _Answers()
+        api, cid, frame, _ = await h._api(
+            approver=approver.approver.hitl, run_context=_held(token)
+        )
+        await api.aadvance(cid)
+        token.cancel()
+        approver.answer = True  # a yes now does not outrank the cancel: nobody is asked
+        await api.aadvance(cid)
+        record = _waiting(api, frame)
+        assert (record["status"], record["awaiting"]) == ("running", "approval")
+        assert "started" not in record and approver.asks == 1 and h.CALLS == []
+
+    async def test_a_yes_that_lands_with_the_cancel_runs_nothing_and_writes_nothing(
+        self,
+    ):
+        """The human says yes while the token is set: the tool does not run (D-033) and the
+        record is untouched. Kills: ``failed/cancelled`` written, or the tool run."""
+        token = CancelToken()
+        approver = h._Approver(lambda request: token.cancel() or True)
+        api, cid, frame, _ = await h._api(
+            approver=approver.hitl, run_context=_held(token)
+        )
+        await api.aadvance(cid)
+        record = _waiting(api, frame)
+        assert record["status"] == "running" and "started" not in record
+        assert len(approver.asks) == 1 and h.CALLS == []
+
+    async def test_a_pending_answer_that_lands_with_the_cancel_writes_nothing(self):
+        """Kills: the pending answer of a stopped run ended ``failed/cancelled``."""
+        token = CancelToken()
+        approver = h._Approver(lambda request: token.cancel() or PENDING)
+        api, cid, frame, _ = await h._api(
+            approver=approver.hitl, run_context=_held(token)
+        )
+        await api.aadvance(cid)
+        record = _waiting(api, frame)
+        assert record["status"] == "running" and "started" not in record
+        assert h.CALLS == []
+
+    @pytest.mark.parametrize("held", [True, False])
+    async def test_a_policy_asks_nobody_about_a_stopped_run(self, held: bool):
+        """Review P9 (D-053): a policy that gates the call no longer reaches the callback once the
+        token is set (the human is not asked about a run that stopped). Kills: the pre-ask check
+        that read the token only for an approver without a policy."""
+        token = CancelToken()
+        approver = h._Approver(True, policy=lambda call, context: True)
+        context = _held(token) if held else RunContext(cancel=token)
+        api, cid, frame, _ = await h._api(approver=approver.hitl, run_context=context)
+        _cancel_when_the_call_starts(api, token)
+        await api.aadvance(cid)
+        assert approver.asks == [] and h.CALLS == []
+        assert _waiting(api, frame)["status"] == ("running" if held else "failed")
+
+
 class TestPendingIsJudgedAfterTheFreshnessChecks:
     async def test_a_state_that_moved_on_during_a_pending_ask_writes_nothing(self):
         """Green on the parent by design. Kills: pending judged before the freshness checks."""

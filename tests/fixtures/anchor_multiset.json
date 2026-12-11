@@ -2654,6 +2654,11 @@
       "delta": 1,
       "reason": "plan 9ee64bbc D-045 (notice/send appended held, events.py): new anchor",
       "token": "plan-2026-12-11T071623-9ee64bbc/D-045"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 9ee64bbc D-049 (a set token in a held leg writes no final record at a wait, a pending approval or an unstarted parallel state, primitive_approval.py): new anchor",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-049"
     }
   ]
 }

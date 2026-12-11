@@ -31,6 +31,7 @@ from .registry import (
     ReloadReport,
 )
 from .resolution import Resolution
+from .run_outcome import RunHeldError
 from .runner import Runner
 
 __all__ = [
@@ -54,6 +55,7 @@ __all__ = [
     "Instance",
     "ReloadReport",
     "Resolution",
+    "RunHeldError",
     "Runner",
     "adapter_for",
     "is_template_identity",

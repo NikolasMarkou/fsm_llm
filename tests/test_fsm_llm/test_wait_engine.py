@@ -56,7 +56,7 @@ def _definition(
     )
     state.update(hold or {})
     start = [kc._state("start", transitions=[kc._go("hold")])]
-    return kc._fsm(
+    fsm = kc._fsm(
         "Hold",
         initial,
         *(start if initial == "start" else []),
@@ -64,6 +64,11 @@ def _definition(
         kc._state("done"),
         kc._state("sorry"),
     )
+    if (
+        "correlation_key" in wait
+    ):  # the key is host-owned: listed, so no extraction writes it
+        fsm["handler_only_keys"] = [wait["correlation_key"]]
+    return fsm
 
 
 def _llm() -> ScriptedLLM:
@@ -427,6 +432,23 @@ class TestTheCancelToken:
         assert [e["notice"] for e in _inbox(api, cid)] == ["paid"]
         with pytest.raises(RunCancelledError):
             api.run_until_terminal(cid, max_steps=10)
+
+    def test_a_token_set_while_a_held_leg_waits_leaves_the_wait_running(self):
+        """Review P1 (D-049): the API of a HELD leg reads the token through its view and writes no
+        final record for it: the wait stays running, the notice queued, and the loop raises.
+        Kills: a settle that ends the wait of a held leg ``cancelled`` (the next leg would take
+        its failure edge)."""
+        from fsm_llm.engine.executables.run_outcome import _cancel_view
+
+        context = RunContext()
+        api, cid = _waiting(context=_cancel_view(context, True))
+        context.cancel.cancel()
+        api.notify(cid, "paid")
+        assert _record(api, cid)["status"] == "running"
+        assert [e["notice"] for e in _inbox(api, cid)] == ["paid"]
+        with pytest.raises(RunCancelledError):
+            api.run_until_terminal(cid, max_steps=10)
+        assert _record(api, cid)["status"] == "running"
 
     def test_the_loop_raises_for_a_token_when_its_settle_cannot_end_the_wait(self):
         """Another driver holds the settle mark: the probe's settle only wakes it, the top still
