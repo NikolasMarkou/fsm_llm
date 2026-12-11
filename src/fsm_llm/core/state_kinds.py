@@ -417,10 +417,26 @@ def _wait_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
     return WAIT_SAMPLES
 
 
+# DECISION plan-2026-12-11T071623-9ee64bbc/D-043
+# The correlation key of a wait is HOST-OWNED: no extraction may write it (a required key, a
+# gate's required key, a field or a classification of any state), or the user whose text the model
+# extracts into it would receive another run's notice and payload. A `handler_only_keys` entry is
+# skipped by the plain extractions, never by a classification. Do NOT allow it for "convenience".
 def _wait_check_definition(
     definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
 ) -> str | None:
-    """Cross-state rules for a wait state: ``kind_call.wait_check_definition``."""
+    """Cross-state rules for a wait state: the correlation key is no extraction's (above), then
+    ``kind_call.wait_check_definition``."""
+    key = state.wait.correlation_key
+    handler_only = frozenset(getattr(definition, "handler_only_keys", None) or ())
+    for other in getattr(definition, "states", {}).values():
+        classified = {c.field_name for c in other.classification_extractions or ()}
+        if key in {*kind_of(other).minted_keys(other)} - handler_only | classified:
+            return (
+                f"wait correlation_key {key!r} is written by an extraction of state "
+                f"{other.id!r}: the correlation must be host-owned (seed it as an input or "
+                "write it from a handler, and list it in handler_only_keys)"
+            )
     return wait_check_definition(
         definition,
         state,

@@ -1185,6 +1185,8 @@ fsm_llm.agents.ApprovalRequest class(BaseModel)
   field parameters: dict[str, Any] = factory
   field reasoning: str = ''
   field context_summary: dict[str, Any] = factory
+  field call_digest: str | None = None
+  field conversation_id: str | None = None
 fsm_llm.agents.ArtifactBuilder class(ABC)
   property artifact_type
   def build(self) -> dict[str, Any]
@@ -1405,6 +1407,8 @@ fsm_llm.agents.ToolCall class(BaseModel)
   field tool_name: str required
   field parameters: dict[str, Any] = factory
   field reasoning: str = ''
+  field call_digest: str | None = None
+  field conversation_id: str | None = None
 fsm_llm.agents.ToolDefinition class(BaseModel)
   field name: str required
   field description: str required

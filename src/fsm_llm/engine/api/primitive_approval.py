@@ -186,6 +186,7 @@ async def _ask(
     target: str,
     inputs: Mapping[str, Any],
     data: Mapping[str, Any],
+    digest: str,
 ) -> bool | Reason | None:
     """``None`` when the call needs no ask, else the answer (``_ask_sync``); raises ``_Refused``
     when nobody can decide."""
@@ -196,7 +197,12 @@ async def _ask(
         raise _Refused(Reason.APPROVAL_REQUIRED)  # a flagged tool and nobody to ask
     from fsm_llm.tools import ToolCall  # lazy: `import fsm_llm` loads no tool layer
 
-    call = ToolCall(tool_name=target, parameters=copy.deepcopy(dict(inputs)))
+    call = ToolCall(
+        tool_name=target,
+        parameters=copy.deepcopy(dict(inputs)),
+        call_digest=digest,
+        conversation_id=root_id,
+    )
     try:
         with event_scope(api, root_id):
             return await aoffload(
@@ -276,7 +282,9 @@ async def review(
         return Review.refuse(Reason.CANCELLED)
     try:
         digest = call_digest(target, inputs, top.conversation_id, state.id)
-        answer = await _ask(api, root_id, approver, flagged, target, inputs, data)
+        answer = await _ask(
+            api, root_id, approver, flagged, target, inputs, data, digest
+        )
         refusal: Reason | None = None
     except _Refused as refused:
         answer, refusal = False, refused.reason

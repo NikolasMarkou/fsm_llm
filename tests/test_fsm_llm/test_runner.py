@@ -25,10 +25,11 @@ from typing import Any
 
 import pytest
 
+from fsm_llm import API
 from fsm_llm.constants import MAX_NOTICE_PAYLOAD_CHARS
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import ExecutableError
-from fsm_llm.engine.context import RunContext
+from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.runtime import EventLog, LogCorruptError
 from fsm_llm.runtime.checkpoint import run_marks
@@ -577,6 +578,73 @@ class TestWhatTheRunnerResumesWith:
             assert done.identity.template_identity == started.identity.template_identity
             _, end = run_marks(log.read(handle))
             assert end is not None and end["status"] == "ok"
+            runner.close()
+
+
+class TestACancelOutranksTheYesOfALeg:
+    """Review R7 (D-040): the approval gate of a leg sees the leg's cancel token, so the
+    approver's yes never runs a flagged tool after the host cancelled (the D-033 rule, which only
+    a bare ``API(context=)`` honoured)."""
+
+    @pytest.mark.parametrize("path", ["runner", "executable"])
+    def test_a_token_set_while_the_leg_takes_the_run_back_stops_the_flagged_tool(
+        self, path, tmp_path, monkeypatch
+    ):
+        """The token is set right after the take-back (a host shutting down), the approver says
+        yes: the tool does not run, on the ``Runner`` and on ``Executable.resume``. Kills: a leg
+        whose API is built with no view of its context's token (the probe asks the approver
+        before the round's hook reads the token)."""
+        token = CancelToken()
+        answers = _Answers()  # pending
+        executable = _approval(answers)
+        with EventLog(tmp_path) as log:
+            context = RunContext(
+                llm_interface=_llm(), event_log=log, tools=h._tools(), cancel=token
+            )
+            if path == "runner":
+                runner = _runner(
+                    _registry(executables=[executable]),
+                    log,
+                    tools=h._tools(),
+                    cancel=token,
+                )
+                first = runner.start("seam", {"topic": "why"})
+            else:
+                first = executable.run({"topic": "why"}, context=context)
+            assert (first.status, first.reason) == (RUNNING, Reason.AWAITING_APPROVAL)
+            answers.answer = True  # the human says yes ...
+            real = API.resume
+
+            def resume_then_cancel(self, conversation_id):
+                out = real(self, conversation_id)
+                token.cancel()  # ... and the host cancels while the leg takes the run back
+                return out
+
+            monkeypatch.setattr(API, "resume", resume_then_cancel)
+            if path == "runner":
+                result = runner.resume(first.handle)
+                runner.close()
+            else:
+                result = executable.resume(first.handle, context=context)
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
+        assert h.CALLS == []
+
+    def test_a_notice_is_still_delivered_while_the_token_is_set_and_no_wait_is_ended(
+        self, tmp_path
+    ):
+        """Green on the parent by design. The view is the leg's alone. A take-back that only
+        delivers (``notify``) reads no token:
+        the notice is taken and its deliver written, then the leg stops at once (its token).
+        Kills: the view handed to the take-back (the wait would end ``aborted/cancelled``, the
+        notice unsent for ever)."""
+        token = CancelToken()
+        with EventLog(tmp_path) as log:
+            runner = _runner(_registry(_pay()), log, cancel=token)
+            run = runner.start("pay")
+            token.cancel()
+            result = runner.notify(run.handle, "paid", {"receipt": "R"})
+            assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
+            assert _types(log, run.handle).count("notice/deliver") == 1
             runner.close()
 
 

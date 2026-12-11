@@ -1264,7 +1264,7 @@ def _maximal_fsm_data():
                 "response_instructions": "",
                 "wait": {
                     "notice": "payment_done",
-                    "correlation_key": "name",
+                    "correlation_key": "order_ref",
                     "returns": {"receipt": "value.receipt"},
                     "on_failure": "done",
                     "result_key": "wait_turn_result",

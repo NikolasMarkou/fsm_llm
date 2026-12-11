@@ -351,6 +351,44 @@ class TestTheAskIsEvidence:
         assert h.CALLS == [("mail", "why")] and "grant" not in text.lower()
 
 
+class TestTheApproverCanTellCallsApart:
+    """Review R8 (D-041): an out-of-band approver keeps its pending answers between asks, so the
+    request names the call: ``call_digest`` (the tool, its inputs, the conversation and the state)
+    and ``conversation_id`` (the run's root, its handle). Read-only evidence, no grant."""
+
+    async def test_the_identity_is_the_engines_digest_stable_across_asks(self):
+        """Kills: a request that names no call, a digest that moves between two asks of one call."""
+        approver = _Answers()
+        api, cid, frame, _ = await h._api(approver=approver.approver.hitl)
+        state = api.get_current_state(cid)
+        await api.aadvance(cid)
+        await api.aadvance(cid)
+        asks = approver.approver.asks
+        assert len(asks) >= 2
+        want = call_digest("mail", {"topic": "why"}, frame, state)
+        assert {(a.call_digest, a.conversation_id) for a in asks} == {(want, cid)}
+
+    async def test_a_yes_kept_under_the_digest_covers_one_call_and_no_copy_of_it(self):
+        """Two runs with the same inputs: the human says yes to the first run's call; the
+        approver (keyed on the digest) answers yes to that one only, so only it runs the tool.
+        Kills: no identity on the request (every copy of a pending call looks the same to the
+        approver, and one yes runs the tool in all of them)."""
+        approved: set[Any] = set()
+        approver = h._Approver(lambda r: r.call_digest in approved or PENDING)
+        first = await h._api(approver=approver.hitl)
+        second = await h._api(approver=approver.hitl)
+        await first[0].aadvance(first[1])
+        await second[0].aadvance(second[1])
+        digests = [ask.call_digest for ask in approver.asks]
+        assert len(set(digests)) == 2 and None not in digests
+        approved.add(digests[0])
+        await first[0].aadvance(first[1])
+        await second[0].aadvance(second[1])
+        assert h.CALLS == [("mail", "why")]  # the first run's call only
+        assert h._outcome(first[0], first[2]) == ("ok", None)
+        assert _waiting(second[0], second[2])["awaiting"] == "approval"  # still pending
+
+
 # ---- a restart asks again ---------------------------------------------------------------------
 
 

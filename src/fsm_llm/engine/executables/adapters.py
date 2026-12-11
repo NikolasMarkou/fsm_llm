@@ -112,7 +112,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from fsm_llm.aio import aoffload, run_sync
@@ -474,11 +474,12 @@ class FsmInstance(RunOutcomeMixin):
             )
         return {**seeded, **inputs}
 
-    def _open_api(self, context: RunContext) -> API:
+    def _open_api(self, context: RunContext, *, watch: bool = False) -> API:
         """The run's own ``API`` from *context* and the executable (no conversation, no model call).
 
         Contract: one ``context.resolve_llm()`` call; raises what building the ``API`` raises (a
-        tool name collision, ``MissingExecutorError``, the model resolver's error).
+        tool name collision, ``MissingExecutorError``, the model resolver's error). *watch* hands
+        the API the cancel token of *context* alone (a leg of ``_drive``, D-040).
         """
         owner = self.executable
         return API.from_definition(
@@ -489,6 +490,7 @@ class FsmInstance(RunOutcomeMixin):
             tools=with_private_tools(owner.tools, context.registry, context.tools),
             approver=owner.approver,
             roles=owner.roles,
+            context=_cancel_view(context) if watch else None,
             **(context.api_settings or {}),
         )
 
@@ -542,7 +544,7 @@ class FsmInstance(RunOutcomeMixin):
         outcome: RunResult | None = None
         held = detach = False  # the run is in its log; it suspended and is kept there
         try:
-            api = self._open_api(context)
+            api = self._open_api(context, watch=True)
             hook = setup(api) if setup is not None else None
             context.cancel.raise_if_cancelled()
             # a spent shared ledger refuses the run before the greeting (plan 7efd5cb4 D-007)
@@ -630,6 +632,30 @@ class FsmInstance(RunOutcomeMixin):
             _release(api, conversation_id, detach=detach)
             if owner.pins is not None:
                 owner.pins.unpin(owner)
+
+
+#: The members of a run context a leg's API never reads (``_cancel_view``).
+_UNSEEN = (
+    "llm_interface",
+    "llm_factory",
+    "event_log",
+    "registry",
+    "tools",
+    "budget",
+    "max_steps",
+    "max_seconds",
+)
+
+
+# DECISION plan-2026-12-11T071623-9ee64bbc/D-040
+# A leg's API reads the cancel token of its context and nothing else of it (a whole `context=`
+# would charge the ledger beside `before_step`): the approval gate and the run loop's probe then see
+# a cancel, so it outranks the approver's yes (D-033). Do NOT pass the whole context, and do NOT give
+# the view to a take-back that only reads or delivers (the `Runner`: a cancel there would end a wait).
+def _cancel_view(context: RunContext) -> RunContext:
+    """*context* with its token only: no model, log, targets, tools, ledger or limit."""
+    unseen: dict[str, Any] = dict.fromkeys(_UNSEEN)
+    return replace(context, **unseen)
 
 
 def _before_step(

@@ -11,7 +11,7 @@ imported inside the test that needs it, so a row fails on its own on a tree with
 from __future__ import annotations
 
 import copy
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from pydantic import ValidationError
@@ -337,6 +337,88 @@ class TestTheEdgeRuleIsTheCallKinds:
         data["handler_only_keys"] = ["order_id"]
         state = FSMDefinition(**data).states["hold"]
         assert state.wait.correlation_key == "order_id"
+
+
+class TestTheCorrelationIsHostOwned:
+    """Review R10 (D-043): the correlation key of a wait may be written by no extraction, or the
+    user whose text the model extracts into it would receive another run's notice."""
+
+    _CHANNELS: ClassVar[dict[str, dict[str, Any]]] = {
+        "required_context_keys": {"required_context_keys": ["order_id"]},
+        "a gate's requires_context_keys": {
+            "transitions": [
+                {
+                    "target_state": "sorry",
+                    "description": "x",
+                    "conditions": [
+                        {"description": "y", "requires_context_keys": ["order_id"]}
+                    ],
+                }
+            ]
+        },
+        "field_extractions": {
+            "field_extractions": [
+                {
+                    "field_name": "order_id",
+                    "field_type": "str",
+                    "extraction_instructions": "the order",
+                }
+            ]
+        },
+        "classification_extractions": {
+            "classification_extractions": [
+                {
+                    "field_name": "order_id",
+                    "intents": [
+                        {"name": "a", "description": "first"},
+                        {"name": "b", "description": "second"},
+                    ],
+                    "fallback_intent": "a",
+                }
+            ]
+        },
+    }
+
+    def _data(self, channel: str, *, handler_only: bool = False) -> dict[str, Any]:
+        data = _definition(_wait(correlation_key="order_id"))
+        data["states"]["done"].update(self._CHANNELS[channel])
+        if handler_only:
+            data["handler_only_keys"] = ["order_id"]
+        return data
+
+    @pytest.mark.parametrize("channel", list(_CHANNELS))
+    def test_an_extraction_of_any_state_may_not_write_it(self, channel):
+        """Kills: a correlation key that a required key, a gate, a field or a classification of
+        another state can write (the model would extract it from the user's text)."""
+        with pytest.raises(
+            ValueError, match="correlation must be host-owned"
+        ) as raised:
+            FSMDefinition(**self._data(channel))
+        assert "'done'" in str(raised.value)  # the state that extracts it is named
+
+    @pytest.mark.parametrize("channel", list(_CHANNELS))
+    def test_a_handler_only_key_is_skipped_by_the_plain_extractions_never_by_a_classification(
+        self, channel
+    ):
+        """``handler_only_keys`` is how an author says the host writes it: the bulk and per-field
+        channels drop such a key, a classification still writes it. Kills: a rule that reads
+        ``handler_only_keys`` for the classification too (or not at all)."""
+        data = self._data(channel, handler_only=True)
+        if channel == "classification_extractions":
+            with pytest.raises(ValueError, match="correlation must be host-owned"):
+                FSMDefinition(**data)
+        else:
+            assert (
+                FSMDefinition(**data).states["hold"].wait.correlation_key == "order_id"
+            )
+
+    def test_an_extraction_of_another_key_and_no_key_at_all_load(self):
+        data = _definition(_wait(correlation_key="order_id"))
+        data["states"]["done"]["required_context_keys"] = ["note"]
+        assert FSMDefinition(**data).states["hold"].wait.correlation_key == "order_id"
+        data = _definition(_wait())
+        data["states"]["done"]["required_context_keys"] = ["order_id"]
+        FSMDefinition(**data)
 
 
 class TestTheVersionTier:

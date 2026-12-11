@@ -2624,6 +2624,16 @@
       "delta": 1,
       "reason": "plan 9ee64bbc D-037: the resume of a notice that notify accepted (new anchor in engine/api/notices.py)",
       "token": "plan-2026-12-11T071623-9ee64bbc/D-037"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 9ee64bbc D-040 (leg cancel view, adapters.py) and D-043 (host-owned wait correlation key, state_kinds.py): new anchors",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-040"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 9ee64bbc D-040 (leg cancel view, adapters.py) and D-043 (host-owned wait correlation key, state_kinds.py): new anchors",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-043"
     }
   ]
 }

@@ -601,7 +601,12 @@ def _observed(log: EventLog | None, *, use_async: bool) -> dict[str, Any]:
     }
     return _no_clock(
         {
-            "asks": [r.model_dump() for r in asks],
+            # the identity of a call is per run (a fresh conversation id, so a fresh digest): it
+            # is checked beside, never compared (review R8, D-041)
+            "asks": [
+                r.model_dump(exclude={"call_digest", "conversation_id"}) for r in asks
+            ],
+            "identified": [bool(r.call_digest and r.conversation_id) for r in asks],
             "executions": executions,
             "writes": writes,
             "answer": result.answer,
@@ -619,7 +624,7 @@ class TestLogOnEqualsLogOff:
         """The engine's grant lives in memory and is no context key, so the equality covers the asks,
         the runs and the writes the run does make."""
         off = _observed(None, use_async=use_async)
-        assert off["asks"] and off["executions"]
+        assert off["asks"] and off["executions"] and all(off["identified"])
         assert not any(_GRANT_KEY in w for w in off["writes"])
         for privacy in ("values", "shape"):
             with EventLog(tmp_path / privacy, privacy=privacy) as on_log:
