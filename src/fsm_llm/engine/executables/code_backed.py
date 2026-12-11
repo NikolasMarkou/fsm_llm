@@ -28,6 +28,7 @@ Interface contract:
   names plus the present optional ones) and returns its ``RunResult``. What ``execute`` raises
   propagates unchanged.
 - A subclass implements ``execute`` and maps its own errors to results (``stopped`` builds one).
+- ``resume`` and ``aresume`` refuse (``protocol.refuse_resume``): code holds no continuation.
 """
 
 from __future__ import annotations
@@ -53,7 +54,7 @@ from fsm_llm.core.definitions.executable_instance import (
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.context import RunCancelledError, RunContext
 
-from .protocol import check_input_keys, require_callables
+from .protocol import check_input_keys, refuse_resume, require_callables
 
 __all__ = ["CodeBackedExecutable", "CodeBackedInstance", "cause_chain"]
 
@@ -152,6 +153,26 @@ class CodeBackedExecutable(ABC):
     ) -> RunResult:
         """The default instance's run."""
         return await self.instantiate().arun(inputs, context=context)
+
+    def resume(
+        self,
+        handle: str,
+        *,
+        context: RunContext | None = None,
+        message: str | None = None,
+    ) -> RunResult:
+        """Refused: a code-backed body holds no continuation (``ExecutableError``)."""
+        refuse_resume(self.id, self.kind)
+
+    async def aresume(
+        self,
+        handle: str,
+        *,
+        context: RunContext | None = None,
+        message: str | None = None,
+    ) -> RunResult:
+        """Refused: a code-backed body holds no continuation (``ExecutableError``)."""
+        refuse_resume(self.id, self.kind)
 
     def stopped(
         self,

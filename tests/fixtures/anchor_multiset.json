@@ -2589,6 +2589,11 @@
       "delta": 2,
       "reason": "step 7 plan 9ee64bbc D-024: two new anchor tokens, engine/api/lifecycle.py (API.detach) and engine/executables/adapters.py (FsmInstance._drive, the finally of a held run beside D-059); the manifest gets one line",
       "token": "plan-2026-12-11T071623-9ee64bbc/D-024"
+    },
+    {
+      "delta": 1,
+      "reason": "step 7 plan 9ee64bbc D-026: one new anchor token in engine/executables/adapters.py (FsmBodyExecutable.aresume, the rules of a resume leg); the manifest gets one line",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-026"
     }
   ]
 }

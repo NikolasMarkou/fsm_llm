@@ -14,6 +14,8 @@ Interface contract:
   digest of the body tree; any option or variable is ``InstantiationError``. ``run`` is
   ``asyncio.run(arun(...))``, never ``run_sync`` (the engine needs a real loop), and raises
   ``RuntimeError`` with nothing started inside a running loop: await ``arun`` there.
+  ``resume`` and ``aresume`` refuse with ``ExecutableError`` (a workflow run holds no
+  continuation: ``protocol.refuse_resume``).
 - ``build_definition(callables=None, registry=None) -> WorkflowDefinition``: the document
   with the host objects bound. Every name a step holds resolves in ``callables`` (a
   ``NameRegistry`` of namespace ``callables``). An ``ExecutableStep`` gets ``registry``
@@ -91,6 +93,7 @@ from fsm_llm.engine.executables.protocol import (
     DEFAULT_EXECUTABLE_MAX_STEPS,
     ExecutableNotFoundError,
     check_input_keys,
+    refuse_resume,
     require_callables,
 )
 from fsm_llm.logging import logger
@@ -199,6 +202,26 @@ class WorkflowExecutable:
     ) -> RunResult:
         """The default instance's run."""
         return await self.instantiate().arun(inputs, context=context)
+
+    def resume(
+        self,
+        handle: str,
+        *,
+        context: RunContext | None = None,
+        message: str | None = None,
+    ) -> RunResult:
+        """Refused: a workflow run holds no continuation (``ExecutableError``)."""
+        refuse_resume(self.id, self.kind)
+
+    async def aresume(
+        self,
+        handle: str,
+        *,
+        context: RunContext | None = None,
+        message: str | None = None,
+    ) -> RunResult:
+        """Refused: a workflow run holds no continuation (``ExecutableError``)."""
+        refuse_resume(self.id, self.kind)
 
     def build_definition(
         self,

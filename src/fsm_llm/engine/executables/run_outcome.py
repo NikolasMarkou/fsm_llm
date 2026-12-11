@@ -1,8 +1,9 @@
-"""How a run of an FSM body becomes its ``RunResult`` (``RunOutcomeMixin`` of ``FsmInstance``).
+"""How a run of an FSM body becomes its ``RunResult`` (``RunOutcomeMixin`` of ``FsmInstance``),
+and the run's record in its event log (the module functions below).
 
-A pure move out of ``adapters.py`` (plan 9ee64bbc step 7, D-023: the module would otherwise pass
-the size headroom when step 7 adds the resumable run). ``FsmInstance`` inherits the four methods;
-their contracts are in their docstrings and in the docstring of ``adapters``.
+The mixin is a pure move out of ``adapters.py`` (plan 9ee64bbc step 7, D-023: the module would
+otherwise pass the size headroom when step 7 adds the resumable run). ``FsmInstance`` inherits
+the four methods; their contracts are in their docstrings and in the docstring of ``adapters``.
 
 - ``_outcome(api, conversation_id, results, greeting, context, identity, finish, *, keep=False)``:
   the result of a run whose step loop returned (a suspension, an ended run, the host's ``finish``
@@ -11,24 +12,56 @@ their contracts are in their docstrings and in the docstring of ``adapters``.
 - ``_stopped(status, reason, handle, identity, **detail)``: the result of a stop.
 - ``_finished(data, *, answer, steps, final_state, handle, identity, terminal=None, strict=True)``:
   the result of a run that ended (the declared outputs, the strategy answer, a terminal result).
+
+The run's record (plan 9ee64bbc step 7, D-024, D-026; callers: ``adapters``, and the ``Runner``):
+
+- ``record_end(api, conversation_id, target, identity, outcome)``: the ``run/end`` of a held run
+  that ends (inline, best effort; with no outcome the error in flight decides:
+  ``aborted/cancelled`` for a cancel or an interrupt, ``failed`` with no reason otherwise).
+- ``run_log_of(context)``: a context manager over the event log of *context* (its own
+  ``EventLog``, or a fresh reader of its path closed on exit); ``ExecutableError`` with none.
+- ``open_run(log, handle, target) -> (run_start, record)``: the ``run/start`` of the OPEN run
+  *handle* of executable *target* and its instantiation record. ``ExecutableError`` for no run, a
+  run that ended, another executable's run or a run logged at level ``shape`` (no record).
+- ``close_lost(log, handle, target, logged)``: closes an open run no API holds as
+  ``failed/run_lost`` (``close_run``); ``held(handle)`` (the ``ExecutableError`` of a run whose
+  writer lock another leg holds) or "has ended" as ``ExecutableError``; nothing written then.
+- ``has_ended(log, handle) -> bool``: the log holds a ``run/end`` for *handle*.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import asyncio
+import sys
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import AdvanceResult, StateResult
-from fsm_llm.core.definitions.executable import StrategyEnvelope
+from fsm_llm.core.definitions.executable import ExecutableError, StrategyEnvelope
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.api import API
+from fsm_llm.engine.api.events import close_run, record_run_end
 from fsm_llm.engine.context import RunContext
+from fsm_llm.runtime import EventLog, LogLockedError
+from fsm_llm.runtime.checkpoint import run_marks
 
 if TYPE_CHECKING:
     from .adapters import FinishSeam, FsmBodyExecutable
 
-__all__ = ["RunOutcomeMixin"]
+__all__ = [
+    "RunOutcomeMixin",
+    "close_lost",
+    "has_ended",
+    "held",
+    "open_run",
+    "record_end",
+    "run_log_of",
+]
+
+#: The errors in flight a ``run/end`` records as ``aborted/cancelled``.
+_CANCELS = (asyncio.CancelledError, KeyboardInterrupt, SystemExit)
 
 
 class RunOutcomeMixin:
@@ -176,3 +209,99 @@ class RunOutcomeMixin:
             identity=identity,
             handle=handle,
         )
+
+
+def record_end(
+    api: API | None,
+    conversation_id: str | None,
+    target: str,
+    identity: Identity,
+    outcome: RunResult | None,
+) -> None:
+    """Write the ``run/end`` of a held run that ends here (inline, best effort: never raises).
+
+    Contract: called from the ``finally`` of ``FsmInstance._drive`` only, before the
+    conversation is ended. The status and reason are the outcome's; with none, the error in
+    flight decides (``aborted/cancelled`` for a cancel or an interrupt, else ``failed``).
+    """
+    if api is None or conversation_id is None:
+        return
+    if outcome is not None:
+        status, reason = outcome.status, outcome.reason
+    elif isinstance(sys.exc_info()[1], _CANCELS):
+        status, reason = Status.ABORTED, Reason.CANCELLED
+    else:
+        status, reason = Status.FAILED, None
+    record_run_end(
+        api.event_log,
+        conversation_id,
+        target=target,
+        status=status.value,
+        reason=None if reason is None else reason.value,
+        template_identity=identity.template_identity,
+        instance_identity=identity.instance_identity,
+    )
+
+
+@contextmanager
+def run_log_of(context: RunContext) -> Iterator[EventLog]:
+    """The event log of *context* to read a run from (see the module docstring)."""
+    event_log = context.event_log
+    if event_log is None:
+        raise ExecutableError(
+            "resume needs the run's event log in the run context (RunContext(event_log=...))"
+        )
+    if isinstance(event_log, EventLog):
+        yield event_log
+        return
+    with EventLog(event_log) as reader:
+        yield reader
+
+
+def open_run(log: EventLog, handle: str, target: str) -> tuple[dict[str, Any], Any]:
+    """The ``run/start`` of an OPEN run and its record (see the module docstring)."""
+    start, end = run_marks(log.read(handle))
+    if start is None:
+        raise ExecutableError(f"no run {handle!r} in the event log")
+    if end is not None:
+        raise ExecutableError(f"run {handle!r} has ended")
+    if start.get("target") != target:
+        raise ExecutableError(
+            f"run {handle!r} belongs to executable {start.get('target')!r}, not {target!r}"
+        )
+    ref = start.get("record_ref")
+    if not isinstance(ref, str):
+        raise ExecutableError(
+            f"run {handle!r} was logged at privacy level shape: its log holds no continuation"
+        )
+    return start, log.get_json(ref)
+
+
+def held(handle: str) -> ExecutableError:
+    """The refusal of a run whose writer lock another leg (or process) holds."""
+    return ExecutableError(
+        f"run {handle!r} is held by another leg (its event log is locked): retry after it"
+    )
+
+
+def close_lost(log: EventLog, handle: str, target: str, logged: Identity) -> None:
+    """Close the open run *handle* as ``failed/run_lost`` (see the module docstring)."""
+    try:
+        closed = close_run(
+            log,
+            handle,
+            target=target,
+            status=Status.FAILED.value,
+            reason=Reason.RUN_LOST.value,
+            template_identity=logged.template_identity,
+            instance_identity=logged.instance_identity,
+        )
+    except LogLockedError as error:
+        raise held(handle) from error
+    if not closed:
+        raise ExecutableError(f"run {handle!r} has ended")
+
+
+def has_ended(log: EventLog | None, handle: str) -> bool:
+    """True when *log* holds a ``run/end`` of *handle*."""
+    return log is not None and run_marks(log.read(handle))[1] is not None

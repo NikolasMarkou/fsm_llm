@@ -102,6 +102,11 @@ Interface contract (callers: the other ``engine/api`` modules; *api* is an ``API
       run ended (*fields* are ``target``, ``status``, ``reason`` and the two identities); a failed
       write is a WARNING (the run is over either way). A no-op for ``None``. Takes the LOG, not the
       API, so the close of a run no API holds writes through the same function.
+    - ``close_run(log, handle, **fields)``: writes the ``run/end`` of an OPEN run that no API holds
+      (a run that can never continue: plan 9ee64bbc D-026), strict: the writer lock first
+      (``open_existing``: ``LogLockedError`` while another holder has it, nothing written), then a
+      second read under it (a ``run/end`` already there: ``False``, nothing written), then the
+      line (``True``), then the release.
     - ``release_event_writer(api, conversation_id)``: closes the writer of a finished root
       conversation (no file descriptor or lock stays with it). ``close_event_log(api)``: closes an
       owned log only.
@@ -139,6 +144,7 @@ from fsm_llm.runtime import (
     scoped_iter,
     warn_on_failure,
 )
+from fsm_llm.runtime.checkpoint import run_marks
 from fsm_llm.runtime.scope import current_scope, detach
 
 from .budget import logged_limits
@@ -578,6 +584,18 @@ def record_run_end(log: EventLog | None, handle: str, **fields: Any) -> None:
         return
     with warn_on_failure(EventType.RUN_END):
         log.append(handle, EventType.RUN_END, frame=0, handle=handle, **fields)
+
+
+def close_run(log: EventLog, handle: str, **fields: Any) -> bool:
+    """Write the ``run/end`` of an open run no API holds (see the module docstring; strict)."""
+    log.open_existing(handle)  # the lock before the read
+    try:
+        if run_marks(log.read(handle))[1] is not None:
+            return False
+        log.append(handle, EventType.RUN_END, frame=0, handle=handle, **fields)
+        return True
+    finally:
+        log.release(handle)
 
 
 def release_event_writer(api: _ApiSurface, conversation_id: str) -> None:

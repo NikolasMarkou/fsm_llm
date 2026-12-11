@@ -17,8 +17,12 @@ Interface contract:
   ``instance_identity`` (``None`` when the body has no static instance), ``run`` and ``arun``
   as above. An instance is built per run and is never retained by a registry.
 - Both ``run`` and ``arun`` return a ``fsm_llm.core.results.RunResult`` and raise
-  ``ValueError`` for an input key the contract does not declare (before any model call). There
-  is no ``resume``.
+  ``ValueError`` for an input key the contract does not declare (before any model call).
+- ``Executable.resume(handle, *, context=None, message=None)`` (a sync name) and ``aresume`` (the
+  one body) continue an OPEN run of the executable (``running`` and detached, or killed before its
+  ``run/end``) from the event log of *context*; *message* is one user message for it. Only an
+  FSM-body executable holds a continuation (``FsmBodyExecutable``, plan 9ee64bbc step 7, D-005,
+  D-026); every other kind raises ``refuse_resume``'s ``ExecutableError`` before any model call.
 - Errors, all ``ExecutableError`` (``FSMError``, the root of ``core.definitions.executable``):
   ``ExecutableNotFoundError`` (no such id or version), ``ExecutableCollisionError`` (a duplicate
   ``(id, version)`` or alias clash), ``ExecutableKindError`` (a kind with no adapter),
@@ -28,12 +32,15 @@ Interface contract:
   ``require_callables(executable_id, required, registry)``: ``ExecutableError`` naming the
   *required* names a ``RunContext.callables`` registry (or ``None``) does not hold. Both run before
   any model call and are the one copy of the rule for the body, code-backed and workflow adapters.
+- ``refuse_resume(executable_id, kind)``: raises the ``ExecutableError`` of a kind that holds no
+  continuation, the one text of the ``resume`` and ``aresume`` of the code-backed and workflow
+  adapters and of the solve document.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, NoReturn, Protocol, runtime_checkable
 
 from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.codes import Lifecycle
@@ -57,6 +64,7 @@ __all__ = [
     "ExecutableNotFoundError",
     "Instance",
     "check_input_keys",
+    "refuse_resume",
     "require_callables",
 ]
 
@@ -122,6 +130,31 @@ class Executable(Protocol):
     async def arun(
         self, inputs: Mapping[str, Any], *, context: RunContext | None = None
     ) -> RunResult: ...
+
+    def resume(
+        self,
+        handle: str,
+        *,
+        context: RunContext | None = None,
+        message: str | None = None,
+    ) -> RunResult: ...
+
+    async def aresume(
+        self,
+        handle: str,
+        *,
+        context: RunContext | None = None,
+        message: str | None = None,
+    ) -> RunResult: ...
+
+
+def refuse_resume(executable_id: str, kind: str) -> NoReturn:
+    """``ExecutableError``: an executable of *kind* holds no continuation (see the module docstring)."""
+    raise ExecutableError(
+        f"executable {executable_id!r} (kind {kind!r}) holds no continuation: only a run of an "
+        "FSM-body executable that stopped to wait can be resumed",
+        details={"executable": executable_id, "kind": kind},
+    )
 
 
 def check_input_keys(

@@ -826,9 +826,11 @@ fsm_llm.engine.executables.AliasSpec class
   def __init__(self, name: str, target: str, routes: tuple[tuple[str, float], ...]) -> None
 fsm_llm.engine.executables.CodeBackedExecutable class(ABC)
   def __init__(self, *, id: str, kind: str, impl: str, contract: Contract, requires: Requires | None = None, capabilities: Sequence[Capability] = (), optional_inputs: Sequence[str] = (), optional_callables: Sequence[str] = (), version: str = '1') -> None
+  def aresume(self, handle: str, *, context: RunContext | None = None, message: str | None = None) -> RunResult
   def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None) -> RunResult
   def execute(self, inputs: Mapping[str, Any], objects: Mapping[str, Any], context: RunContext, identity: Identity) -> RunResult
   def instantiate(self, options: Mapping[str, Any] | None = None, variables: Mapping[str, str] | None = None) -> CodeBackedInstance
+  def resume(self, handle: str, *, context: RunContext | None = None, message: str | None = None) -> RunResult
   def run(self, inputs: Mapping[str, Any], *, context: RunContext | None = None) -> RunResult
   def stopped(self, status: Status, reason: Reason | None, identity: Identity, **detail: Any) -> RunResult
 fsm_llm.engine.executables.CodeBackedInstance class
@@ -840,8 +842,10 @@ fsm_llm.engine.executables.EXECUTABLE_KINDS NameRegistry
 fsm_llm.engine.executables.EXECUTABLE_SOURCES NameRegistry
 fsm_llm.engine.executables.Executable class(Protocol)
   def __init__(self, *args, **kwargs)
+  def aresume(self, handle: str, *, context: RunContext | None = None, message: str | None = None) -> RunResult
   def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None) -> RunResult
   def instantiate(self, options: Mapping[str, Any] | None = None, variables: Mapping[str, str] | None = None) -> Instance
+  def resume(self, handle: str, *, context: RunContext | None = None, message: str | None = None) -> RunResult
   def run(self, inputs: Mapping[str, Any], *, context: RunContext | None = None) -> RunResult
 fsm_llm.engine.executables.ExecutableCollisionError class(ExecutableError)
 fsm_llm.engine.executables.ExecutableError class(FSMError)
@@ -871,6 +875,7 @@ fsm_llm.engine.executables.ExecutableRegistry class
   def unpin(self, executable: Executable) -> None
 fsm_llm.engine.executables.FsmBodyExecutable class
   def __init__(self, envelope: ExecutableEnvelope, *, tools: Any = None, pins: PinSink | None = None, approver: Any = None, roles: Any = None) -> None
+  def aresume(self, handle: str, *, context: RunContext | None = None, message: str | None = None) -> RunResult
   def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None) -> RunResult
   property capabilities
   property contract
@@ -880,6 +885,7 @@ fsm_llm.engine.executables.FsmBodyExecutable class
   property lifecycle
   def rebuild(self, record: Mapping[str, Any], expected_instance_identity: str) -> FsmInstance
   property requires
+  def resume(self, handle: str, *, context: RunContext | None = None, message: str | None = None) -> RunResult
   def run(self, inputs: Mapping[str, Any], *, context: RunContext | None = None) -> RunResult
   property version
 fsm_llm.engine.executables.FsmInstance class

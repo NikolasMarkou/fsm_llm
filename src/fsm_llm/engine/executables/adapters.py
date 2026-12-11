@@ -73,6 +73,15 @@ Interface contract:
   result's, else ``aborted/cancelled`` for a cancel or an interrupt in flight and ``failed`` for
   an error) before the conversation is ended. On a ``shape`` log the pair holds names and
   digests only and a suspension is ended (``aborted/<reason>``): such a log holds no state.
+- ``resume(handle, *, context=None, message=None)`` (``run_sync`` over ``aresume``, the one body;
+  D-026) continues the OPEN run *handle* from the event log of *context*. Before it holds the
+  run (``API.resume`` takes the writer lock) nothing is written: ``ExecutableError`` for no log,
+  no such run, an ended run, another executable's run, a ``shape`` run or a lock another leg
+  holds, and ``aborted/cancelled`` or ``aborted/budget_spent`` for a stop of *context* (the run
+  stays open). A changed definition (template or rebuilt instance identity) is ``failed/run_lost``
+  with the run closed by its ``run/end``; so is a folded ``fsm_id`` that differs. *message* (a
+  ``str``) is one user turn with source ``user`` before the loop, no step; the leg then ends as a
+  run does (``running`` again when it stops to wait again).
 - Three keyword-only seams of ``arun`` (and of ``run``, its sync name) for a HOST that owns a
   per-run duty the engine must not know (plan f2de25c6 D-003; an agent is the one user, the engine
   imports nothing of ``agents``). Each is optional, ``None`` changes nothing, and none can write a
@@ -101,16 +110,22 @@ Interface contract:
 
 from __future__ import annotations
 
-import asyncio
-import sys
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from fsm_llm.aio import run_sync
-from fsm_llm.core.codes import Lifecycle, MessageSource, Reason, Status
+from fsm_llm.aio import aoffload, run_sync
+from fsm_llm.core.codes import (
+    Lifecycle,
+    MessageSource,
+    Reason,
+    Status,
+    message_source,
+)
 from fsm_llm.core.definitions import (
     FSMDefinition,
+    FSMError,
     LLMResponseError,
     RunBudgetExceededError,
 )
@@ -118,6 +133,8 @@ from fsm_llm.core.definitions.executable import (
     Capability,
     Contract,
     ExecutableEnvelope,
+    ExecutableError,
+    InstantiationError,
     Requires,
 )
 from fsm_llm.core.definitions.executable_instance import (
@@ -129,7 +146,7 @@ from fsm_llm.core.definitions.executable_instance import (
 from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.api import API
-from fsm_llm.engine.api.events import arecord_run_start, record_run_end
+from fsm_llm.engine.api.events import arecord_run_start
 from fsm_llm.engine.context import RunCancelledError, RunContext
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.engine.kinds.primitives import (
@@ -139,9 +156,18 @@ from fsm_llm.engine.kinds.primitives import (
 )
 from fsm_llm.llm.failures import reason_of_llm_error
 from fsm_llm.logging import logger
+from fsm_llm.runtime import LogLockedError
 
 from .protocol import DEFAULT_EXECUTABLE_MAX_STEPS, check_input_keys
-from .run_outcome import RunOutcomeMixin
+from .run_outcome import (
+    RunOutcomeMixin,
+    close_lost,
+    has_ended,
+    held,
+    open_run,
+    record_end,
+    run_log_of,
+)
 
 __all__ = [
     "FsmBodyExecutable",
@@ -156,8 +182,14 @@ __all__ = [
 SetupSeam = Callable[[API], Callable[[str, int], None] | None]
 #: ``finish(result, data)``: the host's verdict on a run that reached its end.
 FinishSeam = Callable[[RunResult, Mapping[str, Any]], RunResult]
-#: The errors in flight a ``run/end`` records as ``aborted/cancelled`` (with ``CancelledError``).
-_INTERRUPTS = (KeyboardInterrupt, SystemExit)
+
+
+class _RunLost(Exception):
+    """A leg took its run back and the log's definition is not the rebuilt one (D-026)."""
+
+    def __init__(self, handle: str) -> None:
+        super().__init__(handle)
+        self.handle = handle
 
 
 class PinSink(Protocol):
@@ -257,6 +289,58 @@ class FsmBodyExecutable:
             inputs, context=context, resumable=resumable
         )
 
+    def resume(
+        self,
+        handle: str,
+        *,
+        context: RunContext | None = None,
+        message: str | None = None,
+    ) -> RunResult:
+        """The sync name of ``aresume``, driven with no event loop."""
+        return run_sync(self.aresume(handle, context=context, message=message))
+
+    # DECISION plan-2026-12-11T071623-9ee64bbc/D-026
+    # A leg changes its run in the log only once it HOLDS it (`API.resume` took the writer lock).
+    # Before that a refusal raises `ExecutableError` and a stop of the leg's own context (a set
+    # token, a spent ledger) returns `aborted/...`, both writing nothing: the run stays open. The
+    # one exception is a changed definition (template or instance identity): the run can never
+    # continue here, so `close_lost` writes its `run/end` under its lock. Do NOT trust the first
+    # read alone (a `run/end` found under the lock gives the run back with `detach`), do NOT go
+    # on when the folded `fsm_id` is not the rebuilt one (`failed/run_lost`), and do NOT send the
+    # message under any source but `user`, take it from a notice or count it as a step.
+    async def aresume(
+        self,
+        handle: str,
+        *,
+        context: RunContext | None = None,
+        message: str | None = None,
+    ) -> RunResult:
+        """Continue the OPEN run *handle* from its event log (the module docstring)."""
+        context = RunContext() if context is None else context
+        if message is not None and not isinstance(message, str):
+            raise TypeError(
+                f"message must be a str or None, got {type(message).__name__}"
+            )
+        with run_log_of(context) as log:
+            start, record = await aoffload(open_run, log, handle, self.id)
+            logged = Identity(
+                template_identity=start.get("template_identity"),
+                instance_identity=start.get("instance_identity"),
+            )
+            instance = None
+            if logged.template_identity == self.template_identity:
+                with suppress(InstantiationError):  # the identity check included
+                    instance = self.rebuild(record, logged.instance_identity or "")
+            if instance is None:  # it can never continue under this executable
+                await aoffload(close_lost, log, handle, self.id, logged)
+                return RunResult(
+                    status=Status.FAILED,
+                    reason=Reason.RUN_LOST,
+                    detail={"kind": self.kind},
+                    identity=logged,
+                )
+        return await instance._resume(context, handle, message)
+
 
 @dataclass(frozen=True, eq=False)
 class FsmInstance(RunOutcomeMixin):
@@ -330,6 +414,32 @@ class FsmInstance(RunOutcomeMixin):
             finish=finish,
             seconds_exempt_states=seconds_exempt_states,
             resumable=resumable,
+        )
+
+    async def _resume(
+        self, context: RunContext, handle: str, message: str | None
+    ) -> RunResult:
+        """One leg of the open run *handle* (caller: ``aresume``): take it back with
+        ``API.resume`` after ``_drive``'s pre-start checks, read the log again under its lock,
+        check the folded ``fsm_id``, then drive it (D-026)."""
+
+        async def take_back(api: API) -> tuple[str, str | None]:
+            try:
+                _, state = await aoffload(api.resume, handle)
+            except LogLockedError as error:
+                raise held(handle) from error
+            if await aoffload(has_ended, api.event_log, handle):
+                with suppress(
+                    FSMError
+                ):  # given back untouched; `close` ends it otherwise
+                    api.detach(handle)
+                raise ExecutableError(f"run {handle!r} has ended")
+            if state.fsm_id != api.fsm_id:
+                raise _RunLost(handle)
+            return handle, None
+
+        return await self._drive(
+            context, take_back, resumable=True, resumed=True, message=message
         )
 
     def _open_inputs(
@@ -423,6 +533,8 @@ class FsmInstance(RunOutcomeMixin):
         finish: FinishSeam | None = None,
         seconds_exempt_states: Collection[str] = (),
         resumable: bool = False,
+        resumed: bool = False,
+        message: str | None = None,
     ) -> RunResult:
         """Open the run's ``API``, *start* its conversation, run the step loop, map the outcome.
 
@@ -431,9 +543,11 @@ class FsmInstance(RunOutcomeMixin):
         ``_outcome``, a spent budget, a set token or a provider failure a stop arm (with the
         conversation as handle once it exists), anything else propagates. With *resumable* the
         run's ``run/start`` is written right after the start (a failure there propagates before
-        the first step) and the run is HELD from then on. The ``finally`` is the one place the
-        conversation leaves: detached for a held suspension on a values log, else ``run/end``
-        for a held run and then ended, and the ``API`` closed (``_release``).
+        the first step) and the run is HELD from then on; a *resumed* leg's start took an open
+        run back (its ``run/start`` is in the log), and *message* is then one user turn before
+        the loop. The ``finally`` is the one place the conversation leaves: detached for a held
+        suspension on a values log, else ``run/end`` for a held run and then ended, and the
+        ``API`` closed (``_release``).
         """
         owner = self.executable
         identity = self._identity()
@@ -454,7 +568,7 @@ class FsmInstance(RunOutcomeMixin):
                 )
                 return outcome
             conversation_id, greeting = await start(api)
-            if resumable:
+            if resumable and not resumed:
                 # who asked: a parent run, else the host (never the message-source scope, whose
                 # one reader is the turn writer: D-012 of plan 3f4530d3)
                 source = MessageSource.RUN if context.parent else MessageSource.USER
@@ -468,7 +582,9 @@ class FsmInstance(RunOutcomeMixin):
                     source=source.value,
                     parent=context.parent,
                 )
-                held = True
+            held = resumable
+            if message is not None:
+                greeting = await _send(api, conversation_id, message)
             results = await api.arun_until_terminal(
                 conversation_id,
                 max_steps=context.max_steps or DEFAULT_EXECUTABLE_MAX_STEPS,
@@ -518,9 +634,13 @@ class FsmInstance(RunOutcomeMixin):
                 error=type(error).__name__,
             )
             return outcome
+        except _RunLost as lost:  # taken back, so held: closed with its run/end below
+            conversation_id, held = lost.handle, True
+            outcome = self._stopped(Status.FAILED, Reason.RUN_LOST, None, identity)
+            return outcome
         finally:
             if held and not detach:
-                _record_end(api, conversation_id, owner.id, identity, outcome)
+                record_end(api, conversation_id, owner.id, identity, outcome)
             _release(api, conversation_id, detach=detach)
             if owner.pins is not None:
                 owner.pins.unpin(owner)
@@ -548,36 +668,16 @@ def _before_step(
     return before
 
 
-def _record_end(
-    api: API | None,
-    conversation_id: str | None,
-    target: str,
-    identity: Identity,
-    outcome: RunResult | None,
-) -> None:
-    """Write the ``run/end`` of a held run that ends here (inline, best effort: never raises).
-
-    Contract: called from the ``finally`` of ``_drive`` only, before ``_release``. The status and
-    reason are the outcome's; with none, the error in flight decides: ``aborted/cancelled`` for a
-    cancel or an interrupt, ``failed`` with no reason for anything else.
-    """
-    if api is None or conversation_id is None:
-        return
-    if outcome is not None:
-        status, reason = outcome.status, outcome.reason
-    elif isinstance(sys.exc_info()[1], (asyncio.CancelledError, *_INTERRUPTS)):
-        status, reason = Status.ABORTED, Reason.CANCELLED
-    else:
-        status, reason = Status.FAILED, None
-    record_run_end(
-        api.event_log,
-        conversation_id,
-        target=target,
-        status=status.value,
-        reason=None if reason is None else reason.value,
-        template_identity=identity.template_identity,
-        instance_identity=identity.instance_identity,
-    )
+async def _send(api: API, conversation_id: str, message: str) -> str | None:
+    """The one user message of a resumed leg: a turn with source ``user`` (D-026), or nothing
+    for a conversation whose body has already ended (a run killed before its ``run/end``)."""
+    if api.has_conversation_ended(conversation_id):
+        logger.warning(
+            f"executable run: {conversation_id} has already ended, the message is not sent"
+        )
+        return None
+    with message_source(MessageSource.USER):
+        return await api.aconverse(message, conversation_id)
 
 
 def _release(
