@@ -309,7 +309,7 @@ class FsmBodyExecutable:
     # A leg changes its run in the log only once it HOLDS it (`API.resume` took the writer lock).
     # Before that a refusal raises `ExecutableError` and a stop of the leg's own context (a set
     # token, a spent ledger) returns `aborted/...`, both writing nothing: the run stays open. The
-    # one exception is a changed definition (template or instance identity): the run can never
+    # one exception is a changed BODY (the rebuilt instance identity, D-038): the run can never
     # continue here, so `close_lost` writes its `run/end` under its lock. Do NOT trust the first
     # read alone (a `run/end` found under the lock gives the run back with `detach`), do NOT go
     # on when the folded `fsm_id` is not the rebuilt one (`failed/run_lost`), and do NOT send the

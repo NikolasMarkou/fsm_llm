@@ -259,7 +259,7 @@ class Runner:
     # DECISION plan-2026-12-11T071623-9ee64bbc/D-034
     # ONE caller holds a run at a time (`busy`, set and cleared under the leaf lock): a take-back,
     # a leg or a probe. Another `notify` or `resume` of a held run raises (retry after it) and a
-    # broadcast skips it. Do NOT hand a notice to the API of a run another caller drives (its settle
+    # broadcast names it in its result (D-044). Do NOT hand a notice to the API of a run another caller drives (its settle
     # holds the root's settle mark, the leg's detach is then refused and closing that API ENDS the
     # conversation the notice was meant to wake), do NOT queue it in the Runner instead (a second
     # inbox, in memory: D-007 rejected it), do NOT read what a run waits for from `RunResult.detail`
