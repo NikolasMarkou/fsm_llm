@@ -94,16 +94,21 @@ _CORRELATION_MAX = 256
 _PENDING: Any = object()
 
 
+def _is_name(notice: object) -> bool:
+    """True for a notice name: an ASCII identifier of at most ``WAIT_NOTICE_MAX_LENGTH``."""
+    return (
+        isinstance(notice, str)
+        and len(notice) <= WAIT_NOTICE_MAX_LENGTH
+        and re.fullmatch(ASCII_IDENTIFIER_PATTERN, notice) is not None
+    )
+
+
 def notice_entry(
     notice: object, payload: object, correlation: object
 ) -> dict[str, Any]:
     """The inbox entry of a notice (the payload a JSON-safe copy); ``ValueError`` naming what
     ``notify`` refuses."""
-    if not (
-        isinstance(notice, str)
-        and len(notice) <= WAIT_NOTICE_MAX_LENGTH
-        and re.fullmatch(ASCII_IDENTIFIER_PATTERN, notice)
-    ):
+    if not _is_name(notice):
         raise ValueError(
             "notice must be an ASCII identifier of at most "
             f"{WAIT_NOTICE_MAX_LENGTH} characters"
@@ -178,20 +183,31 @@ async def _durable(api: _ApiSurface, root_id: str, entry: dict[str, Any]) -> Non
         entry["seq"] = seq  # only now may a settle take it
 
 
+# DECISION plan-2026-12-11T071623-9ee64bbc/D-037
+# A resume gives back what `notify` ACCEPTED as its line holds it: the blob is the REDACTED body (a
+# secret-looking value became `<redacted>`; the host's hook may lengthen or reshape it). Do NOT
+# re-apply the payload cap or the correlation shape here (every later resume of the run would fail
+# with `LogCorruptError`) and do NOT drop an accepted notice; refuse only what the log cannot give
+# back (a bad name, a missing blob, no reference). See decisions.md D-037.
 def rebuilt_inbox(log: EventLog, root_id: str) -> list[dict[str, Any]]:
-    """The notices a resume gives back (see the module docstring), checked as ``notify`` checks."""
+    """The notices a resume gives back (see the module docstring), as their lines hold them."""
     entries = []
     for send in undelivered_notices(log.read(root_id)):
         try:
             body = log.get_json(send["payload_ref"])
-            entry = notice_entry(
-                send.get("notice"), body["payload"], body["correlation"]
-            )
+            if not _is_name(send.get("notice")):
+                raise ValueError("a bad notice name")
+            entry = {
+                "notice": send["notice"],
+                "payload": body["payload"],
+                "correlation": body["correlation"],
+                "seq": send["seq"],
+            }
         except (KeyError, TypeError, ValueError, EventPayloadError):
             raise LogCorruptError(
                 f"notice/send event {send.get('seq')} cannot be given back to the inbox"
             ) from None
-        entries.append({**entry, "seq": send["seq"]})
+        entries.append(entry)
     return entries
 
 

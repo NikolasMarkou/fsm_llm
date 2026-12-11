@@ -2619,6 +2619,11 @@
       "delta": 1,
       "reason": "plan 9ee64bbc step 12 (D-034): the new Runner module carries one anchor, D-034, beside Runner._claim",
       "token": "plan-2026-12-11T071623-9ee64bbc/D-034"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 9ee64bbc D-037: the resume of a notice that notify accepted (new anchor in engine/api/notices.py)",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-037"
     }
   ]
 }

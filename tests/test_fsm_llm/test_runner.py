@@ -25,6 +25,7 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.constants import MAX_NOTICE_PAYLOAD_CHARS
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import ExecutableError
 from fsm_llm.engine.context import RunContext
@@ -284,23 +285,23 @@ class TestAPendingApproval:
             runner.close()
 
 
-class _SecondGetFails(ExecutableRegistry):
-    """A registry whose second ``get`` (the probe's, after the start's) raises once."""
+class _FirstTemplateLookupFails(ExecutableRegistry):
+    """A registry whose first ``get_by_template`` (the probe's, after the start's) raises once."""
 
-    gets = 0
+    lookups = 0
 
-    def get(self, id: str, version: str | None = None) -> Any:
-        self.gets += 1
-        if self.gets == 2:
+    def get_by_template(self, template_identity: str) -> Any:
+        self.lookups += 1
+        if self.lookups == 1:
             raise ExecutableError("served no more, for this one lookup")
-        return super().get(id, version)
+        return super().get_by_template(template_identity)
 
 
 def test_a_probe_that_raises_after_a_leg_leaves_the_result_standing(tmp_path):
     """The start's own result is returned and the run is indexed with no known notice (a
     broadcast cannot reach it); a targeted notice still wakes it. Kills: a probe error that
     escapes the start (the caller would lose a run that waits)."""
-    registry = _SecondGetFails()
+    registry = _FirstTemplateLookupFails()
     registry.add_document(_pay())
     with EventLog(tmp_path) as log:
         runner = _runner(registry, log)
@@ -522,6 +523,60 @@ class TestLoad:
             assert sorted(report["loaded"] + report["left"]) == sorted(handles)
             assert len(runner.publish("paid", {"receipt": "R"})) == 2
             assert runner.load()["loaded"] == report["left"]
+            runner.close()
+
+
+class TestWhatTheRunnerResumesWith:
+    """Review R1 and R2 (D-037, D-038): a run is resumed with the notice it was given and with
+    the executable it started on."""
+
+    def test_a_near_cap_notice_with_a_secret_looking_entry_does_not_poison_the_run(
+        self, tmp_path
+    ):
+        """The accepted notice is queued for a LATER wait; its redacted blob is longer than the
+        cap. Kills: a rebuilt inbox that checks the cap again (publish, resume and load of the
+        run then fail with ``LogCorruptError`` for ever)."""
+        payload: dict[str, Any] = {"password": "x", "pad": ""}
+        size = len(json.dumps(payload, separators=(",", ":")))
+        payload["pad"] = "a" * (MAX_NOTICE_PAYLOAD_CHARS - size)
+        with EventLog(tmp_path) as log:
+            runner = _runner(_registry(_pay()), log)
+            run = runner.start("pay")
+            assert runner.notify(run.handle, "later", payload) is None  # queued
+            woken = runner.publish("paid", {"receipt": "R"})
+            assert woken[run.handle].outputs == {
+                "receipt": "R"
+            }  # not a LogCorruptError
+            runner.close()
+
+    @pytest.mark.parametrize("entry", ["publish", "notify", "load"])
+    def test_a_newer_version_in_the_registry_does_not_close_the_runs_of_the_older_one(
+        self, entry, tmp_path
+    ):
+        """Version 2 of the document joins the registry while version 1 (still served) has an open
+        run. The run is resumed with the template its ``run/start`` logged, not the greatest
+        version of its id. Kills: ``registry.get(run.target)`` for every take-back (the run
+        closes ``failed/run_lost`` on the first publish, notify or load)."""
+        registry = _registry(_pay(version="1"))
+        with EventLog(tmp_path) as log:
+            first = _runner(registry, log)
+            started = first.start("pay")
+            handle = started.handle
+            registry.add_document(_pay(version="2", description="one version later"))
+            assert registry.get("pay").version == "2"
+            runner = first
+            if entry == "load":
+                first.close()
+                runner = _runner(registry, log)
+                assert runner.load()["loaded"] == [handle]
+            if entry == "notify":
+                done = runner.notify(handle, "paid", {"receipt": "R-1"})
+            else:
+                done = runner.publish("paid", {"receipt": "R-1"})[handle]
+            assert (done.status, done.outputs) == (Status.OK, {"receipt": "R-1"})
+            assert done.identity.template_identity == started.identity.template_identity
+            _, end = run_marks(log.read(handle))
+            assert end is not None and end["status"] == "ok"
             runner.close()
 
 

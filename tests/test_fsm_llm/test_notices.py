@@ -17,6 +17,7 @@ and ``test_async_cancel.py``; the producer, privacy and parity matrices hold the
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ import pytest
 
 from fsm_llm import API
 from fsm_llm.aio import run_sync
+from fsm_llm.constants import MAX_NOTICE_PAYLOAD_CHARS
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.core.definitions.executable import ExecutableError
@@ -68,6 +70,11 @@ def _api(log: EventLog | None, definition: dict[str, Any] | None = None) -> API:
         llm_interface=ScriptedLLM(default_response="r"),
         event_log=log,
     )
+
+
+def _compact(value: Any) -> str:
+    """The compact JSON of *value*, as ``notify`` measures a payload."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def _of(log: EventLog, cid: str, kind: EventType) -> list[dict[str, Any]]:
@@ -317,6 +324,56 @@ class TestTheInboxComesBack:
             assert [d["send_seq"] for d in _of(log, cid, EventType.NOTICE_DELIVER)] == [
                 send["seq"]
             ]
+            api.close()
+
+    @pytest.mark.parametrize(
+        "case", ["secret-looking entry at the cap", "lengthening hook"]
+    )
+    def test_a_notice_notify_accepted_always_comes_back_as_its_line_holds_it(
+        self, case: str, tmp_path: Path
+    ) -> None:
+        """Review R1 (D-037). What is on disk is the REDACTED body: a secret-looking entry of a
+        payload at the cap grows past it (``"x"`` becomes ``"<redacted>"``), and a host's hook may
+        lengthen or reshape the payload and the correlation. Such a notice was accepted, so the
+        run it waits in must still resume, with the notice in its inbox as the line holds it. Kills:
+        a rebuild that checks the cap or the correlation shape again (``LogCorruptError`` on every
+        resume of the run, for ever)."""
+        cap = MAX_NOTICE_PAYLOAD_CHARS
+        hook = None
+        if case == "lengthening hook":
+
+            def hook(kind: RedactionKind, value: Any) -> Any:
+                if kind is RedactionKind.DELTA and set(value) == {
+                    "payload",
+                    "correlation",
+                }:
+                    return {"payload": "p" * (cap + 50), "correlation": ["c"] * 300}
+                return value
+
+            payload: Any = {"receipt": "R"}
+        else:
+            payload = {"password": "x", "pad": ""}
+            payload["pad"] = "a" * (cap - len(_compact(payload)))
+            assert len(_compact(payload)) == cap
+        with EventLog(tmp_path, redact=hook) as log:
+            api = _api(log)
+            cid, _ = api.start_conversation()
+            api.notify(cid, "later", payload, correlation="A-1")  # accepted, queued
+            api.detach(cid)
+            api.close()
+        with EventLog(tmp_path) as log:
+            api = _api(log)
+            api.resume(cid)  # not LogCorruptError
+            (queued,) = api._inbox[cid]
+            assert queued["notice"] == "later"
+            if hook is None:
+                assert queued["payload"]["pad"] == payload["pad"]
+                assert (
+                    queued["payload"]["password"] != "x"
+                )  # the redacted body, as written
+            else:
+                assert len(queued["payload"]) == cap + 50
+                assert queued["correlation"] == ["c"] * 300
             api.close()
 
     def test_a_delivered_notice_does_not_come_back(self, tmp_path: Path) -> None:

@@ -48,7 +48,7 @@ from fsm_llm.runtime import EventLog, LogLockedError
 from fsm_llm.runtime.checkpoint import run_marks
 
 from .adapters import FsmBodyExecutable, _release
-from .protocol import refuse_resume
+from .protocol import Executable, ExecutableEvictedError, refuse_resume
 from .registry import ExecutableRegistry
 from .run_outcome import has_ended, held, taken
 
@@ -63,6 +63,7 @@ class _Run:
     """One open run of the index: its executable, why it waits and, for a notice, what for."""
 
     target: str
+    template: str | None = None  # the template identity its `run/start` logged
     reason: Reason | None = None
     wait: tuple[Any, dict[str, Any]] | None = None  # `notices.awaited`
     busy: bool = False  # a caller holds it
@@ -116,10 +117,11 @@ class Runner:
         try:
             result = await executable.arun(dict(inputs or {}), context=self._context)
         except BaseException:
-            self._started(executable.id, None)
+            self._started(executable.id, None, None)
             raise
         handle = result.handle if result.status is Status.RUNNING else None
-        run = self._started(executable.id, handle)
+        template = result.identity.template_identity if result.identity else None
+        run = self._started(executable.id, template, handle)
         if run is None or handle is None:
             return result
         return await self._hold(handle, run, self._index(handle, run, result))
@@ -213,7 +215,9 @@ class Runner:
                 if len(self._runs) + self._starting >= self._max_live:
                     report["left"].append(handle)
                     continue
-                run = self._runs[handle] = _Run(str(start.get("target")), busy=True)
+                run = self._runs[handle] = _Run(
+                    str(start.get("target")), start.get("template_identity"), busy=True
+                )
             try:
                 lost = await self._hold(handle, run, self._probe(handle, run))
             except Exception as error:  # e.g. no such executable now, or held elsewhere
@@ -261,13 +265,15 @@ class Runner:
             run.busy = True
         return run
 
-    def _started(self, target: str, handle: str | None) -> _Run | None:
+    def _started(
+        self, target: str, template: str | None, handle: str | None
+    ) -> _Run | None:
         """Turn a start's reservation into an index entry this caller holds, or give it back."""
         with self._lock:
             self._starting -= 1
             run = None
             if handle is not None and not self._closed:
-                run = self._runs[handle] = _Run(target, busy=True)
+                run = self._runs[handle] = _Run(target, template, busy=True)
         if run is None:
             self._close_if_idle()
         return run
@@ -298,13 +304,21 @@ class Runner:
         if idle and self._owns_log:
             self._log.close()
 
+    def _executable(self, run: _Run) -> Executable:
+        """The executable *run* started on: its logged template (current or retained), else the
+        greatest version of its id (``taken`` then lets the instance identity decide, D-038)."""
+        try:
+            return self._registry.get_by_template(run.template or "")
+        except ExecutableEvictedError:
+            return self._registry.get(run.target)
+
     async def _taken_api(
         self, handle: str, run: _Run, use: Callable[[API], Awaitable[T]]
     ) -> T | RunResult:
         """Take the held run back into an API of its own WITHOUT a step, ``use`` it, let it go:
         ``taken`` (a changed definition closes the run: its ``failed/run_lost`` is returned), then
         ``API.resume`` (``held`` for a lock held elsewhere); detached and closed on every path."""
-        executable = self._registry.get(run.target)
+        executable = self._executable(run)
         if not isinstance(executable, FsmBodyExecutable):
             refuse_resume(run.target, executable.kind)
         instance = await taken(executable, self._log, handle)
@@ -324,7 +338,7 @@ class Runner:
 
     async def _leg(self, handle: str, run: _Run, message: str | None) -> RunResult:
         """One ``aresume`` leg of the held run, indexed by its result."""
-        exe = self._registry.get(run.target)
+        exe = self._executable(run)
         result = await exe.aresume(handle, context=self._context, message=message)
         return await self._index(handle, run, result)
 
