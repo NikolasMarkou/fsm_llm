@@ -11,16 +11,16 @@ The pages in the table below are current guides for version 0.15.0, and each sta
 | `index.md` | The landing page of the site: what the library is, the install, a no-model example, where to go next |
 | `quickstart.md` | Install, the model setting, a first bot, a handler, streaming, sessions, an agent, a workflow, the reasoning engine |
 | `concepts.md` | Why and where it fits, how a turn works, what each subpackage adds, status, references |
-| `fsm_design.md` | How to design states, transitions, priorities, context, classification, `completion`, `synthesize`, `call` and `parallel` states |
-| `executables.md` | Executables: the envelope (header and body, the two identities, the caller-input rule, the `pattern` kind with its holes, variants, options, hooks and presets, the load sequence V1 to V5 and V7, `fsm-llm-validate`), running one (`RunContext` with its shared ledger and cooperative cancel per runner, the protocol, the FSM-body adapter), the registry (retention, aliases, namespaces), agents from pattern files and user directories, the built-in patterns and strategies, the workflow step and the known limits |
+| `fsm_design.md` | How to design states, transitions, priorities, context, classification, `completion`, `synthesize`, `call`, `parallel` and `wait` states (waiting for a notice) |
+| `executables.md` | Executables: the envelope (header and body, the two identities, the caller-input rule, the `pattern` kind with its holes, variants, options, hooks and presets, the load sequence V1 to V5 and V7, `fsm-llm-validate`), running one (`RunContext` with its shared ledger and cooperative cancel per runner, the protocol, the FSM-body adapter, a resumable run and `resume`, the `Runner`), the registry (retention, aliases, namespaces), agents from pattern files and user directories, the built-in patterns and strategies, the workflow step and the known limits |
 | `agents_in_fsm.md` | Roles per phase: the `roles` table and `State.role`, what a role means on a `conversation` and on a `call` state, the host `RoleCatalog`, the checks and refusals, the monitor and the builders, the role file, the frame-bound design that is not built, loadable examples |
-| `results_and_names.md` | The status and reason codes, `RunResult` and `Identity`, `NameRegistry`, the JSON patch applier, how the model is chosen |
+| `results_and_names.md` | The status and reason codes (the suspension reasons among them), `RunResult` and `Identity`, `NameRegistry`, the JSON patch applier, how the model is chosen |
 | `handlers.md` | The handler timings, `HandlerBuilder`, error modes, patterns |
 | `synthesis.md` | Runtime FSM synthesis: a model writes a procedure, gates judge it, an executor on the engine runs it |
 | `testing.md` | `fsm_llm.testing`: test doubles, the scripted user and the assertions, with runnable examples |
 | `api_reference.md` | The public API of the core and of every subpackage, hand written |
 | `cli.md` | Every console script and `python -m fsm_llm.reasoning`: options, exit codes, `--model`, `--env-file` |
-| `architecture.md` | The two-pass turn, the layers and the import contracts, the state kinds (the `call` state and its settle step included) and executors, the extension points |
+| `architecture.md` | The two-pass turn, the layers and the import contracts, the state kinds (the `call` and `wait` states and the settle step included) and executors, the run loop's stops, the `Runner`, the extension points |
 | `examples.md` | The runnable examples of the repository, by category |
 
 Beside them:

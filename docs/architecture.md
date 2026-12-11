@@ -37,7 +37,7 @@ from the log (see the `runtime` row of Package Layout and the Event Log section 
 
 ### API (`engine/api/`)
 
-User-facing entry point. Manages FSM definition processing, component wiring, conversation lifecycle, and FSM stacking. Every turn entry has an async twin (`aconverse`, `aadvance`, `astart_conversation`, `aconverse_stream`, `aadvance_stream`, `arun_until_terminal`, `arun_until_terminal_stream`): the turn is one `async def` body in the engine and the sync names (`converse`, `advance`, ...) are thin `run_sync` or `iterate_sync` wrappers over it, so a sync caller needs no event loop (`engine/api/turn_entries.py`, `engine/api/run.py`). `fork` and `resume` (`engine/api/forks.py`) rebuild a conversation tree from the event log; `max_steps` and `max_seconds` give the root and each pushed frame a lifetime turn budget.
+User-facing entry point. Manages FSM definition processing, component wiring, conversation lifecycle, and FSM stacking. Every turn entry has an async twin (`aconverse`, `aadvance`, `astart_conversation`, `aconverse_stream`, `aadvance_stream`, `arun_until_terminal`, `arun_until_terminal_stream`): the turn is one `async def` body in the engine and the sync names (`converse`, `advance`, ...) are thin `run_sync` or `iterate_sync` wrappers over it, so a sync caller needs no event loop (`engine/api/turn_entries.py`, `engine/api/run.py`). `fork` and `resume` (`engine/api/forks.py`) rebuild a conversation tree from the event log; `max_steps` and `max_seconds` give the root and each pushed frame a lifetime turn budget. A run can stop without ending: `get_suspension` names why, `notify` sends the notice a `wait` state takes (`engine/api/notices.py`) and `detach` lets go of a conversation so that its event log keeps the continuation (`engine/api/lifecycle.py`).
 
 ### FSMManager (`engine/fsm/`) + MessagePipeline (`engine/turn/`)
 
@@ -138,20 +138,25 @@ API.advance(conversation_id)
       → Pass 1 prompts in their no-message wording (bulk prompt built from the
         scoped, security-filtered context; fills unset keys only)
       → transition evaluation and Pass 2 exactly as for a message
-    → Return AdvanceResult(state_before, state_after, transition_outcome, response, ended)
+    → Return AdvanceResult(state_before, state_after, transition_outcome, response, ended,
+                           result, suspended)
 
 API.run_until_terminal(conversation_id, *, max_steps, max_seconds=None, before_step=None,
-                       seconds_exempt_states=())
-  → per round: ended? → waits on a record? → seconds budget → steps budget → before_step(n) → advance()
+                       seconds_exempt_states=(), dwell_steps=3)
+  → per round: ended? → waits on a record? → seconds budget → steps budget → dwell rule
+    → before_step(n) → advance()
   → an ended PUSHED FSM on top: a call state's child is popped by settle first; any other:
     before_step(n) once (not a step) so the hook can pop it;
     the run then continues on the parent, or returns if nothing was popped
   → RunBudgetExceededError when a budget is spent; a conversation closed mid-run ends it normally
   → before both budgets: a top that waits on a record of its own (a wait state's running
-    record) gets one settle (a queued notice is taken) and the run returns if it still waits,
-    the last AdvanceResult stamped suspended=awaiting_notice (get_suspension tells it after ())
+    record, or a call state whose approver answered pending) gets one settle (a queued notice
+    is taken, or the approver is asked once more) and the run returns if it still waits, the
+    last AdvanceResult stamped suspended=awaiting_notice or awaiting_approval
+    (get_suspension tells it after ())
   → after both budgets: dwell_steps (3 by default) rounds in a row with the top unchanged
-    return early, the last AdvanceResult stamped suspended=needs_user_input
+    return early, the last AdvanceResult stamped suspended=needs_user_input; a step taken on a
+    child that settle pops at its own budget does not count; dwell_steps=None turns it off
 ```
 
 This is how the agents, the reasoning engine and any program that drives an FSM by itself run a conversation: no synthetic user message is ever sent. The reasoning engine runs one orchestrator run whose `execute_reasoning` state is a `call` state: the engine pushes the chosen strategy FSM as a frame and pops it when it ends or spends its 30 steps. `advance_stream` and `run_until_terminal_stream` are the streaming forms (reply text only).
@@ -316,7 +321,7 @@ The library is one import package, `fsm_llm`, in `src/fsm_llm/`. Beneath the ext
 |---|---|---|
 | Subpackages | `monitor`, `eval`; `agents`, `synthesis`, `workflows`, `reasoning`; `testing` | One extra each, imported by name, never by `import fsm_llm` |
 | `simulation` | `fsm_llm.simulation` | The generic simulator: `Simulator`, the turn loop `play` and `Trial`, `write_scenarios`, `Roles` with the distinct-judge rule, and the statistics (`pass_rate`, `wilson_ci`). It sits above `engine` and below the consumers (`eval`, `synthesis`), imports no consumer, and `import fsm_llm` does not load it |
-| `engine` | `fsm_llm.engine` | `API` (`engine.api`), `FSMManager` (`engine.fsm`), the 2-pass `MessagePipeline` (`engine.turn`), the state-kind executors (`engine.kinds`), the host `RoleCatalog` (`engine.roles`), `Classifier`, the session store, the plain-FSM OKF handler (`engine.okf_bridge`), and, above the API, the run context (`engine.context`) and the executables (`engine.executables`), both loaded by name only |
+| `engine` | `fsm_llm.engine` | `API` (`engine.api`), `FSMManager` (`engine.fsm`), the 2-pass `MessagePipeline` (`engine.turn`), the state-kind executors (`engine.kinds`), the host `RoleCatalog` (`engine.roles`), `Classifier`, the session store, the plain-FSM OKF handler (`engine.okf_bridge`), and, above the API, the run context (`engine.context`) and the executables (`engine.executables`, with the `Runner`), both loaded by name only |
 | `handlers` | `fsm_llm.handlers` | The handler system, `HandlerBuilder`, `create_handler` |
 | `policy` | `fsm_llm.policy` | Approval types and the human-in-the-loop manager; imports `tools` and none of `context`, `okf`, `skills` (the contract `policy-imports-no-sibling-layer`: the row sits above the siblings, so only the contract keeps it off them) |
 | Independent siblings | `context`, `okf`, `skills`, `tools` | Context compaction and prompt builders (`context.layout`); Open Knowledge Format; Agent Skills; the tool registry and tool models |

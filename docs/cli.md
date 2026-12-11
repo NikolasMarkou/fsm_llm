@@ -630,7 +630,9 @@ fsm-llm-run --list --library DIR
   using; the same workflow took 881 s on a 27b in one run and was stopped at 900 s after two of its three
   steps in another, so raise `--max-seconds` for a workflow of several strategies on a 27b. A run that
   spends the budget ends `aborted` with the reason `budget_spent` (exit 1), and a prompt over the
-  30000 character cap of core ends it `failed` with `prompt_too_large`.
+  30000 character cap of core ends it `failed` with `prompt_too_large`. A body that waits for a
+  user message (three steps in a row that change nothing) ends `aborted` with `needs_user_input`
+  (exit 1): the command keeps no event log, so nothing resumes such a run.
 - Output: the status line (`id (kind): status (reason) in N s with MODEL`), then one `key: value` line
   per declared output and the answer. With `--json` stdout is exactly one JSON object (`id`, `kind`,
   `model`, `seconds`, then `status`, `reason`, `outputs`, `answer`, `detail`, `identity`, `handle`) and
