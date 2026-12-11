@@ -24,6 +24,10 @@ Interface contract (``api`` is an ``API``; the approver is ``API(approver=)``, a
   - stale: the conversation moved on during the ask (another turn started, the state, the stack
     or the record changed, or the inputs now resolve to another call): write NOTHING and run
     nothing; the next entry judges the state afresh and asks again if it must.
+  - pending (``awaiting``, plan 9ee64bbc D-033): the callback answered
+    ``Reason.AWAITING_APPROVAL`` (that member itself), judged after the same freshness checks:
+    run nothing; the record waits with no marker and the next entry asks again. A set cancel
+    token makes it ``cancelled`` instead.
 
   There is no ``await`` between the end of ``review`` and the ``started`` marker, and a call
   that needs no ask never suspends in ``review``.
@@ -121,12 +125,14 @@ class ApprovalGrant:
 
 @dataclass(frozen=True)
 class Review:
-    """The verdict of ``review``: run (``inputs``, ``gated``), refuse (``reason``) or stale."""
+    """The verdict of ``review``: run (``inputs``, ``gated``), refuse (``reason``), stale or
+    pending (``awaiting``)."""
 
     inputs: dict[str, Any] | None = None
     gated: bool = False
     reason: Reason | None = None
     stale: bool = False
+    awaiting: bool = False
 
     @staticmethod
     def run(inputs: dict[str, Any], *, gated: bool = False) -> Review:
@@ -139,6 +145,10 @@ class Review:
     @staticmethod
     def moved_on() -> Review:
         return Review(stale=True)
+
+    @staticmethod
+    def pending() -> Review:
+        return Review(awaiting=True)
 
 
 class _Refused(Exception):
@@ -159,11 +169,13 @@ def cancelled(api: _ApiSurface) -> bool:
 # Only the value `True` is a yes. Do NOT test truthiness: a "yes", a 1 or a dict is a denial.
 def _ask_sync(
     approver: Any, decide: bool, call: Any, context: dict[str, Any]
-) -> bool | None:
-    """On the worker: the policy when *decide* (``None``: no ask), then the callback; ``True`` only for a yes."""
+) -> bool | Reason | None:
+    """On the worker: the policy when *decide* (``None``: no ask), then the callback; ``True`` only
+    for a yes, the member ``Reason.AWAITING_APPROVAL`` itself for a pending answer."""
     if decide and not approver.requires_approval(call, context):
         return None
-    return bool(approver.request_approval(call, copy.deepcopy(context)) is True)
+    answer = approver.request_approval(call, copy.deepcopy(context))
+    return answer if answer is Reason.AWAITING_APPROVAL else answer is True
 
 
 async def _ask(
@@ -174,8 +186,9 @@ async def _ask(
     target: str,
     inputs: Mapping[str, Any],
     data: Mapping[str, Any],
-) -> bool | None:
-    """``None`` when the call needs no ask, else the answer; raises ``_Refused`` when nobody can decide."""
+) -> bool | Reason | None:
+    """``None`` when the call needs no ask, else the answer (``_ask_sync``); raises ``_Refused``
+    when nobody can decide."""
     policy = bool(approver.has_approval_policy)
     if not policy and not flagged:
         return None  # a callback without a policy gates the flagged tools only
@@ -231,6 +244,13 @@ def _fresh(
 # stack), do NOT treat a timeout, an exception or a non-bool answer as a yes, and do NOT add a
 # second place that decides approval (no handler, no context key, no `await_approval` state). See
 # decisions.md D-020.
+# DECISION plan-2026-12-11T071623-9ee64bbc/D-033
+# A callback may answer `Reason.AWAITING_APPROVAL` (the member itself): the decision is PENDING. It
+# is judged after the same freshness checks and is no yes: nothing runs, the record waits with no
+# marker, and the next entry asks the approver again through this one gate. Do NOT treat it as a yes
+# or test its truthiness, do NOT store or reuse an answer (a restart asks again), do NOT take an
+# answer from anything but the approver (a notice, the inbox, the event log, a user message or a
+# record key), and do NOT let it outrank a cancel. See decisions.md D-033.
 async def review(
     api: _ApiSurface,
     root_id: str,
@@ -272,7 +292,10 @@ async def review(
         again = call_inputs(config, fresh, copy_values=True)
         same = again is not None and chosen_target(config, fresh) == target
         return Review.run(again) if same and again is not None else Review.moved_on()
-    if not answer:
+    # not decided yet: no yes, and a cancel outranks it
+    if answer is Reason.AWAITING_APPROVAL:
+        return Review.refuse(Reason.CANCELLED) if cancelled(api) else Review.pending()
+    if answer is not True:
         return Review.refuse(Reason.APPROVAL_DENIED)
     if cancelled(api):
         return Review.refuse(Reason.CANCELLED)  # a cancel that landed during the ask

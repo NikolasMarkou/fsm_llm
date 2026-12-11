@@ -233,7 +233,8 @@ def reviewer_from_hitl(
     ``approve_procedure`` with ``digest`` and ``review`` (``request.text()``)
     parameters. Only the callback is used, never ``hitl``'s policy. No callback
     raises ``ApprovalDeniedError``, which ``obtain`` reports as
-    ``reviewer_error``.
+    ``reviewer_error``. Only ``True`` approves: a pending answer
+    (``Reason.AWAITING_APPROVAL``) is a no here, nothing asks it again.
     """
 
     def review(request: ProcedureApprovalRequest) -> bool:
@@ -241,7 +242,7 @@ def reviewer_from_hitl(
             tool_name="approve_procedure",
             parameters={"digest": request.digest, "review": request.text()},
         )
-        return hitl.request_approval(call, {})
+        return hitl.request_approval(call, {}) is True
 
     return review
 

@@ -2,7 +2,8 @@
 
 ``_run_rounds`` (``run.py``) asks both once per round (the D-029 and D-017 anchors there say where
 and why): ``settled_suspension``, before the budgets, returns the reason the top frame waits on a
-record of its own (a ``wait`` state's running record: ``Reason.AWAITING_NOTICE``); the dwell view
+record of its own (a ``wait`` state's running record: ``Reason.AWAITING_NOTICE``; a ``call``
+state's record whose approval is pending: ``Reason.AWAITING_APPROVAL``, D-033); the dwell view
 (``_DwellWatch``, a pure move out of ``run.py``, plan 9ee64bbc step 9, D-028) returns
 ``needs_user_input`` once the top of the stack stood still for ``dwell_steps`` steps in a row.
 
@@ -31,7 +32,8 @@ async def settled_suspension(api: _ApiSurface, conversation_id: str) -> Reason |
 
     Contract (caller: ``_run_rounds``, before the budgets): ``None`` at once when the top waits on
     no record of its own (``notices.suspension_of``); else one waiting-only ``settle`` (it can take
-    a queued notice, never pushes, so no greeting is lost; it wakes a busy holder), the top is asked
+    a queued notice or ask a pending approval's approver again, never pushes, so no greeting is
+    lost; it wakes a busy holder), the top is asked
     again, and a reason that still holds is returned after the API's run-context token (set:
     ``RunCancelledError``, a cancel outranks a suspension). No hook, no charge.
     """

@@ -358,7 +358,8 @@ class TurnEntriesMixin(_ApiSurface):
             ``AdvanceResult`` with the state before and after, the transition
             outcome, the reply (``None`` for a silent state) and ``ended``;
             ``suspended`` is ``Reason.AWAITING_NOTICE`` when the step left the
-            conversation waiting for a notice (``get_suspension``).
+            conversation waiting for a notice, ``Reason.AWAITING_APPROVAL`` when it
+            left a call waiting for its approver's answer (``get_suspension``).
 
         Raises:
             ValueError: unknown conversation ID.

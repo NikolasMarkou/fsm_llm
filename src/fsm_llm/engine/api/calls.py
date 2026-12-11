@@ -35,8 +35,9 @@ Interface contract:
   refused: the holder of the mark is told to look again before it lets go (``CallMarks.wake``,
   read and cleared in the same ``_stack_lock`` hold that releases the mark) and nothing is done
   here; the turn entries' END settle, ``notify`` and the run loop's probe pass it.
-  ``waiting_only`` applies only the record of a waiting top (a wait record): no pop, no push, no
-  tool, so no greeting can be lost (``notify`` and the probe).
+  ``waiting_only`` applies only the record of a waiting top (a wait record, or a primitive
+  record whose approval is pending: its approver is asked again and only a yes runs the tool,
+  D-033): no pop, no push, so no greeting can be lost (``notify`` and the probe).
 - Another settled kind (``synthesize``) is applied through its executor, and only when
   ``StateExecutor.serves_requests`` is set: ``aplan_push`` (a ``PushPlan``, the final record of
   a refusal, or ``None``), ``arefusal``, ``on_child_turn`` and ``aplan_pop`` (the one merge),
@@ -105,7 +106,7 @@ from fsm_llm.runtime.usage import watch_frame_signals, watch_provider_errors
 from .notices import settle_wait
 from .parallel_run import settle_parallel
 from .pop_outcome import _child_view, _outcome, _pushed_target
-from .primitive_run import settle_primitive
+from .primitive_run import awaits_approval, settle_primitive
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -284,11 +285,19 @@ async def _round(
     peek = api.fsm_manager.peek_turn(top.conversation_id)
     if peek is None or peek[1]:  # gone, or a turn is in flight: settle does not act
         return False
-    if waiting_only:  # the record of a waiting top only: never a pop, a push or a tool
+    if waiting_only:  # the record of a waiting top only: never a pop or a push
         state = _settled_state(top, peek[0])
-        if state is None or kind_of(state).name != "wait":
+        if state is not None and kind_of(state).name == "wait":
+            return await _try_push(api, root_id, frames, peek[0], greetings)
+        if state is None or state.call is None:
             return False
-        return await _try_push(api, root_id, frames, peek[0], greetings)
+        data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
+        if not awaits_approval(data.get(state.call.result_key), state.id):
+            return False
+        # a pending approval (D-033): its approver is asked again; only a yes runs the tool
+        return await settle_primitive(
+            api, root_id, frames, state, state.call, data, _refuse
+        )
     if len(frames) >= 2 and await _try_pop(api, root_id, frames, peek[0]):
         return True
     return await _try_push(api, root_id, frames, peek[0], greetings)

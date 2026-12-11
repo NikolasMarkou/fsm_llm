@@ -28,8 +28,11 @@ Interface contract (``api`` is an ``API``, ``root_id`` a root conversation id):
   leaves the inbox. A ``BaseException`` propagates with the record ``running`` and the notice
   queued.
 - ``suspension_of(api, conversation_id)``: ``Reason.AWAITING_NOTICE`` when the top frame is a wait
-  state with its own ``running`` record, else ``None``; reads through ``_stack_lock``,
-  ``peek_turn`` and ``copy_raw_context_data`` only, so it never waits for a turn.
+  state with its own ``running`` record, ``Reason.AWAITING_APPROVAL`` when it is a ``call`` state
+  whose own primitive record waits for its approver (``primitive_run.awaits_approval``, D-033),
+  else ``None``; reads through ``_stack_lock``, ``peek_turn`` and ``copy_raw_context_data``
+  only, so it never waits for a turn. ``notify`` settles only the first: a notice never asks an
+  approver, and nothing here answers one.
 - ``NoticesMixin``: ``notify``, ``anotify`` and ``get_suspension`` (their docstrings).
 """
 
@@ -63,7 +66,7 @@ from fsm_llm.runtime.checkpoint import undelivered_notices
 
 from .events import arecord_notice_send, record_notice_deliver
 from .primitive_approval import cancelled
-from .primitive_run import frame_is_top, returned
+from .primitive_run import awaits_approval, frame_is_top, returned
 from .surface import _ApiSurface
 
 if TYPE_CHECKING:
@@ -262,11 +265,18 @@ def suspension_of(api: _ApiSurface, conversation_id: str) -> Reason | None:
     top = frames[-1]
     peek = api.fsm_manager.peek_turn(top.conversation_id)
     state = top.fsm_definition.states.get(peek[0]) if peek else None
-    if state is None or kind_of(state).name != "wait" or state.wait is None:
+    if state is None:
+        return None
+    kind = kind_of(state).name
+    config = state.wait if kind == "wait" else state.call if kind == "call" else None
+    if config is None:
         return None
     data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
-    if is_running_in_mode(data.get(state.wait.result_key), state.id, WAIT_MODE):
+    record = data.get(config.result_key)
+    if kind == "wait" and is_running_in_mode(record, state.id, WAIT_MODE):
         return Reason.AWAITING_NOTICE
+    if kind == "call" and awaits_approval(record, state.id):
+        return Reason.AWAITING_APPROVAL
     return None
 
 
@@ -338,8 +348,10 @@ class NoticesMixin(_ApiSurface):
             )
         if logged:
             await _durable(self, conversation_id, entry)
-        if suspension_of(self, conversation_id) is None:
-            return  # nothing waits now: a later arrival or the end of a turn takes it
+        if suspension_of(self, conversation_id) is not Reason.AWAITING_NOTICE:
+            # nothing waits for a notice now (a pending approval is its approver's alone, D-033):
+            # a later arrival or the end of a turn takes it
+            return
         from .calls import settle  # here: `calls` imports this module (`settle_wait`)
 
         try:
@@ -354,8 +366,12 @@ class NoticesMixin(_ApiSurface):
         """Why the conversation waits on a record of its own, or ``None``.
 
         ``Reason.AWAITING_NOTICE`` while the top frame of its stack is a ``wait`` state with its
-        own ``running`` record (a run loop returns with it; ``notify`` wakes it). ``None`` when it
-        does not wait so: it runs, it ended, it was closed, or this ``API`` does not hold it.
+        own ``running`` record (a run loop returns with it; ``notify`` wakes it).
+        ``Reason.AWAITING_APPROVAL`` while it is a ``call`` state whose approver answered that
+        the decision is pending (its record ``running`` with ``awaiting: "approval"`` and no
+        ``started`` marker): the next entry asks the approver again, and nothing else answers
+        it. ``None`` when it does not wait so: it runs, it ended, it was closed, or this ``API``
+        does not hold it.
         ``needs_user_input`` is never returned: it is an observation of one run loop (the dwell
         rule, ``AdvanceResult.suspended``), never a stored state. Never waits for a turn.
         """

@@ -9,8 +9,8 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
 
 - ``settle_primitive(api, root_id, frames, state, config, data, refuse) -> bool``: applies such
   a record at the top frame. ``True`` when it ended the call with a FINAL record; ``False``
-  when the conversation moved on during an approval ask (nothing written, nothing run). In this
-  order:
+  when the conversation moved on during an approval ask (nothing written, nothing run) or the
+  answer is pending (step 3). In this order:
 
   1. A record that already carries ``started`` is one whose tool was started and whose end
      never landed (a cancel, a crash, a restore of a snapshot taken mid-run): the call ends
@@ -21,7 +21,10 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
      parameter schema ends the call with its reason and runs nothing.
   3. ``review`` (``primitive_approval.py``), the one approval gate, judges the call. A refusal
      ends it ``approval_required``, ``approval_denied`` or ``cancelled`` with no marker; a
-     granted call runs with ``gated=True`` on the inputs the grant was bound to.
+     granted call runs with ``gated=True`` on the inputs the grant was bound to. A PENDING
+     answer (plan 9ee64bbc D-033) runs nothing and returns ``False``: the record stays
+     ``running`` with ``awaiting: "approval"`` (written once) and no marker, so
+     ``awaits_approval`` and ``suspension_of`` read it, and the next entry asks again.
   4. The ``started`` marker is written (``update_context``: the record plus ``started: true``),
      the durable fact that the run began. There is no ``await`` between the marker and the
      start of the tool.
@@ -64,6 +67,7 @@ from fsm_llm.engine.kinds.call_records import (
     bounded_value,
     chosen_target,
     final_record,
+    is_running_in_mode,
 )
 from fsm_llm.engine.kinds.primitives import (
     needs_approval,
@@ -71,7 +75,7 @@ from fsm_llm.engine.kinds.primitives import (
     primitive_or_none,
     tool_source,
 )
-from fsm_llm.engine.kinds.targets import ResolvedPrimitive
+from fsm_llm.engine.kinds.targets import TARGET_MODE_PRIMITIVE, ResolvedPrimitive
 from fsm_llm.logging import logger
 from fsm_llm.runtime import to_jsonable
 
@@ -83,8 +87,10 @@ if TYPE_CHECKING:
     from .surface import _ApiSurface
 
 __all__ = [
+    "AWAITING",
     "PRIMITIVE_OUTPUT",
     "STARTED",
+    "awaits_approval",
     "failure_reason",
     "frame_is_top",
     "returned",
@@ -96,6 +102,22 @@ PRIMITIVE_OUTPUT = "value"
 
 #: The marker key of a record whose tool was started.
 STARTED = "started"
+
+#: The key a ``running`` record carries, with the value ``"approval"``, while its approver's
+#: answer is pending (D-033): a hint for ``suspension_of``, never an answer.
+AWAITING = "awaiting"
+_APPROVAL = "approval"
+
+
+def awaits_approval(record: Any, state_id: str) -> bool:
+    """Whether *record* is the state's own ``running`` primitive record whose approver answered
+    pending: ``awaiting: "approval"`` and no ``started`` marker. Never raises."""
+    return (
+        is_running_in_mode(record, state_id, TARGET_MODE_PRIMITIVE)
+        and record.get(AWAITING) == _APPROVAL
+        and record.get(STARTED) is None
+    )
+
 
 #: What ``settle`` calls to write the final record of a call it cannot run (``calls._refuse``).
 _Refuse = Callable[..., Awaitable[None]]
@@ -179,6 +201,11 @@ async def settle_primitive(
     )  # fmt: skip
     if verdict.stale:
         return False  # the world moved on during an ask: write nothing, run nothing
+    # pending (D-033): no marker, nothing runs, and the next entry asks again
+    if verdict.awaiting:
+        if record.get(AWAITING) != _APPROVAL:
+            api.update_context(root_id, {key: {**record, AWAITING: _APPROVAL}})
+        return False
     if verdict.reason is not None:
         return await end(verdict.reason)
     inputs = verdict.inputs  # a verdict that runs carries the inputs it was judged on

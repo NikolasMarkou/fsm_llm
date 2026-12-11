@@ -170,9 +170,10 @@ async def _run_rounds(
                 return
             continue
         # DECISION plan-2026-12-11T071623-9ee64bbc/D-029
-        # A top that waits on a record of its own (a wait state's running record) is asked HERE,
-        # every round, BEFORE both budgets: a waiting run spends nothing. It gets ONE settle that
-        # only applies that record (`settled_suspension`: a queued notice is taken, nothing is
+        # A top that waits on a record of its own (a wait state's running record, or a call
+        # state's pending approval, D-033) is asked HERE, every round, BEFORE both budgets: a
+        # waiting run spends nothing. It gets ONE settle that only applies that record
+        # (`settled_suspension`: a queued notice is taken or the approver asked again, nothing is
         # pushed, so no greeting is lost) and the run returns if it still waits, after the cancel
         # token of the API's run context. Do NOT decide it from `AdvanceResult` (D-027 above), do
         # NOT ask it after the budgets (a waiting run would raise RunBudgetExceededError), do NOT
@@ -424,7 +425,9 @@ class RunMixin(_ApiSurface):
             last result carries ``suspended``: ``Reason.NEEDS_USER_INPUT`` when
             ``dwell_steps`` stopped the run, ``Reason.AWAITING_NOTICE`` when the
             top waits on a ``wait`` record that one settle (before the budgets)
-            did not end. A caller reads ``results[-1].suspended``,
+            did not end, ``Reason.AWAITING_APPROVAL`` when the approver of the
+            top's ``call`` answered pending again on that settle (D-033: it is
+            asked again at the next entry). A caller reads ``results[-1].suspended``,
             ``get_suspension`` (also after ``()``) or ``has_conversation_ended``.
 
         Raises:

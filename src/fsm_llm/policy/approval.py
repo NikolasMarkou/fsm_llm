@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.tools import ToolCall
 
@@ -27,7 +28,8 @@ class ApprovalRequest(BaseModel):
 
 
 # Type aliases
-ApprovalCallback = Callable[[ApprovalRequest], bool]
+#: ``True`` is the one yes; ``Reason.AWAITING_APPROVAL`` (the member) is a pending answer, no yes.
+ApprovalCallback = Callable[[ApprovalRequest], bool | Reason]
 ApprovalPolicy = Callable[[ToolCall, dict[str, Any]], bool]
 
 

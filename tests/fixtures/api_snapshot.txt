@@ -1162,7 +1162,7 @@ fsm_llm.agents.AgentServer class
   def run(self, **kwargs: Any) -> None
 fsm_llm.agents.AgentTimeoutError class(AgentError)
   def __init__(self, timeout_seconds: float)
-fsm_llm.agents.ApprovalCallback alias Callable[[ApprovalRequest], bool]
+fsm_llm.agents.ApprovalCallback alias Callable[[ApprovalRequest], bool | Reason]
 fsm_llm.agents.ApprovalDeniedError class(AgentError)
   def __init__(self, action_description: str)
 fsm_llm.agents.ApprovalPolicy alias Callable[[ToolCall, dict[str, Any]], bool]
@@ -1233,7 +1233,7 @@ fsm_llm.agents.HumanInTheLoop class
   def escalate(self, reason: str, context: dict[str, Any]) -> None
   property has_approval_callback
   property has_approval_policy
-  def request_approval(self, tool_call: ToolCall, context: dict[str, Any]) -> bool
+  def request_approval(self, tool_call: ToolCall, context: dict[str, Any]) -> bool | Reason
   def requires_approval(self, tool_call: ToolCall, context: dict[str, Any]) -> bool
   def should_escalate_on_confidence(self, confidence: float) -> bool
 fsm_llm.agents.MCPToolProvider class

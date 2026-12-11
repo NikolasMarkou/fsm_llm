@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
+from fsm_llm.core.codes import Reason
 from fsm_llm.core.tool_observer import begin_approval, end_approval
 from fsm_llm.logging import logger
 from fsm_llm.tools import (
@@ -67,7 +68,8 @@ class HumanInTheLoop:
         :param approval_policy: Function that decides if a tool call needs approval.
             Receives (tool_call, context) and returns True if approval is needed.
         :param approval_callback: Function that requests approval from a human.
-            Receives ApprovalRequest and returns True if approved.
+            Receives ApprovalRequest and returns True if approved, or
+            ``Reason.AWAITING_APPROVAL`` while the answer is pending (asked again later).
         :param on_escalation: Callback when the agent escalates to a human.
         :param confidence_threshold: Escalate if agent confidence falls below this.
         :param approval_timeout: Max seconds to wait for approval. None = no limit.
@@ -95,11 +97,15 @@ class HumanInTheLoop:
         self,
         tool_call: ToolCall,
         context: dict[str, Any],
-    ) -> bool:
+    ) -> bool | Reason:
         """
         Request approval from a human.
 
         Returns True if approved, False if denied (a timeout counts as denied).
+        A callback that answers ``Reason.AWAITING_APPROVAL`` (that member itself, not its
+        string) says the decision is PENDING: the member is returned as given and recorded as
+        ``pending``; it is no yes (the engine asks again at a later entry,
+        ``engine/api/primitive_approval.py``).
         Raises ``ApprovalDeniedError`` if no callback is set.
         """
         logger.info(
@@ -173,12 +179,15 @@ class HumanInTheLoop:
                 handle, approved=False, reason="error", error_type=type(exc).__name__
             )
             raise
-        reason = reason or ("approved" if approved is True else "denied")
+        pending = approved is Reason.AWAITING_APPROVAL
+        reason = reason or (
+            "approved" if approved is True else "pending" if pending else "denied"
+        )
         end_approval(handle, approved=approved is True, reason=reason)
 
         logger.info(
             LogMessages.APPROVAL_RESULT.format(
-                result="APPROVED" if approved else "DENIED",
+                result="PENDING" if pending else "APPROVED" if approved else "DENIED",
                 action=f"{tool_call.tool_name}",
             )
         )

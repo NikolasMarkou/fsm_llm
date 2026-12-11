@@ -2609,6 +2609,11 @@
       "delta": 1,
       "reason": "step 10 plan 9ee64bbc D-032: one new anchor token in engine/api/notices.py (_durable, the durable notice path and the deliver after the record); the manifest gets one line",
       "token": "plan-2026-12-11T071623-9ee64bbc/D-032"
+    },
+    {
+      "delta": 1,
+      "reason": "plan-2026-12-11T071623-9ee64bbc/D-033: new anchor in engine/api/primitive_approval.py (a pending approval answer is no yes, the next entry asks again)",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-033"
     }
   ]
 }
