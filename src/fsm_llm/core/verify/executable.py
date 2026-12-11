@@ -297,8 +297,8 @@ def _arrival_key_problems(
 
 
 def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
-    """V7: the persona, roles, model settings, regex patterns, synthesize states, `origin` and
-    the `set` and `clear` keys of a body."""
+    """V7: the persona, roles, model settings, regex patterns, synthesize, parallel and wait
+    states, `origin` and the `set` and `clear` keys of a body."""
     problems: list[str] = []
     if fsm.get("persona") is not None:
         problems.append("body.fsm sets a persona: a model may not")
@@ -336,6 +336,12 @@ def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
         # let it through for allow-listed targets as a `call` state is: a fan-out is not judged.
         if "parallel" in state:
             problems.append(f"{where} is a parallel state: a model may not write one")
+        # DECISION plan-2026-12-11T071623-9ee64bbc/D-027
+        # a model never writes `wait` (G5: `kind_call.wait_raw_declared_targets`); refused by
+        # presence, whatever it holds. Do NOT judge its notice or keys instead: no rule says which
+        # notices a model may wait for or what a notice may write.
+        if "wait" in state:
+            problems.append(f"{where} is a wait state: a model may not write one")
         for entry in (
             e
             for e in _items(state.get("classification_extractions"))

@@ -70,7 +70,7 @@ _TABLE: dict[str, dict[str, str]] = {
         "4.2": "synthesize",
         "4.3": "call",
         "4.4": "role",
-        "5.0": "set clear say result origin llm parallel",
+        "5.0": "set clear say result origin llm parallel wait",
     },
     "StateResult": {"5.0": "status reason"},
     "Transition": {
@@ -122,6 +122,10 @@ _TABLE: dict[str, dict[str, str]] = {
     "ParallelMap": {"5.0": "target choose inputs over"},
     "ParallelStateConfig": {
         "5.0": "branches map max_concurrency returns on_failure result_key"
+    },
+    # `wait` is a 5.0 field (unreleased, so no `fsm_id` moves) and its model is 5.0 whole.
+    "WaitStateConfig": {
+        "5.0": "notice correlation_key returns on_failure result_key",
     },
     "Role": {
         "4.4": "persona instructions model tools approval context_scope max_seconds",

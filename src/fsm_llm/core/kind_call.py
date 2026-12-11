@@ -1,4 +1,4 @@
-"""The rules the result-key kinds share, and the home of the ``call`` and ``parallel`` kinds' hooks.
+"""The rules the result-key kinds share, and the home of the ``call``, ``parallel`` and ``wait`` kinds' hooks.
 
 A leaf core module like ``state_kinds`` (standard library only, never imports a
 ``fsm_llm`` module, never logs): ``state_kinds`` imports it, so it can import nothing back
@@ -9,7 +9,7 @@ Interface contract:
 - ``check_result_edges(definition, state, evaluator, logic_keys, *, kind, producer, outcome,
   result_key, on_failure, inputs, return_names, return_entry, samples, owned)``: the
   loader's cross-state edge rule of a kind whose driver writes ``context[result_key]``
-  after the state was entered (``synthesize`` and ``call``). Returns a message (without the
+  after the state was entered (``synthesize``, ``call``, ``parallel`` and ``wait``). Returns a message (without the
   ``State '<id>':`` prefix) or ``None``. *definition* and *state* are read by ``getattr``;
   *evaluator* is the real ``TransitionEvaluator`` (``transition_passes`` and
   ``winning_targets``) and *logic_keys* is ``definitions.logic_referenced_keys`` (handed
@@ -47,6 +47,14 @@ Interface contract:
   services)``: the raw twins the validator reads (the result key a call state writes, and
   its warnings). Never raise on a raw dict (a malformed value is the loader's refusal to
   report) and never stricter than the loader.
+- ``WAIT_SAMPLES``, ``wait_check_definition(definition, state, evaluator, logic_keys, owned)``,
+  ``wait_read_keys(state)``, ``wait_raw_result_key(state, services)`` and
+  ``wait_raw_declared_targets(state)``: the hooks of the ``wait`` kind. The samples are shaped as
+  the engine writes the record (``status``, ``reason`` when set, ``mode`` ``wait``; wire values
+  pinned by ``test_codes``); the edge rule is ``check_result_edges`` in the wait wording, with
+  the correlation key as the one key the state takes; the read keys are the correlation key
+  alone; the raw targets are ONE ``None`` entry for every raw wait state (a wait names no
+  executable, but gate G5 reads "names a target" as "refuse the state"), never raising.
 """
 
 from __future__ import annotations
@@ -67,6 +75,11 @@ __all__ = [
     "parallel_raw_declared_targets",
     "parallel_raw_result_key",
     "parallel_read_keys",
+    "WAIT_SAMPLES",
+    "wait_check_definition",
+    "wait_raw_declared_targets",
+    "wait_raw_result_key",
+    "wait_read_keys",
 ]
 
 _RUNNING = "running"
@@ -401,6 +414,72 @@ def parallel_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ..
         )
     ]
     return tuple(names) or (None,)
+
+
+# The `wait` kind (plan 9ee64bbc D-009, D-027) shares the edge rule above. The samples are shaped
+# as the engine writes its record (`mode` "wait"; a failure the payload cannot fill, a cancel).
+WAIT_SAMPLES: tuple[tuple[str, dict[str, Any] | None], ...] = (
+    ("absent", None),
+    ("running", {"status": "running", "mode": "wait"}),
+    (
+        "failed",
+        {"status": "failed", "reason": "return_keys_missing", "mode": "wait"},
+    ),
+    ("aborted", {"status": "aborted", "reason": "cancelled", "mode": "wait"}),
+)
+
+
+def wait_check_definition(
+    definition: Any,
+    state: Any,
+    evaluator: Any,
+    logic_keys: Callable[[Any], set[str]],
+    owned: Callable[[], Mapping[str, str]],
+) -> str | None:
+    """Cross-state rules of a wait state: ``check_result_edges`` in the wait wording (its
+    correlation key is a key it takes, so it may not be a result key of the definition)."""
+    config = state.wait
+    return check_result_edges(
+        definition,
+        state,
+        evaluator,
+        logic_keys,
+        kind="wait",
+        producer="the notice",
+        outcome="the wait",
+        result_key=config.result_key,
+        on_failure=config.on_failure,
+        inputs=wait_read_keys(state),
+        return_names=tuple(config.returns),
+        return_entry="returns",
+        samples=WAIT_SAMPLES,
+        owned=owned,
+    )
+
+
+def wait_read_keys(state: Any) -> tuple[str, ...]:
+    """The keys a wait state reads: its correlation key, when it declares one."""
+    key = state.wait.correlation_key
+    return () if key is None else (key,)
+
+
+def wait_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
+    """The result key of a RAW wait state (the default when absent or not a string)."""
+    key = state["wait"].get("result_key")
+    return key if isinstance(key, str) and key else services.default_wait_result_key
+
+
+# DECISION plan-2026-12-11T071623-9ee64bbc/D-027
+# A model never writes a `wait` state. A wait names no executable, but gate G5 refuses a state
+# only through this hook ("names a target", `call-state`, as for `parallel`), so it answers ONE
+# unreadable entry whatever the shape, and V7 refuses the key outright
+# (`core/verify/executable.py`). Do NOT return `()` because a wait names no target (G5 would let
+# the state through), do NOT return the notice name as a target (a notice is no executable id
+# and would then be judged against the executables allow-list), and do NOT add a field to
+# `synthesis/policy.py` (within 50 lines of the module cap).
+def wait_raw_declared_targets(state: dict[str, Any]) -> tuple[str | None, ...]:
+    """One unreadable target for every RAW wait state (see the module contract)."""
+    return (None,)
 
 
 def _declared_names(state: Any) -> set[str]:

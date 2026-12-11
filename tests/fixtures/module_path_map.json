@@ -1044,6 +1044,7 @@
     "fsm_llm.core.definitions.legacy",
     "fsm_llm.core.definitions.patch",
     "fsm_llm.core.definitions.role",
+    "fsm_llm.core.definitions.wait",
     "fsm_llm.core.design_library",
     "fsm_llm.core.executable_library",
     "fsm_llm.core.expressions",

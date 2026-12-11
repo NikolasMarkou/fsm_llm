@@ -163,8 +163,9 @@ def _require_state_executors(
     state whose kind has ``KindSpec.requires_executor`` set, asks ``executor_for``, the one
     lookup rule, which raises ``MissingExecutorError`` naming the state id, the kind and the
     remedy when neither the map nor the module table holds an executor of the kind. Returns
-    ``None`` otherwise; ``synthesize`` is the one built-in kind that sets the flag, so a bare
-    ``API`` refuses a definition holding a synthesize state.
+    ``None`` otherwise; ``synthesize`` and ``wait`` are the built-in kinds that set the flag, so
+    an ``API`` with no executor of such a kind refuses a definition holding a state of it (a bare
+    ``API`` always refuses a synthesize state: the module table holds no executor of it).
     Checked once per definition (construction, push, the frames of fork and resume) beside
     ``_require_classifier_interface``, instead of failing at the first turn; a bare
     ``FSMManager`` has no such site and fails at its first Pass 1 through ``executor_for``.

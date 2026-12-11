@@ -1052,6 +1052,11 @@ def _maximal_fsm_data():
                         "description": "Fallback to the fan-out over a list.",
                         "priority": 980,
                     },
+                    {
+                        "target_state": "wait_turn",
+                        "description": "Fallback to the wait for a notice.",
+                        "priority": 990,
+                    },
                 ],
                 "field_extractions": [
                     {
@@ -1251,6 +1256,38 @@ def _maximal_fsm_data():
                     }
                 ],
             },
+            # A wait state (plan 9ee64bbc step 8): anchors WaitStateConfig.
+            "wait_turn": {
+                "id": "wait_turn",
+                "description": "A wait state.",
+                "purpose": "Wait for a notice from outside.",
+                "response_instructions": "",
+                "wait": {
+                    "notice": "payment_done",
+                    "correlation_key": "name",
+                    "returns": {"receipt": "value.receipt"},
+                    "on_failure": "done",
+                    "result_key": "wait_turn_result",
+                },
+                "transitions": [
+                    {
+                        "target_state": "done",
+                        "description": "Finish once the notice was taken.",
+                        "conditions": [
+                            {
+                                "description": "A result exists.",
+                                "requires_context_keys": ["wait_turn_result"],
+                                "logic": {
+                                    "in": [
+                                        {"var": "wait_turn_result.status"},
+                                        ["ok", "failed", "aborted"],
+                                    ]
+                                },
+                            }
+                        ],
+                    }
+                ],
+            },
             "done": {
                 "id": "done",
                 "description": "The terminal state.",
@@ -1298,6 +1335,7 @@ _MODEL_ANCHORS = {
     "ParallelStateConfig": ("states", "fan_turn", "parallel"),
     "CallApplication": ("states", "fan_turn", "parallel", "branches", 0),
     "ParallelMap": ("states", "map_turn", "parallel", "map"),
+    "WaitStateConfig": ("states", "wait_turn", "wait"),
     "Role": ("roles", "speaker"),
     "StateResult": ("states", "done", "result"),
 }
@@ -1444,6 +1482,20 @@ _VALIDATOR_VIOLATIONS = {
     ("ParallelStateConfig", "_validate_config"): (
         ("states", "fan_turn", "parallel", "result_key"),
         "fan_hits",
+    ),
+    # Plan 9ee64bbc step 8: the wait config refuses a non-public correlation key, an internal
+    # return key (no transcript exception) and a result key that is its correlation key.
+    ("WaitStateConfig", "_validate_correlation_key"): (
+        ("states", "wait_turn", "wait", "correlation_key"),
+        "_internal_only",
+    ),
+    ("WaitStateConfig", "_validate_returns"): (
+        ("states", "wait_turn", "wait", "returns"),
+        {"_internal_only": "value"},
+    ),
+    ("WaitStateConfig", "_validate_config"): (
+        ("states", "wait_turn", "wait", "result_key"),
+        "name",
     ),
     ("TransitionCondition", "_validate_logic"): (
         ("states", "start", "transitions", 0, "conditions", 0, "logic"),

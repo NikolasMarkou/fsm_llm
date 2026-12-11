@@ -475,6 +475,7 @@ fsm_llm.State class(BaseModel)
   field synthesize: SynthesizeConfig | None = None
   field call: CallStateConfig | None = None
   field parallel: ParallelStateConfig | None = None
+  field wait: WaitStateConfig | None = None
   field role: str | None = None
   field set: dict[str, Any] | None = None
   field clear: list[str] | None = None

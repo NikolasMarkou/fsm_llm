@@ -377,6 +377,27 @@ class TestAgainstThePinnedVocabularies:
                 if "reason" in sample:
                     assert Reason.from_string(sample["reason"]) in Reason
 
+    def test_wait_samples_use_status_and_reason_values(self):
+        """The wait samples live in the `kind_call` leaf too (plan 9ee64bbc step 8): every
+        status and reason string is a member of the enums, the failed and aborted ones are the
+        failure statuses the loader's rule tests, and each is a record of the `wait` mode."""
+        from fsm_llm.core.kind_call import WAIT_SAMPLES
+
+        assert [label for label, _ in WAIT_SAMPLES] == [
+            "absent",
+            "running",
+            "failed",
+            "aborted",
+        ]
+        statuses = []
+        for _, sample in WAIT_SAMPLES:
+            if sample is not None:
+                statuses.append(Status.from_string(sample["status"]))
+                assert sample["mode"] == "wait"
+                if "reason" in sample:
+                    assert Reason.from_string(sample["reason"]) in Reason
+        assert statuses == [Status.RUNNING, Status.FAILED, Status.ABORTED]
+
 
 class TestStatusOfStopReason:
     _EXPECTED: ClassVar[dict] = {

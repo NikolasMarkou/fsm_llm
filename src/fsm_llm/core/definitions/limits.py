@@ -55,6 +55,11 @@ PARALLEL_MAX_BRANCHES = 64
 #: The name under which the ``inputs`` expressions of a ``parallel`` ``map`` read the current item.
 PARALLEL_ITEM_NAME = "item"
 
+#: ``WaitStateConfig`` default result key and the longest notice name (an ASCII identifier) a
+#: ``wait`` state waits for; here, not in ``constants.py`` (pinned), like the call and parallel ones.
+DEFAULT_WAIT_RESULT_KEY = "wait_result"
+WAIT_NOTICE_MAX_LENGTH = 64
+
 #: The caps of the arrival fields of a state (schema 5.0): most keys one ``set`` or ``clear``
 #: holds, longest ``say`` text (the cap of ``response_instructions``) and longest ``origin``;
 #: here, not in ``constants.py`` (pinned), like the synthesis and call ones.

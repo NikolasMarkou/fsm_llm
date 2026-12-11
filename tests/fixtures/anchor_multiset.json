@@ -2594,6 +2594,11 @@
       "delta": 1,
       "reason": "step 7 plan 9ee64bbc D-026: one new anchor token in engine/executables/adapters.py (FsmBodyExecutable.aresume, the rules of a resume leg); the manifest gets one line",
       "token": "plan-2026-12-11T071623-9ee64bbc/D-026"
+    },
+    {
+      "delta": 4,
+      "reason": "step 8 plan 9ee64bbc D-027: four new anchor tokens of the wait form in core, core/definitions/wait.py (WaitStateConfig returns), core/kind_call.py (wait_raw_declared_targets), core/state_kinds.py (KindSpec WAIT) and core/verify/executable.py (V7); the manifest gets one line",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-027"
     }
   ]
 }

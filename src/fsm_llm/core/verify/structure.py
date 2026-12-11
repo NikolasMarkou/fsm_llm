@@ -14,6 +14,7 @@ from fsm_llm.core.definitions import (
     DEFAULT_CALL_RESULT_KEY,
     DEFAULT_PARALLEL_RESULT_KEY,
     DEFAULT_SYNTHESIS_RESULT_KEY,
+    DEFAULT_WAIT_RESULT_KEY,
     ClassificationExtractionConfig,
     CompletionResponse,
     FieldExtractionConfig,
@@ -48,6 +49,7 @@ _RESULT_WRITERS = {
     "synthesize": "the synthesize executor",
     "call": "the call executor",
     "parallel": "the parallel executor",
+    "wait": "the wait executor",
 }
 
 
@@ -325,6 +327,7 @@ class StructureMixin:
             default_synthesis_result_key=DEFAULT_SYNTHESIS_RESULT_KEY,
             default_call_result_key=DEFAULT_CALL_RESULT_KEY,
             default_parallel_result_key=DEFAULT_PARALLEL_RESULT_KEY,
+            default_wait_result_key=DEFAULT_WAIT_RESULT_KEY,
         )
         result_keys: dict[str, str] = {}
         for state_id, state in self.states.items():

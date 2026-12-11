@@ -1,11 +1,13 @@
 """The state kinds: which kinds of state exist and the rules each kind owns.
 
-A state is one of five kinds: ``conversation`` (the default: field, bulk and classification
+A state is one of six kinds: ``conversation`` (the default: field, bulk and classification
 extraction, then a reply), ``llm`` (Pass 1 is one model completion over a consumer-owned
 transcript), ``synthesize`` (an executor outside core obtains a compiled procedure and the
 engine runs it as a child; an engine without that executor refuses the state), ``call``
-(the engine runs one target and merges its outputs) and ``parallel`` (the engine applies several
-tools at once and joins them in one record). The rules of a kind live in its spec,
+(the engine runs one target and merges its outputs), ``parallel`` (the engine applies several
+tools at once and joins them in one record) and ``wait`` (the run waits for a notice from
+outside and records it; an engine without an executor of the kind refuses the state). The
+rules of a kind live in its spec,
 once: the loader, the analyses, the dry-run gate and the engine read the spec and never
 test ``state.llm`` or ``state.synthesize`` themselves (an AST test bans it).
 
@@ -52,11 +54,13 @@ Interface contract:
     ``result_names`` (the result keys of the whole definition: classification may write a
     listed ``handler_only`` key, never a result key; ``None`` closes classification by
     ``handler_only`` too); the state's own ``result_key``; the keys of its ``set``
-    (handler-only or not); and, for ``call``, the parent keys of its ``returns``.
+    (handler-only or not); and, for ``call``, ``parallel`` and ``wait``, the parent keys of its
+    ``returns``.
   - ``read_keys(state)``: the keys the state READS on arrival, in order (``call``: those its
-    ``inputs`` read, then its ``choose`` key). Gate G3 finds each declared on every path to
-    the state (``undeclared-input``); a read is not a write. Empty for ``synthesize`` too:
-    G3 does not judge its ``inputs`` (the executor checks them at run time).
+    ``inputs`` read, then its ``choose`` key; ``wait``: its ``correlation_key``). Gate G3 finds
+    each declared on every path to the state (``undeclared-input``); a read is not a write.
+    Empty for ``synthesize`` too: G3 does not judge its ``inputs`` (the executor checks them
+    at run time).
   - ``sample_results(state)``: ``((label, result), ...)`` the loader runs the state's edges
     on, ``None`` for "no result yet", shaped as the kind writes its result key. Empty for a
     kind with none.
@@ -88,23 +92,26 @@ Interface contract:
   - ``raw_declared_targets(state_dict)``: the executable ids a RAW config names as targets
     (``call``: ``target``, every ``choose.targets`` entry, ``choose.fallback``), ``None`` for
     an unreadable one. V7 requires each on ``allow["executables"]`` and
-    ``requires.executables``; gate G5 refuses a state of a kind that names any. Never raises.
+    ``requires.executables``; gate G5 refuses a state of a kind that names any, so the
+    ``parallel`` and ``wait`` hooks never answer an empty tuple (``wait`` answers one ``None``:
+    it names no executable). Never raises.
   - ``supported_in_procedure``: ``False`` when a stored procedure may not hold the kind
     (refused with ``completion_unsupported``).
   - ``requires_executor``: ``True`` when the kind may not run as ``conversation``: an engine
     with no executor of the kind refuses the definition with ``MissingExecutorError``
-    (``executor_for`` is the one rule). Only ``synthesize``.
+    (``executor_for`` is the one rule). ``synthesize`` and ``wait``.
   - ``requires_targets``: ``True`` when the state names its target by id: an engine with no
     ``TargetResolver`` (``API(targets=)``) refuses the definition with
     ``MissingExecutorError``. Only ``call``.
   - ``role_fields``: the ``Role`` fields a state of the kind takes; empty means a role is
     refused at load (``definitions.role.role_problem``). ``conversation``: ``persona``,
     ``instructions``, ``model``, ``context_scope``. ``call``: ``persona``, ``instructions``,
-    ``model``, ``tools``, ``approval``, ``max_seconds``. ``llm`` and ``synthesize``: none.
+    ``model``, ``tools``, ``approval``, ``max_seconds``. ``llm``, ``synthesize``, ``parallel``
+    and ``wait``: none.
 
 - ``RawLintServices``: the facts the raw lint needs and this leaf may not import: the reply
-  kinds of a completion, the default result keys of the three kinds that have one and the
-  reader of the string literals of a JsonLogic node. ``validator`` builds it.
+  kinds of a completion, the default result keys of the kinds that have one and the reader of
+  the string literals of a JsonLogic node. ``validator`` builds it.
 - ``raw_kinds(state_dict)``: the specs a raw state dict holds a config for, in registry
   order.
 - ``state_problem(state)``: the one State-level refusal: for every kind whose config the
@@ -134,6 +141,7 @@ from typing import Any, TypeVar
 from fsm_llm.core.kind_call import (
     CALL_SAMPLES,
     PARALLEL_SAMPLES,
+    WAIT_SAMPLES,
     call_check_definition,
     call_lint_raw,
     call_raw_declared_targets,
@@ -144,6 +152,10 @@ from fsm_llm.core.kind_call import (
     parallel_raw_declared_targets,
     parallel_raw_result_key,
     parallel_read_keys,
+    wait_check_definition,
+    wait_raw_declared_targets,
+    wait_raw_result_key,
+    wait_read_keys,
 )
 from fsm_llm.core.kind_hooks import (
     _mentioned_keys,
@@ -179,6 +191,7 @@ __all__ = [
     "PARALLEL",
     "SYNTHESIZE",
     "SYNTHESIZE_SAMPLES",
+    "WAIT",
     "StateKindName",
     "KindSpec",
     "RawLintServices",
@@ -195,7 +208,7 @@ _E = TypeVar("_E", bound=Enum)
 
 
 class StateKindName(str, Enum):
-    """The names of the five built-in state kinds (the values of ``State.kind``).
+    """The names of the six built-in state kinds (the values of ``State.kind``).
 
     Named for the state kinds, not ``codes.CompletionKind`` (the ``kind`` of a
     model reply: calls, final, malformed). Use ``.value`` in messages.
@@ -206,6 +219,7 @@ class StateKindName(str, Enum):
     SYNTHESIZE = "synthesize"
     CALL = "call"
     PARALLEL = "parallel"
+    WAIT = "wait"
 
     @classmethod
     def from_string(cls: type[_E], value: str) -> _E:
@@ -284,6 +298,7 @@ class RawLintServices:
     default_synthesis_result_key: str = "synthesis_result"
     default_call_result_key: str = "call_result"
     default_parallel_result_key: str = "parallel_result"
+    default_wait_result_key: str = "wait_result"
 
 
 def _produced_with_returns(
@@ -390,6 +405,23 @@ def _parallel_check_definition(
 ) -> str | None:
     """Cross-state rules for a parallel state: ``kind_call.parallel_check_definition``."""
     return parallel_check_definition(
+        definition,
+        state,
+        evaluator,
+        logic_keys,
+        lambda: owned_result_keys(getattr(definition, "states", {}).values()),
+    )
+
+
+def _wait_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
+    return WAIT_SAMPLES
+
+
+def _wait_check_definition(
+    definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
+) -> str | None:
+    """Cross-state rules for a wait state: ``kind_call.wait_check_definition``."""
+    return wait_check_definition(
         definition,
         state,
         evaluator,
@@ -550,7 +582,39 @@ PARALLEL = KindSpec(
     supported_in_procedure=False,
 )
 
-KINDS: tuple[KindSpec, ...] = (CONVERSATION, LLM, SYNTHESIZE, CALL, PARALLEL)
+# DECISION plan-2026-12-11T071623-9ee64bbc/D-027
+# The `wait` form (D-009): the engine writes its record (`running` on arrival, final when a notice
+# is taken); the edges are judged by the call kind's rule in the wait wording. `requires_executor`
+# is True: an engine with no executor of the kind refuses a definition holding a wait state
+# (`MissingExecutorError`), and the engine's executor lives in the module table. Do NOT clear the
+# flag (a wait state run as `conversation` stays BLOCKED forever and never writes a record), do
+# NOT give it `role_fields` or `requires_targets` (it names no executable), and do NOT drop the
+# `(None,)` answer of `raw_declared_targets` (anchored in `kind_call.py`).
+WAIT = KindSpec(
+    name=StateKindName.WAIT.value,
+    config_field="wait",
+    result_key=_result_key_of("wait"),
+    inherits_result_on_push=False,
+    forbidden_declarations=(
+        "llm",
+        "synthesize",
+        "call",
+        "parallel",
+        *_EXTRACTION_DECLARATIONS,
+    ),
+    dryrun_judged=False,
+    check_state=_on_failure_check("wait"),
+    sample_results=_wait_samples,
+    check_definition=_wait_check_definition,
+    produced_keys=_produced_with_returns("wait"),
+    raw_result_key=wait_raw_result_key,
+    read_keys=wait_read_keys,
+    raw_declared_targets=wait_raw_declared_targets,
+    supported_in_procedure=False,
+    requires_executor=True,
+)
+
+KINDS: tuple[KindSpec, ...] = (CONVERSATION, LLM, SYNTHESIZE, CALL, PARALLEL, WAIT)
 
 
 def get_kind(name: str) -> KindSpec:

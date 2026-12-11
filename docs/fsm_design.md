@@ -431,6 +431,33 @@ How the engine applies it, in `settle`, after the turn committed (the same place
 - A run budget (`API(context=)`) cancel token set before the start ends the state `failed/cancelled`; set during the run, the branches not yet started are `failed/cancelled` entries.
 - A final record is written only while the conversation is still in the state and on top of its stack: a tool that pushed a frame on its own conversation gets nothing written, and the state is `run_lost` on the next entry.
 
+## Waiting for a Notice (`wait`)
+
+A state may declare the optional `wait` field (definition version 5.0) when the run must stop until something outside the graph happens: a payment is confirmed, a document is signed, another system answers. The state names the notice it waits for, may name a context key whose value must equal the correlation of the notice, maps parts of the notice's payload to context keys with `returns`, and routes on the record written under its `result_key` (default `wait_result`).
+
+```json
+"hold": {
+  "id": "hold", "description": "Wait for the payment", "purpose": "Wait until the payment is confirmed",
+  "wait": {"notice": "payment_done", "correlation_key": "order_id",
+           "returns": {"receipt": "value.receipt"}, "on_failure": "sorry"},
+  "transitions": [
+    {"target_state": "done", "description": "Paid", "priority": 1,
+     "conditions": [{"description": "ok", "requires_context_keys": ["wait_result"],
+                     "logic": {"==": [{"var": "wait_result.status"}, "ok"]}}]},
+    {"target_state": "sorry", "description": "It failed or was stopped", "priority": 2,
+     "conditions": [{"description": "not ok", "requires_context_keys": ["wait_result"],
+                     "logic": {"in": [{"var": "wait_result.status"}, ["failed", "aborted"]]}}]}
+  ]
+}
+```
+
+- `notice` is an ASCII identifier of at most 64 characters. `correlation_key` is a public, non-secret context key name; the state reads it, so the data-flow check wants it declared on every path to the state. A handler-only key is fine.
+- `returns` maps a public, non-secret context key to `value` (the whole payload) or `value.<field>` (one key of a payload that is an object). An internal-prefixed key is refused: a notice is data from outside, and it never writes a framework key.
+- The loader judges the edges as for a `call` state: every edge reads the result key, no edge may pass before a result exists, and the edge to `on_failure` must pass for `failed` and `aborted` and win outright (write it as `status in [failed, aborted]`). `result_key` is none of the return keys and not the correlation key; a return key or the correlation key may not be a result key of the definition.
+- The state declares no extraction, no other form and no role. It may still `say` something or `set` keys on arrival. There is no timeout: a wait waits until its notice arrives or the host cancels the run.
+- The kind needs an executor: an `API` that has none for it refuses the definition with `MissingExecutorError`, so a wait state never runs as a plain conversation state.
+- A model never writes the field: the synthesis gate G5 refuses a `wait` state (code `call-state`) and V7 refuses the key at model origin.
+
 ## Roles per Phase (`roles`, `role`)
 
 A definition may carry a table `roles` and any state may wear one entry of it with `role` (definition version 4.4). A role says who speaks in that phase: a `persona` and `instructions` (operator text), a `model`, and for a `call` state the `tools`, the `approval` and a `max_seconds` budget. It is a property of a phase and not a state kind, so the graph stays the control flow and each phase wears its role. The design record, with the tiers and the limits, is [Agents in an FSM](./agents_in_fsm.md).

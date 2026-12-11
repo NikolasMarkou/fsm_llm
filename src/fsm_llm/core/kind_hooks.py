@@ -13,8 +13,8 @@ Interface contract (all private to ``state_kinds``; a state is read by ``getattr
 - ``_result_key_of(config_field)``: the hook reading ``<config_field>.result_key``.
 - ``_synthesize_raw_result_key(state, services)``: a ``synthesize`` hook that needs no
   registry (the others stay in ``state_kinds``).
-- ``_on_failure_check(config_field)``: the ``check_state`` of ``synthesize``, ``call`` and
-  ``parallel``: ``on_failure`` must be a transition target.
+- ``_on_failure_check(config_field)``: the ``check_state`` of ``synthesize``, ``call``,
+  ``parallel`` and ``wait``: ``on_failure`` must be a transition target.
 """
 
 from __future__ import annotations
@@ -106,7 +106,7 @@ def _no_state_problem(state: Any) -> str | None:
 def _on_failure_check(config_field: str) -> Callable[[Any], str | None]:
     """The ``check_state`` of a result-key kind: its ``on_failure`` is one of the state's
     transition targets (a terminal state has none). The message is wire text, one wording per
-    kind (``synthesize``, ``call``, ``parallel``)."""
+    kind (``synthesize``, ``call``, ``parallel``, ``wait``)."""
 
     def check(state: Any) -> str | None:
         on_failure = getattr(state, config_field).on_failure

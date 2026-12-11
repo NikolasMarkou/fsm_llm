@@ -38,6 +38,7 @@ from fsm_llm.core.definitions import (
     SynthesizeConfig,
     Transition,
     TransitionCondition,
+    WaitStateConfig,
 )
 from fsm_llm.core.definitions.schema import (
     FIELD_VERSIONS,
@@ -65,6 +66,7 @@ REGISTERED_MODELS = {
     CallTargetsFrom,
     ParallelMap,
     ParallelStateConfig,
+    WaitStateConfig,
     Role,
     StateResult,
 }
@@ -283,6 +285,14 @@ class TestRegistryTiers:
         assert names
         assert {FIELD_VERSIONS[k] for k in names} == {"5.0"}
         assert FIELD_VERSIONS["State.parallel"] == "5.0"
+
+    def test_every_wait_field_is_5_0(self):
+        """Plan 9ee64bbc step 8: `wait` is a 5.0 field and its model is 5.0 whole (5.0 is
+        unreleased, so a definition that omits it keeps its `fsm_id`)."""
+        names = [k for k in FIELD_VERSIONS if k.startswith("WaitStateConfig.")]
+        assert {k.split(".", 1)[1] for k in names} == set(WaitStateConfig.model_fields)
+        assert {FIELD_VERSIONS[k] for k in names} == {"5.0"}
+        assert FIELD_VERSIONS["State.wait"] == "5.0"
 
     def test_every_role_field_is_4_4(self):
         names = [k for k in FIELD_VERSIONS if k.startswith("Role.")]

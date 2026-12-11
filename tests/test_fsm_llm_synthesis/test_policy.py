@@ -1255,6 +1255,13 @@ _REFUSED_FIELDS: dict[
         "is a parallel state",
         _set_ask("parallel", {"map": {"over": "xs", "target": "t"}, "on_failure": "x"}),
     ),
+    # plan 9ee64bbc step 8 (D-027): G5 reads a wait state as one that names a target (the hook
+    # answers one unreadable entry whatever the shape); V7 refuses the form outright
+    ("State", "wait"): (
+        "call-state",
+        "is a wait state",
+        _set_ask("wait", {"notice": "paid", "on_failure": "x"}),
+    ),
     ("ClassificationExtractionConfig", "model"): (
         "model-setting",
         "sets model",
@@ -1308,6 +1315,11 @@ _REFUSED_INSIDE: dict[
         "call-state",
         "is a parallel state",
         lambda f: _set_ask("parallel", {"branches": [{"target": "t", f: "x"}]}),
+    ),
+    "WaitStateConfig": (
+        "call-state",
+        "is a wait state",
+        lambda f: _set_ask("wait", {f: "x"}),
     ),
     "CallChoose": (
         "call-state",

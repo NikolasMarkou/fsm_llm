@@ -32,6 +32,7 @@ from .limits import (
 )
 from .role import ROLE_ID_MAX_LENGTH
 from .transition import Transition
+from .wait import WaitStateConfig
 
 
 class State(BaseModel):
@@ -219,6 +220,20 @@ class State(BaseModel):
             "Parallel state: the engine applies several tools at once (a fixed list of "
             "branches, or one per item of a context list) and writes one record to "
             "result_key. Excludes llm, synthesize, call and every extraction field."
+        ),
+    )
+
+    # Plan 9ee64bbc D-009 (the `wait` form, definition version 5.0): one optional field, so no
+    # `fsm_id` moves for a definition that omits it. Core only LOADS it (`wait.WaitStateConfig`).
+    # Do NOT make it a conversation or llm option, do NOT give it a timeout or a deadline here
+    # (no clock in core), and do NOT let a model write it (G5 through
+    # `KindSpec.raw_declared_targets`, V7 outright).
+    wait: WaitStateConfig | None = Field(
+        default=None,
+        description=(
+            "Wait state: the run waits for a notice of the given name from outside; the "
+            "notice is recorded under result_key and the declared returns are merged. "
+            "Excludes llm, synthesize, call, parallel and every extraction field."
         ),
     )
 
@@ -453,6 +468,6 @@ class State(BaseModel):
     @property
     def kind(self) -> str:
         """The state's kind name: ``conversation``, ``llm``,
-        ``synthesize``, ``call`` or ``parallel`` (see ``fsm_llm.core.state_kinds``). Derived from the config
+        ``synthesize``, ``call``, ``parallel`` or ``wait`` (see ``fsm_llm.core.state_kinds``). Derived from the config
         fields; not part of the definition, its dump or its ``fsm_id``."""
         return kind_of(self).name

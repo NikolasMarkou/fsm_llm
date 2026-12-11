@@ -58,13 +58,15 @@ def _model_config_fields() -> set[str]:
 
 
 class TestRegistryShape:
-    def test_names_are_the_five_built_in_kinds_in_order(self):
+    def test_names_are_the_six_built_in_kinds_in_order(self):
+        # plan 9ee64bbc step 8: `wait` is appended, so the detection order of the others holds
         assert [spec.name for spec in sk.KINDS] == [
             "conversation",
             "llm",
             "synthesize",
             "call",
             "parallel",
+            "wait",
         ]
 
     def test_the_default_kind_is_the_first_and_the_only_one_without_a_config_field(
@@ -1942,13 +1944,17 @@ class TestToolAndProcedureHooks:
     # ---- supported_in_procedure --------------------------------------
 
     def test_only_completion_and_call_are_unsupported_in_a_procedure(self):
-        assert {spec.name: spec.supported_in_procedure for spec in sk.KINDS} == {
-            "conversation": True,
-            "llm": False,
-            "synthesize": True,
-            "call": False,
-            "parallel": False,
-        }
+        assert (
+            {spec.name: spec.supported_in_procedure for spec in sk.KINDS}
+            == {
+                "conversation": True,
+                "llm": False,
+                "synthesize": True,
+                "call": False,
+                "parallel": False,
+                "wait": False,  # plan 9ee64bbc step 8: G5 refuses it, so no procedure holds one
+            }
+        )
 
     def test_the_runner_refusal_equals_the_parent_over_the_corpus(self):
         from fsm_llm.synthesis.policy import SynthesisPolicy
@@ -2232,6 +2238,88 @@ class TestMovedAnchorsStayAnchors:
         assert block.endswith("drop it from an explicit `context_to_pass`. See D-029.")
 
 
+class TestTheWaitKind:
+    """Plan 9ee64bbc step 8 (D-009, D-027): the spec of the ``wait`` form, read through the
+    existing hooks only."""
+
+    @staticmethod
+    def _state(**wait: Any) -> State:
+        config = {"notice": "paid", "on_failure": "sorry", **wait}
+        return State(
+            id="hold",
+            description="Wait",
+            purpose="Wait for the payment",
+            wait=config,
+            transitions=[{"target_state": "sorry", "description": "failed"}],
+        )
+
+    def test_a_wait_state_is_of_the_wait_kind(self):
+        state = self._state()
+        assert state.kind == "wait"
+        assert sk.kind_of(state) is sk.WAIT is sk.get_kind("wait")
+        assert sk.StateKindName.from_string("wait") is sk.StateKindName.WAIT
+
+    def test_its_result_key_is_handler_only_and_dropped_on_push(self):
+        assert sk.WAIT.result_key(self._state()) == "wait_result"
+        assert (
+            sk.WAIT.result_key(self._state(result_key="paid_result")) == "paid_result"
+        )
+        assert sk.WAIT.inherits_result_on_push is False
+
+    def test_it_takes_no_executor_fallback_no_role_and_no_resolver(self):
+        assert sk.WAIT.requires_executor is True
+        assert sk.WAIT.role_fields == ()
+        assert sk.WAIT.requires_targets is False
+        assert sk.WAIT.supported_in_procedure is False
+        assert sk.WAIT.dryrun_judged is False
+
+    def test_it_excludes_the_other_forms_and_every_extraction(self):
+        assert set(sk.WAIT.forbidden_declarations) == {
+            "llm",
+            "synthesize",
+            "call",
+            "parallel",
+            "field_extractions",
+            "classification_extractions",
+            "required_context_keys",
+            "extraction_instructions",
+        }
+
+    def test_it_reads_its_correlation_key_and_produces_its_returns(self):
+        plain = self._state()
+        assert sk.WAIT.read_keys(plain) == ()
+        correlated = self._state(
+            correlation_key="order_id", returns={"receipt": "value.receipt"}
+        )
+        assert sk.WAIT.read_keys(correlated) == ("order_id",)
+        assert sk.WAIT.produced_keys(correlated, frozenset()) == {
+            "wait_result",
+            "receipt",
+        }
+        assert sk.WAIT.minted_keys(correlated) == ()
+
+    def test_its_samples_are_the_result_edge_samples(self):
+        from fsm_llm.core.kind_call import WAIT_SAMPLES
+
+        assert sk.WAIT.sample_results(self._state()) is WAIT_SAMPLES
+        assert [label for label, _ in WAIT_SAMPLES] == [
+            "absent",
+            "running",
+            "failed",
+            "aborted",
+        ]
+
+    def test_the_raw_result_key_reads_the_raw_dict(self):
+        services = sk.RawLintServices(
+            result_kinds=(), default_result_key="r", string_literals=lambda node: set()
+        )
+        assert sk.WAIT.raw_result_key({"wait": {}}, services) == "wait_result"
+        assert sk.WAIT.raw_result_key({"wait": {"result_key": "k"}}, services) == "k"
+        assert sk.WAIT.raw_result_key({"wait": {"result_key": 5}}, services) == (
+            "wait_result"
+        )
+
+
 class TestRawDeclaredTargets:
     """Plan 8525c797 D-003: the raw hook beside ``raw_declared_tools``: the targets a RAW
     state names, one entry each (``None`` for an entry with no readable name)."""
@@ -2240,6 +2328,16 @@ class TestRawDeclaredTargets:
         assert sk.CONVERSATION.raw_declared_targets({}) == ()
         assert sk.LLM.raw_declared_targets({"llm": {"tools": []}}) == ()
         assert sk.SYNTHESIZE.raw_declared_targets({"synthesize": {"goal": "g"}}) == ()
+
+    @pytest.mark.parametrize(
+        "wait",
+        [{"notice": "n", "on_failure": "x"}, {}, {"notice": 5}, {"returns": "evil"}],
+        ids=["good", "empty", "bad notice", "bad returns"],
+    )
+    def test_the_wait_hook_answers_one_unreadable_target_whatever_the_shape(self, wait):
+        """Plan 9ee64bbc D-027: a wait names no executable, but gate G5 refuses a state only
+        when this hook answers something, so it is never empty."""
+        assert sk.WAIT.raw_declared_targets({"wait": wait}) == (None,)
 
     @pytest.mark.parametrize(
         ("call", "expected"),
