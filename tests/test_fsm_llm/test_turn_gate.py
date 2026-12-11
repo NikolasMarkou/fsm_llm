@@ -426,6 +426,22 @@ class TestManagerLevel:
         manager.end_conversation(cid)
         assert cid not in manager.instances
 
+    async def test_a_detach_from_a_sibling_task_mid_turn_is_refused_at_once(self):
+        """``detach_conversations`` (``API.detach``, plan 9ee64bbc D-024) never waits for a turn:
+        a sibling task gets ``FSMError`` at once and nothing is dropped."""
+        manager, cid = _manager()
+
+        def probe() -> None:
+            with pytest.raises(FSMError, match="cannot be detached now"):
+                manager.detach_conversations([cid])
+            assert cid in manager.instances
+
+        await _while_a_task_holds(manager, cid, probe)
+        manager.detach_conversations(
+            [cid]
+        )  # the holder let go: dropped, no handler ran
+        assert cid not in manager.instances
+
     async def test_a_sync_turn_from_the_loop_thread_is_refused_while_a_task_holds(self):
         manager, cid = _manager()
 

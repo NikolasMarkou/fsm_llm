@@ -16,7 +16,8 @@ pin the refusal and the boundaries the removed suites guarded that still exist:
    role state starts and pushes nothing (``failed/unknown_target`` and ``failed/push_failed``);
 4. the removed API is gone (``RunHost``, ``ExecutableTargets``, ``resolve_delegated``, the
    ``DelegatedTarget`` and launcher types), ``run/start`` and ``run/end`` stay DECLARED event types
-   with no producer, and an unrelated tool still runs in place under ``call``;
+   that no ``call`` state writes (a resumable executable run produces them again since plan
+   9ee64bbc step 7, D-024), and an unrelated tool still runs in place under ``call``;
 5. ``role_digest`` (the one-way digest of a role in ``executable/resolve``) keeps its shape.
 """
 
@@ -318,10 +319,12 @@ class TestTheRemovedApiIsGone:
         assert not hasattr(ExecutableRegistry, "resolve_delegated")
         assert ExecutableRegistry.non_frame_kind  # the replacement names a refused kind
 
-    def test_the_run_event_types_stay_declared_with_no_producer(self) -> None:
+    def test_the_run_event_types_stay_declared_and_no_call_writes_them(self) -> None:
+        """Rewritten by plan 9ee64bbc step 7 (D-024): the pair is produced again, by a resumable
+        executable run into its own root log, never by a ``call`` state (the row above)."""
         assert EventType("run/start") is EventType.RUN_START
         assert EventType("run/end") is EventType.RUN_END
-        assert not {EventType.RUN_START, EventType.RUN_END} & PRODUCED_TYPES
+        assert {EventType.RUN_START, EventType.RUN_END} <= PRODUCED_TYPES
 
     def test_the_delegated_module_is_gone(self) -> None:
         with pytest.raises(ImportError):

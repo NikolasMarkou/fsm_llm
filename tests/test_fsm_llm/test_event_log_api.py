@@ -389,6 +389,12 @@ class TestFsyncPolicy:
             ("llm/response", {}, False),
             ("turn/start", {}, False),
             (EventType.TURN_END, {}, True),
+            (
+                "run/start",
+                {},
+                True,
+            ),  # plan 9ee64bbc step 7: before the run's first step
+            ("run/end", {}, False),
         ],
     )
     def test_is_checkpoint_table(

@@ -93,16 +93,18 @@ class _SolveRun(FsmInstance):
         setup: Any = None,
         finish: Any = None,
         seconds_exempt_states: Collection[str] = (),
+        resumable: bool = False,
     ) -> RunResult:
         if (
             seed is not None
             or setup is not None
             or finish is not None
             or seconds_exempt_states
+            or resumable
         ):
             raise TypeError(
-                "reasoning.solve runs through asolve and takes no seed, setup or finish seam "
-                "and no seconds_exempt_states"
+                "reasoning.solve runs through asolve and takes no seed, setup or finish seam, "
+                "no seconds_exempt_states and is never resumable (it owns no continuation)"
             )
         owner = self.executable
         check_input_keys(owner.id, inputs, (*owner.contract.inputs, *_OPTIONAL))
@@ -141,7 +143,14 @@ class _SolveRun(FsmInstance):
 
 
 class _SolveDocument(FsmBodyExecutable):
-    """``reasoning.solve``: the orchestrator document, run by ``asolve``."""
+    """``reasoning.solve``: the orchestrator document, run by ``asolve``, never resumable."""
+
+    async def arun(
+        self, inputs: Mapping[str, Any], *, context: RunContext | None = None
+    ) -> RunResult:
+        """The run of ``asolve`` (a solve owns no continuation, plan 9ee64bbc D-004: a stalled
+        solve is ``aborted/needs_user_input`` whatever log the context holds)."""
+        return await self.instantiate().arun(inputs, context=context)
 
     def instantiate(
         self,

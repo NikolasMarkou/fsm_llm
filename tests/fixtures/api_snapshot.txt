@@ -16,6 +16,7 @@ fsm_llm.API class
   def converse(self, user_message: str, conversation_id: str) -> str
   def converse_stream(self, user_message: str, conversation_id: str) -> Iterator[str]
   def create_handler(self, name: str = 'CustomHandler', timing: HandlerTiming | None = None, action: Any | None = None) -> HandlerBuilder
+  def detach(self, conversation_id: str) -> None
   def end_conversation(self, conversation_id: str) -> None
   property event_log
   def event_scope(self, conversation_id: str) -> AbstractContextManager[Any]
@@ -209,6 +210,7 @@ fsm_llm.FSMManager class
   def aprocess_message_stream(self, conversation_id: str, message: str, log: Any = None) -> AsyncGenerator[str, None]
   def astart_conversation(self, fsm_id: str, initial_context: dict[str, Any] | None = None, *, suppress_start: bool = False, conversation_id: str | None = None, nested: bool = False, max_steps: int | None = None, max_seconds: float | None = None) -> tuple[str, str]
   def copy_raw_context_data(self, conversation_id: str) -> dict[str, Any] | None
+  def detach_conversations(self, conversation_ids: Sequence[str]) -> None
   def end_conversation(self, conversation_id: str, log: Any = None) -> None
   def get_complete_conversation(self, conversation_id: str) -> dict[str, Any]
   def get_conversation_data(self, conversation_id: str) -> dict[str, Any]
@@ -882,8 +884,8 @@ fsm_llm.engine.executables.FsmBodyExecutable class
   property version
 fsm_llm.engine.executables.FsmInstance class
   def __init__(self, executable: FsmBodyExecutable, definition: FSMDefinition, record: Mapping[str, Any], instance_identity: str) -> None
-  def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None, seed: Mapping[str, Any] | None = None, setup: SetupSeam | None = None, finish: FinishSeam | None = None, seconds_exempt_states: Collection[str] = ()) -> RunResult
-  def run(self, inputs: Mapping[str, Any], *, context: RunContext | None = None, seed: Mapping[str, Any] | None = None, setup: SetupSeam | None = None, finish: FinishSeam | None = None, seconds_exempt_states: Collection[str] = ()) -> RunResult
+  def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None, seed: Mapping[str, Any] | None = None, setup: SetupSeam | None = None, finish: FinishSeam | None = None, seconds_exempt_states: Collection[str] = (), resumable: bool = False) -> RunResult
+  def run(self, inputs: Mapping[str, Any], *, context: RunContext | None = None, seed: Mapping[str, Any] | None = None, setup: SetupSeam | None = None, finish: FinishSeam | None = None, seconds_exempt_states: Collection[str] = (), resumable: bool = False) -> RunResult
 fsm_llm.engine.executables.Instance class(Protocol)
   def __init__(self, *args, **kwargs)
   def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None) -> RunResult

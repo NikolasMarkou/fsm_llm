@@ -29,11 +29,14 @@ import pytest
 
 import fsm_llm.engine
 from fsm_llm import API
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
     FSMError,
     ResponseGenerationRequest,
     TransitionEvaluationResult,
 )
+from fsm_llm.engine.context import RunContext
+from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.turn.events import _priority
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.policy import HumanInTheLoop
@@ -599,6 +602,44 @@ def _scenario_frame_call(log: EventLog) -> set[str]:
     return _types_of(log, _call_play(_call_api(log)))
 
 
+#: A resumable run's executable: a two-state body that ends after one step, no inputs or outputs.
+_RUN_DOCUMENT: dict[str, Any] = {
+    "schema": "fsm-llm/executable",
+    "kind": "fsm",
+    "id": "producers.run",
+    "contract": {"inputs": [], "outputs": []},
+    "body": {
+        "fsm": {
+            "name": "RunPair",
+            "description": "One step to a terminal state",
+            "initial_state": "a",
+            "states": {
+                "a": _state(
+                    "a",
+                    response_instructions="A.",
+                    transitions=[{"target_state": "b", "description": "go"}],
+                ),
+                "b": _state("b", response_instructions="B."),
+            },
+        }
+    },
+}
+
+
+def _scenario_resumable_run(log: EventLog) -> set[str]:
+    """An FSM-body executable run with the log in its context is resumable (plan 9ee64bbc step 7,
+    D-024): ``run/start`` after its start, ``run/end`` when it ends."""
+    executable = ExecutableRegistry().add_document(copy.deepcopy(_RUN_DOCUMENT))
+    result = executable.run(
+        {},
+        context=RunContext(
+            llm_interface=ScriptedLLM(default_response="r"), event_log=log
+        ),
+    )
+    assert result.status is Status.OK and result.handle is not None
+    return _types_of(log, result.handle)
+
+
 def _scenario_resume_of_a_tool_in_flight(log: EventLog) -> set[str]:
     """A log a kill left with a ``tool/call`` and no result, resumed: only what ``API.resume``
     writes counts (the ``unknown`` ``tool/result``), never the setup."""
@@ -652,7 +693,7 @@ def _scenario_approval(log: EventLog) -> set[str]:
     return _types_of(log, cid)
 
 
-#: Per type, the product scenario that writes it: through ``API``, ``API.resume`` or a delegated
+#: Per type, the product scenario that writes it: through ``API``, ``API.resume`` or an executable
 #: run, never through ``EventLog.tool_call`` or ``EventLog.append`` (an AST row below bans both
 #: in this module). Later steps move a type from ``NOT_YET_PRODUCED`` to this table.
 _PRODUCT_SCENARIOS: dict[EventType, Callable[[EventLog], set[str]]] = {
@@ -677,18 +718,14 @@ _PRODUCT_SCENARIOS: dict[EventType, Callable[[EventLog], set[str]]] = {
     EventType.EXTRACTION: _scenario_turns,
     EventType.EXTRACTION_MISS: _scenario_extraction_family,
     EventType.INTENT_OUT_OF_SCOPE: _scenario_extraction_family,
+    EventType.RUN_START: _scenario_resumable_run,
+    EventType.RUN_END: _scenario_resumable_run,
 }
 
-#: Declared and with no product producer: compaction/epoch (roadmap row 2.5, out of plan 3f4530d3) and
-#: run/start and run/end, which delegated mode wrote until plan 984b4c50 step 4 removed it (they stay
-#: declared: an older log holds them and every fold reads them).
-NOT_YET_PRODUCED = frozenset(
-    {
-        EventType.COMPACTION_EPOCH,
-        EventType.RUN_START,
-        EventType.RUN_END,
-    }
-)
+#: Declared and with no product producer: compaction/epoch (roadmap row 2.5, out of plan 3f4530d3).
+#: run/start and run/end left this set at plan 9ee64bbc step 7 (D-024): a resumable executable run
+#: writes them again (delegated mode wrote them until plan 984b4c50 step 4).
+NOT_YET_PRODUCED = frozenset({EventType.COMPACTION_EPOCH})
 _DIRECT_WRITERS = {"tool_call", "append_batch"}
 _LOG_NAMES = {"log", "_event_log", "event_log"}
 

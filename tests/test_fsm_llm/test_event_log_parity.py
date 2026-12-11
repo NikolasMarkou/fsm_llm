@@ -58,12 +58,12 @@ PRODUCED_FINAL = frozenset(
         "tool/call", "tool/result", "approval/request", "approval/outcome", "transition",
         "decision", "executor/start", "executor/result", "stack/push", "stack/pop",
         "context/record", "extraction", "extraction/miss", "intent/out_of_scope",
-        "handler", "executable/resolve",
+        "handler", "executable/resolve", "run/start", "run/end",
     }
 )  # fmt: skip
-#: the declared types nothing writes: ``run/start`` and ``run/end`` since delegated mode was removed
-#: (plan 984b4c50 step 4; they stay declared for the logs an older version wrote)
-NOT_YET_PRODUCED_FINAL = frozenset({"compaction/epoch", "run/start", "run/end"})
+#: the declared type nothing writes (``run/start`` and ``run/end`` are produced again by a
+#: resumable executable run since plan 9ee64bbc step 7, D-024)
+NOT_YET_PRODUCED_FINAL = frozenset({"compaction/epoch"})
 
 
 @dataclass
@@ -526,8 +526,15 @@ class TestTheFinalProducedSet:
         # what only another scenario reaches: a provider failure, a spent budget and an
         # out-of-scope intent (test_event_log_producers.py holds each). A declared key still unset
         # after Pass 1 is reached here since ``react`` is a graph (plan b6b24aef step 5): the
-        # ``think`` turn that selects no tool leaves ``tool_input`` unset.
-        elsewhere = {"provider/error", "decision", "intent/out_of_scope"}
+        # ``think`` turn that selects no tool leaves ``tool_input`` unset. The run pair is written
+        # only by a resumable executable run (plan 9ee64bbc step 7): no cell runs one.
+        elsewhere = {
+            "provider/error",
+            "decision",
+            "intent/out_of_scope",
+            "run/start",
+            "run/end",
+        }
         assert seen == PRODUCED_FINAL - elsewhere
 
 
@@ -535,7 +542,10 @@ class TestTheSweepsCoverTheTypes:
     """A type the product writes is killed at every offset by at least one sweep, so a new
     producer cannot join ``PRODUCED_TYPES`` without a sweep that dies inside it."""
 
-    UNSWEPT: frozenset[str] = frozenset()
+    #: The run pair has no per-offset sweep yet (plan 9ee64bbc step 7, D-024): carried to step 10,
+    #: which sweeps the notice pair. Its crash rule is pinned in ``test_executable_resume.py``: a
+    #: run killed before its ``run/end`` reads as open, and a resume ends it.
+    UNSWEPT: frozenset[str] = frozenset({"run/start", "run/end"})
 
     def test_the_union_of_the_per_offset_sweeps_holds_every_other_produced_type(
         self, tmp_path: Path

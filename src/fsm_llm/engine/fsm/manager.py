@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from pydantic import ValidationError
@@ -419,6 +419,41 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             self.instances.pop(conversation_id, None)
             self._conversation_locks.pop(conversation_id, None)
             self._turn_budgets.pop(conversation_id, None)
+
+    def detach_conversations(self, conversation_ids: Sequence[str]) -> None:
+        """Drop the records of the frames of one stack at once, running no handler.
+
+        Contract (caller: ``API.detach``): under ONE ``_lock`` hold it refuses with ``FSMError``,
+        dropping nothing, when any of *conversation_ids* has a turn or an ``update_context`` or END
+        handler in flight or its gate is held by another owner. Every gate is taken WITHOUT waiting
+        while ``_lock`` is held (the turn's own order, ``_lock -> conv_lock``), so no turn can start
+        between the check and the drop and nothing ever waits. Then the instance, gate and turn
+        budget of every id are popped (an unknown id is skipped) and the gates it took are released
+        after ``_lock``. Writes no log line and knows nothing of a stack or a call mark.
+        """
+        taken: list[TurnGate] = []
+        try:
+            with self._lock:
+                for conversation_id in conversation_ids:
+                    gate = self._conversation_locks.get(conversation_id)
+                    if (
+                        conversation_id in self._active_turns
+                        or conversation_id in self._out_of_turn_handlers
+                        or (gate is not None and not gate.acquire(blocking=False))
+                    ):
+                        raise FSMError(
+                            f"Conversation {conversation_id} is being processed: it cannot "
+                            "be detached now (retry after the turn)"
+                        )
+                    if gate is not None:
+                        taken.append(gate)
+                for conversation_id in conversation_ids:
+                    self.instances.pop(conversation_id, None)
+                    self._conversation_locks.pop(conversation_id, None)
+                    self._turn_budgets.pop(conversation_id, None)
+        finally:
+            for gate in taken:
+                gate.release()
 
     def turn_budget_spent(self, conversation_id: str) -> str | None:
         """Name the lifetime budget that forbids the next turn of ``conversation_id``.

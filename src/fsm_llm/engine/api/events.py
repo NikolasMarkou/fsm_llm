@@ -92,6 +92,16 @@ Interface contract (callers: the other ``engine/api`` modules; *api* is an ``API
       ``record_restored_frame`` build no definition, return context or state blob and write the
       names, ids, counts and flags only; a ``definition`` blob is stored with its
       ``RedactionKind`` for the user's hook at level ``values``.
+    - ``arecord_run_start(api, conversation_id, *, record, **fields)``: appends ``run/start`` of a
+      resumable run at frame 0 (``handle`` is *conversation_id*; *fields* are ``target``, the two
+      identities, ``source`` and ``parent``; at level ``values`` the instantiation *record* is a
+      ``definition`` blob, ``record_ref``), a checkpoint written as ONE lane job (inline in sync
+      mode). Strict: a failure raises, so the run fails before its first step. A no-op with the
+      log off.
+    - ``record_run_end(log, handle, **fields)``: appends ``run/end`` at frame 0, inline, after the
+      run ended (*fields* are ``target``, ``status``, ``reason`` and the two identities); a failed
+      write is a WARNING (the run is over either way). A no-op for ``None``. Takes the LOG, not the
+      API, so the close of a run no API holds writes through the same function.
     - ``release_event_writer(api, conversation_id)``: closes the writer of a finished root
       conversation (no file descriptor or lock stays with it). ``close_event_log(api)``: closes an
       owned log only.
@@ -101,6 +111,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import copy
 import os
 import uuid
 from collections.abc import AsyncGenerator, Callable, Iterator, Mapping, Sequence
@@ -530,6 +541,43 @@ def record_resumed(
             ],
             frame=top_frame,
         )
+
+
+async def arecord_run_start(
+    api: _ApiSurface,
+    conversation_id: str,
+    *,
+    record: Mapping[str, Any],
+    **fields: Any,
+) -> None:
+    """Append ``run/start`` of a resumable run (see the module docstring; strict)."""
+    log = getattr(api, "_event_log", None)
+    if log is None:
+        return
+    body = copy.deepcopy(dict(record)) if log.stores_values else None
+
+    def write() -> None:
+        refs: dict[str, Any] = {}
+        if body is not None:
+            refs["record_ref"] = log.put_json(body, kind=RedactionKind.DEFINITION)
+        log.append(
+            conversation_id,
+            EventType.RUN_START,
+            frame=0,
+            handle=conversation_id,
+            **fields,
+            **refs,
+        )
+
+    await log.lane_call(conversation_id, write)
+
+
+def record_run_end(log: EventLog | None, handle: str, **fields: Any) -> None:
+    """Append ``run/end`` of a run that ended (see the module docstring; best effort)."""
+    if log is None:
+        return
+    with warn_on_failure(EventType.RUN_END):
+        log.append(handle, EventType.RUN_END, frame=0, handle=handle, **fields)
 
 
 def release_event_writer(api: _ApiSurface, conversation_id: str) -> None:

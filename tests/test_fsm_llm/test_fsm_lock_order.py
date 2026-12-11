@@ -198,6 +198,7 @@ _OPERATIONS: dict[str, Callable[[FSMManager, str], object]] = {
     "prune_orphaned_locks": lambda m, c: m.prune_orphaned_locks(),
     "get_fsm_definition": lambda m, c: m.get_fsm_definition("fsm"),
     "end_conversation": lambda m, c: m.end_conversation(c),
+    "detach_conversations": lambda m, c: m.detach_conversations([c]),
 }
 
 # The exact order of ``_lock`` and ``conv_lock`` calls of the operations that matter for the
@@ -221,6 +222,9 @@ _PINNED: dict[str, list[str]] = {
     "set_conversation_state": ["lock+", "lock-", "conv+", "conv-"],
     # a write: conv_lock taken without waiting while _lock is still held
     "update_conversation_context": ["lock+", "conv+nb", "lock-", "conv-"],
+    # the detach of API.detach (plan 9ee64bbc D-024): every gate taken without waiting and the
+    # records dropped in ONE _lock hold, the gate released after _lock, never a wait
+    "detach_conversations": ["lock+", "conv+nb", "lock-", "conv-"],
     # end: _lock for the lookup, the bounded conv_lock, then _lock again for the cleanup UNDER
     # that bounded hold (the one documented place where _lock is taken under a conv_lock: every
     # other conv_lock taker is non-blocking, so nobody waits on conv_lock while holding _lock)
@@ -530,3 +534,46 @@ class TestNoManagerLockInALaneJob:
         assert [e for e in events if e[2] in lanes] == []
         assert order_problems(events) == []
         api.close()
+
+
+class TestTheDetach:
+    """``FSMManager.detach_conversations`` (plan 9ee64bbc step 7, D-024): the frames of a stack
+    leave at once under the turn's own lock order, or nothing leaves."""
+
+    def test_a_held_gate_refuses_at_once_and_drops_nothing(self):
+        manager, conversation_id, events = _build()
+        lock = manager._conversation_locks[conversation_id]
+        held, release = threading.Event(), threading.Event()
+
+        def holder() -> None:
+            with lock:
+                held.set()
+                release.wait(5)
+
+        thread = threading.Thread(target=holder, daemon=True)
+        thread.start()
+        try:
+            assert held.wait(5)
+            with pytest.raises(FSMError, match="cannot be detached now"):
+                manager.detach_conversations([conversation_id])
+            assert conversation_id in manager.instances  # nothing was dropped
+        finally:
+            release.set()
+            thread.join(5)
+        assert not thread.is_alive()
+        assert order_problems(events) == []
+        manager.detach_conversations([conversation_id])  # free now: dropped, no handler
+        assert conversation_id not in manager.instances
+        assert conversation_id not in manager._conversation_locks
+
+    def test_a_turn_in_flight_on_this_thread_refuses_too(self):
+        """The gate re-enters for its own owner, so the claim set is what refuses here. (No order
+        check: the suspended stream holds the gate on this very thread, so any manager call made
+        here nests ``_lock`` under it; that nesting is the test's, not the detach's.)"""
+        manager, conversation_id, _ = _build()
+        stream = manager.process_message_stream(conversation_id, "hi")
+        next(stream)  # this thread holds the turn claim and the gate
+        with pytest.raises(FSMError, match="cannot be detached now"):
+            manager.detach_conversations([conversation_id])
+        assert conversation_id in manager.instances
+        stream.close()

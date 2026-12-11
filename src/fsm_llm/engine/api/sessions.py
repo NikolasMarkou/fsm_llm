@@ -348,8 +348,9 @@ class SessionsMixin(_ApiSurface):
     def _abandon_half_restored(self, conv_id: str) -> None:
         """Drop a half-built conversation after an interrupt or a cancel, running no handler.
 
-        Two callers: the restore paths of this module and ``arecord_started`` (the start record
-        hop of ``start_conversation``, before any ``settle``).
+        Three callers: the restore paths of this module, ``arecord_started`` (the start record
+        hop of ``start_conversation``, before any ``settle``) and ``API.detach``, which forgets the
+        call marks and drops the manager records itself before it calls this.
 
         Contract: *conv_id* is the root id the restore or start just began. Every frame of its stack
         (a ``resume`` may have rebuilt pushed frames) loses its manager instance, gate and

@@ -264,6 +264,62 @@ class LifecycleMixin(_ApiSurface):
         if end_error is not None:
             raise end_error
 
+    # DECISION plan-2026-12-11T071623-9ee64bbc/D-024
+    # A detach lets go of a conversation WITHOUT ending it: the event log keeps the whole stack and
+    # `API.resume` (any API, EventLog or process) continues it. Do NOT end it here (END handlers
+    # would run and the ended cache would answer "ended"), do NOT write a `stack/pop` or a
+    # `turn/end` (the fold must give back the stack the live API showed), do NOT keep the writer
+    # (another EventLog must take the lock at once), do NOT detach with no log or a `shape` log
+    # (nothing could continue it), and do NOT check a turn and then drop the records in two steps:
+    # the manager takes every gate without waiting and drops the frames in ONE `_lock` hold, and the
+    # settle mark is held for the whole detach. See decisions.md D-024.
+    def detach(self, conversation_id: str) -> None:
+        """Let go of a conversation without ending it: its event log keeps the continuation.
+
+        For a run that stopped to wait: ``API.resume`` of an ``API`` on the same log (this process
+        or another) continues it. The whole stack of *conversation_id* (a root id) leaves this
+        ``API``: the manager records of every frame, the call marks, the stack entry, the idle
+        stamp, the temporary definitions no live frame uses and the event log writer (released, so
+        another ``EventLog`` or process can take the lock at once). No END handler runs, nothing is
+        written (no ``stack/pop``, no ``turn/end``) and no ended snapshot is cached: the
+        conversation did not end, it is only not here any more (a reader raises not found, and
+        ``has_conversation_ended`` is False).
+
+        Raises:
+            FSMError: no event log, or a log at level ``shape`` (nothing could continue the
+                conversation: end it instead); an id with no stack in this ``API``; a settle in
+                progress; a turn, an ``update_context`` or END handler, or a reader holding one of
+                its frames. Refused at once, never waited for, with nothing changed.
+        """
+        log = self._event_log
+        if log is None or not log.stores_values:
+            raise FSMError(
+                "detach needs an event log that stores values: nothing else could continue "
+                f"conversation {conversation_id} (end it instead)"
+            )
+        marks = self._call_marks
+        with self._stack_lock:
+            stack = self.conversation_stacks.get(conversation_id) or []
+            frame_ids = [frame.conversation_id for frame in stack]
+            busy = conversation_id in marks.settling
+            if frame_ids and not busy:
+                marks.settling.add(conversation_id)  # no settle runs beside the detach
+        if not frame_ids:
+            raise FSMError(f"Conversation not found: {conversation_id}")
+        if busy:
+            raise FSMError(
+                f"Conversation {conversation_id} is being settled by a turn entry; retry "
+                "after it finishes"
+            )
+        try:
+            self.fsm_manager.detach_conversations(frame_ids[::-1])  # all or nothing
+            with self._stack_lock:
+                marks.forget(frame_ids)
+            self._abandon_half_restored(conversation_id)
+        finally:
+            with self._stack_lock:
+                marks.settling.discard(conversation_id)
+
     def list_active_conversations(self) -> list[str]:
         """List all active conversation IDs."""
         with self._stack_lock:

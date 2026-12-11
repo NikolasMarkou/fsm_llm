@@ -4,8 +4,9 @@ A pure move out of ``adapters.py`` (plan 9ee64bbc step 7, D-023: the module woul
 the size headroom when step 7 adds the resumable run). ``FsmInstance`` inherits the four methods;
 their contracts are in their docstrings and in the docstring of ``adapters``.
 
-- ``_outcome(api, conversation_id, results, greeting, context, identity, finish)``: the result of
-  a run whose step loop returned (a suspension, an ended run, the host's ``finish`` verdict).
+- ``_outcome(api, conversation_id, results, greeting, context, identity, finish, *, keep=False)``:
+  the result of a run whose step loop returned (a suspension, an ended run, the host's ``finish``
+  verdict); with *keep* a suspension is ``running`` with its handle (``_drive`` detaches it).
 - ``_identity()``: both digests of a run of this instance.
 - ``_stopped(status, reason, handle, identity, **detail)``: the result of a stop.
 - ``_finished(data, *, answer, steps, final_state, handle, identity, terminal=None, strict=True)``:
@@ -47,13 +48,17 @@ class RunOutcomeMixin:
         context: RunContext,
         identity: Identity,
         finish: FinishSeam | None,
+        *,
+        keep: bool = False,
     ) -> RunResult:
         """The result of a run whose step loop returned (the values: the module docstring).
 
         Contract: called inside the ``try`` of ``_drive`` with the conversation live. A dwell
         stop is mapped after ``context.raise_if_stopped()`` (a set token or a spent ledger raises
-        to the stop arms); an ended run is ``_finished`` and, with *finish*, the host's verdict
-        (``TypeError`` when it is no ``RunResult``).
+        to the stop arms): ``running`` with the conversation as handle when *keep* (the run keeps
+        its continuation in its event log: ``_drive`` detaches it), else ``aborted``; an ended run
+        is ``_finished`` and, with *finish*, the host's verdict (``TypeError`` when it is no
+        ``RunResult``).
         """
         # DECISION plan-2026-12-11T071623-9ee64bbc/D-020
         # A run the loop stopped without ending (its dwell rule) is `aborted/<reason>` with
@@ -61,14 +66,16 @@ class RunOutcomeMixin:
         # `raise_if_stopped` (the loop cannot see the token and ledger carried in
         # `before_step`: a cancel or a spent ledger must still win), do NOT give it a handle
         # (the conversation is ended, nothing can resume it: D-004) or an answer, and do NOT
-        # call `finish` for it (a stop is no verdict).
+        # call `finish` for it (a stop is no verdict). The one exception is a run that keeps
+        # its continuation (`keep`: resumable, on a log that stores values): `running` with its
+        # handle, detached by `_drive` (D-024), still no answer and no `finish`.
         suspended = results[-1].suspended if results else None
         if suspended is not None:
             context.raise_if_stopped()
             return self._stopped(
-                Status.ABORTED,
+                Status.RUNNING if keep else Status.ABORTED,
                 suspended,
-                None,
+                conversation_id if keep else None,
                 identity,
                 suspended=True,
                 steps_done=len(results),

@@ -137,12 +137,10 @@ class TestVocabulary:
         assert PRODUCED_TYPES == set(_PRODUCT_SCENARIOS)
 
     def test_the_declared_but_not_produced_types(self) -> None:
+        # run/start and run/end left the set at plan 9ee64bbc step 7 (D-024): a resumable
+        # executable run produces them
         assert DECLARED_TYPES - PRODUCED_TYPES == NOT_YET_PRODUCED
-        assert {t.value for t in NOT_YET_PRODUCED} == {
-            "compaction/epoch",
-            "run/start",
-            "run/end",
-        }
+        assert {t.value for t in NOT_YET_PRODUCED} == {"compaction/epoch"}
 
     def test_turn_outcome_is_the_four_values_and_closed(self) -> None:
         assert [m.value for m in TurnOutcome] == [

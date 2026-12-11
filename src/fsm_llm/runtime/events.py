@@ -60,18 +60,22 @@ class EventType(str, Enum):
     COMPACTION_EPOCH = "compaction/epoch"
     TURN_END = "turn/end"
     # The run vocabulary of E2.1 (plan ace7a8c8 D-059). ``run/start`` and ``run/end`` were written
-    # by ``settle`` for a delegated ``call`` (plan baa37f40 K7.4, D-052); delegated mode was removed
-    # (plan 984b4c50 step 4) and nothing produces them now, but they stay DECLARED: an older log
-    # holds them and a fold reads them (the format is a wire contract). ``executable/resolve`` is
-    # written by the ``call`` executor when a target resolves (plan 3f4530d3 step 5c). Unknown
-    # types are refused on write and tolerated on read, so adding members changes no old log and
-    # needs no ``LOG_FORMAT_VERSION`` bump. A ``run/*``
-    # event is written at the TOP frame of its owner. ``run/start`` (an fsynced checkpoint, before
-    # the thread exists) carries ``handle``, ``target``, the template and instance identity, the
-    # ``source`` of the request (a ``MessageSource`` value), the ``parent`` frame id and the
-    # inputs by reference (``inputs_ref``, level ``values`` only); ``run/end`` carries ``handle``,
-    # ``target``, ``status``, ``reason`` and the identities of the final record, written by the
-    # engine thread only (never by a worker).
+    # by ``settle`` for a delegated ``call`` (plan baa37f40 K7.4, D-052) until delegated mode was
+    # removed (plan 984b4c50 step 4); since plan 9ee64bbc step 7 (D-024) a RESUMABLE executable run
+    # writes them into its own root log (``FsmInstance.arun(resumable=True)``, which
+    # ``FsmBodyExecutable.arun`` asks for when its context holds an event log), at frame 0 (they are
+    # ``NON_MOVING_TYPES`` of the stack fold). An older log's pair (at the top frame of a parent)
+    # still reads and folds. ``executable/resolve`` is written by the ``call`` executor when a
+    # target resolves (plan 3f4530d3 step 5c). Unknown types are refused on write and tolerated on
+    # read, so adding members changes no old log and needs no ``LOG_FORMAT_VERSION`` bump.
+    # ``run/start`` (a checkpoint: fsynced after the run's start, before its first step) carries
+    # ``handle`` (the root conversation id), ``target`` (the executable id), the template and
+    # instance identity, the ``source`` of the request (a ``MessageSource`` value), the ``parent``
+    # run reference and, at level ``values`` only, the instantiation record by reference
+    # (``record_ref``, what ``Executable.resume`` rebuilds the instance from); ``run/end`` carries
+    # ``handle``, ``target``, ``status``, ``reason`` and both identities, and is written for every
+    # way a held run ends except a suspension it detaches (``runtime.checkpoint.run_marks``: a run
+    # with a start and no end is open).
     EXECUTABLE_RESOLVE = "executable/resolve"
     RUN_START = "run/start"
     RUN_END = "run/end"
@@ -112,17 +116,17 @@ class TurnOutcome(str, Enum):
             ) from None
 
 
-#: Every type the format declares (the 21 of roadmap row 1.1 and the three run types). ``run/start`` and
-#: ``run/end`` stay declared with no producer (delegated mode was removed, plan 984b4c50 step 4).
+#: Every type the format declares (the 21 of roadmap row 1.1 and the three run types).
+#: ``compaction/epoch`` is the one declared type with no producer.
 DECLARED_TYPES: frozenset[EventType] = frozenset(EventType)
 
 #: The types product code writes today: ``tool/call`` and ``tool/result`` come from
 #: ``ToolRegistry.execute`` through ``core.tool_observer`` (``tool/result`` also as the ``unknown``
 #: record of ``API.resume``), the approval pair from ``HumanInTheLoop.request_approval`` through the
 #: same seam, the extraction family from the Pass-1 seam and the classifier, ``handler`` from
-#: ``HandlerSystem.execute_handlers``, ``executable/resolve`` from the ``call`` executor. The set
-#: test builds the table of scenarios from product paths only, never from ``EventLog.tool_call``
-#: or ``EventLog.append``.
+#: ``HandlerSystem.execute_handlers``, ``executable/resolve`` from the ``call`` executor, the run
+#: pair from a resumable executable run (plan 9ee64bbc step 7). The set test builds the table of
+#: scenarios from product paths only, never from ``EventLog.tool_call`` or ``EventLog.append``.
 PRODUCED_TYPES: frozenset[EventType] = frozenset(
     {
         EventType.TURN_START,
@@ -146,6 +150,8 @@ PRODUCED_TYPES: frozenset[EventType] = frozenset(
         EventType.EXECUTOR_RESULT,
         EventType.TRANSITION,
         EventType.DECISION,
+        EventType.RUN_START,
+        EventType.RUN_END,
     }
 )
 

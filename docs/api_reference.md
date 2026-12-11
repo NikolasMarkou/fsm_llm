@@ -75,8 +75,11 @@ for chunk in api.converse_stream("user message", conv_id):  # -> Iterator[str]
     print(chunk, end="", flush=True)
 api.end_conversation(conv_id)
 api.has_conversation_ended(conv_id)  # -> bool
+api.detach(conv_id)                  # let go WITHOUT ending: the event log keeps it (resume)
 api.close()                          # cleanup all resources
 ```
+
+`detach(conversation_id)` lets go of a conversation without ending it, for a run that stopped to wait: the event log keeps the continuation and `resume` of an `API` on the same log (another `EventLog`, another process) continues it. The whole stack leaves the `API`, with no END handler, nothing written (no `stack/pop`, no `turn/end`) and no ended snapshot (a reader then raises not found and `has_conversation_ended` is `False`); the writer is released, so another writer takes the lock at once. It raises `FSMError`, at once and with nothing changed, with no event log or a `shape` log (nothing could continue the conversation: end it instead), for an unknown id, during a settle, and while a turn, an `update_context` or END handler, or a reader holds one of its frames (it never waits). A resumable executable run detaches its conversation this way when it stops to wait (see [Executables](executables.md#a-resumable-run)).
 
 A state with empty `response_instructions` is silent: it makes no Pass-2 LLM call, `start_conversation` and `converse` return `""` for it, a stream yields nothing, and nothing is added to the history. A `converse` turn still records the user message.
 
