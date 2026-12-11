@@ -16,7 +16,8 @@ Interface contract (``api`` is an ``API``, ``root_id`` a root conversation id):
   (never taken) until its ``notice/send`` checkpoint is written, then ``seq`` is that line's;
   ``rebuilt_inbox(log, root_id)`` reads the sends with no deliver back (``LogCorruptError`` for
   one the log cannot give back) and ``restore_inbox`` puts them in front of the inbox
-  (``API.resume`` calls both; ``fork`` and ``restore_session`` carry no notice).
+  (``API.resume`` calls both; ``fork`` and ``restore_session`` carry no notice). The rebuilt inbox
+  may pass the cap (lines of cancelled ``anotify`` calls): none is dropped, new ones are refused.
 - ``settle_wait(api, root_id, frames, state, config, data) -> bool``: ``True`` when it wrote a
   FINAL record. A ``running`` record of the state in another mode ends ``failed/unknown_target``;
   a set cancel token of the API's run context ends the wait ``aborted/cancelled`` (the notice

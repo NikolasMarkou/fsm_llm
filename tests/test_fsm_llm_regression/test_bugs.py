@@ -506,6 +506,11 @@ class TestConversationMemoryLeak:
         # ... and tells a run launcher to stop the runs of the ended conversation (the
         # delegated mode of the call kind, plan baa37f40 D-050): no resolver, none to tell.
         api._targets = None
+        # ... and drops the inbox of the notices of the ended conversation (a dict under a leaf
+        # lock, plan 9ee64bbc step 9): mirror __init__ once more. A step gate of that plan never ran
+        # this file, so the row was red from step 9 until the gate of the fix round (step 13).
+        api._inbox = {}
+        api._inbox_lock = __import__("threading").Lock()
 
         # Bypass the decorator by calling the underlying logic
         api.end_conversation.__wrapped__(api, "conv1")

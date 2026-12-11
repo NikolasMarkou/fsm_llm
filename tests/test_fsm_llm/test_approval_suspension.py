@@ -113,6 +113,15 @@ class TestAPendingAnswerIsNoYes:
         assert api.fsm_manager.get_conversation_state(frame) == "done"
         assert api.get_suspension(cid) is None
 
+    def test_the_pending_member_is_truthy_so_a_direct_caller_tests_is_true(self):
+        """Review R16. Green on the parent by design: the fact the CHANGELOG caution rests on.
+        ``request_approval`` may return the member, a ``str`` Enum, which is TRUTHY: a caller's
+        ``if hitl.request_approval(...)`` would read a pending answer as a yes, while the engine
+        tests ``is True``. Kills: a refactor of the gate that tests truthiness."""
+        hitl = HumanInTheLoop(approval_callback=lambda request: PENDING)
+        answer = hitl.request_approval(ToolCall(tool_name="send"), {})
+        assert answer is PENDING and bool(answer) is True and answer is not True
+
     async def test_a_no_after_a_pending_answer_is_a_denial(self):
         approver = _Answers()
         api, cid, frame, _ = await h._api(approver=approver.approver.hitl)

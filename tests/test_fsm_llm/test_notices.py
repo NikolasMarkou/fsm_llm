@@ -20,7 +20,7 @@ import asyncio
 import json
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from unittest import mock
 
 import pytest
@@ -257,6 +257,61 @@ class TestDurableFirst:
             assert _queued(resumer, cid) == []
             resumer.close()
 
+    def test_a_detach_on_another_thread_while_the_send_is_written_leaves_no_writer(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review R11 (D-045). In sync mode no lane orders the detach and the write: the
+        notifier checked the conversation, then (the window is widened by holding the blob) a
+        detach on another thread released the writer, and the late line re-opened it, so this
+        EventLog kept the lock of a conversation no API holds. The line is appended ``held``:
+        nothing is written, ``notify`` refuses, no lock is leaked. Kills: a plain ``append`` for
+        the send, or a check that is not the append's own step."""
+        log = EventLog(tmp_path)
+        api = _api(log)
+        cid, _ = api.start_conversation()
+        api.run_until_terminal(cid, max_steps=10)
+        in_window, detached = threading.Event(), threading.Event()
+        real = EventLog.put_json
+
+        def slow_put(self: EventLog, value: Any, *args: Any, **kwargs: Any) -> Any:
+            if threading.current_thread().name == "notifier" and (
+                isinstance(value, dict) and "payload" in value
+            ):
+                in_window.set()
+                assert detached.wait(10)
+            return real(self, value, *args, **kwargs)
+
+        monkeypatch.setattr(EventLog, "put_json", slow_put)
+        outcome: dict[str, Any] = {}
+
+        def notifier() -> None:
+            try:
+                api.notify(cid, "later", {"x": 1})
+                outcome["notify"] = "returned"
+            except Exception as error:
+                outcome["notify"] = error
+
+        thread = threading.Thread(target=notifier, name="notifier")
+        thread.start()
+        assert in_window.wait(10)
+        api.detach(cid)  # the host lets go of the waiting conversation
+        detached.set()
+        thread.join(10)
+        monkeypatch.setattr(EventLog, "put_json", real)
+        assert isinstance(outcome["notify"], ValueError)
+        assert not log.has_writer(cid) and _of(log, cid, EventType.NOTICE_SEND) == []
+        other = EventLog(tmp_path)
+        other.open_existing(
+            cid
+        )  # another process could take the lock: no LogLockedError
+        other.release(cid)
+        other.close()
+        again = _api(log)
+        again.resume(cid)  # and so can this EventLog
+        again.close()
+        api.close()
+        log.close()
+
     async def test_a_cancel_while_the_send_is_written_queues_nothing_and_the_log_keeps_it(
         self, tmp_path: Path
     ) -> None:
@@ -446,6 +501,78 @@ class TestTheInboxComesBack:
                 resumer.resume(cid)
             assert not log.has_writer(cid) and cid not in resumer.conversation_stacks
             resumer.close()
+
+
+class TestAnAppendThatNeverReopens:
+    """Review R11 (D-045): ``EventLog.append(..., held=True)`` is the check and the append in one
+    step against ``release``."""
+
+    _FIELDS: ClassVar[dict[str, Any]] = {"notice": "x", "send_seq": 1, "state": "s"}
+
+    def test_a_released_id_is_refused_and_no_writer_is_opened(
+        self, tmp_path: Path
+    ) -> None:
+        from fsm_llm.runtime.events import LogReleasedError
+
+        with EventLog(tmp_path) as log:
+            log.append("c1", EventType.NOTICE_DELIVER, **self._FIELDS)
+            log.release("c1")
+            before = (tmp_path / "logs" / "c1.jsonl").read_bytes()
+            with pytest.raises(LogReleasedError):
+                log.append("c1", EventType.NOTICE_DELIVER, held=True, **self._FIELDS)
+            assert not log.has_writer("c1")
+            assert (tmp_path / "logs" / "c1.jsonl").read_bytes() == before
+            log.append(
+                "c1", EventType.NOTICE_DELIVER, **self._FIELDS
+            )  # a plain one re-opens
+            assert log.has_writer("c1")
+
+    def test_a_held_id_appends_even_when_its_idle_writer_was_evicted(
+        self, tmp_path: Path
+    ) -> None:
+        """Green on the parent by design (there ``held`` is only a field). Kills: a ``held`` that
+        refuses an id whose idle writer the bound closed (it is still held: the lock is gone,
+        the id is live)."""
+        with EventLog(tmp_path, max_open_writers=1) as log:
+            first = log.append("c1", EventType.NOTICE_DELIVER, **self._FIELDS)
+            log.append(
+                "c2", EventType.NOTICE_DELIVER, **self._FIELDS
+            )  # evicts c1's writer
+            assert log.open_writer_count() == 1 and log.has_writer("c1")
+            seq = log.append("c1", EventType.NOTICE_DELIVER, held=True, **self._FIELDS)
+            assert seq == first + 1
+
+    def test_a_rebuilt_inbox_over_the_cap_keeps_every_notice_and_refuses_new_ones(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review R14 (D-047). Lines that cancelled ``anotify`` calls left can put the rebuilt
+        inbox over ``MAX_NOTICE_INBOX``: none is dropped, and ``notify`` refuses new notices until
+        it is under the cap. Green on the parent by design. Kills: a rebuild that cuts the inbox
+        (an accepted notice would be lost)."""
+        from fsm_llm.engine.api import notices as notices_module
+
+        monkeypatch.setattr(notices_module, "MAX_NOTICE_INBOX", 3)
+        with EventLog(tmp_path) as log:
+            api = _api(log)
+            cid, _ = api.start_conversation()
+            for number in range(3):
+                api.notify(cid, "later", number)
+            first = _of(log, cid, EventType.NOTICE_SEND)[0]
+            fields = {
+                k: first[k]
+                for k in ("notice", "source", "payload_ref", "payload_chars")
+            }
+            for _ in range(2):  # the lines two cancelled notifies left
+                log.append(cid, EventType.NOTICE_SEND, frame=0, **fields)
+            api.detach(cid)
+            api.close()
+        with EventLog(tmp_path) as log:
+            api = _api(log)
+            api.resume(cid)
+            assert len(api._inbox[cid]) == 5  # none dropped
+            with pytest.raises(FSMError, match="full"):
+                api.notify(cid, "later", 9)
+            api.close()
 
 
 class TestPrivacy:

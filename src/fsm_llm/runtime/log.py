@@ -53,6 +53,7 @@ from fsm_llm.runtime.events import (
     EventType,
     LogCorruptError,
     LogLockedError,
+    LogReleasedError,
     LogWriteError,
     canonical_json,
     check_depth,
@@ -134,6 +135,11 @@ class EventLog(ToolEventsMixin):
           a closed log, a poisoned writer: nothing after it is written, so the model call it
           guards must not run), ``LogLockedError`` (another writer holds this id),
           ``EventPayloadError``, ``LogCorruptError`` (a damaged existing log).
+        - ``append(..., held=True)``: refuses an id this log no longer holds (appended to or opened
+          and not released; an evicted idle writer is still held) with ``LogReleasedError`` (a
+          ``LogWriteError``): nothing is written and no writer is opened. The check and the append
+          are one step against ``release``, so a late line cannot re-open a writer a detach or an
+          end just released (the ``notice/send`` of a notify racing one, D-045).
         - ``append_batch(conversation_id, events, *, frame=0, checkpoint=None) -> list[int]``:
           each of *events* is a mapping with ``type``, an optional ``frame`` and fields; all go
           out in ONE write with contiguous ``seq`` and at most one fsync (when any is a
@@ -254,12 +260,17 @@ class EventLog(ToolEventsMixin):
     # refused never waited, torn tail cut) with `create=False`: a vanished log is
     # `LogCorruptError`, never recreated at seq 1. See decisions.md D-004.
     @contextmanager
-    def _lease(self, conversation_id: str) -> Iterator[JsonlWriter]:
-        """Yield the writer of *conversation_id*, pinned (never evicted) until the block ends."""
+    def _lease(
+        self, conversation_id: str, *, held: bool = False
+    ) -> Iterator[JsonlWriter]:
+        """Yield the writer of *conversation_id*, pinned (never evicted) until the block ends;
+        with *held*, an id this log no longer holds raises ``LogReleasedError`` (D-045)."""
         check_conversation_id(conversation_id)
         with self._guard:
             writer = self._writers.get(conversation_id)
             reopen = writer is None and conversation_id in self._live
+            if held and writer is None and not reopen:
+                raise LogReleasedError(f"conversation {conversation_id} was released")
             if self._closed and writer is None and not reopen:
                 # a queued job meets its own writer, or re-opens a live evicted one
                 raise LogWriteError("the event log is closed")
@@ -454,12 +465,13 @@ class EventLog(ToolEventsMixin):
         *,
         frame: int = 0,
         checkpoint: bool | None = None,
+        held: bool = False,
         **fields: Any,
     ) -> int:
         """Append one event and return its ``seq`` (see the class contract)."""
         self._await_deferred(conversation_id)
         event = self._envelope(conversation_id, type, frame, fields)
-        with self._lease(conversation_id) as writer:  # checks the id
+        with self._lease(conversation_id, held=held) as writer:  # checks the id
             if checkpoint is None:
                 checkpoint = is_checkpoint(event["type"], event)
             return writer.append(event, checkpoint=checkpoint)

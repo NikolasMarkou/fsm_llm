@@ -157,6 +157,7 @@ from fsm_llm.runtime import (
     warn_on_failure,
 )
 from fsm_llm.runtime.checkpoint import run_marks
+from fsm_llm.runtime.events import LogReleasedError
 from fsm_llm.runtime.scope import current_scope, detach
 
 from .budget import logged_limits
@@ -625,6 +626,12 @@ async def arecord_notice_send(
         else None
     )
 
+    # DECISION plan-2026-12-11T071623-9ee64bbc/D-045
+    # This check and the append are not one step: a detach or an end on another thread (sync mode
+    # has no lane to order them) can release the writer between them, and a late plain `append`
+    # re-opens it and keeps the lock of a conversation no API holds. The line is appended with
+    # `held=True` (one step against `release`). Do NOT drop it, and do NOT hold the inbox lock
+    # across the write (a leaf lock across an fsync would block the loop thread).
     def write() -> int | None:
         with api._inbox_lock:  # a leaf: one dict read
             if conversation_id not in api.conversation_stacks:
@@ -632,15 +639,19 @@ async def arecord_notice_send(
         refs: dict[str, Any] = {}
         if body is not None:
             refs["payload_ref"] = log.put_json(body, kind=RedactionKind.DELTA)
-        return log.append(
-            conversation_id,
-            EventType.NOTICE_SEND,
-            frame=0,
-            notice=entry["notice"],
-            source=MessageSource.USER.value,
-            payload_chars=size,
-            **refs,
-        )
+        try:  # D-045: `held` is the check and the append in one step against a release
+            return log.append(
+                conversation_id,
+                EventType.NOTICE_SEND,
+                frame=0,
+                held=True,
+                notice=entry["notice"],
+                source=MessageSource.USER.value,
+                payload_chars=size,
+                **refs,
+            )
+        except LogReleasedError:
+            return None  # the writer was released since the check above
 
     return await log.lane_call(conversation_id, write)
 

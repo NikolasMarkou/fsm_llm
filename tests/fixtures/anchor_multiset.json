@@ -2649,6 +2649,11 @@
       "delta": 1,
       "reason": "plan 9ee64bbc D-038 (the logged body decides, run_outcome.py), D-039 (a stop leaves the run open, adapters.py), D-042 (top-level runs only, adapters.py): new anchors",
       "token": "plan-2026-12-11T071623-9ee64bbc/D-042"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 9ee64bbc D-045 (notice/send appended held, events.py): new anchor",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-045"
     }
   ]
 }

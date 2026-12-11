@@ -178,7 +178,8 @@ async def _run_rounds(
         # token of the API's run context. Do NOT decide it from `AdvanceResult` (D-027 above), do
         # NOT ask it after the budgets (a waiting run would raise RunBudgetExceededError), do NOT
         # run a hook, count a step or charge a ledger for it, and do NOT give it the general settle
-        # (a push there would drop the child's greeting). See decisions.md D-029.
+        # (a push there would drop the child's greeting). A yes at its ask runs the tool in a round
+        # whose budget may be spent (the loop raises right after: review R13). See decisions.md D-029.
         waiting = await settled_suspension(api, conversation_id)
         if waiting is not None:
             if outcome is not None:
