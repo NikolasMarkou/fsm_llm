@@ -68,18 +68,20 @@ Interface contract:
   and, at level ``values``, ``record_ref``, the instantiation record; a failed write fails the
   run before its first step). From then on the run is HELD: a suspension on a log that stores
   values is ``running`` and the conversation is DETACHED (``API.detach``: no END handler, no
-  ``stack/pop``, the writer released; ``Executable.resume`` continues it), and every other way
-  out writes ``run/end`` (``handle``, ``target``, ``status``, ``reason``, both identities: the
-  result's, else ``aborted/cancelled`` for a cancel or an interrupt in flight and ``failed`` for
-  an error) before the conversation is ended. On a ``shape`` log the pair holds names and
-  digests only and a suspension is ended (``aborted/<reason>``): such a log holds no state.
+  ``stack/pop``, the writer released; ``Executable.resume`` continues it), and so is a STOP of the
+  run (a set token, a spent budget, a provider failure: ``aborted/<reason>`` with the handle, the
+  run left open, D-039); every other way out writes ``run/end`` (``handle``, ``target``,
+  ``status``, ``reason``, both identities: the result's, else ``aborted/cancelled`` for a cancel
+  or an interrupt in flight and ``failed`` for an error) before the conversation is ended. On a
+  ``shape`` log the pair holds names and digests only and a suspension is ended
+  (``aborted/<reason>``): such a log holds no state.
 - ``resume(handle, *, context=None, message=None)`` (``run_sync`` over ``aresume``, the one body;
   D-026) continues the OPEN run *handle* from the event log of *context*. Before it holds the
   run (``API.resume`` takes the writer lock) nothing is written: ``ExecutableError`` for no log,
   no such run, an ended run, another executable's run, a ``shape`` run or a lock another leg
   holds, and ``aborted/cancelled`` or ``aborted/budget_spent`` for a stop of *context* (the run
-  stays open). A changed definition (template or rebuilt instance identity) is ``failed/run_lost``
-  with the run closed by its ``run/end``; so is a folded ``fsm_id`` that differs. *message* (a
+  stays open). A changed body (the rebuilt instance identity, never the template's) is
+  ``failed/run_lost`` with the run closed by its ``run/end``; so is a folded ``fsm_id`` that differs. *message* (a
   ``str``) is one user turn with source ``user`` before the loop, no step; the leg then ends as a
   run does (``running`` again when it stops to wait again).
 - Three keyword-only seams of ``arun`` (and of ``run``, its sync name) for a HOST that owns a
@@ -155,6 +157,7 @@ from .run_outcome import (
     RunOutcomeMixin,
     _before_step,
     _cancel_view,
+    _keeps,
     _release,
     _send,
     has_ended,
@@ -278,8 +281,16 @@ class FsmBodyExecutable:
         self, inputs: Mapping[str, Any], *, context: RunContext | None = None
     ) -> RunResult:
         """The default instance's run (variables are not filled: see ``instantiate``); it is
-        resumable when the context holds an event log (``FsmInstance.arun``)."""
-        resumable = context is not None and context.event_log is not None
+        resumable when the context holds an event log and names no parent (``FsmInstance.arun``)."""
+        # DECISION plan-2026-12-11T071623-9ee64bbc/D-042
+        # Only a TOP-LEVEL run keeps a continuation: a child run (a workflow's `ExecutableStep` derives
+        # its context, `parent` set) has no caller that could resume it, so its suspension is ended and
+        # no open run is left in the log. Do NOT make a child resumable (a zombie no one reads).
+        resumable = (
+            context is not None
+            and context.event_log is not None
+            and context.parent is None
+        )
         return await self.instantiate().arun(
             inputs, context=context, resumable=resumable
         )
@@ -503,10 +514,15 @@ class FsmInstance(RunOutcomeMixin):
     # handler, no `stack/pop`, the writer released) and returns `running` with its handle; every
     # other way a held run ends writes `run/end` (the outcome, else `aborted/cancelled` for a
     # cancel or an interrupt in flight and `failed` for an error) before `_release` ends it. Do
-    # NOT detach a stop (a cancel, a spent budget, a provider failure is always ended), do NOT
-    # detach with no log or a `shape` log (nothing could resume it), do NOT write `run/end` for a
-    # detached run (it stays open: `run_marks`), and do NOT await in the `finally` (a cancel
+    # NOT detach with no log or a `shape` log (nothing could resume it), do NOT write `run/end` for
+    # a detached run (it stays open: `run_marks`), and do NOT await in the `finally` (a cancel
     # point) or let a failed `run/end` or detach raise. See decisions.md D-024.
+    # DECISION plan-2026-12-11T071623-9ee64bbc/D-039
+    # A STOP of a held run (the token, a spent leg budget, a provider failure) stops the LEG, not the
+    # run: the engine rolled the turn back, so the log holds a consistent continuation and a later
+    # leg resumes it. It is detached too, `aborted/<reason>` with its handle. Do NOT write `run/end`
+    # for it (a host shutdown or one transient error would destroy runs that wait for days), and do
+    # NOT call it `failed`; an `asyncio` cancel, an interrupt and an error in flight still end it.
     async def _drive(
         self,
         context: RunContext,
@@ -529,8 +545,8 @@ class FsmInstance(RunOutcomeMixin):
         the first step) and the run is HELD from then on; a *resumed* leg's start took an open
         run back (its ``run/start`` is in the log), and *message* is then one user turn before
         the loop. The ``finally`` is the one place the conversation leaves: detached for a held
-        suspension on a values log, else ``run/end`` for a held run and then ended, and the
-        ``API`` closed (``_release``).
+        suspension or stop on a values log, else ``run/end`` for a held run and then ended, and
+        the ``API`` closed (``_release``).
         """
         owner = self.executable
         identity = self._identity()
@@ -539,7 +555,7 @@ class FsmInstance(RunOutcomeMixin):
         api: API | None = None
         conversation_id: str | None = None
         outcome: RunResult | None = None
-        held = detach = False  # the run is in its log; it suspended and is kept there
+        is_held = detach = False  # in its log; kept there (suspended or stopped)
         try:
             api = self._open_api(context, watch=True)
             hook = setup(api) if setup is not None else None
@@ -565,7 +581,7 @@ class FsmInstance(RunOutcomeMixin):
                     source=source.value,
                     parent=context.parent,
                 )
-            held = resumable
+            is_held = resumable
             if message is not None:
                 greeting = await _send(api, conversation_id, message)
             results = await api.arun_until_terminal(
@@ -575,8 +591,7 @@ class FsmInstance(RunOutcomeMixin):
                 before_step=_before_step(context, hook, conversation_id),
                 seconds_exempt_states=seconds_exempt_states,
             )
-            log = api.event_log
-            keep = held and log is not None and log.stores_values
+            keep = _keeps(is_held, api)
             outcome = self._outcome(
                 api,
                 conversation_id,
@@ -593,6 +608,7 @@ class FsmInstance(RunOutcomeMixin):
             )
             return outcome
         except RunBudgetExceededError as error:
+            detach = _keeps(is_held, api)
             outcome = self._stopped(
                 Status.ABORTED,
                 Reason.BUDGET_SPENT,
@@ -605,14 +621,16 @@ class FsmInstance(RunOutcomeMixin):
             )
             return outcome
         except RunCancelledError:
+            detach = _keeps(is_held, api)
             outcome = self._stopped(
                 Status.ABORTED, Reason.CANCELLED, conversation_id, identity
             )
             return outcome
         except LLMResponseError as error:
             # the type only: a provider message can carry text the log should not
+            detach = _keeps(is_held, api)
             outcome = self._stopped(
-                Status.FAILED,
+                Status.ABORTED if detach else Status.FAILED,
                 reason_of_llm_error(error),
                 conversation_id,
                 identity,
@@ -620,11 +638,11 @@ class FsmInstance(RunOutcomeMixin):
             )
             return outcome
         except _RunLost as lost:  # taken back, so held: closed with its run/end below
-            conversation_id, held = lost.handle, True
+            conversation_id, is_held = lost.handle, True
             outcome = self._stopped(Status.FAILED, Reason.RUN_LOST, None, identity)
             return outcome
         finally:
-            if held and not detach:
+            if is_held and not detach:
                 record_end(api, conversation_id, owner.id, identity, outcome)
             _release(api, conversation_id, detach=detach)
             if owner.pins is not None:

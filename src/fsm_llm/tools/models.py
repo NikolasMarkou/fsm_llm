@@ -172,14 +172,11 @@ def handler_tool(
 
 
 class ToolCall(BaseModel):
-    """A request to invoke a tool (``call_digest`` and ``conversation_id``: the identity of a call a
-    ``call`` state applies in place, set by the engine for its approver, D-041)."""
+    """A request to invoke a tool."""
 
     tool_name: str
     parameters: dict[str, Any] = Field(default_factory=dict)
     reasoning: str = ""
-    call_digest: str | None = None
-    conversation_id: str | None = None
 
 
 class ToolResult(BaseModel):

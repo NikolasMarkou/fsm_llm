@@ -251,12 +251,18 @@ class TestTheApprovalRequestModel:
             "parameters",
             "reasoning",
             "context_summary",
+            "call_digest",
+            "conversation_id",
         ]
         assert request.model_dump() == {
             "tool_name": "send",
             "parameters": {},
             "reasoning": "",
             "context_summary": {},
+            # the identity of a call a `call` state applies in place (review R8, D-041): both
+            # optional, None for a request an agent's handler path or a host builds
+            "call_digest": None,
+            "conversation_id": None,
         }
 
     def test_the_defaults_are_not_shared_between_requests(self) -> None:

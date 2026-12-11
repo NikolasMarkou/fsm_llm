@@ -197,7 +197,13 @@ async def _ask(
         raise _Refused(Reason.APPROVAL_REQUIRED)  # a flagged tool and nobody to ask
     from fsm_llm.tools import ToolCall  # lazy: `import fsm_llm` loads no tool layer
 
-    call = ToolCall(
+    class IdentifiedCall(
+        ToolCall
+    ):  # a plain `ToolCall` is a wire shape: only the ask carries these
+        call_digest: str
+        conversation_id: str
+
+    call = IdentifiedCall(
         tool_name=target,
         parameters=copy.deepcopy(dict(inputs)),
         call_digest=digest,

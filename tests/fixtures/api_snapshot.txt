@@ -1407,8 +1407,6 @@ fsm_llm.agents.ToolCall class(BaseModel)
   field tool_name: str required
   field parameters: dict[str, Any] = factory
   field reasoning: str = ''
-  field call_digest: str | None = None
-  field conversation_id: str | None = None
 fsm_llm.agents.ToolDefinition class(BaseModel)
   field name: str required
   field description: str required

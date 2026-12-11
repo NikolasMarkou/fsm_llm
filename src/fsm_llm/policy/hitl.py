@@ -138,8 +138,8 @@ class HumanInTheLoop:
             tool_name=tool_call.tool_name,
             parameters=tool_call.parameters,
             reasoning=tool_call.reasoning,
-            call_digest=tool_call.call_digest,
-            conversation_id=tool_call.conversation_id,
+            call_digest=getattr(tool_call, "call_digest", None),
+            conversation_id=getattr(tool_call, "conversation_id", None),
             # DECISION plan-2026-07-20T040150-876e7164/D-003 [STALE]
             # This summary is handed to the approval callback (a human-facing
             # surface). Do NOT re-inline `k.startswith("_")`: it misses

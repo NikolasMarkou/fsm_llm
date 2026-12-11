@@ -2634,6 +2634,21 @@
       "delta": 1,
       "reason": "plan 9ee64bbc D-040 (leg cancel view, adapters.py) and D-043 (host-owned wait correlation key, state_kinds.py): new anchors",
       "token": "plan-2026-12-11T071623-9ee64bbc/D-043"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 9ee64bbc D-038 (the logged body decides, run_outcome.py), D-039 (a stop leaves the run open, adapters.py), D-042 (top-level runs only, adapters.py): new anchors",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-038"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 9ee64bbc D-038 (the logged body decides, run_outcome.py), D-039 (a stop leaves the run open, adapters.py), D-042 (top-level runs only, adapters.py): new anchors",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-039"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 9ee64bbc D-038 (the logged body decides, run_outcome.py), D-039 (a stop leaves the run open, adapters.py), D-042 (top-level runs only, adapters.py): new anchors",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-042"
     }
   ]
 }

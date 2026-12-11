@@ -19,6 +19,7 @@ import asyncio
 import json
 import subprocess
 import sys
+import textwrap
 import threading
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,7 @@ from tests.test_fsm_llm import test_one_graph_hitl as h
 from tests.test_fsm_llm.event_log_support import REPO, child_env
 from tests.test_fsm_llm.test_approval_suspension import _Answers
 from tests.test_fsm_llm.test_executable_adapters import _doc, _needs_user
+from tests.test_fsm_llm.test_executable_adapters import _long_fsm as _long
 from tests.test_fsm_llm.test_notices import _twice
 from tests.test_fsm_llm.test_wait_engine import _definition
 
@@ -460,9 +462,10 @@ print(result.status.value, result.reason.value, result.handle)
 class TestLoad:
     def test_it_steps_nothing_and_reports_every_open_run(self, tmp_path):
         """Five open runs: one waiting for a notice, one for its approver (not asked), one for a
-        user message (no record: reason ``None``), one whose executable changed (closed
-        ``failed/run_lost``) and one whose executable is gone (left open, unindexed). No model
-        call, no tool. Kills: a load that steps a run or asks an approver."""
+        user message (no record: reason ``None``), one whose BODY changed (reported ``lost``, left
+        open: a load closes nothing, D-038) and one whose executable is gone (left open,
+        unindexed). No model call, no tool. Kills: a load that steps a run or asks an approver,
+        or that closes a run."""
         answers = _Answers()
         old = _registry(_pay(), _pay("changed"), _pay("gone"),
                         _doc(fsm=_needs_user(), ident="ask", outputs=("name",)),
@@ -482,7 +485,10 @@ class TestLoad:
             starter.close()
         assert all(handles.values())
         asks = answers.asks
-        new = _registry(_pay(), _pay("changed", version="2"),
+        changed_body = _definition(
+            returns={"receipt": "value.receipt"}, hold={"description": "now"}
+        )
+        new = _registry(_pay(), _doc(fsm=changed_body, ident="changed", inputs=(), outputs=("receipt",)),
                         _doc(fsm=_needs_user(), ident="ask", outputs=("name",)),
                         executables=[_approval(answers)])  # fmt: skip
         llm = _llm()
@@ -506,8 +512,16 @@ class TestLoad:
             Reason.AWAITING_APPROVAL,
             None,
         ]
-        assert lost_end is not None and lost_end["reason"] == "run_lost"
-        assert gone_end is None  # left open in the log
+        assert lost_end is None and gone_end is None  # both left open in the log
+        assert (
+            handles["changed"] not in waiting
+        )  # and unindexed: this registry cannot serve it
+        with EventLog(
+            tmp_path
+        ) as log:  # the old document still loads the run it started
+            again = _runner(_registry(_pay("changed")), log)
+            assert again.load()["loaded"] == [handles["changed"]]
+            again.close()
         assert llm.call_history == [] and answers.asks == asks and h.CALLS == []
 
     def test_it_leaves_the_runs_over_the_cap_in_the_log_for_a_later_load(
@@ -525,6 +539,119 @@ class TestLoad:
             assert len(runner.publish("paid", {"receipt": "R"})) == 2
             assert runner.load()["loaded"] == report["left"]
             runner.close()
+
+
+class TestAStartThatStops:
+    def test_a_start_a_budget_stops_is_indexed_and_resume_continues_it(self, tmp_path):
+        """Review R3 (D-039): the first leg of a run is a leg like the others: a budget that
+        spends it leaves the run open, indexed, and each ``resume`` takes the next steps with a
+        fresh budget. Kills: an index that keeps only the ``running`` results of a start (the
+        run would be open in the log and held by nobody)."""
+        long = _doc(fsm=_long(), ident="long", inputs=("topic",), outputs=())
+        with EventLog(tmp_path) as log:
+            runner = _runner(_registry(long), log, max_steps=1)
+            first = runner.start("long", {"topic": "t"})
+            assert (first.status, first.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+            handle = first.handle
+            assert handle in runner.list_waiting()
+            legs = []
+            while handle in runner.list_waiting() and len(legs) < 6:
+                legs.append(runner.resume(handle))
+            stops = [(r.status, r.reason) for r in legs[:-1]]
+            assert len(stops) >= 1 and set(stops) == {
+                (Status.ABORTED, Reason.BUDGET_SPENT)
+            }
+            assert legs[-1].status is Status.OK and handle not in runner.list_waiting()
+            assert run_marks(log.read(handle))[1]["status"] == "ok"
+            runner.close()
+
+
+class TestADeployClosesNothing:
+    """Review R6 (D-038): the body that was logged decides whether a run continues, and only an
+    explicit leg ever closes one; ``load``, ``notify`` and ``publish`` never write ``run/end``."""
+
+    def test_a_load_after_a_documentation_edit_loses_nothing_and_the_run_ends(
+        self, tmp_path
+    ):
+        """Kills: a take-back that compares the template identity first (a restart after an
+        edited description closed every open run of that executable for good)."""
+        with EventLog(tmp_path) as log:
+            starter = _runner(_registry(_pay()), log)
+            handle = starter.start("pay").handle
+            starter.close()
+            edited = _registry(_pay(description="the same body, one more sentence"))
+            runner = _runner(edited, log)
+            report = runner.load()
+            assert report == {"loaded": [handle], "left": [], "lost": [], "failed": []}
+            woken = runner.publish("paid", {"receipt": "R"})
+            assert woken[handle].outputs == {"receipt": "R"}
+            assert run_marks(log.read(handle))[1]["status"] == "ok"
+            runner.close()
+
+    def test_a_publish_to_a_run_whose_body_changed_reports_it_and_closes_nothing(
+        self, tmp_path
+    ):
+        """The registry the Runner holds no longer serves the body (its template is neither
+        current nor retained and the id's version has another body): the take-back reports
+        ``failed/run_lost`` and leaves the run open and out of the index; the old document
+        loads it again. Kills: a take-back that closes the run (a restart would destroy it)."""
+        changed = _definition(
+            returns={"receipt": "value.receipt"}, hold={"description": "x"}
+        )
+        with EventLog(tmp_path) as log:
+            runner = _runner(_registry(_pay()), log)
+            handle = runner.start("pay").handle
+            runner._registry = _registry(
+                _doc(fsm=changed, ident="pay", inputs=(), outputs=("receipt",))
+            )
+            lost = runner.publish("paid", {"receipt": "R"})[handle]
+            assert (lost.status, lost.reason) == (Status.FAILED, Reason.RUN_LOST)
+            assert run_marks(log.read(handle))[1] is None  # open
+            assert runner.list_waiting() == {}  # unindexed
+            runner.close()
+            again = _runner(_registry(_pay()), log)
+            assert again.load()["loaded"] == [handle]
+            again.close()
+
+
+class TestAStopOfALegLeavesTheRunOpen:
+    """Review R3 (D-039) under the Runner: a host that cancels its context while a leg runs
+    stops that leg; the runs it holds are not destroyed."""
+
+    def test_a_cancel_during_a_leg_leaves_the_run_open_and_a_new_runner_continues_it(
+        self, tmp_path, monkeypatch
+    ):
+        token = CancelToken()
+        with EventLog(tmp_path) as log:
+            runner = _runner(_registry(_pay()), log, cancel=token)
+            first = runner.start("pay")
+            real, taken = API.resume, {"n": 0}
+
+            def resume_then_shutdown(self, conversation_id):
+                out = real(self, conversation_id)
+                taken["n"] += 1
+                if taken["n"] == 2:  # the leg's take-back (the first is the delivery's)
+                    token.cancel()
+                return out
+
+            monkeypatch.setattr(API, "resume", resume_then_shutdown)
+            stopped = runner.notify(first.handle, "paid", {"receipt": "R-1"})
+            monkeypatch.setattr(API, "resume", real)
+            assert (stopped.status, stopped.reason) == (
+                Status.ABORTED,
+                Reason.CANCELLED,
+            )
+            assert stopped.handle == first.handle
+            assert run_marks(log.read(first.handle))[1] is None  # open
+            listed = runner.list_waiting()[first.handle]
+            assert (listed["reason"], listed["notice"]) == (None, None)
+            runner.close()
+        with EventLog(tmp_path) as log:
+            again = _runner(_registry(_pay()), log)
+            assert again.load()["loaded"] == [first.handle]
+            done = again.resume(first.handle)
+            assert (done.status, done.outputs) == (Status.OK, {"receipt": "R-1"})
+            again.close()
 
 
 class TestWhatTheRunnerResumesWith:
@@ -737,6 +864,196 @@ class TestNotify:
             assert set(runner.list_waiting()) == {run.handle}
             assert _types(log, run.handle).count("notice/send") == 0
             runner.close()
+
+
+class TestWhatANotifyAndAPublishTellTheCaller:
+    """Review R4 and R5 (D-044): no notice is lost with no signal, and no delivery is repeated
+    because of a refusal that came after it."""
+
+    async def test_a_publish_names_the_run_another_caller_held_when_it_came(
+        self, tmp_path
+    ):
+        """A targeted notice of another name holds the run for a take-back (queue only, no leg)
+        while the broadcast it waits for arrives. Kills: a broadcast that skips such a run with
+        no entry (the notice is lost for that run and nothing says retry)."""
+        with EventLog(tmp_path) as log:
+            runner = _runner(_registry(_pay()), log)
+            first = await runner.astart("pay")
+            other, published = await asyncio.gather(
+                runner.anotify(first.handle, "unrelated", {"x": 1}),
+                runner.apublish("paid", {"receipt": "R-1"}),
+            )
+            assert other is None
+            assert isinstance(published[first.handle], ExecutableError)
+            assert "held" in str(published[first.handle])
+            assert (
+                _types(log, first.handle).count("notice/send") == 1
+            )  # the unrelated one
+            retried = await runner.apublish("paid", {"receipt": "R-1"})
+            assert retried[first.handle].status is Status.OK
+            runner.close()
+
+    def test_a_notify_never_raises_held_after_it_delivered(self, tmp_path, monkeypatch):
+        """Another process takes the run between the take-back that delivered and the leg. The
+        notice was delivered: the call reports it (``running``, no reason, ``delivered``) and the
+        index no longer says the run waits for it; ``resume`` drives it, with no duplicate.
+        Kills: the refusal surfacing after the delivery (the retry queues a second notice)."""
+        from fsm_llm.engine.executables import runner as runner_module
+        from fsm_llm.runtime.checkpoint import undelivered_notices
+
+        with EventLog(tmp_path) as log:
+            runner = _runner(_registry(_pay()), log)
+            handle = runner.start("pay").handle
+            real, other = runner_module.Runner._leg, EventLog(tmp_path)
+
+            async def leg_after_another_holder(self, handle_, run, message):
+                other.open_existing(handle_)  # another process takes the lock right now
+                try:
+                    return await real(self, handle_, run, message)
+                finally:
+                    other.release(handle_)
+
+            monkeypatch.setattr(runner_module.Runner, "_leg", leg_after_another_holder)
+            result = runner.notify(handle, "paid", {"receipt": "R-1"})
+            monkeypatch.setattr(runner_module.Runner, "_leg", real)
+            other.close()
+            assert (result.status, result.reason, result.handle) == (
+                RUNNING,
+                None,
+                handle,
+            )
+            assert result.detail == {"delivered": True}
+            kinds = _types(log, handle)
+            assert (kinds.count("notice/send"), kinds.count("notice/deliver")) == (1, 1)
+            listed = runner.list_waiting()[handle]
+            assert (listed["reason"], listed["notice"]) == (None, None)
+            assert (
+                runner.publish("paid", {"receipt": "R-1"}) == {}
+            )  # nothing waits for it
+            done = runner.resume(handle)
+            assert (done.status, done.outputs) == (Status.OK, {"receipt": "R-1"})
+            assert undelivered_notices(log.read(handle)) == []
+            runner.close()
+
+    def test_a_leg_that_fails_after_a_delivery_leaves_no_stale_wait(
+        self, tmp_path, monkeypatch
+    ):
+        """Any failure of the leg after the delivery: the index entry no longer says the run
+        waits for the notice a later broadcast would send again. Kills: a failed leg that keeps
+        the old wait."""
+        from fsm_llm.engine.executables import runner as runner_module
+
+        with EventLog(tmp_path) as log:
+            runner = _runner(_registry(_pay()), log)
+            handle = runner.start("pay").handle
+
+            async def boom(self, handle_, run, message):
+                raise RuntimeError("the leg failed")
+
+            monkeypatch.setattr(runner_module.Runner, "_leg", boom)
+            with pytest.raises(RuntimeError, match="leg failed"):
+                runner.notify(handle, "paid", {"receipt": "R"})
+            monkeypatch.undo()
+            listed = runner.list_waiting()[handle]
+            assert (listed["reason"], listed["notice"]) == (None, None)
+            assert runner.publish("paid", {"receipt": "R"}) == {}
+            runner.close()
+
+
+class TestLoadCompletesADeliveryTheLogStillHolds:
+    def test_a_notice_sent_and_never_settled_is_delivered_by_the_probe_with_no_step(
+        self, tmp_path, monkeypatch
+    ):
+        """Review R12: the process died between ``notice/send`` and the settle that takes it. A
+        new Runner's ``load`` takes the rebuilt notice in its probe (no model call, no approver),
+        the run waits no more (reason ``None``) and ``resume`` drives it. Kills: a probe that
+        only reads (the run is listed as waiting for a notice its inbox already holds)."""
+        from fsm_llm.engine.api import notices
+
+        registry, llm = _registry(_pay()), _llm()
+        with EventLog(tmp_path) as log:
+            first = _runner(registry, log, llm)
+            handle = first.start("pay").handle
+            real, calls = notices.suspension_of, {"n": 0}
+
+            def died_before_the_settle(api, conversation_id):
+                calls["n"] += 1
+                return None if calls["n"] == 1 else real(api, conversation_id)
+
+            monkeypatch.setattr(notices, "suspension_of", died_before_the_settle)
+            assert first.notify(handle, "paid", {"receipt": "R-1"}) is None
+            monkeypatch.setattr(notices, "suspension_of", real)
+            first.close()
+            assert _types(log, handle).count("notice/deliver") == 0
+            before = len(llm.call_history)
+            runner = _runner(registry, log, llm)
+            assert runner.load()["loaded"] == [handle]
+            assert len(llm.call_history) == before  # no model call
+            assert _types(log, handle).count("notice/deliver") == 1
+            assert runner.list_waiting()[handle]["reason"] is None
+            done = runner.resume(handle)
+            assert (done.status, done.outputs) == (Status.OK, {"receipt": "R-1"})
+            runner.close()
+
+
+class TestNoZombieRuns:
+    def test_a_workflow_step_leaves_no_open_run_in_the_log(self, tmp_path):
+        """Review R9 (D-042): an ``ExecutableStep`` derives its context from the workflow's
+        (a parent is set), so its body is no resumable run: the suspension is ended, the step
+        takes its error route and nothing open is left for a later ``load`` to wake."""
+        import fsm_llm.workflows.executable  # noqa: F401  (registers the workflow kind)
+        from tests.test_fsm_llm_workflows.test_workflow_executable import _call_workflow
+
+        waiter = _doc(
+            fsm=_definition(returns={"receipt": "value.receipt"}),
+            ident="waiter",
+            inputs=("topic",),
+            outputs=("receipt",),
+        )
+        registry = _registry(waiter)
+        workflow = _call_workflow(registry, "waiter")
+        with EventLog(tmp_path) as log:
+            context = RunContext(llm_interface=_llm(), event_log=log, registry=registry)
+            result = workflow.run({"subject": "s"}, context=context)
+            assert result.status is not Status.OK  # the step took its error route
+            marks = [run_marks(log.read(cid)) for cid in log.conversation_ids()]
+            assert [m for m in marks if m[0] is not None and m[1] is None] == []
+        with EventLog(tmp_path) as log:
+            runner = _runner(registry, log)
+            assert runner.load() == {"loaded": [], "left": [], "lost": [], "failed": []}
+            assert runner.publish("paid", {"receipt": "R"}) == {}
+            runner.close()
+
+
+def test_the_unreadable_log_of_a_held_run_is_a_warning_not_silence(tmp_path):
+    """Review R18: ``_ended`` answers False for a log it cannot read (the run stays indexed) and
+    says so once. Kills: a bare ``except: return False`` with no trace."""
+    from unittest.mock import patch
+
+    from fsm_llm.engine.executables import runner as runner_module
+
+    with patch.object(runner_module, "has_ended", side_effect=OSError("disk")):
+        with patch.object(runner_module, "logger") as logged:
+            assert runner_module._ended(None, "handle-1") is False
+    (call,) = logged.warning.call_args_list
+    assert "handle-1" in call.args[0] and "OSError" in call.args[0]
+
+
+def test_the_drive_of_a_run_shadows_no_function_of_its_module():
+    """Review R18: a local ``held`` in ``_drive`` shadowed ``run_outcome.held`` (a later call
+    ``held(handle)`` there would raise ``TypeError``)."""
+    import ast
+    import inspect
+
+    from fsm_llm.engine.executables import adapters
+
+    tree = ast.parse(textwrap.dedent(inspect.getsource(adapters.FsmInstance._drive)))
+    stored = {
+        node.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+    }
+    assert "held" not in stored
 
 
 class TestConstructionAndClose:

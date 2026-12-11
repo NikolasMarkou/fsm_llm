@@ -23,17 +23,21 @@ The run's record (plan 9ee64bbc step 7, D-024, D-026; callers: ``adapters``, and
 - ``open_run(log, handle, target) -> (run_start, record)``: the ``run/start`` of the OPEN run
   *handle* of executable *target* and its instantiation record. ``ExecutableError`` for no run, a
   run that ended, another executable's run or a run logged at level ``shape`` (no record).
-- ``taken(executable, log, handle) -> FsmInstance | RunResult``: the instance of the open run,
-  rebuilt from its ``run/start`` (``open_run``'s refusals raise); when the logged template or
-  instance identity is not *executable*'s, the run can never continue under it: ``close_lost``
-  closes it and the result is ``failed/run_lost`` (callers: ``aresume`` and the ``Runner``).
+- ``taken(executable, log, handle, *, close=True) -> FsmInstance | RunResult``: the instance of the
+  open run, rebuilt from its ``run/start`` (``open_run``'s refusals raise); when the logged body
+  does not rebuild under *executable* to the logged instance identity (the identity of the body
+  decides, never the template's: D-038) the run can never continue under it and the result is
+  ``failed/run_lost``, after ``close_lost`` closed it when *close* (``aresume``; the ``Runner``
+  take-backs ask ``close=False``: they read or deliver, a restart after a deploy closes nothing).
 - ``close_lost(log, handle, target, logged)``: closes an open run no API holds as
-  ``failed/run_lost`` (``close_run``); ``held(handle)`` (the ``ExecutableError`` of a run whose
-  writer lock another leg holds) or "has ended" as ``ExecutableError``; nothing written then.
+  ``failed/run_lost`` (``close_run``); ``held(handle)`` (a ``RunHeldError``: the writer lock of
+  the run is held by another leg or process) or "has ended" as ``ExecutableError``; nothing
+  written then.
 - ``has_ended(log, handle) -> bool``: the log holds a ``run/end`` for *handle*.
 
 The seams of a leg (a pure move out of ``adapters.py``, D-046: it was at the size headroom; each
-contract is in its docstring): ``_before_step``, ``_send``, ``_release`` and ``_cancel_view``.
+contract is in its docstring): ``_before_step``, ``_send``, ``_release``, ``_keeps`` and
+``_cancel_view``.
 """
 
 from __future__ import annotations
@@ -65,6 +69,7 @@ if TYPE_CHECKING:
     from .adapters import FinishSeam, FsmBodyExecutable, FsmInstance
 
 __all__ = [
+    "RunHeldError",
     "RunOutcomeMixin",
     "close_lost",
     "has_ended",
@@ -303,8 +308,14 @@ def open_run(log: EventLog, handle: str, target: str) -> tuple[dict[str, Any], A
     return start, log.get_json(ref)
 
 
+# DECISION plan-2026-12-11T071623-9ee64bbc/D-038
+# The BODY that was logged decides whether a run continues: it must rebuild, under the executable
+# served now, to the logged instance identity (a document edited around an unchanged body goes on).
+# Only an explicit leg closes a run that cannot continue; a take-back that reads or delivers (the
+# Runner's `notify`, `publish` and `load`) never writes `run/end`. Do NOT compare the template
+# identity here, and do NOT close a run from `load` or a broadcast (a deploy would destroy the runs).
 async def taken(
-    executable: FsmBodyExecutable, log: EventLog, handle: str
+    executable: FsmBodyExecutable, log: EventLog, handle: str, *, close: bool = True
 ) -> FsmInstance | RunResult:
     """The instance of the OPEN run *handle*, or its ``failed/run_lost`` (the module docstring)."""
     start, record = await aoffload(open_run, log, handle, executable.id)
@@ -313,11 +324,11 @@ async def taken(
         instance_identity=start.get("instance_identity"),
     )
     instance = None
-    if logged.template_identity == executable.template_identity:
-        with suppress(InstantiationError):  # the identity check included
-            instance = executable.rebuild(record, logged.instance_identity or "")
+    with suppress(InstantiationError):  # the identity check included
+        instance = executable.rebuild(record, logged.instance_identity or "")
     if instance is None:  # it can never continue under this executable
-        await aoffload(close_lost, log, handle, executable.id, logged)
+        if close:
+            await aoffload(close_lost, log, handle, executable.id, logged)
         return RunResult(
             status=Status.FAILED,
             reason=Reason.RUN_LOST,
@@ -327,9 +338,13 @@ async def taken(
     return instance
 
 
-def held(handle: str) -> ExecutableError:
+class RunHeldError(ExecutableError):
+    """The writer lock of a run is held by another leg or process: retry after it."""
+
+
+def held(handle: str) -> RunHeldError:
     """The refusal of a run whose writer lock another leg (or process) holds."""
-    return ExecutableError(
+    return RunHeldError(
         f"run {handle!r} is held by another leg (its event log is locked): retry after it"
     )
 
@@ -368,6 +383,12 @@ _UNSEEN = (
     "max_steps",
     "max_seconds",
 )
+
+
+def _keeps(is_held: bool, api: API | None) -> bool:
+    """True when a held run leaves its stop or suspension open: its log stores values."""
+    log = api.event_log if api is not None else None
+    return is_held and log is not None and log.stores_values
 
 
 # DECISION plan-2026-12-11T071623-9ee64bbc/D-040

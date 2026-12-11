@@ -531,7 +531,9 @@ def approval_cell(log: Any, use_async: bool, work: Path) -> Run:
     )  # fmt: skip
 
     def decide(request: Any) -> bool:
-        asks.append(request.model_dump())
+        # the identity of a call (review R8, D-041) is per run: the golden is the parent's request
+        assert request.call_digest and request.conversation_id
+        asks.append(request.model_dump(exclude={"call_digest", "conversation_id"}))
         return len(asks) % 2 == 1
 
     hitl = HumanInTheLoop(

@@ -54,6 +54,8 @@ A fifteenth deliberate delta (plan 9ee64bbc step 5, D-013, D-021): the run loops
 
 A sixteenth deliberate delta (plan 9ee64bbc step 7, D-024): an FSM-body executable whose run context holds an event log is resumable, so its run writes `run/start` right after its start record and `run/end` when it ends. Two cases were rewritten in place from the tree, and only those: `PG-adapters` `fsm_ok` and `fsm_budget` (`run/end` `ok` and `aborted/budget_spent`), whose `events` gained the pair and whose later events of the root moved one or two `seq` up. With the pair taken out and the `seq` lowered back, every event and every other leaf of both cases is the golden's; a script compared the whole matrix and found every other case equal (`fsm_cancelled` is refused before its start and writes no `run/start`; the solve, pattern and workflow cases own no continuation).
 
+A seventeenth deliberate delta (plan 9ee64bbc step 13, review R3, D-039): a STOP of a held run (a spent budget, a set token, a provider failure) leaves it open, so its run writes no `run/end`. One case was rewritten in place from the tree, and only that: `PG-adapters` `fsm_budget`, whose `events` lost its last event, the `run/end` `aborted/budget_spent` of the sixteenth delta. A script compared the whole matrix and found every other case equal, and every leaf outside `events` of this case is the golden's (the result is still `aborted/budget_spent`).
+
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
 acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
 ``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a

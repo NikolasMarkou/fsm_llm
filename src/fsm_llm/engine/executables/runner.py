@@ -12,16 +12,21 @@ are in ``docs/executables.md``):
   holds an event log that stores values (``ValueError``; a path becomes ONE owned ``EventLog``);
   ``max_live`` (an int of at least 1) caps the indexed runs plus the starts in flight.
 - ``start(executable_id, inputs=None)``: ``arun`` of the entry; over the cap ``failed/push_failed``
-  and nothing starts (check and reservation are ONE lock hold); a ``running`` result is indexed.
+  and nothing starts (check and reservation are ONE lock hold); a ``running`` or ``aborted``
+  result (the run is left open: a stop of a leg, D-039) is indexed.
 - ``resume(handle, *, message=None)``: one ``aresume`` leg: a user message, or the approver asked
   again (only its yes runs the tool, D-033).
 - ``notify(handle, notice, payload=None, *, correlation=None)``: the run is taken back with no step
   (``API.resume`` rebuilds its inbox), ``anotify`` there, detached again; a run the notice woke gets
-  one leg (its result), else ``None``: queued for a later wait, never an approval answer.
+  one leg (its result; ``running`` with ``detail["delivered"]`` when another process took the run
+  before the leg: delivered, not driven), else ``None``: queued for a later wait, never an
+  approval answer.
 - ``publish(notice, payload=None, *, correlation=None)``: each indexed run that waits for it now
-  (``notices.matches``), in turn, each in its own ``try``: ``{handle: result or Exception}``.
+  (``notices.matches``), in turn, each in its own ``try``: ``{handle: result or Exception}``
+  (a run another caller holds: its ``RunHeldError``, retry).
 - ``load()``: each OPEN run of the log (``run/start``, no ``run/end``) is indexed by one take-back
-  and probe with no step, up to the cap: ``{"loaded", "left", "lost", "failed"}`` (handles).
+  and probe with no step, up to the cap: ``{"loaded", "left", "lost", "failed"}`` (handles). A
+  take-back never closes a run: ``lost`` (its body changed) stays open and unindexed (D-038).
 - ``list_waiting()``; ``close()``: later calls raise ``ExecutableError``, an owned log closes once
   nothing is held. One caller holds a run at a time: ``notify`` or ``resume`` of a held run raises
   ``ExecutableError`` (retry after it). The index keeps a run while its log has no ``run/end``.
@@ -41,6 +46,7 @@ from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import ExecutableError
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.api import API
+from fsm_llm.engine.api.calls import settle
 from fsm_llm.engine.api.notices import awaited, matches, notice_entry
 from fsm_llm.engine.context import RunContext
 from fsm_llm.logging import logger
@@ -50,7 +56,7 @@ from fsm_llm.runtime.checkpoint import run_marks
 from .adapters import FsmBodyExecutable
 from .protocol import Executable, ExecutableEvictedError, refuse_resume
 from .registry import ExecutableRegistry
-from .run_outcome import _release, has_ended, held, taken
+from .run_outcome import RunHeldError, _release, has_ended, held, taken
 
 __all__ = ["Runner"]
 
@@ -67,6 +73,7 @@ class _Run:
     reason: Reason | None = None
     wait: tuple[Any, dict[str, Any]] | None = None  # `notices.awaited`
     busy: bool = False  # a caller holds it
+    lost: bool = False  # its body is not the registry's (D-038)
 
 
 class Runner:
@@ -119,7 +126,8 @@ class Runner:
         except BaseException:
             self._started(executable.id, None, None)
             raise
-        handle = result.handle if result.status is Status.RUNNING else None
+        left_open = result.status in (Status.RUNNING, Status.ABORTED)  # D-039
+        handle = result.handle if left_open else None
         template = result.identity.template_identity if result.identity else None
         run = self._started(executable.id, template, handle)
         if run is None or handle is None:
@@ -175,9 +183,12 @@ class Runner:
             receivers = [h for h, run in self._runs.items() if _waits_for(run, entry)]
         results: dict[str, RunResult | Exception] = {}
         for handle in receivers:
-            with self._lock:  # still waiting for it and held by nobody: hold it
+            with self._lock:  # still waiting for it: hold it, or say who does (D-044)
                 run = self._runs.get(handle)
                 if run is None or not _waits_for(run, entry):
+                    continue
+                if run.busy:
+                    results[handle] = held(handle)
                     continue
                 run.busy = True
             work = self._deliver(handle, run, entry, True)
@@ -292,7 +303,8 @@ class Runner:
         finally:
             with self._lock:
                 run.busy = False
-                if (ended or self._closed) and self._runs.get(handle) is run:
+                gone = ended or run.lost or self._closed
+                if gone and self._runs.get(handle) is run:
                     del self._runs[handle]
             self._close_if_idle()
 
@@ -316,13 +328,15 @@ class Runner:
         self, handle: str, run: _Run, use: Callable[[API], Awaitable[T]]
     ) -> T | RunResult:
         """Take the held run back into an API of its own WITHOUT a step, ``use`` it, let it go:
-        ``taken`` (a changed definition closes the run: its ``failed/run_lost`` is returned), then
-        ``API.resume`` (``held`` for a lock held elsewhere); detached and closed on every path."""
+        ``taken`` (``close=False``: a body that no longer rebuilds returns ``failed/run_lost`` and
+        leaves the run open), then ``API.resume`` (``held`` for a lock held elsewhere); detached and
+        closed on every path."""
         executable = self._executable(run)
         if not isinstance(executable, FsmBodyExecutable):
             refuse_resume(run.target, executable.kind)
-        instance = await taken(executable, self._log, handle)
+        instance = await taken(executable, self._log, handle, close=False)
         if isinstance(instance, RunResult):
+            run.lost = True  # left open in the log, no longer served here
             return instance
         api = instance._open_api(self._context)
         resumed = False
@@ -345,15 +359,15 @@ class Runner:
     async def _index(self, handle: str, run: _Run, result: RunResult) -> RunResult:
         """*result* of a leg of the held run; a ``running`` one records why it waits and, for a
         notice, what for (``_probe``: one that raises leaves it unknown; the result stands)."""
-        if result.status is Status.RUNNING:
-            run.reason, run.wait = result.reason, None
-            if result.reason is Reason.AWAITING_NOTICE:
-                try:
-                    await self._probe(handle, run)
-                except Exception as error:  # e.g. the log was taken elsewhere at once
-                    logger.warning(
-                        f"Runner: no probe of run {handle} ({type(error).__name__})"
-                    )
+        running = result.status is Status.RUNNING
+        run.reason, run.wait = result.reason if running else None, None
+        if run.reason is Reason.AWAITING_NOTICE:
+            try:
+                await self._probe(handle, run)
+            except Exception as error:  # e.g. the log was taken elsewhere at once
+                logger.warning(
+                    f"Runner: no probe of run {handle} ({type(error).__name__})"
+                )
         return result
 
     async def _deliver(
@@ -369,14 +383,23 @@ class Runner:
             return found is not None and api.get_suspension(handle) is None
 
         woke = await self._taken_api(handle, run, give)
-        if isinstance(woke, RunResult):
-            return woke  # lost: closed
-        return await self._leg(handle, run, None) if woke else None
+        if isinstance(woke, RunResult) or not woke:
+            return woke or None  # lost (left open), or nothing it takes now
+        run.reason, run.wait = None, None  # the wait took it: a failed leg leaves none
+        try:
+            return await self._leg(handle, run, None)
+        except RunHeldError:  # taken elsewhere since: delivered, not driven (D-044)
+            return RunResult(
+                status=Status.RUNNING, handle=handle, detail={"delivered": True}
+            )
 
     async def _probe(self, handle: str, run: _Run) -> bool:
         """Read why the held run waits and for what (one take-back, no step); True when lost."""
 
         async def read(api: API) -> tuple[Reason | None, Any]:
+            if api.get_suspension(handle) is Reason.AWAITING_NOTICE:
+                # a notice its log holds (a death between its send and its settle): no step
+                await settle(api, handle, wake=True, waiting_only=True)
             return api.get_suspension(handle), awaited(api, handle)
 
         found = await self._taken_api(handle, run, read)
@@ -387,8 +410,8 @@ class Runner:
 
 
 def _waits_for(run: _Run, entry: Mapping[str, Any]) -> bool:
-    """True when no caller holds *run* and its wait takes the notice *entry*."""
-    return not run.busy and run.wait is not None and matches(entry, *run.wait)
+    """True when the last known wait of *run* takes the notice *entry*."""
+    return run.wait is not None and matches(entry, *run.wait)
 
 
 def _listed(run: _Run) -> dict[str, Any]:
@@ -400,10 +423,13 @@ def _listed(run: _Run) -> dict[str, Any]:
 
 
 def _ended(log: EventLog, handle: str) -> bool:
-    """``has_ended``, False when the log cannot be read (the run stays indexed)."""
+    """``has_ended``, False when the log cannot be read (the run stays indexed, one WARNING)."""
     try:
         return has_ended(log, handle)
-    except Exception:
+    except Exception as error:
+        logger.warning(
+            f"Runner: the log of run {handle} is unreadable ({type(error).__name__})"
+        )
         return False
 
 
