@@ -674,7 +674,7 @@ class TestResume:
         llm = _named()
         with (
             EventLog(tmp_path) as log,
-            patch("fsm_llm.engine.executables.adapters.logger") as warned,
+            patch("fsm_llm.engine.executables.run_outcome.logger") as warned,
         ):
             result = exe.resume(done.handle, context=_context(log, llm), message="Bo")
             _, end = run_marks(log.read(done.handle))

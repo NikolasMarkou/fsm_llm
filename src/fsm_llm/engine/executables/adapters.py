@@ -112,17 +112,11 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from fsm_llm.aio import aoffload, run_sync
-from fsm_llm.core.codes import (
-    Lifecycle,
-    MessageSource,
-    Reason,
-    Status,
-    message_source,
-)
+from fsm_llm.core.codes import Lifecycle, MessageSource, Reason, Status
 from fsm_llm.core.definitions import (
     FSMDefinition,
     FSMError,
@@ -154,12 +148,15 @@ from fsm_llm.engine.kinds.primitives import (
     with_private_tools,
 )
 from fsm_llm.llm.failures import reason_of_llm_error
-from fsm_llm.logging import logger
 from fsm_llm.runtime import LogLockedError
 
 from .protocol import DEFAULT_EXECUTABLE_MAX_STEPS, check_input_keys
 from .run_outcome import (
     RunOutcomeMixin,
+    _before_step,
+    _cancel_view,
+    _release,
+    _send,
     has_ended,
     held,
     record_end,
@@ -632,94 +629,6 @@ class FsmInstance(RunOutcomeMixin):
             _release(api, conversation_id, detach=detach)
             if owner.pins is not None:
                 owner.pins.unpin(owner)
-
-
-#: The members of a run context a leg's API never reads (``_cancel_view``).
-_UNSEEN = (
-    "llm_interface",
-    "llm_factory",
-    "event_log",
-    "registry",
-    "tools",
-    "budget",
-    "max_steps",
-    "max_seconds",
-)
-
-
-# DECISION plan-2026-12-11T071623-9ee64bbc/D-040
-# A leg's API reads the cancel token of its context and nothing else of it (a whole `context=`
-# would charge the ledger beside `before_step`): the approval gate and the run loop's probe then see
-# a cancel, so it outranks the approver's yes (D-033). Do NOT pass the whole context, and do NOT give
-# the view to a take-back that only reads or delivers (the `Runner`: a cancel there would end a wait).
-def _cancel_view(context: RunContext) -> RunContext:
-    """*context* with its token only: no model, log, targets, tools, ledger or limit."""
-    unseen: dict[str, Any] = dict.fromkeys(_UNSEEN)
-    return replace(context, **unseen)
-
-
-def _before_step(
-    context: RunContext,
-    hook: Callable[[str, int], None] | None,
-    conversation_id: str,
-) -> Callable[[int], None]:
-    """The ``before_step`` of a run: the hook of the context alone, or that hook and then *hook*.
-
-    Contract: *hook* (a host's, from ``setup``) runs only after the cancel check and the ledger
-    charge of ``context.step_hook()`` passed, so a cancel or a spent ledger outranks it. Raises
-    what either raises.
-    """
-    check = context.step_hook()
-    if hook is None:
-        return check
-
-    def before(step: int) -> None:
-        check(step)
-        hook(conversation_id, step)
-
-    return before
-
-
-async def _send(api: API, conversation_id: str, message: str) -> str | None:
-    """The one user message of a resumed leg: a turn with source ``user`` (D-026), or nothing
-    for a conversation whose body has already ended (a run killed before its ``run/end``)."""
-    if api.has_conversation_ended(conversation_id):
-        logger.warning(
-            f"executable run: {conversation_id} has already ended, the message is not sent"
-        )
-        return None
-    with message_source(MessageSource.USER):
-        return await api.aconverse(message, conversation_id)
-
-
-def _release(
-    api: API | None, conversation_id: str | None, *, detach: bool = False
-) -> None:
-    """End the run's conversation once (or *detach* it) and close its API; a failure here is
-    logged, never raised.
-
-    Contract: called from the ``finally`` of ``FsmInstance.arun`` only, so an error in cleanup
-    must not replace the outcome (a result, or the exception in flight, a cancel included). A
-    detach that fails leaves the conversation to ``close``, which ends it in memory only: the log
-    still holds the continuation (no ``run/end`` was written).
-    """
-    if api is None:
-        return
-    try:
-        if conversation_id is not None:
-            if detach:
-                api.detach(conversation_id)
-            else:
-                api.end_conversation(conversation_id)
-    except Exception as error:
-        logger.warning(
-            f"executable run: {'detaching' if detach else 'ending'} conversation "
-            f"{conversation_id} failed: {error!s}"
-        )
-    try:
-        api.close()
-    except Exception as error:
-        logger.warning(f"executable run: closing the API failed: {error!s}")
 
 
 def fsm_adapter(envelope: ExecutableEnvelope, **options: Any) -> FsmBodyExecutable:

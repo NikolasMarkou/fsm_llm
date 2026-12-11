@@ -31,18 +31,22 @@ The run's record (plan 9ee64bbc step 7, D-024, D-026; callers: ``adapters``, and
   ``failed/run_lost`` (``close_run``); ``held(handle)`` (the ``ExecutableError`` of a run whose
   writer lock another leg holds) or "has ended" as ``ExecutableError``; nothing written then.
 - ``has_ended(log, handle) -> bool``: the log holds a ``run/end`` for *handle*.
+
+The seams of a leg (a pure move out of ``adapters.py``, D-046: it was at the size headroom; each
+contract is in its docstring): ``_before_step``, ``_send``, ``_release`` and ``_cancel_view``.
 """
 
 from __future__ import annotations
 
 import asyncio
 import sys
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.aio import aoffload
-from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.codes import MessageSource, Reason, Status, message_source
 from fsm_llm.core.definitions import AdvanceResult, StateResult
 from fsm_llm.core.definitions.executable import (
     ExecutableError,
@@ -53,6 +57,7 @@ from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.api import API
 from fsm_llm.engine.api.events import close_run, record_run_end
 from fsm_llm.engine.context import RunContext
+from fsm_llm.logging import logger
 from fsm_llm.runtime import EventLog, LogLockedError
 from fsm_llm.runtime.checkpoint import run_marks
 
@@ -350,3 +355,91 @@ def close_lost(log: EventLog, handle: str, target: str, logged: Identity) -> Non
 def has_ended(log: EventLog | None, handle: str) -> bool:
     """True when *log* holds a ``run/end`` of *handle*."""
     return log is not None and run_marks(log.read(handle))[1] is not None
+
+
+#: The members of a run context a leg's API never reads (``_cancel_view``).
+_UNSEEN = (
+    "llm_interface",
+    "llm_factory",
+    "event_log",
+    "registry",
+    "tools",
+    "budget",
+    "max_steps",
+    "max_seconds",
+)
+
+
+# DECISION plan-2026-12-11T071623-9ee64bbc/D-040
+# A leg's API reads the cancel token of its context and nothing else of it (a whole `context=`
+# would charge the ledger beside `before_step`): the approval gate and the run loop's probe then see
+# a cancel, so it outranks the approver's yes (D-033). Do NOT pass the whole context, and do NOT give
+# the view to a take-back that only reads or delivers (the `Runner`: a cancel there would end a wait).
+def _cancel_view(context: RunContext) -> RunContext:
+    """*context* with its token only: no model, log, targets, tools, ledger or limit."""
+    unseen: dict[str, Any] = dict.fromkeys(_UNSEEN)
+    return replace(context, **unseen)
+
+
+def _before_step(
+    context: RunContext,
+    hook: Callable[[str, int], None] | None,
+    conversation_id: str,
+) -> Callable[[int], None]:
+    """The ``before_step`` of a run: the hook of the context alone, or that hook and then *hook*.
+
+    Contract: *hook* (a host's, from ``setup``) runs only after the cancel check and the ledger
+    charge of ``context.step_hook()`` passed, so a cancel or a spent ledger outranks it. Raises
+    what either raises.
+    """
+    check = context.step_hook()
+    if hook is None:
+        return check
+
+    def before(step: int) -> None:
+        check(step)
+        hook(conversation_id, step)
+
+    return before
+
+
+async def _send(api: API, conversation_id: str, message: str) -> str | None:
+    """The one user message of a resumed leg: a turn with source ``user`` (D-026), or nothing
+    for a conversation whose body has already ended (a run killed before its ``run/end``)."""
+    if api.has_conversation_ended(conversation_id):
+        logger.warning(
+            f"executable run: {conversation_id} has already ended, the message is not sent"
+        )
+        return None
+    with message_source(MessageSource.USER):
+        return await api.aconverse(message, conversation_id)
+
+
+def _release(
+    api: API | None, conversation_id: str | None, *, detach: bool = False
+) -> None:
+    """End the run's conversation once (or *detach* it) and close its API; a failure here is
+    logged, never raised.
+
+    Contract: called from the ``finally`` of ``FsmInstance.arun`` only, so an error in cleanup
+    must not replace the outcome (a result, or the exception in flight, a cancel included). A
+    detach that fails leaves the conversation to ``close``, which ends it in memory only: the log
+    still holds the continuation (no ``run/end`` was written).
+    """
+    if api is None:
+        return
+    try:
+        if conversation_id is not None:
+            if detach:
+                api.detach(conversation_id)
+            else:
+                api.end_conversation(conversation_id)
+    except Exception as error:
+        logger.warning(
+            f"executable run: {'detaching' if detach else 'ending'} conversation "
+            f"{conversation_id} failed: {error!s}"
+        )
+    try:
+        api.close()
+    except Exception as error:
+        logger.warning(f"executable run: closing the API failed: {error!s}")

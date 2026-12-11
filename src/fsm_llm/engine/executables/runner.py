@@ -47,10 +47,10 @@ from fsm_llm.logging import logger
 from fsm_llm.runtime import EventLog, LogLockedError
 from fsm_llm.runtime.checkpoint import run_marks
 
-from .adapters import FsmBodyExecutable, _release
+from .adapters import FsmBodyExecutable
 from .protocol import Executable, ExecutableEvictedError, refuse_resume
 from .registry import ExecutableRegistry
-from .run_outcome import has_ended, held, taken
+from .run_outcome import _release, has_ended, held, taken
 
 __all__ = ["Runner"]
 
