@@ -2574,6 +2574,11 @@
       "delta": 1,
       "reason": "step 9.4 plan f2de25c6 D-053: one new anchor token in engine/context.py (_checked_api_settings copies first); the manifest gets one line",
       "token": "plan-2026-12-09T152531-f2de25c6/D-053"
+    },
+    {
+      "delta": 1,
+      "reason": "step 3 plan 9ee64bbc D-017: one new anchor token in engine/api/run.py (the dwell rule at the dwell point of _run_rounds); the manifest gets one line",
+      "token": "plan-2026-12-11T071623-9ee64bbc/D-017"
     }
   ]
 }

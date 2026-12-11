@@ -144,6 +144,13 @@ MESSAGE_TRUNCATION_SUFFIX = "... [truncated]"
 # FSM stacking depth limit
 DEFAULT_MAX_STACK_DEPTH = 10
 
+# The dwell count of a bounded run (`API.run_until_terminal` and its twins, `dwell_steps=`):
+# that many steps in a row that changed nothing at the top of the stack and the run returns with
+# `needs_user_input`. Three keeps every row of the step-1 census of plan 9ee64bbc (D-014, D-015);
+# two would stop a model that extracts on its third step. The loops take `dwell_steps=None` (the
+# rule off) unless a caller passes it.
+DEFAULT_DWELL_STEPS = 3
+
 # --------------------------------------------------------------
 # LLM Interface Constants
 # --------------------------------------------------------------

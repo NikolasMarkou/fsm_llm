@@ -1,11 +1,13 @@
 """Bounded message-free runs of ``API`` (``RunMixin``): ``run_until_terminal`` and its stream, the
-budgets, the ``before_step`` hook rounds and the exempt-state check.
+budgets, the ``before_step`` hook rounds, the dwell rule (``dwell_steps``) and the exempt-state
+check.
 
-The anchor below says why the one round sequence lives here.
+The anchors below say why the one round sequence lives here and where the dwell rule sits in it.
 """
 
 from __future__ import annotations
 
+import copy
 import inspect
 import time
 from collections.abc import (
@@ -16,8 +18,12 @@ from collections.abc import (
     Iterator,
 )
 from contextlib import aclosing, contextmanager
+from dataclasses import dataclass
+from typing import Any
 
 from fsm_llm.aio import SYNC, acall, acall_stream, iterate_sync, run_sync
+from fsm_llm.constants import CONTEXT_KEY_VISITS_INTERNAL
+from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import (
     AdvanceResult,
     FSMDefinition,
@@ -25,7 +31,12 @@ from fsm_llm.core.definitions import (
     RunBudgetExceededError,
     checked_key_names,
 )
-from fsm_llm.engine.fsm.budget import EndedFrameOffer, _check_run_budgets
+from fsm_llm.engine.fsm.budget import (
+    EndedFrameOffer,
+    _check_dwell_steps,
+    _check_run_budgets,
+)
+from fsm_llm.engine.fsm.helpers import _strip_internal_mapping
 
 from .calls import pops_ended_child, settle
 from .helpers import context_run
@@ -89,6 +100,8 @@ async def _run_rounds(
     before_step: _BeforeStep | None,
     seconds_exempt: frozenset[str] = frozenset(),
     context_hook: _BeforeStep | None = None,
+    dwell_steps: int | None = None,
+    outcome: _RunOutcome | None = None,
 ) -> AsyncGenerator[int, None]:
     """Yield 1, 2, ... once for each step a bounded run is allowed to take.
 
@@ -103,7 +116,10 @@ async def _run_rounds(
     by the budgets); raise
     ``RunBudgetExceededError`` when ``max_seconds`` have passed since the first
     round began, or when ``max_steps`` steps were already taken (the seconds
-    budget is reported when both are spent); call ``before_step(n)``, then ask
+    budget is reported when both are spent); with ``dwell_steps``, stop (normal
+    return, ``outcome.suspended`` set to ``Reason.NEEDS_USER_INPUT``) once the top
+    of the stack stood still for that many steps in a row (``_DwellWatch``; no hook
+    runs and nothing is charged for that round); call ``before_step(n)``, then ask
     "ended" and the seconds budget once more (the hook may have ended the
     conversation or used up the time); yield ``n``. Whatever ``before_step``
     raises propagates unchanged and no step runs. Budgets must already be
@@ -117,6 +133,7 @@ async def _run_rounds(
     """
     started = time.monotonic()
     steps_done = 0
+    dwell = None if dwell_steps is None else _DwellWatch(dwell_steps)
 
     # DECISION plan-2026-10-01T093600-944e2692/D-032: the seconds budget is
     # waived only in the states the caller names (a run's wind-down: a
@@ -155,6 +172,20 @@ async def _run_rounds(
         check_seconds()
         if steps_done >= max_steps:
             raise RunBudgetExceededError("steps", max_steps, steps_done)
+        # DECISION plan-2026-12-11T071623-9ee64bbc/D-017
+        # The dwell rule is asked HERE, once per round, after both budget checks and before the
+        # hooks. Do NOT decide it from `AdvanceResult` (the stream step has none: D-027 above), do
+        # NOT ask it before the budgets (a budget spent in the same round still raises), and do NOT
+        # run a hook, count a step or charge the ledger for the stopping round. Do NOT return while
+        # another stop is pending (`_stop_pending`: the context's cancel token or ledger, the top's
+        # lifetime budget): that round goes on and that stop wins. Do NOT read through `get_data` or
+        # `get_current_state` (they wait for a turn and refresh the idle timer), and do NOT drop the
+        # restart at a budgeted child that settle pops (the engine moves it with no outside input,
+        # the owner's scope of D-015). See decisions.md D-017.
+        if dwell is not None and dwell.stalled(api, conversation_id):
+            if outcome is not None:
+                outcome.suspended = Reason.NEEDS_USER_INPUT
+            return
         # DECISION plan-2026-11-26T022222-7efd5cb4/D-013: the context hook runs BEFORE the caller's
         # at each STEP, not at the ended-frame offer above (a charge there counts a step that never
         # runs). Do NOT fold it into `before_step`.
@@ -230,6 +261,116 @@ async def _hook_popped_ended_frame(
     return _stack_depth(api, conversation_id) < depth
 
 
+@dataclass
+class _RunOutcome:
+    """How ONE bounded run stopped without its conversation ending, read by its caller after
+    the rounds: ``suspended`` is the reason (``Reason.NEEDS_USER_INPUT`` from the dwell rule),
+    else ``None``."""
+
+    suspended: Reason | None = None
+
+
+class _DwellWatch:
+    """The dwell count of ONE bounded run, asked once per round by ``_run_rounds``.
+
+    Contract: ``stalled(api, conversation_id)`` reads the top of the stack (``_top_view``) and
+    counts the rounds in a row whose view equals the view of the round before; the count starts
+    again at a round whose previous step ran while the engine itself moves the top
+    (``_engine_moves``). True once the count reaches ``steps`` and no other stop is pending
+    (``_stop_pending``). A pure read: no conversation lock, no idle-timer refresh, no step.
+    """
+
+    def __init__(self, steps: int) -> None:
+        self.steps = steps
+        self.held = 0
+        self.last: tuple[tuple[Any, ...] | None, bool] | None = None
+
+    def stalled(self, api: _ApiSurface, conversation_id: str) -> bool:
+        view, top = _top_view(api, conversation_id)
+        moves = top is not None and _engine_moves(api, conversation_id, top)
+        if self.last is not None:
+            before, moved = self.last
+            self.held = 0 if moved or not _same(view, before) else self.held + 1
+        self.last = (view, moves)
+        if self.held < self.steps or top is None:
+            return False
+        return not _stop_pending(api, top)
+
+
+def _top_view(
+    api: _ApiSurface, conversation_id: str
+) -> tuple[tuple[Any, ...] | None, str | None]:
+    """``(view, top frame id)``: the snapshot of the top of the stack the dwell rule compares.
+
+    Contract: the view is ``(frame id, state, depth, public data, _visits)``, the public data as
+    ``get_data`` returns it (``_strip_internal_mapping``) and both values deep copies, so a write
+    in place shows as a change. It reads the stack under ``_stack_lock``, then ``peek_turn`` and
+    ``copy_raw_context_data`` (``fsm_manager._lock`` only, never a conversation lock). The view
+    is ``None`` (never equal to another) when the frame or its instance is gone, or when the
+    filter or the copy refuses the data; the frame id is ``None`` when the stack is gone.
+    """
+    with api._stack_lock:
+        frames = list(api.conversation_stacks.get(conversation_id) or ())
+    if not frames:
+        return None, None
+    top = frames[-1].conversation_id
+    peek = api.fsm_manager.peek_turn(top)
+    raw = api.fsm_manager.copy_raw_context_data(top)
+    if peek is None or raw is None:
+        return None, top
+    try:
+        public = copy.deepcopy(_strip_internal_mapping(raw))
+        visits = copy.deepcopy(raw.get(CONTEXT_KEY_VISITS_INTERNAL))
+    except Exception:
+        return None, top  # an uncopyable value or a cycle the filter refuses: no stall
+    return (top, peek[0], len(frames), public, visits), top
+
+
+def _same(view: tuple[Any, ...] | None, before: tuple[Any, ...] | None) -> bool:
+    """True when two views are equal; a missing view, or one whose ``==`` raises (an array in
+    the data), is never equal."""
+    if view is None or before is None:
+        return False
+    try:
+        return bool(view == before)
+    except Exception:
+        return False
+
+
+def _engine_moves(api: _ApiSurface, conversation_id: str, top: str) -> bool:
+    """True when the engine moves the top frame with no outside input: it carries a turn budget
+    of its own and settle pops it at its end or budget stop (``pops_ended_child``)."""
+    return api.fsm_manager.turn_budget_steps(top) is not None and pops_ended_child(
+        api, conversation_id
+    )
+
+
+def _stop_pending(api: _ApiSurface, top: str) -> bool:
+    """True when another stop decides the round, which then goes on as with no dwell rule: the
+    cancel token of the API's run context is set or its shared ledger is spent (the context hook
+    raises), or the top frame's lifetime turn budget is spent (its step raises).
+
+    Contract: reads the context by name, as ``API`` does (``cancel``, ``budget``); a token a
+    caller carries only inside its own ``before_step`` is not visible here.
+    """
+    context = api._context
+    if context is not None and (
+        context.cancel.cancelled
+        or (context.budget is not None and context.budget.spent() is not None)
+    ):
+        return True
+    return api.fsm_manager.turn_budget_spent(top) is not None
+
+
+def _stamped(result: AdvanceResult, reason: Reason) -> AdvanceResult:
+    """*result* with ``suspended=reason``, built through the model's validation.
+
+    Contract: raises ``ValidationError`` for a reason outside ``SUSPENSION_REASONS`` or a result
+    that ``ended`` (``model_copy(update=...)`` skips the validator and would keep either).
+    """
+    return AdvanceResult.model_validate({**dict(result), "suspended": reason})
+
+
 def _check_exempt_states(
     exempt: frozenset[str], fsm_defs: Collection[FSMDefinition]
 ) -> None:
@@ -284,6 +425,7 @@ class RunMixin(_ApiSurface):
         max_seconds: float | None = None,
         before_step: Callable[[int], None] | None = None,
         seconds_exempt_states: Collection[str] = (),
+        dwell_steps: int | None = None,
     ) -> tuple[AdvanceResult, ...]:
         """Run message-free steps (``advance``) until the conversation ends.
 
@@ -330,16 +472,34 @@ class RunMixin(_ApiSurface):
                 child state whose id is in the set is exempt too, and the
                 parent's exempt states count again once the child is
                 popped.
+            dwell_steps: ``None`` (the default: the rule is off) or an int of
+                at least 2 (``fsm_llm.constants.DEFAULT_DWELL_STEPS`` is 3).
+                The run returns, without ending, once that many steps in a
+                row changed nothing at the top of the stack: the same frame,
+                state and stack depth, the same public data (as ``get_data``
+                returns it) and the same visit counter. The history and the
+                other internal keys are not compared, so a state that only
+                speaks stands still. A step taken while the top is a child
+                that a ``call`` or ``synthesize`` state pushed with a turn
+                budget of its own does not count (the engine pops that child
+                at its end or budget stop). Asked after both budget checks:
+                a budget spent in the same round still raises, and so do a
+                set cancel token and a spent ledger of the API's run context
+                and a spent lifetime budget of the top frame. The stopping
+                round runs no hook and is not a step.
 
         Returns:
             The ``AdvanceResult`` of every step, in order; ``()`` when the
             conversation had already ended. A conversation closed during the
             run (``end_conversation`` from ``before_step`` or from another
-            thread) ends the run normally with the results so far.
+            thread) ends the run normally with the results so far. When
+            ``dwell_steps`` stopped the run, the last result carries
+            ``suspended=Reason.NEEDS_USER_INPUT`` (and ``ended`` False).
 
         Raises:
             ValueError: an invalid ``max_steps``, ``max_seconds`` (wrong
-                type, ``max_steps < 1``, ``max_seconds <= 0``) or
+                type, ``max_steps < 1``, ``max_seconds <= 0``),
+                ``dwell_steps`` (not ``None`` or an int of at least 2) or
                 ``seconds_exempt_states`` (a ``str``, a non-``str`` member,
                 or an id that is not a state of the running definition), or a
                 conversation ID that was never started.
@@ -359,6 +519,7 @@ class RunMixin(_ApiSurface):
                 max_seconds=max_seconds,
                 before_step=before_step,
                 seconds_exempt_states=seconds_exempt_states,
+                dwell_steps=dwell_steps,
             )
         )
 
@@ -370,25 +531,38 @@ class RunMixin(_ApiSurface):
         max_seconds: float | None = None,
         before_step: Callable[[int], Awaitable[None] | None] | None = None,
         seconds_exempt_states: Collection[str] = (),
+        dwell_steps: int | None = None,
     ) -> tuple[AdvanceResult, ...]:
         """The async twin of ``run_until_terminal``: each step awaits ``aadvance``, and an
         async ``before_step`` (one that returns an awaitable) is awaited."""
         _check_run_budgets(max_steps, max_seconds)
+        _check_dwell_steps(dwell_steps)
         max_steps, max_seconds, hook = context_run(
             self._context, max_steps, max_seconds
         )
         exempt = self._checked_exempt_states(
             conversation_id, seconds_exempt_states, before_step
         )
+        outcome = _RunOutcome()
         results: list[AdvanceResult] = []
         async with aclosing(
             _run_rounds(
-                self, conversation_id, max_steps, max_seconds, before_step, exempt, hook
+                self,
+                conversation_id,
+                max_steps,
+                max_seconds,
+                before_step,
+                exempt,
+                hook,
+                dwell_steps,
+                outcome,
             )
         ) as rounds:
             async for _ in rounds:
                 with _closed_conversation_ends_run(self, conversation_id):
                     results.append(await acall(self, "advance", conversation_id))
+        if outcome.suspended is not None and results:
+            results[-1] = _stamped(results[-1], outcome.suspended)
         return tuple(results)
 
     def run_until_terminal_stream(
@@ -399,6 +573,7 @@ class RunMixin(_ApiSurface):
         max_seconds: float | None = None,
         before_step: Callable[[int], None] | None = None,
         seconds_exempt_states: Collection[str] = (),
+        dwell_steps: int | None = None,
     ) -> Iterator[str]:
         """Run message-free steps until the conversation ends, streaming the
         replies.
@@ -423,14 +598,18 @@ class RunMixin(_ApiSurface):
                 lets the run continue on the new top; otherwise it returns).
             seconds_exempt_states: As in ``run_until_terminal`` (checked
                 against the running definition at call time).
+            dwell_steps: As in ``run_until_terminal``. A stream it stops
+                simply ends, with nothing more yielded: a stream that ended
+                with no error while ``has_conversation_ended`` answers False
+                stopped this way (it needs a user message).
 
         Yields:
             String chunks of each speaking state's reply as they arrive.
 
         Raises:
             ValueError: at call time, for an invalid ``max_steps``,
-                ``max_seconds`` or ``seconds_exempt_states``, or a
-                conversation ID that was never started.
+                ``max_seconds``, ``dwell_steps`` or ``seconds_exempt_states``,
+                or a conversation ID that was never started.
             RunBudgetExceededError: while iterating, when a budget was spent
                 before the conversation ended.
             FSMError: while iterating, when a step failed (after its
@@ -446,6 +625,7 @@ class RunMixin(_ApiSurface):
                 max_seconds=max_seconds,
                 before_step=before_step,
                 seconds_exempt_states=seconds_exempt_states,
+                dwell_steps=dwell_steps,
             )
         )
 
@@ -457,11 +637,13 @@ class RunMixin(_ApiSurface):
         max_seconds: float | None = None,
         before_step: Callable[[int], Awaitable[None] | None] | None = None,
         seconds_exempt_states: Collection[str] = (),
+        dwell_steps: int | None = None,
     ) -> AsyncGenerator[str, None]:
         """The async twin of ``run_until_terminal_stream``: a plain function (arguments and
         id are checked now) that returns a lazy async generator, each step an
         ``aadvance_stream``."""
         _check_run_budgets(max_steps, max_seconds)
+        _check_dwell_steps(dwell_steps)
         max_steps, max_seconds, hook = context_run(
             self._context, max_steps, max_seconds
         )
@@ -477,7 +659,10 @@ class RunMixin(_ApiSurface):
         rounds_args = (self, conversation_id, max_steps, max_seconds, before_step)
 
         async def _stream() -> AsyncGenerator[str, None]:
-            async with aclosing(_run_rounds(*rounds_args, exempt, hook)) as rounds:
+            # a stop by the dwell rule just ends the rounds: the stream yields text only
+            async with aclosing(
+                _run_rounds(*rounds_args, exempt, hook, dwell_steps)
+            ) as rounds:
                 async for _ in rounds:
                     with _closed_conversation_ends_run(self, conversation_id):
                         async with aclosing(

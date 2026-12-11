@@ -19,6 +19,8 @@ Interface contract:
       ``None`` or valid (``ValueError`` otherwise).
     - ``_check_run_budgets(max_steps, max_seconds)``: the validator of a per-call run budget,
       the one definition of "a valid limit".
+    - ``_check_dwell_steps(dwell_steps)``: the validator of a run loop's ``dwell_steps``,
+      ``None`` or an ``int`` of at least 2 (``ValueError`` otherwise).
     - ``_monotonic``: the clock of the seconds budget; a test binds a stand-in on this module.
 """
 
@@ -55,6 +57,22 @@ def _check_run_budgets(max_steps: int, max_seconds: float | None) -> None:
     ):
         raise ValueError(
             f"max_seconds must be a number > 0 or None, got {max_seconds!r}"
+        )
+
+
+def _check_dwell_steps(dwell_steps: int | None) -> None:
+    """Validate the ``dwell_steps`` of a bounded run; raise ``ValueError`` if invalid.
+
+    Contract: ``None`` (the dwell rule off) or an ``int`` (not a ``bool``) of at least 2: one
+    step that changed nothing is an ordinary retry, so the shortest stall the rule names is two.
+    """
+    if dwell_steps is not None and (
+        isinstance(dwell_steps, bool)
+        or not isinstance(dwell_steps, int)
+        or dwell_steps < 2
+    ):
+        raise ValueError(
+            f"dwell_steps must be an integer >= 2 or None, got {dwell_steps!r}"
         )
 
 
