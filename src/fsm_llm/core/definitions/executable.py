@@ -25,6 +25,8 @@ Interface contract:
 - ``parse_executable(data) -> ExecutableEnvelope``: raises ``ExecutableDocumentError`` (its
   ``problems`` hold one line per refusal) for a non-mapping, a document nested deeper than
   ``MAX_DOCUMENT_DEPTH``, an unknown ``kind`` or any model error, and nothing else.
+- ``adapter_label(document)``: the adapter label of an envelope or a raw document, the
+  one reader of a document's ``kind``.
 - ``newer_envelope_fields(envelope)``: findings for fields newer than the declared
   ``schema_version`` (its own table, never ``schema.newer_fields``, which reads
   ``.version``).
@@ -98,6 +100,7 @@ __all__ = [
     "StrategyEnvelope",
     "WorkflowBody",
     "WorkflowEnvelope",
+    "adapter_label",
     "executable_json_schema",
     "newer_envelope_fields",
     "parse_executable",
@@ -404,6 +407,20 @@ def parse_executable(data: object) -> ExecutableEnvelope:
         raise ExecutableDocumentError(
             f"not a valid executable document: {problems[0]}", problems=problems
         ) from None
+
+
+def adapter_label(document: object) -> str | None:
+    """The adapter label (``Executable.kind``) of an envelope or a raw, unchecked document.
+
+    ``None`` for a raw value that is no executable document (no mapping, or no ``kind``, as
+    an FSM definition), ``""`` for a ``kind`` that is not a string. Never raises.
+    """
+    if isinstance(document, ExecutableEnvelope):
+        return document.kind
+    if not isinstance(document, Mapping) or "kind" not in document:
+        return None
+    kind = document["kind"]
+    return kind if isinstance(kind, str) else ""
 
 
 # ---- the envelope version table (its own, like `schema.FIELD_VERSIONS`) ----------------------

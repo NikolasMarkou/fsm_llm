@@ -131,6 +131,7 @@ from fsm_llm.core.definitions.executable import (
     ExecutableEnvelope,
     ExecutableError,
     Requires,
+    adapter_label,
 )
 from fsm_llm.core.definitions.executable_instance import (
     identity_of,
@@ -223,7 +224,7 @@ class FsmBodyExecutable:
 
     @property
     def kind(self) -> str:
-        return self.envelope.kind
+        return adapter_label(self.envelope) or ""
 
     @property
     def version(self) -> str:

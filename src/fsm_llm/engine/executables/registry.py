@@ -103,6 +103,7 @@ from typing import TYPE_CHECKING, Any
 from fsm_llm.core.definitions.executable import (
     Capability,
     PatternEnvelope,
+    adapter_label,
 )
 from fsm_llm.core.names import NameCollisionError, NameRegistry
 from fsm_llm.core.verify.executable import load_executable
@@ -263,11 +264,7 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
         resolver: Callable[[str, str], bool] | None = None,
         bases: Callable[[str], PatternEnvelope | None] | None = None,
     ) -> Executable:
-        if (
-            resolver is None
-            and isinstance(data, Mapping)
-            and data.get("kind") == "pattern"
-        ):
+        if resolver is None and adapter_label(data) == "pattern":
             # D-013: a pattern names handlers, so its names resolve through the namespace by
             # default; any other kind keeps "names are not resolved"
             resolver = namespace_resolver()
@@ -281,7 +278,7 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
             raise ExecutableError(
                 "invalid executable document: " + "; ".join(report.errors[:10])
             )
-        factory = adapter_for(envelope.kind, self._kinds)
+        factory = adapter_for(adapter_label(envelope) or "", self._kinds)
         built: Executable = factory(envelope, pins=self)
         return built
 

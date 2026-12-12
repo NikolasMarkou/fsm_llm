@@ -16,6 +16,7 @@ from fsm_llm.agents.meta_builders.executables import (
 )
 from fsm_llm.agents.meta_design import check_draft, decompile, find_saved
 from fsm_llm.agents.meta_design.checks import plain
+from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.core.executable_library import (
     list_executables,
     load_executable_doc,
@@ -298,7 +299,7 @@ def _save_executable(root: Path, req: SaveLibraryRequest) -> Any:
     mgr = get_manager()
     registry = mgr.executable_registry()
     wanted = "workflow" if req.kind == "workflow" else "pattern"
-    if not isinstance(req.document, dict) or req.document.get("kind") != wanted:
+    if not isinstance(req.document, dict) or adapter_label(req.document) != wanted:
         raise ValueError(f"a {req.kind} document has kind {wanted!r}")
     result = save_executable(
         root,

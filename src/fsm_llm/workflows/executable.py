@@ -77,6 +77,7 @@ from fsm_llm.core.definitions.executable import (
     InstantiationError,
     Requires,
     WorkflowEnvelope,
+    adapter_label,
 )
 from fsm_llm.core.definitions.executable_instance import identity_of, render_inputs
 from fsm_llm.core.definitions.executable_workflow import (
@@ -155,7 +156,7 @@ class WorkflowExecutable:
 
     @property
     def kind(self) -> str:
-        return self.envelope.kind
+        return adapter_label(self.envelope) or ""
 
     @property
     def version(self) -> str:

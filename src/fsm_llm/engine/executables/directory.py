@@ -20,6 +20,7 @@ from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 
 from fsm_llm.cli_support import report_error
+from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.text import capped_line
 
 from .protocol import Executable
@@ -55,9 +56,8 @@ def load_directory_registry(
 
 
 def _kind_of(label: str) -> str | None:
-    """The ``kind`` a failed file's document declares, ``None`` when it cannot be read as one."""
+    """The adapter label of a failed file's document, ``None`` when it cannot be read as one."""
     data, _ = _read_document(
         Path(label)
     )  # a regular file, bounded; a problem is no kind
-    kind = data.get("kind") if data is not None else None
-    return kind if isinstance(kind, str) else None
+    return adapter_label(data)

@@ -47,6 +47,7 @@ from typing import Any
 
 from fsm_llm.text import safe_text
 
+from .definitions.executable import adapter_label
 from .fsm_library import (
     _DESCRIPTION_CHARS,
     LibraryError,
@@ -166,8 +167,7 @@ def _row(
         data = _read_object(path, _NOUN)
     except LibraryError:
         return row
-    if isinstance(data.get("kind"), str):
-        row["kind"] = safe_text(data["kind"], 40)
+    row["kind"] = safe_text(adapter_label(data) or "", 40)
     if isinstance(data.get("description"), str):
         row["description"] = safe_text(data["description"], _DESCRIPTION_CHARS)
     report = check_executable(

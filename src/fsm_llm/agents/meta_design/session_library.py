@@ -43,6 +43,7 @@ from typing import Any, NamedTuple
 from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.agents.meta_output import format_artifact_json
+from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.core.executable_library import list_executables, load_executable_doc
 from fsm_llm.core.fsm_library import (
     MAX_FSM_BYTES,
@@ -77,15 +78,14 @@ _NOT_FOUND = "not_found"
 
 def _executable_kind(document: dict[str, Any]) -> str | None:
     """The session kind of an executable envelope, ``None`` for any other kind of document."""
-    kind = document.get("kind")
-    return _EXECUTABLE_KINDS.get(kind) if isinstance(kind, str) else None
+    return _EXECUTABLE_KINDS.get(adapter_label(document) or "")
 
 
 def _document_kind(document: dict[str, Any]) -> str | None:
-    """The session kind of a document: an envelope by its ``kind``, else an FSM definition."""
-    if "kind" in document:
-        return _executable_kind(document)
-    return "fsm"
+    """The session kind of a document: an envelope by its label, else an FSM definition."""
+    if adapter_label(document) is None:
+        return "fsm"
+    return _executable_kind(document)
 
 
 class SavedDocument(NamedTuple):

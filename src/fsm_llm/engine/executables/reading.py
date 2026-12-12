@@ -25,7 +25,7 @@ from collections.abc import Set as AbstractSet
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
-from fsm_llm.core.definitions.executable import PatternEnvelope
+from fsm_llm.core.definitions.executable import PatternEnvelope, adapter_label
 from fsm_llm.core.names import NameCollisionError, NameRegistry
 from fsm_llm.frontmatter import read_bytes
 from fsm_llm.logging import logger
@@ -54,7 +54,7 @@ _T = TypeVar("_T")
 
 def _extends_of(data: object) -> str | None:
     """The base id a ``pattern`` document names in ``body.extends``, else ``None``."""
-    if isinstance(data, Mapping) and data.get("kind") == "pattern":
+    if isinstance(data, Mapping) and adapter_label(data) == "pattern":
         body = data.get("body")
         if isinstance(body, Mapping) and isinstance(body.get("extends"), str):
             return str(body["extends"])

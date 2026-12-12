@@ -32,7 +32,10 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from fsm_llm.core.definitions.executable import ExecutableDocumentError
+from fsm_llm.core.definitions.executable import (
+    ExecutableDocumentError,
+    adapter_label,
+)
 from fsm_llm.core.names import NameNotFoundError, NameRegistry
 
 from .adapters import fsm_adapter, procedure_adapter, strategy_adapter
@@ -80,9 +83,9 @@ def adapter_for(
 
 
 def adapter_problems(envelope: Any) -> list[str]:
-    """What the adapter of ``envelope.kind`` refuses it with; see the module contract."""
+    """What the adapter of *envelope*'s label refuses it with; see the module contract."""
     try:
-        factory = adapter_for(envelope.kind)
+        factory = adapter_for(adapter_label(envelope) or "")
     except ExecutableKindError:
         return []
     try:
