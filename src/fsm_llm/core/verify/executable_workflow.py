@@ -19,8 +19,7 @@ loads the document, and one info line says so.
 - Host-bound, every origin: a step may not set ``registry`` or ``callables`` (they bind to
   the run context at run time).
 - V7 (``origin="model"``): a closed allow-list of step types applied to every nested step,
-  every body callable and target on the caller's allow-list, no handler, no tool, ``draft``
-  only.
+  every body callable and target on the caller's allow-list, no tool, ``draft`` only.
 
 Interface contract: ``workflow_findings(envelope, resolver=None) ->
 list[(tag, severity, text)]`` (tags ``names``, ``variables``, ``body``, ``contract``;

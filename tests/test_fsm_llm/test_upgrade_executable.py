@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.core.definitions.executable import ENVELOPE_1X_REFUSAL
 from fsm_llm.core.verify import executable as loader
 from fsm_llm.core.verify import upgrade
 from fsm_llm.core.verify.cli import main
@@ -119,13 +120,15 @@ class TestAConversion:
         assert path.stat().st_mtime_ns == stamp
         assert [m for m in seen if "Nothing to do" in m]
 
-    def test_without_upgrade_a_1x_document_is_only_read(self, tmp_path, capsys):
+    def test_without_upgrade_a_1x_document_is_only_read_and_refused(
+        self, tmp_path, capsys
+    ):
         path = tmp_path / "doc.json"
         before = _write(path, _doc())
 
         code, report = _validate(path, capsys, upgrade_it=False)
 
-        assert code == 0 and report["is_valid"] is True
+        assert code == 1 and report["errors"] == [f"[schema] {ENVELOPE_1X_REFUSAL}"]
         _untouched(path, before)
 
     def test_a_link_is_kept_and_its_target_is_rewritten(self, tmp_path, capsys):
@@ -188,7 +191,8 @@ class TestARefusalLeavesTheFile:
 
         report = self._refused(path, path.read_bytes(), capsys, seen)
 
-        assert report["is_valid"] is True
+        # the file cannot be read for a rewrite, so the report is that of the file as it is
+        assert report["errors"] == [f"[schema] {ENVELOPE_1X_REFUSAL}"]
         assert [m for m in seen if "duplicate" in m]
 
     def test_a_lone_surrogate_cannot_be_written(self, tmp_path, capsys, seen):

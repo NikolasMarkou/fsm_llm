@@ -37,8 +37,9 @@ from fsm_llm.core.definitions.executable import (
     ExecutableEnvelope,
     ExecutableError,
     adapter_label,
+    parse_executable,
 )
-from fsm_llm.core.verify.executable import load_executable, read_envelope
+from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import namespace_resolver
 
 __all__ = ["PATTERN_ORDER", "load_document", "load_envelope"]
@@ -101,7 +102,7 @@ def _as_written(name: str) -> ExecutableEnvelope | None:
     """
     if name not in PATTERN_ORDER:
         return None
-    found = read_envelope(_document(name))
+    found = parse_executable(_document(name))
     return found if adapter_label(found) == "pattern" else None
 
 

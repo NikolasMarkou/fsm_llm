@@ -73,14 +73,17 @@ Validates an FSM definition file, or an [executable](executables.md) document: t
 the file and routes on its `schema` header (`fsm-llm/executable`), never on the extension. The
 report is JSON on stdout and the exit code is 0 for a valid file and 1 otherwise. For an
 executable the report is the whole load sequence at once, each line tagged by its step, and no
-names are resolved: a document whose `requires.handlers` is not empty is reported
-invalid, because no handler binding exists (register the name as a primitive),
+names are resolved. Only envelope 2.0 is read: a 1.x document (it has a `kind`, or a
+`schema_version` of major 1) is one `[schema]` line that names `fsm-llm-validate --fsm <file>
+--upgrade`, and exit 1,
 and a preset needs its base, which the command does not look up: it checks the preset's envelope (schema, contract, input templates, requires) and says in one info line that its body, placeholders, names and data flow were not checked, because they come from the base. A `workflow` document gets its body checks (shape and size, the names its steps use against `requires`, no placeholder) and an info line that the step classes and the structure are checked when a registry loads it. `--upgrade` validates first and then rewrites an FSM definition that declares
 version 4.0 up to below the current one to the current version; the report is the one of the file
 as it was handed in (its version warnings stay), not of the rewritten file; it exits 1 when the upgrade is
 refused or fails. On an executable, `--upgrade` converts a 1.x document to envelope 2.0 (checked before the
-file is replaced, left as it was on any refusal) and does nothing to a 2.0 one
-([Executables](executables.md)).
+file is replaced, left as it was on any refusal; the report is that of the converted document, or the
+converter's refusals) and does nothing to a 2.0 one. It converts one file per call, so a library is
+converted file by file; `fsm-llm-run --list --library DIR` prints the path of each 1.x file it finds
+([Executables](executables.md#format-1x)).
 A definition with a `roles` table or a state `role` gets the loader's role rules: an unknown role, a role
 on a state kind that takes none and a field the kind does not take are errors, as they are for the loader,
 and a role in a file that declares a version below 4.4 adds the version warning. The command has no role

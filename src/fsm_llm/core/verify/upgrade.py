@@ -33,6 +33,8 @@ from fsm_llm.core.definitions.schema import (
 )
 from fsm_llm.logging import logger
 
+from .result import FSMValidationResult
+
 # Deepest container nesting a file may have and still be REWRITTEN. The dump is
 # `indent=2`, whose cost grows with the square of the depth, and a parser whose
 # recursion limit follows the stack (3.14 and later) accepts a 100,000-deep value.
@@ -68,10 +70,13 @@ class UpgradeResult:
     refusal: why an asked upgrade was NOT done (a sentence for the log), or
         None when it was done or there was nothing to do (a current, newer or
         omitted version). ``refusal is not None`` is the failure `main` exits 1 on.
+    report: of a 1.x executable only, the report of the converted document
+        (of the converter's refusal lines when it has none); else None.
     """
 
     rewritten: bool
     refusal: str | None = None
+    report: FSMValidationResult | None = None
 
 
 def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -230,32 +235,62 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
             ``refusal`` names the reason when a 1.x file was NOT converted: the file cannot
             be read for a rewrite, ``convert_envelope`` refuses it, the converted document
             does not load (``load_executable``, operator origin; the base of a preset is not
-            looked up) or the write fails.
+            looked up) or the write fails. ``report`` is what the command prints: the
+            report of the converted document, else one ``[schema]`` error per refusal line of
+            the converter.
         Never raises; every refusal leaves the file byte-identical.
     """
-    from .executable import load_executable  # it imports this module
+    from fsm_llm.core.definitions.executable import (
+        ExecutableDocumentError,
+        is_envelope_1x,
+    )
 
+    from .executable import load_executable  # the loader stays out of an FSM upgrade
+
+    report = None
     try:
         target, data = _read_for_rewrite(path)
         if not is_envelope_1x(data):
             logger.info(f"Nothing to do for '{path}': not a 1.x executable document")
             return UpgradeResult(rewritten=False)
-        converted = convert_envelope(data)
+        try:
+            converted = convert_envelope(data)
+        except ExecutableDocumentError as e:
+            report = _refused_report(data, e.problems)
+            return _refuse(path, str(e), report)
         report = load_executable(converted, base_unavailable=True)[1]
         if not report.is_valid:
             return _refuse(
-                path, f"the converted document does not load ({report.errors[0]})"
+                path,
+                f"the converted document does not load ({report.errors[0]})",
+                report,
             )
         _replace_file(target, converted)
     except Exception as e:  # the file is the user's: any failure leaves it alone
-        return _refuse(path, str(e) or type(e).__name__)
+        return _refuse(path, str(e) or type(e).__name__, report)
     logger.info(f"Upgraded '{path}' to executable envelope 2.0")
-    return UpgradeResult(rewritten=True)
+    return UpgradeResult(rewritten=True, report=report)
 
 
-def _refuse(path: str, reason: str) -> UpgradeResult:
+def _refused_report(
+    data: Mapping[str, Any], problems: tuple[str, ...]
+) -> FSMValidationResult:
+    """The report of a document the converter refuses: its lines as ``[schema]`` errors."""
+    from fsm_llm.text import capped_line
+
+    result = FSMValidationResult(
+        capped_line(data.get("id"), 80) or "Unnamed executable"
+    )
+    for line in problems:
+        result.add_error(f"[schema] {line}")
+    return result
+
+
+def _refuse(
+    path: str, reason: str, report: FSMValidationResult | None = None
+) -> UpgradeResult:
     logger.warning(f"Not upgrading '{path}': {reason}")
-    return UpgradeResult(rewritten=False, refusal=reason)
+    return UpgradeResult(rewritten=False, refusal=reason, report=report)
 
 
 # `import fsm_llm` loads this module, so what only the converter needs is imported inside it.
@@ -263,19 +298,6 @@ def _shown(value: object) -> str:
     from fsm_llm.text import capped_line
 
     return repr(capped_line(str(value), 60))
-
-
-def is_envelope_1x(document: object) -> bool:
-    """True for an executable document of format 1.x: a ``kind`` or a major-1 ``schema_version``.
-
-    ``schema_version`` may be omitted by a 1.x document, ``kind`` may not. Never raises.
-    """
-    if not isinstance(document, Mapping):
-        return False
-    version = parse_version(document.get("schema_version"))
-    return document.get("schema") == "fsm-llm/executable" and (
-        "kind" in document or (version is not None and version[0] == 1)
-    )
 
 
 def convert_envelope(document: object) -> dict[str, Any]:
@@ -323,6 +345,8 @@ def convert_envelope(document: object) -> dict[str, Any]:
 
 def _not_convertible(document: Mapping[str, Any]) -> str | None:
     """Why the header is no 1.x header of a known ``kind``, or None."""
+    from fsm_llm.core.definitions.executable import is_envelope_1x
+
     if document.get("schema") != "fsm-llm/executable":
         return 'schema: not an executable document ("fsm-llm/executable")'
     version = document.get("schema_version")

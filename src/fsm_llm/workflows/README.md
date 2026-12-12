@@ -123,7 +123,7 @@ assert load_workflow(document, objects=objects) == wf
 
 ### Run a workflow as an executable
 
-A workflow can also be a JSON document of kind `workflow` that a registry serves by id, like an agent pattern: `{initial_step_id, steps}` with every function, agent or interface written as a registered name, and the names listed in `requires.callables`. The document never holds code, and it never carries the `registry` and `callables` of an `executable_step` (the host binds them when the document runs). Import `fsm_llm.workflows.executable` to register the kind; `import fsm_llm.workflows` alone does not.
+A workflow can also be a JSON executable document with a workflow body that a registry serves by id, like an agent pattern: `{initial_step_id, steps}` with every function, agent or interface written as a registered name, and the names listed in `requires.callables`. The document never holds code, and it never carries the `registry` and `callables` of an `executable_step` (the host binds them when the document runs). Import `fsm_llm.workflows.executable` to register the kind; `import fsm_llm.workflows` alone does not.
 
 ```python
 import fsm_llm.workflows.executable  # registers the kind
@@ -131,7 +131,7 @@ from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 
 registry = ExecutableRegistry()
-registry.add_document(document)                   # a dict of kind "workflow"
+registry.add_document(document)                   # a dict with a workflow body
 result = registry.get("route_by_amount").run(
     {"amount": 5000}, context=RunContext(callables=objects),
 )

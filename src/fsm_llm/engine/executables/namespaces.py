@@ -1,9 +1,10 @@
 """The executable namespaces.
 
-``EXECUTABLE_KINDS`` (entry-point group ``fsm_llm.executable_kinds``) maps a document ``kind`` to
-the adapter factory that turns a parsed envelope into an ``Executable``: ``fsm``, ``strategy`` and
-``procedure`` are registered here, each by its own function (a ``NameRegistry`` refuses one object
-under two names). ``EXECUTABLE_SOURCES`` (group ``fsm_llm.executable_sources``) maps a source name
+``EXECUTABLE_KINDS`` (entry-point group ``fsm_llm.executable_kinds``) maps an adapter label
+(``adapter_label``) to the adapter factory that turns a parsed envelope into an ``Executable``:
+``fsm``, ``strategy`` and ``procedure`` are registered here, each by its own function (a
+``NameRegistry`` refuses one object under two names). ``EXECUTABLE_SOURCES`` (group
+``fsm_llm.executable_sources``) maps a source name
 to a zero-argument factory returning an iterable of ``Executable`` objects or envelope documents:
 how a package such as ``fsm_llm.agents`` declares its built-ins without the engine importing it.
 ``PATTERN_AGENTS``

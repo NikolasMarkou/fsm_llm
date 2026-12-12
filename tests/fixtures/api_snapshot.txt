@@ -939,6 +939,7 @@ fsm_llm.core.definitions.executable.Contract class(BaseModel)
   field outputs: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field handler_only_keys: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field input_templates: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=2000)])]] = factory
+fsm_llm.core.definitions.executable.ENVELOPE_1X_REFUSAL = 'this is a 1.x executable document, which this release does not read: convert it with `fsm-llm-validate --fsm <file> --upgrade`'
 fsm_llm.core.definitions.executable.ENVELOPE_FIELD_VERSIONS dict
 fsm_llm.core.definitions.executable.ENVELOPE_SCHEMA_VERSION_DEFAULT = '2.0'
 fsm_llm.core.definitions.executable.ENVELOPE_SCHEMA_VERSION_OLDEST = '2.0'
@@ -987,6 +988,7 @@ fsm_llm.core.definitions.executable.WorkflowBody class(BaseModel)
   field steps: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], dict[str, Any]] required
 fsm_llm.core.definitions.executable.adapter_label def(document: object) -> str | None
 fsm_llm.core.definitions.executable.executable_json_schema def() -> dict[str, Any]
+fsm_llm.core.definitions.executable.is_envelope_1x def(document: object) -> bool
 fsm_llm.core.definitions.executable.newer_envelope_fields def(envelope: ExecutableEnvelope) -> tuple[SchemaFinding, ...]
 fsm_llm.core.definitions.executable.parse_executable def(data: object) -> ExecutableEnvelope
 fsm_llm.core.definitions.executable.scan_placeholders def(node: Any) -> tuple[set[str], set[str]]

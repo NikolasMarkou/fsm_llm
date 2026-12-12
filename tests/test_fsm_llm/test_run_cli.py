@@ -24,6 +24,7 @@ from fsm_llm.core.executable_library import (
     refuse_reserved,
 )
 from fsm_llm.core.fsm_library import LibraryError, save_fsm
+from fsm_llm.core.verify.upgrade import upgrade_executable_file
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables.directory import load_directory_registry
 from fsm_llm.testing import ScriptedLLM
@@ -557,6 +558,25 @@ class TestList:
         code, out, err = _run(capsys, "echo", "--library", gone, "--model", _MODEL)
         assert (code, out) == (1, "") and "not an existing directory" in err
         assert not (tmp_path / "none").exists()
+
+    def test_a_1x_document_is_listed_invalid_with_its_path_and_the_command(
+        self, tmp_path, capsys
+    ):
+        old = {**_summarize(), "kind": "fsm"}
+        del old["schema_version"]
+        lib = _library(tmp_path, old)
+        path = lib / "executables" / f"{old['id']}.json"
+
+        code, out, err = _run(capsys, "--list", "--library", str(lib))
+
+        assert code == 0 and [r["valid"] for r in json.loads(out)] == [False]
+        (line,) = [x for x in err.splitlines() if "warning" in x]
+        assert line.startswith(f"fsm-llm-run: warning: {path.resolve()}: ")
+        assert line.endswith("`fsm-llm-validate --fsm <file> --upgrade`")
+
+        assert upgrade_executable_file(str(path)).rewritten
+        code, out, err = _run(capsys, "--list", "--library", str(lib))
+        assert [r["valid"] for r in json.loads(out)] == [True] and "warning" not in err
 
     def test_a_document_the_registry_refuses_is_listed_invalid(self, tmp_path, capsys):
         # the step class refuses an internal key in `returns`; V1 to V7 alone call it valid

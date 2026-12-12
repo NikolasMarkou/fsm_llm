@@ -265,8 +265,8 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
         bases: Callable[[str], ExecutableEnvelope | None] | None = None,
     ) -> Executable:
         if resolver is None and adapter_label(data) == "pattern":
-            # a pattern's names resolve through the namespace by default; any other kind keeps
-            # "names are not resolved"
+            # a pattern gets the resolver that accepts every name (its host objects are checked
+            # by the run), so it has no "names are not resolved" line; any other label keeps it
             resolver = namespace_resolver()
         envelope, report = load_executable(
             data,

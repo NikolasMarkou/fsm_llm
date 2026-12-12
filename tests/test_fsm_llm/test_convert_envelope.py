@@ -19,11 +19,12 @@ import pytest
 from fsm_llm.core.definitions.executable import (
     ExecutableDocumentError,
     adapter_label,
+    is_envelope_1x,
     parse_executable,
 )
 from fsm_llm.core.definitions.executable_instance import identity_of
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.core.verify.upgrade import convert_envelope, is_envelope_1x
+from fsm_llm.core.verify.upgrade import convert_envelope
 from tests import executables_corpus as corpus
 
 _ROOT = Path(__file__).resolve().parents[2]

@@ -1,9 +1,9 @@
 """``load_executable``: the load sequence V1 to V5 and V7 of an executable document.
 
 One call reports EVERY failure it can find, each line tagged by its step: ``[schema]`` (V1,
-``parse_executable``; a failure ends the call; a 1.x document is converted to 2.0 first,
-``core.verify.upgrade.convert_envelope``, and its refusals are ``[schema]`` lines), ``[body]`` (V2, ``FSMValidator`` over the
-FSM body, errors, warnings and info copied), ``[variables]`` and ``[inputs]`` (V4: no caller
+``parse_executable``; a failure ends the call; a 1.x document is one line naming the command
+that converts it), ``[body]`` (V2, ``FSMValidator`` over the FSM body, errors, warnings and
+info copied), ``[variables]`` and ``[inputs]`` (V4: no caller
 input renders into instruction or persona text), ``[contract]`` (V5, the data-flow and
 liveness analyses against the declared contract; WARNINGS only for an FSM body, so a
 built-in is never refused by such a finding), ``[names]`` (V3: the llm tool names and the
@@ -83,11 +83,13 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from fsm_llm.core.definitions.executable import (
+    ENVELOPE_1X_REFUSAL,
     PROBLEM_LINE_CHARS,
     ExecutableDocumentError,
     ExecutableEnvelope,
     WorkflowBody,
     adapter_label,
+    is_envelope_1x,
     parse_executable,
     scan_placeholders,
 )
@@ -111,7 +113,6 @@ from .executable_workflow import model_problems as workflow_model_problems
 from .executable_workflow import workflow_findings
 from .flow import analyze_data_flow, analyze_liveness
 from .result import FSMValidationResult
-from .upgrade import convert_envelope, is_envelope_1x
 from .validator import FSMValidator
 
 __all__ = ["load_executable"]
@@ -146,14 +147,6 @@ def _role_tool_names(fsm: Mapping[str, Any]) -> set[str]:
         if isinstance(tools, list):
             names.update(n for n in tools if isinstance(n, str))
     return names
-
-
-def read_envelope(data: object) -> ExecutableEnvelope:
-    """``parse_executable`` of *data*, a 1.x document converted to 2.0 first.
-
-    Raises ``ExecutableDocumentError`` for a refusal of either.
-    """
-    return parse_executable(convert_envelope(data) if is_envelope_1x(data) else data)
 
 
 def load_executable(
@@ -194,8 +187,15 @@ def load_executable(
         return (envelope if result.is_valid else None), result
 
     # V1
+    # DECISION plan-2026-12-12T001207-8c77cf9e/D-015
+    # A 1.x document is refused here, in one line that names the command. Do NOT convert it
+    # here or anywhere a document is run (no second reader of 1.x): the converter rewrites a
+    # file the user asked to have rewritten, behind `fsm-llm-validate --upgrade` only.
+    if is_envelope_1x(data):
+        note("schema", "error", ENVELOPE_1X_REFUSAL)
+        return finish(None)
     try:
-        envelope = read_envelope(data)
+        envelope = parse_executable(data)
     except ExecutableDocumentError as error:
         for line in error.problems:
             note("schema", "error", line)

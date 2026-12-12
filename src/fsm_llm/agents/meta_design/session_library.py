@@ -43,7 +43,7 @@ from typing import Any, NamedTuple
 from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.agents.meta_output import format_artifact_json
-from fsm_llm.core.definitions.executable import adapter_label
+from fsm_llm.core.definitions.executable import ENVELOPE_1X_REFUSAL, adapter_label
 from fsm_llm.core.executable_library import list_executables, load_executable_doc
 from fsm_llm.core.fsm_library import (
     MAX_FSM_BYTES,
@@ -262,10 +262,14 @@ class LibraryMixin(_SessionSurface):
     @staticmethod
     def _verdict(check: DraftCheck) -> str:
         state = "valid" if check.is_valid else "not valid"
-        return (
+        lines = [
             f"The check says it is {state}: {count(len(check.errors), 'error')}, "
             f"{count(len(check.warnings), 'warning')}."
-        )
+        ]
+        # a 1.x artifact: the line that names the command is said at once, not only by /check
+        old = plain(ENVELOPE_1X_REFUSAL)
+        lines += [old for f in check.errors if f.message == old]
+        return "\n".join(lines)
 
     # ------------------------------------------------------------------ the picker
 

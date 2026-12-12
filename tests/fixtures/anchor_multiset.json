@@ -2719,6 +2719,11 @@
       "delta": 1,
       "reason": "plan 8c77cf9e step 13: D-130, the adapter label marks a pattern by a value no dump of another document writes",
       "token": "plan-2026-12-12T001207-8c77cf9e/D-130"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 8c77cf9e step 17: the refusal of a 1.x document in load_executable carries D-015",
+      "token": "plan-2026-12-12T001207-8c77cf9e/D-015"
     }
   ]
 }

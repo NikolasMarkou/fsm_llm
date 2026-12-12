@@ -176,6 +176,50 @@ class TestLoadTheFixtures:
 # --------------------------------------------------------------------------- (b) edit after load
 
 
+def _put_1x(root: Path, name: str, kind: str) -> None:
+    """The fixture *name* as a 1.x document: a ``kind`` and no ``schema_version``."""
+    old = {**_doc(name), "kind": kind}
+    del old["schema_version"]
+    _put(root, "executables", name, old)
+
+
+class TestA1xArtifact:
+    @pytest.mark.parametrize(
+        ("name", "kind"), [("wf", "workflow"), ("agent", "pattern")]
+    )
+    def test_the_command_is_said_when_it_is_loaded_and_when_it_is_resumed(
+        self, tmp_path, name, kind
+    ):
+        _put_1x(tmp_path, name, kind)
+        session, llm = _open(tmp_path)
+
+        loaded = session.load(name)
+        session.save_session("kept")
+        resumed = _open(tmp_path)[0].resume("kept")
+
+        for reply in (loaded, resumed):
+            assert "not valid: 1 error" in reply.text
+            assert "1.x executable document" in reply.text
+            assert "fsm-llm-validate --fsm" in reply.text
+            assert "--upgrade" in reply.text
+        assert _sent(llm) == 0
+
+    def test_a_change_writes_a_document_that_is_read(self, tmp_path):
+        _put_1x(tmp_path, "agent", "pattern")
+        session, _ = _open(tmp_path, agent_reply(task="Plan carefully: {{request}}"))
+        session.load("agent")
+
+        reply = session.send("plan more carefully")
+
+        assert reply.kind is ReplyKind.EDIT and reply.version == 2
+        assert "1.x executable document" not in reply.text
+        assert session.save("agent2").kind is ReplyKind.COMMAND
+        saved = json.loads(
+            (tmp_path / "executables" / "agent2.json").read_text("utf-8")
+        )
+        assert saved["schema_version"] == "2.0" and "kind" not in saved
+
+
 class TestEditAfterLoad:
     def test_an_fsm_edit_starts_from_the_decompiled_spec_in_the_fence(self, tmp_path):
         session, llm = _open(

@@ -27,6 +27,8 @@ Interface contract:
   ``MAX_DOCUMENT_DEPTH`` or any model error, and nothing else.
 - ``adapter_label(document)``: the adapter label (``fsm``, ``strategy``, ``procedure``,
   ``pattern`` or ``workflow``) of an envelope or a raw document.
+- ``is_envelope_1x(document)``: whether a raw document is of format 1.x, which no model here
+  reads (``ENVELOPE_1X_REFUSAL`` is the line a loader gives it). Never raises.
 - ``newer_envelope_fields(envelope)``: findings for fields newer than the declared
   ``schema_version`` (its own table, never ``schema.newer_fields``, which reads
   ``.version``).
@@ -76,6 +78,7 @@ from .limits import (
 from .schema import SchemaFinding, parse_version
 
 __all__ = [
+    "ENVELOPE_1X_REFUSAL",
     "ENVELOPE_FIELD_VERSIONS",
     "ENVELOPE_SCHEMA_VERSION_DEFAULT",
     "ENVELOPE_SCHEMA_VERSION_OLDEST",
@@ -94,6 +97,7 @@ __all__ = [
     "WorkflowBody",
     "adapter_label",
     "executable_json_schema",
+    "is_envelope_1x",
     "newer_envelope_fields",
     "parse_executable",
     "scan_placeholders",
@@ -104,6 +108,12 @@ __all__ = [
 #: own pair, never the FSM definition version (``schema.SCHEMA_VERSION_DEFAULT``).
 ENVELOPE_SCHEMA_VERSION_DEFAULT = "2.0"
 ENVELOPE_SCHEMA_VERSION_OLDEST = "2.0"
+
+#: The one line of a 1.x document: the loader reads none, the command rewrites one.
+ENVELOPE_1X_REFUSAL = (
+    "this is a 1.x executable document, which this release does not read: convert it with "
+    "`fsm-llm-validate --fsm <file> --upgrade`"
+)
 
 #: Deepest container nesting a document may have. A valid FSM body nests about 100 levels
 #: (a JsonLogic maximum of 50 operators) below the header. The identity walks the free-form
@@ -350,6 +360,19 @@ def parse_executable(data: object) -> ExecutableEnvelope:
         raise ExecutableDocumentError(
             f"not a valid executable document: {problems[0]}", problems=problems
         ) from None
+
+
+def is_envelope_1x(document: object) -> bool:
+    """True for an executable document of format 1.x: a ``kind`` or a major-1 ``schema_version``.
+
+    ``schema_version`` may be omitted by a 1.x document, ``kind`` may not. Never raises.
+    """
+    if not isinstance(document, Mapping):
+        return False
+    version = parse_version(document.get("schema_version"))
+    return document.get("schema") == "fsm-llm/executable" and (
+        "kind" in document or (version is not None and version[0] == 1)
+    )
 
 
 # DECISION plan-2026-12-12T001207-8c77cf9e/D-130

@@ -45,12 +45,6 @@ def _doc(body: dict[str, Any] | None = None, /, **over: Any) -> dict[str, Any]:
     return document
 
 
-def _old(kind: str, body: dict[str, Any], **over: Any) -> dict[str, Any]:
-    document = _doc(body, **over)
-    del document["schema_version"]
-    return {**document, "kind": kind}
-
-
 def _graph(**extra: Any) -> dict[str, Any]:
     return {"fsm": _FSM, **extra}
 
@@ -159,12 +153,6 @@ def test_a_workflow_takes_no_variables_and_has_no_graph() -> None:
         ex.parse_executable(_workflow(variables=["tone"]))
     with pytest.raises(TypeError, match="has no graph"):
         _ = ex.parse_executable(_workflow()).graph
-
-
-def test_a_1_x_document_is_read_by_the_converter_in_the_loader() -> None:
-    envelope, report = load_executable(_old("fsm", {"fsm": _FSM}))
-    assert envelope is not None, report.errors
-    assert envelope == ex.parse_executable(_doc())
 
 
 def _model(body: dict[str, Any], **over: Any) -> list[str]:
