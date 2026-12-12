@@ -528,6 +528,18 @@ def pattern_iterations(
     return int(options[name]) if name is not None else default
 
 
+def step_variants(envelope: ExecutableEnvelope) -> tuple[str, ...]:
+    """The variants a file takes for the steps of its run, whatever the caller gave: a memory store's and a verifier's."""
+    memory, verify = is_memory_file(envelope), is_verify_file(envelope)
+    # each of the two ends `conclude` its own way: the third one chains conclude, verify, remember
+    both = memory and verify and MEMORY_VERIFY_VARIANT in envelope.graph.variants
+    return (
+        *((MEMORY_VARIANT,) if memory else ()),
+        *((VERIFY_VARIANT,) if verify else ()),
+        *((MEMORY_VERIFY_VARIANT,) if both else ()),
+    )
+
+
 def pattern_fsm(
     envelope: ExecutableEnvelope,
     *,
@@ -557,13 +569,7 @@ def pattern_fsm(
         variants.append(STRUCTURED_VARIANT)
     if REFLECT_VARIANT in body.variants and reflect_every_n:
         variants.append(REFLECT_VARIANT)
-    if is_memory_file(envelope):
-        variants.append(MEMORY_VARIANT)
-    if is_verify_file(envelope):
-        variants.append(VERIFY_VARIANT)
-        if is_memory_file(envelope) and MEMORY_VERIFY_VARIANT in body.variants:
-            # each of the two ends `conclude` its own way: this one chains conclude, verify, remember
-            variants.append(MEMORY_VERIFY_VARIANT)
+    variants += step_variants(envelope)
     texts: dict[str, str] = {}
     for name, build in _TOOL_TEXTS.items():
         if name in envelope.variables:

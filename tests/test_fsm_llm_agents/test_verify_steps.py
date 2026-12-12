@@ -783,6 +783,27 @@ class TestAFileThatTakesAStoreAndAVerifier:
 
         assert result.status is Status.OK and len(store.items) == 1
 
+    def test_the_preview_draws_the_edges_the_run_has(self) -> None:
+        from fsm_llm.agents.executables import PatternExecutable
+        from fsm_llm.core.definitions import FSMDefinition
+
+        agent = _memory_and_verify(_Verifier(accept_from=1), _Store())
+        preview = PatternExecutable(
+            agent.envelope.id, envelope=agent.envelope
+        ).preview_definition()
+
+        assert preview is not None
+
+        def edges(fsm: dict[str, Any]) -> set[tuple[str, str]]:
+            return {
+                (name, edge["target_state"])
+                for name, state in fsm["states"].items()
+                for edge in state.get("transitions", ())
+            }
+
+        FSMDefinition.model_validate(preview)  # what a drawing loads
+        assert edges(preview) == edges(fsm_for_run(agent, runs._TASK))
+
 
 class TestACancelOnTheSilentTurnOfAPrivateStep:
     """A cancel that lands after the run loop checked the token, on the turn that enters the step: the engine
