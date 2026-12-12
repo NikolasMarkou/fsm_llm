@@ -15,9 +15,9 @@ import pytest
 
 from fsm_llm.core.definitions.executable import (
     ExecutableDocumentError,
-    parse_executable,
 )
 from fsm_llm.core.definitions.executable_workflow import walk_steps
+from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.workflows import executable as wfexec
 from fsm_llm.workflows.executable import (
     WorkflowExecutable,

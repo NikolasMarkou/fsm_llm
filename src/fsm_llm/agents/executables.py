@@ -73,7 +73,7 @@ from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import (
     Capability,
     Contract,
-    PatternEnvelope,
+    ExecutableEnvelope,
     Requires,
 )
 from fsm_llm.core.definitions.executable_instance import identity_of, instantiate_body
@@ -160,7 +160,7 @@ class PatternExecutable(CodeBackedExecutable):
         self,
         pattern: str,
         *,
-        envelope: PatternEnvelope | None = None,
+        envelope: ExecutableEnvelope | None = None,
         builtin: bool = False,
         pins: Any = None,
     ) -> None:
@@ -185,7 +185,7 @@ class PatternExecutable(CodeBackedExecutable):
             optional_callables=row.optional,
         )
 
-    def _init_from_file(self, envelope: PatternEnvelope, builtin: bool) -> None:
+    def _init_from_file(self, envelope: ExecutableEnvelope, builtin: bool) -> None:
         """Header, contract and objects from a loaded pattern file.
 
         ``template_identity`` is the digest of the document (never of a release or a caller),
@@ -234,7 +234,7 @@ class PatternExecutable(CodeBackedExecutable):
         if self.envelope is not None:
             variables = {name: f"<{name}>" for name in self.envelope.variables}
             # a chain's states follow its `steps` through what the agent derives, also in a preset
-            if CHAIN_DERIVED_OPTIONS[0] in self.envelope.body.options:
+            if CHAIN_DERIVED_OPTIONS[0] in self.envelope.graph.options:
                 return pattern_fsm(self.envelope, tools=None, variables=variables)
             # a file that takes a memory store or a verifier draws its recall, remember and verify states, as an
             # agent runs them
@@ -370,7 +370,7 @@ class PatternExecutable(CodeBackedExecutable):
 
 
 def pattern_adapter(
-    envelope: PatternEnvelope, *, pins: Any = None
+    envelope: ExecutableEnvelope, *, pins: Any = None
 ) -> PatternExecutable:
     """The adapter of the ``pattern`` kind (``EXECUTABLE_KINDS``): a loaded envelope to an executable."""
     return PatternExecutable(envelope.id, envelope=envelope, pins=pins)

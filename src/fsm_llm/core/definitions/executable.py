@@ -1,12 +1,12 @@
 """The executable envelope: one JSON document that wraps a runnable body (V1 of its load).
 
-An executable is a header (``schema``, ``schema_version``, ``kind``, ``id``, ``version``,
-``name``, ``description``, ``contract``, ``requires``, ``capabilities``, ``lifecycle``,
-``variables``, ``metadata``) and a ``body`` that ``kind`` discriminates: ``fsm`` (``{fsm}``),
-``strategy`` (``{fsm, strategy}``), ``procedure`` (``{fsm, provenance}``), ``pattern`` (the
-template body of ``executable_pattern``) and ``workflow`` (the step documents of
-``executable_workflow``, run by the workflows adapter). ``FSMDefinition`` and ``State`` have
-no field for any of this: ``body.fsm`` is the FSM dict, checked by the body loader (V2,
+An executable is a header (``schema``, ``schema_version``, ``id``, ``version``, ``name``,
+``description``, ``contract``, ``requires``, ``capabilities``, ``lifecycle``, ``variables``,
+``metadata``) and a ``body`` of one of two shapes: the graph body of ``executable_pattern``
+(``GraphBody``) and, when it has ``initial_step_id``, the step documents of
+``executable_workflow`` (run by the workflows adapter). No field names a kind:
+``adapter_label`` reads it off the shape. ``FSMDefinition`` and ``State`` have no field for
+any of this: ``body.fsm`` is the FSM dict, checked by the body loader (V2,
 ``core.verify.executable``) and loaded by ``instantiate_envelope`` exactly as ``API`` loads
 it.
 
@@ -24,9 +24,9 @@ Interface contract:
 
 - ``parse_executable(data) -> ExecutableEnvelope``: raises ``ExecutableDocumentError`` (its
   ``problems`` hold one line per refusal) for a non-mapping, a document nested deeper than
-  ``MAX_DOCUMENT_DEPTH``, an unknown ``kind`` or any model error, and nothing else.
-- ``adapter_label(document)``: the adapter label of an envelope or a raw document, the
-  one reader of a document's ``kind``.
+  ``MAX_DOCUMENT_DEPTH`` or any model error, and nothing else.
+- ``adapter_label(document)``: the adapter label (``fsm``, ``strategy``, ``procedure``,
+  ``pattern`` or ``workflow``) of an envelope or a raw document.
 - ``newer_envelope_fields(envelope)``: findings for fields newer than the declared
   ``schema_version`` (its own table, never ``schema.newer_fields``, which reads
   ``.version``).
@@ -52,8 +52,9 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Discriminator,
     Field,
-    TypeAdapter,
+    Tag,
     ValidationError,
     field_validator,
     model_validator,
@@ -63,7 +64,7 @@ from fsm_llm.core.codes import Lifecycle
 from fsm_llm.text import capped_line
 
 from .errors import FSMError
-from .executable_pattern import PATTERN_FIELD_VERSIONS, PatternBody
+from .executable_pattern import PATTERN_FIELD_VERSIONS, GraphBody, StrategyDecl
 from .executable_workflow import WORKFLOW_FIELD_VERSIONS, WorkflowBody
 from .limits import (
     EXECUTABLE_ID_MAX_LENGTH,
@@ -82,24 +83,15 @@ __all__ = [
     "PROBLEM_LINE_CHARS",
     "Capability",
     "Contract",
-    "ExecutableDocument",
     "ExecutableDocumentError",
     "ExecutableEnvelope",
     "ExecutableError",
-    "FsmBody",
-    "FsmEnvelope",
+    "GraphBody",
     "InstanceIdentityMismatchError",
     "InstantiationError",
-    "PatternBody",
-    "PatternEnvelope",
-    "ProcedureBody",
-    "ProcedureEnvelope",
     "Requires",
-    "StrategyBody",
     "StrategyDecl",
-    "StrategyEnvelope",
     "WorkflowBody",
-    "WorkflowEnvelope",
     "adapter_label",
     "executable_json_schema",
     "newer_envelope_fields",
@@ -110,8 +102,8 @@ __all__ = [
 
 #: The format version an omitted ``schema_version`` takes, and the oldest the table knows. Their
 #: own pair, never the FSM definition version (``schema.SCHEMA_VERSION_DEFAULT``).
-ENVELOPE_SCHEMA_VERSION_DEFAULT = "1.0"
-ENVELOPE_SCHEMA_VERSION_OLDEST = "1.0"
+ENVELOPE_SCHEMA_VERSION_DEFAULT = "2.0"
+ENVELOPE_SCHEMA_VERSION_OLDEST = "2.0"
 
 #: Deepest container nesting a document may have. A valid FSM body nests about 100 levels
 #: (a JsonLogic maximum of 50 operators) below the header. The identity walks the free-form
@@ -126,7 +118,7 @@ _PROBLEM_PART_CHARS = 60
 #: The shipped JSON Schema, generated from the models (package data).
 SCHEMA_PATH = Path(__file__).with_name("schemas") / "executable.schema.json"
 
-_KINDS = ("fsm", "strategy", "procedure", "pattern", "workflow")
+_BODY_TAGS = ("graph", "workflow")
 _PLACEHOLDER = re.compile(r"\{\{([a-z][a-z0-9_]*)\}\}")
 _MAX_ITEMS = EXECUTABLE_MAX_ITEMS
 _Name = Annotated[str, Field(min_length=1, max_length=EXECUTABLE_NAME_MAX_LENGTH)]
@@ -216,43 +208,29 @@ class Requires(_Model):
     """Every name the body uses, resolved at load. ``tools`` may be a bare claim."""
 
     tools: _Names | Literal["none", "some"] = Field(default_factory=list)
-    handlers: _Names = Field(default_factory=list)
     callables: _Names = Field(default_factory=list)
     executables: _Names = Field(default_factory=list)
 
 
-class StrategyDecl(_Model):
-    """How reasoning selects and reads a ``strategy`` executable."""
-
-    aliases: _Names = Field(default_factory=list)
-    results: dict[_Name, _Name] = Field(
-        default_factory=dict, description="orchestrator key -> key read from the FSM"
-    )
-    solution_key: _Name
+def _body_shape(body: object) -> str:
+    """The tag of a body: a workflow body is the one with ``initial_step_id``."""
+    if isinstance(body, Mapping):
+        return "workflow" if "initial_step_id" in body else "graph"
+    return "workflow" if isinstance(body, WorkflowBody) else "graph"
 
 
-class FsmBody(_Model):
-    """``{fsm}``. The FSM is an object here; V2 loads and validates it as ``API`` would."""
-
-    fsm: dict[str, Any] = Field(
-        description="An FSM definition, checked by the body loader and not by this schema"
-    )
-
-
-class StrategyBody(FsmBody):
-    strategy: StrategyDecl
-
-
-class ProcedureBody(FsmBody):
-    provenance: dict[str, str | list[str] | None] = Field(default_factory=dict)
+_Body = Annotated[
+    Annotated[GraphBody, Tag("graph")] | Annotated[WorkflowBody, Tag("workflow")],
+    Discriminator(_body_shape),
+]
 
 
 class ExecutableEnvelope(_Model):
-    """The common header. Use a per-kind class (``FsmEnvelope`` ...) or ``parse_executable``.
+    """The common header and a graph or workflow body.
 
     ``schema_`` is stored under that name because ``schema`` shadows a ``BaseModel``
-    attribute; its alias is the wire key ``schema``. ``kind`` and ``body`` are narrowed by the
-    kind classes; the identities are methods of this module, never fields.
+    attribute; its alias is the wire key ``schema``. The identities are functions of
+    ``executable_instance``, never fields.
     """
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
@@ -265,7 +243,6 @@ class ExecutableEnvelope(_Model):
         pattern=r"^[0-9]+\.[0-9]+$",
         description="The envelope format version (not the FSM definition version)",
     )
-    kind: str
     id: str = Field(pattern=EXECUTABLE_ID_PATTERN, max_length=EXECUTABLE_ID_MAX_LENGTH)
     version: str = Field("1", min_length=1, max_length=64, description="Author's label")
     name: str = Field("", max_length=200)
@@ -278,8 +255,15 @@ class ExecutableEnvelope(_Model):
         default_factory=list,
         description="Operator-filled {{name}} placeholders; never a caller's input",
     )
-    body: FsmBody
+    body: _Body
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def graph(self) -> GraphBody:
+        """The graph body; ``TypeError`` for a workflow (read its ``body``)."""
+        if not isinstance(self.body, GraphBody):
+            raise TypeError(f"executable {self.id!r} is a workflow: it has no graph")
+        return self.body
 
     @field_validator("schema_version")
     @classmethod
@@ -306,7 +290,7 @@ class ExecutableEnvelope(_Model):
         arguments = scan_placeholders(list(templates.values()))[0]
         options: set[str] = (
             set(self.body.options_schema.properties)
-            if isinstance(self.body, PatternBody)
+            if isinstance(self.body, GraphBody)
             else set()
         )
         if clash := sorted((set(self.variables) | options) & (inputs | arguments)):
@@ -316,54 +300,13 @@ class ExecutableEnvelope(_Model):
             )
         return self
 
-
-class FsmEnvelope(ExecutableEnvelope):
-    kind: Literal["fsm"]
-    body: FsmBody
-
-
-class StrategyEnvelope(ExecutableEnvelope):
-    kind: Literal["strategy"]
-    body: StrategyBody
-
-
-class ProcedureEnvelope(ExecutableEnvelope):
-    kind: Literal["procedure"]
-    body: ProcedureBody
-
-
-class PatternEnvelope(ExecutableEnvelope):
-    """An agent pattern: its body is a template (``executable_pattern``), not a bare FSM."""
-
-    kind: Literal["pattern"]
-    body: PatternBody  # type: ignore[assignment]
-
-
-class WorkflowEnvelope(ExecutableEnvelope):
-    """A workflow: its body is step documents (``executable_workflow``), run by its adapter."""
-
-    kind: Literal["workflow"]
-    body: WorkflowBody  # type: ignore[assignment]
-
     @model_validator(mode="after")
-    def _no_variables(self) -> Self:
-        if self.variables:
+    def _workflow_takes_no_variables(self) -> Self:
+        if self.variables and isinstance(self.body, WorkflowBody):
             raise ValueError(
                 "a workflow takes no variables: no placeholder reaches a step"
             )
         return self
-
-
-#: The union V1 parses: one class per kind, discriminated on the header field ``kind``.
-ExecutableDocument = Annotated[
-    FsmEnvelope
-    | StrategyEnvelope
-    | ProcedureEnvelope
-    | PatternEnvelope
-    | WorkflowEnvelope,
-    Field(discriminator="kind"),
-]
-_ADAPTER: TypeAdapter[ExecutableEnvelope] = TypeAdapter(ExecutableDocument)
 
 
 def _error_where(loc: Sequence[Any]) -> str:
@@ -373,15 +316,15 @@ def _error_where(loc: Sequence[Any]) -> str:
 
 
 def _problems(error: ValidationError) -> tuple[str, ...]:
-    """One line per refusal. Key names and messages come from the document (the discriminator
-    error echoes the ``kind`` value), so each part and each line is control-stripped and capped."""
+    """One line per refusal. Key names and messages come from the document, so each part and
+    each line is control-stripped and capped."""
     lines = []
     for item in error.errors(
         include_url=False, include_context=False, include_input=False
     ):
         loc = item["loc"]
-        if loc and loc[0] in _KINDS:  # the union's tag, not a path
-            loc = loc[1:]
+        if loc[:1] == ("body",) and loc[1:2] and loc[1] in _BODY_TAGS:
+            loc = ("body", *loc[2:])  # the union's tag is not a path
         where = _error_where(loc)
         message = item["msg"].removeprefix("Value error, ")
         lines.append(capped_line(f"{where}: {message}", PROBLEM_LINE_CHARS))
@@ -389,7 +332,7 @@ def _problems(error: ValidationError) -> tuple[str, ...]:
 
 
 def parse_executable(data: object) -> ExecutableEnvelope:
-    """V1: *data* as the envelope its ``kind`` names, or ``ExecutableDocumentError``."""
+    """V1: *data* as an envelope, or ``ExecutableDocumentError``."""
     if not isinstance(data, Mapping):
         raise ExecutableDocumentError(
             "an executable document must be a JSON object",
@@ -398,7 +341,7 @@ def parse_executable(data: object) -> ExecutableEnvelope:
     try:
         if nests_deeper_than(data, MAX_DOCUMENT_DEPTH):
             raise RecursionError
-        return _ADAPTER.validate_python(data)
+        return ExecutableEnvelope.model_validate(data)
     except RecursionError:
         line = f"document: nests deeper than {MAX_DOCUMENT_DEPTH} levels"
         raise ExecutableDocumentError(line, problems=(line,)) from None
@@ -409,18 +352,64 @@ def parse_executable(data: object) -> ExecutableEnvelope:
         ) from None
 
 
+# DECISION plan-2026-12-12T001207-8c77cf9e/D-130
+# A mark is a value a full dump of another document never writes: `extends`, `agent` or
+# `strategy` not null (an empty `agent` counts), a NON-EMPTY options schema or variant table.
+# Do NOT mark by the presence of `options_schema` or `variants` (`model_dump` writes their
+# defaults, so a dumped FSM document would reload as a pattern) and do NOT read
+# `model_fields_set` (a preset is re-parsed from the dump of its base).
 def adapter_label(document: object) -> str | None:
     """The adapter label (``Executable.kind``) of an envelope or a raw, unchecked document.
 
-    ``None`` for a raw value that is no executable document (no mapping, or no ``kind``, as
-    an FSM definition), ``""`` for a ``kind`` that is not a string. Never raises.
+    A workflow body is ``workflow``; a graph body with ``extends``, ``agent``, declared
+    options or variants is ``pattern``, else with ``strategy`` is ``strategy``; else
+    ``metadata`` with ``provenance`` is ``procedure``; else ``fsm``. An empty ``agent`` or
+    ``provenance`` counts, an empty options schema or variant table declares nothing. A raw
+    1.x document is read by its ``kind`` (``""`` when that is not a string). ``None`` for a
+    raw value that is no executable document (no mapping, or neither ``kind`` nor the
+    format id, as an FSM definition). Never raises.
     """
     if isinstance(document, ExecutableEnvelope):
-        return document.kind
-    if not isinstance(document, Mapping) or "kind" not in document:
-        return None
-    kind = document["kind"]
-    return kind if isinstance(kind, str) else ""
+        body = document.body
+        if isinstance(body, WorkflowBody):
+            return "workflow"
+        marks = (
+            body.extends,
+            body.agent,
+            body.options_schema.properties or None,
+            body.variants or None,
+        )
+        strategy: object = body.strategy
+        metadata: Mapping[str, Any] = document.metadata
+    else:
+        if not isinstance(document, Mapping):
+            return None
+        if "kind" in document:  # a 1.x document
+            kind = document["kind"]
+            return kind if isinstance(kind, str) else ""
+        if document.get("schema") != "fsm-llm/executable":
+            return None
+        raw = _mapping(document.get("body"))
+        if "initial_step_id" in raw:
+            return "workflow"
+        schema = _mapping(raw.get("options_schema"))
+        marks = (
+            raw.get("extends"),
+            raw.get("agent"),
+            schema.get("properties") or None,
+            raw.get("variants") or None,
+        )
+        strategy = raw.get("strategy")
+        metadata = _mapping(document.get("metadata"))
+    if any(mark is not None for mark in marks):
+        return "pattern"
+    if strategy is not None:
+        return "strategy"
+    return "procedure" if "provenance" in metadata else "fsm"
+
+
+def _mapping(value: object) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
 
 
 # ---- the envelope version table (its own, like `schema.FIELD_VERSIONS`) ----------------------
@@ -428,22 +417,18 @@ def adapter_label(document: object) -> str | None:
 # model -> {introduced envelope version -> its field names, space separated}
 _ENVELOPE_TABLE: dict[str, dict[str, str]] = {
     "ExecutableEnvelope": {
-        "1.0": (
-            "schema_ schema_version kind id version name description contract requires "
+        "2.0": (
+            "schema_ schema_version id version name description contract requires "
             "capabilities lifecycle variables body metadata"
         )
     },
-    "Contract": {"1.0": "inputs outputs handler_only_keys input_templates"},
-    "Requires": {"1.0": "tools handlers callables executables"},
-    "FsmBody": {"1.0": "fsm"},
-    "StrategyBody": {"1.0": "strategy"},
-    "StrategyDecl": {"1.0": "aliases results solution_key"},
-    "ProcedureBody": {"1.0": "provenance"},
+    "Contract": {"2.0": "inputs outputs handler_only_keys input_templates"},
+    "Requires": {"2.0": "tools callables executables"},
     **PATTERN_FIELD_VERSIONS,
     **WORKFLOW_FIELD_VERSIONS,
 }
 
-#: "Model.field" -> the envelope version that introduced it. A kind class inherits the entries
+#: "Model.field" -> the envelope version that introduced it. A subclass inherits the entries
 #: of its bases; a test walks the models and fails on a field that has none.
 ENVELOPE_FIELD_VERSIONS: dict[str, str] = {
     f"{model}.{name}": version
@@ -506,8 +491,8 @@ def _walk(
 
 
 def executable_json_schema() -> dict[str, Any]:
-    """The JSON Schema of ``ExecutableDocument`` (a ``oneOf`` over the kinds)."""
-    return _ADAPTER.json_schema()
+    """The JSON Schema of ``ExecutableEnvelope`` (a ``oneOf`` over the two body shapes)."""
+    return ExecutableEnvelope.model_json_schema()
 
 
 def schema_text() -> str:

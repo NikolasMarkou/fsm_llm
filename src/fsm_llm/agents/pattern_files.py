@@ -15,7 +15,7 @@ Interface contract:
 - ``load_document(name)``: a deep copy of the parsed document (``KeyError`` for a name not in the
   tuple; a name is never joined into a path unchecked). The text of every file is canonical
   (``json.dumps(indent=2, ensure_ascii=True)``, LF, one final newline).
-- ``load_envelope(name)``: the parsed, LOADED ``PatternEnvelope`` (``load_executable`` with the
+- ``load_envelope(name)``: the parsed, LOADED ``ExecutableEnvelope`` (``load_executable`` with the
   handler resolver, so the default instance and the every-variant instance are checked as FSMs; a
   preset is returned FLAT, its base read from the shipped files), cached for the process and shared:
   read it, never mutate it. A shipped file that does not load raises ``ExecutableError`` naming the
@@ -34,11 +34,11 @@ from importlib import resources
 from typing import Any
 
 from fsm_llm.core.definitions.executable import (
+    ExecutableEnvelope,
     ExecutableError,
-    PatternEnvelope,
-    parse_executable,
+    adapter_label,
 )
-from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.core.verify.executable import load_executable, read_envelope
 from fsm_llm.engine.executables.namespaces import namespace_resolver
 
 __all__ = ["PATTERN_ORDER", "load_document", "load_envelope"]
@@ -95,18 +95,18 @@ def load_document(name: str) -> dict[str, Any]:
     return copy.deepcopy(_document(name))
 
 
-def _as_written(name: str) -> PatternEnvelope | None:
+def _as_written(name: str) -> ExecutableEnvelope | None:
     """The shipped file *name* parsed as written (a preset stays a preset, so the chain walker counts
     its links): the ``bases`` of a preset's ``extends``. ``None`` for a name not shipped.
     """
     if name not in PATTERN_ORDER:
         return None
-    found = parse_executable(_document(name))
-    return found if isinstance(found, PatternEnvelope) else None
+    found = read_envelope(_document(name))
+    return found if adapter_label(found) == "pattern" else None
 
 
 @cache
-def load_envelope(name: str) -> PatternEnvelope:
+def load_envelope(name: str) -> ExecutableEnvelope:
     """The loaded envelope of the shipped pattern *name* (cached; ``KeyError`` when unknown)."""
     document = load_document(name)
     envelope, report = load_executable(
@@ -114,7 +114,7 @@ def load_envelope(name: str) -> PatternEnvelope:
         resolver=namespace_resolver(),
         bases=_as_written,
     )
-    if not isinstance(envelope, PatternEnvelope) or not report.is_valid:
+    if envelope is None or adapter_label(envelope) != "pattern" or not report.is_valid:
         raise ExecutableError(
             f"the shipped pattern file {name}.json does not load: "
             + "; ".join(report.errors[:5])

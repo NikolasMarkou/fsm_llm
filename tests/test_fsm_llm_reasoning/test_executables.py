@@ -136,7 +136,6 @@ class TestTheSource:
         for name in STRATEGY_ORDER:
             exe = registry.get(strategy_id(name))
             assert isinstance(exe, FsmBodyExecutable)
-            assert exe.requires.handlers == [], name
             if name == "simple_calculator":
                 assert exe.requires.tools == ["reasoning_calculate"]
                 assert [t.name for t in exe.tools.list_tools()] == exe.requires.tools

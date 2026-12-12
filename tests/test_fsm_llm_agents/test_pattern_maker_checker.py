@@ -269,7 +269,7 @@ class TestTheRulesOfTheGraph:
     def test_the_step_ceiling_holds_the_longest_run(self):
         result, _ = _run(_rejecting(), max_iterations=40, max_revisions=999)
 
-        assert pf.load_envelope("maker_checker").body.run.step_budget == 1
+        assert pf.load_envelope("maker_checker").graph.agent_block.step_budget == 1
         assert result.outputs[ContextKeys.ITERATION_COUNT] == 42
         assert graph_step_ceiling(40, 1)[0] == 56
 

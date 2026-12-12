@@ -163,7 +163,6 @@ class TestDetection:
     def test_a_template_is_a_graph_pattern(self, name):
         envelope = runs._document(runs.graph_doc(name))
         assert pg.is_graph_pattern(envelope)
-        assert envelope.requires.handlers == []
 
     def test_exactly_the_converted_files_are_the_shipped_graph_patterns(self, subtests):
         for name in PATTERN_ORDER:
@@ -175,12 +174,13 @@ class TestDetection:
                 )
 
     def test_a_document_that_is_no_template_is_not_graph_mode(self):
-        from fsm_llm.core.definitions.executable import parse_executable
+        from fsm_llm.core.verify.executable import read_envelope as parse_executable
 
         document = json.loads(runs.graph_doc("react").read_text(encoding="utf-8"))
         assert pg.is_graph_pattern(parse_executable(document))
-        del document["body"]["fsm"]["template"]
-        assert not pg.is_graph_pattern(parse_executable(document))
+        envelope = parse_executable(document)
+        del envelope.graph.fsm["template"]
+        assert not pg.is_graph_pattern(envelope)
 
     def test_a_graph_agent_registers_no_handler_of_the_pattern(self):
         seen: list[API] = []

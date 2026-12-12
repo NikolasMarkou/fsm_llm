@@ -306,6 +306,7 @@ class TestUserFiles:
     def _registry(self, tmp_path, doc_id="my_react", base="react"):
         doc = pf.load_document(base)
         doc["id"] = doc_id
+        doc["body"].get("run", {}).pop("agent_type", None)
         (tmp_path / f"{doc_id}.json").write_text(json.dumps(doc), encoding="utf-8")
         builtins = [*builtin_executables(), *preset_executables()]
         return load_directory_registry(tmp_path, builtins, prog="t")  # type: ignore[arg-type]
@@ -341,6 +342,7 @@ class TestUserFiles:
         """A react file under *doc_id* whose ``requires.tools`` is the list *names*."""
         doc = pf.load_document("react")
         doc["id"] = doc_id
+        doc["body"].get("run", {}).pop("agent_type", None)
         doc["requires"]["tools"] = names
         (tmp_path / f"{doc_id}.json").write_text(json.dumps(doc), encoding="utf-8")
         builtins = [*builtin_executables(), *preset_executables()]

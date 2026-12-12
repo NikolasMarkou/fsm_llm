@@ -106,11 +106,10 @@ class TestADaPTFSM:
         fsm = build_adapt_fsm()
         assert fsm["states"]["combine"]["transitions"] == []
 
-    def test_the_file_binds_no_hook_and_no_handler(self):
+    def test_the_file_binds_no_hook_and_runs_no_tool(self):
         from fsm_llm.agents.pattern_files import load_envelope
 
         envelope = load_envelope("adapt")
-        assert list(envelope.requires.handlers) == []
         assert envelope.requires.tools == "none"
 
     def test_default_task_description(self):

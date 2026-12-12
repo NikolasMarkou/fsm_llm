@@ -2714,6 +2714,11 @@
       "delta": 1,
       "reason": "step 12 of plan 8c77cf9e: the converter's do-not rule beside its body key table (D-120)",
       "token": "plan-2026-12-12T001207-8c77cf9e/D-120"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 8c77cf9e step 13: D-130, the adapter label marks a pattern by a value no dump of another document writes",
+      "token": "plan-2026-12-12T001207-8c77cf9e/D-130"
     }
   ]
 }

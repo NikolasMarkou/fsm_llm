@@ -96,7 +96,7 @@ from fsm_llm.core.definitions import (
     DEFAULT_CALL_RESULT_KEY,
     AgentError,
 )
-from fsm_llm.core.definitions.executable import PatternEnvelope
+from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.core.definitions.limits import DEFAULT_PARALLEL_RESULT_KEY
 from fsm_llm.core.names import NameCollisionError
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
@@ -504,7 +504,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
 
 
 # DECISION plan-2026-12-08T081741-86494fb1/D-006
-# Do NOT replace this with a `run.step_budget` of the file: a plan step is four graph steps and a replan
+# Do NOT replace this with a `agent.step_budget` of the file: a plan step is four graph steps and a replan
 # four, and no `per * max_iterations + 16` both finishes every run the handler pattern finished and keeps
 # `max_iterations` a bound on the tool calls of a small run. See decisions.md D-006.
 def plan_step_ceiling(max_iterations: int, max_replans: int) -> tuple[int, str]:
@@ -536,9 +536,9 @@ def _call_targets(state: Mapping[str, Any]) -> Iterator[str]:
             yield target
 
 
-def applied_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:
+def applied_primitives(envelope: ExecutableEnvelope) -> tuple[str, ...]:
     """The private primitives the file applies (see the module text)."""
-    body: Any = envelope.body.fsm
+    body: Any = envelope.graph.fsm
     states = body.get("states") if isinstance(body, Mapping) else None
     if not isinstance(states, Mapping):
         return ()
@@ -551,20 +551,20 @@ def applied_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:
     return tuple(name for name in _PRIMITIVES if name in targets)
 
 
-def memory_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:
+def memory_primitives(envelope: ExecutableEnvelope) -> tuple[str, ...]:
     """The two memory steps of a file that takes a store (``()`` for any other file): the ``recall`` and
     ``remember`` states of its ``memory`` variant apply them, so they are not in ``applied_primitives``
     (the template holds no call to them) and ask no approval."""
     return (RECALL_TOOL, REMEMBER_TOOL) if is_memory_file(envelope) else ()
 
 
-def verify_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:
+def verify_primitives(envelope: ExecutableEnvelope) -> tuple[str, ...]:
     """The verify step of a file that takes a verifier (``()`` for any other file): the ``verify`` state of its ``verify``
     variant applies it, so it is not in ``applied_primitives`` and asks no approval."""
     return (VERIFY_TOOL,) if is_verify_file(envelope) else ()
 
 
-def step_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:
+def step_primitives(envelope: ExecutableEnvelope) -> tuple[str, ...]:
     """The private steps a variant of *envelope* adds (the memory steps and the verify step), none of them in
     ``applied_primitives``."""
     return (*memory_primitives(envelope), *verify_primitives(envelope))
@@ -594,7 +594,7 @@ class _AsksNothingOfThePrivateSteps:
         return self._approver.request_approval(call, context)
 
 
-def with_private_steps_unasked(envelope: PatternEnvelope, approver: Any) -> Any:
+def with_private_steps_unasked(envelope: ExecutableEnvelope, approver: Any) -> Any:
     """*approver*, never asked about the private steps of *envelope* (``approver`` itself for any other file).
 
     An approver with a policy decides EVERY call a ``call`` state applies, flagged or not, so the policy would
@@ -609,7 +609,7 @@ def with_private_steps_unasked(envelope: PatternEnvelope, approver: Any) -> Any:
     return _AsksNothingOfThePrivateSteps(approver, names)
 
 
-def step_result_keys(envelope: PatternEnvelope) -> frozenset[str]:
+def step_result_keys(envelope: ExecutableEnvelope) -> frozenset[str]:
     """The keys the private steps of a variant write for themselves (the record of ``remember``, and the record and
     the verdict of ``verify``): run outputs a caller may not seed, ``frozenset()`` for a file with no such step."""
     return frozenset(
@@ -627,7 +627,7 @@ def runs_tools(names: Sequence[str]) -> bool:
     return any(_PRIMITIVES[name].runs_tools for name in names)
 
 
-def primitive_callables(envelope: PatternEnvelope) -> frozenset[str]:
+def primitive_callables(envelope: ExecutableEnvelope) -> frozenset[str]:
     """The ``callables=`` names the private primitives of the file read (the steps of a variant included)."""
     return frozenset(
         key
@@ -636,7 +636,7 @@ def primitive_callables(envelope: PatternEnvelope) -> frozenset[str]:
     )
 
 
-def primitive_writes(envelope: PatternEnvelope) -> frozenset[str]:
+def primitive_writes(envelope: ExecutableEnvelope) -> frozenset[str]:
     """The context keys the private primitives of the file write."""
     return frozenset(
         key for name in applied_primitives(envelope) for key in _PRIMITIVES[name].writes

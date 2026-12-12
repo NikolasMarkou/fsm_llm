@@ -24,13 +24,13 @@ from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import RunBudgetExceededError
 from fsm_llm.core.definitions.executable import (
     ExecutableDocumentError,
+    ExecutableEnvelope,
     ExecutableError,
     InstantiationError,
-    WorkflowEnvelope,
-    parse_executable,
 )
 from fsm_llm.core.names import NameRegistry
 from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables import registry as registry_module
@@ -102,7 +102,7 @@ def _document(
 
 def _executable(document: dict[str, Any], **options: Any) -> WorkflowExecutable:
     envelope = parse_executable(document)
-    assert isinstance(envelope, WorkflowEnvelope)
+    assert isinstance(envelope, ExecutableEnvelope)
     return workflow_adapter(envelope, **options)
 
 

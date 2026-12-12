@@ -33,7 +33,7 @@ from fsm_llm.logging import logger
 from fsm_llm.tools import require_int_limit
 
 if TYPE_CHECKING:
-    from fsm_llm.core.definitions.executable import PatternEnvelope
+    from fsm_llm.core.definitions.executable import ExecutableEnvelope
 
 __all__ = [
     "DEFAULT_MAX_VERIFY_RETRIES",
@@ -59,9 +59,9 @@ VERIFICATION_KEY = ContextKeys.VERIFICATION
 DEFAULT_MAX_VERIFY_RETRIES = 1
 
 
-def is_verify_file(envelope: PatternEnvelope) -> bool:
+def is_verify_file(envelope: ExecutableEnvelope) -> bool:
     """Whether *envelope* takes a host verifier (see the module text)."""
-    body = envelope.body
+    body = envelope.graph
     return (
         VERIFY_VARIANT in body.variants
         and _VERIFY_OPTION in body.options_schema.properties

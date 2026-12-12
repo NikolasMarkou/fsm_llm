@@ -181,6 +181,7 @@ class TestRegistryComposition:
         other.mkdir()
         doc = pf.load_document("react")
         doc["id"] = "own_react"
+        doc["body"].get("run", {}).pop("agent_type", None)
         (other / "own_react.json").write_text(json.dumps(doc), encoding="utf-8")
         (lib / "executables").mkdir(parents=True)
         (lib / "executables" / "helper.json").write_text(
@@ -199,6 +200,7 @@ class TestRegistryComposition:
         other.mkdir()
         doc = pf.load_document("react")
         doc["id"] = "reasoning.analytical"
+        doc["body"].get("run", {}).pop("agent_type", None)
         (other / "clash.json").write_text(json.dumps(doc), encoding="utf-8")
         seen = []
         for extra in ([], ["--library", str(lib)]):
@@ -357,6 +359,7 @@ class TestListAndSave:
         other.mkdir()
         doc = pf.load_document("react")
         doc["id"] = "own_react"
+        doc["body"].get("run", {}).pop("agent_type", None)
         (other / "own_react.json").write_text(json.dumps(doc), encoding="utf-8")
         client = _serve(lib, registry=_registry(lib, other))
         resp = _save(client, "own_react", _workflow(), "workflow")
@@ -652,6 +655,7 @@ class TestLibraryAgents:
         other.mkdir()
         doc = pf.load_document("react")
         doc["id"] = "own_react"
+        doc["body"].get("run", {}).pop("agent_type", None)
         (other / "own_react.json").write_text(json.dumps(doc), encoding="utf-8")
         client = _serve(lib, registry=_registry(lib, other))
         rows = {
@@ -1043,6 +1047,7 @@ class TestALibraryLaunchIsNarrow:
     def test_an_executables_directory_id_is_not_a_library_name(self, lib, tmp_path):
         doc = pf.load_document("react")
         doc["id"] = "own_react"
+        doc["body"].get("run", {}).pop("agent_type", None)
         other = tmp_path / "own"
         other.mkdir()
         (other / "own_react.json").write_text(json.dumps(doc), encoding="utf-8")

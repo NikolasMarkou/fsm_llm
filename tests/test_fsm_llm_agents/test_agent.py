@@ -72,7 +72,7 @@ class TestConstruction:
         assert isinstance(agent, Agent)
 
     def test_a_file_that_is_no_graph_pattern_is_refused_by_name(self) -> None:
-        from fsm_llm.core.definitions.executable import parse_executable
+        from fsm_llm.core.verify.executable import read_envelope as parse_executable
 
         envelope = parse_executable(
             {
@@ -112,6 +112,7 @@ class TestConstruction:
 
         doc = pattern_files.load_document("evaluator_optimizer")
         doc["id"] = "user.roled"
+        doc["body"].get("run", {}).pop("agent_type", None)
         fsm = doc["body"]["fsm"]
         fsm["roles"] = {"writer": {"persona": "A careful writer", "model": "strong"}}
         fsm["states"]["generate"]["role"] = "writer"
@@ -494,7 +495,10 @@ class TestDebateMakerCheckerEvaluatorConstruction:
         agent = Agent("debate", llm_interface=ScriptedModel(), max_rounds=2)
         rounds = pattern_iterations(agent.envelope, agent._options, 99)
         assert rounds == 2
-        assert graph_step_ceiling(rounds, agent.envelope.body.run.step_budget)[0] < 40
+        assert (
+            graph_step_ceiling(rounds, agent.envelope.graph.agent_block.step_budget)[0]
+            < 40
+        )
 
     def test_a_blank_persona_takes_the_default_and_a_given_one_reaches_the_texts(
         self,

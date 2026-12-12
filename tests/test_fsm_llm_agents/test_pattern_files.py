@@ -19,7 +19,7 @@ import pytest
 
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.core.definitions.executable import PatternEnvelope
+from fsm_llm.core.definitions.executable import adapter_label
 
 REPO = Path(__file__).resolve().parents[2]
 PATTERNS = REPO / "src" / "fsm_llm" / "agents" / "patterns"
@@ -51,7 +51,7 @@ class TestTheLoader:
             with subtests.test(name=name):
                 envelope = pf.load_envelope(name)
 
-                assert isinstance(envelope, PatternEnvelope)
+                assert adapter_label(envelope) == "pattern"
                 assert envelope.id == name
                 assert pf.load_envelope(name) is envelope  # parsed once per process
 

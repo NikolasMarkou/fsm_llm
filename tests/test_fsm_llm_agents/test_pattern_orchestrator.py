@@ -30,11 +30,11 @@ from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import FieldExtractionResponse
 from fsm_llm.core.definitions.executable import (
     ExecutableDocumentError,
-    PatternEnvelope,
-    parse_executable,
+    ExecutableEnvelope,
 )
 from fsm_llm.core.results import RunResult
 from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import namespace_resolver
@@ -351,6 +351,7 @@ class TestTheWorkerToolIsPrivate:
     def test_a_model_document_cannot_name_it(self):
         doc = pf.load_document("orchestrator")
         doc["id"] = "model.orchestrator"
+        doc["body"].get("run", {}).pop("agent_type", None)
 
         envelope, result = load_executable(
             doc, origin="model", resolver=namespace_resolver()
@@ -409,12 +410,13 @@ class TestTheRunReRaisesAWorkersEndOfRun:
 def _user_doc(doc_id: str = "user.orch") -> dict[str, Any]:
     doc = pf.load_document("orchestrator")
     doc["id"] = doc_id
+    doc["body"].get("run", {}).pop("agent_type", None)
     return doc
 
 
-def _envelope(doc: dict[str, Any]) -> PatternEnvelope:
+def _envelope(doc: dict[str, Any]) -> ExecutableEnvelope:
     envelope = parse_executable(doc)
-    assert isinstance(envelope, PatternEnvelope)
+    assert isinstance(envelope, ExecutableEnvelope)
     return envelope
 
 
@@ -423,7 +425,7 @@ class TestADocumentCannotBindAHandler:
         doc = _user_doc()
         doc["body"]["handlers"] = []
 
-        with pytest.raises(ExecutableDocumentError, match=r"body\.handlers"):
+        with pytest.raises(ExecutableDocumentError, match=r"no key 'handlers'"):
             _envelope(doc)
 
 

@@ -940,15 +940,13 @@ fsm_llm.core.definitions.executable.Contract class(BaseModel)
   field handler_only_keys: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field input_templates: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=2000)])]] = factory
 fsm_llm.core.definitions.executable.ENVELOPE_FIELD_VERSIONS dict
-fsm_llm.core.definitions.executable.ENVELOPE_SCHEMA_VERSION_DEFAULT = '1.0'
-fsm_llm.core.definitions.executable.ENVELOPE_SCHEMA_VERSION_OLDEST = '1.0'
-fsm_llm.core.definitions.executable.ExecutableDocument alias Annotated[FsmEnvelope | StrategyEnvelope | ProcedureEnvelope | PatternEnvelope | WorkflowEnvelope, FieldInfo(annotation=NoneType, required=True, discriminator='kind')]
+fsm_llm.core.definitions.executable.ENVELOPE_SCHEMA_VERSION_DEFAULT = '2.0'
+fsm_llm.core.definitions.executable.ENVELOPE_SCHEMA_VERSION_OLDEST = '2.0'
 fsm_llm.core.definitions.executable.ExecutableDocumentError class(ExecutableError, ValueError)
   def __init__(self, message: str, *, problems: Sequence[str] = (), details: dict[str, Any] | None = None)
 fsm_llm.core.definitions.executable.ExecutableEnvelope class(BaseModel)
   field schema_: Literal['fsm-llm/executable'] required
-  field schema_version: str = '1.0'
-  field kind: str required
+  field schema_version: str = '2.0'
   field id: str required
   field version: str = '1'
   field name: str = ''
@@ -958,116 +956,35 @@ fsm_llm.core.definitions.executable.ExecutableEnvelope class(BaseModel)
   field capabilities: list[Capability] = factory
   field lifecycle: Lifecycle = Lifecycle.DRAFT
   field variables: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])]] = factory
-  field body: FsmBody required
+  field body: Annotated[GraphBody, Tag(tag='graph')] | Annotated[WorkflowBody, Tag(tag='workflow')] required
   field metadata: dict[str, Any] = factory
+  property graph
 fsm_llm.core.definitions.executable.ExecutableError class(FSMError)
-fsm_llm.core.definitions.executable.FsmBody class(BaseModel)
-  field fsm: dict[str, Any] required
-fsm_llm.core.definitions.executable.FsmEnvelope class(ExecutableEnvelope)
-  field schema_: Literal['fsm-llm/executable'] required
-  field schema_version: str = '1.0'
-  field kind: Literal['fsm'] required
-  field id: str required
-  field version: str = '1'
-  field name: str = ''
-  field description: str = ''
-  field contract: Contract = factory
-  field requires: Requires = factory
-  field capabilities: list[Capability] = factory
-  field lifecycle: Lifecycle = Lifecycle.DRAFT
-  field variables: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])]] = factory
-  field body: FsmBody required
-  field metadata: dict[str, Any] = factory
-fsm_llm.core.definitions.executable.InstanceIdentityMismatchError class(InstantiationError)
-  def __init__(self, message: str, *, expected: str | None = None, actual: str | None = None, details: dict[str, Any] | None = None)
-fsm_llm.core.definitions.executable.InstantiationError class(ExecutableError, ValueError)
-fsm_llm.core.definitions.executable.MAX_DOCUMENT_DEPTH = 200
-fsm_llm.core.definitions.executable.PROBLEM_LINE_CHARS = 300
-fsm_llm.core.definitions.executable.PatternBody class(BaseModel)
+fsm_llm.core.definitions.executable.GraphBody class(BaseModel)
   field fsm: dict[str, Any] | None = None
   field extends: Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])] | None = None
   field options_schema: OptionsSchema = factory
   field options: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], Any] = factory
   field variants: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], list[dict[str, Any]]] = factory
-  field run: RunBlock = factory
-fsm_llm.core.definitions.executable.PatternEnvelope class(ExecutableEnvelope)
-  field schema_: Literal['fsm-llm/executable'] required
-  field schema_version: str = '1.0'
-  field kind: Literal['pattern'] required
-  field id: str required
-  field version: str = '1'
-  field name: str = ''
-  field description: str = ''
-  field contract: Contract = factory
-  field requires: Requires = factory
-  field capabilities: list[Capability] = factory
-  field lifecycle: Lifecycle = Lifecycle.DRAFT
-  field variables: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])]] = factory
-  field body: PatternBody required
-  field metadata: dict[str, Any] = factory
-fsm_llm.core.definitions.executable.ProcedureBody class(FsmBody)
-  field fsm: dict[str, Any] required
-  field provenance: dict[str, str | list[str] | None] = factory
-fsm_llm.core.definitions.executable.ProcedureEnvelope class(ExecutableEnvelope)
-  field schema_: Literal['fsm-llm/executable'] required
-  field schema_version: str = '1.0'
-  field kind: Literal['procedure'] required
-  field id: str required
-  field version: str = '1'
-  field name: str = ''
-  field description: str = ''
-  field contract: Contract = factory
-  field requires: Requires = factory
-  field capabilities: list[Capability] = factory
-  field lifecycle: Lifecycle = Lifecycle.DRAFT
-  field variables: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])]] = factory
-  field body: ProcedureBody required
-  field metadata: dict[str, Any] = factory
+  field agent: AgentBlock | None = None
+  field strategy: StrategyDecl | None = None
+  property agent_block
+fsm_llm.core.definitions.executable.InstanceIdentityMismatchError class(InstantiationError)
+  def __init__(self, message: str, *, expected: str | None = None, actual: str | None = None, details: dict[str, Any] | None = None)
+fsm_llm.core.definitions.executable.InstantiationError class(ExecutableError, ValueError)
+fsm_llm.core.definitions.executable.MAX_DOCUMENT_DEPTH = 200
+fsm_llm.core.definitions.executable.PROBLEM_LINE_CHARS = 300
 fsm_llm.core.definitions.executable.Requires class(BaseModel)
   field tools: Annotated[list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]], FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=256)])] | Literal['none', 'some'] = factory
-  field handlers: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field callables: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field executables: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
-fsm_llm.core.definitions.executable.StrategyBody class(FsmBody)
-  field fsm: dict[str, Any] required
-  field strategy: StrategyDecl required
 fsm_llm.core.definitions.executable.StrategyDecl class(BaseModel)
   field aliases: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field results: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field solution_key: str required
-fsm_llm.core.definitions.executable.StrategyEnvelope class(ExecutableEnvelope)
-  field schema_: Literal['fsm-llm/executable'] required
-  field schema_version: str = '1.0'
-  field kind: Literal['strategy'] required
-  field id: str required
-  field version: str = '1'
-  field name: str = ''
-  field description: str = ''
-  field contract: Contract = factory
-  field requires: Requires = factory
-  field capabilities: list[Capability] = factory
-  field lifecycle: Lifecycle = Lifecycle.DRAFT
-  field variables: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])]] = factory
-  field body: StrategyBody required
-  field metadata: dict[str, Any] = factory
 fsm_llm.core.definitions.executable.WorkflowBody class(BaseModel)
   field initial_step_id: str required
   field steps: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], dict[str, Any]] required
-fsm_llm.core.definitions.executable.WorkflowEnvelope class(ExecutableEnvelope)
-  field schema_: Literal['fsm-llm/executable'] required
-  field schema_version: str = '1.0'
-  field kind: Literal['workflow'] required
-  field id: str required
-  field version: str = '1'
-  field name: str = ''
-  field description: str = ''
-  field contract: Contract = factory
-  field requires: Requires = factory
-  field capabilities: list[Capability] = factory
-  field lifecycle: Lifecycle = Lifecycle.DRAFT
-  field variables: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])]] = factory
-  field body: WorkflowBody required
-  field metadata: dict[str, Any] = factory
 fsm_llm.core.definitions.executable.adapter_label def(document: object) -> str | None
 fsm_llm.core.definitions.executable.executable_json_schema def() -> dict[str, Any]
 fsm_llm.core.definitions.executable.newer_envelope_fields def(envelope: ExecutableEnvelope) -> tuple[SchemaFinding, ...]
@@ -1085,6 +1002,22 @@ fsm_llm.core.definitions.executable_instance.rebuild_instance def(envelope: Exec
 fsm_llm.core.definitions.executable_instance.substitute_variables def(node: Any, values: Mapping[str, str]) -> Any
 fsm_llm.core.definitions.executable_instance.variable_problems def(envelope: ExecutableEnvelope, values: Mapping[str, Any]) -> list[str]
 # fsm_llm.core.definitions.executable_pattern
+fsm_llm.core.definitions.executable_pattern.AgentBlock class(BaseModel)
+  field answer_keys: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
+  field success_keys: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
+  field evidence_keys: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
+  field judged: bool = False
+  field context_seed: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], str | int | float | bool | None | list[str | int | float | bool | None]] = factory
+  field step_budget: int | None = None
+fsm_llm.core.definitions.executable_pattern.GraphBody class(BaseModel)
+  field fsm: dict[str, Any] | None = None
+  field extends: Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])] | None = None
+  field options_schema: OptionsSchema = factory
+  field options: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], Any] = factory
+  field variants: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], list[dict[str, Any]]] = factory
+  field agent: AgentBlock | None = None
+  field strategy: StrategyDecl | None = None
+  property agent_block
 fsm_llm.core.definitions.executable_pattern.ItemSpec class(BaseModel)
   field minimum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
   field maximum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
@@ -1109,13 +1042,6 @@ fsm_llm.core.definitions.executable_pattern.OptionsSchema class(BaseModel)
   field type: Literal['object'] = 'object'
   field properties: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], OptionSpec] = factory
 fsm_llm.core.definitions.executable_pattern.PATTERN_FIELD_VERSIONS dict
-fsm_llm.core.definitions.executable_pattern.PatternBody class(BaseModel)
-  field fsm: dict[str, Any] | None = None
-  field extends: Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])] | None = None
-  field options_schema: OptionsSchema = factory
-  field options: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], Any] = factory
-  field variants: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])], list[dict[str, Any]]] = factory
-  field run: RunBlock = factory
 fsm_llm.core.definitions.executable_pattern.PatternBodyError class(FSMError, ValueError)
 fsm_llm.core.definitions.executable_pattern.PropertySpec class(BaseModel)
   field minimum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
@@ -1124,18 +1050,12 @@ fsm_llm.core.definitions.executable_pattern.PropertySpec class(BaseModel)
   field enum: list[Annotated[str, Strict(strict=True)] | Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True), FieldInfo(annotation=NoneType, required=True, metadata=[AllowInfNan(allow_inf_nan=False)])]] | None = None
   field type: Literal['string', 'integer', 'number', 'boolean'] required
   def scalar_annotation(self, kind: str) -> Any
-fsm_llm.core.definitions.executable_pattern.RunBlock class(BaseModel)
-  field agent_type: Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])] | None = None
-  field answer_keys: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
-  field success_keys: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
-  field evidence_keys: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
-  field judged: bool = False
-  field run_output_keys: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
-  field context_seed: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], str | int | float | bool | None | list[str | int | float | bool | None]] = factory
-  field step_budget: int | None = None
-  field seconds_exempt: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
-fsm_llm.core.definitions.executable_pattern.apply_variants def(body: PatternBody, selected: Sequence[str]) -> dict[str, Any]
-fsm_llm.core.definitions.executable_pattern.resolve_options def(body: PatternBody, given: Mapping[str, Any] | None) -> dict[str, Any]
+fsm_llm.core.definitions.executable_pattern.StrategyDecl class(BaseModel)
+  field aliases: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
+  field results: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
+  field solution_key: str required
+fsm_llm.core.definitions.executable_pattern.apply_variants def(body: GraphBody, selected: Sequence[str]) -> dict[str, Any]
+fsm_llm.core.definitions.executable_pattern.resolve_options def(body: GraphBody, given: Mapping[str, Any] | None) -> dict[str, Any]
 # fsm_llm.core.definitions.schema
 fsm_llm.core.definitions.schema.EXECUTABLE_SCHEMA_ID = 'fsm-llm/executable'
 fsm_llm.core.definitions.schema.FIELD_VERSIONS dict
@@ -1148,7 +1068,7 @@ fsm_llm.core.definitions.schema.newer_fields def(definition: BaseModel) -> tuple
 fsm_llm.core.definitions.schema.parse_version def(text: object) -> tuple[int, int] | None
 # fsm_llm.agents
 fsm_llm.agents.Agent class(AgentVerdict, AgentRunContext)
-  def __init__(self, pattern: str | PatternEnvelope, tools: ToolRegistry | None = None, *, hitl: HumanInTheLoop | None = None, llm_interface: Any = None, context: RunContext | None = None, event_log: Any = None, model: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_iterations: int | None = None, timeout_seconds: float | None = None, max_history_size: int | None = None, enable_prompt_cache: bool = False, transition_config: Any = None, instructions: str | None = None, output_schema: type | None = None, verification_fn: Callable[..., Any] | None = None, force_final_tool: str | None = None, reflect_every_n: int | None = None, seed: int | None = None, auto_summarize_after: int | None = None, handler_timeout: float | None = None, handlers: Sequence[Any] | None = None, roles: Any = None, options: Mapping[str, Any] | None = None, **pattern_kwargs: Any) -> None
+  def __init__(self, pattern: str | ExecutableEnvelope, tools: ToolRegistry | None = None, *, hitl: HumanInTheLoop | None = None, llm_interface: Any = None, context: RunContext | None = None, event_log: Any = None, model: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_iterations: int | None = None, timeout_seconds: float | None = None, max_history_size: int | None = None, enable_prompt_cache: bool = False, transition_config: Any = None, instructions: str | None = None, output_schema: type | None = None, verification_fn: Callable[..., Any] | None = None, force_final_tool: str | None = None, reflect_every_n: int | None = None, seed: int | None = None, auto_summarize_after: int | None = None, handler_timeout: float | None = None, handlers: Sequence[Any] | None = None, roles: Any = None, options: Mapping[str, Any] | None = None, **pattern_kwargs: Any) -> None
   def arun(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult
   def parsed(self, result: RunResult) -> BaseModel | None
   def run(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult

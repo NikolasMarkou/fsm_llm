@@ -21,8 +21,11 @@ from fsm_llm.agents import Agent, pattern_primitives
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.exceptions import AgentTimeoutError
 from fsm_llm.core.codes import Reason, Status
-from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executable
+from fsm_llm.core.definitions.executable import (
+    ExecutableEnvelope,
+)
 from fsm_llm.core.results import RunResult
+from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.context import RunCancelledError
 from tests import pattern_runs as runs
 from tests.conftest import bind_api_clock
@@ -31,11 +34,10 @@ from tests.pattern_runs import FieldExtractionResponse, ScriptedModel
 from .test_adapt import _AdaptLLM
 
 
-def _unbound(name: str) -> PatternEnvelope:
+def _unbound(name: str) -> ExecutableEnvelope:
     """The shipped file *name*, which names no handler."""
     envelope = parse_executable(pf.load_document(name))
-    assert isinstance(envelope, PatternEnvelope)
-    assert not envelope.requires.handlers
+    assert isinstance(envelope, ExecutableEnvelope)
     return envelope
 
 

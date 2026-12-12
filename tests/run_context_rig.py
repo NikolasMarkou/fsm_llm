@@ -866,7 +866,7 @@ def adapter_section(work_dir: Path) -> dict[str, Any]:
 
     def workflow(count: int, **limits: Any) -> Callable[[Any], Any]:
         def make(log: Any) -> tuple[Any, dict[str, Any], Any]:
-            from fsm_llm.core.definitions.executable import parse_executable
+            from fsm_llm.core.verify.executable import read_envelope as parse_executable
             from fsm_llm.workflows.executable import workflow_adapter
 
             exe = workflow_adapter(parse_executable(_workflow_document(count)))

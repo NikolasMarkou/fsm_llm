@@ -80,10 +80,9 @@ class TestRewooIsAPatternAgent:
 
         assert envelope.requires.tools == "some"
         assert list(envelope.requires.callables) == ["tools"]
-        assert envelope.requires.handlers == []
         assert applied_primitives(envelope) == (PLAN_TOOL,)
-        assert envelope.body.run.evidence_keys == [ContextKeys.EVIDENCE_STATUS]
-        assert envelope.body.variants == {}
+        assert envelope.graph.agent_block.evidence_keys == [ContextKeys.EVIDENCE_STATUS]
+        assert envelope.graph.variants == {}
 
 
 class TestTheFsmAndTheSeedOfARun:
@@ -317,6 +316,7 @@ class TestTheModelOriginRefusesTheHook:
     def test_a_model_origin_document_cannot_bind_the_hook(self):
         doc = pf.load_document("rewoo")
         doc["id"] = "model.rewoo"
+        doc["body"].get("run", {}).pop("agent_type", None)
         doc["body"]["run"]["hooks"] = [
             {"hook": "agents.verify_retry", "at": "after_run"}
         ]

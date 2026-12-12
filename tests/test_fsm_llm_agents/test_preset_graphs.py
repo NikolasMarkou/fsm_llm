@@ -37,8 +37,8 @@ from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import Defaults
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.tools import ToolRegistry
 from tests import graph_differences as diff
@@ -123,7 +123,6 @@ class TestThePresetDocuments:
 
         assert document["body"]["extends"] == "react"
         assert pg.is_graph_pattern(envelope)
-        assert envelope.requires.handlers == []
         assert envelope.requires.executables == ["react"]
 
     @pytest.mark.parametrize("name", PRESETS)
@@ -166,8 +165,7 @@ class TestThePresetDocuments:
     def test_no_preset_binds_a_hook_or_names_a_handler(self, name):
         envelope = pf.load_envelope(name)
 
-        assert not hasattr(envelope.body.run, "hooks")
-        assert envelope.requires.handlers == []
+        assert not hasattr(envelope.graph.agent_block, "hooks")
 
 
 class TestThePresetRowsOnTheGraphEqualTheHandlerPath:
@@ -491,7 +489,7 @@ class TestTheGuardsThatStay:
             allow={"executables": [], "tools": [], "callables": ["tools"]},
             bases=pf._as_written,
         )
-        listed, listed_report = load_executable(
+        _, listed_report = load_executable(
             document,
             resolver=namespace_resolver(),
             origin="model",
@@ -508,7 +506,6 @@ class TestTheGuardsThatStay:
         )
         # the operator listed the base: the preset is valid and binds no hook
         assert listed_report.is_valid
-        assert listed.requires.handlers == []
 
     def test_a_model_written_copy_of_a_shipped_preset_is_refused(self):
         document = pf.load_document("auto_memory")

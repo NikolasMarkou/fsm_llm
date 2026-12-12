@@ -48,6 +48,7 @@ def _react_doc(**run: Any) -> dict[str, Any]:
     """The shipped graph ``react`` as a user document: a new id, a draft, an optional run block."""
     doc = json.loads(runs.graph_doc("react").read_text(encoding="utf-8"))
     doc["id"] = "seam_react"
+    doc["body"].get("run", {}).pop("agent_type", None)
     doc["lifecycle"] = "draft"
     if run:
         doc["body"]["run"] = dict(run)
@@ -107,7 +108,7 @@ class TestNoHandlerBinding:
         assert any("body.run.hooks" in e for e in report.errors)
 
     @pytest.mark.parametrize("origin", ["operator", "model"])
-    def test_a_name_in_requires_handlers_fails_v3_and_says_to_register_a_primitive(
+    def test_a_name_in_requires_handlers_fails_and_says_to_register_a_primitive(
         self, origin
     ):
         doc = _react_doc()
@@ -115,7 +116,7 @@ class TestNoHandlerBinding:
 
         _, report = load_executable(doc, origin=origin, resolver=namespace_resolver())
 
-        lines = [e for e in report.errors if e.startswith("[names] requires.handlers")]
+        lines = [e for e in report.errors if e.startswith("[schema] requires.handlers")]
         assert len(lines) == 2  # one finding per name
         assert all("register the name as a primitive" in line for line in lines)
         assert "agents.note" in lines[0] and "agents.other" in lines[1]
@@ -128,7 +129,7 @@ class TestNoHandlerBinding:
 
         assert any("requires.handlers names 'agents.note'" in e for e in report.errors)
 
-    def test_a_workflow_that_names_a_handler_fails_v3_too(self):
+    def test_a_workflow_that_names_a_handler_fails_too(self):
         doc = json.loads(
             (_SHIPPED / "monitor/workflows/demo_linear.json").read_text(
                 encoding="utf-8"
@@ -138,7 +139,7 @@ class TestNoHandlerBinding:
 
         _, report = load_executable(doc, resolver=namespace_resolver())
 
-        assert any(e.startswith("[names] requires.handlers") for e in report.errors)
+        assert any(e.startswith("[schema] requires.handlers") for e in report.errors)
 
     def test_the_shipped_files_bind_no_handler(self):
         paths = [
@@ -424,7 +425,7 @@ class TestStepCeilingOfAGraphDocument:
             envelope = _envelope(
                 json.loads(runs.graph_doc(name).read_text(encoding="utf-8"))
             )
-            assert envelope.body.run.step_budget is None
+            assert envelope.graph.agent_block.step_budget is None
 
     def test_a_plain_pattern_still_refuses_step_budget(self):
         doc = _plain_doc("seam_plain")
@@ -438,14 +439,18 @@ class TestStepCeilingOfAGraphDocument:
                 llm_interface=runs.ScriptedModel(),
             )
 
-    def test_run_output_keys_is_still_refused_on_a_graph(self):
-        with pytest.raises(AgentError, match="run fields that have no seam"):
-            _agent(_react_doc(run_output_keys=["answer"]))
+    @pytest.mark.parametrize("field", ["run_output_keys", "seconds_exempt"])
+    def test_a_document_with_a_removed_run_field_does_not_load(self, field):
+        envelope, report = load_executable(
+            _react_doc(**{field: ["conclude"]}), resolver=namespace_resolver()
+        )
+
+        assert envelope is None
+        assert any(f"body.run.{field} names 'conclude'" in e for e in report.errors)
 
 
 class TestSecondsExemptStates:
-    """``run.seconds_exempt`` has a seam since step 9.1 of plan f2de25c6 (D-050): ``Agent`` hands the
-    states of the file that the built FSM has to the run loop (``FsmInstance.arun(seconds_exempt_states=)``)."""
+    """Only ``native_fc`` has states in which a spent clock does not end the run; no document declares any."""
 
     @staticmethod
     def _spy(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
@@ -460,17 +465,6 @@ class TestSecondsExemptStates:
 
         monkeypatch.setattr(adapters.FsmInstance, "arun", spy)
         return seen
-
-    def test_the_declared_states_reach_the_run_loop(self, monkeypatch):
-        seen = self._spy(monkeypatch)
-        result = _agent(_react_doc(seconds_exempt=["conclude"])).run("t")
-        assert result.status.value == "ok"
-        assert seen == [frozenset({"conclude"})]
-
-    def test_a_state_the_fsm_does_not_have_is_left_out(self, monkeypatch):
-        seen = self._spy(monkeypatch)
-        _agent(_react_doc(seconds_exempt=["conclude", "no_such_state"])).run("t")
-        assert seen == [frozenset({"conclude"})]
 
     def test_a_file_that_declares_none_hands_none(self, monkeypatch):
         seen = self._spy(monkeypatch)

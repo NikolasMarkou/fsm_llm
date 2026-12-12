@@ -1,4 +1,4 @@
-"""The rules ``load_executable`` adds for a ``pattern`` executable.
+"""The rules ``load_executable`` adds for a ``pattern`` document.
 
 ``core.verify.executable`` runs the load sequence; the pattern rules live here as pure
 functions that return problem lines:
@@ -15,7 +15,8 @@ functions that return problem lines:
   ``template_problems``: a template header that is not ``{id}``, an expression that reads an
   option the schema does not declare (found statically) and a ``$`` key that is no syntax of
   the body (a body with no header has none).
-- V7 ``model_problems``: what a document written by a model may not carry (variants, declared options and the run fields that name code or the driver channel).
+- V7 ``model_problems``: what a graph body written by a model may not carry (variants,
+  declared options and the context seed of ``agent``, which reaches the driver).
 
 Interface contract: ``build_instances(envelope, variables) -> PatternInstances`` (never
 raises; ``problems`` are ``[body]`` error lines); ``hitl_problems(envelope, bodies)``, ``hole_text_problems(body)``,
@@ -33,11 +34,10 @@ from typing import Any
 from fsm_llm.core.definitions.executable import (
     Capability,
     ExecutableEnvelope,
+    GraphBody,
     InstantiationError,
-    PatternEnvelope,
 )
 from fsm_llm.core.definitions.executable_instance import instantiate_body
-from fsm_llm.core.definitions.executable_pattern import PatternBody
 from fsm_llm.core.definitions.expand import (
     TEMPLATE_KEY,
     TEMPLATE_SYNTAX_KEYS,
@@ -98,14 +98,14 @@ def _why(error: Exception) -> str:
 
 
 def build_instances(
-    envelope: PatternEnvelope, variables: Mapping[str, str] | None
+    envelope: ExecutableEnvelope, variables: Mapping[str, str] | None
 ) -> PatternInstances:
     """V2: the default instance and the every-variant instance of *envelope* (never raises).
 
     *variables* ``None`` leaves each declared ``{{name}}`` as its own text (the body is checked
     as written); a mapping fills them (the caller has already refused a bad one).
     """
-    body = envelope.body
+    body = envelope.graph
     values = (
         dict(variables)
         if variables is not None
@@ -151,7 +151,7 @@ def _has_gate_call(fsm: Mapping[str, Any] | None) -> bool:
 
 
 def hitl_problems(
-    envelope: PatternEnvelope, bodies: Sequence[Mapping[str, Any] | None]
+    envelope: ExecutableEnvelope, bodies: Sequence[Mapping[str, Any] | None]
 ) -> list[str]:
     """V3: the ``hitl`` capability and a gate ``call`` state agree.
 
@@ -228,7 +228,7 @@ def _option_reads_of(expression: Any) -> list[str]:
         return []
 
 
-def hole_text_problems(body: PatternBody) -> list[str]:
+def hole_text_problems(body: GraphBody) -> list[str]:
     """V4: one line per expression of a free-text option that sits under a text key.
 
     An expression reading a string option with no ``enum`` would put text the caller chose
@@ -316,7 +316,7 @@ def _dollar_problems(fsm: Any, variants: Any) -> list[str]:
     return list(dict.fromkeys(problems))
 
 
-def template_problems(body: PatternBody) -> list[str]:
+def template_problems(body: GraphBody) -> list[str]:
     """V1/V4 of the template syntax of a body: stray ``$`` keys, the header and the options its
     expressions read.
 
@@ -353,18 +353,17 @@ def template_problems(body: PatternBody) -> list[str]:
 
 
 def model_problems(envelope: ExecutableEnvelope) -> list[str]:
-    """V7: what a pattern document written by a model may not carry (empty for another kind)."""
+    """V7: what a graph body written by a model may not carry (empty for a workflow)."""
     # DECISION plan-2026-11-24T043150-a555dcfe/D-012: the content is judged and no claim is read
     # here: `requires`, `capabilities`, `lifecycle` and `contract` never lift a refusal and there
     # is NO early return (the ace7a8c8 bug skipped the body check when `requires.tools` said
     # "none"). Do NOT refuse the kind as a whole (each field below is its own proof) and do NOT
     # drop a field because another one was refused. A variant selection
-    # and an options schema come from a template a person wrote; `agent_type` names a
-    # class, `run_output_keys` and `context_seed` reach the driver.
-    if not isinstance(envelope, PatternEnvelope):
+    # and an options schema come from a template a person wrote; `context_seed` reaches
+    # the driver.
+    if not isinstance(envelope.body, GraphBody):
         return []
     body = envelope.body
-    run = body.run
     problems: list[str] = []
     if body.variants:
         problems.append(
@@ -376,13 +375,6 @@ def model_problems(envelope: ExecutableEnvelope) -> list[str]:
             "body.options_schema declares options: an option is a template feature, "
             "never a model's"
         )
-    if run.agent_type is not None:
-        problems.append(
-            f"body.run.agent_type names {_shown(run.agent_type)}: it selects a class, "
-            "never a model's choice"
-        )
-    if run.run_output_keys:
-        problems.append("body.run.run_output_keys is set: it names driver-owned keys")
-    if run.context_seed:
-        problems.append("body.run.context_seed is set: a seed reaches the driver")
+    if body.agent is not None and body.agent.context_seed:
+        problems.append("body.agent.context_seed is set: a seed reaches the driver")
     return problems

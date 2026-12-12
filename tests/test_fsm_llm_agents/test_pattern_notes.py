@@ -18,7 +18,10 @@ from fsm_llm.agents import Agent, create_agent
 from fsm_llm.agents import __main__ as agents_main
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executable
+from fsm_llm.core.definitions.executable import (
+    ExecutableEnvelope,
+)
+from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
 
@@ -112,13 +115,14 @@ class _Api:
         self.written.append((conversation_id, update))
 
 
-def _declaring(option: str, schema: dict[str, Any], default: Any) -> PatternEnvelope:
+def _declaring(option: str, schema: dict[str, Any], default: Any) -> ExecutableEnvelope:
     doc = pf.load_document("react")
     doc["id"] = "user.opt"
+    doc["body"].get("run", {}).pop("agent_type", None)
     doc["body"]["options_schema"]["properties"][option] = schema
     doc["body"]["options"][option] = default
     envelope = parse_executable(doc)
-    assert isinstance(envelope, PatternEnvelope)
+    assert isinstance(envelope, ExecutableEnvelope)
     return envelope
 
 

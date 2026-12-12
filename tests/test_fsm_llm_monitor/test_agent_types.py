@@ -76,6 +76,7 @@ pytestmark = pytest.mark.usefixtures("reset_app")
 def _doc(doc_id: str, base: str) -> dict[str, Any]:
     doc = pf.load_document(base)
     doc["id"] = doc_id
+    doc["body"].get("run", {}).pop("agent_type", None)
     return doc
 
 

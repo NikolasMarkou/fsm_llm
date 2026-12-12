@@ -28,10 +28,10 @@ class TestPresets:
 
         assert body["extends"] == "react"
         assert not {"fsm", "variants"} & set(body)
-        assert flat.body.fsm == react.body.fsm
-        assert flat.body.variants == react.body.variants
+        assert flat.graph.fsm == react.graph.fsm
+        assert flat.graph.variants == react.graph.variants
         assert flat.requires.executables == ["react"]
-        assert flat.body.run.agent_type is None  # the id of the preset names its runs
+        assert flat.graph.agent == react.graph.agent  # the base's agent block
         added = set(flat.body.options) - set(react.body.options)
         assert added == set(body["options_schema"]["properties"])
 
@@ -40,7 +40,6 @@ class TestPresets:
         document = pf.load_document(name)
 
         assert "run" not in document["body"]
-        assert pf.load_envelope(name).requires.handlers == []
 
     def test_the_option_defaults_of_the_files_are_those_of_the_steps(self):
         verified = pf.load_envelope("verified_react").body.options

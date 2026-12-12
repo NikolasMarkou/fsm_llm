@@ -74,7 +74,7 @@ from fsm_llm.agents.recording import artifact_text
 from fsm_llm.agents.run_guards import run_evaluation_fn
 from fsm_llm.context import clean_context_keys
 from fsm_llm.core.definitions import DEFAULT_CALL_RESULT_KEY, AgentError
-from fsm_llm.core.definitions.executable import PatternEnvelope
+from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.core.definitions.kinds import checked_public_names
 from fsm_llm.core.definitions.limits import ARRIVAL_MAX_KEYS
 from fsm_llm.engine.kinds.call_records import MAX_RETURN_VALUE_CHARS
@@ -122,7 +122,7 @@ _CUT = " [cut]"
 _MAX_VERDICT_CHARS = 1_000
 
 
-def wrapped_callables(envelope: PatternEnvelope) -> frozenset[str]:
+def wrapped_callables(envelope: ExecutableEnvelope) -> frozenset[str]:
     """The callables of *envelope* a graph run offers as tools (see the module text)."""
     required = frozenset(envelope.requires.callables)
     gates = {GATE_CALLABLES} if _CHAIN in required else set()
@@ -165,7 +165,7 @@ def _gate_keys(options: Mapping[str, Any]) -> list[str]:
 
 
 def check_wrapped(
-    envelope: PatternEnvelope, options: Mapping[str, Any]
+    envelope: ExecutableEnvelope, options: Mapping[str, Any]
 ) -> dict[str, list[str]]:
     """Refuse a wrapping pattern that also runs tools, and a bad extra-keys option; return the
     extra-keys options present in *options* with duplicates dropped."""
@@ -389,7 +389,7 @@ def _gate_registry(
 
 
 def callable_registry(
-    envelope: PatternEnvelope,
+    envelope: ExecutableEnvelope,
     options: Mapping[str, Any],
     callables: Mapping[str, Any],
     *,
@@ -442,9 +442,9 @@ def position_tool() -> ToolDefinition:
     )
 
 
-def applies_position_tool(envelope: PatternEnvelope) -> bool:
+def applies_position_tool(envelope: ExecutableEnvelope) -> bool:
     """Whether a run of this file gets ``debate_position`` (see the module text)."""
-    body: Any = envelope.body.fsm
+    body: Any = envelope.graph.fsm
     return envelope.requires.tools == "none" and any(
         isinstance(state, Mapping)
         and isinstance(call := state.get("call"), Mapping)
@@ -465,7 +465,7 @@ def applies_position_tool(envelope: PatternEnvelope) -> bool:
 # which fills its variables). The given registry is copied: do NOT register into it.
 # See decisions.md D-003.
 def with_position_tool(
-    envelope: PatternEnvelope, registry: ToolRegistry | None
+    envelope: ExecutableEnvelope, registry: ToolRegistry | None
 ) -> ToolRegistry | None:
     """A new registry of *registry*'s tools plus ``debate_position`` when the file applies it, else
     *registry* itself (see the module text)."""

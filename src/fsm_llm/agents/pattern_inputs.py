@@ -101,7 +101,7 @@ from fsm_llm.agents.self_consistency_steps import sample_temperatures
 from fsm_llm.agents.tools import has_tools
 from fsm_llm.agents.verify_steps import VERIFY_VARIANT, is_verify_file
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.core.definitions.executable import PatternEnvelope
+from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.core.definitions.executable_instance import instantiate_body
 from fsm_llm.core.definitions.executable_pattern import (
     MAX_OPTION_ITEMS,
@@ -344,17 +344,17 @@ _OPTION_DEFAULTS: Mapping[str, Mapping[str, Any]] = {"maker_checker": {"cap": Tr
 RESPOND_KEYWORD = "enable_respond"
 
 
-def memory_keywords(envelope: PatternEnvelope) -> tuple[str, ...]:
+def memory_keywords(envelope: ExecutableEnvelope) -> tuple[str, ...]:
     """The keywords of ``Agent`` a file that takes a memory store asks for: the store (``memory``) and
     ``enable_respond`` (``()`` for any other file)."""
     return (MEMORY_CALLABLE, RESPOND_KEYWORD) if is_memory_file(envelope) else ()
 
 
 def refuse_reserved_options(
-    envelope: PatternEnvelope, given: Mapping[str, Any]
+    envelope: ExecutableEnvelope, given: Mapping[str, Any]
 ) -> None:
     """Raise ``AgentError`` for an option named ``approval`` (declared or given) or like a derived input."""
-    declared = envelope.body.options_schema.properties
+    declared = envelope.graph.options_schema.properties
     if APPROVAL_VARIANT in declared or APPROVAL_VARIANT in given:
         raise AgentError(
             f"an option named {APPROVAL_VARIANT!r} is refused: the approval variant is "
@@ -365,7 +365,7 @@ def refuse_reserved_options(
 
 
 def resolved_options(
-    envelope: PatternEnvelope,
+    envelope: ExecutableEnvelope,
     given: Mapping[str, Any],
     *,
     config_named: Collection[str] = (),
@@ -381,7 +381,7 @@ def resolved_options(
     instantiation names it at run start). Raises ``AgentError`` naming the option, never its value, for
     a name the file does not declare or a value its schema refuses.
     """
-    properties = envelope.body.options_schema.properties
+    properties = envelope.graph.options_schema.properties
     if unknown := sorted(n for n in given if n not in properties):
         raise AgentError(
             f"pattern {envelope.id!r} declares no option(s) {[str(n)[:60] for n in unknown[:5]]}"
@@ -390,7 +390,7 @@ def resolved_options(
     try:
         for name, value in given.items():
             out[name] = check_option(name, properties[name], value)
-        for name, default in envelope.body.options.items():
+        for name, default in envelope.graph.options.items():
             if (
                 name in properties
                 and name not in out
@@ -403,7 +403,7 @@ def resolved_options(
     return out
 
 
-def file_callables(envelope: PatternEnvelope) -> tuple[str, ...]:
+def file_callables(envelope: ExecutableEnvelope) -> tuple[str, ...]:
     """The host callables a file names in its own ``requires.callables`` beyond ``tools`` and the keywords the
     tables above already carry: a user file that wraps a host function (``evaluation_fn``) takes it by that name,
     the way ``PatternExecutable`` hands the objects of a run (``()`` for a shipped file)."""
@@ -418,10 +418,10 @@ def file_callables(envelope: PatternEnvelope) -> tuple[str, ...]:
 
 
 def pattern_keywords(
-    envelope: PatternEnvelope, keywords: Mapping[str, Any], given: Mapping[str, Any]
+    envelope: ExecutableEnvelope, keywords: Mapping[str, Any], given: Mapping[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The ``(options, extras)`` of an ``Agent`` from its keywords and its ``options=`` (see the module text)."""
-    properties = envelope.body.options_schema.properties
+    properties = envelope.graph.options_schema.properties
     extras = {k: v for k, v in keywords.items() if k not in properties}
     allowed = (
         *_TEXT_KEYWORDS.get(envelope.id, ()),
@@ -459,7 +459,7 @@ def pattern_keywords(
 
 
 def extra_texts(
-    envelope: PatternEnvelope, extras: Mapping[str, Any], options: Mapping[str, Any]
+    envelope: ExecutableEnvelope, extras: Mapping[str, Any], options: Mapping[str, Any]
 ) -> dict[str, str]:
     """The text variables the pattern's own keywords build (``{}`` for a pattern with none)."""
     if envelope.id == "debate":
@@ -477,7 +477,7 @@ def extra_texts(
 
 
 def extra_callables(
-    envelope: PatternEnvelope, extras: Mapping[str, Any]
+    envelope: ExecutableEnvelope, extras: Mapping[str, Any]
 ) -> dict[str, Any]:
     """The host callables the pattern's own keywords carry (``{}`` for a pattern with none): the ones the file
     wraps as a tool and the store a memory file reads (``memory``)."""
@@ -490,7 +490,7 @@ def extra_callables(
 
 
 def derived_options(
-    envelope: PatternEnvelope, extras: Mapping[str, Any], given: Mapping[str, Any]
+    envelope: ExecutableEnvelope, extras: Mapping[str, Any], given: Mapping[str, Any]
 ) -> dict[str, Any]:
     """The options a keyword of the pattern fixes: ``chain`` gives ``steps`` and ``max_iterations`` of
     ``prompt_chain``, ``num_samples`` the ``temperatures`` of ``self_consistency`` (``{}`` for another
@@ -502,7 +502,7 @@ def derived_options(
             raise AgentError(ErrorMessages.EMPTY_CHAIN)
         out.update(chain_options(list(extras["chain"])))
     if (count := extras.get("num_samples")) is not None:
-        spec = envelope.body.options_schema.properties["temperatures"]
+        spec = envelope.graph.options_schema.properties["temperatures"]
         count = require_int_limit("num_samples", count, minimum=1)
         if spec.maxItems is not None and count > spec.maxItems:
             raise AgentError(
@@ -517,7 +517,7 @@ def derived_options(
 
 
 def pattern_iterations(
-    envelope: PatternEnvelope, options: Mapping[str, Any], default: int
+    envelope: ExecutableEnvelope, options: Mapping[str, Any], default: int
 ) -> int:
     """The iterations a run's step ceiling is figured on (see the module text)."""
     name = _ITERATION_OPTION.get(envelope.id)
@@ -525,7 +525,7 @@ def pattern_iterations(
 
 
 def pattern_fsm(
-    envelope: PatternEnvelope,
+    envelope: ExecutableEnvelope,
     *,
     tools: ToolRegistry | None,
     task_description: str = "",
@@ -539,7 +539,7 @@ def pattern_fsm(
     """The instantiated FSM of *envelope* for one run (see the module docstring)."""
     given = dict(options or {})
     refuse_reserved_options(envelope, given)
-    body = envelope.body
+    body = envelope.graph
     declared = body.options_schema.properties
     variants = [APPROVAL_VARIANT] if approval else []
     variants += [

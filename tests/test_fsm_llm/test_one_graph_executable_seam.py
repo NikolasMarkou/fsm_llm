@@ -25,9 +25,9 @@ import pytest
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import (
     ExecutableDocumentError,
-    parse_executable,
 )
 from fsm_llm.core.names import NameCollisionError
+from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables.adapters import FsmBodyExecutable
 from fsm_llm.engine.executables.registry import ExecutableRegistry

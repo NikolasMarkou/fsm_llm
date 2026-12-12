@@ -195,5 +195,5 @@ class TestThePlanCutState:
             llm_interface=rows.PlanModel([]),
         )
 
-        assert not hasattr(agent.envelope.body.run, "hooks")
-        assert agent.envelope.requires.handlers == []
+        assert not hasattr(agent.envelope.graph.agent_block, "hooks")
+        assert not hasattr(agent.envelope.requires, "handlers")

@@ -1,7 +1,8 @@
 """``load_executable``: the load sequence V1 to V5 and V7 of an executable document.
 
 One call reports EVERY failure it can find, each line tagged by its step: ``[schema]`` (V1,
-``parse_executable``; a failure ends the call), ``[body]`` (V2, ``FSMValidator`` over the
+``parse_executable``; a failure ends the call; a 1.x document is converted to 2.0 first,
+``core.verify.upgrade.convert_envelope``, and its refusals are ``[schema]`` lines), ``[body]`` (V2, ``FSMValidator`` over the
 FSM body, errors, warnings and info copied), ``[variables]`` and ``[inputs]`` (V4: no caller
 input renders into instruction or persona text), ``[contract]`` (V5, the data-flow and
 liveness analyses against the declared contract; WARNINGS only for an FSM body, so a
@@ -17,9 +18,9 @@ adapter.
 A ``pattern`` document takes the sequence over INSTANCES
 (``core.verify.executable_pattern``): V2 checks the default instance and, when it has
 variants, the one with every variant applied; V4 also refuses a ``{{name}}`` that is not a
-declared variable and a free-text option in instruction text; V3 also refuses a
-``requires.handlers`` entry and holds the ``hitl`` capability and a ``call`` state that sets
-``approval_required`` equal; V7 also refuses what binds code.
+declared variable and a free-text option in instruction text; V3 also holds the ``hitl``
+capability and a ``call`` state that sets ``approval_required`` equal; V7 also refuses what
+binds code. Which documents are patterns is ``executable.adapter_label``.
 
 Interface contract:
 
@@ -34,9 +35,8 @@ bases=None, base_unavailable=False) -> (envelope | None, FSMValidationResult)``.
   value is a ``[variables]`` error, and V2 then checks the FILLED body.
 - ``resolver``: ``Callable[[str, str], bool]`` called with ``(category, name)``, the
   category one of ``tools``, ``callables``, ``executables``. ``None`` skips resolution and
-  says so once. This module reads no registry. A non-empty ``requires.handlers`` is an
-  error of every origin: a handler binding no longer exists.
-- ``bases`` (``id -> PatternEnvelope | None``): where a PRESET (a pattern whose body
+  says so once. This module reads no registry.
+- ``bases`` (``id -> ExecutableEnvelope | None``): where a PRESET (a pattern whose body
   ``extends`` another) finds its base. What is returned is the FLAT envelope
   (``core.definitions.executable_preset``), checked like any pattern. A preset with no
   ``bases``, an unknown base, a cycle or a chain over ``MAX_EXTENDS_DEPTH`` is one
@@ -53,7 +53,7 @@ V7, judged on the content, never on a claim of the document:
   ``call`` target the BODY declares (as written and as filled) is on ``allow`` whatever
   ``requires`` says, and a call target is also in ``requires.executables``.
 - ``requires.tools`` may not be ``"some"``, nor ``"none"`` beside declared tools;
-  ``requires.handlers`` is empty; ``lifecycle`` is ``draft``.
+  ``lifecycle`` is ``draft``.
 - The body carries no persona, template syntax, non-empty ``roles`` table, state ``role``,
   state ``origin``, ``synthesize`` state, ``model`` or ``prompt_config`` on a
   classification entry or validation-rule ``pattern`` (a copy of what synthesis gate G5
@@ -63,8 +63,7 @@ V7, judged on the content, never on a claim of the document:
   ``call.inputs`` is not the string form.
 - A preset is judged AS WRITTEN: its base must be on ``allow["executables"]`` and it may not
   write ``requires.tools`` ``"none"`` (that would replace its base's claim).
-- A pattern may carry no ``variants``, declared options,
-  ``run.agent_type``, ``run.run_output_keys`` or ``run.context_seed``.
+- A graph body may carry no ``variants``, declared options or ``agent.context_seed``.
 
 V7 is not gate G5: text length, unknown keys, priorities and the abort edge stay G5's.
 Lifecycle, capabilities and contract are CLAIMS of the document, never authorization.
@@ -87,8 +86,8 @@ from fsm_llm.core.definitions.executable import (
     PROBLEM_LINE_CHARS,
     ExecutableDocumentError,
     ExecutableEnvelope,
-    PatternEnvelope,
-    WorkflowEnvelope,
+    WorkflowBody,
+    adapter_label,
     parse_executable,
     scan_placeholders,
 )
@@ -112,6 +111,7 @@ from .executable_workflow import model_problems as workflow_model_problems
 from .executable_workflow import workflow_findings
 from .flow import analyze_data_flow, analyze_liveness
 from .result import FSMValidationResult
+from .upgrade import convert_envelope, is_envelope_1x
 from .validator import FSMValidator
 
 __all__ = ["load_executable"]
@@ -146,6 +146,14 @@ def _role_tool_names(fsm: Mapping[str, Any]) -> set[str]:
         if isinstance(tools, list):
             names.update(n for n in tools if isinstance(n, str))
     return names
+
+
+def read_envelope(data: object) -> ExecutableEnvelope:
+    """``parse_executable`` of *data*, a 1.x document converted to 2.0 first.
+
+    Raises ``ExecutableDocumentError`` for a refusal of either.
+    """
+    return parse_executable(convert_envelope(data) if is_envelope_1x(data) else data)
 
 
 def load_executable(
@@ -187,21 +195,12 @@ def load_executable(
 
     # V1
     try:
-        envelope = parse_executable(data)
+        envelope = read_envelope(data)
     except ExecutableDocumentError as error:
         for line in error.problems:
             note("schema", "error", line)
         return finish(None)
-    # no document binds a handler: every origin, every kind
-    for name in envelope.requires.handlers:
-        note(
-            "names",
-            "error",
-            f"requires.handlers names {_shown(name)}: a handler binding no longer "
-            "exists; register the name as a primitive (a tool of the host's registry) "
-            "and call it from a `call` state",
-        )
-    if isinstance(envelope, WorkflowEnvelope):
+    if isinstance(envelope.body, WorkflowBody):
         # a workflow has no `body.fsm`: its own rules, read from the steps (D-006)
         for tag, severity, text in workflow_findings(envelope, resolver):
             note(tag, severity, text)
@@ -212,13 +211,13 @@ def load_executable(
         return finish(envelope)
 
     written = envelope
-    if isinstance(envelope, PatternEnvelope) and envelope.body.extends is not None:
+    if (base := envelope.graph.extends) is not None:
         try:  # a preset (D-033): everything below sees the flat envelope
             if bases is None and base_unavailable:
                 note(
                     "schema",
                     "info",
-                    f"the base {envelope.body.extends!r} of this preset is not loaded here: "
+                    f"the base {base!r} of this preset is not loaded here: "
                     "checked, the envelope (schema, contract, input templates, requires); "
                     "NOT checked, the body, placeholders, names and data flow, which come "
                     "from the base; fsm-llm-run --list --library DIR loads the base and "
@@ -234,11 +233,11 @@ def load_executable(
             for line in getattr(error, "problems", None) or (str(error),):
                 note("schema", "error", line)
             return finish(None)
-    pattern = envelope if isinstance(envelope, PatternEnvelope) else None
+    pattern = envelope if adapter_label(envelope) == "pattern" else None
 
     # V4, the values: fill the declared variables before the body is checked
     declared = set(envelope.variables)
-    template: dict[str, Any] | None = envelope.body.fsm
+    template: dict[str, Any] | None = envelope.graph.fsm
     fsm = template
     buildable = True
     if variables is None:
@@ -297,7 +296,7 @@ def load_executable(
 
     # V4, the text: no caller input renders into instruction or persona text
     leaves, keys = scan_placeholders(
-        template if pattern is None else [template, pattern.body.variants]
+        template if pattern is None else [template, pattern.graph.variants]
     )
     contract = envelope.contract
     arguments = (
@@ -332,9 +331,9 @@ def load_executable(
             f"{_placeholder(name)} sits in a key and is left alone (text values only)",
         )
     if pattern is not None:
-        for line in hole_text_problems(pattern.body):
+        for line in hole_text_problems(pattern.graph):
             note("inputs", "error", line)
-        for line in template_problems(pattern.body):
+        for line in template_problems(pattern.graph):
             note("body", "error", line)
 
     # V5: warnings only

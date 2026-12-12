@@ -45,7 +45,7 @@ from fsm_llm.agents.summarization import make_observation_summarizer
 from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
 from fsm_llm.context import ContextCompactor
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.core.definitions.executable import PatternEnvelope
+from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.handlers import HandlerTiming
@@ -80,7 +80,7 @@ class AgentRunContext:
     _event_log: Any
     _context: RunContext | None
     _api_kwargs: dict[str, Any]
-    envelope: PatternEnvelope
+    envelope: ExecutableEnvelope
 
     def _refuse_prompt_cache_with_injected_interface(self) -> None:
         """``AgentError`` when ``enable_prompt_cache`` meets an injected ``llm_interface``."""
@@ -142,15 +142,13 @@ class AgentRunContext:
         )
 
     def _seconds_exempt(self, states: Collection[str]) -> frozenset[str]:
-        """The state ids among *states* (the built FSM's) in which a spent clock does not end the run: the
-        ``seconds_exempt`` the pattern file declares and, for ``native_fc``, ``NativeFCStates.SECONDS_EXEMPT``
-        (once the model loop is done the run finishes, so an answer in hand is never lost, D-032 of plan
-        944e2692). Ids the FSM does not have (a removal variant dropped them) are left out, as the core
-        run loop refuses an unknown id."""
-        exempt = set(self.envelope.body.run.seconds_exempt)
-        if self.envelope.id == _NATIVE_FC:
-            exempt |= NativeFCStates.SECONDS_EXEMPT
-        return frozenset(exempt & set(states))
+        """The state ids among *states* (the built FSM's) in which a spent clock does not end the run:
+        for ``native_fc``, ``NativeFCStates.SECONDS_EXEMPT`` (once the model loop is done the run finishes,
+        so an answer in hand is never lost, D-032 of plan 944e2692). Ids the FSM does not have (a removal
+        variant dropped them) are left out, as the core run loop refuses an unknown id."""
+        if self.envelope.id != _NATIVE_FC:
+            return frozenset()
+        return frozenset(NativeFCStates.SECONDS_EXEMPT & set(states))
 
     def _create_api(self, fsm_def: dict[str, Any]) -> API:
         """An ``API`` for a FSM a private primitive runs of its own (a sample): the agent's interface or
@@ -210,7 +208,7 @@ class AgentRunContext:
             seed[CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT] = response_format
         # the file's seed, a deep copy, over the pattern's own extras (a seed value of a file holds no dict)
         seed.update(copy.deepcopy(dict(PATTERN_SEED_EXTRAS.get(self.envelope.id, {}))))
-        seed.update(copy.deepcopy(dict(self.envelope.body.run.context_seed)))
+        seed.update(copy.deepcopy(dict(self.envelope.graph.agent_block.context_seed)))
         return native_seed(seed, task) if self.envelope.id == _NATIVE_FC else seed
 
     def _register_lifecycle_handlers(self, api: API, agent_type: str) -> None:

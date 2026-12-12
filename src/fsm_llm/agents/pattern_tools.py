@@ -57,7 +57,7 @@ from typing import Any
 
 from fsm_llm.constants import MAX_EXPAND_ITEMS, is_forbidden_context_entry
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.core.definitions.executable import PatternEnvelope
+from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.core.definitions.kinds import checked_public_names
 from fsm_llm.core.definitions.limits import ARRIVAL_MAX_KEYS
 from fsm_llm.logging import logger
@@ -249,9 +249,9 @@ def tool_options(
     return out
 
 
-def records_results(envelope: PatternEnvelope) -> bool:
+def records_results(envelope: ExecutableEnvelope) -> bool:
     """True for a file whose tool calls come from the ``tools`` option (see the module docstring)."""
-    return "tools" in envelope.body.options_schema.properties
+    return "tools" in envelope.graph.options_schema.properties
 
 
 # DECISION plan-2026-12-08T040530-29e5f9c5/D-002

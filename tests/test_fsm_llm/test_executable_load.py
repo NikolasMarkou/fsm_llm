@@ -137,7 +137,7 @@ class TestAllFailuresAtOnce:
     def test_a_valid_document_returns_its_envelope(self):
         envelope, result = load_executable(_doc())
 
-        assert result.is_valid and isinstance(envelope, ex.FsmEnvelope)
+        assert result.is_valid and ex.adapter_label(envelope) == "fsm"
 
     def test_the_tool_check_reads_a_body_that_does_not_load(self):
         fsm = kc._tool_fsm()

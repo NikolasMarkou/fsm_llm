@@ -17,6 +17,7 @@ import pytest
 
 import fsm_llm
 from fsm_llm.core.definitions import FSMDefinition, definition_digest, fsm_id_of
+from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.reasoning import constants, selection, strategy_files, utilities
 from fsm_llm.reasoning.constants import ReasoningType
@@ -105,7 +106,8 @@ class TestTheFiles:
         assert envelope.id == (
             "reasoning.solve" if name == "orchestrator" else strategy_id(name)
         )
-        assert envelope.kind == ("strategy" if name in _STRATEGY_ORDER else "fsm")
+        label = "strategy" if name in _STRATEGY_ORDER else "fsm"
+        assert adapter_label(envelope) == label
 
     def test_the_four_facts_sit_in_the_nine_strategy_files(self) -> None:
         for name in _STRATEGY_ORDER:

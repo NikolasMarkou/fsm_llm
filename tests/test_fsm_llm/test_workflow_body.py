@@ -28,7 +28,7 @@ from fsm_llm.core.definitions import FSMDefinition, definition_digest
 from fsm_llm.core.definitions import executable as ex
 from fsm_llm.core.definitions import executable_instance as ei
 from fsm_llm.core.definitions import executable_workflow as ew
-from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.core.verify.executable import load_executable, read_envelope
 from tests import executables_corpus as corpus
 from tests.conftest import cpu_timer
 from tests.test_fsm_llm import kind_corpus as kc
@@ -67,7 +67,7 @@ def _doc(
 
 def _refused(data: Any) -> ex.ExecutableDocumentError:
     with pytest.raises(ex.ExecutableDocumentError) as info:
-        ex.parse_executable(data)
+        read_envelope(data)
     return info.value
 
 
@@ -102,12 +102,12 @@ _SHIPPED = {**corpus.workflow_documents(), **_g1_documents()}
 class TestTheKindParses:
     @pytest.mark.parametrize("name", sorted(_SHIPPED))
     def test_every_shipped_document_parses_and_round_trips(self, name):
-        envelope = ex.parse_executable(_SHIPPED[name])
+        envelope = read_envelope(_SHIPPED[name])
 
-        assert isinstance(envelope, ex.WorkflowEnvelope)
-        assert envelope.kind == "workflow"
+        assert isinstance(envelope.body, ex.WorkflowBody)
+        assert ex.adapter_label(envelope) == "workflow"
         dumped = json.loads(json.dumps(envelope.model_dump(by_alias=True, mode="json")))
-        assert ex.parse_executable(dumped) == envelope
+        assert read_envelope(dumped) == envelope
         assert ex.newer_envelope_fields(envelope) == ()
 
     def test_the_two_preset_shapes_are_not_vacuous(self):
@@ -225,13 +225,13 @@ class TestTheNamesLiveInCoreOnce:
 # ---------------------------------------------------------------- identity
 
 
-def _envelope(**over: Any) -> ex.WorkflowEnvelope:
-    envelope = ex.parse_executable(_doc(**over))
-    assert isinstance(envelope, ex.WorkflowEnvelope)
+def _envelope(**over: Any) -> ex.ExecutableEnvelope:
+    envelope = read_envelope(_doc(**over))
+    assert isinstance(envelope.body, ex.WorkflowBody)
     return envelope
 
 
-def _body_dict(envelope: ex.WorkflowEnvelope) -> dict[str, Any]:
+def _body_dict(envelope: ex.ExecutableEnvelope) -> dict[str, Any]:
     return {
         "initial_step_id": envelope.body.initial_step_id,
         "steps": envelope.body.steps,
@@ -423,7 +423,7 @@ class TestV1RefusesMalformedBodies:
             "type": "AutoStep",
             "note": "x",
         }  # the loader's pydantic reports a missing id
-        assert ex.parse_executable(_doc(steps={"a": without}))
+        assert read_envelope(_doc(steps={"a": without}))
 
     @pytest.mark.parametrize("initial", ["zzz", "A", "", "x" * 300, "a\x1b[31m"])
     def test_an_initial_step_that_is_not_a_key_is_refused(self, initial):
@@ -460,7 +460,7 @@ class TestV1RefusesMalformedBodies:
             steps={"a": {**_chain(ew.MAX_STEP_NESTING + 1), "step_id": "a"}}
         )
 
-        assert ex.parse_executable(ok)
+        assert read_envelope(ok)
         assert "nests deeper" in _one_line(_refused(too_deep))
 
     @pytest.mark.parametrize("depth", [100, 5_000, 100_000])
@@ -498,7 +498,7 @@ class TestV1RefusesMalformedBodies:
         fits = {"type": "ParallelStep", "step_id": "a", "steps": [_auto("c")] * 499}
         spills = {**fits, "steps": [_auto("c")] * 500}
 
-        assert ex.parse_executable(_doc(steps={"a": fits}))
+        assert read_envelope(_doc(steps={"a": fits}))
         _one_line(_refused(_doc(steps={"a": spills})))
 
     def test_a_cyclic_step_dict_is_refused_not_walked_forever(self):
@@ -541,7 +541,9 @@ class TestTheSchemaAndTheVerifierGuard:
         schema = ex.executable_json_schema()
         body = schema["$defs"]["WorkflowBody"]
 
-        assert "workflow" in schema["discriminator"]["mapping"]
+        assert {"$ref": "#/$defs/WorkflowBody"} in (
+            schema["properties"]["body"]["oneOf"]
+        )
         assert set(body["properties"]) == {"initial_step_id", "steps"}
         assert set(body["required"]) == {"initial_step_id", "steps"}
         shipped = json.loads(ex.SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -560,7 +562,7 @@ class TestTheSchemaAndTheVerifierGuard:
             doc, origin=origin, allow={"callables": doc["requires"]["callables"]}
         )
 
-        assert isinstance(envelope, ex.WorkflowEnvelope)
+        assert isinstance(envelope.body, ex.WorkflowBody)
         assert result.is_valid and result.errors == []
 
     def test_a_hostile_model_origin_workflow_never_loads(self):

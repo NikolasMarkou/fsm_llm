@@ -194,11 +194,10 @@ class TestPlanExecuteIsAPatternAgent:
     def test_the_file_is_a_graph_with_no_handler_and_no_tool_claim(self):
         envelope = pf.load_envelope("plan_execute")
 
-        assert envelope.requires.handlers == []
         assert envelope.requires.tools == "none" and not envelope.capabilities
-        assert envelope.body.run.evidence_keys == [ContextKeys.STEP_RESULTS]
-        assert envelope.body.options["max_replans"] == Defaults.MAX_REPLANS
-        assert list(envelope.body.variants) == ["without_tools"]
+        assert envelope.graph.agent_block.evidence_keys == [ContextKeys.STEP_RESULTS]
+        assert envelope.graph.options["max_replans"] == Defaults.MAX_REPLANS
+        assert list(envelope.graph.variants) == ["without_tools"]
         assert applied_primitives(envelope) == (DESCRIBE_TOOL, CHECK_TOOL)
 
 
@@ -376,6 +375,7 @@ class TestNoApprovalPath:
     def test_a_model_document_cannot_name_the_private_tools(self):
         doc = pf.load_document("plan_execute")
         doc["id"] = "model.plan_execute"
+        doc["body"].get("run", {}).pop("agent_type", None)
 
         envelope, result = load_executable(
             doc, origin="model", resolver=namespace_resolver()

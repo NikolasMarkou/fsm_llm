@@ -37,7 +37,7 @@ from fsm_llm.logging import logger
 from fsm_llm.tools import tool
 
 if TYPE_CHECKING:
-    from fsm_llm.core.definitions.executable import PatternEnvelope
+    from fsm_llm.core.definitions.executable import ExecutableEnvelope
 
 __all__ = [
     "DEFAULT_RECALL_K",
@@ -73,9 +73,9 @@ DEFAULT_RECALL_K = 3
 DEFAULT_RECALL_MIN_SCORE = 0.25
 
 
-def is_memory_file(envelope: PatternEnvelope) -> bool:
+def is_memory_file(envelope: ExecutableEnvelope) -> bool:
     """Whether *envelope* takes a host memory store (see the module text)."""
-    body = envelope.body
+    body = envelope.graph
     return (
         MEMORY_VARIANT in body.variants
         and _MEMORY_OPTION in body.options_schema.properties

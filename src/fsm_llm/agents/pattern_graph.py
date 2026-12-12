@@ -24,7 +24,7 @@ Interface contract:
 - ``is_graph_pattern(envelope) -> bool``: pure, never raises.
 - ``graph_step_ceiling(max_iterations, steps_per_iteration=None) -> (ceiling, formula)``:
   ``steps_per_iteration * max_iterations + GRAPH_STEP_MARGIN``, at least 1.
-  ``steps_per_iteration`` is the document's ``run.step_budget`` (for a graph the engine steps of its
+  ``steps_per_iteration`` is the document's ``agent.step_budget`` (for a graph the engine steps of its
   dearest loop turn, never a total) and defaults to ``GRAPH_STEPS_PER_ITERATION``, the dearest think
   turn of the shipped react and reflexion graphs; the margin covers the start, the conclusion, the
   stall branch and a denied call. The tool count is not an input: one call state serves every tool.
@@ -121,7 +121,7 @@ from fsm_llm.core.definitions import (
     DEFAULT_CALL_RESULT_KEY,
     AgentError,
 )
-from fsm_llm.core.definitions.executable import PatternEnvelope
+from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.core.definitions.expand import is_template
 from fsm_llm.core.definitions.limits import DEFAULT_PARALLEL_RESULT_KEY
 from fsm_llm.tools import ToolRegistry, smart_truncate
@@ -164,10 +164,10 @@ _RECORDED_STATES = ("recorded", "recorded_ok", "recorded_failed")
 _SHOWN_VALUE_MAX = 200
 
 
-def is_graph_pattern(envelope: PatternEnvelope) -> bool:
+def is_graph_pattern(envelope: ExecutableEnvelope) -> bool:
     """True for a pattern whose ``body.fsm`` is a template or applies a private primitive (graph
     mode)."""
-    body = envelope.body
+    body = envelope.graph
     return isinstance(body.fsm, Mapping) and (
         is_template(body.fsm) or bool(applied_primitives(envelope))
     )
@@ -178,7 +178,7 @@ def graph_step_ceiling(
 ) -> tuple[int, str]:
     """The core step ceiling of a graph run with *max_iterations*, and its formula (see the module text).
 
-    *steps_per_iteration* is the document's ``run.step_budget`` (``None``: ``GRAPH_STEPS_PER_ITERATION``).
+    *steps_per_iteration* is the document's ``agent.step_budget`` (``None``: ``GRAPH_STEPS_PER_ITERATION``).
     """
     if steps_per_iteration is None:
         per, name = GRAPH_STEPS_PER_ITERATION, "GRAPH_STEPS_PER_ITERATION"
@@ -335,9 +335,9 @@ def refusal_keeper(api: Any, conversation_id: str) -> Callable[[], None]:
     return keep
 
 
-def graph_run_output_keys(envelope: PatternEnvelope) -> frozenset[str]:
+def graph_run_output_keys(envelope: ExecutableEnvelope) -> frozenset[str]:
     """The keys a graph pattern writes for itself, which a caller's ``initial_context`` may not seed."""
-    fsm = envelope.body.fsm
+    fsm = envelope.graph.fsm
     keys = fsm.get("handler_only_keys") if isinstance(fsm, Mapping) else None
     named = {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else set()
     return frozenset(
@@ -415,7 +415,7 @@ def cut_observations(api: Any, conversation_id: str) -> None:
 
 def graph_upkeep(
     api: Any,
-    envelope: PatternEnvelope,
+    envelope: ExecutableEnvelope,
     *,
     hitl: Any = None,
     scope: Mapping[str, Any] | None = None,
@@ -462,7 +462,7 @@ def graph_upkeep(
 
 
 def graph_options(
-    envelope: PatternEnvelope, options: Mapping[str, Any], max_iterations: int
+    envelope: ExecutableEnvelope, options: Mapping[str, Any], max_iterations: int
 ) -> dict[str, Any]:
     """The caller's resolved *options* plus the run's own ``max_iterations`` and ``max_reflections``.
 
@@ -470,7 +470,7 @@ def graph_options(
     *options* its resolved options, *max_iterations* the run's limit; returns a new dict, raises
     ``AgentError`` for a bad extra-keys option (``check_wrapped``).
     """
-    declared = envelope.body.options_schema.properties
+    declared = envelope.graph.options_schema.properties
     out = dict(options)
     # duplicate extra keys given by id are dropped here, as the classes drop them: the template
     # would refuse to expand them
@@ -483,7 +483,7 @@ def graph_options(
 
 
 def graph_definition(
-    envelope: PatternEnvelope,
+    envelope: ExecutableEnvelope,
     *,
     tools: ToolRegistry | None,
     approval: bool,

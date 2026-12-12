@@ -39,7 +39,7 @@ from typing import Any
 from fsm_llm.core.codes import Lifecycle
 from fsm_llm.core.definitions.executable import (
     ExecutableEnvelope,
-    WorkflowEnvelope,
+    WorkflowBody,
     scan_placeholders,
 )
 from fsm_llm.core.definitions.executable_workflow import (
@@ -91,8 +91,13 @@ def _listed(allow: Mapping[str, Collection[str]] | None, category: str) -> set[s
     return {names} if isinstance(names, str) else set(names)
 
 
-def _steps(envelope: WorkflowEnvelope) -> Mapping[str, Any]:
-    return envelope.body.steps
+def _body(envelope: ExecutableEnvelope) -> WorkflowBody:
+    assert isinstance(envelope.body, WorkflowBody)  # the callers pass workflows only
+    return envelope.body
+
+
+def _steps(envelope: ExecutableEnvelope) -> Mapping[str, Any]:
+    return _body(envelope).steps
 
 
 def _reach(graph: Mapping[str, set[str]], start: str) -> set[str]:
@@ -146,9 +151,9 @@ def _hint(key: str, steps: Mapping[str, Any]) -> str:
 # documents of a 9b did), do NOT name the key after the TARGET (the engine uses the step id), do NOT
 # widen "may be written" to "any key", and NARROW it, never weaken it by origin, if a shipped
 # document that runs is flagged.
-def flow_findings(envelope: WorkflowEnvelope) -> list[tuple[str, str, str]]:
+def flow_findings(envelope: ExecutableEnvelope) -> list[tuple[str, str, str]]:
     """V5, the data-flow rule: ``("contract", "error", text)`` per key read that nothing may write."""
-    body, steps = envelope.body, _steps(envelope)
+    body, steps = _body(envelope), _steps(envelope)
     graph = {k: step_targets(v) & steps.keys() for k, v in steps.items()}
     writes = {k: step_writes(v) for k, v in steps.items()}
     live = {body.initial_step_id} | _reach(graph, body.initial_step_id)
@@ -185,7 +190,7 @@ def flow_findings(envelope: WorkflowEnvelope) -> list[tuple[str, str, str]]:
 
 
 def workflow_findings(
-    envelope: WorkflowEnvelope, resolver: Any = None
+    envelope: ExecutableEnvelope, resolver: Any = None
 ) -> list[tuple[str, str, str]]:
     """V3, V4, V5 and the host-bound rule for *envelope*: ``(tag, severity, text)`` lines."""
     out: list[tuple[str, str, str]] = []
@@ -277,7 +282,7 @@ def model_problems(
     envelope: ExecutableEnvelope, allow: Mapping[str, Collection[str]] | None
 ) -> list[str]:
     """V7: what a workflow document a model wrote may not carry (empty for another kind)."""
-    if not isinstance(envelope, WorkflowEnvelope):
+    if not isinstance(envelope.body, WorkflowBody):
         return []
     problems: list[str] = []
     for step, _, owner in walk_steps(_steps(envelope)):

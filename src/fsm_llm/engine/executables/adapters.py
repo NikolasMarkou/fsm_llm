@@ -7,7 +7,7 @@ whose identity carries both digests.
 Interface contract:
 
 - ``FsmBodyExecutable(envelope, *, tools=None, pins=None, approver=None, roles=None)``: ``envelope`` is a parsed
-  ``FsmEnvelope``, ``StrategyEnvelope`` or ``ProcedureEnvelope``; ``tools`` are the PRIVATE primitives of the
+  ``ExecutableEnvelope`` with a graph body; ``tools`` are the PRIVATE primitives of the
   executable (a ``ToolRegistry``, checked by ``check_tools``): what a ``call`` state of the body
   applies and nobody else is offered. Code binds them where it builds the executable, never a
   document; each run serves them beside the tools of its context (``with_private_tools``: a name

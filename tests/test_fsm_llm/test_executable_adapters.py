@@ -25,12 +25,12 @@ from fsm_llm.core.definitions import FSMDefinition, FSMError, LLMResponseError
 from fsm_llm.core.definitions.executable import (
     InstanceIdentityMismatchError,
     InstantiationError,
-    parse_executable,
 )
 from fsm_llm.core.definitions.executable_instance import identity_of
 from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import RunResult
 from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
+from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.engine.executables import (
     DEFAULT_EXECUTABLE_MAX_STEPS,

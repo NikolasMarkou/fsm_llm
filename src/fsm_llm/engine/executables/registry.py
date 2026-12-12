@@ -102,7 +102,7 @@ from typing import TYPE_CHECKING, Any
 
 from fsm_llm.core.definitions.executable import (
     Capability,
-    PatternEnvelope,
+    ExecutableEnvelope,
     adapter_label,
 )
 from fsm_llm.core.names import NameCollisionError, NameRegistry
@@ -262,11 +262,11 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
         data: object,
         variables: Mapping[str, str] | None = None,
         resolver: Callable[[str, str], bool] | None = None,
-        bases: Callable[[str], PatternEnvelope | None] | None = None,
+        bases: Callable[[str], ExecutableEnvelope | None] | None = None,
     ) -> Executable:
         if resolver is None and adapter_label(data) == "pattern":
-            # D-013: a pattern names handlers, so its names resolve through the namespace by
-            # default; any other kind keeps "names are not resolved"
+            # a pattern's names resolve through the namespace by default; any other kind keeps
+            # "names are not resolved"
             resolver = namespace_resolver()
         envelope, report = load_executable(
             data,
@@ -282,7 +282,7 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
         built: Executable = factory(envelope, pins=self)
         return built
 
-    def _base_envelope(self, id: str) -> PatternEnvelope | None:
+    def _base_envelope(self, id: str) -> ExecutableEnvelope | None:
         """The template of the pattern *id* this registry holds, for a preset's ``extends``;
         ``None`` for no such id, another kind or a code-backed pattern.
         """

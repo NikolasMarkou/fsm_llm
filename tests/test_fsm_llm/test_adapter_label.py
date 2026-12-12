@@ -10,11 +10,17 @@ from typing import Any
 import pytest
 
 from fsm_llm.core.definitions import executable as ex
+from fsm_llm.core.verify.executable import read_envelope
 
 _SRC = Path(ex.__file__).resolve().parents[2]
 
-#: The rule itself, and a design-session file, which keeps a ``kind`` of its own.
-_MAY_READ_KIND = {"core/definitions/executable.py", "agents/meta_design/store.py"}
+#: The rule itself, the 1.x converter, and a design-session file, which keeps a ``kind`` of its
+#: own.
+_MAY_READ_KIND = {
+    "core/definitions/executable.py",
+    "core/verify/upgrade.py",
+    "agents/meta_design/store.py",
+}
 _DOCUMENT_NAMES = {"data", "doc", "document", "envelope"}
 
 
@@ -47,7 +53,7 @@ def test_label_of_a_raw_value(document: Any, label: str | None) -> None:
 def test_label_of_a_shipped_document_raw_and_parsed(path: str, label: str) -> None:
     document = json.loads((_SRC / path).read_text(encoding="utf-8"))
     assert ex.adapter_label(document) == label
-    assert ex.adapter_label(ex.parse_executable(document)) == label
+    assert ex.adapter_label(read_envelope(document)) == label
 
 
 def _name(node: ast.expr) -> str:

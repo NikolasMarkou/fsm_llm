@@ -74,9 +74,10 @@ from fsm_llm.core.definitions.executable import (
     Capability,
     Contract,
     ExecutableDocumentError,
+    ExecutableEnvelope,
     InstantiationError,
     Requires,
-    WorkflowEnvelope,
+    WorkflowBody,
     adapter_label,
 )
 from fsm_llm.core.definitions.executable_instance import identity_of, render_inputs
@@ -138,13 +139,15 @@ class WorkflowExecutable:
     """A template: a ``workflow`` envelope served by id. See the module docstring."""
 
     def __init__(
-        self, envelope: WorkflowEnvelope, *, pins: PinSink | None = None
+        self, envelope: ExecutableEnvelope, *, pins: PinSink | None = None
     ) -> None:
+        assert isinstance(envelope.body, WorkflowBody)  # the `workflow` kind alone
         self.envelope = envelope
+        self._body = envelope.body
         self.pins = pins
         body = {
-            "initial_step_id": envelope.body.initial_step_id,
-            "steps": envelope.body.steps,
+            "initial_step_id": self._body.initial_step_id,
+            "steps": self._body.steps,
         }
         both = identity_of(envelope, body)
         self.template_identity: str = both.template_identity or ""
@@ -231,7 +234,7 @@ class WorkflowExecutable:
     ) -> WorkflowDefinition:
         """The document with the host objects bound (see the module docstring)."""
         envelope = self.envelope
-        steps = copy.deepcopy(envelope.body.steps)
+        steps = copy.deepcopy(self._body.steps)
         objects: NameRegistry[Any] = NameRegistry(CALLABLES_NAMESPACE)
         if not callable(getattr(registry, "get", None)):
             registry = _NoRegistry()
@@ -259,7 +262,7 @@ class WorkflowExecutable:
                 "workflow_id": envelope.id,
                 "name": envelope.name or envelope.id,
                 "description": envelope.description,
-                "initial_step_id": envelope.body.initial_step_id,
+                "initial_step_id": self._body.initial_step_id,
                 "steps": steps,
             },
             objects=objects,
@@ -502,7 +505,7 @@ def _structure_problems(executable: WorkflowExecutable) -> list[str]:
     reads a host object (a name resolves to a stub, the registry is none).
     """
     probe: NameRegistry[Any] = NameRegistry(CALLABLES_NAMESPACE)
-    names = workflow_names(executable.envelope.body.steps).callables
+    names = workflow_names(executable._body.steps).callables
     for name in names:
         probe.register(name, _Stub())
     try:

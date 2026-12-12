@@ -2,7 +2,7 @@
 
 A frame is a plain child conversation of a ``call`` state: the engine runs no code of the child. So an
 executable of kind ``pattern`` is never pushed as a frame: ``resolve_target`` answers ``None`` and the call
-ends ``failed/push_failed``. A document that requires handlers does not load at all (V3 refuses it).
+ends ``failed/push_failed``. A document that requires handlers does not load at all.
 ``non_frame_kind`` names the pattern or workflow a ``call`` is refused for.
 """
 
@@ -48,13 +48,13 @@ class _BodyInstance:
 class _BodyBacked(CodeBackedExecutable):
     """A code-backed executable whose instance carries an FSM body, of a chosen kind."""
 
-    def __init__(self, kind: str, *, handlers: tuple[str, ...] = ()) -> None:
+    def __init__(self, kind: str) -> None:
         super().__init__(
             id=_TARGET,
             kind=kind,
             impl="tests.probe.BodyBacked",
             contract=Contract(inputs=["topic"]),
-            requires=Requires(handlers=list(handlers)),
+            requires=Requires(),
         )
 
     def instantiate(self, options=None, variables=None):  # type: ignore[override]
@@ -75,17 +75,12 @@ class TestFrameModeRefuses:
             registry.get(_TARGET)
 
     def test_a_pattern_that_carries_a_body_is_no_frame_target(self) -> None:
-        """A pattern file will instantiate to a definition; it still must not be a frame.
-        Kills (D3): a guard that reads only `requires.handlers`."""
+        """A pattern file will instantiate to a definition; it still must not be a frame."""
         registry = _registry(_BodyBacked("pattern"))
         assert registry.resolve_target(_TARGET) is None
 
-    def test_a_pattern_with_handlers_is_no_frame_target(self) -> None:
-        registry = _registry(_BodyBacked("pattern", handlers=("gate",)))
-        assert registry.resolve_target(_TARGET) is None
-
     def test_a_handler_free_body_still_resolves(self) -> None:
-        """The control: the guard refuses the two shapes and nothing else."""
+        """The control: the guard refuses the kind and nothing else."""
         registry = ExecutableRegistry()
         registry.add_document(_doc("fsm", _TARGET))
         target = registry.resolve_target(_TARGET)
@@ -103,7 +98,6 @@ class TestTheBuiltInStrategiesAreFrames:
 
         registry = strategy_registry()
         for name in STRATEGY_ORDER:
-            assert registry.get(f"reasoning.{name}").requires.handlers == [], name
             target = registry.resolve_target(f"reasoning.{name}")
             assert target is not None and target.mode == "frame", name
 

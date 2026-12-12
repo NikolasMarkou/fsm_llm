@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.core.verify.executable_pattern import TEXT_KEYS
 from fsm_llm.core.verify.validator import FSMValidator
@@ -141,7 +142,7 @@ class TestV2LoadsTheDefaultInstance:
 
         envelope = _loads(_doc())
 
-        assert envelope.kind == "pattern"
+        assert adapter_label(envelope) == "pattern"
 
     def test_the_default_instance_is_what_the_body_check_reads(self):
         doc = _doc()
@@ -288,8 +289,8 @@ class TestV3Names:
         for kw in ({}, {"resolver": _ALL}):
             _, result = load_executable(doc, **kw)
 
-            lines = _lines(result, "names")
-            assert len(lines) >= 2 and not result.is_valid
+            lines = _lines(result, "schema")
+            assert len(lines) == 2 and not result.is_valid
             assert "agents.after" in lines[0] and "agents.before" in lines[1]
 
     @pytest.mark.parametrize("origin", ["operator", "model"])
@@ -303,7 +304,7 @@ class TestV3Names:
         envelope, result = load_executable(doc, origin=origin, resolver=_ALL)
 
         assert envelope is None
-        assert any("body.handlers" in m for m in _lines(result, "schema")), (
+        assert any("no key 'handlers'" in m for m in _lines(result, "schema")), (
             result.errors
         )
 
@@ -318,7 +319,7 @@ class TestV3Names:
         envelope, result = load_executable(doc, origin=origin, resolver=_ALL)
 
         assert envelope is None
-        assert any("body.generator" in m for m in _lines(result, "schema")), (
+        assert any("no key 'generator'" in m for m in _lines(result, "schema")), (
             result.errors
         )
 
@@ -497,17 +498,9 @@ _REFUSED_FIELDS: dict[str, tuple[Any, str]] = {
         ),
         "body.options_schema declares options",
     ),
-    "agent_type": (
-        lambda b: b.update(run={"agent_type": "react"}),
-        "body.run.agent_type names 'react'",
-    ),
-    "run_output_keys": (
-        lambda b: b.update(run={"run_output_keys": ["final_answer"]}),
-        "body.run.run_output_keys is set",
-    ),
     "context_seed": (
         lambda b: b.update(run={"context_seed": {"k": 1}}),
-        "body.run.context_seed is set",
+        "body.agent.context_seed is set",
     ),
 }
 
@@ -599,7 +592,7 @@ class TestV7RefusesWhatBindsCode:
             envelope, result = load_executable(doc, origin=origin, resolver=_ALL)
 
             assert envelope is None
-            assert any("body.roles" in m for m in _lines(result, "schema")), (
+            assert any("no key 'roles'" in m for m in _lines(result, "schema")), (
                 result.errors
             )
 
@@ -609,7 +602,7 @@ class TestV7RefusesWhatBindsCode:
 
         _refused(
             doc,
-            "names",
+            "schema",
             "requires.handlers names 'evil.exec'",
             origin="model",
             resolver=_ALL,
@@ -627,8 +620,28 @@ class TestV7RefusesWhatBindsCode:
 
         _, result = load_executable(doc, origin="model", resolver=_ALL)
 
-        line = _lines(result, "names")[0]
+        line = _lines(result, "schema")[0]
         assert "\x1b" not in line and len(line) < 400
+
+    @pytest.mark.parametrize("origin", ["operator", "model"])
+    @pytest.mark.parametrize(
+        ("run", "needle"),
+        [
+            ({"agent_type": "react"}, "body.run.agent_type is 'react', not the id"),
+            (
+                {"run_output_keys": ["final_answer"]},
+                "body.run.run_output_keys names 'final_answer'",
+            ),
+            ({"seconds_exempt": ["start"]}, "body.run.seconds_exempt names 'start'"),
+        ],
+    )
+    def test_a_run_field_that_no_longer_exists_is_refused_at_every_origin(
+        self, run, needle, origin
+    ):
+        doc = _plain_doc()
+        doc["body"]["run"] = run
+
+        _refused(doc, "schema", needle, origin=origin, resolver=_ALL)
 
 
 class TestTheValidatorIsNeverStricterThanTheLoader:

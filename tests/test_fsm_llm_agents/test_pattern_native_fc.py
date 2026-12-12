@@ -507,6 +507,7 @@ class TestTheTurnsBelongToTheNativeAgent:
         """Only ``native_fc agent`` seeds the transcript, and a caller cannot."""
         document = load_document("native_fc")
         document["id"] = document["name"] = "user.native"
+        document["body"].get("run", {}).pop("agent_type", None)
         del document["variables"]
         for state in document["body"]["fsm"]["states"].values():
             if "llm" in state:

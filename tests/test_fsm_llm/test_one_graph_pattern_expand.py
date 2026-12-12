@@ -21,7 +21,6 @@ from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.core.definitions import FSMDefinition, definition_digest
 from fsm_llm.core.definitions.executable import (
     InstantiationError,
-    parse_executable,
 )
 from fsm_llm.core.definitions.executable_instance import (
     InstanceIdentityMismatchError,
@@ -38,6 +37,7 @@ from fsm_llm.core.definitions.expand import (
 )
 from fsm_llm.core.verify.check import check_executable
 from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.core.verify.executable_pattern import (
     hole_text_problems,
     template_problems,
@@ -331,62 +331,63 @@ class TestIdentity:
 # Plan 8c77cf9e step 10 (D-102) re-took the TEMPLATE identity of `adapt`, `debate`, `maker_checker`,
 # `orchestrator` and `rewoo` (their options are read by expressions) and BOTH identities of `native_fc`, which
 # gained a `template` header (its states carry `origin`). No other instance identity moved.
+# Envelope 2.0 moved every TEMPLATE identity again (the dumped document has no `kind`).
 _BUILTIN_DIGESTS = {
     # plan e2f26d0e step 7: a graph template (new identities)
     "adapt": (
-        "a5884c2ac13ef2fc9b9348872c182b2de6a0670e207e174319166daedb8a2552",
+        "fa847d3b13d531a42336b880bbd77a98cfd44d0e48a260e62cd26563c2329d8f",
         "a449e117668cb55f9ee5dd2275701b6b1b0f4c9b5b41d389b783a42ad3bdb488",
     ),
     # plan e2f26d0e step 10.1: the sample fan-out and the vote are a graph template (new identities)
     "self_consistency": (
-        "3f7c81d1a596513c20ec23d1a803289defd60cdd742e5c4bc64fd1dd9645c153",
+        "e8777eb2445520f379d24a185d3aabaad3912a4bda5f217bec0630003c9a4e11",
         "bf79c928da0ef203e897a80eb168c7c1e61d27e2a77eb90a73e2f78d769ad68d",
     ),
     # plan e2f26d0e step 10.2: the parallel tool batch is a graph template (new identities)
     "parallel_react": (
-        "e9b1aea4f8cb15788635717b72478d571dcaa344e15beb0b090f1e9725bfeacb",
+        "dea4163e0a60229bba7220c7e2baba1541d0b31db78e85e15e298aff788db30e",
         "1285edd668e15011f62439a65ec5b098462efa8ac095b0e9965a6a357868b0f9",
     ),
     # plan 8c77cf9e step 7: the preset binds no hook and names no handler
     "auto_memory": (
-        "212c810d55fa6cda5b0323c9d37713b6a297255ce5f58008c1a01df71f93cf8b",
+        "2194b0f5d30a338a674fe7dbbf03ae3bc11a05df7cd473a8f0cf03b5cca90267",
         None,
     ),
     "code-review": (
-        "518d7bfa2cb29f2851cb186f9546891dec5045db66158a303ecde9779b1efbb0",
+        "d1674ee270c2d02915dea4deabd0d7505b62ed6ce29b6004929026d7df8f4b8f",
         None,
     ),
     "data-extraction": (
-        "5fe19224f7a308fc9a8ad4560e00b4d57ec7f519c53c12957378eba8f9694364",
+        "0879c6708e6366c0bbe977558b094205ec44c870847e82bac7b76a55bb32491e",
         None,
     ),
     "debate": (
-        "17bd0a8483d71f7c4532af32b58c1b0e04e1c097146dd0c747f6611559566bdf",
+        "8843d194d1d3d8ece5f38aabcce88ae39ba4da41705bc6b0bd763d6d2b8c6bee",
         "96dafaffd93790a588e9bf2bb905407fb8ae3dea5f850f9981d310c0e6240eb8",
     ),
     "evaluator_optimizer": (
-        "20f017f67bec6835986cd0240a3079542020d10a43ab96dead710f3f2ae0a174",
+        "208a979224ee3f9b3edabf7c1ff571820aac6f6813b664a293976e13c54d4b70",
         "fd3df205a8bdaae4d9289ec9400dc50cd6b4bde0d43657b63207ff62c34ea9a9",
     ),
     "maker_checker": (
-        "319ce097a576fe5d4c947b5e0b6a5df0bb37bb02ef41b5eb2e8b4b9c07f84132",
+        "c1789df0fcbb59ef51c2503af12d7a7ab8c47f3085f8d7ce97b578a04a2883e7",
         "76e24553f3d586034a24bf8ab00d43a3298b59a0884fa7238c3e0cacd7e04b97",
     ),
     "native_fc": (
-        "e2b33530e44492467505d67a40da7d82819714e5449c00f039801e296ee1e90d",
+        "e1982baa2c5b6ec802787c0e67e59638a65436e4ad281e51114b62e08be1e098",
         "f28f113b996504ed1446a26959318a3b9b74fbb1c80edafc1324041741c78446",
     ),
     "orchestrator": (
-        "1e489320cd3f0da554589049753c2e893122e456411fc2fd9cdc613e7c16cdd5",
+        "2ab34dca91b40e1e4731094f4323313380e21dd2b4a4c064825513443e09176b",
         "820af1466893bddf37fa9083b9ff115ebf94b8c73c7b10ad64dc0dbe8f61b351",
     ),
     "plan_execute": (
-        "76182cc3c80ee10e7136ff61b41adb48f0958f62de32fc96fa1e9da64d2ce908",
+        "e0586996313a98896f9ad3a5aeb049fdf6c940ea3ab1f3b0360302ed6b00fdda",
         "10b771165691ecf98c467d933c8c8b5cf789e6551fd79dae9fd2753853c59841",
     ),
     # plan 791517ca step 7: a graph template (new identities)
     "prompt_chain": (
-        "b89e7835b6cf5b1577d9dbadf7dff64446abd6339d4188a2b9817baba643d4c5",
+        "3d341e7b48fea59659c768093e41bcb6d0cb2c03d6011e159eeaf234c7214c3d",
         "5408c550d20092e5d6339f1f2973baa4df9d33efc41443f59f6514ccb4405c0b",
     ),
     # plan b6b24aef step 5: the shipped ``react`` and ``reflexion`` are graph templates (new identities);
@@ -396,24 +397,24 @@ _BUILTIN_DIGESTS = {
     # step 7: the `memory` variant (the template identity only);
     # step 8: the `verify` and `memory_verify` variants (the template identity only)
     "react": (
-        "44b9968adf0415fff0e8a57f63ebb2a415c5a13b64e1bc7dcd027e310b6ecd1c",
+        "676ce5821bf047259dcb4da812a6269ebe5f39a0a75d2e783294971f07298805",
         "2f2079a77152fb18b8d07115516c26beaa5540160c72fd5b8f674d5dd2683caa",
     ),
     "reflexion": (
-        "e253aafdbc5ad18b0de77ba40005ac4ecf93adada12d54dd7f3cdf87107d378b",
+        "c9f4ae09ac1e011fb57e1d4f10e491f91e9d5cb71dc56d8ab934d3e988670c9c",
         "61247a2939a470ab7cc0d2eac4889fd1724f86bbd1a985701ea0697749a4309e",
     ),
     "rewoo": (
-        "5c762e689931ce6cbf0c3182024c60084214a0979a4b4bea72bbe946615c12f4",
+        "27befe74864d858584839d10fa7a74f461173eab066b137529f0822aadfbbb25",
         "a171c37ca306ddf2a844c2d64c03f1daf114b02421e85ccd7a027957c0164c6c",
     ),
     "summarize": (
-        "023780e81ffd2612a480ce74e992d56c036967ceff9e6f8280f6bc1d75be583a",
+        "3d4c422f97f0b7bc12fb8abb0e57f3191f29e2b20600150a0345251c70e3f883",
         None,
     ),
     # plan 8c77cf9e step 8: the preset binds no hook and names no handler
     "verified_react": (
-        "0374822323eb1915a940406e0df8d61c5d3f537dad64effbaecec44f5c5aa191",
+        "196491f51cc2496b9fb5fa429d620d4b7266184fac1a17e2404f9a0a5bf419a1",
         None,
     ),
 }
@@ -747,6 +748,7 @@ class TestVerifierSequence:
         doc = _doc(fsm)
         doc["body"]["options_schema"] = {}
         doc["body"]["options"] = {}
+        del doc["kind"]  # as 2.0: the 1.x converter refuses a stray `$` key before V7
         envelope, result = load_executable(doc, origin="model")
         assert envelope is None
         assert any("template syntax" in m for m in _lines(result, "model")), (

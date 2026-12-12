@@ -19,7 +19,7 @@ from fsm_llm.core.definitions import executable as ex
 from fsm_llm.core.definitions import executable_instance as ei
 from fsm_llm.core.definitions import executable_pattern as ep
 from fsm_llm.core.definitions.fsm import FSMDefinition, definition_digest
-from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.core.verify.executable import load_executable, read_envelope
 
 
 def _opt(name: str) -> dict[str, Any]:
@@ -132,15 +132,15 @@ def _doc(**over: Any) -> dict[str, Any]:
     return doc
 
 
-def _envelope(**over: Any) -> ex.PatternEnvelope:
-    envelope = ex.parse_executable(_doc(**over))
-    assert isinstance(envelope, ex.PatternEnvelope)
+def _envelope(**over: Any) -> ex.ExecutableEnvelope:
+    envelope = read_envelope(_doc(**over))
+    assert ex.adapter_label(envelope) == "pattern"
     return envelope
 
 
 def _refused(doc: object) -> ex.ExecutableDocumentError:
     with pytest.raises(ex.ExecutableDocumentError) as caught:
-        ex.parse_executable(doc)
+        read_envelope(doc)
     return caught.value
 
 
@@ -157,10 +157,10 @@ class TestAPatternDocumentParses:
     def test_it_is_a_pattern_envelope_with_a_pattern_body(self):
         envelope = _envelope()
 
-        assert envelope.kind == "pattern"
-        assert isinstance(envelope.body, ex.PatternBody)
-        assert list(envelope.body.variants) == ["first", "second"]
-        assert envelope.body.run == ep.RunBlock()
+        assert ex.adapter_label(envelope) == "pattern"
+        assert list(envelope.graph.variants) == ["first", "second"]
+        assert envelope.graph.agent is None
+        assert envelope.graph.agent_block == ep.AgentBlock()
 
     def test_exactly_one_of_fsm_and_extends(self):
         both = _body(extends="react")
@@ -173,11 +173,11 @@ class TestAPatternDocumentParses:
         envelope = _envelope(
             lifecycle="draft",
             capabilities=["tools", "hitl"],
-            requires={"handlers": ["h"]},
+            requires={"callables": ["h"]},
         )
 
         assert [c.value for c in envelope.capabilities] == ["tools", "hitl"]
-        assert envelope.requires.handlers == ["h"]
+        assert envelope.requires.callables == ["h"]
 
     def test_an_unknown_key_is_refused_at_every_level(self):
         for over in (
@@ -198,7 +198,9 @@ class TestAPatternDocumentParses:
 
 
 def _body_lines(doc: dict[str, Any], **kw: Any) -> list[str]:
-    """The ``[body]`` error lines of a document the loader refuses."""
+    """The ``[body]`` error lines of the 2.0 form of a document the loader refuses (the 1.x
+    converter has its own refusal lines, tested in ``test_convert_envelope``)."""
+    doc = {k: v for k, v in doc.items() if k != "kind"}
     envelope, report = load_executable(doc, variables=TONE, **kw)
     assert envelope is None and not report.is_valid, report.errors
     return [line for line in report.errors if line.startswith("[body]")]
@@ -822,8 +824,8 @@ class TestTheTwoIdentities:
         flipped = {k: doc[k] for k in reversed(list(doc))}
         flipped["body"] = {k: doc["body"][k] for k in reversed(list(doc["body"]))}
 
-        assert ei.identity_of(ex.parse_executable(doc)).template_identity == (
-            ei.identity_of(ex.parse_executable(flipped)).template_identity
+        assert ei.identity_of(read_envelope(doc)).template_identity == (
+            ei.identity_of(read_envelope(flipped)).template_identity
         )
         assert ei.identity_of(_envelope(id="other/id")).template_identity != (
             ei.identity_of(_envelope()).template_identity
@@ -956,7 +958,7 @@ class TestTheRecordReplays:
         }
         doc["body"]["fsm"]["states"]["start"].pop("required_context_keys")
         doc["body"]["fsm"]["states"]["start"]["transitions"][0]["priority"] = 1
-        envelope = ex.parse_executable(doc)
+        envelope = read_envelope(doc)
 
         _, record = ei.instantiate_envelope(envelope)
 
@@ -970,19 +972,16 @@ class TestTheRecordReplays:
 class TestTheRunBlock:
     def test_a_run_block_parses(self):
         run = {
-            "agent_type": "react",
             "answer_keys": ["final_answer"],
             "success_keys": ["final_answer"],
             "evidence_keys": ["tool_results"],
             "judged": True,
-            "run_output_keys": ["final_answer"],
             "context_seed": {"observations": [], "mode": "x", "n": 3},
             "step_budget": 40,
-            "seconds_exempt": ["act"],
         }
         envelope = _envelope(body=_body(run=run))
 
-        assert envelope.body.run.step_budget == 40
+        assert envelope.graph.agent_block.step_budget == 40
 
     def test_a_run_block_has_no_hooks_field(self):
         problem = _only_problem(
@@ -1011,19 +1010,18 @@ class TestTheRunBlock:
 
 
 class TestTheShippedSchemaNamesThePattern:
-    def test_the_schema_has_the_pattern_branch(self):
+    def test_the_schema_has_the_graph_body_with_its_template_fields(self):
         schema = ex.executable_json_schema()
 
-        assert len(schema["oneOf"]) == 5
-        assert "pattern" in schema["discriminator"]["mapping"]
-        body = schema["$defs"]["PatternBody"]
+        body = schema["$defs"]["GraphBody"]
         assert set(body["properties"]) == {
             "fsm",
             "extends",
             "options_schema",
             "options",
             "variants",
-            "run",
+            "agent",
+            "strategy",
         }
         assert "maxLength" in schema["$defs"]["OptionSpec"]["properties"]
 
@@ -1056,7 +1054,7 @@ def _intents_body(default: Any = None, spec: Any = None) -> dict[str, Any]:
     )
 
 
-def _intents_envelope(default: Any = None) -> ex.PatternEnvelope:
+def _intents_envelope(default: Any = None) -> ex.ExecutableEnvelope:
     return _envelope(body=_intents_body(default))
 
 
@@ -1232,7 +1230,7 @@ def _json_body(default: Any = None) -> dict[str, Any]:
     return body
 
 
-def _json_envelope(default: Any = None) -> ex.PatternEnvelope:
+def _json_envelope(default: Any = None) -> ex.ExecutableEnvelope:
     return _envelope(body=_json_body(default))
 
 

@@ -39,6 +39,7 @@ def _file(pattern: str, tools: Any, doc_id: str = "user.p") -> dict[str, Any]:
     """A shipped pattern file under a new id that LISTS its tools by name (the review's probe)."""
     doc = pf.load_document(pattern)
     doc["id"] = doc_id
+    doc["body"].get("run", {}).pop("agent_type", None)
     doc["requires"]["tools"] = tools
     return doc
 

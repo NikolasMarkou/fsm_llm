@@ -23,9 +23,9 @@ from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import (
     Contract,
+    ExecutableEnvelope,
     ExecutableError,
-    PatternEnvelope,
-    parse_executable,
+    adapter_label,
 )
 from fsm_llm.core.definitions.executable_instance import render_inputs
 from fsm_llm.core.definitions.executable_preset import (
@@ -34,6 +34,7 @@ from fsm_llm.core.definitions.executable_preset import (
     resolve_extends,
 )
 from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import namespace_resolver
@@ -103,7 +104,7 @@ def _load(document: dict[str, Any], **kwargs: Any):
     return load_executable(document, resolver=namespace_resolver(), **kwargs)
 
 
-def _chain(length: int, *, cycle: bool = False) -> dict[str, PatternEnvelope]:
+def _chain(length: int, *, cycle: bool = False) -> dict[str, ExecutableEnvelope]:
     """``p0`` extends ``p1`` ... the last extends ``react`` (or ``p0`` for a cycle)."""
     docs = {}
     for index in range(length):
@@ -346,6 +347,7 @@ class TestAFileThatDeclaresAnOptionNamedModel:
     def test_a_plain_pattern_file_naming_model_is_refused_too(self):
         document = pf.load_document("react")
         document["id"] = "user.react"
+        document["body"].get("run", {}).pop("agent_type", None)
         document["body"]["options_schema"]["properties"]["model"] = {"type": "string"}
         document["body"]["options"]["model"] = "x/y"
 
@@ -394,7 +396,6 @@ class TestExtends:
             "task",
             "extra",
         ]  # written: replaces the base's
-        assert envelope.requires.handlers == react.requires.handlers == []
         assert envelope.requires.executables == [
             "react"
         ]  # `extends` is an implied requirement
@@ -412,7 +413,7 @@ class TestExtends:
     ):
         envelope, _ = _load(_preset("mine"))
 
-        assert envelope.body.run == pf.load_envelope("react").body.run
+        assert envelope.graph.agent == pf.load_envelope("react").graph.agent
         agent = Agent(envelope, runs._tools(), llm_interface=runs.ScriptedModel())
         assert agent.envelope is envelope
         assert (
@@ -519,7 +520,7 @@ class TestExtends:
                 with pytest.raises(
                     Exception,
                     match=r"exactly one of fsm and extends|only options|"
-                    r"body\.handlers",
+                    r"no key 'handlers'",
                 ):
                     parse_executable(_preset(**body))
 
@@ -620,7 +621,7 @@ class TestModelOriginPresets:
         ("body", "needle"),
         [
             (_added(temperature="number"), "options_schema"),
-            ({"run": {"hooks": []}}, "body.run.hooks"),
+            ({"run": {"hooks": [{"hook": "h"}]}}, "body.run.hooks"),
         ],
     )
     def test_a_model_preset_may_not_declare_options_or_carry_a_hooks_field(
@@ -671,7 +672,7 @@ class TestCleanBreak:
         registry.add_document(document)
 
         assert "viaregistry" in _ids(registry)
-        assert isinstance(registry.get("viaregistry").envelope, PatternEnvelope)
+        assert adapter_label(registry.get("viaregistry").envelope) == "pattern"
 
 
 def _write(directory: Any, name: str, document: dict[str, Any]) -> Any:
@@ -686,6 +687,7 @@ def _base_file(doc_id: str = "filebase", **options: Any) -> dict[str, Any]:
     """The react graph under another id, a pattern with a template a preset can extend."""
     document = pf.load_document("react")
     document["id"] = doc_id
+    document["body"].get("run", {}).pop("agent_type", None)
     document["body"]["options"].update(options)
     return document
 

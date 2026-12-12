@@ -25,7 +25,7 @@ Interface contract:
   model=None, temperature=None, max_tokens=None, max_iterations=None, timeout_seconds=None,
   max_history_size=None, enable_prompt_cache=False, transition_config=None, instructions=None,
   output_schema=None, verification_fn=None, force_final_tool=None, reflect_every_n=None, seed=None,
-  auto_summarize_after=None, handler_timeout=None, handlers=None, roles=None, options=None, **pattern_kwargs)``: *pattern* is the id of a shipped file or a loaded ``PatternEnvelope``. The
+  auto_summarize_after=None, handler_timeout=None, handlers=None, roles=None, options=None, **pattern_kwargs)``: *pattern* is the id of a shipped file or a loaded ``ExecutableEnvelope``. The
   settings are validated by ``AgentSettings`` and follow the precedence the pattern classes had:
   a given option of the file, then a setting the host gave, then the file's default
   (``max_iterations``). ``pattern_kwargs`` are the options of the file (``max_reflections=3``,
@@ -138,7 +138,7 @@ from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.agents.tools import refuse_execute_without_gated
 from fsm_llm.aio import run_sync
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.core.definitions.executable import PatternEnvelope
+from fsm_llm.core.definitions.executable import ExecutableEnvelope, adapter_label
 from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunContext
@@ -177,7 +177,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
 
     def __init__(
         self,
-        pattern: str | PatternEnvelope,
+        pattern: str | ExecutableEnvelope,
         tools: ToolRegistry | None = None,
         *,
         hitl: HumanInTheLoop | None = None,
@@ -221,7 +221,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             envelope = pattern
         self._refuse_unserved(envelope)
         self.envelope = envelope
-        body = envelope.body
+        body = envelope.graph
         wanted = envelope.requires.tools
         if wanted == "none":
             # a file that runs no tool of its own: tools= and hitl= are named here, so say it (a file of
@@ -363,16 +363,11 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         )
 
     @staticmethod
-    def _refuse_unserved(envelope: PatternEnvelope) -> None:
+    def _refuse_unserved(envelope: ExecutableEnvelope) -> None:
         """``AgentError`` for a file this class does not run yet (see the module docstring)."""
-        body = envelope.body
-        if not is_graph_pattern(envelope):
+        if adapter_label(envelope) != "pattern" or not is_graph_pattern(envelope):
             raise AgentError(
                 f"pattern {envelope.id!r} is not served by Agent yet: it is no graph pattern"
-            )
-        if body.run.run_output_keys:
-            raise AgentError(
-                f"pattern {envelope.id!r} sets run fields that have no seam in this version"
             )
 
     # -- the run ------------------------------------------------------------------------------
@@ -449,7 +444,9 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         if CHECK_TOOL in applied_primitives(self.envelope):
             replans = self._options.get("max_replans", Defaults.MAX_REPLANS)
             return plan_step_ceiling(iterations, replans)[0]
-        return graph_step_ceiling(iterations, self.envelope.body.run.step_budget)[0]
+        return graph_step_ceiling(
+            iterations, self.envelope.graph.agent_block.step_budget
+        )[0]
 
     async def arun(
         self, task: str, initial_context: dict[str, Any] | None = None
@@ -549,7 +546,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         ceiling = self._step_ceiling(
             pattern_iterations(envelope, self._options, self.config.max_iterations)
         )
-        agent_type = self._agent_type or envelope.body.run.agent_type or envelope.id
+        agent_type = self._agent_type or envelope.id
         holder: dict[str, API] = {}
 
         def setup(api: API) -> Callable[[str, int], None]:

@@ -34,6 +34,7 @@ def _loop_doc(doc_id: str = "user.loop", *, gate: bool = False) -> dict[str, Any
     """The react graph under a new id; without the gate it has no approval variant and claims no ``hitl``."""
     doc = pf.load_document("react")
     doc["id"] = doc_id
+    doc["body"].get("run", {}).pop("agent_type", None)
     doc["lifecycle"] = "draft"
     if not gate:
         doc["capabilities"] = ["tools"]
@@ -45,6 +46,7 @@ def _static_doc(doc_id: str = "user.static") -> dict[str, Any]:
     """The evaluator_optimizer file (requires.tools none, one required callable) under a new id."""
     doc = pf.load_document("evaluator_optimizer")
     doc["id"] = doc_id
+    doc["body"].get("run", {}).pop("agent_type", None)
     return doc
 
 

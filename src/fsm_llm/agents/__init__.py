@@ -37,7 +37,7 @@ from fsm_llm.agents.constants import StopReason
 # them back through the meta-builder, a cycle that only this order resolves.
 from fsm_llm.agents.fsm_definitions import build_meta_builder_fsm  # noqa: F401
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.core.definitions.executable import PatternEnvelope
+from fsm_llm.core.definitions.executable import ExecutableEnvelope, adapter_label
 from fsm_llm.engine.executables import ExecutableNotFoundError, ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import (
     EXECUTABLE_KINDS,
@@ -246,7 +246,9 @@ def _built_name(build: Any) -> str:
     )
 
 
-def _takes_tools(build: Any, pattern: object, envelope: PatternEnvelope | None) -> bool:
+def _takes_tools(
+    build: Any, pattern: object, envelope: ExecutableEnvelope | None
+) -> bool:
     """Whether ``create_agent`` hands *pattern* the tools it was given: an ``Agent`` whose file
     claims tools (``requires.tools`` other than ``none``) or reads them in a private step
     (``pattern_inputs.OPTIONAL_TOOLS``); ``reasoning_react`` always; never ``swarm`` or
@@ -264,7 +266,7 @@ def _takes_tools(build: Any, pattern: object, envelope: PatternEnvelope | None) 
 
 def _pattern_file(
     name: object, registry: ExecutableRegistry | None
-) -> PatternEnvelope | None:
+) -> ExecutableEnvelope | None:
     """The envelope of the pattern file *name* held by *registry*, or ``None`` (no registry, no
     such id, or an executable of another kind or with no file behind it)."""
     if registry is None or not isinstance(name, str):
@@ -274,7 +276,7 @@ def _pattern_file(
     except ExecutableNotFoundError:
         return None
     envelope = getattr(found, "envelope", None)
-    return envelope if isinstance(envelope, PatternEnvelope) else None
+    return envelope if adapter_label(envelope) == "pattern" else None
 
 
 def _builtin_executables() -> list:

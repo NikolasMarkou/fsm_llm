@@ -25,7 +25,7 @@ from collections.abc import Set as AbstractSet
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
-from fsm_llm.core.definitions.executable import PatternEnvelope, adapter_label
+from fsm_llm.core.definitions.executable import ExecutableEnvelope, adapter_label
 from fsm_llm.core.names import NameCollisionError, NameRegistry
 from fsm_llm.frontmatter import read_bytes
 from fsm_llm.logging import logger
@@ -61,9 +61,9 @@ def _extends_of(data: object) -> str | None:
     return None
 
 
-def _as_base(found: Any) -> PatternEnvelope | None:
+def _as_base(found: Any) -> ExecutableEnvelope | None:
     envelope = getattr(found, "envelope", None)
-    return envelope if isinstance(envelope, PatternEnvelope) else None
+    return envelope if adapter_label(envelope) == "pattern" else None
 
 
 def _in_rounds(
@@ -275,10 +275,10 @@ class ReadingMixin:
             data: object,
             variables: Mapping[str, str] | None = None,
             resolver: Callable[[str, str], bool] | None = None,
-            bases: Callable[[str], PatternEnvelope | None] | None = None,
+            bases: Callable[[str], ExecutableEnvelope | None] | None = None,
         ) -> Executable: ...
 
-        def _base_envelope(self, id: str) -> PatternEnvelope | None: ...
+        def _base_envelope(self, id: str) -> ExecutableEnvelope | None: ...
 
         def _report(
             self, failed: Mapping[str, Sequence[str]], refused: Sequence[str]
@@ -289,7 +289,7 @@ class ReadingMixin:
         staged: Mapping[str, Mapping[str, Any]],
         keep: AbstractSet[str],
         order: Sequence[str],
-    ) -> Callable[[str], PatternEnvelope | None]:
+    ) -> Callable[[str], ExecutableEnvelope | None]:
         """The base lookup of one reload pass: the entry the registry would serve for an id.
 
         The candidates are what the pass staged (*staged*: casefolded id to label to
@@ -329,7 +329,7 @@ class ReadingMixin:
         # preset wait on other files (the phases of `_in_rounds` replace the hold-back), and do
         # NOT take a second lock here: `reload` keeps the one atomic swap (D-059 of plan
         # ace7a8c8). A staged entry competes by FILE order, not by the round it loaded in.
-        def lookup(ident: str) -> PatternEnvelope | None:
+        def lookup(ident: str) -> ExecutableEnvelope | None:
             fold = ident.casefold()
             pool = [(at[lab], e, lab) for lab, e in staged.get(fold, {}).items()]
             for source, e in held.get(fold, ()):
@@ -465,7 +465,7 @@ class ReadingMixin:
         data: dict[str, Any],
         loaded: dict[str, Any],
         label: str,
-        bases: Callable[[str], PatternEnvelope | None],
+        bases: Callable[[str], ExecutableEnvelope | None],
     ) -> str | None:
         try:
             loaded[label] = self._executable_of(data, bases=bases)

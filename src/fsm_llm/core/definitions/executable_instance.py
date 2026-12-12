@@ -5,7 +5,7 @@ dump (``exclude_defaults``, by alias, so a later defaulted field moves nothing);
 reads the options or variants a caller chose. The INSTANCE identity is
 ``definition_digest`` of the instantiated, loaded FSM. A caller's task enters neither.
 
-By kind:
+By adapter label:
 
 - ``fsm``, ``strategy``, ``procedure``: the declared ``{{name}}`` variables are filled in the
   string leaves of ``body.fsm``.
@@ -26,7 +26,7 @@ value):
 
 - ``instantiate_envelope(envelope, *, options=None, variables=None, variants=()) ->
   (FSMDefinition, record)``: refuses a declared variable with no value, a value for an
-  undeclared name, a non-text value, ``options`` or ``variants`` on a kind that is no
+  undeclared name, a non-text value, ``options`` or ``variants`` on a document that is no
   pattern, and a body that does not load. ``record`` is ``{"options", "variables"}``, plus
   ``"variants"`` for a pattern.
 - ``instantiate_body(envelope, options=None, *, variants=(), variables=None) -> dict``: the
@@ -68,10 +68,10 @@ from .executable import (
     InstanceIdentityMismatchError,
     InstantiationError,
     _error_where,
+    adapter_label,
     scan_placeholders,
 )
 from .executable_pattern import (
-    PatternBody,
     PatternBodyError,
     apply_variants,
     resolve_options,
@@ -193,10 +193,11 @@ def identity_of(
     body = dump.setdefault("body", {})
     if isinstance(template.body, WorkflowBody):  # step documents, hashed as a tree
         body["steps"] = _json_tree(template.body.steps)
-    elif template.body.fsm is not None:  # a preset has none
-        body["fsm"] = _json_tree(template.body.fsm)
-    if isinstance(template.body, PatternBody) and template.body.variants:
-        body["variants"] = _json_tree(template.body.variants)
+    else:
+        if template.body.fsm is not None:  # a preset has none
+            body["fsm"] = _json_tree(template.body.fsm)
+        if template.body.variants:
+            body["variants"] = _json_tree(template.body.variants)
     if template.metadata:
         dump["metadata"] = _json_tree(template.metadata)
     if instance is None:
@@ -366,11 +367,11 @@ def _pattern_instance(
     variants: Sequence[str],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The instantiated FSM dict of a pattern and its record (the work of ``instantiate_body``)."""
-    body = envelope.body
-    if not isinstance(body, PatternBody):
+    if adapter_label(envelope) != "pattern":
         raise InstantiationError(
             "options and variants belong to a pattern: this envelope has none"
         )
+    body = envelope.graph
     if body.extends is not None:
         raise InstantiationError(
             "a preset is resolved when it is loaded (load_executable(bases=)): "
@@ -447,7 +448,7 @@ def instantiate_envelope(
     A workflow is refused (``InstantiationError``).
     """
     _refuse_workflow(envelope)
-    if isinstance(envelope.body, PatternBody):
+    if adapter_label(envelope) == "pattern":
         filled, record = _pattern_instance(envelope, options, variables, variants)
         return _load_definition(filled), record
     values = dict(variables or {})
@@ -457,11 +458,12 @@ def instantiate_envelope(
         )
     if problems := variable_problems(envelope, values):
         raise InstantiationError("; ".join(problems))
-    if nests_deeper_than(envelope.body.fsm, MAX_DOCUMENT_DEPTH):
+    fsm = envelope.graph.fsm
+    if nests_deeper_than(fsm, MAX_DOCUMENT_DEPTH):
         raise InstantiationError(
             f"the body nests deeper than {MAX_DOCUMENT_DEPTH} levels"
         )
-    definition = _load_definition(substitute_variables(envelope.body.fsm, values))
+    definition = _load_definition(substitute_variables(fsm, values))
     return definition, {"options": {}, "variables": dict(sorted(values.items()))}
 
 

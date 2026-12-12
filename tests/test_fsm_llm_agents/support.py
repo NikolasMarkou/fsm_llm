@@ -20,8 +20,11 @@ from fsm_llm.core.definitions import (
     ResponseGenerationRequest,
     ResponseGenerationResponse,
 )
-from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executable
+from fsm_llm.core.definitions.executable import (
+    ExecutableEnvelope,
+)
 from fsm_llm.core.names import NameRegistry
+from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
@@ -265,6 +268,7 @@ def _user_doc(doc_id: str = "user.loop") -> dict[str, Any]:
     """The react graph with a new id."""
     doc = pf.load_document("react")
     doc["id"] = doc_id
+    doc["body"].get("run", {}).pop("agent_type", None)
     doc["lifecycle"] = "draft"
     return doc
 
@@ -281,9 +285,9 @@ def _plain_doc(doc_id: str = "user.plain") -> dict[str, Any]:
     }
 
 
-def _envelope(doc: dict[str, Any]) -> PatternEnvelope:
+def _envelope(doc: dict[str, Any]) -> ExecutableEnvelope:
     envelope = parse_executable(doc)
-    assert isinstance(envelope, PatternEnvelope)
+    assert isinstance(envelope, ExecutableEnvelope)
     return envelope
 
 

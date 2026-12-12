@@ -55,7 +55,6 @@ from fsm_llm.core.definitions import AdvanceResult, StateResult
 from fsm_llm.core.definitions.executable import (
     ExecutableError,
     InstantiationError,
-    StrategyEnvelope,
 )
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.api import API
@@ -204,8 +203,9 @@ class RunOutcomeMixin:
         owner = self.executable
         envelope = owner.envelope
         detail = {"kind": owner.kind, "steps": steps, "final_state": final_state}
-        if isinstance(envelope, StrategyEnvelope):
-            strategy = envelope.body.strategy
+        # a strategy declaration never goes with a template, so it is the label
+        strategy = envelope.graph.strategy
+        if strategy is not None:
             source = {
                 orchestrator: data[key]
                 for orchestrator, key in strategy.results.items()
@@ -229,7 +229,7 @@ class RunOutcomeMixin:
         outputs = (
             {key: source[key] for key in declared if key in source}
             if declared
-            else (source if isinstance(envelope, StrategyEnvelope) else {})
+            else (source if strategy is not None else {})
         )
         return RunResult(
             status=terminal.status if terminal is not None else Status.OK,

@@ -6,7 +6,7 @@ and returns the FLAT document (the base with the preset applied), which the call
 and checks like any pattern: no consumer of an envelope learns about ``extends``.
 
 Interface contract: ``resolve_extends(preset, lookup) -> dict`` (a new document dict;
-``lookup(id) -> PatternEnvelope | None`` returns the base as written or already flat; the
+``lookup(id) -> ExecutableEnvelope | None`` returns the base as written or already flat; the
 chain has at most ``MAX_EXTENDS_DEPTH`` links). ``PresetError`` (a ``PatternBodyError``)
 names the chain for a cycle, a chain that is too deep or a base that cannot be found, and the
 clashing options for an option the preset redeclares; it never holds a value. In the flat
@@ -15,7 +15,7 @@ document:
 - the header (``schema``, ``schema_version``, ``id``, ``version``, ``name``,
   ``description``, ``lifecycle``, ``metadata``) is the preset's own;
 - the ``contract`` fields and ``requires.tools`` the preset wrote replace the base's;
-- ``requires.handlers``, ``callables`` and ``executables``, ``capabilities`` and ``variables``
+- ``requires.callables`` and ``executables``, ``capabilities`` and ``variables``
   are the base's then the preset's, and ``extends`` joins ``requires.executables``.
 
 Pure, imports no engine module. Lazy: nothing at ``import fsm_llm`` loads it.
@@ -29,7 +29,7 @@ from typing import Any
 
 from fsm_llm.text import capped_line
 
-from .executable import PatternEnvelope
+from .executable import ExecutableEnvelope
 from .executable_pattern import PatternBodyError
 
 __all__ = ["MAX_EXTENDS_DEPTH", "PresetError", "resolve_extends"]
@@ -48,7 +48,7 @@ _OWN_HEADER = (
     "metadata",
 )
 
-BaseLookup = Callable[[str], PatternEnvelope | None]
+BaseLookup = Callable[[str], ExecutableEnvelope | None]
 
 
 class PresetError(PatternBodyError):
@@ -63,7 +63,7 @@ def _merged(*lists: Iterable[Any]) -> list[Any]:
     return list(dict.fromkeys(item for items in lists for item in items))
 
 
-def _overlay(base: dict[str, Any], top: PatternEnvelope) -> dict[str, Any]:
+def _overlay(base: dict[str, Any], top: ExecutableEnvelope) -> dict[str, Any]:
     """The flat document of *top* on the flat document *base* (see the module text)."""
     written = top.model_dump(mode="json", by_alias=True, exclude_unset=True)
     full = top.model_dump(mode="json", by_alias=True)
@@ -72,9 +72,9 @@ def _overlay(base: dict[str, Any], top: PatternEnvelope) -> dict[str, Any]:
     doc["contract"] = {**base["contract"], **written.get("contract", {})}
     requires = {
         key: _merged(base["requires"][key], full["requires"][key])
-        for key in ("handlers", "callables", "executables")
+        for key in ("callables", "executables")
     }
-    requires["executables"] = _merged(requires["executables"], [top.body.extends])
+    requires["executables"] = _merged(requires["executables"], [top.graph.extends])
     requires["tools"] = written.get("requires", {}).get(
         "tools", base["requires"]["tools"]
     )
@@ -99,10 +99,10 @@ def _overlay(base: dict[str, Any], top: PatternEnvelope) -> dict[str, Any]:
 # reader of the document), do NOT let a preset replace what the base binds, do NOT lift the depth
 # bound or the cycle check, and do NOT resolve a preset without a lookup (a base that cannot be found
 # is refused, never guessed).
-def resolve_extends(preset: PatternEnvelope, lookup: BaseLookup) -> dict[str, Any]:
+def resolve_extends(preset: ExecutableEnvelope, lookup: BaseLookup) -> dict[str, Any]:
     """The flat document of *preset*, its chain read through *lookup* (see the module text)."""
     chain = [preset]
-    while (name := chain[-1].body.extends) is not None:
+    while (name := chain[-1].graph.extends) is not None:
         path = " -> ".join(_shown(c.id) for c in chain)
         if any(c.id == name for c in chain):
             raise PresetError(f"extends cycle: {path} -> {_shown(name)}")

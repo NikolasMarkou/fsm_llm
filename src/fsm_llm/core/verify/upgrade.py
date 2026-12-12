@@ -14,7 +14,6 @@ pure function of the dict (nothing is read or written here).
 
 from __future__ import annotations
 
-import copy
 import json
 import os
 import stat
@@ -247,6 +246,7 @@ def convert_envelope(document: object) -> dict[str, Any]:
         PROBLEM_LINE_CHARS,
         ExecutableDocumentError,
     )
+    from fsm_llm.core.definitions.executable_instance import substitute_variables
     from fsm_llm.text import capped_line
 
     def refused(problems: list[str]) -> ExecutableDocumentError:
@@ -260,7 +260,8 @@ def convert_envelope(document: object) -> dict[str, Any]:
         raise refused([f"document: nests deeper than {MAX_DOCUMENT_DEPTH} levels"])
     if problem := _not_convertible(document):
         raise refused([problem])
-    converted = copy.deepcopy(dict(document))
+    # a copy with no recursion that takes a read-only mapping too (`deepcopy` does neither)
+    converted: dict[str, Any] = substitute_variables(document, {})
     if problems := _move_1x_fields(converted):
         raise refused(problems)
     return converted
@@ -315,8 +316,16 @@ def _move_1x_fields(document: dict[str, Any]) -> list[str]:
         )
     if kind == "procedure":
         provenance = body.pop("provenance", {})
-        if not isinstance(provenance, dict):
-            problems.append("body.provenance: must be a JSON object")
+        # 1.x checked its values; 2.0 keeps them in the free `metadata`
+        if not isinstance(provenance, dict) or not all(
+            value is None
+            or isinstance(value, str)
+            or (isinstance(value, list) and all(isinstance(v, str) for v in value))
+            for value in provenance.values()
+        ):
+            problems.append(
+                "body.provenance: must be an object of texts, lists of texts and nulls"
+            )
         document["metadata"] = {**metadata, "provenance": provenance}
     if kind == "pattern":
         problems += _move_run_block(document.get("id"), body)
@@ -361,9 +370,9 @@ def _move_run_block(identifier: object, body: dict[str, Any]) -> list[str]:
         f"body: {line}"
         for line in _dollar_problems(body.get("fsm"), body.get("variants"))
     ]
-    # A pattern is read off its template keys: keep one when `run` was the only mark.
-    if not preset and (
-        written or not (body.get("options_schema") or body.get("variants"))
-    ):
+    # A pattern is read off its shape: keep `agent` unless options or variants mark it.
+    schema = body.get("options_schema")
+    declares = isinstance(schema, dict) and schema.get("properties")
+    if not preset and (written or not (declares or body.get("variants"))):
         body["agent"] = run
     return problems

@@ -26,6 +26,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.monitor.definitions import MonitorConfig
 from fsm_llm.monitor.instance_manager import InstanceManager, workflow, workflow_presets
@@ -83,7 +84,7 @@ class TestTheDocuments:
             ),
         )
         assert result.is_valid, result.errors
-        assert envelope is not None and envelope.kind == "workflow"
+        assert envelope is not None and adapter_label(envelope) == "workflow"
         assert envelope.id == preset_id
 
     @pytest.mark.parametrize("preset_id", PRESETS)

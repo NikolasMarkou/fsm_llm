@@ -1,12 +1,14 @@
-"""The body of a ``pattern`` executable: an FSM template with options, variants and a run block.
+"""The graph body of an executable: an FSM, or a template with options, variants and agent data.
 
-``PatternBody`` holds exactly one of ``fsm`` (the template) and ``extends`` (the id of a base
-pattern), ``options_schema`` and ``options`` (the typed values a caller may give, and their
-defaults), ``variants`` (named RFC 6902 patches) and ``run`` (how an agent runs the FSM).
-This module holds the models and the pure functions that turn a body and its options into a
-fresh FSM dict. The envelope classes are in ``executable``, which imports this module, and
-the instantiation entry points in ``executable_instance``, which turns ``PatternBodyError``
-into ``InstantiationError``. This module imports neither.
+``GraphBody`` holds exactly one of ``fsm`` and ``extends`` (the id of a base pattern),
+``options_schema`` and ``options`` (the typed values a caller may give, and their defaults),
+``variants`` (named RFC 6902 patches), ``agent`` (how an agent runs the FSM) and ``strategy``
+(how reasoning selects and reads it). A body that carries template fields or ``agent`` is a
+pattern; ``executable.adapter_label`` says which. This module holds the models and the pure
+functions that turn a body and its options into a fresh FSM dict. The envelope class is in
+``executable``, which imports this module, and the instantiation entry points in
+``executable_instance``, which turns ``PatternBodyError`` into ``InstantiationError``. This
+module imports neither.
 
 The template:
 
@@ -66,13 +68,14 @@ from .patch import JsonPatchError, apply_json_patch
 
 __all__ = [
     "PATTERN_FIELD_VERSIONS",
+    "AgentBlock",
+    "GraphBody",
     "ItemSpec",
     "OptionSpec",
     "OptionsSchema",
-    "PatternBody",
     "PatternBodyError",
     "PropertySpec",
-    "RunBlock",
+    "StrategyDecl",
     "apply_variants",
     "resolve_options",
 ]
@@ -348,23 +351,20 @@ def check_option(name: str, spec: OptionSpec, value: object) -> Any:
         ) from None
 
 
-# ---- the run block --------------------------------------------------------------------------
+# ---- the agent block and the strategy declaration --------------------------------------------
 
 
-class RunBlock(_Model):
-    """How an agent runs the FSM: which keys carry the answer, the proof and the outputs."""
+class AgentBlock(_Model):
+    """How an agent runs the FSM: which keys carry the answer and the proof, and its seed."""
 
-    agent_type: _Name | None = None
     answer_keys: _Names = Field(default_factory=list)
     success_keys: _Names = Field(default_factory=list)
     evidence_keys: _Names = Field(default_factory=list)
     judged: bool = False
-    run_output_keys: _Names = Field(default_factory=list)
     context_seed: dict[_Name, _Scalar | list[_Scalar]] = Field(
         default_factory=dict, max_length=EXECUTABLE_MAX_ITEMS
     )
     step_budget: int | None = Field(None, ge=1, le=10_000)
-    seconds_exempt: _Names = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _seed_is_public_data(self) -> Self:
@@ -377,14 +377,33 @@ class RunBlock(_Model):
         return self
 
 
+class StrategyDecl(_Model):
+    """How reasoning selects and reads a ``strategy`` executable."""
+
+    aliases: _Names = Field(default_factory=list)
+    results: dict[_Name, _Name] = Field(
+        default_factory=dict, description="orchestrator key -> key read from the FSM"
+    )
+    solution_key: _Name
+
+
 # ---- the body -------------------------------------------------------------------------------
 
 
-class PatternBody(_Model):
-    """``{fsm | extends, options_schema, options, variants, run}`` (D-011, D-033)."""
+class GraphBody(_Model):
+    """``{fsm | extends, options_schema, options, variants, agent, strategy}``.
+
+    ``fsm`` is an object here; V2 loads and validates it as ``API`` would. A preset
+    (``extends``) adds only options, and a strategy declaration never goes with a template
+    field or ``agent``.
+    """
 
     fsm: dict[str, Any] | None = Field(
-        None, description="The FSM template; variants are applied to it"
+        None,
+        description=(
+            "An FSM definition or its template, checked by the body loader and not by "
+            "this schema; variants are applied to it"
+        ),
     )
     extends: _Name | None = Field(
         None, description="A preset: the id of the pattern it builds on, instead of fsm"
@@ -398,17 +417,28 @@ class PatternBody(_Model):
     variants: dict[_OptionName, list[dict[str, Any]]] = Field(
         default_factory=dict, max_length=MAX_VARIANTS
     )
-    run: RunBlock = Field(default_factory=RunBlock)
+    agent: AgentBlock | None = None
+    strategy: StrategyDecl | None = None
+
+    @property
+    def agent_block(self) -> AgentBlock:
+        """``agent``, or the defaults when the body has none."""
+        return self.agent if self.agent is not None else AgentBlock()
 
     @model_validator(mode="after")
-    def _template_is_sound(self) -> Self:
+    def _body_is_sound(self) -> Self:
         if (self.fsm is None) == (self.extends is None):
-            raise ValueError("a pattern body has exactly one of fsm and extends")
+            raise ValueError("a graph body has exactly one of fsm and extends")
         properties = self.options_schema.properties
         if "model" in properties or "model" in self.options:
             raise ValueError("an option named 'model' is refused: one model resolver")
+        template = self.variants or properties or self.agent is not None
+        if self.strategy is not None and (template or self.extends is not None):
+            raise ValueError(
+                "a strategy declaration does not go with template fields or agent"
+            )
         if self.extends is not None:  # a preset (D-033): the base owns the template
-            if self.variants or self.run.model_fields_set:
+            if self.variants or self.agent is not None:
                 raise ValueError("a preset adds only options")
             for name in set(self.options) & set(properties):
                 check_option(name, properties[name], self.options[name])
@@ -424,30 +454,28 @@ class PatternBody(_Model):
 
 
 #: model -> {envelope version it was introduced in -> its field names}: merged into the envelope
-#: table of ``executable`` (the pattern kind is part of format 1.0, which reserved it).
+#: table of ``executable``.
 PATTERN_FIELD_VERSIONS: dict[str, dict[str, str]] = {
-    "PatternBody": {"1.0": "fsm extends options_schema options variants run"},
-    "RunBlock": {
-        "1.0": (
-            "agent_type answer_keys success_keys evidence_keys judged run_output_keys "
-            "context_seed step_budget seconds_exempt"
+    "GraphBody": {"2.0": "fsm extends options_schema options variants agent strategy"},
+    "AgentBlock": {
+        "2.0": (
+            "answer_keys success_keys evidence_keys judged context_seed step_budget"
         )
     },
-    "OptionsSchema": {"1.0": "type properties"},
+    "StrategyDecl": {"2.0": "aliases results solution_key"},
+    "OptionsSchema": {"2.0": "type properties"},
     "OptionSpec": {
-        "1.0": "type items minimum maximum maxLength maxItems enum description"
+        "2.0": "type items minimum maximum maxLength maxItems enum description"
     },
-    "ItemSpec": {"1.0": "type properties minimum maximum maxLength enum"},
-    "PropertySpec": {"1.0": "type minimum maximum maxLength enum"},
+    "ItemSpec": {"2.0": "type properties minimum maximum maxLength enum"},
+    "PropertySpec": {"2.0": "type minimum maximum maxLength enum"},
 }
 
 
 # ---- options, variants ----- ---------------------------------------------------------------
 
 
-def resolve_options(
-    body: PatternBody, given: Mapping[str, Any] | None
-) -> dict[str, Any]:
+def resolve_options(body: GraphBody, given: Mapping[str, Any] | None) -> dict[str, Any]:
     """Every option of *body*, in schema order: given value, else default, each validated.
 
     Raises ``PatternBodyError`` for an option that is not declared, an invalid value and an
@@ -474,7 +502,7 @@ def resolve_options(
     return out
 
 
-def apply_variants(body: PatternBody, selected: Sequence[str]) -> dict[str, Any]:
+def apply_variants(body: GraphBody, selected: Sequence[str]) -> dict[str, Any]:
     """The FSM of *body* with the *selected* variants applied in declaration order.
 
     One ``apply_json_patch`` per variant. Returns ``body.fsm`` itself when nothing is selected

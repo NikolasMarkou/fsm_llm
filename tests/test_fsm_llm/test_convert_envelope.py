@@ -33,18 +33,12 @@ _RETIRED = "$" + "hole"
 _EXPRESSION = '{"$": {"var": "options.%s"}}'
 
 
-def _label(converted: dict[str, Any]) -> str:
-    """The label rule of a 2.0 document: by the keys the body and the metadata carry."""
-    body = converted["body"]
-    if "initial_step_id" in body:
-        return "workflow"
-    if {"extends", "options_schema", "variants", "agent"} & set(body):
-        return "pattern"
-    if "strategy" in body:
-        return "strategy"
-    if "provenance" in converted.get("metadata", {}):
-        return "procedure"
-    return "fsm"
+def _as_1x(document: dict[str, Any]) -> dict[str, Any]:
+    """A corpus envelope as format 1.x wrote it: a ``kind`` and no ``schema_version``."""
+    body = document["body"]
+    kind = "strategy" if "strategy" in body else "fsm"
+    old = {k: v for k, v in document.items() if k != "schema_version"}
+    return {**old, "kind": "workflow" if "initial_step_id" in body else kind}
 
 
 def _doc(kind: str = "fsm", body: Any = None, **header: Any) -> dict[str, Any]:
@@ -86,7 +80,7 @@ def _checked(document: dict[str, Any]) -> dict[str, Any]:
     assert json.dumps(converted["body"].get("fsm")) == json.dumps(
         document["body"].get("fsm")
     )
-    assert _label(converted) == adapter_label(document)
+    assert adapter_label(converted) == adapter_label(document)
     return converted
 
 
@@ -122,9 +116,9 @@ class TestTheDocumentsOfTheRepository:
     def test_every_corpus_envelope(self):
         cases = corpus.fsm_cases()
         for case, raw in cases.items():
-            _check_real(corpus.wrap(case, raw))
+            _check_real(_as_1x(corpus.wrap(case, raw)))
         for document in corpus.workflow_documents().values():
-            _check_real(document)
+            _check_real(_as_1x(document))
         assert cases
 
 
@@ -192,7 +186,8 @@ class TestTheMoves:
         [
             ({}, {}),
             ({"variants": {}, "options_schema": {}}, {}),
-            ({"options_schema": {"properties": {}}}, None),
+            ({"options_schema": {"properties": {}}}, {}),
+            ({"options_schema": {"properties": {"n": {}}}}, None),
             ({"variants": {"v": []}}, None),
         ],
     )

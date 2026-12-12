@@ -277,7 +277,7 @@ def _agent_row(pattern: str, work_dir: Path) -> dict[str, Any]:
 
 
 def _executable_row(work_dir: Path) -> dict[str, Any]:
-    from fsm_llm.core.definitions.executable import parse_executable
+    from fsm_llm.core.verify.executable import read_envelope as parse_executable
     from fsm_llm.engine.context import RunContext
     from fsm_llm.engine.executables import ExecutableRegistry
     from fsm_llm.workflows.executable import workflow_adapter

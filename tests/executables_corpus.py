@@ -299,10 +299,9 @@ def wrap(case: str, raw: dict[str, Any] | None = None) -> dict[str, Any]:
     ``raw`` is the case's FSM dict when the caller already built it (``fsm_cases()``
     builds all of them); omitted, it is built here.
 
-    ``agents/*`` are ``fsm`` documents (the ``pattern`` kind arrives with E4.2); a
-    ``reasoning/*`` case that is one of the nine strategies (``STRATEGY_ORDER``) is a
-    ``strategy`` document carrying its aliases, results and solution key, read from
-    ``reasoning/strategies/<name>.json``. The header comes from the case:
+    ``agents/*`` are plain FSM documents; a ``reasoning/*`` case that is one of the nine
+    strategies (``STRATEGY_ORDER``) declares ``body.strategy`` (aliases, results and solution
+    key, read from ``reasoning/strategies/<name>.json``). The header comes from the case:
     ``id`` is the case name, ``name`` and ``description`` those of the FSM,
     ``requires.tools`` the tool names its completion states declare, ``capabilities``
     ``tools`` (some tool is declared), ``hitl`` (a state names an approval) and
@@ -329,7 +328,7 @@ def wrap(case: str, raw: dict[str, Any] | None = None) -> dict[str, Any]:
         }
     return {
         "schema": "fsm-llm/executable",
-        "kind": "strategy" if spec else "fsm",
+        "schema_version": "2.0",
         "id": case,
         "name": raw["name"],
         "description": raw["description"],
@@ -396,7 +395,7 @@ def workflow_documents() -> dict[str, dict[str, Any]]:
         )
         documents[definition.workflow_id] = {
             "schema": "fsm-llm/executable",
-            "kind": "workflow",
+            "schema_version": "2.0",
             "id": definition.workflow_id,
             "name": definition.name,
             "description": definition.description,

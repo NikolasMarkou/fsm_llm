@@ -23,7 +23,7 @@ from fsm_llm.agents.pattern_files import load_document, load_envelope
 from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.core.definitions import AgentError, FSMDefinition
 from fsm_llm.core.definitions.executable import InstantiationError
-from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.core.verify.executable import load_executable, read_envelope
 from fsm_llm.engine.executables.namespaces import namespace_resolver
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run, tool_calls
@@ -327,7 +327,7 @@ class TestTheGate:
 
                 assert result.success and len(gate.seen) == n
                 assert model.counts["chain_step_result"] == n
-                assert load_envelope("prompt_chain").body.run.step_budget == 2
+                assert load_envelope("prompt_chain").graph.agent_block.step_budget == 2
                 # three core steps per gated chain step (the step, then the gate decides and leaves)
                 assert (
                     _agent([_step(i) for i in range(n)])._step_ceiling(3 * n) >= 3 * n
@@ -540,14 +540,12 @@ class TestTheFileAndItsDefaults:
 
     def test_a_preset_with_its_own_steps_is_drawn_and_run_with_them(self):
         from fsm_llm.agents.executables import pattern_adapter
-        from fsm_llm.core.definitions.executable import PatternEnvelope
 
         steps = chain_options([_step(i) for i in range(3)])["steps"]
         base = load_document("prompt_chain")
         body = {**base["body"], "options": {**base["body"]["options"], "steps": steps}}
-        envelope = PatternEnvelope.model_validate(
-            {**base, "id": "user.chain3", "body": body}
-        )
+        del body["run"]["agent_type"]  # the shipped file names itself
+        envelope = read_envelope({**base, "id": "user.chain3", "body": body})
 
         drawn = pattern_adapter(envelope).preview_definition()
         result = Agent(envelope, model="mock-model", llm_interface=_Model()).run(

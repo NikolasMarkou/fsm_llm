@@ -299,7 +299,7 @@ class WorkflowBody(_Model):
 
 
 #: model -> {envelope version it was introduced in -> its field names}: merged into the envelope
-#: table of ``executable`` (the workflow kind is part of format 1.0, which reserved it).
+#: table of ``executable``.
 WORKFLOW_FIELD_VERSIONS: dict[str, dict[str, str]] = {
-    "WorkflowBody": {"1.0": "initial_step_id steps"},
+    "WorkflowBody": {"2.0": "initial_step_id steps"},
 }
