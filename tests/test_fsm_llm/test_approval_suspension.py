@@ -32,7 +32,7 @@ from fsm_llm import API
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.engine.api.primitive_approval import call_digest
 from fsm_llm.engine.context import CancelToken, RunCancelledError, RunContext
-from fsm_llm.engine.executables import ExecutableRegistry, FsmBodyExecutable
+from fsm_llm.engine.executables import ExecutableRegistry, GraphExecutable
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
@@ -401,7 +401,7 @@ class TestTheApproverCanTellCallsApart:
 # ---- a restart asks again ---------------------------------------------------------------------
 
 
-def _exe(approver: Any) -> FsmBodyExecutable:
+def _exe(approver: Any) -> GraphExecutable:
     return seam._executable(seam._flagged_call_body(), tools=True, approver=approver)
 
 
@@ -472,7 +472,7 @@ import json, sys
 from pathlib import Path
 from fsm_llm.core.codes import Reason
 from fsm_llm.engine.context import RunContext
-from fsm_llm.engine.executables import ExecutableRegistry, FsmBodyExecutable
+from fsm_llm.engine.executables import ExecutableRegistry, GraphExecutable
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM
@@ -486,7 +486,7 @@ tools = ToolRegistry()
 tools.register_function(mail, name="mail", description="mail", requires_approval=True)
 hitl = HumanInTheLoop(approval_callback=lambda request: Reason.AWAITING_APPROVAL)
 doc = json.loads((root / "doc.json").read_text("utf-8"))
-exe = FsmBodyExecutable(ExecutableRegistry().add_document(doc).envelope, approver=hitl)
+exe = GraphExecutable(ExecutableRegistry().add_document(doc).envelope, approver=hitl)
 llm = ScriptedLLM(default_response="r")
 with EventLog(root / "log") as log:
     result = exe.run({"topic": "why"}, context=RunContext(llm_interface=llm, tools=tools, event_log=log))
@@ -525,7 +525,7 @@ def test_a_child_process_waits_for_its_approver_and_this_one_asks_again(
         mail, name="mail", description="mail", requires_approval=True
     )
     yes = _Answers(True)
-    exe = FsmBodyExecutable(
+    exe = GraphExecutable(
         ExecutableRegistry().add_document(document).envelope,
         approver=yes.approver.hitl,
     )

@@ -63,7 +63,7 @@ class EventType(str, Enum):
     # by ``settle`` for a delegated ``call`` (plan baa37f40 K7.4, D-052) until delegated mode was
     # removed (plan 984b4c50 step 4); since plan 9ee64bbc step 7 (D-024) a RESUMABLE executable run
     # writes them into its own root log (``FsmInstance.arun(resumable=True)``, which
-    # ``FsmBodyExecutable.arun`` asks for when its context holds an event log), at frame 0 (they are
+    # ``GraphExecutable.arun`` asks for when its context holds an event log), at frame 0 (they are
     # ``NON_MOVING_TYPES`` of the stack fold). An older log's pair (at the top frame of a parent)
     # still reads and folds. ``executable/resolve`` is written by the ``call`` executor when a
     # target resolves (plan 3f4530d3 step 5c). Unknown types are refused on write and tolerated on

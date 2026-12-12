@@ -1,7 +1,7 @@
 """The reasoning strategies and ``reasoning.solve`` as executables (plan ace7a8c8 step 23.2, D-061).
 
 ``fsm_llm.reasoning`` registers one lazy source named ``reasoning`` in the ``executable_sources``
-namespace. Nine ``strategy`` documents run on the engine's ``FsmBodyExecutable`` (the real core,
+namespace. Nine ``strategy`` documents run on the engine's ``GraphExecutable`` (the real core,
 a scripted model, no network); ``reasoning.solve`` is the whole engine behind one code-backed
 executable. Rows hold: both identities set and independent of the problem (Principle 14), the
 handler seam for the two strategies that need it, a bounded hybrid loop, the error mapping of a
@@ -39,7 +39,7 @@ from fsm_llm.engine.executables import (
     EXECUTABLE_SOURCES,
     Executable,
     ExecutableRegistry,
-    FsmBodyExecutable,
+    GraphExecutable,
 )
 from fsm_llm.llm import ModelNotConfiguredError
 from fsm_llm.reasoning import ReasoningExecutionError, solve
@@ -118,7 +118,7 @@ class TestTheSource:
             with subtests.test(name=name):
                 exe = _registry().get(strategy_id(name))
                 spec = strategy_facts(name)
-                assert isinstance(exe, FsmBodyExecutable)
+                assert isinstance(exe, GraphExecutable)
                 assert Capability.STRATEGY in exe.capabilities
                 decl = exe.envelope.body.strategy  # type: ignore[union-attr]
                 assert (list(decl.aliases), decl.results, decl.solution_key) == (
@@ -135,7 +135,7 @@ class TestTheSource:
         registry = _registry()
         for name in STRATEGY_ORDER:
             exe = registry.get(strategy_id(name))
-            assert isinstance(exe, FsmBodyExecutable)
+            assert isinstance(exe, GraphExecutable)
             if name == "simple_calculator":
                 assert exe.requires.tools == ["reasoning_calculate"]
                 assert [t.name for t in exe.tools.list_tools()] == exe.requires.tools
@@ -213,11 +213,11 @@ class TestStrategiesRunStandalone:
 
     def test_a_calculator_with_no_primitive_says_so_and_computes_nothing(self) -> None:
         exe = _registry().get("reasoning.simple_calculator")
-        assert isinstance(exe, FsmBodyExecutable)
+        assert isinstance(exe, GraphExecutable)
         context = RunContext(
             llm_interface=_llm("simple_calculator"), registry=ExecutableRegistry()
         )
-        result = FsmBodyExecutable(exe.envelope).run(INPUTS, context=context)
+        result = GraphExecutable(exe.envelope).run(INPUTS, context=context)
         assert result.status is Status.OK
         assert result.outputs == {
             "calculation_error_details": "the calculator did not run"
@@ -272,7 +272,7 @@ class TestTheHybridLoopIsBounded:
     def test_the_body_alone_bounds_the_loop(self) -> None:
         """No code binding at all: the same steps as the registered strategy."""
         exe = _registry().get("reasoning.hybrid")
-        assert isinstance(exe, FsmBodyExecutable)
+        assert isinstance(exe, GraphExecutable)
         runs = [
             e.run(
                 INPUTS,
@@ -280,7 +280,7 @@ class TestTheHybridLoopIsBounded:
                     llm_interface=_llm("hybrid", needs_refinement=True), max_steps=25
                 ),
             )
-            for e in (exe, FsmBodyExecutable(exe.envelope))
+            for e in (exe, GraphExecutable(exe.envelope))
         ]
         assert [r.status for r in runs] == [Status.OK, Status.OK]
         assert runs[0].detail["steps"] == runs[1].detail["steps"] == 16

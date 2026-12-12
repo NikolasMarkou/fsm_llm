@@ -4,7 +4,7 @@
 ``API.detach`` lets go of a conversation without ending it: no END handler, nothing written (no
 ``stack/pop``, no ``turn/end``), the writer released, so another ``EventLog`` on the directory (or
 another process) takes the lock and ``API.resume`` folds the same stack the live API showed. A
-RESUMABLE FSM-body run (``FsmBodyExecutable.arun`` with an event log in its context) writes
+RESUMABLE FSM-body run (``GraphExecutable.arun`` with an event log in its context) writes
 ``run/start`` after its start and is HELD from then on: a suspension on a log that stores values
 is ``running`` with its handle and the conversation is detached; every other way out writes
 ``run/end`` and ends it. ``Executable.resume`` takes an open run back from its log (another
@@ -40,7 +40,7 @@ from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.engine.executables import (
     Executable,
     ExecutableRegistry,
-    FsmBodyExecutable,
+    GraphExecutable,
 )
 from fsm_llm.engine.executables import run_outcome as run_outcome_module
 from fsm_llm.runtime import EventLog, LogWriteError, canonical_json
@@ -66,13 +66,13 @@ _BOUND = 20  # seconds: a wait that would hang fails instead
 # ---- fixtures ---------------------------------------------------------------------------------
 
 
-def _executable(fsm: dict[str, Any] | None = None, **kw: Any) -> FsmBodyExecutable:
+def _executable(fsm: dict[str, Any] | None = None, **kw: Any) -> GraphExecutable:
     """The ``_needs_user`` body by default: it leaves ``ask`` only when a ``name`` was given."""
     kw.setdefault("outputs", ())
     exe = ExecutableRegistry().add_document(
         _doc(fsm=fsm if fsm is not None else _needs_user(), **kw)
     )
-    assert isinstance(exe, FsmBodyExecutable)
+    assert isinstance(exe, GraphExecutable)
     return exe
 
 
@@ -652,8 +652,8 @@ def test_the_copy_of_the_record_is_what_the_log_holds(tmp_path: Path) -> None:
 
 
 def _suspend(
-    path: Path, exe: FsmBodyExecutable | None = None
-) -> tuple[FsmBodyExecutable, str]:
+    path: Path, exe: GraphExecutable | None = None
+) -> tuple[GraphExecutable, str]:
     """A resumable run of the ``_needs_user`` body that suspended on the log at *path*; the log
     object is closed after the run, as a process that exits closes it."""
     exe = exe if exe is not None else _executable(outputs=("name",))

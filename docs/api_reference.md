@@ -818,7 +818,7 @@ envelope, result = load_executable(data, variables=None, resolver=None, origin="
 from fsm_llm.engine.context import CancelToken, RunBudget, RunCancelledError, RunContext
 from fsm_llm.engine.executables import (
     EXECUTABLE_KINDS, EXECUTABLE_SOURCES, CodeBackedExecutable, ExecutableRegistry,
-    FsmBodyExecutable, adapter_for,
+    GraphExecutable, adapter_for,
 )
 
 context = RunContext(llm_interface=None, llm_factory=None, event_log=None, max_steps=None,
@@ -830,7 +830,7 @@ hook = context.step_hook()                                      # a fresh before
 context.raise_if_stopped()                                      # what the next hook call would raise, charging nothing
 context.budget_spent(); context.last_refusal(); context.ledger_detail()   # facts of the shared ledger
 
-executable = FsmBodyExecutable(envelope, *, tools=None, pins=None)  # kinds fsm, strategy, procedure
+executable = GraphExecutable(envelope, *, tools=None, pins=None)  # kinds fsm, strategy, procedure
 instance = executable.instantiate(options=None, variables={"company": "Acme"})
 result = instance.run(inputs, context=context)                  # a RunResult; arun is the one body
 result = executable.run(inputs, context=context)                # default instance, no variables

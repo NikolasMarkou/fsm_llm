@@ -10,7 +10,7 @@ built-ins through the ``executable_sources`` namespace. The tool mount (``ToolEx
 keeps its pinned module set.
 """
 
-from .adapters import FsmBodyExecutable, FsmInstance
+from .adapters import FsmInstance, GraphExecutable
 from .aliases import AliasSpec, is_template_identity, make_alias, pick_route
 from .code_backed import CodeBackedExecutable, CodeBackedInstance
 from .namespaces import EXECUTABLE_KINDS, EXECUTABLE_SOURCES, adapter_for
@@ -50,8 +50,8 @@ __all__ = [
     "ExecutableKindError",
     "ExecutableNotFoundError",
     "ExecutableRegistry",
-    "FsmBodyExecutable",
     "FsmInstance",
+    "GraphExecutable",
     "Instance",
     "ReloadReport",
     "Resolution",

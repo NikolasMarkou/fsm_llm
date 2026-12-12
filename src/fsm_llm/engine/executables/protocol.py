@@ -1,7 +1,7 @@
 """The executable protocol and its errors.
 
 An *executable* is anything that can be run by id under a ``RunContext``: an FSM-body document
-(``fsm``, ``strategy``, ``procedure`` kinds, served by ``FsmBodyExecutable``) or code
+(``fsm``, ``strategy``, ``procedure`` kinds, served by ``GraphExecutable``) or code
 (``CodeBackedExecutable`` and the adapters of other packages). This module holds the two
 Protocols, the errors, one default and the two checks every adapter makes before a run
 (``check_input_keys``, ``require_callables``).
@@ -21,7 +21,7 @@ Interface contract:
 - ``Executable.resume(handle, *, context=None, message=None)`` (a sync name) and ``aresume`` (the
   one body) continue an OPEN run of the executable (``running`` and detached, or killed before its
   ``run/end``) from the event log of *context*; *message* is one user message for it. Only an
-  FSM-body executable holds a continuation (``FsmBodyExecutable``, plan 9ee64bbc step 7, D-005,
+  FSM-body executable holds a continuation (``GraphExecutable``, plan 9ee64bbc step 7, D-005,
   D-026); every other kind raises ``refuse_resume``'s ``ExecutableError`` before any model call.
 - Errors, all ``ExecutableError`` (``FSMError``, the root of ``core.definitions.executable``):
   ``ExecutableNotFoundError`` (no such id or version), ``ExecutableCollisionError`` (a duplicate

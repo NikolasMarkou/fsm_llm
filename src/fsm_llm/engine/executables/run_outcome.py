@@ -65,7 +65,7 @@ from fsm_llm.runtime import EventLog, LogLockedError
 from fsm_llm.runtime.checkpoint import run_marks
 
 if TYPE_CHECKING:
-    from .adapters import FinishSeam, FsmBodyExecutable, FsmInstance
+    from .adapters import FinishSeam, FsmInstance, GraphExecutable
 
 __all__ = [
     "RunHeldError",
@@ -88,7 +88,7 @@ class RunOutcomeMixin:
 
     if TYPE_CHECKING:
         # Provided by ``FsmInstance`` (declared for mypy only).
-        executable: FsmBodyExecutable
+        executable: GraphExecutable
         instance_identity: str
 
     def _outcome(
@@ -315,7 +315,7 @@ def open_run(log: EventLog, handle: str, target: str) -> tuple[dict[str, Any], A
 # Runner's `notify`, `publish` and `load`) never writes `run/end`. Do NOT compare the template
 # identity here, and do NOT close a run from `load` or a broadcast (a deploy would destroy the runs).
 async def taken(
-    executable: FsmBodyExecutable, log: EventLog, handle: str, *, close: bool = True
+    executable: GraphExecutable, log: EventLog, handle: str, *, close: bool = True
 ) -> FsmInstance | RunResult:
     """The instance of the OPEN run *handle*, or its ``failed/run_lost`` (the module docstring)."""
     start, record = await aoffload(open_run, log, handle, executable.id)

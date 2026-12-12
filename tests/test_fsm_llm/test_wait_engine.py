@@ -25,7 +25,7 @@ from fsm_llm import API
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.engine.context import RunBudget, RunCancelledError, RunContext
-from fsm_llm.engine.executables import ExecutableRegistry, FsmBodyExecutable
+from fsm_llm.engine.executables import ExecutableRegistry, GraphExecutable
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
 from fsm_llm.testing import ScriptedLLM
@@ -494,11 +494,11 @@ class TestSettleWaitWritesOnlyAtTheIdleTop:
         assert len(_inbox(api, cid)) == 1
 
 
-def _executable(fsm: dict[str, Any]) -> FsmBodyExecutable:
+def _executable(fsm: dict[str, Any]) -> GraphExecutable:
     exe = ExecutableRegistry().add_document(
         _doc(fsm=fsm, inputs=(), outputs=("receipt",))
     )
-    assert isinstance(exe, FsmBodyExecutable)
+    assert isinstance(exe, GraphExecutable)
     return exe
 
 

@@ -31,7 +31,7 @@ Interface contract:
   A pattern runs through ``Agent``. A graph template runs through
   ``GraphAgent``: its options derived from the tools (``agents.pattern_tools.tool_options``) and the
   config, its text variables the ones the pattern path computes (``think_instructions``,
-  ``context_names``, ``tool_names``), an ``FsmBodyExecutable`` machinery built with ``approver=``, run on
+  ``context_names``, ``tool_names``), a ``GraphExecutable`` machinery built with ``approver=``, run on
   ``RunContext(llm_interface=, tools=)``. Both return the
   same shape, so one row compares both paths. ``run_graph_case`` returns ``{"requests", "outcome"}`` of
   ``run_case``. Failure mode: a run that raises is recorded as ``{"raised": <type name>}``; a pattern
@@ -388,7 +388,7 @@ def _graph_tool_calls(observations: Any) -> list[Any]:
 
 
 class GraphAgent:
-    """A graph template run through ``FsmBodyExecutable`` machinery (the graph twin of ``Agent``).
+    """A graph template run through ``GraphExecutable`` machinery (the graph twin of ``Agent``).
 
     Interface contract: ``GraphAgent(path, *, tools, approver, model, config, variants=())``; ``run(task)``
     returns a ``RunResult`` (its ``detail`` holds the derived ``stop_reason`` and ``trace``) and never keeps state between runs (a fresh instance per run). The document is
@@ -415,7 +415,7 @@ class GraphAgent:
         from fsm_llm.engine.executables.namespaces import namespace_resolver
 
         document = json.loads(path.read_text(encoding="utf-8"))
-        # This harness runs the template as a plain FSM body (``FsmBodyExecutable``), where the graph's
+        # This harness runs the template as a plain FSM body (``GraphExecutable``), where the graph's
         # keys are CALLER inputs and its record is a declared output. The shipped file declares the
         # caller's contract (``task`` alone: ``Agent`` seeds ``agent_trace`` itself and the answer
         # is the run result), so the harness widens the contract of its own copy.
@@ -486,10 +486,10 @@ class GraphAgent:
     ) -> RunResult:
         from fsm_llm.core.definitions.executable_instance import definition_digest
         from fsm_llm.engine.context import RunContext
-        from fsm_llm.engine.executables.adapters import FsmBodyExecutable, FsmInstance
+        from fsm_llm.engine.executables.adapters import FsmInstance, GraphExecutable
 
         definition, record = self.definition(task)
-        executable = FsmBodyExecutable(self.envelope, approver=self.approver)
+        executable = GraphExecutable(self.envelope, approver=self.approver)
         instance = FsmInstance(
             executable, definition, record, definition_digest(definition)
         )

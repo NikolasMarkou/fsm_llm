@@ -38,8 +38,8 @@ from fsm_llm.engine.executables import (
     ExecutableEvictedError,
     ExecutableNotFoundError,
     ExecutableRegistry,
-    FsmBodyExecutable,
     FsmInstance,
+    GraphExecutable,
     is_template_identity,
     make_alias,
     pick_route,
@@ -696,7 +696,7 @@ class TestRetention:
     def test_a_registry_built_adapter_pins_through_the_registry(self) -> None:
         registry = ExecutableRegistry()
         exe = registry.add_document(_doc())
-        assert isinstance(exe, FsmBodyExecutable) and exe.pins is registry
+        assert isinstance(exe, GraphExecutable) and exe.pins is registry
 
 
 class TestRebuild:

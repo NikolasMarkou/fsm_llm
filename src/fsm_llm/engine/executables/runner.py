@@ -53,7 +53,7 @@ from fsm_llm.logging import logger
 from fsm_llm.runtime import EventLog, LogLockedError
 from fsm_llm.runtime.checkpoint import run_marks
 
-from .adapters import FsmBodyExecutable
+from .adapters import GraphExecutable
 from .protocol import Executable, ExecutableEvictedError, refuse_resume
 from .registry import ExecutableRegistry
 from .run_outcome import RunHeldError, _release, has_ended, held, taken
@@ -342,7 +342,7 @@ class Runner:
         leaves the run open), then ``API.resume`` (``held`` for a lock held elsewhere); detached and
         closed on every path."""
         executable = self._executable(run)
-        if not isinstance(executable, FsmBodyExecutable):
+        if not isinstance(executable, GraphExecutable):
             refuse_resume(run.target, executable.kind)
         instance = await taken(executable, self._log, handle, close=False)
         if isinstance(instance, RunResult):

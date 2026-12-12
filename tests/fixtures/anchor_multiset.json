@@ -2592,7 +2592,7 @@
     },
     {
       "delta": 1,
-      "reason": "step 7 plan 9ee64bbc D-026: one new anchor token in engine/executables/adapters.py (FsmBodyExecutable.aresume, the rules of a resume leg); the manifest gets one line",
+      "reason": "step 7 plan 9ee64bbc D-026: one new anchor token in engine/executables/adapters.py (GraphExecutable.aresume, the rules of a resume leg); the manifest gets one line",
       "token": "plan-2026-12-11T071623-9ee64bbc/D-026"
     },
     {

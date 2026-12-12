@@ -142,7 +142,7 @@ from fsm_llm.core.definitions.executable import ExecutableEnvelope, adapter_labe
 from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunContext
-from fsm_llm.engine.executables.adapters import FsmBodyExecutable, FsmInstance
+from fsm_llm.engine.executables.adapters import FsmInstance, GraphExecutable
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.logging import logger
 from fsm_llm.policy import HumanInTheLoop
@@ -534,7 +534,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         # once: the registry and the catalog the run's `API` is given are one pair
         graph_kwargs = graph_api_kwargs(self)
         instance = FsmInstance(
-            FsmBodyExecutable(
+            GraphExecutable(
                 envelope,
                 approver=graph_kwargs.get("approver"),
                 roles=graph_kwargs.get("roles", self._api_kwargs.get("roles")),

@@ -1,7 +1,7 @@
 """The reasoning strategies and ``reasoning.solve`` as executables (roadmap E2.4).
 
 ``builtin_executables()`` returns ten executables, each a document of ``reasoning/strategies/``:
-the nine strategies (ids ``reasoning.<name>``) run by the engine's ``FsmBodyExecutable``, and
+the nine strategies (ids ``reasoning.<name>``) run by the engine's ``GraphExecutable``, and
 ``reasoning.solve``, the orchestrator document, run by ``solving.asolve``. ``strategy_registry()``
 is a registry of the nine strategies alone: what a solve chooses from. ``fsm_llm.reasoning``
 registers ``builtin_executables`` as the ``reasoning`` source of the ``executable_sources``
@@ -41,7 +41,7 @@ from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import Executable, ExecutableRegistry
-from fsm_llm.engine.executables.adapters import FsmBodyExecutable, FsmInstance
+from fsm_llm.engine.executables.adapters import FsmInstance, GraphExecutable
 from fsm_llm.engine.executables.protocol import check_input_keys, refuse_resume
 
 from .constants import SOLVE_ID, ContextKeys
@@ -68,9 +68,9 @@ def _envelope(name: str) -> Any:
     return envelope
 
 
-def _strategy_executable(name: str) -> FsmBodyExecutable:
+def _strategy_executable(name: str) -> GraphExecutable:
     envelope = _envelope(name)
-    return FsmBodyExecutable(
+    return GraphExecutable(
         envelope, tools=private_primitives() if envelope.requires.tools else None
     )
 
@@ -142,7 +142,7 @@ class _SolveRun(FsmInstance):
         )
 
 
-class _SolveDocument(FsmBodyExecutable):
+class _SolveDocument(GraphExecutable):
     """``reasoning.solve``: the orchestrator document, run by ``asolve``, never resumable."""
 
     async def arun(
@@ -181,7 +181,7 @@ class _SolveDocument(FsmBodyExecutable):
         return _SolveRun(self, run.definition, run.record, run.instance_identity)
 
 
-def builtin_executables() -> list[FsmBodyExecutable]:
+def builtin_executables() -> list[GraphExecutable]:
     """The nine strategies in ``STRATEGY_ORDER``, then ``reasoning.solve``."""
     envelope = _envelope("orchestrator")
     return [
@@ -204,7 +204,7 @@ def strategy_registry() -> ExecutableRegistry:
 
 def strategy_builtins() -> list[Executable]:
     """The nine built-in strategy executables in ``STRATEGY_ORDER`` (new objects on every call)."""
-    # FsmBodyExecutable satisfies the Executable protocol (its attributes are read-only)
+    # GraphExecutable satisfies the Executable protocol (its attributes are read-only)
     return [cast("Executable", _strategy_executable(n)) for n in STRATEGY_ORDER]
 
 

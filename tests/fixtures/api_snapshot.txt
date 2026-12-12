@@ -877,7 +877,11 @@ fsm_llm.engine.executables.ExecutableRegistry class
   def set_alias(self, name: str, routes: Mapping[str, float], *, target: str | None = None) -> None
   def source_of(self, id: str) -> str | None
   def unpin(self, executable: Executable) -> None
-fsm_llm.engine.executables.FsmBodyExecutable class
+fsm_llm.engine.executables.FsmInstance class
+  def __init__(self, executable: GraphExecutable, definition: FSMDefinition, record: Mapping[str, Any], instance_identity: str) -> None
+  def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None, seed: Mapping[str, Any] | None = None, setup: SetupSeam | None = None, finish: FinishSeam | None = None, seconds_exempt_states: Collection[str] = (), resumable: bool = False) -> RunResult
+  def run(self, inputs: Mapping[str, Any], *, context: RunContext | None = None, seed: Mapping[str, Any] | None = None, setup: SetupSeam | None = None, finish: FinishSeam | None = None, seconds_exempt_states: Collection[str] = (), resumable: bool = False) -> RunResult
+fsm_llm.engine.executables.GraphExecutable class
   def __init__(self, envelope: ExecutableEnvelope, *, tools: Any = None, pins: PinSink | None = None, approver: Any = None, roles: Any = None) -> None
   def aresume(self, handle: str, *, context: RunContext | None = None, message: str | None = None) -> RunResult
   def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None) -> RunResult
@@ -892,10 +896,6 @@ fsm_llm.engine.executables.FsmBodyExecutable class
   def resume(self, handle: str, *, context: RunContext | None = None, message: str | None = None) -> RunResult
   def run(self, inputs: Mapping[str, Any], *, context: RunContext | None = None) -> RunResult
   property version
-fsm_llm.engine.executables.FsmInstance class
-  def __init__(self, executable: FsmBodyExecutable, definition: FSMDefinition, record: Mapping[str, Any], instance_identity: str) -> None
-  def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None, seed: Mapping[str, Any] | None = None, setup: SetupSeam | None = None, finish: FinishSeam | None = None, seconds_exempt_states: Collection[str] = (), resumable: bool = False) -> RunResult
-  def run(self, inputs: Mapping[str, Any], *, context: RunContext | None = None, seed: Mapping[str, Any] | None = None, setup: SetupSeam | None = None, finish: FinishSeam | None = None, seconds_exempt_states: Collection[str] = (), resumable: bool = False) -> RunResult
 fsm_llm.engine.executables.Instance class(Protocol)
   def __init__(self, *args, **kwargs)
   def arun(self, inputs: Mapping[str, Any], *, context: RunContext | None = None) -> RunResult

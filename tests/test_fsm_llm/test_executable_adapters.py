@@ -37,8 +37,8 @@ from fsm_llm.engine.executables import (
     EXECUTABLE_KINDS,
     ExecutableKindError,
     ExecutableRegistry,
-    FsmBodyExecutable,
     FsmInstance,
+    GraphExecutable,
     adapter_for,
 )
 from fsm_llm.engine.executables import adapters as adapters_module
@@ -131,9 +131,9 @@ def _doc(
     }
 
 
-def _executable(**kw: Any) -> FsmBodyExecutable:
+def _executable(**kw: Any) -> GraphExecutable:
     exe = ExecutableRegistry().add_document(_doc(**kw))
-    assert isinstance(exe, FsmBodyExecutable)
+    assert isinstance(exe, GraphExecutable)
     return exe
 
 
@@ -815,7 +815,7 @@ class TestTheSyncName:
         assert threading.active_count() == before
         assert llm.threads == {threading.current_thread().name}
 
-    @pytest.mark.parametrize("owner", [FsmBodyExecutable, FsmInstance])
+    @pytest.mark.parametrize("owner", [GraphExecutable, FsmInstance])
     def test_run_is_a_docstring_and_one_run_sync_statement(self, owner: type) -> None:
         tree = ast.parse(textwrap.dedent(inspect.getsource(owner.run)))
         body = tree.body[0].body  # type: ignore[attr-defined]
@@ -887,7 +887,7 @@ class TestInstancePinsLog:
         self, outcome: str
     ) -> None:
         pins = _Pins()
-        exe = FsmBodyExecutable(
+        exe = GraphExecutable(
             parse_executable(_doc(fsm=_long_fsm(), outputs=())), pins=pins
         )
         if outcome == "bug":
@@ -1275,7 +1275,7 @@ class TestKindsNamespace:
         }
         assert len({id(f) for f in names.values()}) == 3
         envelope = parse_executable(_doc("strategy"))
-        assert isinstance(adapter_for("strategy")(envelope), FsmBodyExecutable)
+        assert isinstance(adapter_for("strategy")(envelope), GraphExecutable)
 
     def test_a_kind_with_no_adapter_raises_a_named_error(self) -> None:
         from fsm_llm.core.names import NameRegistry

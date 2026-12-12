@@ -36,7 +36,7 @@ Interface contract:
   tool registered after construction is found), ``subset(names)`` is a new ``ToolTargets``
   over ``tools.subset``.
 - ``with_private_tools(private, resolver, tools) -> ToolSource | None``: the source of a run
-  whose CODE owns private primitives (``FsmBodyExecutable(tools=)``, the reasoning host).
+  whose CODE owns private primitives (``GraphExecutable(tools=)``, the reasoning host).
   ``private`` ``None`` returns *tools* unchanged. Else the shared side is
   ``tool_source(resolver, tools)``, and the result answers each private name from *private* and
   every other name from the shared side (``private`` itself when there is none); a call goes to

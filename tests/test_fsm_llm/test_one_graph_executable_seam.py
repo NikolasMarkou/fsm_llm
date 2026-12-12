@@ -1,15 +1,15 @@
-"""The three seams a graph run needs from ``FsmBodyExecutable``.
+"""The three seams a graph run needs from ``GraphExecutable``.
 
 A pattern written as a plain graph (no handler, no hook) runs through the executable adapter, so the
 adapter has to carry three things the handler path got from the code around it:
 
-- ``FsmBodyExecutable(approver=)``: the host's ``HumanInTheLoop`` reaches the run's own ``API``, so a
+- ``GraphExecutable(approver=)``: the host's ``HumanInTheLoop`` reaches the run's own ``API``, so a
   ``call`` state that applies a flagged tool asks it. It is host authority bound to the EXECUTABLE:
   never a field of ``RunContext`` (a context carries no approver and no grant, pinned by
   ``test_run_context_adoption.py`` and ``test_one_graph_hitl.py``) and never read from the document.
 - the ``result`` of the terminal state (``State.result``) is the ``status`` and ``reason`` of the
   ``RunResult``; a terminal state that declares none still reports ``ok``.
-- ``FsmBodyExecutable(tools=)``: the PRIVATE primitives of the executable (what a handler did before),
+- ``GraphExecutable(tools=)``: the PRIVATE primitives of the executable (what a handler did before),
   bound by code at registration and never by the document, served to the run's ``API`` beside the
   tools of the context. A name that exists on both sides is a ``NameCollisionError``, and a tool
   registered later under a private name never takes its place.
@@ -29,7 +29,7 @@ from fsm_llm.core.definitions.executable import (
 from fsm_llm.core.names import NameCollisionError
 from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.context import RunContext
-from fsm_llm.engine.executables.adapters import FsmBodyExecutable
+from fsm_llm.engine.executables.adapters import GraphExecutable
 from fsm_llm.engine.executables.registry import ExecutableRegistry
 from fsm_llm.engine.kinds.primitives import with_private_tools
 from fsm_llm.testing import ScriptedLLM
@@ -53,11 +53,11 @@ def _envelope(fsm: dict[str, Any], *, tools: bool = False) -> dict[str, Any]:
 
 def _executable(
     fsm: dict[str, Any], *, tools: bool = False, **kwargs: Any
-) -> FsmBodyExecutable:
+) -> GraphExecutable:
     exe = ExecutableRegistry().add_document(_envelope(fsm, tools=tools))
-    assert isinstance(exe, FsmBodyExecutable)
+    assert isinstance(exe, GraphExecutable)
     if kwargs:
-        exe = FsmBodyExecutable(exe.envelope, **kwargs)
+        exe = GraphExecutable(exe.envelope, **kwargs)
     return exe
 
 
@@ -74,7 +74,7 @@ def _two_ends(result: dict[str, Any] | None) -> dict[str, Any]:
     )
 
 
-def _run(exe: FsmBodyExecutable, **context: Any):
+def _run(exe: GraphExecutable, **context: Any):
     return exe.instantiate().run(
         {"topic": "why"},
         context=RunContext(llm_interface=ScriptedLLM(default_response="r"), **context),
@@ -162,7 +162,7 @@ class TestTheApproverReachesTheRunsApi:
 
 
 # --------------------------------------------------------------
-# FsmBodyExecutable(tools=): private primitives
+# GraphExecutable(tools=): private primitives
 # --------------------------------------------------------------
 
 
@@ -217,12 +217,12 @@ def _applies(*targets: str) -> dict[str, Any]:
 
 def _applying(
     *targets: str, private: ToolRegistry | None, outputs: tuple[str, ...] | None = None
-) -> FsmBodyExecutable:
+) -> GraphExecutable:
     document = _envelope(_applies(*targets))
     document["contract"]["outputs"] = list(
         outputs if outputs is not None else (f"out_{t}" for t in targets)
     )
-    return FsmBodyExecutable(parse_executable(document), tools=private)
+    return GraphExecutable(parse_executable(document), tools=private)
 
 
 class TestPrivatePrimitives:
@@ -247,7 +247,7 @@ class TestPrivatePrimitives:
 
     def test_the_private_primitives_are_checked_when_the_executable_is_built(self):
         with pytest.raises(TypeError, match="tools"):
-            FsmBodyExecutable(
+            GraphExecutable(
                 parse_executable(_envelope(_two_ends(None))), tools=object()
             )
 

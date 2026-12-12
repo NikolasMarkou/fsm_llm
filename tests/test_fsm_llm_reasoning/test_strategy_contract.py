@@ -17,7 +17,7 @@ import pytest
 from fsm_llm.core.codes import Status
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunContext
-from fsm_llm.engine.executables import ExecutableRegistry, FsmBodyExecutable
+from fsm_llm.engine.executables import ExecutableRegistry, GraphExecutable
 from fsm_llm.reasoning.executables import builtin_executables, strategy_id
 from fsm_llm.reasoning.strategy_files import (
     STRATEGY_ORDER,
@@ -114,7 +114,7 @@ class TestTheResolverCarriesTheOutputMap:
         analytical = next(
             e for e in builtin_executables() if e.id == "reasoning.analytical"
         )
-        assert isinstance(analytical, FsmBodyExecutable)
+        assert isinstance(analytical, GraphExecutable)
         document = load_document("analytical")
         document.update(
             kind="fsm",

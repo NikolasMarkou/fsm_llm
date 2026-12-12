@@ -384,7 +384,7 @@ def _registry_with(monkeypatch: pytest.MonkeyPatch, **fsms: dict[str, Any]) -> N
     import copy
 
     from fsm_llm.core.verify.executable import load_executable
-    from fsm_llm.engine.executables import ExecutableRegistry, FsmBodyExecutable
+    from fsm_llm.engine.executables import ExecutableRegistry, GraphExecutable
     from fsm_llm.reasoning import executables
     from fsm_llm.reasoning.strategy_files import STRATEGY_ORDER, load_document
 
@@ -400,7 +400,7 @@ def _registry_with(monkeypatch: pytest.MonkeyPatch, **fsms: dict[str, Any]) -> N
             document["body"]["fsm"] = copy.deepcopy(fsms[name])
             envelope, report = load_executable(document)
             assert envelope is not None and report.is_valid, report.errors
-            registry.register(FsmBodyExecutable(envelope))
+            registry.register(GraphExecutable(envelope))
         return registry
 
     monkeypatch.setattr(executables, "strategy_registry", build)

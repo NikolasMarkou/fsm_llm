@@ -34,7 +34,7 @@ from fsm_llm.core.definitions.executable import ExecutableError
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.api.calls import settle
 from fsm_llm.engine.context import RunContext
-from fsm_llm.engine.executables import ExecutableRegistry, FsmBodyExecutable
+from fsm_llm.engine.executables import ExecutableRegistry, GraphExecutable
 from fsm_llm.runtime import (
     EventLog,
     EventType,
@@ -714,9 +714,9 @@ def _twice() -> dict[str, Any]:
     )  # fmt: skip
 
 
-def _executable(fsm: dict[str, Any], outputs: tuple[str, ...]) -> FsmBodyExecutable:
+def _executable(fsm: dict[str, Any], outputs: tuple[str, ...]) -> GraphExecutable:
     exe = ExecutableRegistry().add_document(_doc(fsm=fsm, inputs=(), outputs=outputs))
-    assert isinstance(exe, FsmBodyExecutable)
+    assert isinstance(exe, GraphExecutable)
     return exe
 
 

@@ -1,4 +1,4 @@
-"""``FsmBodyExecutable``: one adapter for the ``fsm``, ``strategy`` and ``procedure`` kinds.
+"""``GraphExecutable``: one adapter for the ``fsm``, ``strategy`` and ``procedure`` kinds.
 
 All three kinds run an ``FSMDefinition`` the same way: the adapter owns its own ``API`` and
 conversation tree, drives the body with the message-free step loop and reports a ``RunResult``
@@ -6,7 +6,7 @@ whose identity carries both digests.
 
 Interface contract:
 
-- ``FsmBodyExecutable(envelope, *, tools=None, pins=None, approver=None, roles=None)``: ``envelope`` is a parsed
+- ``GraphExecutable(envelope, *, tools=None, pins=None, approver=None, roles=None)``: ``envelope`` is a parsed
   ``ExecutableEnvelope`` with a graph body; ``tools`` are the PRIVATE primitives of the
   executable (a ``ToolRegistry``, checked by ``check_tools``): what a ``call`` state of the body
   applies and nobody else is offered. Code binds them where it builds the executable, never a
@@ -169,8 +169,8 @@ from .run_outcome import (
 )
 
 __all__ = [
-    "FsmBodyExecutable",
     "FsmInstance",
+    "GraphExecutable",
     "fsm_adapter",
     "procedure_adapter",
     "strategy_adapter",
@@ -199,7 +199,7 @@ class PinSink(Protocol):
     def unpin(self, executable: Any) -> None: ...
 
 
-class FsmBodyExecutable:
+class GraphExecutable:
     """A template: an envelope with an FSM body, served by id. See the module docstring."""
 
     def __init__(
@@ -339,7 +339,7 @@ class FsmBodyExecutable:
 class FsmInstance(RunOutcomeMixin):
     """One instantiated body: the definition, its record and its digest. Never retained."""
 
-    executable: FsmBodyExecutable
+    executable: GraphExecutable
     definition: FSMDefinition
     record: Mapping[str, Any]
     instance_identity: str
@@ -656,18 +656,16 @@ class FsmInstance(RunOutcomeMixin):
                 owner.pins.unpin(owner)
 
 
-def fsm_adapter(envelope: ExecutableEnvelope, **options: Any) -> FsmBodyExecutable:
+def fsm_adapter(envelope: ExecutableEnvelope, **options: Any) -> GraphExecutable:
     """The ``executable_kinds`` factory of the ``fsm`` kind."""
-    return FsmBodyExecutable(envelope, **options)
+    return GraphExecutable(envelope, **options)
 
 
-def strategy_adapter(envelope: ExecutableEnvelope, **options: Any) -> FsmBodyExecutable:
+def strategy_adapter(envelope: ExecutableEnvelope, **options: Any) -> GraphExecutable:
     """The ``executable_kinds`` factory of the ``strategy`` kind."""
-    return FsmBodyExecutable(envelope, **options)
+    return GraphExecutable(envelope, **options)
 
 
-def procedure_adapter(
-    envelope: ExecutableEnvelope, **options: Any
-) -> FsmBodyExecutable:
+def procedure_adapter(envelope: ExecutableEnvelope, **options: Any) -> GraphExecutable:
     """The ``executable_kinds`` factory of the ``procedure`` kind."""
-    return FsmBodyExecutable(envelope, **options)
+    return GraphExecutable(envelope, **options)
