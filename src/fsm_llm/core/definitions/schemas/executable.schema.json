@@ -177,61 +177,6 @@
       "title": "FsmEnvelope",
       "type": "object"
     },
-    "HookBinding": {
-      "additionalProperties": false,
-      "description": "One run hook of a pattern, bound by name (the seam is built later; a field here).",
-      "properties": {
-        "at": {
-          "enum": [
-            "before_run",
-            "on_iteration",
-            "after_run"
-          ],
-          "title": "At",
-          "type": "string"
-        },
-        "hook": {
-          "maxLength": 128,
-          "minLength": 1,
-          "title": "Hook",
-          "type": "string"
-        },
-        "params": {
-          "additionalProperties": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "maxProperties": 64,
-          "propertyNames": {
-            "maxLength": 128,
-            "minLength": 1
-          },
-          "title": "Params",
-          "type": "object"
-        }
-      },
-      "required": [
-        "hook",
-        "at"
-      ],
-      "title": "HookBinding",
-      "type": "object"
-    },
     "ItemSpec": {
       "additionalProperties": false,
       "description": "The entries of an ``array`` option: one scalar type and its bounds, a flat object or JSON.\n\n``type = \"object\"`` declares ``properties`` (at most ``MAX_ITEM_PROPERTIES``, scalar only, no\nnesting): an entry is an object with exactly those keys, each required (D-016). ``type =\n\"json\"`` declares nothing: an entry is any bounded nested JSON value (D-021).",
@@ -1036,14 +981,6 @@
           },
           "maxItems": 256,
           "title": "Evidence Keys",
-          "type": "array"
-        },
-        "hooks": {
-          "items": {
-            "$ref": "#/$defs/HookBinding"
-          },
-          "maxItems": 16,
-          "title": "Hooks",
           "type": "array"
         },
         "judged": {

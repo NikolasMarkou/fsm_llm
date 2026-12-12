@@ -3,9 +3,9 @@
 Plan b6b24aef shipped graph mode with four refusals the wave-two conversions cannot live with. Each is
 lifted here by a seam in agent-side code, and no operator, form, core rule or shipped byte moves:
 
-- Run hooks (D1): ``before_run``, ``after_run`` and ``on_iteration`` run in graph mode exactly as on the
-  every other pattern (``Agent.run`` is the one seam), with the ``HookContext`` of the attempt. The write guard, the V7 refusal at model origin and the error propagation are unchanged.
-  The callable refusal narrows to the host objects the file's private steps read (``memory``).
+- No handler binding (D1): a document that binds ``run.hooks`` or names ``requires.handlers`` does not
+  load, at any origin. The callable refusal narrows to the host objects the file's private steps read
+  (``memory``).
 - Text variables (D1): ``_text_variables()`` reaches the instantiation of a graph run.
 - The step ceiling (D6): ``run.step_budget`` is the STEPS PER ITERATION of a graph pattern; the ceiling is
   ``step_budget * max_iterations + GRAPH_STEP_MARGIN``; the default stays 8, the value of react.
@@ -18,11 +18,13 @@ lifted here by a seam in agent-side code, and no operator, form, core rule or sh
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+import fsm_llm
 from fsm_llm.agents import Agent, SemanticMemoryStore
 from fsm_llm.agents.constants import StopReason
 from fsm_llm.agents.meta_builders.executables import agent_bases
@@ -34,16 +36,12 @@ from fsm_llm.agents.pattern_graph import (
 from fsm_llm.agents.pattern_inputs import DERIVED_OPTIONS, pattern_fsm
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.engine.executables.namespaces import (
-    HANDLERS,
-    namespace_resolver,
-)
+from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.test_fsm_llm_agents.support import _plain_doc
 
-_ITERATE = "tests.iterate_note"  # an on_iteration hook only the tests register (no shipped file binds one)
-_BEFORE = "tests.before_note"  # a before_run hook only the tests register
+_SHIPPED = Path(fsm_llm.__file__).parent
 
 
 def _react_doc(**run: Any) -> dict[str, Any]:
@@ -53,16 +51,6 @@ def _react_doc(**run: Any) -> dict[str, Any]:
     doc["lifecycle"] = "draft"
     if run:
         doc["body"]["run"] = dict(run)
-    return doc
-
-
-def _hooked_doc(*hooks: tuple[str, str], **run: Any) -> dict[str, Any]:
-    """The graph ``react`` with run hooks ``(name, at)``, each named in ``requires.handlers``."""
-    doc = _react_doc(**run)
-    doc["requires"]["handlers"] = [name for name, _ in hooks]
-    doc["body"].setdefault("run", {})["hooks"] = [
-        {"hook": name, "at": at} for name, at in hooks
-    ]
     return doc
 
 
@@ -103,84 +91,70 @@ def _requests(model: runs.ScriptedModel) -> str:
     return json.dumps([request for _, request in model.log], default=str)
 
 
-# ---- D1: run hooks run in graph mode ---------------------------------------------------------
+# ---- D1: no handler binding -------------------------------------------------------------------
 
 
-class TestHooksRunInGraphMode:
-    def test_a_note_written_by_an_on_iteration_hook_reaches_the_run(self, monkeypatch):
-        def factory(ctx: Any, binding: Any) -> Any:
-            def note(step: int, read: Any, write: Any) -> None:
-                if step > 0:
-                    write({"agent_feedback": "[Stub] pause and assess"})
+class TestNoHandlerBinding:
+    @pytest.mark.parametrize("origin", ["operator", "model"])
+    def test_a_document_that_binds_a_hook_does_not_load(self, origin):
+        doc = _react_doc(hooks=[{"hook": "agents.note", "at": "after_run"}])
 
-            return note
-
-        monkeypatch.setitem(HANDLERS._objects, _ITERATE, factory)
-        model = runs.ScriptedModel(terminate_at=None, pass_at=None)
-        agent = _agent(
-            _hooked_doc((_ITERATE, "on_iteration")),
-            model=model,
-            config=dict(model="mock-model", max_iterations=3),
+        envelope, report = load_executable(
+            doc, origin=origin, resolver=namespace_resolver()
         )
 
-        agent.run(runs._TASK)
-
-        assert "[Stub] pause and assess" in _requests(model)
-
-    def test_a_hook_that_raises_ends_the_graph_run(self, monkeypatch):
-        def factory(ctx: Any, binding: Any) -> Any:
-            def boom(task: str) -> str:
-                raise RuntimeError("hook failed")
-
-            return boom
-
-        monkeypatch.setitem(HANDLERS._objects, _BEFORE, factory)
-        agent = _agent(_hooked_doc((_BEFORE, "before_run")))
-
-        with pytest.raises(RuntimeError, match="hook failed"):
-            agent.run(runs._TASK)
-
-    @pytest.mark.parametrize("key", ["_approval_granted", "_anything", "__x"])
-    def test_an_on_iteration_hook_cannot_write_an_internal_key_in_a_graph_run(
-        self, monkeypatch, key
-    ):
-        def factory(ctx: Any, binding: Any) -> Any:
-            return lambda step, read, write: write({"fine": 1, key: True})
-
-        monkeypatch.setitem(HANDLERS._objects, _ITERATE, factory)
-        model = runs.ScriptedModel()
-        agent = _agent(_hooked_doc((_ITERATE, "on_iteration")), model=model)
-
-        with pytest.raises(AgentError, match="internal keys"):
-            agent.run(runs._TASK)
-
-        assert model.log == []  # refused at the first step, before any model call
-
-    def test_an_on_iteration_hook_cannot_write_a_secret_looking_entry(
-        self, monkeypatch
-    ):
-        def factory(ctx: Any, binding: Any) -> Any:
-            return lambda step, read, write: write({"api_key": "sk-123456789abcdef"})
-
-        monkeypatch.setitem(HANDLERS._objects, _ITERATE, factory)
-        agent = _agent(_hooked_doc((_ITERATE, "on_iteration")))
-
-        with pytest.raises(AgentError, match="secret-looking"):
-            agent.run(runs._TASK)
-
-    def test_a_model_origin_document_still_may_not_bind_a_hook(self, monkeypatch):
-        monkeypatch.setitem(HANDLERS._objects, _ITERATE, lambda ctx, binding: None)
-        doc = _hooked_doc((_ITERATE, "on_iteration"))
-        doc["lifecycle"] = "draft"
-
-        _, report = load_executable(
-            doc,
-            origin="model",
-            resolver=namespace_resolver(),
-        )
-
-        assert not report.is_valid
+        assert envelope is None
         assert any("body.run.hooks" in e for e in report.errors)
+
+    @pytest.mark.parametrize("origin", ["operator", "model"])
+    def test_a_name_in_requires_handlers_fails_v3_and_says_to_register_a_primitive(
+        self, origin
+    ):
+        doc = _react_doc()
+        doc["requires"]["handlers"] = ["agents.note", "agents.other"]
+
+        _, report = load_executable(doc, origin=origin, resolver=namespace_resolver())
+
+        lines = [e for e in report.errors if e.startswith("[names] requires.handlers")]
+        assert len(lines) == 2  # one finding per name
+        assert all("register the name as a primitive" in line for line in lines)
+        assert "agents.note" in lines[0] and "agents.other" in lines[1]
+
+    def test_the_finding_does_not_depend_on_a_resolver(self):
+        doc = _react_doc()
+        doc["requires"]["handlers"] = ["agents.note"]
+
+        _, report = load_executable(doc)
+
+        assert any("requires.handlers names 'agents.note'" in e for e in report.errors)
+
+    def test_a_workflow_that_names_a_handler_fails_v3_too(self):
+        doc = json.loads(
+            (_SHIPPED / "monitor/workflows/demo_linear.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        doc["requires"]["handlers"] = ["agents.note"]
+
+        _, report = load_executable(doc, resolver=namespace_resolver())
+
+        assert any(e.startswith("[names] requires.handlers") for e in report.errors)
+
+    def test_the_shipped_files_bind_no_handler(self):
+        paths = [
+            path
+            for folder in (
+                "agents/patterns",
+                "reasoning/strategies",
+                "monitor/workflows",
+            )
+            for path in (_SHIPPED / folder).glob("*.json")
+        ]
+        assert len(paths) > 20
+        for path in paths:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            assert doc.get("requires", {}).get("handlers", []) == [], path.name
+            assert doc["body"].get("run", {}).get("hooks", []) == [], path.name
 
 
 # ---- D1: the callable refusal narrows to the objects the file's private steps read ---------------------------

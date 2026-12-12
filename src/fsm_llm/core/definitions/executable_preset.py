@@ -1,6 +1,6 @@
 """Presets: a ``pattern`` document that ``extends`` another one.
 
-A preset names a base pattern by id and adds options, option defaults and run hooks; it
+A preset names a base pattern by id and adds options and option defaults; it
 carries no template. ``resolve_extends`` walks the chain through a caller-supplied lookup
 and returns the FLAT document (the base with the preset applied), which the caller parses
 and checks like any pattern: no consumer of an envelope learns about ``extends``.
@@ -15,9 +15,8 @@ document:
 - the header (``schema``, ``schema_version``, ``id``, ``version``, ``name``,
   ``description``, ``lifecycle``, ``metadata``) is the preset's own;
 - the ``contract`` fields and ``requires.tools`` the preset wrote replace the base's;
-- ``requires.handlers``, ``callables`` and ``executables``, ``capabilities``, ``variables``
-  and ``run.hooks`` are the base's then the preset's, and ``extends`` joins
-  ``requires.executables``.
+- ``requires.handlers``, ``callables`` and ``executables``, ``capabilities`` and ``variables``
+  are the base's then the preset's, and ``extends`` joins ``requires.executables``.
 
 Pure, imports no engine module. Lazy: nothing at ``import fsm_llm`` loads it.
 """
@@ -90,13 +89,12 @@ def _overlay(base: dict[str, Any], top: PatternEnvelope) -> dict[str, Any]:
         )
     properties.update(added["options_schema"]["properties"])
     body["options"].update(added["options"])
-    body["run"]["hooks"] += added["run"]["hooks"]
     return doc
 
 
 # DECISION plan-2026-11-24T043150-a555dcfe/D-033
 # A preset is resolved ONCE, here, at load, to a flat document that the one reader (`parse_executable`
-# and the rest of `load_executable`) then checks; the base's template, handlers and variants come
+# and the rest of `load_executable`) then checks; the base's template and variants come
 # from the base alone. Do NOT read `extends` anywhere else (an overlay at run time is a second
 # reader of the document), do NOT let a preset replace what the base binds, do NOT lift the depth
 # bound or the cycle check, and do NOT resolve a preset without a lookup (a base that cannot be found

@@ -32,13 +32,10 @@ from .test_adapt import _AdaptLLM
 
 
 def _unbound(name: str) -> PatternEnvelope:
-    """The shipped file *name* with every hook binding and handler requirement removed."""
-    doc = pf.load_document(name)
-    doc["body"]["run"].pop("hooks", None)
-    doc["requires"].pop("handlers", None)
-    envelope = parse_executable(doc)
+    """The shipped file *name*, which names no handler."""
+    envelope = parse_executable(pf.load_document(name))
     assert isinstance(envelope, PatternEnvelope)
-    assert not envelope.body.run.hooks and not envelope.requires.handlers
+    assert not envelope.requires.handlers
     return envelope
 
 

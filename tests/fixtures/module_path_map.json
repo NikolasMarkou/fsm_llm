@@ -131,14 +131,10 @@
       "with_feedback": "fsm_llm.agents.recording"
     },
     "fsm_llm.agents.handlers.context": {
-      "RUN_ATTEMPT": "fsm_llm.agents.run_hooks.seam",
-      "RUN_RESULT": "fsm_llm.agents.run_hooks.seam",
-      "RUN_TASK": "fsm_llm.agents.run_hooks.seam",
-      "Retry": "fsm_llm.agents.run_hooks.seam"
+      "RUN_TASK": "fsm_llm.agents.run_guards"
     },
     "fsm_llm.agents.handlers.forced": "fsm_llm.agents.outcome",
     "fsm_llm.agents.handlers.freshness": "fsm_llm.agents.outcome",
-    "fsm_llm.agents.handlers.hooks": "fsm_llm.agents.run_hooks.hooks",
     "fsm_llm.agents.handlers.limiters": "fsm_llm.agents.outcome",
     "fsm_llm.agents.handlers.memory": "fsm_llm.agents.auto_memory_steps",
     "fsm_llm.agents.handlers.native_fc": "fsm_llm.agents.native_fc_turns",
@@ -1019,8 +1015,6 @@
     "fsm_llm.agents.python_tools",
     "fsm_llm.agents.reasoning_tool",
     "fsm_llm.agents.remote",
-    "fsm_llm.agents.run_hooks",
-    "fsm_llm.agents.run_hooks.drive",
     "fsm_llm.agents.self_consistency_steps",
     "fsm_llm.agents.semantic_memory",
     "fsm_llm.agents.semantic_tools",

@@ -1,12 +1,11 @@
-"""The graph ``orchestrator`` and the ``after_run`` hook seam (plan a555dcfe step 13; a handler-free graph
-since plan 86494fb1, step 4).
+"""The graph ``orchestrator``: a handler-free graph.
 
 ``orchestrator agent`` is thin on ``Agent``: the machine is the template ``patterns/orchestrator.json``,
 the ``delegate`` state applies the private tool ``orchestrator_delegate`` (``orchestrator_workers``, the whole
 delegation of a round) and the error a worker ends the run with is read from the holder by
-``Agent._held_stop``, with no hook bound. The outcomes here are the ones the HANDLER agent of commit 13525008 gave on
+``Agent._held_stop``. The outcomes here are the ones the HANDLER agent of commit 13525008 gave on
 the same scripted runs (compared live when the port was made). Census rows: D1 (the private tool is in no
-registry a model reads; a model-origin document can neither bind a hook nor name the tool), D4 (the holder
+registry a model reads; a model-origin document cannot name the tool), D4 (the holder
 and the seed are per run).
 """
 
@@ -27,9 +26,8 @@ from fsm_llm.agents.pattern_primitives import (
     applied_primitives,
     primitive_writes,
 )
-from fsm_llm.agents.run_hooks import HookContext
 from fsm_llm.core.codes import Status
-from fsm_llm.core.definitions import AgentError, FieldExtractionResponse
+from fsm_llm.core.definitions import FieldExtractionResponse
 from fsm_llm.core.definitions.executable import (
     ExecutableDocumentError,
     PatternEnvelope,
@@ -39,7 +37,7 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
+from fsm_llm.engine.executables.namespaces import namespace_resolver
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run, tool_calls
 from tests.pattern_fsms import build_orchestrator_fsm
@@ -185,13 +183,11 @@ class TestOrchestratorIsAPatternAgent:
 
 class TestTheSeedAndTheRunAreCallLocal:
     def test_the_holder_is_the_one_of_the_scope_of_its_run(self):
-        ctx = HookContext()
+        scope: dict[str, Any] = {}
 
-        assert run_guards.run_holder(ctx.scope) is run_guards.run_holder(ctx.scope)
-        assert run_guards.run_holder(HookContext().scope) is not run_guards.run_holder(
-            ctx.scope
-        )
-        assert run_guards.run_holder(ctx.scope).error is None
+        assert run_guards.run_holder(scope) is run_guards.run_holder(scope)
+        assert run_guards.run_holder({}) is not run_guards.run_holder(scope)
+        assert run_guards.run_holder(scope).error is None
 
 
 class TestTheDelegation:
@@ -410,10 +406,9 @@ class TestTheRunReRaisesAWorkersEndOfRun:
         assert result.success is True
 
 
-def _user_doc(hooks: list[dict[str, Any]], doc_id: str = "user.orch") -> dict[str, Any]:
+def _user_doc(doc_id: str = "user.orch") -> dict[str, Any]:
     doc = pf.load_document("orchestrator")
     doc["id"] = doc_id
-    doc["body"]["run"]["hooks"] = hooks
     return doc
 
 
@@ -423,68 +418,13 @@ def _envelope(doc: dict[str, Any]) -> PatternEnvelope:
     return envelope
 
 
-class TestAfterRunHooks:
-    def test_a_name_that_builds_no_callable_is_no_hook(self, monkeypatch):
-        monkeypatch.setitem(HANDLERS._objects, "test.none", lambda ctx, binding: None)
-        agent = Agent(
-            _envelope(_user_doc([{"hook": "test.none", "at": "after_run"}])),
-            **runs._config(),
-            llm_interface=runs.ScriptedModel(),
-        )
-
-        with pytest.raises(AgentError, match="is not a hook"):
-            agent._after_run(agent._hook_context())
-
+class TestADocumentCannotBindAHandler:
     def test_a_document_cannot_bind_a_handler(self):
-        doc = _user_doc([])
+        doc = _user_doc()
         doc["body"]["handlers"] = []
 
         with pytest.raises(ExecutableDocumentError, match=r"body\.handlers"):
             _envelope(doc)
-
-    def test_an_unknown_hook_name_fails_the_run_closed(self):
-        agent = Agent(
-            _envelope(_user_doc([{"hook": "agents.nothing", "at": "after_run"}])),
-            **runs._config(),
-            llm_interface=runs.ScriptedModel(),
-        )
-
-        with pytest.raises(Exception, match=r"agents\.nothing"):
-            agent._after_run(agent._hook_context())
-
-
-class TestAModelDocumentCannotBindAHook:
-    def test_the_shipped_file_binds_no_hook_and_a_model_origin_hook_is_refused(
-        self, monkeypatch
-    ):
-        doc = pf.load_document("orchestrator")
-        assert doc["body"]["run"].get("hooks", []) == []
-        assert "handlers" not in doc["requires"]
-        monkeypatch.setitem(HANDLERS._objects, "tests.after_note", lambda c, b: None)
-        hooked = _user_doc([{"hook": "tests.after_note", "at": "after_run"}])
-        hooked["requires"]["handlers"] = ["tests.after_note"]
-
-        envelope, result = load_executable(
-            hooked, origin="model", resolver=namespace_resolver()
-        )
-        lines = [e for e in result.errors if "body.run.hooks" in e]
-        operator, report = load_executable(
-            hooked, origin="operator", resolver=namespace_resolver()
-        )
-
-        assert envelope is None and len(lines) == 1, result.errors
-        assert "tests.after_note" in lines[0]
-        assert operator is not None and report.is_valid, report.errors
-
-    def test_the_hook_name_is_resolved_like_a_handler_name_at_load(self):
-        doc = _user_doc([{"hook": "agents.nothing", "at": "after_run"}])
-        doc["requires"]["handlers"] = ["agents.nothing"]
-
-        envelope, result = load_executable(
-            doc, origin="operator", resolver=namespace_resolver()
-        )
-
-        assert envelope is None and any("agents.nothing" in e for e in result.errors)
 
 
 class TestTheOrchestratorExecutableIsTheFile:

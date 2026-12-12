@@ -530,10 +530,15 @@ class TestV7TheClosedStepList:
         assert envelope is None
         assert len(_lines(result, "model")) == 3  # the type, the name, the lifecycle
 
-    def test_a_handler_binding_is_refused(self):
+    def test_a_handler_binding_is_refused_at_every_origin_by_v3(self):
         doc = _wf(requires={"tools": "none", "handlers": ["agents.limiter"]})
 
-        _one_model_line(doc, "requires.handlers names 'agents.limiter'")
+        for origin in ("operator", "model"):
+            envelope, result = load_executable(doc, origin=origin, allow=_ALLOW_ALL)
+            lines = _lines(result, "names")
+            assert envelope is None and len(lines) == 1, result.errors
+            assert "requires.handlers names 'agents.limiter'" in lines[0]
+            assert "register the name as a primitive" in lines[0]
 
     @pytest.mark.parametrize("tools", ["some", ["search"], ["a", "b"]])
     def test_a_tool_binding_is_refused_whatever_it_lists(self, tools):

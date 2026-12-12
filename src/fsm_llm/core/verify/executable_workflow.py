@@ -253,7 +253,7 @@ def workflow_findings(
         for name in sorted(leaves | keys)[:_MAX_LINES]
     ]
     if resolver is not None:
-        for category in ("tools", "handlers", "callables", "executables"):
+        for category in ("tools", "callables", "executables"):
             claimed = getattr(envelope.requires, category)
             out += [
                 ("names", "error", f"{category} name {_shown(n)} does not resolve")
@@ -298,11 +298,6 @@ def model_problems(
             if n not in listed
         ]
     requires = envelope.requires
-    if requires.handlers:
-        problems.append(
-            f"requires.handlers names {_shown(requires.handlers[0])}: a workflow "
-            "binds no handler"
-        )
     if requires.tools not in ("none", []):
         problems.append("requires.tools is not none: a workflow runs no tool")
     if envelope.lifecycle is not Lifecycle.DRAFT:

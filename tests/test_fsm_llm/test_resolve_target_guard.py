@@ -1,11 +1,8 @@
-"""The frame guard of ``ExecutableRegistry.resolve_target`` (plan a555dcfe, step 4, D-010).
+"""The frame guard of ``ExecutableRegistry.resolve_target``.
 
-A frame is a plain child conversation of a ``call`` state: the engine runs no handler of the
-child (D-014: except a built-in strategy whose host binds its handlers). So an executable of kind ``pattern`` and any executable whose ``requires.handlers`` is
-non-empty is never pushed as a frame: ``resolve_target`` answers ``None`` and the call ends
-``failed/unknown_target``. The loader accepts an ``fsm`` envelope that declares
-``requires.handlers`` for an operator origin (V7 refuses it only for a model), so the document
-row below is a real hole of the parent commit. Delegated mode was removed (plan 984b4c50 step 4):
+A frame is a plain child conversation of a ``call`` state: the engine runs no code of the child. So an
+executable of kind ``pattern`` is never pushed as a frame: ``resolve_target`` answers ``None`` and the call
+ends ``failed/push_failed``. A document that requires handlers does not load at all (V3 refuses it).
 ``non_frame_kind`` names the pattern or workflow a ``call`` is refused for.
 """
 
@@ -13,19 +10,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from fsm_llm import API
-from fsm_llm.core.codes import Reason, Status
+import pytest
+
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.executable import Contract, Requires
 from fsm_llm.core.results import RunResult
-from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.engine.executables import (
+    ExecutableError,
+    ExecutableNotFoundError,
+    ExecutableRegistry,
+)
 from fsm_llm.engine.executables.code_backed import (
     CodeBackedExecutable,
 )
-from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm import kind_corpus as kc
-from tests.test_fsm_llm.test_call_settle import _initial_call
-from tests.test_fsm_llm.test_call_state import _call, _parent
 from tests.test_fsm_llm.test_executable_adapters import _doc
 
 _TARGET = "reasoning.analytical"
@@ -66,23 +65,14 @@ class _BodyBacked(CodeBackedExecutable):
 
 
 class TestFrameModeRefuses:
-    def test_a_document_that_requires_handlers_is_no_frame_target(self) -> None:
-        """The loader accepts it (operator origin); resolve_target did return its body.
-        Kills (D3): a guard that is missing or reads only the kind."""
+    @pytest.mark.parametrize("kind", ["fsm", "strategy"])
+    def test_a_document_that_requires_handlers_does_not_load(self, kind) -> None:
+        """Kills: a document that still loads with a handler name (no frame guard reads it now)."""
         registry = ExecutableRegistry()
-        executable = registry.add_document(
-            _doc("fsm", _TARGET, requires={"handlers": ["h1"]})
-        )
-        assert executable.requires.handlers == ["h1"]
-        assert registry.resolve_target(_TARGET) is None
-
-    def test_an_operator_strategy_that_requires_handlers_is_no_frame_target(
-        self,
-    ) -> None:
-        """Kills (D3): an exemption of the kind `strategy`."""
-        registry = ExecutableRegistry()
-        registry.add_document(_doc("strategy", _TARGET, requires={"handlers": ["h1"]}))
-        assert registry.resolve_target(_TARGET) is None
+        with pytest.raises(ExecutableError, match=r"requires\.handlers"):
+            registry.add_document(_doc(kind, _TARGET, requires={"handlers": ["h1"]}))
+        with pytest.raises(ExecutableNotFoundError):
+            registry.get(_TARGET)
 
     def test_a_pattern_that_carries_a_body_is_no_frame_target(self) -> None:
         """A pattern file will instantiate to a definition; it still must not be a frame.
@@ -103,20 +93,9 @@ class TestFrameModeRefuses:
         registry = _registry(_BodyBacked("fsm"))
         assert registry.resolve_target(_TARGET) is not None
 
-    def test_the_refusal_is_per_version(self) -> None:
-        """The greatest version is judged, as `get` serves it: a newer version that requires
-        handlers hides the older plain one for a frame."""
-        registry = ExecutableRegistry()
-        registry.add_document(_doc("fsm", _TARGET, version="1"))
-        assert registry.resolve_target(_TARGET) is not None
-        registry.add_document(
-            _doc("fsm", _TARGET, version="2", requires={"handlers": ["h1"]})
-        )
-        assert registry.resolve_target(_TARGET) is None
-
 
 class TestTheBuiltInStrategiesAreFrames:
-    """No built-in strategy requires a handler, so the rule above needs no exemption."""
+    """Every built-in strategy is a frame."""
 
     def test_every_built_in_strategy_resolves_in_frame_mode(self) -> None:
         from fsm_llm.reasoning.executables import strategy_registry
@@ -127,30 +106,6 @@ class TestTheBuiltInStrategiesAreFrames:
             assert registry.get(f"reasoning.{name}").requires.handlers == [], name
             target = registry.resolve_target(f"reasoning.{name}")
             assert target is not None and target.mode == "frame", name
-
-
-class TestACallEndsFailed:
-    async def test_a_call_to_a_handler_requiring_target_ends_unknown_target(
-        self,
-    ) -> None:
-        registry = ExecutableRegistry()
-        registry.add_document(
-            _doc("fsm", _TARGET, requires={"handlers": ["h1"]}, inputs=("topic",))
-        )
-        api = API.from_definition(
-            _initial_call(_parent(_call())),
-            llm_interface=ScriptedLLM(default_response="r"),
-            targets=registry,
-        )
-        cid, _ = await api.astart_conversation({"topic": "why"})
-        frame = api.conversation_stacks[cid][0].conversation_id
-        await api.arun_until_terminal(cid, max_steps=10)
-        record = api.fsm_manager.copy_raw_context_data(frame)["call_result"]
-        assert (record["status"], record["reason"]) == (
-            "failed",
-            Reason.UNKNOWN_TARGET.value,
-        )
-        assert api.get_stack_depth(cid) == 1  # nothing was pushed
 
 
 class TestNonFrameKindNamesWhatACallIsRefusedFor:

@@ -11,9 +11,7 @@ Interface contract:
   once. ``kinds`` and ``sources`` default to the ``EXECUTABLE_KINDS`` and ``EXECUTABLE_SOURCES``
   namespaces.
 - ``add_document(data, *, variables=None, resolver=None) -> Executable``: core
-  ``load_executable`` (a ``pattern`` document with no ``resolver`` resolves its handler
-  names through the ``HANDLERS`` namespace);
-  an invalid document raises ``ExecutableError`` carrying every error,
+  ``load_executable``; an invalid document raises ``ExecutableError`` carrying every error,
   a duplicate ``(id, version)`` raises ``ExecutableCollisionError``. ``register(executable)``
   adds a code-backed entry under the same collision rule.
 - ``load_sources() -> ReloadReport``: calls each factory of the sources namespace that this
@@ -65,8 +63,7 @@ Interface contract:
   identities when the instance is an FSM body (kinds ``fsm``, ``strategy``, ``procedure``) and,
   for a ``strategy``, its declared ``results`` as the target's own output map
   (``ResolvedTarget.returns``); ``None`` for a miss, a body that does not instantiate, a
-  code-backed kind (``pattern``) and, whatever its kind, an executable whose
-  ``requires.handlers`` is non-empty (a frame runs no handler). Never raises for a miss, never loads a module by the id and keeps no
+  code-backed kind (``pattern``). Never raises for a miss, never loads a module by the id and keeps no
   instance.
 - ``non_frame_kind(target_id) -> str | None``: ``"pattern"`` or ``"workflow"`` when the id names
   such an executable (never a frame, and a ``call`` state cannot run it), else ``None``; the call

@@ -173,7 +173,7 @@ class TestTheDeletedNamesStayDeleted:
         source = Path(solving.__file__).parent
         for module in source.glob("*.py"):
             text = module.read_text(encoding="utf-8")
-            assert "register_handler" not in text and "HANDLERS" not in text, module
+            assert "register_handler" not in text, module
 
 
 # ---- the model calls of a solve ----------------------------------------------------------------

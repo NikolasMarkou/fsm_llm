@@ -3,7 +3,7 @@
 A ``pattern`` document whose ``body.fsm`` is a TEMPLATE (a ``template`` header,
 ``core.definitions.expand``) or that applies a private primitive is a GRAPH pattern: the whole loop
 is states, edges, ``set`` and ``call`` states of one graph. ``Agent`` runs it through ``FsmInstance.arun``
-(hooks, cancel token, ``initial_context``, the final context and the ``RunResult`` assembly are the standard
+(cancel token, ``initial_context``, the final context and the ``RunResult`` assembly are the standard
 ones) and this module holds what such a run adds:
 
 - Detection (``is_graph_pattern``). Any other pattern body is a plain FSM run as it stands: no tools
@@ -73,8 +73,7 @@ Interface contract:
   is neither wrapped as a tool nor read by a private primitive (``worker_factory``, the ``memory`` store), such as an
   ``evaluation_fn`` given to ``reflexion``: a graph holds no callable.
 
-Not refused: run hooks (``Agent.arun`` is their one seam, with the write guard of
-``run_hooks.drive``; a model-origin document binds none) and structured output
+Not refused: structured output
 (``config.output_schema`` is the response format of the context and its field names are the derived
 option ``schema_field_names``). The agent's text variables (``Agent._texts``) fill
 the instantiation after the derived ones. A run with no tools is refused at construction unless the

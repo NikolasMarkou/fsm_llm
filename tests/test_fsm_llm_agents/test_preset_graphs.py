@@ -123,7 +123,7 @@ class TestThePresetDocuments:
 
         assert document["body"]["extends"] == "react"
         assert pg.is_graph_pattern(envelope)
-        assert envelope.requires.handlers == [h.hook for h in envelope.body.run.hooks]
+        assert envelope.requires.handlers == []
         assert envelope.requires.executables == ["react"]
 
     @pytest.mark.parametrize("name", PRESETS)
@@ -166,7 +166,7 @@ class TestThePresetDocuments:
     def test_no_preset_binds_a_hook_or_names_a_handler(self, name):
         envelope = pf.load_envelope(name)
 
-        assert envelope.body.run.hooks == []
+        assert not hasattr(envelope.body.run, "hooks")
         assert envelope.requires.handlers == []
 
 
@@ -508,7 +508,7 @@ class TestTheGuardsThatStay:
         )
         # the operator listed the base: the preset is valid and binds no hook
         assert listed_report.is_valid
-        assert listed.body.run.hooks == []
+        assert listed.requires.handlers == []
 
     def test_a_model_written_copy_of_a_shipped_preset_is_refused(self):
         document = pf.load_document("auto_memory")

@@ -17,8 +17,8 @@ adapter.
 A ``pattern`` document takes the sequence over INSTANCES
 (``core.verify.executable_pattern``): V2 checks the default instance and, when it has
 variants, the one with every variant applied; V4 also refuses a ``{{name}}`` that is not a
-declared variable and a free-text option in instruction text; V3 also resolves its handler
-and hook names and holds the ``hitl`` capability and a ``call`` state that sets
+declared variable and a free-text option in instruction text; V3 also refuses a
+``requires.handlers`` entry and holds the ``hitl`` capability and a ``call`` state that sets
 ``approval_required`` equal; V7 also refuses what binds code.
 
 Interface contract:
@@ -33,10 +33,9 @@ bases=None, base_unavailable=False) -> (envelope | None, FSMValidationResult)``.
   required); a mapping, possibly empty, fills them first: a missing, undeclared or non-text
   value is a ``[variables]`` error, and V2 then checks the FILLED body.
 - ``resolver``: ``Callable[[str, str], bool]`` called with ``(category, name)``, the
-  category one of ``tools``, ``handlers``, ``callables``, ``executables`` (the run hooks of
-  a pattern go under ``handlers``). ``None`` skips resolution and says so once, except that
-  a pattern using a handler or hook name is then refused (fail closed). This module reads
-  no registry.
+  category one of ``tools``, ``callables``, ``executables``. ``None`` skips resolution and
+  says so once. This module reads no registry. A non-empty ``requires.handlers`` is an
+  error of every origin: a handler binding no longer exists.
 - ``bases`` (``id -> PatternEnvelope | None``): where a PRESET (a pattern whose body
   ``extends`` another) finds its base. What is returned is the FLAT envelope
   (``core.definitions.executable_preset``), checked like any pattern. A preset with no
@@ -54,8 +53,7 @@ V7, judged on the content, never on a claim of the document:
   ``call`` target the BODY declares (as written and as filled) is on ``allow`` whatever
   ``requires`` says, and a call target is also in ``requires.executables``.
 - ``requires.tools`` may not be ``"some"``, nor ``"none"`` beside declared tools;
-  ``requires.handlers`` is empty (a handler binding comes from a template, never from a
-  model); ``lifecycle`` is ``draft``.
+  ``requires.handlers`` is empty; ``lifecycle`` is ``draft``.
 - The body carries no persona, template syntax, non-empty ``roles`` table, state ``role``,
   state ``origin``, ``synthesize`` state, ``model`` or ``prompt_config`` on a
   classification entry or validation-rule ``pattern`` (a copy of what synthesis gate G5
@@ -65,7 +63,7 @@ V7, judged on the content, never on a claim of the document:
   ``call.inputs`` is not the string form.
 - A preset is judged AS WRITTEN: its base must be on ``allow["executables"]`` and it may not
   write ``requires.tools`` ``"none"`` (that would replace its base's claim).
-- A pattern may carry no run ``hooks``, ``variants``, declared options,
+- A pattern may carry no ``variants``, declared options,
   ``run.agent_type``, ``run.run_output_keys`` or ``run.context_seed``.
 
 V7 is not gate G5: text length, unknown keys, priorities and the abort edge stay G5's.
@@ -105,7 +103,6 @@ from fsm_llm.text import capped_line
 from .executable_model import _declared_entries, _model_problems, _shown
 from .executable_pattern import (
     build_instances,
-    handler_names,
     hitl_problems,
     hole_text_problems,
     template_problems,
@@ -119,12 +116,11 @@ from .validator import FSMValidator
 
 __all__ = ["load_executable"]
 
-#: ``(category, name) -> resolves?`` with the category ``tools``, ``handlers``, ``callables`` or
-#: ``executables``.
+#: ``(category, name) -> resolves?`` with the category ``tools``, ``callables`` or ``executables``.
 Resolver = Callable[[str, str], bool]
 
 _TAGS = ("schema", "body", "variables", "inputs", "contract", "names", "model")
-_CATEGORIES = ("tools", "handlers", "callables", "executables")
+_CATEGORIES = ("tools", "callables", "executables")
 
 
 def _placeholder(name: str) -> str:
@@ -196,6 +192,15 @@ def load_executable(
         for line in error.problems:
             note("schema", "error", line)
         return finish(None)
+    # no document binds a handler: every origin, every kind
+    for name in envelope.requires.handlers:
+        note(
+            "names",
+            "error",
+            f"requires.handlers names {_shown(name)}: a handler binding no longer "
+            "exists; register the name as a primitive (a tool of the host's registry) "
+            "and call it from a `call` state",
+        )
     if isinstance(envelope, WorkflowEnvelope):
         # a workflow has no `body.fsm`: its own rules, read from the steps (D-006)
         for tag, severity, text in workflow_findings(envelope, resolver):
@@ -360,22 +365,10 @@ def load_executable(
         note("names", "error", f"role tools {shown} are not in requires.tools")
     names: dict[str, Any] = {c: getattr(envelope.requires, c) for c in _CATEGORIES}
     if pattern is not None:
-        names["handlers"] = handler_names(pattern)
         for line in hitl_problems(pattern, read):
             note("names", "error", line)
     if resolver is None:
         note("names", "info", "names are not resolved: no resolver was given")
-        unresolved = names["handlers"] if pattern is not None else []
-        if unresolved:
-            # fail closed (D-012): until a namespace is given no name of a template resolves,
-            # so a pattern that binds one does not load
-            more = f" and {len(unresolved) - 1} more" if len(unresolved) > 1 else ""
-            note(
-                "names",
-                "error",
-                f"the pattern uses {_shown(unresolved[0])}{more} and no resolver was "
-                "given: a name that cannot be resolved is refused",
-            )
     else:
         for category in _CATEGORIES:
             for name in names[category] if isinstance(names[category], list) else ():

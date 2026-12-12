@@ -109,7 +109,7 @@ class TestAFileDefaultReachesTheHooks:
 
         agent = _verified(registry, "user.strict", [])
 
-        assert agent._hook_context().options["max_verify_retries"] == 3
+        assert agent._options["max_verify_retries"] == 3
 
     def test_a_preset_default_of_the_recall_reaches_the_before_run_hook(self):
         registry = _registry(_preset("user.recall", "auto_memory", recall_k=7))
@@ -252,7 +252,7 @@ class TestTheAgentConfigOptionsKeepTheirPrecedence:
         )
 
         assert agent.config.max_iterations == 7
-        assert "max_iterations" not in agent._hook_context().options
+        assert "max_iterations" not in agent._options
 
     def test_the_default_applies_to_the_config_when_the_host_set_nothing(self):
         agent = create_agent(
@@ -278,7 +278,7 @@ class TestTheAgentConfigOptionsKeepTheirPrecedence:
         )
 
         assert agent.config.max_iterations == 4
-        assert agent._hook_context().options["max_iterations"] == 4
+        assert agent._options["max_iterations"] == 4
 
 
 class TestTheResolvedMappingIsTheAgentsOwn:

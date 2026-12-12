@@ -316,11 +316,6 @@ def _model_problems(
         problems.append(
             "requires.tools 'none' on a preset: it would replace its base's tool claim"
         )
-    if requires.handlers:
-        problems.append(
-            f"requires.handlers names {_shown(requires.handlers[0])}: a handler "
-            "binding comes from a template, never from a model"
-        )
     if envelope.lifecycle is not Lifecycle.DRAFT:
         problems.append(
             f"lifecycle {_shown(envelope.lifecycle.value)} is a claim a model "

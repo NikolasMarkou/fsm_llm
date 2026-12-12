@@ -2,8 +2,7 @@
 
 Interface contract (every function is test support, none is part of the package):
 
-- ``settings_of(**settings) -> Any``: ``Agent("react", ..., **settings).config``, the resolved settings (a ``HookContext``
-  takes them); a row reads fields only.
+- ``settings_of(**settings) -> Any``: ``Agent("react", ..., **settings).config``, the resolved settings; a row reads fields only.
 - ``trace_of(*tool_names, total_iterations=1)`` and ``run_outcome(final_context, trace, extra_answer_keys, ...)``: the
   trace shape and the one outcome rule, asked of an ``Agent`` (the rule is a method of the agent, not of a base class).
 - ``tool_calls(result) -> list[ToolCall]``: the tool calls of a run, rebuilt from ``result.detail["trace"]``
@@ -42,7 +41,7 @@ ApiHook = Callable[[Any], None]
 
 def settings_of(**settings: Any) -> Any:
     """The resolved settings an ``Agent`` holds (``agent.config``) for the keywords given, with a model set:
-    what a ``HookContext(config=)`` of a row reads. The type is the agent's own; a row reads fields only."""
+    The type is the agent's own; a row reads fields only."""
     from fsm_llm.tools import ToolRegistry
 
     tools = ToolRegistry()

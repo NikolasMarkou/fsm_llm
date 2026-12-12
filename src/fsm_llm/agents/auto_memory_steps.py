@@ -31,7 +31,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.run_hooks.seam import RUN_REPLY, RUN_TASK
+from fsm_llm.agents.run_guards import RUN_REPLY, RUN_TASK
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.logging import logger
 from fsm_llm.tools import tool

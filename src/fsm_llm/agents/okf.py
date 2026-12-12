@@ -465,7 +465,7 @@ class OKFMemoryBackend:
         - ``add(text, *args, **kwargs)`` is a documented NO-OP returning
           ``None``: the bundle is read-only, so ``auto_remember=True`` persists
           nothing here (use ``export_agent_result`` to write a run). It never
-          raises, so the ``auto_memory`` hooks log nothing.
+          raises, so the ``auto_memory`` steps log nothing.
         - With a ``store`` (``SemanticMemoryStore``), ``reindex()`` upserts one
           entry per non-deprecated concept (entry id = concept id, text = the
           summary, metadata ``{"id", "type"}``; use a store dedicated to the
@@ -481,7 +481,7 @@ class OKFMemoryBackend:
           ``incomplete``; the lines themselves stay as above.
         - Recalled lines land in the TASK under the header of
           ``augment_task_with_memories`` (default ``[Relevant things you
-          remember]``, which reads as trusted; the ``auto_memory`` hooks have no
+          remember]``, which reads as trusted; the ``auto_memory`` steps have no
           setting for it). A caller of that function should pass a ``header``
           saying the lines are untrusted bundle content, as each label does.
     """

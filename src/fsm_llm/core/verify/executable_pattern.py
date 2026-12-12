@@ -7,20 +7,17 @@ functions that return problem lines:
   instance) and with EVERY variant applied once in declaration order; the caller validates
   both as FSM bodies. An option with no default, a refused variant patch or a hole of the
   wrong type is one line (``InstantiationError`` text, which never holds a value).
-- V3 ``handler_names`` and ``hitl_problems``: the handler and hook names a pattern uses,
-  for the caller's resolver, and the rule that the ``hitl`` capability and a ``call`` state
-  that sets ``approval_required`` come together.
+- V3 ``hitl_problems``: the rule that the ``hitl`` capability and a ``call`` state that sets
+  ``approval_required`` come together.
 - V4 ``hole_text_problems``: a free-text option may not stand where instruction text is
   read, as a hole or through an expression of a template body (``{"$": ...}``, the ``over``
   and ``$key`` of a ``$each``); only a declared ``{{variable}}`` is the text channel of a
   template. ``template_problems``: a template header that is not ``{id}`` and an expression
   that reads an option the schema does not declare (found statically).
-- V7 ``model_problems``: what a document written by a model may not carry (run hooks,
-  variants, declared options and the run fields that name code or the driver channel).
+- V7 ``model_problems``: what a document written by a model may not carry (variants, declared options and the run fields that name code or the driver channel).
 
 Interface contract: ``build_instances(envelope, variables) -> PatternInstances`` (never
-raises; ``problems`` are ``[body]`` error lines); ``handler_names(envelope) -> list[str]``;
-``hitl_problems(envelope, bodies)``, ``hole_text_problems(body)``,
+raises; ``problems`` are ``[body]`` error lines); ``hitl_problems(envelope, bodies)``, ``hole_text_problems(body)``,
 ``template_problems(body)`` and ``model_problems(envelope)`` -> ``list[str]``. A name that
 came from a document reaches a line only through ``capped_line``. Imports no engine module;
 lazy like ``core.verify.executable``.
@@ -50,7 +47,6 @@ __all__ = [
     "TEXT_KEYS",
     "PatternInstances",
     "build_instances",
-    "handler_names",
     "hitl_problems",
     "hole_text_problems",
     "model_problems",
@@ -133,15 +129,6 @@ def build_instances(
             ],
         )
     return PatternInstances(default=default, every_variant=everything)
-
-
-def handler_names(envelope: PatternEnvelope) -> list[str]:
-    """The names *envelope* uses that a resolver must know (V3), each once, in document order.
-
-    ``requires.handlers`` and the run hooks (hooks live in the ``handlers`` namespace).
-    """
-    hooks = (hook.hook for hook in envelope.body.run.hooks)
-    return list(dict.fromkeys([*envelope.requires.handlers, *hooks]))
 
 
 def _has_gate_call(fsm: Mapping[str, Any] | None) -> bool:
@@ -355,7 +342,7 @@ def model_problems(envelope: ExecutableEnvelope) -> list[str]:
     # here: `requires`, `capabilities`, `lifecycle` and `contract` never lift a refusal and there
     # is NO early return (the ace7a8c8 bug skipped the body check when `requires.tools` said
     # "none"). Do NOT refuse the kind as a whole (each field below is its own proof) and do NOT
-    # drop a field because another one was refused. A hook, a variant selection
+    # drop a field because another one was refused. A variant selection
     # and an options schema come from a template a person wrote; `agent_type` names a
     # class, `run_output_keys` and `context_seed` reach the driver.
     if not isinstance(envelope, PatternEnvelope):
@@ -363,11 +350,6 @@ def model_problems(envelope: ExecutableEnvelope) -> list[str]:
     body = envelope.body
     run = body.run
     problems: list[str] = []
-    if run.hooks:
-        problems.append(
-            f"body.run.hooks binds {_shown(run.hooks[0].hook)}: a hook comes from a "
-            "template, never from a model"
-        )
     if body.variants:
         problems.append(
             "body.variants is set: a variant is selected by the code that runs a "

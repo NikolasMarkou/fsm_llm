@@ -2669,6 +2669,31 @@
       "delta": -1,
       "reason": "step 7 plan 8c77cf9e D-010, D-070: the memory half of D-051 (the remember hook) is gone with the hook: a graph has no finally, so a run stopped before conclude stores nothing; the verify half stays at verify_retry",
       "token": "plan-2026-12-09T152531-f2de25c6/D-051"
+    },
+    {
+      "delta": -1,
+      "reason": "step 9 deletes the hook seam: the anchors of the deleted run-hook seam of Agent.arun (a555dcfe D-032, f2de25c6 D-026), the HANDLERS namespace (a555dcfe D-013), the frame refusal by requires.handlers (a555dcfe D-010) and the after_run chain (a555dcfe D-022) go with the code they guarded",
+      "token": "plan-2026-11-24T043150-a555dcfe/D-010"
+    },
+    {
+      "delta": -1,
+      "reason": "step 9 deletes the hook seam: the anchors of the deleted run-hook seam of Agent.arun (a555dcfe D-032, f2de25c6 D-026), the HANDLERS namespace (a555dcfe D-013), the frame refusal by requires.handlers (a555dcfe D-010) and the after_run chain (a555dcfe D-022) go with the code they guarded",
+      "token": "plan-2026-11-24T043150-a555dcfe/D-013"
+    },
+    {
+      "delta": -1,
+      "reason": "step 9 deletes the hook seam: the anchors of the deleted run-hook seam of Agent.arun (a555dcfe D-032, f2de25c6 D-026), the HANDLERS namespace (a555dcfe D-013), the frame refusal by requires.handlers (a555dcfe D-010) and the after_run chain (a555dcfe D-022) go with the code they guarded",
+      "token": "plan-2026-11-24T043150-a555dcfe/D-022"
+    },
+    {
+      "delta": -1,
+      "reason": "step 9 deletes the hook seam: the anchors of the deleted run-hook seam of Agent.arun (a555dcfe D-032, f2de25c6 D-026), the HANDLERS namespace (a555dcfe D-013), the frame refusal by requires.handlers (a555dcfe D-010) and the after_run chain (a555dcfe D-022) go with the code they guarded",
+      "token": "plan-2026-11-24T043150-a555dcfe/D-032"
+    },
+    {
+      "delta": -1,
+      "reason": "step 9 deletes the hook seam: the anchors of the deleted run-hook seam of Agent.arun (a555dcfe D-032, f2de25c6 D-026), the HANDLERS namespace (a555dcfe D-013), the frame refusal by requires.handlers (a555dcfe D-010) and the after_run chain (a555dcfe D-022) go with the code they guarded",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-026"
     }
   ]
 }

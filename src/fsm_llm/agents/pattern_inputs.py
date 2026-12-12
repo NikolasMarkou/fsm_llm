@@ -339,7 +339,7 @@ _ITERATION_OPTION: Mapping[str, str] = {
 _OPTION_DEFAULTS: Mapping[str, Mapping[str, Any]] = {"maker_checker": {"cap": True}}
 
 
-#: The keyword of ``Agent`` that registers the ``respond`` tool for a file that binds the memory hooks (the
+#: The keyword of ``Agent`` that registers the ``respond`` tool for a file that takes the memory steps (the
 #: preset ``auto_memory``): on by default, as the class it replaced did.
 RESPOND_KEYWORD = "enable_respond"
 
@@ -373,7 +373,7 @@ def resolved_options(
     """The options of ONE agent: *given* checked against the schema, then the file's default of every
     other declared option that has one.
 
-    This is the one mapping the hooks and ``pattern_fsm`` read, so a default written in a file or a
+    This is the one mapping the primitives and ``pattern_fsm`` read, so a default written in a file or a
     preset is the value everywhere, not only in the FSM holes. Left out: the derived options
     (``DERIVED_OPTIONS``, filled per run by ``pattern_fsm``) and the defaults of the *config_named*
     options, whose value lives in the agent's config, where the host's explicit field beats the file's

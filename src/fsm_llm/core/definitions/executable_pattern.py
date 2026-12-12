@@ -72,7 +72,6 @@ from .patch import JsonPatchError, apply_json_patch
 __all__ = [
     "HOLE_KEY",
     "PATTERN_FIELD_VERSIONS",
-    "HookBinding",
     "ItemSpec",
     "OptionSpec",
     "OptionsSchema",
@@ -363,14 +362,6 @@ def check_option(name: str, spec: OptionSpec, value: object) -> Any:
 # ---- the run block --------------------------------------------------------------------------
 
 
-class HookBinding(_Model):
-    """One run hook of a pattern, bound by name (the seam is built later; a field here)."""
-
-    hook: _Name
-    at: Literal["before_run", "on_iteration", "after_run"]
-    params: dict[_Name, _Scalar] = Field(default_factory=dict, max_length=64)
-
-
 class RunBlock(_Model):
     """How an agent runs the FSM: which keys carry the answer, the proof and the outputs."""
 
@@ -385,7 +376,6 @@ class RunBlock(_Model):
     )
     step_budget: int | None = Field(None, ge=1, le=10_000)
     seconds_exempt: _Names = Field(default_factory=list)
-    hooks: list[HookBinding] = Field(default_factory=list, max_length=16)
 
     @model_validator(mode="after")
     def _seed_is_public_data(self) -> Self:
@@ -429,8 +419,8 @@ class PatternBody(_Model):
         if "model" in properties or "model" in self.options:
             raise ValueError("an option named 'model' is refused: one model resolver")
         if self.extends is not None:  # a preset (D-033): the base owns the template
-            if self.variants or self.run.model_fields_set - {"hooks"}:
-                raise ValueError("a preset adds only options and hooks")
+            if self.variants or self.run.model_fields_set:
+                raise ValueError("a preset adds only options")
             for name in set(self.options) & set(properties):
                 check_option(name, properties[name], self.options[name])
             return self
@@ -460,11 +450,10 @@ class PatternBody(_Model):
 #: table of ``executable`` (the pattern kind is part of format 1.0, which reserved it).
 PATTERN_FIELD_VERSIONS: dict[str, dict[str, str]] = {
     "PatternBody": {"1.0": "fsm extends options_schema options variants run"},
-    "HookBinding": {"1.0": "hook at params"},
     "RunBlock": {
         "1.0": (
             "agent_type answer_keys success_keys evidence_keys judged run_output_keys "
-            "context_seed step_budget seconds_exempt hooks"
+            "context_seed step_budget seconds_exempt"
         )
     },
     "OptionsSchema": {"1.0": "type properties"},

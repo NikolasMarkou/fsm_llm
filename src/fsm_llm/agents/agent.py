@@ -14,8 +14,7 @@ The patterns it runs: the GRAPH patterns of the files
 ``parallel_react``, ``native_fc`` (provider-native function calling: its three private primitives, the system
 message, the transcript seed), ``reasoning_react`` (the react file with a ``reason`` tool, the keywords
 ``reasoning_model`` and ``reasoning_registry``) and the react presets ``verified_react``, ``auto_memory``, ``code-review``, ``summarize``
-and ``data-extraction`` (and a user file that needs no more than they do): the run hooks of a file through the
-seam of ``run_hooks.drive`` (D-026), the private primitives
+and ``data-extraction`` (and a user file that needs no more than they do): the private primitives
 of those files and the wrapped host callables
 ``evaluation_fn`` and the chain's gates; any other file is an ``AgentError`` naming it. ``create_agent``
 returns an ``Agent`` for every file id (``swarm`` and ``meta_builder`` are the two code-backed ids).
@@ -35,7 +34,7 @@ Interface contract:
   and ``checker_instructions`` of ``maker_checker``, ``evaluation_fn`` of ``evaluator_optimizer``,
   ``chain`` of ``prompt_chain``, ``worker_factory`` of ``orchestrator``, ``num_samples`` and
   ``aggregation_fn`` of ``self_consistency``, ``memory`` (a new ``SemanticMemoryStore`` when none is given)
-  and ``enable_respond`` of a file that binds the memory hooks, ``system_policy`` of ``native_fc``);
+  and ``enable_respond`` of a file that takes the memory steps, ``system_policy`` of ``native_fc``);
   ``verification_fn`` is read by the ``verify`` state of a file that takes a verifier (``verify_steps``), ``reflect_every_n`` selects the ``reflect``
   variant of a file that has one (the ``react`` family: a reflection note every that many think turns),
   ``force_final_tool`` by ``native_fc`` alone, ``seed`` is a setting of the
@@ -62,6 +61,7 @@ Interface contract:
 from __future__ import annotations
 
 import copy
+import time
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
@@ -125,21 +125,14 @@ from fsm_llm.agents.pattern_primitives import (
     step_primitives,
 )
 from fsm_llm.agents.reasoning_tool import ReasonToolMixin
-from fsm_llm.agents.run_guards import run_holder, stopped_result
-from fsm_llm.agents.run_hooks.drive import (
-    AFTER_RUN,
-    BEFORE_RUN,
-    hook_calls,
-    iteration_hook,
-    open_scope,
-    run_after,
-)
-from fsm_llm.agents.run_hooks.seam import (
+from fsm_llm.agents.run_guards import (
+    RUN_DEADLINE,
     RUN_OUTPUTS,
     RUN_REPLY,
-    RUN_RESULT,
-    HookContext,
-    Retry,
+    RUN_SEED,
+    RUN_TASK,
+    run_holder,
+    stopped_result,
 )
 from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.agents.tools import refuse_execute_without_gated
@@ -419,7 +412,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     # DECISION plan-2026-09-12T065608-089d0ec7/D-014 (moved here from the deleted pattern class)
     # No per-run state on `self` (the scope of a run lives on a copy, see below): an object shared
     # across concurrent run() calls is the D-004/D-014 race. Each call builds its own call-LOCAL
-    # HookContext.
+    # scope.
     def _for_attempt(self, scope: dict[str, Any]) -> Agent:
         """``self``, or for a file with a private primitive a shallow copy that holds this attempt's *scope*
         (the task, the caller's ``initial_context``, the instant the clock runs out, and where a primitive
@@ -429,22 +422,6 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         attempt = copy.copy(self)
         attempt._scope = scope
         return attempt
-
-    def _hook_context(self) -> HookContext:
-        """A new per-attempt context for the run hooks (``HookContext`` is read only)."""
-        return HookContext(
-            config=self.config, options=self._options, callables=self._callables
-        )
-
-    def _before_run(self, task: str) -> str:
-        """The task the attempts run on: the ``before_run`` hooks of the seam applied in declared order."""
-        for call in hook_calls(
-            self.envelope.body.run.hooks,
-            BEFORE_RUN,
-            self._hook_context,
-        ):
-            task = call(task)
-        return task
 
     def _held_stop(self, run: RunResult | None) -> RunResult | None:
         """The value of the run-ending error a private primitive left in the attempt's holder, else ``None``
@@ -474,58 +451,17 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             return plan_step_ceiling(iterations, replans)[0]
         return graph_step_ceiling(iterations, self.envelope.body.run.step_budget)[0]
 
-    # DECISION plan-2026-12-09T152531-f2de25c6/D-026
-    # `arun` is the ONE seam of the run hooks on an `Agent` (the seam of the removed pattern class, D-032 of plan
-    # a555dcfe, re-targeted): `before_run` once, then attempts, each with its own `HookContext` (`RUN_TASK`,
-    # `RUN_ATTEMPT`, `RUN_RESULT` in its scope) and its `after_run` hooks in a `finally`; a `Retry` runs another
-    # attempt on the base task plus its note. Do NOT cap the attempts here (the retry hook owns its bound), do
-    # NOT wrap `arun` in a second loop and do NOT hand an `on_iteration` hook the `api` (its writer refuses
-    # internal-prefixed keys: no grant path).
-    # DECISION plan-2026-11-24T043150-a555dcfe/D-032 (moved here from the deleted pattern class)
-    # `run` is the ONE seam of the run hooks: `before_run` once, then attempts, each with its own
-    # context (`RUN_TASK`, `RUN_ATTEMPT`, `RUN_RESULT` in its scope) and its `after_run` hooks in a
-    # `finally`; a `Retry` runs another attempt on the base task plus its note. Do NOT add a second
-    # wrapper around `run` (a class override that loops or persists is the pattern the file
-    # replaced), do NOT cap the attempts here (the retry hook owns its bound), do NOT hand an
-    # `on_iteration` hook the `api` (its writer refuses internal-prefixed keys: no grant path) and do
-    # NOT run an `on_iteration` hook before the agent's own upkeep.
     async def arun(
         self, task: str, initial_context: dict[str, Any] | None = None
     ) -> RunResult:
         """Run the pattern on *task* (the one body; see the module docstring)."""
         self._refuse_run_start()
-        base = self._before_run(task)
-        note: str | None = None
-        attempt = 0
-        while True:
-            hooks = self._hook_context()
-            open_scope(
-                hooks.scope, task, attempt, initial_context, self.config.timeout_seconds
-            )
-            try:
-                hooks.scope[RUN_RESULT] = await self._arun_once(
-                    base if note is None else f"{base}\n\n{note}",
-                    initial_context,
-                    hooks.scope,
-                )
-            finally:
-                retry = self._after_run(hooks)
-            if retry is None:
-                result: RunResult = hooks.scope[
-                    RUN_RESULT
-                ]  # a hook may have replaced it
-                return result
-            note, attempt = retry.note, attempt + 1
-
-    def _after_run(self, hooks: HookContext) -> Retry | None:
-        """The ``after_run`` hooks of the seam in declared order (the first ``Retry`` ends the chain)."""
-        return run_after(
-            hook_calls(
-                self.envelope.body.run.hooks,
-                AFTER_RUN,
-                lambda: hooks,
-            )
-        )
+        scope: dict[str, Any] = {
+            RUN_TASK: task,
+            RUN_SEED: initial_context,
+            RUN_DEADLINE: time.monotonic() + self.config.timeout_seconds,
+        }
+        return await self._arun_once(task, initial_context, scope)
 
     async def _arun_once(
         self, task: str, initial_context: dict[str, Any] | None, scope: dict[str, Any]
@@ -626,16 +562,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             for handler in self._api_kwargs.get("handlers", ()):
                 api.register_handler(handler)
             self._register_lifecycle_handlers(api, agent_type)
-            upkeep = graph_upkeep(api, envelope, hitl=self.hitl, scope=self._scope)
-            hooked = iteration_hook(api, envelope.body.run.hooks, self._hook_context)
-            if hooked is None:
-                return upkeep
-
-            def before_step(conversation_id: str, step: int) -> None:
-                upkeep(conversation_id, step)
-                hooked(conversation_id, step)  # after the agent's own upkeep, as ever
-
-            return before_step
+            return graph_upkeep(api, envelope, hitl=self.hitl, scope=self._scope)
 
         def finish(result: RunResult, data: Mapping[str, Any]) -> RunResult:
             return self._verdict(holder["api"], result, data, agent_type)

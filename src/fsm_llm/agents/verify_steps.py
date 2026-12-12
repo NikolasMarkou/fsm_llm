@@ -28,7 +28,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.run_hooks.seam import RUN_OUTPUTS, RUN_REPLY, RUN_TASK
+from fsm_llm.agents.run_guards import RUN_OUTPUTS, RUN_REPLY, RUN_TASK
 from fsm_llm.logging import logger
 from fsm_llm.tools import require_int_limit
 

@@ -1085,10 +1085,6 @@ fsm_llm.core.definitions.executable_instance.substitute_variables def(node: Any,
 fsm_llm.core.definitions.executable_instance.variable_problems def(envelope: ExecutableEnvelope, values: Mapping[str, Any]) -> list[str]
 # fsm_llm.core.definitions.executable_pattern
 fsm_llm.core.definitions.executable_pattern.HOLE_KEY = '$hole'
-fsm_llm.core.definitions.executable_pattern.HookBinding class(BaseModel)
-  field hook: str required
-  field at: Literal['before_run', 'on_iteration', 'after_run'] required
-  field params: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], str | int | float | bool | None] = factory
 fsm_llm.core.definitions.executable_pattern.ItemSpec class(BaseModel)
   field minimum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
   field maximum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
@@ -1138,7 +1134,6 @@ fsm_llm.core.definitions.executable_pattern.RunBlock class(BaseModel)
   field context_seed: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], str | int | float | bool | None | list[str | int | float | bool | None]] = factory
   field step_budget: int | None = None
   field seconds_exempt: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
-  field hooks: list[HookBinding] = factory
 fsm_llm.core.definitions.executable_pattern.apply_variants def(body: PatternBody, selected: Sequence[str]) -> dict[str, Any]
 fsm_llm.core.definitions.executable_pattern.fill_holes def(node: Any, values: Mapping[str, Any], render_text: Callable[[str], str]) -> Any
 fsm_llm.core.definitions.executable_pattern.resolve_options def(body: PatternBody, given: Mapping[str, Any] | None) -> dict[str, Any]

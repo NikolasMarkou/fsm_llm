@@ -1,8 +1,20 @@
 """Run-level guards of the agent patterns: a caller's evaluation gate that fails closed and the
 holder that carries a budget or timeout error out of a handler or a private primitive.
 
-``run_holder(scope)`` is the one holder of a run, kept in the run's ``scope`` (``HookContext.scope``);
-``Agent._held_stop`` ends the run with it as a value (``stopped_result``)."""
+``run_holder(scope)`` is the one holder of a run, kept in the run's ``scope`` (a dict ``Agent.arun``
+makes per run); ``Agent._held_stop`` ends the run with it as a value (``stopped_result``).
+
+The ``scope`` keys the run sets:
+
+- ``RUN_TASK``: the caller's task. ``RUN_SEED``: the caller's ``initial_context`` (``None`` when none was
+  given). ``RUN_DEADLINE``: the ``time.monotonic()`` reading at which the run's wall clock
+  (``config.timeout_seconds``) is spent; a private primitive that runs the agent again
+  (``adapt_subtasks``) reads the last two.
+- ``RUN_REPLY``: put in once the run's ``API`` exists, a reader of the last reply of the run (a zero argument
+  callable returning text, ``""`` when none): the one thing of the conversation a private primitive
+  (``memory_remember``, ``verify_answer``) reads.
+- ``RUN_OUTPUTS``: the reader of the public context of the run so far (a zero argument callable returning a
+  new dict: what ``RunResult.outputs`` would hold), which ``verify_answer`` hands to the host's verifier."""
 
 from __future__ import annotations
 
@@ -16,6 +28,12 @@ from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.logging import logger
+
+RUN_TASK = "run_task"
+RUN_SEED = "run_seed"
+RUN_DEADLINE = "run_deadline"
+RUN_REPLY = "run_reply"
+RUN_OUTPUTS = "run_outputs"
 
 
 def run_evaluation_fn(

@@ -1,8 +1,8 @@
 """The load sequence of a ``pattern`` executable: V2 on instances, V3, V4 and V7 (plan a555dcfe D-012).
 
 A pattern is a template, so V2 judges the FSM it would run with every default and with every
-variant applied; V3 resolves the names it binds and holds the ``hitl`` capability and a ``call``
-state that sets ``approval_required`` equal; V4 keeps free text out of instruction text
+variant applied; V3 resolves the names it requires, refuses a handler name and holds the ``hitl``
+capability and a ``call`` state that sets ``approval_required`` equal; V4 keeps free text out of instruction text
 except through a declared ``{{variable}}``; V7 refuses, for a document a model wrote, every field
 that binds code or reaches the driver, whatever the document claims. These rows guard the HITL
 census rule and the fail-closed rule of V7 (D6).
@@ -233,24 +233,19 @@ class TestV2LoadsTheDefaultInstance:
 
 
 class TestV3Names:
-    def _bound(self) -> dict[str, Any]:
+    def _named(self) -> dict[str, Any]:
         doc = _doc()
-        doc["body"]["run"] = {
-            "hooks": [
-                {"hook": "agents.before", "at": "before_run"},
-                {"hook": "agents.after", "at": "after_run"},
-                {"hook": "agents.iteration", "at": "on_iteration"},
-            ]
-        }
+        doc["requires"] = {"tools": ["a"], "callables": ["b"], "executables": ["c"]}
         return doc
 
     def test_a_template_with_no_name_loads_with_no_resolver(self):
         _loads(_doc())
 
-    def test_a_binding_with_no_resolver_is_refused_by_name(self):
-        line = _refused(self._bound(), "names", "no resolver was given")
+    def test_names_with_no_resolver_are_noted_and_not_refused(self):
+        _, result = load_executable(self._named())
 
-        assert "and 2 more" in line
+        assert result.is_valid, result.errors
+        assert any("names are not resolved" in m for m in result.info)
 
     def test_each_name_goes_through_the_resolver_once_by_category(self):
         calls: list[tuple[str, str]] = []
@@ -259,27 +254,37 @@ class TestV3Names:
             calls.append((category, name))
             return True
 
-        doc = self._bound()
-        envelope, result = load_executable(doc, resolver=resolver)
+        envelope, result = load_executable(self._named(), resolver=resolver)
 
         assert envelope is not None and result.is_valid, result.errors
         assert sorted(calls) == [
-            ("handlers", "agents.after"),
-            ("handlers", "agents.before"),
-            ("handlers", "agents.iteration"),
+            ("callables", "b"),
+            ("executables", "c"),
+            ("tools", "a"),
         ]
 
     def test_a_name_the_resolver_does_not_know_is_refused_by_category(self):
-        known = {("handlers", "agents.before"), ("handlers", "agents.iteration")}
+        known = {("tools", "a"), ("executables", "c")}
 
         line = _refused(
-            self._bound(),
+            self._named(),
             "names",
-            "handlers name 'agents.after' does not resolve",
+            "callables name 'b' does not resolve",
             resolver=lambda c, n: (c, n) in known,
         )
 
         assert line.startswith("[names]")
+
+    def test_a_handler_name_is_refused_with_or_without_a_resolver(self):
+        doc = _doc()
+        doc["requires"] = {"handlers": ["agents.after", "agents.before"]}
+
+        for kw in ({}, {"resolver": _ALL}):
+            _, result = load_executable(doc, **kw)
+
+            lines = _lines(result, "names")
+            assert len(lines) >= 2 and not result.is_valid
+            assert "agents.after" in lines[0] and "agents.before" in lines[1]
 
     @pytest.mark.parametrize("origin", ["operator", "model"])
     def test_a_handler_binding_is_a_schema_error_in_every_origin(self, origin):
@@ -473,10 +478,6 @@ class TestV4TextChannel:
 
 
 _REFUSED_FIELDS: dict[str, tuple[Any, str]] = {
-    "hooks": (
-        lambda b: b.update(run={"hooks": [{"hook": "evil.hook", "at": "before_run"}]}),
-        "body.run.hooks binds 'evil.hook'",
-    ),
     "variants": (
         lambda b: b.update(
             variants={"v": [{"op": "replace", "path": "/description", "value": "x"}]}
@@ -602,7 +603,7 @@ class TestV7RefusesWhatBindsCode:
 
         _refused(
             doc,
-            "model",
+            "names",
             "requires.handlers names 'evil.exec'",
             origin="model",
             resolver=_ALL,
@@ -615,12 +616,12 @@ class TestV7RefusesWhatBindsCode:
         _refused(doc, "model", "lifecycle", origin="model")
 
     def test_a_name_in_a_refusal_is_capped_and_stripped(self):
-        doc = _with_field("hooks")
-        doc["body"]["run"]["hooks"][0]["hook"] = "evil\x1b[31m" + "x" * 100
+        doc = _plain_doc()
+        doc["requires"] = {"handlers": ["evil\x1b[31m" + "x" * 100]}
 
         _, result = load_executable(doc, origin="model", resolver=_ALL)
 
-        line = _lines(result, "model")[0]
+        line = _lines(result, "names")[0]
         assert "\x1b" not in line and len(line) < 400
 
 
@@ -636,7 +637,7 @@ class TestTheValidatorIsNeverStricterThanTheLoader:
 
     def _cases(self) -> dict[str, dict[str, Any]]:
         bound = _doc()
-        bound["body"]["run"] = {"hooks": [{"hook": "agents.after", "at": "after_run"}]}
+        bound["requires"] = {"handlers": ["agents.after"]}
         missing_default = _doc()
         del missing_default["body"]["options"]["limit"]
         return {
@@ -665,7 +666,7 @@ class TestTheValidatorIsNeverStricterThanTheLoader:
     def test_nothing_the_cli_refuses_for_a_name_loads_through_the_loader_by_default(
         self,
     ):
-        # the loader and the CLI call one function with no resolver: a binding is refused by both
+        # the loader and the CLI call one function: a handler name is refused by both
         envelope, _ = load_executable(self._cases()["bound"])
         assert envelope is None
 

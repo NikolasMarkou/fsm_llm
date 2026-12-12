@@ -922,7 +922,7 @@ class TestTheRecordReplays:
 
 
 class TestTheRunBlock:
-    def test_a_run_block_parses_with_hooks(self):
+    def test_a_run_block_parses(self):
         run = {
             "agent_type": "react",
             "answer_keys": ["final_answer"],
@@ -933,11 +933,17 @@ class TestTheRunBlock:
             "context_seed": {"observations": [], "mode": "x", "n": 3},
             "step_budget": 40,
             "seconds_exempt": ["act"],
-            "hooks": [{"hook": "agents.verify_retry", "at": "after_run"}],
         }
         envelope = _envelope(body=_body(run=run))
 
-        assert envelope.body.run.hooks[0].at == "after_run"
+        assert envelope.body.run.step_budget == 40
+
+    def test_a_run_block_has_no_hooks_field(self):
+        problem = _only_problem(
+            _doc(body=_body(run={"hooks": [{"hook": "h", "at": "after_run"}]}))
+        )
+
+        assert "body.run.hooks" in problem
 
     @pytest.mark.parametrize(
         "seed",
@@ -953,9 +959,8 @@ class TestTheRunBlock:
 
         assert "context_seed key" in line
 
-    def test_a_handler_binding_or_a_hook_with_an_unknown_position_is_refused(self):
+    def test_a_handler_binding_or_a_zero_step_budget_is_refused(self):
         _refused(_doc(body=_body(handlers=[{"handler": "h", "on": "entry"}])))
-        _refused(_doc(body=_body(run={"hooks": [{"hook": "h", "at": "never"}]})))
         _refused(_doc(body=_body(run={"step_budget": 0})))
 
 

@@ -36,7 +36,7 @@ from fsm_llm.core.definitions.executable_preset import (
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
+from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
@@ -366,18 +366,15 @@ class TestAFileThatDeclaresAnOptionNamedModel:
 
 
 class TestExtends:
-    def test_the_flat_document_is_the_base_with_the_preset_applied(self, monkeypatch):
-        monkeypatch.setitem(HANDLERS._objects, "tests.after_note", lambda c, b: None)
+    def test_the_flat_document_is_the_base_with_the_preset_applied(self):
         document = _preset(
             "mine",
             **_added(temperature="number"),
             options={"temperature": 0.2, "classification": True},
-            run={"hooks": [{"hook": "tests.after_note", "at": "after_run"}]},
         )
         document.update(
             name="Mine",
             contract={"inputs": ["task", "extra"]},
-            requires={"handlers": ["tests.after_note"]},
         )
 
         envelope, report = _load(document)
@@ -397,10 +394,7 @@ class TestExtends:
             "task",
             "extra",
         ]  # written: replaces the base's
-        assert envelope.requires.handlers == [
-            *react.requires.handlers,
-            "tests.after_note",
-        ]
+        assert envelope.requires.handlers == react.requires.handlers == []
         assert envelope.requires.executables == [
             "react"
         ]  # `extends` is an implied requirement
@@ -411,7 +405,6 @@ class TestExtends:
             envelope.body.options["classification"] is True
         )  # a base option, overridden
         assert envelope.body.options["temperature"] == 0.2
-        assert [h.hook for h in envelope.body.run.hooks] == ["tests.after_note"]
         assert envelope.body.extends is None
 
     def test_the_flat_envelope_runs_as_any_pattern_and_its_identity_is_not_the_bases(
@@ -525,7 +518,7 @@ class TestExtends:
             with subtests.test(body=body):
                 with pytest.raises(
                     Exception,
-                    match=r"exactly one of fsm and extends|only options and hooks|"
+                    match=r"exactly one of fsm and extends|only options|"
                     r"body\.handlers",
                 ):
                     parse_executable(_preset(**body))
@@ -627,17 +620,12 @@ class TestModelOriginPresets:
         ("body", "needle"),
         [
             (_added(temperature="number"), "options_schema"),
-            (
-                {
-                    "run": {
-                        "hooks": [{"hook": "agents.verify_retry", "at": "after_run"}]
-                    }
-                },
-                "body.run.hooks",
-            ),
+            ({"run": {"hooks": []}}, "body.run.hooks"),
         ],
     )
-    def test_a_model_preset_may_not_declare_options_or_bind_hooks(self, body, needle):
+    def test_a_model_preset_may_not_declare_options_or_carry_a_hooks_field(
+        self, body, needle
+    ):
         envelope, report = _load(_preset("m", **body), origin="model", allow=self.ALLOW)
 
         assert envelope is None and any(needle in e for e in report.errors)

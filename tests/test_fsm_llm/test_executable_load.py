@@ -278,8 +278,7 @@ class TestNames:
             return name != "nope"
 
         requires = {
-            "tools": ["t1"],
-            "handlers": ["h1", "nope"],
+            "tools": ["t1", "nope"],
             "callables": ["c1"],
             "executables": ["e1"],
         }
@@ -288,8 +287,7 @@ class TestNames:
         assert sorted(calls) == [
             ("callables", "c1"),
             ("executables", "e1"),
-            ("handlers", "h1"),
-            ("handlers", "nope"),
+            ("tools", "nope"),
             ("tools", "t1"),
         ]
         assert [m for m in _errors(result, "names") if "nope" in m]
@@ -360,20 +358,19 @@ class TestModelOrigin:
     def _hostile(self) -> dict[str, Any]:
         return _doc(
             lifecycle="trusted",
-            requires={"tools": ["search", "rm_rf"], "handlers": ["bind_everything"]},
+            requires={"tools": ["search", "rm_rf"]},
         )
 
-    def test_three_defects_are_reported_together(self):
+    def test_two_defects_are_reported_together(self):
         envelope, result = load_executable(
             self._hostile(), origin="model", allow=_ALLOW
         )
 
         assert envelope is None
         model = _errors(result, "model")
-        assert len(model) == 3, model
+        assert len(model) == 2, model
         assert any("rm_rf" in m for m in model)
         assert any("trusted" in m for m in model)
-        assert any("handler" in m for m in model)
         assert not any("'search'" in m for m in model)  # the listed tool is fine
 
     def test_the_same_document_from_an_operator_raises_no_model_error(self):

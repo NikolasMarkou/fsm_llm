@@ -28,7 +28,7 @@ __all__ = ["Resolution", "ResolutionMixin"]
 #: The code-backed kinds a ``call`` names and refuses (``non_frame_kind``): delegated mode, which
 #: ran them off the turn, was removed (plan 984b4c50 D-003).
 _REFUSED_CALL_KINDS = ("pattern", "workflow")
-#: The kinds that are never a frame: their handlers, hooks and per-run objects would not run. A
+#: The kinds that are never a frame: their code and per-run objects would not run. A
 #: mounted tool (``primitive``) has no body at all: it is applied in place (plan 31d45e86).
 _NEVER_A_FRAME_KINDS = ("pattern", "workflow", "primitive")
 
@@ -72,17 +72,7 @@ class ResolutionMixin:
             return None
         if getattr(executable, "lifecycle", None) is Lifecycle.DEPRECATED:
             return None  # selection refuses a deprecated strategy: so does a call (D-044 (2))
-        # DECISION plan-2026-11-24T043150-a555dcfe/D-010
-        # A frame is a plain child conversation: the engine runs no handler of it. A pattern and
-        # any executable whose `requires.handlers` is non-empty is never pushed as a frame (the
-        # call ends `failed/unknown_target`, or `push_failed` for a pattern: `non_frame_kind`). Do NOT relax this for
-        # `requires.handlers` alone, do NOT move it into the loader (an operator document that
-        # lists handlers still runs standalone), do NOT judge it from a record: the executable's
-        # own claims decide.
-        requires = getattr(executable, "requires", None)
-        if getattr(executable, "kind", None) in _NEVER_A_FRAME_KINDS or getattr(
-            requires, "handlers", None
-        ):
+        if getattr(executable, "kind", None) in _NEVER_A_FRAME_KINDS:
             return None
         try:
             instance = executable.instantiate()

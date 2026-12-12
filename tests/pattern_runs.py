@@ -804,7 +804,7 @@ def preset_agent_cases() -> dict[str, Case]:
 
     Same task, scripted model and arguments as ``_preset_cases``, so each row compares with the same golden
     entry (``pattern_graph_request_bytes.json``) as the class run: the very requests and outcome through the
-    hook seam of ``run_hooks.drive`` (verify and retry, recall and remember)."""
+    verify, recall and remember states of the graph."""
     return {
         "verified_react_retry": Case(lambda m: _verified_on_agent(m, accept_from=2)),
         "verified_react_rejected": Case(

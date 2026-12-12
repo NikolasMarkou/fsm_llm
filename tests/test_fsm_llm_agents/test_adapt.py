@@ -110,7 +110,6 @@ class TestADaPTFSM:
         from fsm_llm.agents.pattern_files import load_envelope
 
         envelope = load_envelope("adapt")
-        assert list(envelope.body.run.hooks) == []
         assert list(envelope.requires.handlers) == []
         assert envelope.requires.tools == "none"
 

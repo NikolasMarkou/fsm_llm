@@ -21,7 +21,6 @@ import pytest
 from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.core.expressions import evaluate_logic
-from fsm_llm.engine.executables.namespaces import HANDLERS
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run
 
@@ -202,11 +201,6 @@ class TestInARun:
         assert feedback.startswith("Unknown tool 'nope'.")
         assert feedback.endswith(NOTE)
         assert feedback.count(NOTE) == 1
-
-    def test_the_hook_is_gone(self) -> None:
-        assert "agents.periodic_reflection" not in HANDLERS
-        body = pf.load_envelope("verified_react").body
-        assert body.run.hooks == []
 
 
 #: sha256 of the normalised request (``runs.normalise``) the hook wrote the note into, taken from the tree

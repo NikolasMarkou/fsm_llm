@@ -144,7 +144,7 @@ class TestAnOptionNamedLikeATextOrToolConfigField:
         )
 
         assert getattr(agent.config, option) is None
-        assert agent._hook_context().options[option] == default
+        assert agent._options[option] == default
 
     @pytest.mark.parametrize("option", ["instructions", "force_final_tool"])
     def test_a_caller_option_of_that_name_never_reaches_the_config_either(
