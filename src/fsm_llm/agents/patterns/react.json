@@ -2219,35 +2219,17 @@
       ],
       "memory_verify": [
         {
-          "op": "replace",
-          "path": "/$each/do/$value/conclude/transitions",
-          "value": [
-            {
-              "target_state": "remember",
-              "description": "Remember the run",
-              "priority": 100
-            }
-          ]
+          "op": "remove",
+          "path": "/$each/do/$value/verify/transitions/2"
+        },
+        {
+          "op": "remove",
+          "path": "/$each/do/$value/verify/transitions/2"
         },
         {
           "op": "replace",
-          "path": "/$each/do/$value/remember/transitions/0/target_state",
-          "value": "verify"
-        },
-        {
-          "op": "replace",
-          "path": "/$each/do/$value/remember/transitions/1/target_state",
-          "value": "verify"
-        },
-        {
-          "op": "replace",
-          "path": "/$each/do/$value/remember/transitions/2/target_state",
-          "value": "verify"
-        },
-        {
-          "op": "replace",
-          "path": "/$each/do/$value/remember/call/on_failure",
-          "value": "verify"
+          "path": "/$each/do/$value/verify/transitions/2/target_state",
+          "value": "remember"
         }
       ]
     }

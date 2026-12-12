@@ -10,7 +10,6 @@ from fsm_llm.core.definitions.schema import (
     SCHEMA_VERSION_DEFAULT,
     SCHEMA_VERSION_OLDEST,
 )
-from fsm_llm.core.loaders import read_json_object
 from fsm_llm.logging import enable_library_logging, logger, setup_cli_logging
 
 from .result import FSMValidationResult
@@ -26,10 +25,13 @@ def _executable_document(path: str) -> dict | None:
     keeps its own messages.
     """
     try:
-        data = read_json_object(path)
+        # a byte order mark is accepted, as the registry that loads these files accepts it
+        with open(path, encoding="utf-8-sig") as f:
+            data = json.load(f)
     except Exception:  # OSError, ValueError, RecursionError, UnicodeDecodeError, ...
         return None
-    return data if data.get("schema") == EXECUTABLE_SCHEMA_ID else None
+    ours = isinstance(data, dict) and data.get("schema") == EXECUTABLE_SCHEMA_ID
+    return data if ours else None
 
 
 def _validate_executable(

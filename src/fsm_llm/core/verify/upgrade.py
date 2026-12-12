@@ -52,7 +52,8 @@ _MAX_NESTING_DEPTH = 256
 # Refuse what 2.0 would read differently (a body key of another kind or of 2.0, a
 # `metadata.provenance` it would take for a procedure, a strategy with no declaration). Do NOT
 # pass it through or drop it: 2.0 has one body for every kind, so a refused or plain 1.x
-# document would load as a different one. See D-120.
+# document would load as a different one. See D-120. The one field dropped, `run.agent_type`,
+# only named the agent in logs and errors, and the upgrade warns of it (D-192).
 _BODY_KEYS = {
     "fsm": {"fsm"},
     "strategy": {"fsm", "strategy"},
@@ -90,14 +91,14 @@ def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return dict(pairs)
 
 
-def _read_for_rewrite(path: str) -> tuple[str, dict[str, Any]]:
+def _read_for_rewrite(path: str, encoding: str = "utf-8") -> tuple[str, dict[str, Any]]:
     """``(real path, object)`` of a file a command may rewrite.
 
     A symlink is followed. Raises for a file that cannot be read, is not JSON, holds no
     object or repeats a key (a rewrite would drop one).
     """
     target = os.path.realpath(path)
-    with open(target, encoding="utf-8") as f:
+    with open(target, encoding=encoding) as f:
         data = json.load(f, object_pairs_hook=_no_duplicate_keys)
     if not isinstance(data, dict):
         raise ValueError("the file must hold a JSON object")
@@ -229,15 +230,17 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
 
     Contract:
         path: an executable document file (a symlink is followed; the link is kept and its
-            target rewritten; the file mode is kept).
+            target rewritten; the file mode is kept; a byte order mark is read and not
+            written back).
         Returns: an `UpgradeResult`. ``rewritten`` is True after the file holds the converted
             document. A document that is not 1.x is nothing to do (no write, no refusal).
             ``refusal`` names the reason when a 1.x file was NOT converted: the file cannot
             be read for a rewrite, ``convert_envelope`` refuses it, the converted document
             does not load (``load_executable``, operator origin; the base of a preset is not
             looked up) or the write fails. ``report`` is what the command prints: the
-            report of the converted document, else one ``[schema]`` error per refusal line of
-            the converter.
+            report of the converted document (with a warning naming a dropped
+            ``run.agent_type``), else one ``[schema]`` error per refusal line of the converter
+            or of the read.
         Never raises; every refusal leaves the file byte-identical.
     """
     from fsm_llm.core.definitions.executable import (
@@ -249,7 +252,14 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
 
     report = None
     try:
-        target, data = _read_for_rewrite(path)
+        # a byte order mark is accepted (the registry reads one) and not written back
+        target, data = _read_for_rewrite(path, "utf-8-sig")
+    except Exception as e:  # the report says why, never "run --upgrade" again
+        reason = str(e) or type(e).__name__
+        lines = (f"document: cannot be read for a rewrite: {reason}",)
+        name = {"id": os.path.basename(path)}
+        return _refuse(path, reason, _refused_report(name, lines))
+    try:
         if not is_envelope_1x(data):
             logger.info(f"Nothing to do for '{path}': not a 1.x executable document")
             return UpgradeResult(rewritten=False)
@@ -266,6 +276,8 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
                 report,
             )
         _replace_file(target, converted)
+        if note := _label_note(data):
+            report.add_warning(note)
     except Exception as e:  # the file is the user's: any failure leaves it alone
         return _refuse(path, str(e) or type(e).__name__, report)
     logger.info(f"Upgraded '{path}' to executable envelope 2.0")
@@ -307,7 +319,8 @@ def convert_envelope(document: object) -> dict[str, Any]:
     ``body.provenance`` to ``metadata.provenance`` (written even when empty: it is the mark of
     a procedure). A ``pattern`` renames ``body.run`` to ``body.agent`` (a template with no
     options and no variants gets ``{}``, so it stays a pattern; a preset gets none) and loses
-    ``run.agent_type`` when it equals the id. An empty ``requires.handlers``, ``run.hooks``,
+    ``run.agent_type`` (a label of logs and errors; ``upgrade_executable_file`` notes one that
+    differed from the id). An empty ``requires.handlers``, ``run.hooks``,
     ``run.run_output_keys`` and ``run.seconds_exempt`` states nothing and is dropped.
     ``body.fsm`` is never rewritten. The result is not checked: load it before writing it.
 
@@ -406,7 +419,7 @@ def _move_1x_fields(document: dict[str, Any]) -> list[str]:
             )
         document["metadata"] = {**metadata, "provenance": provenance}
     if kind == "pattern":
-        problems += _move_run_block(document.get("id"), body)
+        problems += _move_run_block(body)
     return problems
 
 
@@ -415,7 +428,20 @@ def _entries(value: object) -> list[Any]:
     return value if isinstance(value, list) else [value]
 
 
-def _move_run_block(identifier: object, body: dict[str, Any]) -> list[str]:
+def _label_note(document: Mapping[str, Any]) -> str | None:
+    """The note for a ``run.agent_type`` that differed from the id (converted, so dropped)."""
+    body = document.get("body")
+    run = body.get("run") if isinstance(body, Mapping) else None
+    label = run.get("agent_type") if isinstance(run, Mapping) else None
+    if label is None or label == document.get("id"):
+        return None
+    return (
+        f"dropped body.run.agent_type {_shown(label)}: it only named the agent in logs "
+        "and errors, and a run is now named by its id"
+    )
+
+
+def _move_run_block(body: dict[str, Any]) -> list[str]:
     """``body.run`` as ``body.agent``, in place; the refusals of a pattern body."""
     from .executable_pattern import _dollar_problems
 
@@ -438,12 +464,7 @@ def _move_run_block(identifier: object, body: dict[str, Any]) -> list[str]:
             f"body.run.{name} names {_shown(entry)}: the field no longer exists"
             for entry in _entries(run.pop(name, []))
         ]
-    agent_type = run.pop("agent_type", None)
-    if agent_type is not None and agent_type != identifier:
-        problems.append(
-            f"body.run.agent_type is {_shown(agent_type)}, not the id: a template runs "
-            "under its id and names no other agent type"
-        )
+    run.pop("agent_type", None)  # a label of logs and errors (see `_label_note`)
     problems += [
         f"body: {line}"
         for line in _dollar_problems(body.get("fsm"), body.get("variants"))

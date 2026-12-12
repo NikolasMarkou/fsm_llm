@@ -395,9 +395,10 @@ _BUILTIN_DIGESTS = {
     # plan 86494fb1 step 8 (D-012): one `call` state for every tool;
     # plan 8c77cf9e step 6 (D-060): the `reflect` variant and its option (the template identity only);
     # step 7: the `memory` variant (the template identity only);
-    # step 8: the `verify` and `memory_verify` variants (the template identity only)
+    # step 8: the `verify` and `memory_verify` variants (the template identity only);
+    # step 19.1 (D-190): `memory_verify` stores after the verdict (the template identity only)
     "react": (
-        "676ce5821bf047259dcb4da812a6269ebe5f39a0a75d2e783294971f07298805",
+        "ec06266083b86dbb0201ddfe4c4facf534a68d6e5d1d8439b0c8258bd9a33da9",
         "2f2079a77152fb18b8d07115516c26beaa5540160c72fd5b8f674d5dd2683caa",
     ),
     "reflexion": (

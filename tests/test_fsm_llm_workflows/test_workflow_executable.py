@@ -30,6 +30,7 @@ from fsm_llm.core.definitions.executable import (
     parse_executable,
 )
 from fsm_llm.core.names import NameRegistry
+from fsm_llm.core.verify import executable_workflow
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -175,6 +176,13 @@ class TestKind:
             _executable(_document(_chain(2))).instantiate(options={"x": 1})
         with pytest.raises(InstantiationError):
             _executable(_document(_chain(2))).instantiate(variables={"x": "1"})
+
+    def test_a_document_of_another_kind_is_a_type_error_and_no_assert(self) -> None:
+        """``python -O`` strips an assert, so the two readers of a workflow body raise."""
+        envelope, _ = load_executable(_fsm_doc(), origin="operator")
+        for read in (WorkflowExecutable, executable_workflow._body):
+            with pytest.raises(TypeError, match="workflow"):
+                read(envelope)
 
     @HOW
     async def test_a_result_carries_both_identities(self, how: str) -> None:

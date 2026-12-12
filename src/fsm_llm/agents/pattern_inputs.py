@@ -99,7 +99,11 @@ from fsm_llm.agents.prompts import (
 )
 from fsm_llm.agents.self_consistency_steps import sample_temperatures
 from fsm_llm.agents.tools import has_tools
-from fsm_llm.agents.verify_steps import VERIFY_VARIANT, is_verify_file
+from fsm_llm.agents.verify_steps import (
+    MEMORY_VERIFY_VARIANT,
+    VERIFY_VARIANT,
+    is_verify_file,
+)
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.core.definitions.executable_instance import instantiate_body
@@ -557,6 +561,9 @@ def pattern_fsm(
         variants.append(MEMORY_VARIANT)
     if is_verify_file(envelope):
         variants.append(VERIFY_VARIANT)
+        if is_memory_file(envelope) and MEMORY_VERIFY_VARIANT in body.variants:
+            # each of the two ends `conclude` its own way: this one chains conclude, verify, remember
+            variants.append(MEMORY_VERIFY_VARIANT)
     texts: dict[str, str] = {}
     for name, build in _TOOL_TEXTS.items():
         if name in envelope.variables:

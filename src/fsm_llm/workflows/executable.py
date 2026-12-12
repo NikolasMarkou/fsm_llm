@@ -141,7 +141,8 @@ class WorkflowExecutable:
     def __init__(
         self, envelope: ExecutableEnvelope, *, pins: PinSink | None = None
     ) -> None:
-        assert isinstance(envelope.body, WorkflowBody)  # the `workflow` kind alone
+        if not isinstance(envelope.body, WorkflowBody):  # `python -O` strips an assert
+            raise TypeError("WorkflowExecutable takes a workflow document")
         self.envelope = envelope
         self._body = envelope.body
         self.pins = pins

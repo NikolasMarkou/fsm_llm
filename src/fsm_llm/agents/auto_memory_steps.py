@@ -21,7 +21,8 @@ Interface contract:
   *context* holds a forced stop (``forced_stop_reason`` or ``max_iterations_reached``). *answer* is a zero argument
   reader of the last reply of the run. It never raises.
 - ``bind_recall(agent)`` and ``bind_remember(agent)``: the two bodies bound to the agent of one run (its store, options
-  and attempt scope). ``AgentError`` when the agent holds no store.
+  and attempt scope). The first keeps the task it made in the scope (``RUN_RECALLED``); the second does nothing once
+  the run is cancelled. ``AgentError`` when the agent holds no store.
 """
 
 from __future__ import annotations
@@ -31,7 +32,12 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.run_guards import RUN_REPLY, RUN_TASK
+from fsm_llm.agents.run_guards import (
+    RUN_RECALLED,
+    RUN_REPLY,
+    RUN_TASK,
+    run_cancelled,
+)
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.logging import logger
 from fsm_llm.tools import tool
@@ -200,7 +206,7 @@ def _store(agent: Any, name: str) -> Any:
 def bind_recall(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """``recall_step`` bound to *agent* (see the module text)."""
     scope = {} if agent._scope is None else agent._scope
-    return partial(
+    step = partial(
         recall_step,
         memory=_store(agent, RECALL_TOOL),
         # the caller's own task, never the text a first pass wrote into the context
@@ -209,11 +215,18 @@ def bind_recall(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
         min_score=agent._options.get("recall_min_score", DEFAULT_RECALL_MIN_SCORE),
     )
 
+    def recall(context: dict[str, Any]) -> dict[str, Any]:
+        out = step(context)
+        scope[RUN_RECALLED] = out[ContextKeys.TASK]
+        return out
+
+    return recall
+
 
 def bind_remember(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """``remember_step`` bound to *agent* (see the module text)."""
     scope = {} if agent._scope is None else agent._scope
-    return partial(
+    step = partial(
         remember_step,
         memory=_store(agent, REMEMBER_TOOL),
         task=scope.get(RUN_TASK),
@@ -222,6 +235,7 @@ def bind_remember(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
         auto_remember=agent._options.get("auto_remember", True),
         only_on_success=agent._options.get("remember_only_on_success", False),
     )
+    return lambda context: {} if run_cancelled(agent) else step(context)
 
 
 # DECISION plan_2026-05-30_5598b755/D-005 [STALE]

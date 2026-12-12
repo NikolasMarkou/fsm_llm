@@ -600,10 +600,16 @@ def with_private_steps_unasked(envelope: ExecutableEnvelope, approver: Any) -> A
     An approver with a policy decides EVERY call a ``call`` state applies, flagged or not, so the policy would
     be shown ``memory_recall``, ``memory_remember`` and ``verify_answer`` and a human would be asked to approve a
     recall or a verification. The wrapper answers ``False`` to ``requires_approval`` for those names only and passes
-    every other call on. They can never stand for a tool a model names: ``primitive_registry`` refuses a host tool of
+    every other call on (a step of a variant that runs the agent's tools would be asked like any call). They can never stand for a tool a model names: ``primitive_registry`` refuses a host tool of
     the same name, and the tool a model selects is one of the closed list of the agent's own tools.
     """
-    names = frozenset(step_primitives(envelope))
+    # DECISION plan-2026-12-12T001207-8c77cf9e/D-072
+    # The approver is the approval boundary of the run: only a private step that runs none of the host's tools
+    # is exempt. Do NOT exempt a step with `runs_tools`, and do NOT widen the set to an applied primitive or
+    # to a name a model selects. See decisions.md D-072.
+    names = frozenset(
+        n for n in step_primitives(envelope) if not _PRIMITIVES[n].runs_tools
+    )
     if approver is None or not names:
         return approver
     return _AsksNothingOfThePrivateSteps(approver, names)

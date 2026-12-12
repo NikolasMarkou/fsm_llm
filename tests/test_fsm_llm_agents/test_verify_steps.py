@@ -15,6 +15,8 @@ conversation and the observations, one clock, one step ceiling) or ends it in ``
 5. APPROVAL: the verify state asks no approver; a flagged tool inside a retried loop still asks per call.
 6. WHAT THE VERIFIER SEES: the last reply and a copy of the public outputs, and nothing a model chose reaches it
    another way.
+7. A FILE THAT TAKES A STORE TOO: conclude, verify, remember; a rejected answer is never stored.
+8. A CANCEL ON THE SILENT TURN OF A STEP: neither the verifier nor the store is called.
 """
 
 from __future__ import annotations
@@ -24,7 +26,8 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import Agent
+from fsm_llm import HandlerTiming, create_handler
+from fsm_llm.agents import Agent, pattern_primitives
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import RESULT_DROPPED_CONTEXT_KEYS
 from fsm_llm.agents.pattern_inputs import pattern_fsm
@@ -666,3 +669,181 @@ class TestWhatTheVerifierSees:
         )
 
         assert got == {"color": "red"}
+
+
+class _Store:
+    """A store that keeps what it is given and recalls one fixed line."""
+
+    def __init__(self) -> None:
+        self.items: list[str] = []
+
+    def add(self, text: str, metadata: Any = None) -> None:
+        self.items.append(text)
+
+    def search(self, query: str, k: int = 3) -> list[Any]:
+        return [("the user likes tea", 1.0, {})]
+
+
+_RECALLED = "[Relevant things you remember]\n- the user likes tea\n\n"
+
+
+def _memory_and_verify(verifier: Any, store: _Store, **kw: Any) -> Agent:
+    """A host's preset over ``auto_memory`` that takes a verifier too, run through ``Agent``."""
+    from fsm_llm.core.verify.executable import load_executable
+
+    retries = {"type": "integer", "minimum": 0}
+    document = {
+        "schema": "fsm-llm/executable",
+        "schema_version": "2.0",
+        "id": "mine",
+        "body": {
+            "extends": "auto_memory",
+            "options_schema": {
+                "type": "object",
+                "properties": {"max_verify_retries": retries},
+            },
+            "options": {"max_verify_retries": kw.pop("max_verify_retries", 1)},
+        },
+    }
+    envelope, report = load_executable(document, bases=pf._as_written)
+    assert envelope is not None and report.is_valid, report.errors
+    return Agent(
+        envelope,
+        runs._tools(),
+        memory=store,
+        verification_fn=verifier,
+        llm_interface=kw.pop("model", None) or ScriptedModel(),
+        **{"max_iterations": 10, "model": "mock-model", **kw},
+    )
+
+
+class TestAFileThatTakesAStoreAndAVerifier:
+    """``conclude``, then ``verify``, then ``remember``. Each variant alone ends ``conclude`` its own way."""
+
+    def test_an_accepted_answer_is_stored_once(self) -> None:
+        store, verifier = _Store(), _Verifier(accept_from=1)
+        result = _run(_memory_and_verify(verifier, store))
+
+        assert (result.status, result.detail["stop_reason"]) == (Status.OK, "answered")
+        assert result.detail["final_state"] == "done_ok"
+        assert store.items == [f"Q: {runs._TASK}\nA: {result.answer}"]
+
+    def test_only_the_accepted_answer_of_a_retried_run_is_stored(self) -> None:
+        """Visits 2 and 3 of ``verify``; a retry keeps the recalled block in its task."""
+        store, verifier = _Store(), _Verifier(accept_from=3)
+        model = ScriptedModel()
+        result = _run(
+            _memory_and_verify(verifier, store, max_verify_retries=2, model=model)
+        )
+
+        assert len(verifier.answers) == 3
+        assert (result.status, result.detail["stop_reason"]) == (Status.OK, "answered")
+        assert store.items == [f"Q: {runs._TASK}\nA: {result.answer}"]
+        assert _tasks(model)[-1] == f"{_RECALLED}{runs._TASK}\n\n{_NOTE}"
+
+    def test_a_rejected_answer_is_never_stored(self) -> None:
+        store, verifier = _Store(), _Verifier(accept_from=99)
+        result = _run(_memory_and_verify(verifier, store, max_verify_retries=2))
+
+        assert len(verifier.answers) == 3
+        assert (result.status, result.detail["stop_reason"]) == (
+            Status.FAILED,
+            "verification_failed",
+        )
+        assert store.items == []
+
+    @pytest.mark.parametrize(("only_on_success", "stored"), [(False, 1), (True, 0)])
+    def test_an_accepted_forced_stop_follows_remember_only_on_success(
+        self, only_on_success: bool, stored: int
+    ) -> None:
+        store = _Store()
+        result = _run(
+            _memory_and_verify(
+                _Verifier(accept_from=1),
+                store,
+                model=ScriptedModel(terminate_at=None),
+                max_iterations=3,
+                remember_only_on_success=only_on_success,
+            )
+        )
+
+        assert result.detail["stop_reason"] == "max_iterations"
+        assert len(store.items) == stored
+
+    def test_an_output_schema_run_ends_verified_and_stored(self) -> None:
+        from pydantic import BaseModel
+
+        class _Out(BaseModel):
+            answer: str
+
+        store = _Store()
+        result = _run(
+            _memory_and_verify(_Verifier(accept_from=1), store, output_schema=_Out)
+        )
+
+        assert result.status is Status.OK and len(store.items) == 1
+
+
+class TestACancelOnTheSilentTurnOfAPrivateStep:
+    """A cancel that lands after the run loop checked the token, on the turn that enters the step: the engine
+    runs an ungated tool whatever the token says, so the step reads it."""
+
+    @staticmethod
+    def _cancel_in(state: str, token: CancelToken) -> Any:
+        def cancel(context: dict[str, Any]) -> dict[str, Any]:
+            if context.get("_current_state") == state:
+                token.cancel()
+            return {}
+
+        return create_handler("cancel").at(HandlerTiming.PRE_PROCESSING).do(cancel)
+
+    def test_the_verifier_is_not_called(self) -> None:
+        token, verifier = CancelToken(), _Verifier(accept_from=99)
+        result = _run(
+            _agent(
+                verifier,
+                context=RunContext(cancel=token),
+                handlers=[self._cancel_in("verify", token)],
+            )
+        )
+
+        assert token.cancelled and verifier.answers == []
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
+
+    def test_nothing_is_stored(self) -> None:
+        token, store = CancelToken(), _Store()
+        result = _run(
+            Agent(
+                "auto_memory",
+                runs._tools(),
+                memory=store,
+                context=RunContext(cancel=token),
+                handlers=[self._cancel_in("remember", token)],
+                llm_interface=ScriptedModel(),
+                model="mock-model",
+            )
+        )
+
+        assert token.cancelled and store.items == []
+        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
+
+
+class TestOnlyAStepThatRunsNoHostToolIsExempt:
+    def test_a_private_step_that_runs_tools_is_asked_like_any_call(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Kills: an exemption of every private step name, whatever the step does."""
+        step = pattern_primitives._PRIMITIVES[VERIFY_TOOL]
+        monkeypatch.setitem(
+            pattern_primitives._PRIMITIVES,  # type: ignore[arg-type]
+            VERIFY_TOOL,
+            step._replace(runs_tools=True),
+        )
+        asked: list[str] = []
+        hitl = HumanInTheLoop(
+            approval_policy=lambda call, ctx: True,
+            approval_callback=lambda request: asked.append(request.tool_name) or True,
+        )
+        _run(_agent(_Verifier(accept_from=1), hitl=hitl))
+
+        assert asked == ["search", VERIFY_TOOL]

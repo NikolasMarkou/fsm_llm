@@ -6,7 +6,8 @@ makes per run); ``Agent._held_stop`` ends the run with it as a value (``stopped_
 
 The ``scope`` keys the run sets:
 
-- ``RUN_TASK``: the caller's task. ``RUN_SEED``: the caller's ``initial_context`` (``None`` when none was
+- ``RUN_TASK``: the caller's task. ``RUN_RECALLED``: that task with the block ``memory_recall`` put before it
+  (the task of a verification retry). ``RUN_SEED``: the caller's ``initial_context`` (``None`` when none was
   given). ``RUN_DEADLINE``: the ``time.monotonic()`` reading at which the run's wall clock
   (``config.timeout_seconds``) is spent; a private primitive that runs the agent again
   (``adapt_subtasks``) reads the last two.
@@ -30,6 +31,7 @@ from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.logging import logger
 
 RUN_TASK = "run_task"
+RUN_RECALLED = "run_recalled_task"
 RUN_SEED = "run_seed"
 RUN_DEADLINE = "run_deadline"
 RUN_REPLY = "run_reply"
@@ -132,6 +134,16 @@ def run_holder(scope: dict[str, Any]) -> RunEndingErrorHolder:
         "run_ending_error_holder", RunEndingErrorHolder()
     )
     return holder
+
+
+# DECISION plan-2026-12-12T001207-8c77cf9e/D-191
+# A private step that calls host code with an effect (`verify_answer`, `memory_remember`) asks this first: the
+# engine runs an ungated tool whatever the token says, and a cancel can land on the silent turn that enters the
+# step. Do NOT drop the check (a stopped run would be judged, or stored in memory). See decisions.md D-191.
+def run_cancelled(agent: Any) -> bool:
+    """Whether the cancel token of the context *agent* was given is set (``False`` with no context)."""
+    context = agent._context
+    return context is not None and context.cancel.cancelled
 
 
 def is_forced_stop(result: RunResult) -> bool:

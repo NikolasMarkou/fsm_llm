@@ -4,6 +4,7 @@ and replaced atomically; every failure leaves the file as it was.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import stat
@@ -12,13 +13,19 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
+from fsm_llm.agents.definitions import EvaluationResult
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions.executable import ENVELOPE_1X_REFUSAL
 from fsm_llm.core.verify import executable as loader
 from fsm_llm.core.verify import upgrade
 from fsm_llm.core.verify.cli import main
 from fsm_llm.core.verify.upgrade import convert_envelope, upgrade_executable_file
+from fsm_llm.engine.executables.directory import load_directory_registry
 from fsm_llm.logging import logger
 from tests.conftest import symlink_or_skip
+from tests.pattern_runs import ScriptedModel
+from tests.test_fsm_llm.test_convert_envelope import _SHIPPED_1X
 
 
 def _state(sid: str, targets: tuple[str, ...] = ()) -> dict[str, Any]:
@@ -192,7 +199,9 @@ class TestARefusalLeavesTheFile:
         report = self._refused(path, path.read_bytes(), capsys, seen)
 
         # the file cannot be read for a rewrite, so the report is that of the file as it is
-        assert report["errors"] == [f"[schema] {ENVELOPE_1X_REFUSAL}"]
+        assert report["errors"] == [
+            "[schema] document: cannot be read for a rewrite: duplicate key(s) ['id']"
+        ]
         assert [m for m in seen if "duplicate" in m]
 
     def test_a_lone_surrogate_cannot_be_written(self, tmp_path, capsys, seen):
@@ -243,3 +252,108 @@ class TestARefusalLeavesTheFile:
 
         assert code == 1 and report["is_valid"] is False
         _untouched(path, before)
+
+
+class TestAFileOfAWindowsEditor:
+    """A 1.x file with a byte order mark: the registry reads one, so the command it names must too."""
+
+    def test_the_byte_order_mark_is_read_and_not_written_back(self, tmp_path, capsys):
+        path = tmp_path / "mini.json"
+        path.write_text(json.dumps(_LOADABLE["fsm"]), encoding="utf-8-sig")
+
+        code, report = _validate(path, capsys, upgrade_it=False)
+        assert (code, report["errors"]) == (1, [f"[schema] {ENVELOPE_1X_REFUSAL}"])
+
+        code, report = _validate(path, capsys)
+
+        assert (code, report["errors"]) == (0, [])
+        assert path.read_bytes().startswith(b"{")
+        assert json.loads(path.read_bytes())["schema_version"] == "2.0"
+
+    def test_an_fsm_file_with_one_is_refused_as_the_loader_refuses_it(
+        self, tmp_path, capsys
+    ):
+        path = tmp_path / "fsm.json"
+        path.write_text(json.dumps({**_fsm(), "version": "4.3"}), encoding="utf-8-sig")
+        before = path.read_bytes()
+
+        code, report = _validate(path, capsys)
+
+        assert code == 1 and "not a valid JSON file" in report["errors"][0]
+        _untouched(path, before)
+
+
+class TestTheReportOfAFileThatCannotBeRead:
+    def test_it_names_the_cause_and_not_the_command_just_run(self, tmp_path, capsys):
+        path = tmp_path / "mini.json"
+        path.write_text(
+            json.dumps(_LOADABLE["fsm"])[:-1] + ', "id": "mini"}', encoding="utf-8"
+        )
+        before = path.read_bytes()
+
+        code, report = _validate(path, capsys)
+
+        (line,) = report["errors"]
+        assert code == 1 and report["fsm_name"] == "mini.json"
+        assert line == (
+            "[schema] document: cannot be read for a rewrite: duplicate key(s) ['id']"
+        )
+        _untouched(path, before)
+
+
+class TestACopyOfAShippedPatternUnderANewId:
+    """``run.agent_type`` only named the agent: it is dropped, with a note, and the copy runs."""
+
+    @staticmethod
+    def _copy(tmp_path: Path, label: str) -> Path:
+        document = _doc(
+            "pattern",
+            {
+                "fsm": _fsm(),
+                "run": {"agent_type": label},
+            },
+        )
+        path = tmp_path / "mini.json"
+        _write(path, document)
+        return path
+
+    def test_the_differing_label_is_named_and_the_file_loads(self, tmp_path, capsys):
+        path = self._copy(tmp_path, "debate")
+
+        code, report = _validate(path, capsys)
+
+        assert (code, report["errors"]) == (0, [])
+        (note,) = [w for w in report["warnings"] if "agent_type" in w]
+        assert "'debate'" in note
+        assert json.loads(path.read_bytes())["body"]["agent"] == {}
+
+    def test_the_label_that_is_the_id_needs_no_note(self, tmp_path, capsys):
+        path = self._copy(tmp_path, "mini")
+
+        code, report = _validate(path, capsys)
+
+        assert code == 0 and not [w for w in report["warnings"] if "agent_type" in w]
+
+    def test_the_converted_copy_runs_through_the_registry_and_agent(
+        self, tmp_path, capsys
+    ):
+        document = copy.deepcopy(
+            _SHIPPED_1X["src/fsm_llm/agents/patterns/evaluator_optimizer.json"]
+        )
+        document["body"]["run"]["agent_type"] = "evaluator_optimizer"
+        document["id"] = document["name"] = "my_judge"
+        path = tmp_path / "my_judge.json"
+        _write(path, document)
+
+        assert _validate(path, capsys)[0] == 0
+        envelope = load_directory_registry(tmp_path, [], prog="prog").get("my_judge")
+        result = Agent(
+            envelope.envelope,
+            evaluation_fn=lambda *a: EvaluationResult(
+                passed=True, score=1.0, feedback=""
+            ),
+            llm_interface=ScriptedModel(),
+            model="mock-model",
+        ).run("Say something")
+
+        assert result.status is Status.OK

@@ -80,6 +80,25 @@ def test_the_directory_loader_prints_the_file_and_the_command(
     assert line == f"prog: warning: {path}: invalid executable document: {_LINE}"
 
 
+def test_a_preset_over_a_1x_file_says_the_base_is_the_one_to_convert(
+    tmp_path: Path,
+) -> None:
+    base = {**_OLD["template"], "id": "my_base", "name": "my_base"}
+    preset = {
+        "schema": "fsm-llm/executable",
+        "schema_version": "2.0",
+        "id": "my_preset",
+        "body": {"extends": "my_base"},
+    }
+    _file(tmp_path / "exe", base)
+    (tmp_path / "exe" / "preset.json").write_text(json.dumps(preset), "utf-8")
+
+    report = ExecutableRegistry([tmp_path / "exe"]).reload()
+
+    (problem,) = report.failed[str(tmp_path / "exe" / "preset.json")]
+    assert problem.endswith("(its base is a 1.x document: convert that file first)")
+
+
 def _upgrade_imports() -> dict[str, set[str]]:
     """``module -> names`` for every import of ``core.verify.upgrade`` in the package."""
     found: dict[str, set[str]] = {}

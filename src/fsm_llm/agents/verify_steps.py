@@ -18,7 +18,8 @@ Interface contract:
   rejection note on a retry, and the task of *context* as it was otherwise. It never raises: a verifier that raises is a
   rejection.
 - ``bind_verify(agent)``: that body bound to the agent of one run (its ``verification_fn``, ``max_verify_retries`` and attempt
-  scope). ``AgentError`` for a bad ``max_verify_retries``.
+  scope; the base task of a retry is the recalled one when ``memory_recall`` ran). Once the run is cancelled it calls
+  nothing and answers ``ok`` false with no retry. ``AgentError`` for a bad ``max_verify_retries``.
 """
 
 from __future__ import annotations
@@ -28,7 +29,13 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.run_guards import RUN_OUTPUTS, RUN_REPLY, RUN_TASK
+from fsm_llm.agents.run_guards import (
+    RUN_OUTPUTS,
+    RUN_RECALLED,
+    RUN_REPLY,
+    RUN_TASK,
+    run_cancelled,
+)
 from fsm_llm.logging import logger
 from fsm_llm.tools import require_int_limit
 
@@ -37,6 +44,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DEFAULT_MAX_VERIFY_RETRIES",
+    "MEMORY_VERIFY_VARIANT",
     "VERIFICATION_KEY",
     "VERIFY_RESULT_KEY",
     "VERIFY_TOOL",
@@ -51,6 +59,9 @@ __all__ = [
 #: that marks a file as taking a verifier.
 VERIFY_TOOL = "verify_answer"
 VERIFY_VARIANT = "verify"
+#: The variant a file that takes a store and a verifier gets beside ``memory`` and ``verify``: conclude, verify,
+#: remember, so a rejected answer is not stored.
+MEMORY_VERIFY_VARIANT = "memory_verify"
 _VERIFY_OPTION = "max_verify_retries"
 #: The record of the ``verify`` state and the verdict it returns to the context (both run internals, never outputs).
 VERIFY_RESULT_KEY = ContextKeys.VERIFY_RESULT
@@ -110,7 +121,7 @@ def verify_step(
     # A run the engine STOPPED (a cancel, a spent clock or ledger, a provider failure) has no answer: it never
     # reaches this step (the run loop ends it before the next one), so the verifier is never shown it, it is never
     # retried (a retry would start with a clock and a step ceiling the stop already spent) and never rewritten to
-    # `verification_failed`. Do NOT move the verifier to after the run (`Agent.finish`), where a stop looks like an
+    # `verification_failed` (a cancel on the turn that enters the step is read by `bind_verify`, D-191). Do NOT move the verifier to after the run (`Agent.finish`), where a stop looks like an
     # answer, and do NOT read a `max_iterations` forced stop as a stop: it ships an answer and the verifier judges it.
     if verifier is None:
         return {"task": task, "verdict": {"ok": True, "retry": False}}
@@ -139,10 +150,9 @@ def verify_step(
 def bind_verify(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """``verify_step`` bound to *agent* (see the module text)."""
     scope = {} if agent._scope is None else agent._scope
-    return partial(
+    step = partial(
         verify_step,
         verifier=agent.config.verification_fn,
-        base_task=scope.get(RUN_TASK),
         # read when the step runs: the readers are put in the scope once the run's `API` exists
         answer=lambda: scope.get(RUN_REPLY, str)(),
         outputs=lambda: scope.get(RUN_OUTPUTS, dict)(),
@@ -152,3 +162,12 @@ def bind_verify(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
             minimum=0,
         ),
     )
+
+    def verify(context: dict[str, Any]) -> dict[str, Any]:
+        if run_cancelled(agent):  # no verdict; the run ends `cancelled` before any edge
+            task = str(context.get(ContextKeys.TASK, ""))
+            return {"task": task, "verdict": {"ok": False, "retry": False}}
+        # a retry keeps the recalled block of a memory file
+        return step(context, base_task=scope.get(RUN_RECALLED, scope.get(RUN_TASK)))
+
+    return verify

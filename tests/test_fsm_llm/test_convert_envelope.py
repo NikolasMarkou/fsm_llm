@@ -133,6 +133,14 @@ class TestTheDocumentsOfTheRepository:
     def test_the_restamped_file_is_the_converted_1x_one(self, path):
         written = json.loads((_ROOT / path).read_text(encoding="utf-8"))
         converted = convert_envelope(_SHIPPED_1X[path])
+        if path.endswith("patterns/react.json"):
+            # changed since the restamp: a rejected answer is not remembered
+            variants = converted["body"]["variants"]
+            assert (
+                variants["memory_verify"]
+                != written["body"]["variants"]["memory_verify"]
+            )
+            variants["memory_verify"] = written["body"]["variants"]["memory_verify"]
 
         assert written == converted
         assert list(written)[:2] == ["schema", "schema_version"]
@@ -191,6 +199,13 @@ class TestTheMoves:
 
         assert converted["body"] == {"fsm": {"name": "m"}}
         assert converted["metadata"] == {"k": 1, "provenance": provenance or {}}
+
+    @pytest.mark.parametrize("label", ["swarm", "mini"])
+    def test_a_pattern_drops_its_agent_type(self, label):
+        """It only named the agent in logs and errors; ``--upgrade`` notes a differing one."""
+        converted = _checked(_pattern({"agent_type": label}))
+
+        assert converted["body"] == {"fsm": {"name": "m"}, "agent": {}}
 
     def test_a_pattern_renames_run_to_agent_and_drops_what_states_nothing(self):
         run = {
@@ -318,10 +333,6 @@ _REFUSALS: dict[str, tuple[object, list[str]]] = {
     "hole_in_a_variant": (
         _pattern(variants={"v": [{"op": "add", "value": {_RETIRED: "tools"}}]}),
         ["in variant 'v'"],
-    ),
-    "agent_type": (
-        _pattern({"agent_type": "swarm"}),
-        ["body.run.agent_type is 'swarm'"],
     ),
     "run_output_keys": (
         _pattern({"run_output_keys": ["x", "y"]}),
@@ -491,7 +502,7 @@ class TestTheRefusals:
 
     def test_every_refusal_of_a_document_is_reported_at_once(self):
         document = _pattern(
-            {**_hooks("h"), "agent_type": "x", "seconds_exempt": ["s"]},
+            {**_hooks("h"), "run_output_keys": ["x"], "seconds_exempt": ["s"]},
             fsm={"a": {_RETIRED: "tools"}},
         )
         document["requires"] = {"handlers": ["h"]}

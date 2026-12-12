@@ -1,4 +1,4 @@
-"""The agent patterns as executables of kind ``pattern``.
+"""The agent patterns as executables a registry serves as kind ``pattern``.
 
 ``builtin_executables()`` serves one ``PatternExecutable`` per id of the ``pattern_agents``
 namespace (``PATTERN_AGENTS``, the one id list: never copy it here). ``preset_executables()``

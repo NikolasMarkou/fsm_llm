@@ -1,7 +1,7 @@
 """The shipped pattern files (``agents/patterns/<name>.json``), loaded once.
 
-A pattern is an executable document of kind ``pattern`` (``fsm_llm.core.definitions.executable``,
-``executable_pattern``): a static FSM template with typed options, named variants and a run block.
+A pattern is an executable document that reads as a ``pattern`` (``adapter_label``; ``fsm_llm.core.definitions.executable``
+and ``executable_pattern``): a graph template with typed options, named variants and an agent block.
 This module reads the shipped ones as package data (``importlib.resources``, UTF-8, never imported
 as code) and hands out what an agent and a registry need.
 

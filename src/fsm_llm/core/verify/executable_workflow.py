@@ -91,7 +91,8 @@ def _listed(allow: Mapping[str, Collection[str]] | None, category: str) -> set[s
 
 
 def _body(envelope: ExecutableEnvelope) -> WorkflowBody:
-    assert isinstance(envelope.body, WorkflowBody)  # the callers pass workflows only
+    if not isinstance(envelope.body, WorkflowBody):  # `python -O` strips an assert
+        raise TypeError("not a workflow document")
     return envelope.body
 
 
