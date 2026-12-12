@@ -168,11 +168,8 @@ def is_graph_pattern(envelope: PatternEnvelope) -> bool:
     """True for a pattern whose ``body.fsm`` is a template or applies a private primitive (graph
     mode)."""
     body = envelope.body
-    return (
-        isinstance(body.fsm, Mapping)
-        # native_fc is no template: its tool schemas are option values, and the expander refuses
-        # a ``$ref`` or ``{{`` inside one
-        and (is_template(body.fsm) or bool(applied_primitives(envelope)))
+    return isinstance(body.fsm, Mapping) and (
+        is_template(body.fsm) or bool(applied_primitives(envelope))
     )
 
 

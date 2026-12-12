@@ -2694,6 +2694,21 @@
       "delta": -1,
       "reason": "step 9 deletes the hook seam: the anchors of the deleted run-hook seam of Agent.arun (a555dcfe D-032, f2de25c6 D-026), the HANDLERS namespace (a555dcfe D-013), the frame refusal by requires.handlers (a555dcfe D-010) and the after_run chain (a555dcfe D-022) go with the code they guarded",
       "token": "plan-2026-12-09T152531-f2de25c6/D-026"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 8c77cf9e step 10: the fill_holes anchor (a555dcfe D-011) left with the function; D-100 (variables before expansion) and D-101 (stray dollar keys) added",
+      "token": "plan-2026-11-24T043150-a555dcfe/D-011"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 8c77cf9e step 10: the fill_holes anchor (a555dcfe D-011) left with the function; D-100 (variables before expansion) and D-101 (stray dollar keys) added",
+      "token": "plan-2026-12-12T001207-8c77cf9e/D-100"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 8c77cf9e step 10: the fill_holes anchor (a555dcfe D-011) left with the function; D-100 (variables before expansion) and D-101 (stray dollar keys) added",
+      "token": "plan-2026-12-12T001207-8c77cf9e/D-101"
     }
   ]
 }

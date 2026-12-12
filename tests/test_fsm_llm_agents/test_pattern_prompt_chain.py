@@ -414,13 +414,17 @@ class TestWhatAGateIsHanded:
         with pytest.raises(AgentError):
             _agent([_step(0, _Gate())], validation_context_keys=bad)
 
-    def test_a_key_holding_a_template_marker_is_refused_before_any_model_call(self):
-        model = _Model()
-        agent = _agent([_step(0, _Gate())], model, validation_context_keys=["{{x}}"])
+    def test_a_key_shaped_like_a_variable_is_a_plain_key_name(self):
+        gate = _Gate()
 
-        with pytest.raises((AgentError, InstantiationError)):
-            agent.run("the task")
-        assert model.log == []
+        result, _ = _run(
+            [_step(0, gate)],
+            context={"{{x}}": "VALUE"},
+            validation_context_keys=["{{x}}"],
+        )
+
+        assert result.success
+        assert gate.seen[0]["{{x}}"] == "VALUE"
 
 
 class TestHandlerTimeoutOfAGate:

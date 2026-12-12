@@ -91,7 +91,9 @@
               "field_type": "str",
               "extraction_instructions": "Extract the 'attempt_result' field (str) from the task and the {{context_names}} values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Your direct attempt at the task: a complete answer written from your own knowledge.",
               "context_keys": {
-                "$hole": "context_keys"
+                "$": {
+                  "var": "options.context_keys"
+                }
               },
               "required": true
             }

@@ -700,7 +700,9 @@
                 "var": "visits.check"
               },
               {
-                "$hole": "max_revisions"
+                "$": {
+                  "var": "options.max_revisions"
+                }
               }
             ]
           }

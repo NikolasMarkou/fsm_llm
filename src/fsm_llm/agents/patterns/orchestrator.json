@@ -43,7 +43,9 @@
               "field_type": "any",
               "extraction_instructions": "Extract the 'subtasks' field (any) from the task and the {{context_names}} values in the 'Already extracted:' context. This value does not exist yet: do not look for it in the messages or the context, compose it yourself now and never return null. Your decomposition of the task: a JSON list of subtask description strings, each specific, self-contained and actionable for one worker. If worker_results holds results from earlier rounds, list only the work those results do not cover yet.",
               "context_keys": {
-                "$hole": "context_keys"
+                "$": {
+                  "var": "options.context_keys"
+                }
               },
               "required": true
             }
@@ -172,7 +174,9 @@
               "field_type": "bool",
               "extraction_instructions": "Extract the 'all_collected' field (bool) from the task and the {{context_names}} values in the 'Already extracted:' context. Weigh the worker_results value against the task. true when those results are enough to write a useful final answer, even if some detail is thin; false only when a clearly required part of the task has no result at all.",
               "context_keys": {
-                "$hole": "context_keys"
+                "$": {
+                  "var": "options.context_keys"
+                }
               },
               "required": true
             }

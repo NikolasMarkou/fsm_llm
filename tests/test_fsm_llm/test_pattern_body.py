@@ -1,10 +1,10 @@
 """The ``pattern`` kind of the executable envelope: body, holes, options, variants, identity.
 
 Plan a555dcfe step 5 (D-011). The module under test is lazy on purpose. A pattern document is a
-template: typed ``{"$hole": name}`` leaves, a closed options-schema subset, named RFC 6902
-variants and a run block. These rows hold the format: what is refused (one line each), the order
-of operations, the key order of the instance (the bytes of the E0.1 fixtures depend on it), the
-two identities and the replay of a record.
+template: options read by ``{"$": ...}`` expressions under a ``template`` header, a closed
+options-schema subset, named RFC 6902 variants and a run block. These rows hold the format: what
+is refused (one line each), the order of operations, the key order of the instance (the bytes of
+the E0.1 fixtures depend on it), the two identities and the replay of a record.
 """
 
 from __future__ import annotations
@@ -19,6 +19,13 @@ from fsm_llm.core.definitions import executable as ex
 from fsm_llm.core.definitions import executable_instance as ei
 from fsm_llm.core.definitions import executable_pattern as ep
 from fsm_llm.core.definitions.fsm import FSMDefinition, definition_digest
+from fsm_llm.core.verify.executable import load_executable
+
+
+def _opt(name: str) -> dict[str, Any]:
+    """The expression that reads the option *name*."""
+    return {"$": {"var": f"options.{name}"}}
+
 
 _ADD_STATE = {
     "op": "add",
@@ -28,13 +35,14 @@ _ADD_STATE = {
         "description": "gate {{tone}}",
         "purpose": "hold",
         "response_instructions": "wait {{tone}}",
-        "required_context_keys": {"$hole": "keys"},
+        "required_context_keys": _opt("keys"),
     },
 }
 
 
 def _fsm() -> dict[str, Any]:
     return {
+        "template": {"id": "pat"},
         "name": "Pat",
         "description": "static text",
         "initial_state": "start",
@@ -45,12 +53,12 @@ def _fsm() -> dict[str, Any]:
                 "description": "start",
                 "purpose": "begin {{tone}}",
                 "response_instructions": "say hi",
-                "required_context_keys": {"$hole": "keys"},
+                "required_context_keys": _opt("keys"),
                 "transitions": [
                     {
                         "target_state": "done",
                         "description": "finish",
-                        "priority": {"$hole": "priority"},
+                        "priority": _opt("priority"),
                     }
                 ],
             },
@@ -189,57 +197,119 @@ class TestAPatternDocumentParses:
         assert all(line.startswith("body") for line in problems), problems
 
 
-class TestHolesAreWholeValues:
-    def test_a_hole_in_a_key_position_beside_other_keys_is_refused(self):
-        fsm = _fsm()
-        fsm["states"]["start"] = {"$hole": "keys", "id": "start"}
+def _body_lines(doc: dict[str, Any], **kw: Any) -> list[str]:
+    """The ``[body]`` error lines of a document the loader refuses."""
+    envelope, report = load_executable(doc, variables=TONE, **kw)
+    assert envelope is None and not report.is_valid, report.errors
+    return [line for line in report.errors if line.startswith("[body]")]
 
-        line = _only_problem(_doc(body=_body(fsm=fsm)))
 
-        assert "fsm/states/start" in line and "never a key" in line
+def _refused_key(lines: list[str], key: str) -> str:
+    found = [line for line in lines if f"the key '{key}'" in line]
+    assert len(found) == 1, lines
+    assert '{"$": {"var": "options.NAME"}}' in found[0]
+    assert '"template": {"id": ...}' in found[0]
+    return found[0]
 
-    def test_a_nested_hole_is_refused(self):
-        fsm = _fsm()
-        fsm["states"]["start"]["purpose"] = {"$hole": {"$hole": "keys"}}
 
-        assert "never inside another hole" in _only_problem(_doc(body=_body(fsm=fsm)))
+#: The retired leaf: ``$`` plus the word, spelled apart so a grep for it finds no user
+_RETIRED = "$" + "hole"
 
-    def test_a_hole_holds_one_option_name(self):
-        for bad in (3, ["keys"], {"x": 1}, "Not A Name", None):
-            fsm = _fsm()
-            fsm["states"]["start"]["purpose"] = {"$hole": bad}
 
-            assert "one option name" in _only_problem(_doc(body=_body(fsm=fsm)))
+def _plain_fsm() -> dict[str, Any]:
+    """The test FSM with no header and literal values."""
+    fsm = _fsm()
+    del fsm["template"]
+    fsm["states"]["start"]["required_context_keys"] = ["k"]
+    fsm["states"]["start"]["transitions"][0]["priority"] = 1
+    return fsm
 
-    def test_a_hole_names_a_declared_option(self):
-        fsm = _fsm()
-        fsm["states"]["start"]["purpose"] = {"$hole": "missing"}
 
-        assert "undeclared options ['missing']" in _only_problem(
-            _doc(body=_body(fsm=fsm))
+class TestOptionsReachTheFsmByExpressionOnly:
+    @pytest.mark.parametrize("header", [True, False])
+    def test_the_retired_leaf_is_refused_and_the_line_names_the_expression(
+        self, header
+    ):
+        fsm = _fsm() if header else _plain_fsm()
+        fsm["states"]["start"]["purpose"] = {_RETIRED: "keys"}
+
+        line = _refused_key(
+            _body_lines(_doc(body=_body(fsm=fsm, variants={}))), _RETIRED
         )
 
-    def test_the_root_of_the_template_is_never_a_hole(self):
-        line = _only_problem(_doc(body=_body(fsm={"$hole": "keys"})))
+        assert "in fsm" in line
 
-        assert "root" in line
+    @pytest.mark.parametrize("header", [True, False])
+    def test_it_is_refused_in_a_slot_that_would_keep_it_as_data(self, header):
+        # a state ignores an unknown key, so without the line this document would load
+        fsm = _fsm() if header else _plain_fsm()
+        fsm["states"]["start"]["metadata"] = {"v": {_RETIRED: "keys"}}
 
-    def test_a_hole_inside_a_variant_value_is_checked_too(self):
+        _refused_key(_body_lines(_doc(body=_body(fsm=fsm, variants={}))), _RETIRED)
+
+    def test_it_is_refused_in_a_variant_value_and_in_a_variant_path(self):
+        value = {
+            "op": "add",
+            "path": "/states/start/metadata",
+            "value": {_RETIRED: "keys"},
+        }
+        path = {"op": "add", "path": f"/states/start/{_RETIRED}", "value": "keys"}
+        for plant in (value, path):
+            for fsm in (_fsm(), _plain_fsm()):
+                lines = _body_lines(_doc(body=_body(fsm=fsm, variants={"v": [plant]})))
+
+                assert "in variant 'v'" in _refused_key(lines, _RETIRED)
+
+    @pytest.mark.parametrize("key", ["$", "$each", "$key", "$value"])
+    def test_expander_syntax_in_a_body_with_no_header_is_refused(self, key):
+        fsm = _plain_fsm()
+        fsm["states"]["start"]["metadata"] = {key: {"var": "options.keys"}}
+
+        _refused_key(_body_lines(_doc(body=_body(fsm=fsm, variants={}))), key)
+
+    def test_the_schema_keywords_of_a_literal_tool_schema_are_data(self):
+        fsm = _plain_fsm()
+        schema = {
+            "$schema": "s",
+            "$id": "i",
+            "$anchor": "a",
+            "$comment": "c",
+            "$ref": "#/$defs/C",
+            "$defs": {"C": {"type": "string"}},
+        }
+        fsm["states"]["start"]["metadata"] = schema
+        doc = _doc(body=_body(fsm=fsm, variants={}))
+
+        envelope, report = load_executable(doc, variables=TONE)
+
+        assert envelope is not None and report.is_valid, report.errors
+        built = ei.instantiate_body(envelope, variables=TONE)
+        assert built["states"]["start"]["metadata"] == schema
+
+    def test_an_expression_reads_a_declared_option_only(self):
+        fsm = _fsm()
+        fsm["states"]["start"]["purpose"] = _opt("missing")
+        doc = _doc(body=_body(fsm=fsm))
+
+        assert any("reads the option 'missing'" in line for line in _body_lines(doc))
+        with pytest.raises(ei.InstantiationError, match="unbound_option"):
+            ei.instantiate_body(_envelope(body=_body(fsm=fsm)), variables=TONE)
+
+    def test_an_expression_of_a_variant_value_is_checked_too(self):
         bad = copy.deepcopy(_ADD_STATE)
-        bad["value"]["purpose"] = {"$hole": "ghost"}
-        line = _only_problem(_doc(body=_body(variants={"v": [bad]})))
-        assert "undeclared options ['ghost']" in line
+        bad["value"]["purpose"] = _opt("ghost")
+        doc = _doc(body=_body(variants={"v": [bad]}))
 
-        bad["value"]["purpose"] = {"$hole": "keys", "id": "x"}
-        assert "variants/v" in _only_problem(_doc(body=_body(variants={"v": [bad]})))
+        assert any(
+            "variant 'v' reads the option 'ghost'" in line for line in _body_lines(doc)
+        )
 
-    def test_a_variant_cannot_plant_a_hole_key_at_instantiation(self):
-        # the op path names `$hole`: the parse-time scan sees no hole, the fill pass does
-        plant = [{"op": "add", "path": "/states/start/$hole", "value": "keys"}]
-        envelope = _envelope(body=_body(variants={"plant": plant}))
+    def test_an_expression_node_has_no_other_key(self):
+        fsm = _fsm()
+        fsm["states"]["start"] = {**_opt("keys"), "id": "start"}
 
-        with pytest.raises(ei.InstantiationError, match="malformed hole"):
-            ei.instantiate_body(envelope, variants=["plant"], variables=TONE)
+        with pytest.raises(ei.InstantiationError, match="reserved_key"):
+            ei.instantiate_body(_envelope(body=_body(fsm=fsm)), variables=TONE)
 
     def test_an_option_may_not_be_named_like_a_caller_input(self):
         doc = _doc(contract={"inputs": ["keys"]})
@@ -285,7 +355,7 @@ class TestTheOptionsSubset:
             }
         }
         fsm = _fsm()
-        fsm["states"]["start"]["purpose"] = {"$hole": "name"}
+        fsm["states"]["start"]["purpose"] = _opt("name")
         fsm["states"]["start"]["transitions"][0]["priority"] = 1
         fsm["states"]["start"].pop("required_context_keys")
         envelope = _envelope(
@@ -530,7 +600,9 @@ class TestOptionBoundsAreHonoured:
 
 
 class TestTheOrderOfOperations:
-    def test_variants_come_first_so_a_hole_and_a_variable_they_add_are_filled(self):
+    def test_variants_come_first_so_an_expression_and_a_variable_they_add_are_filled(
+        self,
+    ):
         spec = _body()
         spec["variants"] = {"gate": [_ADD_STATE]}
         envelope = _envelope(body=spec)
@@ -546,7 +618,7 @@ class TestTheOrderOfOperations:
             and gate["response_instructions"] == "wait calm"
         )
 
-    def test_a_variant_may_replace_a_hole_leaf(self):
+    def test_a_variant_may_replace_an_expression(self):
         replace = [
             {
                 "op": "replace",
@@ -585,10 +657,10 @@ class TestTheOrderOfOperations:
         with pytest.raises(ei.InstantiationError, match="unknown option"):
             ei.instantiate_body(envelope, {"first": True}, variables=TONE)
 
-    def test_a_hole_value_is_never_rescanned_for_text_variables(self):
+    def test_an_option_value_is_never_rescanned_for_text_variables(self):
         schema = {"properties": {"label": {"type": "string"}}}
         fsm = _fsm()
-        fsm["states"]["start"]["purpose"] = {"$hole": "label"}
+        fsm["states"]["start"]["purpose"] = _opt("label")
         fsm["states"]["start"]["description"] = "about {{tone}}"
         fsm["states"]["start"].pop("required_context_keys")
         fsm["states"]["start"]["transitions"][0]["priority"] = 1
@@ -628,13 +700,17 @@ class TestTheInstanceIsAFreshOrderedDict:
             "states",
         ]
         assert list(built["states"]) == ["start", "done", "gate"]  # add appends
-        assert list(built["states"]["start"]) == list(_fsm()["states"]["start"])
+        assert list(built["states"]["start"]) == [
+            *_fsm()["states"]["start"],
+            "origin",
+        ]
         assert list(built["states"]["gate"]) == [
             "id",
             "description",
             "purpose",
             "response_instructions",
             "transitions",
+            "origin",
         ]
         text = json.dumps(built)
         assert (
@@ -672,45 +748,15 @@ class TestTheInstanceIsAFreshOrderedDict:
         assert second["states"]["start"]["required_context_keys"] == ["a"]
         assert envelope.body.fsm == template
 
-    def test_a_hole_used_twice_gives_two_independent_values(self):
+    def test_an_option_read_twice_gives_two_independent_values(self):
         fsm = _fsm()
-        fsm["states"]["done"]["required_context_keys"] = {"$hole": "keys"}
+        fsm["states"]["done"]["required_context_keys"] = _opt("keys")
         envelope = _envelope(body=_body(fsm=fsm, variants={}))
 
         built = ei.instantiate_body(envelope, {"keys": ["a"]}, variables=TONE)
         built["states"]["start"]["required_context_keys"].append("b")
 
         assert built["states"]["done"]["required_context_keys"] == ["a"]
-
-    def test_the_walker_does_not_recurse(self):
-        deep: Any = "leaf"
-        for _ in range(20_000):
-            deep = [deep]
-
-        out = ep.fill_holes({"a": deep}, {}, str.upper)
-
-        node = out["a"]
-        for _ in range(20_000):
-            node = node[0]
-        assert node == "LEAF"
-
-    def test_a_tuple_template_is_walked_like_a_list(self):
-        # B3.3: substitute_variables walks a tuple; the holes pass does too, and a
-        # tuple becomes a list in the copy (identity is JSON)
-        template = {"a": ({"$hole": "k"}, "{{tone}}", {"x": ("{{tone}}",)})}
-
-        out = ep.fill_holes(template, {"k": 1}, str.upper)
-
-        assert out == {"a": [1, "{{TONE}}", {"x": ["{{TONE}}"]}]}
-        assert out["a"][2] is not template["a"][2]
-        assert out["a"][2]["x"] is not template["a"][2]["x"]
-
-    def test_an_undeclared_hole_inside_a_tuple_is_reported(self):
-        names, problems = ep.scan_holes({"a": ({"$hole": "zzz"},)}, "x")
-
-        assert names == {"zzz"} and problems == []
-        _, bad = ep.scan_holes({"a": ({"$hole": 3},)}, "x")
-        assert len(bad) == 1 and "x/a/0" in bad[0]
 
     def test_the_instance_is_an_ordinary_loadable_definition(self):
         envelope = _envelope()
@@ -965,7 +1011,7 @@ class TestTheRunBlock:
 
 
 class TestTheShippedSchemaNamesThePattern:
-    def test_the_schema_has_the_pattern_branch_and_the_hole_text(self):
+    def test_the_schema_has_the_pattern_branch(self):
         schema = ex.executable_json_schema()
 
         assert len(schema["oneOf"]) == 5
@@ -998,9 +1044,9 @@ _ENTRY = {"name": "search", "description": "Find things", "weight": 0.5}
 
 
 def _intents_body(default: Any = None, spec: Any = None) -> dict[str, Any]:
-    """A template whose one hole is the list of flat objects (D-016)."""
+    """A template whose one expression reads the list of flat objects (D-016)."""
     fsm = _fsm()
-    fsm["states"]["start"]["required_context_keys"] = {"$hole": "intents"}
+    fsm["states"]["start"]["required_context_keys"] = _opt("intents")
     fsm["states"]["start"]["transitions"][0]["priority"] = 1
     return _body(
         fsm=fsm,
@@ -1017,7 +1063,7 @@ def _intents_envelope(default: Any = None) -> ex.PatternEnvelope:
 class TestAListOfFlatObjects:
     """Plan a555dcfe D-016: ``items.type = object`` with scalar ``properties``, a pure addition."""
 
-    def test_an_array_of_flat_objects_fills_a_hole_with_the_callers_key_order(self):
+    def test_an_array_of_flat_objects_is_read_with_the_callers_key_order(self):
         envelope = _intents_envelope([_ENTRY])
         reordered = {"weight": 1, "description": "d", "name": "n"}
 
@@ -1102,7 +1148,7 @@ class TestAListOfFlatObjects:
 
         _refused(_doc(body=_intents_body(None, spec)))
 
-    def test_a_hole_value_is_never_rescanned_and_the_template_identity_is_the_documents(
+    def test_an_option_value_is_never_rescanned_and_the_template_identity_is_the_documents(
         self,
     ):
         envelope = _intents_envelope([_ENTRY])
@@ -1125,7 +1171,7 @@ class TestAListOfFlatObjects:
         fsm["states"]["start"]["classification_extractions"] = [
             {
                 "field_name": "pick",
-                "intents": {"$hole": "intents"},
+                "intents": _opt("intents"),
                 "fallback_intent": "none",
                 "confidence_threshold": 0.7,
             }

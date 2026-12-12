@@ -43,7 +43,8 @@
           "target_state": "run_tools",
           "description": "Apply the model's reply"
         }
-      ]
+      ],
+      "origin": "native_fc_graph"
     },
     "run_tools": {
       "id": "run_tools",
@@ -183,7 +184,8 @@
             }
           ]
         }
-      ]
+      ],
+      "origin": "native_fc_graph"
     },
     "conclude": {
       "id": "conclude",
@@ -209,7 +211,8 @@
         }
       },
       "response_instructions": "",
-      "transitions": []
+      "transitions": [],
+      "origin": "native_fc_graph"
     }
   },
   "handler_only_keys": [

@@ -506,22 +506,20 @@ class TestBounds:
             "example_tool"
         ]
 
-    def test_an_option_value_with_template_syntax_is_refused(self):
+    def test_an_option_value_shaped_like_a_variable_is_never_substituted(self):
+        # substituted, the name would be a good call target; left as it is, it is no name
         envelope = _envelope("react")
-        poisoned = [
-            {"name": "{{task}}", "keys": [], "parameters": []},
-        ]
-        with pytest.raises(TemplateExpansionError, match="option_marker") as caught:
+        named = [{"name": "{{tool_names}}", "keys": [], "parameters": []}]
+        with pytest.raises(InstantiationError, match="string_pattern_mismatch"):
             instantiate_envelope(
                 envelope,
-                options={"tools": poisoned, "max_iterations": 5},
+                options={"tools": named, "max_iterations": 5},
                 variables={
                     "think_instructions": "t",
                     "context_names": "c",
-                    "tool_names": "n",
+                    "tool_names": "substituted",
                 },
             )
-        assert "{{task}}" not in str(caught.value)
 
 
 class TestToolsOfAnyNameAndNumber:

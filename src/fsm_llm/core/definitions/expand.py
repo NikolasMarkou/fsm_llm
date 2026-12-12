@@ -42,15 +42,12 @@ Interface contract:
   document and the effective options (the recipe of ``definition_digest``).
 - ``template_syntax_found(doc) -> bool``: True for a top-level ``template`` key or any dict key
   of the expander's own syntax at any depth (``$``, ``$each``, ``$key``, ``$value``); the model
-  refusals (G5 and V7, code ``template-set``) read it. ``$hole`` of a pattern body is another
-  mechanism and is not syntax of this module.
+  refusals (G5 and V7, code ``template-set``) read it.
 - ``expand_with_options(doc, options) -> dict``: the entry of a ``pattern`` body: the header is
-  ``{"id": ...}`` alone, the effective options are exactly the *options* the pattern resolved
-  (one option mechanism, so a header ``options`` is ``bad_header``), and an option value that
-  could carry syntax into the document is refused first (``refuse_option_syntax``).
-- ``refuse_option_syntax(options)``: ``ExpansionError`` code ``option_syntax`` for a dict key
-  starting with ``$`` at any depth of an option value, ``option_marker`` for a text holding
-  ``{{``; ``details["option"]`` names the option, never its value.
+  ``{"id": ...}`` alone and the effective options are exactly the *options* the pattern resolved
+  (one option mechanism, so a header ``options`` is ``bad_header``). An option value is data:
+  only an expression reads it, and the result of an expression is never walked again, so a
+  ``$`` key or a ``{{`` inside it stays as written.
 - ``option_reads(expression) -> list[str]``: the option names (first segment after ``options.``)
   an expression reads, in order, each once; ``ValueError`` for a malformed tree.
 
@@ -90,7 +87,6 @@ __all__ = [
     "expand_with_options",
     "is_template",
     "option_reads",
-    "refuse_option_syntax",
     "template_identity",
     "template_syntax_found",
 ]
@@ -111,8 +107,6 @@ EXPANSION_CODES: frozenset[str] = frozenset(
         "bad_each",
         "bad_each_source",
         "bad_binding",
-        "option_syntax",
-        "option_marker",
         "reserved_key",
         "duplicate_key",
         "origin_set",
@@ -473,46 +467,6 @@ def expand_template(
     return result
 
 
-def refuse_option_syntax(options: Mapping[str, Any]) -> None:
-    """Refuse an option value that could put template syntax or a text marker into a document.
-
-    A pattern fills holes (and text variables) BEFORE it expands, so an option value reaches the
-    expander as document text: a dict key starting with ``$`` (``$``, ``$each``, ``$key``,
-    ``$value``, and any other, which the expander refuses as ``reserved_key`` anyway) would be
-    EVALUATED. Refused with ``option_syntax``; a text holding ``{{`` is refused with
-    ``option_marker`` (a marker an option supplies must never reach a later text pass). The cost,
-    named: a ``json`` option holding a JSON Schema ``$ref`` or ``$schema`` is refused in a
-    template. Iterative, one pass; the message names the option only.
-    """
-    for name, value in options.items():
-        stack: list[Any] = [value]
-        seen: set[int] = set()
-        while stack:
-            node = stack.pop()
-            if isinstance(node, str):
-                if "{{" in node:
-                    raise ExpansionError(
-                        f"the option {_shown(name)} holds a {{{{ marker: an option value "
-                        "never carries one into a template",
-                        code="option_marker",
-                        details={"option": str(name)},
-                    )
-            elif isinstance(node, (Mapping, list, tuple)) and id(node) not in seen:
-                seen.add(id(node))
-                if isinstance(node, Mapping):
-                    for key in node:
-                        if isinstance(key, str) and key.startswith("$"):
-                            raise ExpansionError(
-                                f"the option {_shown(name)} holds a key starting with $: "
-                                "an option value never carries template syntax",
-                                code="option_syntax",
-                                details={"option": str(name)},
-                            )
-                    stack.extend(node.values())
-                else:
-                    stack.extend(node)
-
-
 def expand_with_options(
     doc: Mapping[str, Any], options: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -520,8 +474,7 @@ def expand_with_options(
 
     The header is exactly ``{"id": ...}`` (``bad_header`` otherwise: the options of a pattern are
     its options schema, there is no second declaration); *options* are the effective options
-    as they are (validated by the pattern, never merged with a header), checked by
-    ``refuse_option_syntax`` before anything is evaluated.
+    as they are (validated by the pattern, never merged with a header).
     """
     if not is_template(doc):
         raise ExpansionError("not a template: no template header", code="bad_header")
@@ -532,7 +485,6 @@ def expand_with_options(
             code="bad_header",
         )
     stamp = _check_id(header["id"])
-    refuse_option_syntax(options)
     return expand_template(doc, options, template_id=stamp)
 
 

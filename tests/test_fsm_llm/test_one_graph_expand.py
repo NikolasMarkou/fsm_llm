@@ -858,10 +858,25 @@ class TestModelOriginRefusal:
         )
         assert not any("template syntax" in m for m in model.errors), model.errors
 
-    def test_the_hole_key_of_a_pattern_body_is_not_template_syntax(self):
-        assert (
-            template_syntax_found({"states": {"a": {"$hole": "context_keys"}}}) is False
+    def test_a_model_written_pattern_body_with_an_unknown_dollar_key_does_not_load(
+        self,
+    ):
+        # not syntax of the expander (`template-set` says nothing), refused by the body rule
+        fsm = self._plain()
+        fsm["states"]["a"]["metadata"] = {"v": {"$other": "keys"}}
+        assert template_syntax_found(fsm) is False
+        envelope, result = load_executable(
+            {
+                "schema": "fsm-llm/executable",
+                "kind": "pattern",
+                "id": "demo/model",
+                "body": {"fsm": fsm},
+            },
+            origin="model",
+            allow={},
         )
+        assert envelope is None
+        assert any("'$other'" in m for m in result.errors), result.errors
 
 
 # ---------------------------------------------------------------- laziness

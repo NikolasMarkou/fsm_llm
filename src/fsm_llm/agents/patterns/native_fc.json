@@ -25,6 +25,9 @@
   ],
   "body": {
     "fsm": {
+      "template": {
+        "id": "native_fc_graph"
+      },
       "name": "native_fc",
       "description": "Native function calling: model turns with tools, tool turns, an optional forced final tool turn and repair turn",
       "initial_state": "call_model",
@@ -36,7 +39,9 @@
           "purpose": "Let the model call tools or give its final answer",
           "llm": {
             "tools": {
-              "$hole": "tool_schemas"
+              "$": {
+                "var": "options.tool_schemas"
+              }
             },
             "instructions": "{{system_message}}",
             "messages_key": "_native_messages",
@@ -262,10 +267,14 @@
           "purpose": "Make the model record its findings with the forced tool",
           "llm": {
             "tools": {
-              "$hole": "forced_tools"
+              "$": {
+                "var": "options.forced_tools"
+              }
             },
             "tool_choice": {
-              "$hole": "force_final_tool"
+              "$": {
+                "var": "options.force_final_tool"
+              }
             },
             "instructions": "{{system_message}}",
             "messages_key": "_native_force_messages",

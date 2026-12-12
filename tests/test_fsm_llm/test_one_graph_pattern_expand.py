@@ -2,10 +2,9 @@
 (One Graph plan b6b24aef, step 1).
 
 A ``pattern`` envelope whose ``body.fsm`` carries a ``template`` header is expanded at
-instantiation, AFTER the variants, the holes and the text variables are filled (the order is
-fixed and tested), over the options the pattern resolved. Its instance identity is the digest of
-the EXPANDED definition; a body with no header keeps every digest it had (the built-in table
-below is pinned as literals taken on the parent commit).
+instantiation, AFTER the variants and the text variables are filled (the order is fixed and
+tested), over the options the pattern resolved. Its instance identity is the digest of the
+EXPANDED definition. The built-in table below pins the two identities of every shipped file.
 """
 
 from __future__ import annotations
@@ -36,7 +35,6 @@ from fsm_llm.core.definitions.expand import (
     EXPANSION_CODES,
     expand_with_options,
     option_reads,
-    refuse_option_syntax,
 )
 from fsm_llm.core.verify.check import check_executable
 from fsm_llm.core.verify.executable import load_executable
@@ -69,8 +67,8 @@ def _template_fsm(**top: Any) -> dict[str, Any]:
     """The test pattern: `start` has one edge per tool, `use_<tool>` records the pick.
 
     The edges are a LIST `$each`, the `use_<tool>` states an OBJECT `$each`; the fallback edge
-    takes its priority from a HOLE and `start` carries a text variable, so one instantiation
-    exercises variants, holes, variables and expansion together."""
+    reads its priority from an option and `start` carries a text variable, so one instantiation
+    exercises variants, options, variables and expansion together."""
     fsm: dict[str, Any] = {
         "template": {"id": "demo_tools"},
         "name": "Tools",
@@ -105,7 +103,7 @@ def _template_fsm(**top: Any) -> dict[str, Any]:
                     {
                         "target_state": "done",
                         "description": "none picked",
-                        "priority": {"$hole": "fallback"},
+                        "priority": {"$": _var("options.fallback")},
                     },
                 ],
             ),
@@ -213,7 +211,7 @@ class TestAPatternTemplateExpandsAtInstantiation:
         body = instantiate_body(_envelope(), variables={"tone": "x"})
         assert "template" not in body
 
-    def test_the_hole_and_the_variable_are_filled_before_the_expansion(self):
+    def test_an_option_and_a_variable_reach_one_instance(self):
         definition, _ = _instance(options={"fallback": 250})
         assert definition.states["start"].transitions[-1].priority == 250
         assert "calmly" in (definition.states["start"].response_instructions or "")
@@ -330,10 +328,13 @@ class TestIdentity:
 # edges are written once through `$each`. Both instance identities did not move.
 # Plan 8c77cf9e step 5 re-took the TEMPLATE identity of `adapt`, `orchestrator` and `self_consistency`: the files
 # bind no run hook any more. Their instance identities did not move.
+# Plan 8c77cf9e step 10 (D-102) re-took the TEMPLATE identity of `adapt`, `debate`, `maker_checker`,
+# `orchestrator` and `rewoo` (their options are read by expressions) and BOTH identities of `native_fc`, which
+# gained a `template` header (its states carry `origin`). No other instance identity moved.
 _BUILTIN_DIGESTS = {
     # plan e2f26d0e step 7: a graph template (new identities)
     "adapt": (
-        "87f0d26516a5e7232c25c8048261368742aa83d9c1246e0eec3e87caf929c1a8",
+        "a5884c2ac13ef2fc9b9348872c182b2de6a0670e207e174319166daedb8a2552",
         "a449e117668cb55f9ee5dd2275701b6b1b0f4c9b5b41d389b783a42ad3bdb488",
     ),
     # plan e2f26d0e step 10.1: the sample fan-out and the vote are a graph template (new identities)
@@ -360,7 +361,7 @@ _BUILTIN_DIGESTS = {
         None,
     ),
     "debate": (
-        "b88643f9a73c2339efa0d19fbd76105f03e4d4a27eaf049cc4c19b7b04ed4c43",
+        "17bd0a8483d71f7c4532af32b58c1b0e04e1c097146dd0c747f6611559566bdf",
         "96dafaffd93790a588e9bf2bb905407fb8ae3dea5f850f9981d310c0e6240eb8",
     ),
     "evaluator_optimizer": (
@@ -368,15 +369,15 @@ _BUILTIN_DIGESTS = {
         "fd3df205a8bdaae4d9289ec9400dc50cd6b4bde0d43657b63207ff62c34ea9a9",
     ),
     "maker_checker": (
-        "1519963d8003fb84026eddeab22a7f414aafe91ed6488dbdbae92dd1ed7c4e45",
+        "319ce097a576fe5d4c947b5e0b6a5df0bb37bb02ef41b5eb2e8b4b9c07f84132",
         "76e24553f3d586034a24bf8ab00d43a3298b59a0884fa7238c3e0cacd7e04b97",
     ),
     "native_fc": (
-        "9ae1e5053e5ac14fb28f158cb8164c339d10066598a67bd216b76391b2ed936c",
-        "b0fe818ef6d1b14b1eec7b582af36bd31d601a4b183d6e784fdc2867856a085d",
+        "e2b33530e44492467505d67a40da7d82819714e5449c00f039801e296ee1e90d",
+        "f28f113b996504ed1446a26959318a3b9b74fbb1c80edafc1324041741c78446",
     ),
     "orchestrator": (
-        "32803dc74300822916743ef3c7e83fe7b5235b481452c0243109d5a92f652ade",
+        "1e489320cd3f0da554589049753c2e893122e456411fc2fd9cdc613e7c16cdd5",
         "820af1466893bddf37fa9083b9ff115ebf94b8c73c7b10ad64dc0dbe8f61b351",
     ),
     "plan_execute": (
@@ -403,7 +404,7 @@ _BUILTIN_DIGESTS = {
         "61247a2939a470ab7cc0d2eac4889fd1724f86bbd1a985701ea0697749a4309e",
     ),
     "rewoo": (
-        "de8e131657e5eef41698558cc08f03f7b195cf8bb43e240d6c0adde92ecaf1b9",
+        "5c762e689931ce6cbf0c3182024c60084214a0979a4b4bea72bbe946615c12f4",
         "a171c37ca306ddf2a844c2d64c03f1daf114b02421e85ccd7a027957c0164c6c",
     ),
     "summarize": (
@@ -440,8 +441,7 @@ class TestNoTemplateKeepsEveryDigest:
         assert shipped == set(_BUILTIN_DIGESTS)
 
     def test_only_the_converted_patterns_are_templates(self):
-        # the built-in templates (plan b6b24aef step 5, plan 791517ca steps 4, 6 and 7); every other file keeps
-        # a plain body
+        # the built-in templates; every other file is a preset (no `fsm` of its own)
         templates = set()
         for path in (REPO / "src/fsm_llm/agents/patterns").glob("*.json"):
             doc = json.loads(path.read_text(encoding="utf-8"))
@@ -461,38 +461,24 @@ class TestNoTemplateKeepsEveryDigest:
             "adapt",
             "self_consistency",
             "parallel_react",
+            "native_fc",
         }
-
-    def test_an_option_with_a_marker_still_fills_a_plain_hole_as_before(self):
-        # the refusals below are for a TEMPLATE only: a body with no header keeps D-011
-        fsm = _state("start", response_instructions="x", description={"$hole": "note"})
-        plain = {
-            "name": "Plain",
-            "description": "d",
-            "initial_state": "start",
-            "states": {"start": fsm},
-        }
-        doc = _doc(plain)
-        doc["body"]["options_schema"] = {"properties": {"note": {"type": "string"}}}
-        doc["body"]["options"] = {"note": "keep {{tone}} and $each as text"}
-        definition, _ = instantiate_envelope(_envelope(doc), variables={"tone": "TONE"})
-        assert (
-            definition.states["start"].description == "keep {{tone}} and $each as text"
-        )
 
 
 # ------------------------------------------------------------------ order and injection
 
 
 def _json_option_doc(value: Any):
-    """A template whose only hole is the `json` option `blob`, copied into `description`."""
+    """A template whose one expression copies the `json` option `blob` into `purpose`."""
     fsm = {
         "template": {"id": "inj"},
         "name": "Inj",
         "description": "d",
         "initial_state": "start",
         "states": {
-            "start": _state("start", description="s", purpose={"$hole": "blob"}),
+            "start": _state(
+                "start", description="s", purpose={"$": _var("options.blob")}
+            ),
         },
     }
     doc = _doc(fsm)
@@ -514,27 +500,32 @@ class TestOrderAndInjection:
             [{"$ref": "#/defs/x"}],
         ],
     )
-    def test_an_option_value_with_a_dollar_key_is_refused(self, value):
-        error = _refused(lambda: _instance(_json_option_doc(value)))
-        assert error.code == "option_syntax"
-        assert "blob" in str(error)
+    def test_a_dollar_key_of_an_option_value_is_data_and_never_evaluated(self, value):
+        envelope = _envelope(_json_option_doc(value))
+        body = instantiate_body(envelope)
+        assert body["states"]["start"]["purpose"] == value
 
     @pytest.mark.parametrize("value", [["{{tone}}"], [["x", "a {{"]], [{"k": "{{x}}"}]])
-    def test_an_option_value_with_a_marker_is_refused(self, value):
-        error = _refused(lambda: _instance(_json_option_doc(value)))
-        assert error.code == "option_marker"
+    def test_a_marker_of_an_option_value_is_never_substituted(self, value):
+        doc = _json_option_doc(value)
+        doc["variables"] = ["tone"]
+        body = instantiate_body(_envelope(doc), variables={"tone": "SUBSTITUTED"})
+        assert body["states"]["start"]["purpose"] == value
 
-    def test_the_refusal_names_the_option_and_never_its_value(self):
-        secret = "SECRET-VALUE {{x}}"
-        error = _refused(lambda: _instance(_json_option_doc([secret])))
-        assert secret not in str(error) and "SECRET" not in str(error)
-
-    def test_a_text_option_with_a_marker_is_refused_through_a_hole_too(self):
-        doc = _doc()
-        doc["body"]["options_schema"]["properties"]["label"] = {"type": "string"}
-        doc["body"]["options"]["label"] = "x"
-        error = _refused(lambda: _instance(doc, options={"label": "see {{tone}}"}))
-        assert error.code == "option_marker"
+    def test_an_option_item_bound_by_each_is_data_too(self):
+        fsm = _template_fsm()
+        fsm["states"]["start"]["metadata"] = [
+            {"$each": {"over": _var("options.blob"), "as": "x", "do": {"$": _var("x")}}}
+        ]
+        doc = _doc(fsm)
+        doc["body"]["options_schema"]["properties"]["blob"] = {
+            "type": "array",
+            "items": {"type": "json"},
+        }
+        value = [{"$": {"var": "options.fallback"}}, "{{tone}}"]
+        doc["body"]["options"]["blob"] = value
+        body = instantiate_body(_envelope(doc), variables={"tone": "SUBSTITUTED"})
+        assert body["states"]["start"]["metadata"] == value
 
     def test_a_syntax_word_in_a_list_of_strings_is_data(self):
         # a list of plain strings is data: the words are never read as syntax
@@ -552,31 +543,6 @@ class TestOrderAndInjection:
         text = '{"$": {"var": "options.tools"}}'
         definition, _ = _instance(variables={"tone": text})
         assert text in (definition.states["start"].response_instructions or "")
-
-    def test_a_hole_value_is_not_rescanned_for_variables(self):
-        # fill_holes inserts a hole value as it is (D-011): `{{tone}}` there stays, then is
-        # refused by the template rule, never silently substituted
-        doc = _doc()
-        doc["body"]["options_schema"]["properties"]["label"] = {"type": "string"}
-        doc["body"]["options"]["label"] = "plain"
-        definition, _ = instantiate_envelope(
-            _envelope(doc), variables={"tone": "t"}, options={"label": "plain"}
-        )
-        assert definition is not None
-
-    def test_refuse_option_syntax_walks_without_recursion_and_ends_on_a_cycle(self):
-        deep: Any = "x"
-        for _ in range(5000):
-            deep = [deep]
-        refuse_option_syntax({"a": deep})
-        loop: list[Any] = []
-        loop.append(loop)
-        refuse_option_syntax({"a": loop})
-
-    def test_refuse_option_syntax_accepts_plain_data(self):
-        refuse_option_syntax(
-            {"a": [1, "x", {"k": ["v", None, 2.5, True]}], "b": "text"}
-        )
 
 
 # ------------------------------------------------------------------ header and bounds
@@ -654,7 +620,7 @@ class TestHeaderAndBounds:
 
     def test_expand_with_options_is_the_one_entry(self):
         fsm = _template_fsm()
-        fsm["states"]["start"]["transitions"][-1]["priority"] = 7  # no hole here
+        fsm["states"]["start"]["transitions"][-1]["priority"] = 7
         out = expand_with_options(fsm, {"tools": ["a"], "fallback": 7})
         assert "use_a" in out["states"]
         with pytest.raises(Exception) as info:
@@ -689,10 +655,10 @@ class TestVerifierSequence:
 
     def test_a_default_that_breaks_the_expansion_is_refused(self):
         doc = _doc()
-        doc["body"]["options"]["tools"] = ["a", "{{x}}"]
+        doc["body"]["options"]["tools"] = ["a", "a"]
         envelope, result = load_executable(doc)
         assert envelope is None
-        assert any("option_marker" in m for m in _lines(result, "body")), result.errors
+        assert any("duplicate_key" in m for m in _lines(result, "body")), result.errors
 
     def test_an_expanded_definition_that_is_not_valid_is_a_body_error(self):
         fsm = _template_fsm()

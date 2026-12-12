@@ -374,7 +374,7 @@ def resolved_options(
     other declared option that has one.
 
     This is the one mapping the primitives and ``pattern_fsm`` read, so a default written in a file or a
-    preset is the value everywhere, not only in the FSM holes. Left out: the derived options
+    preset is the value everywhere, not only in the FSM expressions. Left out: the derived options
     (``DERIVED_OPTIONS``, filled per run by ``pattern_fsm``) and the defaults of the *config_named*
     options, whose value lives in the agent's config, where the host's explicit field beats the file's
     default. A given option is always kept; one with neither value nor default is absent (the

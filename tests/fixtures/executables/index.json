@@ -45,29 +45,29 @@
     "sha256": "fb16c0814b5d7448ed550fdd96bde96ca652d57ed61b1bc4c283c3c61cbdcb77"
   },
   "agents/native_fc": {
-    "digest64": "df05d613cb2307264946aab12099da7097c81926a63f1126d74e9c38392d8953",
-    "fsm_id": "fsm_native_fc_df05d613",
-    "sha256": "9682a3b71f8f4fc41b89221fbcccd1ab32c5d22a1fd5aedd81ed040f7fa91bc0"
+    "digest64": "6cdb35c2c799280cbbf9c0cd1a4dc129a50b9563b6c0bafd49c9e0a39dc88592",
+    "fsm_id": "fsm_native_fc_6cdb35c2",
+    "sha256": "9a0ff9a1fc3ac302ac305bb59b578a90f4bdcde7a0dc9aa18e246358d5de55ce"
   },
   "agents/native_fc_forced": {
-    "digest64": "3481ef3ca79163c86f52b211b50e011ca085d4651a99fc50001e6e6412acd8c7",
-    "fsm_id": "fsm_native_fc_3481ef3c",
-    "sha256": "7547eaf31ba0b00bcccbe13f4bf1069045e71efd846c507d38d40163c3c4aff9"
+    "digest64": "c3c66cf4696def1a7377e2f0da9433ec9146a26c52223bf58639d67d87edbfa1",
+    "fsm_id": "fsm_native_fc_c3c66cf4",
+    "sha256": "dd9d7b19ac7f45620f1394213b6d65bd0895ad1ba67422fe10560f0f9866f44e"
   },
   "agents/native_fc_forced_repair": {
-    "digest64": "675ecfc97f4f24e463453855e1c8c0fac8b8a1ca2f2f92f2b3b728b7e404960c",
-    "fsm_id": "fsm_native_fc_675ecfc9",
-    "sha256": "c42d1db2404a3c6984496d55fdaa6c8a95d8fbe245b353c208d763d8d8a38892"
+    "digest64": "cbd0468b1b0170e0ce4c5ff5dcbc04b2f3183ddaa217d47009fbcc21c9fdb894",
+    "fsm_id": "fsm_native_fc_cbd0468b",
+    "sha256": "ae3ed60cceb4c1b85783da5d833efda1ec7c0a0cc02f89698edacee7d53ccd85"
   },
   "agents/native_fc_repair": {
-    "digest64": "0576c216e06402673ad2faeb0ea6038847a2646b4e9fa558fa7cdc4422f3468c",
-    "fsm_id": "fsm_native_fc_0576c216",
-    "sha256": "8cfb73594d012778513aaa39a18e1b1e3ad38604d3b9dcbe4afd1c69ed23169d"
+    "digest64": "869a38dea8ab56f6ef19f94a17ded0ba24a4e37f37c84b0d472d34a339069c71",
+    "fsm_id": "fsm_native_fc_869a38de",
+    "sha256": "c87251c2d8be21b7797dc837a6ebb493559bcc6c017c36affcc1debeda911099"
   },
   "agents/native_fc_undeclared_forced": {
-    "digest64": "df05d613cb2307264946aab12099da7097c81926a63f1126d74e9c38392d8953",
-    "fsm_id": "fsm_native_fc_df05d613",
-    "sha256": "9682a3b71f8f4fc41b89221fbcccd1ab32c5d22a1fd5aedd81ed040f7fa91bc0"
+    "digest64": "6cdb35c2c799280cbbf9c0cd1a4dc129a50b9563b6c0bafd49c9e0a39dc88592",
+    "fsm_id": "fsm_native_fc_6cdb35c2",
+    "sha256": "9a0ff9a1fc3ac302ac305bb59b578a90f4bdcde7a0dc9aa18e246358d5de55ce"
   },
   "agents/orchestrator": {
     "digest64": "6977007f631643d633095aff3ebbdb9130d16d001b6d6f8cbe47dd63ca7ed8b0",

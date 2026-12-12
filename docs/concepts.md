@@ -125,7 +125,7 @@ The library is organized into these groups of features.
   `fsm-llm-validate` runs. An `ExecutableRegistry` serves executables by id and runs them under a
   `RunContext`; the built-in agent patterns and reasoning strategies are served the same way, and
   a workflow step runs one. Most agent patterns are executables of kind `pattern`: JSON files
-  with typed holes and options that an `Agent` runs, which you can also
+  with typed options that an `Agent` runs, which you can also
   write yourself (a user directory, or a preset that extends a pattern). See
   [Executables](executables.md).
 * **One vocabulary for outcomes and names**: `Status` and `Reason` codes, the `RunResult`

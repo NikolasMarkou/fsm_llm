@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any
+from enum import Enum
+from typing import Any, ClassVar
 
 import pytest
 from pydantic import BaseModel
@@ -37,7 +38,7 @@ from fsm_llm.engine.context import (
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import final_reply, tool_call_reply
-from fsm_llm.tools import ToolRegistry
+from fsm_llm.tools import ToolRegistry, tool
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run, tool_calls
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
@@ -48,6 +49,12 @@ _K = NativeFCContextKeys
 
 class _Out(BaseModel):
     answer: str
+
+
+class _Color(Enum):
+    """A module-level type, so the annotation of a tool resolves to its ``$defs`` entry."""
+
+    RED = "red"
 
 
 def _agent(llm: Any = None, **config: Any) -> Agent:
@@ -111,6 +118,52 @@ class TestNativeFcIsAPatternAgent:
 
         assert envelope.requires.callables == ["tools"]
         assert set(agent._callables) == {"parse_structured"}
+
+
+class TestAToolSchemaReachesTheModelTurnsAsItIs:
+    """The schemas are option values the template reads by expression: a ``$ref``, ``$defs`` or
+    ``{{`` inside one is data, never template syntax and never a ``{{name}}`` marker."""
+
+    _SCHEMA: ClassVar[dict[str, Any]] = {
+        "type": "function",
+        "function": {
+            "name": "pick",
+            "description": "Fill {{system_message}} with a color",
+            "parameters": {
+                "type": "object",
+                "properties": {"color": {"$ref": "#/$defs/Color", "default": None}},
+                "$defs": {"Color": {"enum": ["red"], "type": "string"}},
+            },
+        },
+    }
+
+    def test_both_model_turn_states_hold_the_schema(self):
+        fsm = build_native_fc_fsm(
+            [self._SCHEMA], instructions="system text", force_final_tool="pick"
+        )
+
+        assert fsm["states"]["call_model"]["llm"]["tools"] == [self._SCHEMA]
+        assert fsm["states"]["force_final"]["llm"]["tools"] == [self._SCHEMA]
+        assert fsm["states"]["force_final"]["llm"]["tool_choice"] == "pick"
+        assert fsm["states"]["call_model"]["llm"]["instructions"] == "system text"
+
+    def test_an_enum_typed_tool_runs(self):
+        @tool
+        def pick(color: _Color) -> str:
+            """Pick a color."""
+            return color.value
+
+        registry = ToolRegistry()
+        registry.register(pick._tool_definition)
+        llm = _ScriptedLLM(final_reply("done"))
+        agent = Agent("native_fc", registry, model="mock-model", llm_interface=llm)
+
+        fsm = fsm_for_run(agent, "task", None)
+
+        tools = fsm["states"]["call_model"]["llm"]["tools"]
+        assert tools == registry.get_json_schemas()
+        assert "$defs" in tools[0]["function"]["parameters"]
+        assert agent.run("task").answer == "done"
 
 
 class TestTheFileIsTheFullMachineWithTwoRemovals:

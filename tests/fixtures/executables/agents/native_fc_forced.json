@@ -43,7 +43,8 @@
           "target_state": "run_tools",
           "description": "Apply the model's reply"
         }
-      ]
+      ],
+      "origin": "native_fc_graph"
     },
     "run_tools": {
       "id": "run_tools",
@@ -216,7 +217,8 @@
             }
           ]
         }
-      ]
+      ],
+      "origin": "native_fc_graph"
     },
     "force_final": {
       "id": "force_final",
@@ -247,7 +249,8 @@
           "target_state": "run_forced",
           "description": "Apply the forced turn"
         }
-      ]
+      ],
+      "origin": "native_fc_graph"
     },
     "run_forced": {
       "id": "run_forced",
@@ -315,7 +318,8 @@
             }
           ]
         }
-      ]
+      ],
+      "origin": "native_fc_graph"
     },
     "conclude": {
       "id": "conclude",
@@ -341,7 +345,8 @@
         }
       },
       "response_instructions": "",
-      "transitions": []
+      "transitions": [],
+      "origin": "native_fc_graph"
     }
   },
   "handler_only_keys": [

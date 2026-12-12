@@ -175,8 +175,7 @@ def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
     problems: list[str] = []
     if fsm.get("persona") is not None:
         problems.append("body.fsm sets a persona: a model may not")
-    # as G5 `template-set`: a model never writes a template; `$hole` of a
-    # pattern body is another mechanism and is not judged here
+    # as G5 `template-set`: a model never writes a template
     if template_syntax_found(fsm):
         problems.append("body.fsm carries template syntax: a model may not write one")
     # DECISION plan-2026-12-04T145454-32019baf/D-007

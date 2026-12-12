@@ -12,11 +12,11 @@ By kind:
 - ``pattern``: a fresh FSM dict is built from the variants the caller selected (declaration
   order), the options (given, else default, validated) and the text variables. A body with a
   ``template`` header is then EXPANDED over the resolved options
-  (``core.definitions.expand``). The order is fixed (options, variants, holes and variables,
-  expansion): an expanded document has no ``$hole`` left to fill, and an option value that
-  carries a ``$`` key or a ``{{`` marker is refused before anything is evaluated. The
-  instance identity is that of the EXPANDED definition. A refused expansion is a
-  ``TemplateExpansionError`` with a ``code`` of ``EXPANSION_CODES``; its text holds no value.
+  (``core.definitions.expand``). The order is fixed (options, variants, variables,
+  expansion): an option value enters the instance only as the result of an expression, so it
+  is never read as template syntax or as a ``{{name}}`` marker. The instance identity is that
+  of the EXPANDED definition. A refused expansion is a ``TemplateExpansionError`` with a
+  ``code`` of ``EXPANSION_CODES``; its text holds no value.
 - ``workflow``: no FSM exists. ``instantiate_envelope`` and ``rebuild_instance`` refuse it
   (its adapter builds the definition), and ``identity_of`` hashes an instance given for it
   as a JSON tree, never through the FSM loader.
@@ -74,7 +74,6 @@ from .executable_pattern import (
     PatternBody,
     PatternBodyError,
     apply_variants,
-    fill_holes,
     resolve_options,
 )
 from .executable_workflow import WorkflowBody
@@ -97,13 +96,12 @@ __all__ = [
 class TemplateExpansionError(InstantiationError):
     """The template body of a pattern did not expand; ``code`` is one of ``EXPANSION_CODES``.
 
-    The text is the code and, for an option refusal, the option NAME: never a value, an
-    expression or a document string (the expander's own message may quote one).
+    The text is the code alone: never a value, an expression or a document string (the
+    expander's own message may quote one).
     """
 
-    def __init__(self, code: str, option: str | None = None):
-        at = "" if option is None else f", option {option!r}"
-        super().__init__(f"the template does not expand ({code}{at})")
+    def __init__(self, code: str):
+        super().__init__(f"the template does not expand ({code})")
         self.code = code
 
 
@@ -395,10 +393,11 @@ def _pattern_instance(
             raise InstantiationError(
                 f"the body nests deeper than {MAX_DOCUMENT_DEPTH} levels"
             )
-        filled = fill_holes(
-            patched, resolved, lambda text: substitute_variables(text, values)
-        )
-        # a template body is expanded AFTER the fill, never before (see the module text)
+        # DECISION plan-2026-12-12T001207-8c77cf9e/D-100
+        # Variables are filled BEFORE the expansion. Do NOT substitute after it: an option value
+        # would then be rescanned for `{{name}}` markers. Its being inert rests on this order and
+        # on the expander never walking an expression result again. See decisions.md D-100.
+        filled = substitute_variables(patched, values)
         if "template" in patched:
             filled = expand_with_options(filled, resolved)
             if nests_deeper_than(filled, MAX_DOCUMENT_DEPTH):
@@ -408,8 +407,7 @@ def _pattern_instance(
     except PatternBodyError as error:
         raise InstantiationError(str(error)) from None
     except ExpansionError as error:
-        option = (error.details or {}).get("option")
-        raise TemplateExpansionError(error.code, option) from None
+        raise TemplateExpansionError(error.code) from None
     return filled, record
 
 
@@ -426,7 +424,7 @@ def instantiate_body(
     variants: Sequence[str] = (),
     variables: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """The FSM of a pattern *envelope* as a fresh dict: variants, then holes and text.
+    """The FSM of a pattern *envelope* as a fresh dict: variants, text, then expansion.
 
     *variants* are names the caller (the adapter) selects, applied in declaration order; an
     option can never select one. *options* are checked against the options schema and fall back

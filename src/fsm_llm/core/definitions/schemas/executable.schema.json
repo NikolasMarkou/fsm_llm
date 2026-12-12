@@ -477,7 +477,7 @@
             }
           ],
           "default": null,
-          "description": "The FSM template; holes and variants are applied to it",
+          "description": "The FSM template; variants are applied to it",
           "title": "Fsm"
         },
         "options": {

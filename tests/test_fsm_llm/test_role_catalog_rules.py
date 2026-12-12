@@ -877,9 +877,9 @@ class TestEnvelopeRoleTextIsUnderTheTextKeys:
         return doc
 
     @pytest.mark.parametrize("key", ["persona", "instructions"])
-    def test_a_free_text_hole_in_a_role_is_refused(self, key):
+    def test_a_free_text_option_in_a_role_is_refused(self, key):
         doc = self._pattern()
-        doc["body"]["fsm"]["roles"] = {"r": {key: {"$hole": "text"}}}
+        doc["body"]["fsm"]["roles"] = {"r": {key: {"$": {"var": "options.text"}}}}
         envelope, result = load_executable(doc, resolver=lambda c, n: True)
         assert envelope is None
         lines = [e for e in result.errors if e.startswith("[inputs]")]

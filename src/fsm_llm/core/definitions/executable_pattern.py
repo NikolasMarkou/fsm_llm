@@ -1,4 +1,4 @@
-"""The body of a ``pattern`` executable: an FSM template with holes, variants and a run block.
+"""The body of a ``pattern`` executable: an FSM template with options, variants and a run block.
 
 ``PatternBody`` holds exactly one of ``fsm`` (the template) and ``extends`` (the id of a base
 pattern), ``options_schema`` and ``options`` (the typed values a caller may give, and their
@@ -10,11 +10,9 @@ into ``InstantiationError``. This module imports neither.
 
 The template:
 
-- A HOLE is the leaf mapping ``{"$hole": "<option name>"}``. It stands for one whole JSON
-  value of any option type, replaces the leaf in place and is deep-copied. It is never a
-  key, never beside other keys, never inside another hole and never the root; its value is
-  inserted verbatim and never rescanned for ``{{name}}`` text (a text variable is a
-  different channel).
+- An option reaches the FSM one way only: a ``body.fsm`` with a ``template`` header reads it
+  by an expression, ``{"$": {"var": "options.<name>"}}`` (``core.definitions.expand``). A
+  ``{{name}}`` variable is a different, text-only channel.
 - ``options_schema`` is a closed subset (``OptionSpec``): ``string``, ``integer``,
   ``number``, ``boolean`` and ``array``; the entries of an array are scalars, FLAT objects
   (scalar ``properties``, every one required, no extra key) or ``json`` (any NESTED JSON
@@ -23,17 +21,14 @@ The template:
   and no top-level ``object``. Values are checked strictly (a bool is no integer), and an
   option with no entry in ``options`` has no default and is required.
 - ``variants`` are chosen only by the caller of ``instantiate_body``, never by an option,
-  and applied one patch each in DECLARATION order, before the holes are filled.
+  and applied one patch each in DECLARATION order, before anything is filled or expanded.
 
 Interface contract:
 
-- ``scan_holes(node, where) -> (names, problems)``: one line per malformed hole.
 - ``resolve_options(body, given) -> dict``: every option (given, else default), validated;
   ``given`` is never mutated.
 - ``apply_variants(body, selected) -> dict``: a new dict when a variant ran, else
   ``body.fsm`` itself (read only).
-- ``fill_holes(node, values, render_text) -> copy``: key order kept, a hole becomes a copy
-  of ``values[name]``, every text leaf goes through ``render_text``.
 
 The walks are iterative. Refusals are ``PatternBodyError`` (an ``FSMError`` and a
 ``ValueError``) with a message that names options, variants and paths, never a value. Lazy:
@@ -45,7 +40,7 @@ from __future__ import annotations
 import copy
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -70,7 +65,6 @@ from .limits import EXECUTABLE_MAX_ITEMS, EXECUTABLE_NAME_MAX_LENGTH
 from .patch import JsonPatchError, apply_json_patch
 
 __all__ = [
-    "HOLE_KEY",
     "PATTERN_FIELD_VERSIONS",
     "ItemSpec",
     "OptionSpec",
@@ -80,13 +74,8 @@ __all__ = [
     "PropertySpec",
     "RunBlock",
     "apply_variants",
-    "fill_holes",
     "resolve_options",
-    "scan_holes",
 ]
-
-#: The one key of a hole leaf.
-HOLE_KEY = "$hole"
 
 MAX_OPTIONS = 64
 MAX_VARIANTS = 16
@@ -395,7 +384,7 @@ class PatternBody(_Model):
     """``{fsm | extends, options_schema, options, variants, run}`` (D-011, D-033)."""
 
     fsm: dict[str, Any] | None = Field(
-        None, description="The FSM template; holes and variants are applied to it"
+        None, description="The FSM template; variants are applied to it"
     )
     extends: _Name | None = Field(
         None, description="A preset: the id of the pattern it builds on, instead of fsm"
@@ -431,18 +420,6 @@ class PatternBody(_Model):
         for name, ops in self.variants.items():
             if len(ops) > MAX_VARIANT_OPS:
                 raise ValueError(f"variant {_shown(name)} has too many ops")
-        assert self.fsm is not None
-        names, problems = scan_holes(self.fsm, "fsm")
-        for name, ops in self.variants.items():
-            found, more = scan_holes(ops, f"variants/{name}")
-            names |= found
-            problems += more
-        if HOLE_KEY in self.fsm:
-            problems.append("fsm: the root of the template is never a hole")
-        if problems:
-            raise ValueError("; ".join(problems[:_MAX_PROBLEMS]))
-        if undeclared := sorted(names - set(properties)):
-            raise ValueError(f"holes name undeclared options {undeclared}")
         return self
 
 
@@ -465,49 +442,7 @@ PATTERN_FIELD_VERSIONS: dict[str, dict[str, str]] = {
 }
 
 
-# ---- holes, options, variants ---------------------------------------------------------------
-
-
-def _hole_problem(hole: Mapping[str, Any]) -> str | None:
-    """Why the mapping carrying ``$hole`` is no hole (``None``: it is one)."""
-    name = hole[HOLE_KEY]
-    if len(hole) != 1:
-        return "a hole is a whole value, never a key and never beside other keys"
-    if isinstance(name, Mapping) and HOLE_KEY in name:
-        return "a hole is never inside another hole"
-    if not (isinstance(name, str) and _OPTION_NAME.fullmatch(name)):
-        return "a hole holds one option name"
-    return None
-
-
-def scan_holes(node: Any, where: str) -> tuple[set[str], list[str]]:
-    """``(option names the holes of *node* use, one problem line per malformed hole)``.
-
-    Iterative, in document order; never descends into a malformed hole (one line each) and
-    stops at ten lines. *where* prefixes the path shown in a line.
-    """
-    names: set[str] = set()
-    problems: list[str] = []
-    stack: list[tuple[Any, str]] = [(node, where)]
-    while stack and len(problems) < _MAX_PROBLEMS:
-        current, path = stack.pop()
-        if isinstance(current, Mapping):
-            if HOLE_KEY in current:
-                if problem := _hole_problem(current):
-                    problems.append(f"{capped_line(path, 120)}: {problem}")
-                else:
-                    names.add(current[HOLE_KEY])
-                continue
-            stack.extend(
-                (child, f"{path}/{key}")
-                for key, child in reversed(list(current.items()))
-            )
-        elif isinstance(current, (list, tuple)):
-            stack.extend(
-                (child, f"{path}/{i}")
-                for i, child in reversed(list(enumerate(current)))
-            )
-    return names, problems
+# ---- options, variants ----- ---------------------------------------------------------------
 
 
 def resolve_options(
@@ -543,7 +478,7 @@ def apply_variants(body: PatternBody, selected: Sequence[str]) -> dict[str, Any]
     """The FSM of *body* with the *selected* variants applied in declaration order.
 
     One ``apply_json_patch`` per variant. Returns ``body.fsm`` itself when nothing is selected
-    (read only: ``fill_holes`` copies). Raises ``PatternBodyError`` for an undeclared name or a
+    (read only: the instantiation copies it). Raises ``PatternBodyError`` for an undeclared name or a
     refused patch (the patch code and the variant name, never text of the patch).
     """
     assert body.fsm is not None
@@ -565,46 +500,3 @@ def apply_variants(body: PatternBody, selected: Sequence[str]) -> dict[str, Any]
                     f"variant {_shown(name)} was refused: {error.code}{at}"
                 ) from None
     return document
-
-
-def fill_holes(
-    node: Any, values: Mapping[str, Any], render_text: Callable[[str], str]
-) -> Any:
-    """A deep copy of *node*: each hole becomes a copy of ``values[name]``, each text leaf is
-    passed through *render_text*, keys are never touched.
-
-    One iterative pass (no recursion, no pydantic dump of the tree, so no platform stack
-    limit applies) that creates every container with its keys in document order, so insertion
-    order, and with it the bytes of ``json.dumps``, equal the template's. A hole value is put
-    in place as it is and never walked or rendered. Raises ``PatternBodyError`` for a malformed
-    hole or a hole of an option with no value (a variant may have introduced either).
-    """
-    # DECISION plan-2026-11-24T043150-a555dcfe/D-011: ONE pass, in document order. Do NOT
-    # `sorted` the keys (the E0.1 fixtures compare text, so order is identity), do NOT fill
-    # holes and then render text over the result (a hole value holding `{{x}}` would be
-    # rescanned), do NOT accept a hole in a key position or beside other keys, and do NOT
-    # use `model_dump` or recursion here (the Windows small-stack lesson).
-    holder: list[Any] = [None]
-    stack: list[tuple[Any, Any, Any]] = [(node, holder, 0)]
-    while stack:
-        current, parent, slot = stack.pop()
-        if isinstance(current, Mapping):
-            if HOLE_KEY in current:
-                name = current[HOLE_KEY]
-                if _hole_problem(current) or name not in values:
-                    raise PatternBodyError("the template holds a malformed hole")
-                parent[slot] = copy.deepcopy(values[name])
-                continue
-            target: Any
-            target = parent[slot] = {}
-            for key, child in current.items():
-                target[key] = None
-                stack.append((child, target, key))
-        elif isinstance(current, (list, tuple)):
-            target = parent[slot] = [None] * len(current)
-            stack.extend((child, target, i) for i, child in enumerate(current))
-        elif isinstance(current, str):
-            parent[slot] = render_text(current)
-        else:
-            parent[slot] = current
-    return holder[0]

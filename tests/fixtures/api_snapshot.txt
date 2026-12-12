@@ -1075,7 +1075,7 @@ fsm_llm.core.definitions.executable.scan_placeholders def(node: Any) -> tuple[se
 fsm_llm.core.definitions.executable.schema_text def() -> str
 # fsm_llm.core.definitions.executable_instance
 fsm_llm.core.definitions.executable_instance.TemplateExpansionError class(InstantiationError)
-  def __init__(self, code: str, option: str | None = None)
+  def __init__(self, code: str)
 fsm_llm.core.definitions.executable_instance.canonical_digest def(payload: Mapping[str, Any]) -> str
 fsm_llm.core.definitions.executable_instance.identity_of def(template: ExecutableEnvelope, instance: FSMDefinition | Mapping[str, Any] | None = None) -> Identity
 fsm_llm.core.definitions.executable_instance.instantiate_body def(envelope: ExecutableEnvelope, options: Mapping[str, Any] | None = None, *, variants: Sequence[str] = (), variables: Mapping[str, str] | None = None) -> dict[str, Any]
@@ -1084,7 +1084,6 @@ fsm_llm.core.definitions.executable_instance.rebuild_instance def(envelope: Exec
 fsm_llm.core.definitions.executable_instance.substitute_variables def(node: Any, values: Mapping[str, str]) -> Any
 fsm_llm.core.definitions.executable_instance.variable_problems def(envelope: ExecutableEnvelope, values: Mapping[str, Any]) -> list[str]
 # fsm_llm.core.definitions.executable_pattern
-fsm_llm.core.definitions.executable_pattern.HOLE_KEY = '$hole'
 fsm_llm.core.definitions.executable_pattern.ItemSpec class(BaseModel)
   field minimum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
   field maximum: Annotated[int, Strict(strict=True)] | Annotated[float, Strict(strict=True)] | None = None
@@ -1135,9 +1134,7 @@ fsm_llm.core.definitions.executable_pattern.RunBlock class(BaseModel)
   field step_budget: int | None = None
   field seconds_exempt: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
 fsm_llm.core.definitions.executable_pattern.apply_variants def(body: PatternBody, selected: Sequence[str]) -> dict[str, Any]
-fsm_llm.core.definitions.executable_pattern.fill_holes def(node: Any, values: Mapping[str, Any], render_text: Callable[[str], str]) -> Any
 fsm_llm.core.definitions.executable_pattern.resolve_options def(body: PatternBody, given: Mapping[str, Any] | None) -> dict[str, Any]
-fsm_llm.core.definitions.executable_pattern.scan_holes def(node: Any, where: str) -> tuple[set[str], list[str]]
 # fsm_llm.core.definitions.schema
 fsm_llm.core.definitions.schema.EXECUTABLE_SCHEMA_ID = 'fsm-llm/executable'
 fsm_llm.core.definitions.schema.FIELD_VERSIONS dict

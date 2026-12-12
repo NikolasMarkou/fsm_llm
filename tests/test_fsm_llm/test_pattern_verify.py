@@ -34,14 +34,20 @@ def _fsm() -> dict[str, Any]:
         transitions=[
             kc._go(
                 "done",
-                priority={"$hole": "priority"},
+                priority=_opt("priority"),
                 conditions=kc._when(
-                    "n", {"==": [{"var": "n"}, {"$hole": "limit"}]}, "n reached"
+                    "n", {"==": [{"var": "n"}, _opt("limit")]}, "n reached"
                 ),
             )
         ],
     )
-    return kc._fsm("Pat", "start", start, kc._state("done"))
+    fsm = kc._fsm("Pat", "start", start, kc._state("done"))
+    return {"template": {"id": "pat"}, **fsm}
+
+
+def _opt(name: str) -> dict[str, Any]:
+    """The expression that reads the option *name*."""
+    return {"$": {"var": f"options.{name}"}}
 
 
 _GATE = "pay"
@@ -129,9 +135,9 @@ def _refused(doc: object, tag: str, needle: str, **kw: Any) -> str:
 
 
 class TestV2LoadsTheDefaultInstance:
-    def test_a_hole_in_json_logic_loads_on_its_default_instance(self):
+    def test_an_expression_in_json_logic_loads_on_its_default_instance(self):
         template = _fsm()
-        assert not FSMValidator(template).validate().is_valid  # the hole is no operand
+        assert not FSMValidator(template).validate().is_valid  # no option is bound
 
         envelope = _loads(_doc())
 
@@ -140,9 +146,9 @@ class TestV2LoadsTheDefaultInstance:
     def test_the_default_instance_is_what_the_body_check_reads(self):
         doc = _doc()
         doc["body"]["options"]["limit"] = 3
-        doc["body"]["fsm"]["states"]["start"]["required_context_keys"] = {
-            "$hole": "limit"
-        }  # an integer where a list belongs
+        doc["body"]["fsm"]["states"]["start"]["required_context_keys"] = _opt(
+            "limit"
+        )  # an integer where a list belongs
 
         _, result = load_executable(doc)
 
@@ -422,13 +428,13 @@ class TestV4TextChannel:
         _refused(doc, "inputs", "{{task}}, a caller input")
 
     @pytest.mark.parametrize("key", TEXT_KEYS)
-    def test_a_free_text_hole_under_a_text_key_is_refused(self, key):
+    def test_a_free_text_option_under_a_text_key_is_refused(self, key):
         doc = _doc()
         doc["body"]["options_schema"]["properties"]["text"] = {"type": "string"}
         doc["body"]["options"]["text"] = "hello"
         state = doc["body"]["fsm"]["states"]["done"]
         if key == "persona":
-            doc["body"]["fsm"]["persona"] = {"$hole": "text"}
+            doc["body"]["fsm"]["persona"] = _opt("text")
         elif (
             key == "instructions"
         ):  # a field extraction carries `extraction_instructions`
@@ -436,17 +442,17 @@ class TestV4TextChannel:
                 {
                     "field_name": "f",
                     "field_type": "str",
-                    "instructions": {"$hole": "text"},
+                    "instructions": _opt("text"),
                 }
             ]
         else:
-            state[key] = {"$hole": "text"}
+            state[key] = _opt("text")
 
         line = _refused(doc, "inputs", f"sits under {key!r} in fsm")
 
         assert "'text'" in line and "declared {{variable}}" in line
 
-    def test_a_hole_in_a_variant_op_value_is_judged_by_the_path(self):
+    def test_an_expression_in_a_variant_op_value_is_judged_by_the_path(self):
         doc = _doc()
         doc["body"]["options_schema"]["properties"]["text"] = {"type": "string"}
         doc["body"]["options"]["text"] = "hello"
@@ -455,14 +461,14 @@ class TestV4TextChannel:
                 {
                     "op": "replace",
                     "path": "/states/start/response_instructions",
-                    "value": {"$hole": "text"},
+                    "value": _opt("text"),
                 }
             ]
         }
 
         _refused(doc, "inputs", "variant 'swap'")
 
-    def test_other_holes_and_listed_strings_may_sit_there_or_anywhere(self):
+    def test_other_options_and_listed_strings_may_sit_there_or_anywhere(self):
         doc = _doc()
         props = doc["body"]["options_schema"]["properties"]
         props["mode"] = {"type": "string", "enum": ["calm", "brisk"]}
@@ -470,9 +476,9 @@ class TestV4TextChannel:
         props["names"] = {"type": "array", "items": {"type": "string"}}
         doc["body"]["options"].update(mode="calm", target="done", names=["n"])
         states = doc["body"]["fsm"]["states"]
-        states["done"]["purpose"] = {"$hole": "mode"}  # a listed vocabulary
-        states["start"]["transitions"][0]["target_state"] = {"$hole": "target"}
-        states["start"]["required_context_keys"] = {"$hole": "names"}
+        states["done"]["purpose"] = _opt("mode")  # a listed vocabulary
+        states["start"]["transitions"][0]["target_state"] = _opt("target")
+        states["start"]["required_context_keys"] = _opt("names")
 
         _loads(doc)
 
@@ -507,7 +513,7 @@ _REFUSED_FIELDS: dict[str, tuple[Any, str]] = {
 
 
 def _plain_doc() -> dict[str, Any]:
-    """A pattern with no option and no hole: the control a model could write."""
+    """A pattern with no option and no template: the control a model could write."""
     fsm = kc._fsm(
         "Plain",
         "start",

@@ -48,7 +48,9 @@
               "field_type": "list",
               "extraction_instructions": "Extract the 'plan_blueprint' field (list) from the task and the {{context_names}} values in the 'Already extracted:' context. {{plan_instructions}}",
               "context_keys": {
-                "$hole": "context_keys"
+                "$": {
+                  "var": "options.context_keys"
+                }
               },
               "required": true
             }

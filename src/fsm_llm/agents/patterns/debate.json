@@ -253,7 +253,9 @@
                             "var": "current_round"
                           },
                           {
-                            "$hole": "max_rounds"
+                            "$": {
+                              "var": "options.max_rounds"
+                            }
                           }
                         ]
                       }
