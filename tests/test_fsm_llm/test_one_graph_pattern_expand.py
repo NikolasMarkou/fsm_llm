@@ -389,9 +389,10 @@ _BUILTIN_DIGESTS = {
     ),
     # plan b6b24aef step 5: the shipped ``react`` and ``reflexion`` are graph templates (new identities);
     # plan 791517ca step 9.2 (D-017): the observation and denial sentences of `react` and `reflexion` changed;
-    # plan 86494fb1 step 8 (D-012): one `call` state for every tool
+    # plan 86494fb1 step 8 (D-012): one `call` state for every tool;
+    # plan 8c77cf9e step 6 (D-060): the `reflect` variant and its option (the template identity only)
     "react": (
-        "2b5f284917cf9a299b37991ee32a963af9e436166cd7a8b548249fc0fd0a4c4e",
+        "148a004c00d27a0ba84e05f3a2482a5d4419e28e708f98ae8191aba124ace319",
         "2f2079a77152fb18b8d07115516c26beaa5540160c72fd5b8f674d5dd2683caa",
     ),
     "reflexion": (
@@ -407,7 +408,7 @@ _BUILTIN_DIGESTS = {
         None,
     ),
     "verified_react": (
-        "1813e0ce1318efdb67c8404f9cba0aa41011d069fdd43f9365fbed5bd6c51edd",
+        "3a9d91fc65efc2741d54f5c63d0b42824d6befda6a99c8020df923af26b9ab15",
         None,
     ),
 }

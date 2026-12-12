@@ -1,5 +1,4 @@
-"""The run hooks of the pattern files: the worker error of ``orchestrator`` and, for the react presets,
-verify-and-retry, periodic reflection, memory recall and remember.
+"""The run hooks of the pattern files: for the react presets, verify-and-retry, memory recall and remember.
 
 A hook is a FACTORY registered here, at import, in the ``HANDLERS`` namespace of
 ``fsm_llm.engine.executables.namespaces`` under ``agents.<name>`` and bound under ``run.hooks`` of a
@@ -26,7 +25,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from fsm_llm.agents.constants import ContextKeys, StopReason
+from fsm_llm.agents.constants import StopReason
 from fsm_llm.agents.run_guards import run_stopped
 from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import AgentError
@@ -58,13 +57,6 @@ HOOK_CALLABLES: Mapping[str, frozenset[str]] = {
 def hook_callables(hooks: Iterable[HookBinding]) -> frozenset[str]:
     """The host object names the bound *hooks* read (see ``HOOK_CALLABLES``)."""
     return frozenset().union(*(HOOK_CALLABLES.get(h.hook, ()) for h in hooks))
-
-
-_REFLECTION_NOTE = (
-    "[Reflection] Pause and assess: are recent actions making progress toward "
-    "the task? If you are repeating a failed action or looping, try a different "
-    "tool or conclude with your best answer."
-)
 
 
 def result_view(result: Any) -> tuple[str, Mapping[str, Any]]:
@@ -141,43 +133,6 @@ def verify_retry(
     return check
 
 
-def periodic_reflection(
-    ctx: HookContext, binding: HookBinding | None = None
-) -> Callable[
-    [int, Callable[[], dict[str, Any]], Callable[[dict[str, Any]], None]], None
-]:
-    """``agents.periodic_reflection`` (``at: on_iteration``): every ``config.reflect_every_n``
-    steps a note goes to ``agent_feedback`` for the next think turn (none when it is unset)."""
-    n = getattr(ctx.config, "reflect_every_n", None)
-
-    def reflect(
-        iteration: int,
-        read: Callable[[], dict[str, Any]],
-        write: Callable[[dict[str, Any]], None],
-    ) -> None:
-        if not (n and iteration > 0 and iteration % n == 0):
-            return
-        # DECISION plan-2026-09-29T103145-06a5ec0a/D-046: the note goes to
-        # `agent_feedback`. Do NOT append it to `observations`: the executor
-        # sets `observation_count` from that list, and the conclude edge's
-        # evidence guard (c1d5bfbc D-008) must count real tool results only.
-        # Any pending executor feedback is kept ahead of the note. A note that is still pending is NOT
-        # written again (plan 791517ca, step 3): a graph think turn takes several core steps and the
-        # feedback is consumed only when the turn selects, so a second firing in between would repeat it.
-        try:
-            pending = read().get(ContextKeys.AGENT_FEEDBACK)
-            note = _REFLECTION_NOTE
-            if isinstance(pending, str) and pending.strip():
-                if _REFLECTION_NOTE in pending:
-                    return
-                note = f"{pending}\n{_REFLECTION_NOTE}"
-            write({ContextKeys.AGENT_FEEDBACK: note})
-        except Exception as e:  # pragma: no cover - defensive
-            logger.debug(f"Reflection injection skipped: {e}")
-
-    return reflect
-
-
 def _memory(ctx: HookContext, name: str) -> Any:
     memory = ctx.callables.get(MEMORY_CALLABLE)
     if memory is None:
@@ -230,7 +185,6 @@ def memory_remember(
 #: refuses one function under two names).
 HOOKS: tuple[tuple[str, Callable[..., Callable[..., Any]]], ...] = (
     ("agents.verify_retry", verify_retry),
-    ("agents.periodic_reflection", periodic_reflection),
     ("agents.memory_recall", memory_recall),
     ("agents.memory_remember", memory_remember),
 )

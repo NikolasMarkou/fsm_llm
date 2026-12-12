@@ -482,13 +482,15 @@ def graph_definition(
     initial_context: Mapping[str, Any] | None,
     hidden: Collection[str],
     text_variables: Mapping[str, str] | None = None,
+    reflect_every_n: int | None = None,
 ) -> dict[str, Any]:
     """The instantiated FSM of one graph run: ``pattern_fsm`` over the options a run derives.
 
     Contract (caller: ``agents.agent.Agent``): *options* are the output of
     ``graph_options``; *approval* selects the ``approval`` variant (the caller's one HITL predicate);
     *hidden* are the keys left out of the field prompt keys; *text_variables* are the agent's own
-    texts, merged after the derived ones. Returns the FSM dict; raises ``AgentError``.
+    texts, merged after the derived ones; *reflect_every_n* is the setting of that name (it selects the
+    ``reflect`` variant of a file that has one). Returns the FSM dict; raises ``AgentError``.
     """
     variables: dict[str, str] = {}
     if "tool_names" in envelope.variables and tools is not None:
@@ -503,4 +505,5 @@ def graph_definition(
         output_schema=output_schema,
         context_keys=caller_prompt_keys(initial_context, hidden),
         variables=variables,
+        reflect_every_n=reflect_every_n,
     )

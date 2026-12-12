@@ -146,8 +146,11 @@ class TestWhatTheReactFileSays:
             "approval",
             "classification",
             "structured",
+            "reflect",
         ]
         assert "classification" in document["body"]["options_schema"]["properties"]
+        # the reflect variant is derived from the setting of the period, never selected by an option of its name
+        assert "reflect" not in document["body"]["options_schema"]["properties"]
 
     def test_a_json_file_holds_no_decision_anchor(self):
         for path in PATTERNS.glob("*.json"):

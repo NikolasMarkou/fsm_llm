@@ -1413,6 +1413,11 @@
             }
           },
           "description": "One intent per tool for the classification variant (filled by the agent)"
+        },
+        "reflect_every_n": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Think turns between reflection notes for the reflect variant (filled by the agent: the reflect_every_n setting)"
         }
       }
     },
@@ -1503,7 +1508,8 @@
           "name": "none",
           "description": "No tool is needed; answer directly or terminate"
         }
-      ]
+      ],
+      "reflect_every_n": 3
     },
     "variants": {
       "approval": [
@@ -1572,6 +1578,87 @@
         {
           "op": "remove",
           "path": "/$each/do/$value/done_stalled"
+        }
+      ],
+      "reflect": [
+        {
+          "op": "add",
+          "path": "/$each/do/$value/think/set/agent_feedback",
+          "value": {
+            "if": [
+              {
+                "and": [
+                  {
+                    ">": [
+                      {
+                        "var": "visits.think"
+                      },
+                      0
+                    ]
+                  },
+                  {
+                    "==": [
+                      {
+                        "%": [
+                          {
+                            "var": "visits.think"
+                          },
+                          {
+                            "$": {
+                              "var": "options.reflect_every_n"
+                            }
+                          }
+                        ]
+                      },
+                      0
+                    ]
+                  }
+                ]
+              },
+              {
+                "if": [
+                  {
+                    "and": [
+                      {
+                        "var": "agent_feedback"
+                      },
+                      {
+                        "in": [
+                          "[Reflection] Pause and assess: are recent actions making progress toward the task? If you are repeating a failed action or looping, try a different tool or conclude with your best answer.",
+                          {
+                            "var": "agent_feedback"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "var": "agent_feedback"
+                  },
+                  {
+                    "if": [
+                      {
+                        "var": "agent_feedback"
+                      },
+                      {
+                        "cat": [
+                          {
+                            "var": "agent_feedback"
+                          },
+                          "\n",
+                          "[Reflection] Pause and assess: are recent actions making progress toward the task? If you are repeating a failed action or looping, try a different tool or conclude with your best answer."
+                        ]
+                      },
+                      "[Reflection] Pause and assess: are recent actions making progress toward the task? If you are repeating a failed action or looping, try a different tool or conclude with your best answer."
+                    ]
+                  }
+                ]
+              },
+              {
+                "var": "agent_feedback"
+              }
+            ]
+          }
         }
       ]
     }

@@ -10,13 +10,11 @@ D4 (per-attempt context, nothing kept on the agent).
 
 from __future__ import annotations
 
-from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.run_hooks import (
     HookContext,
 )
@@ -26,7 +24,6 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
-from tests.agent_reads import settings_of
 
 
 class TestRecallAndRemember:
@@ -38,38 +35,6 @@ class TestRecallAndRemember:
 
 
 class TestOnIterationRunsAfterTheBaseStep:
-    def test_the_reflection_hook_writes_only_agent_feedback_on_its_cadence(self):
-        written: list[dict[str, Any]] = []
-        ctx = HookContext(config=settings_of(reflect_every_n=2))
-        reflect = hook_lib.periodic_reflection(ctx, None)
-
-        for step in (1, 2, 3, 4):
-            reflect(step, lambda: {}, written.append)
-
-        assert [list(w) for w in written] == [[ContextKeys.AGENT_FEEDBACK]] * 2
-
-    def test_a_note_that_is_still_pending_is_not_written_again(self):
-        """Plan 791517ca step 3: a graph think turn takes several core steps and consumes the feedback only
-        at its ``select`` step, so the hook fires twice before a read; the second firing must not repeat
-        the note (pending executor feedback of another text is still kept ahead of it)."""
-        ctx = HookContext(config=settings_of(reflect_every_n=1))
-        reflect = hook_lib.periodic_reflection(ctx, None)
-        data: dict[str, Any] = {}
-
-        def write(update: dict[str, Any]) -> None:
-            data.update(update)
-
-        reflect(1, lambda: data, write)
-        first = data[ContextKeys.AGENT_FEEDBACK]
-        reflect(2, lambda: data, write)
-
-        assert data[ContextKeys.AGENT_FEEDBACK] == first
-
-        data[ContextKeys.AGENT_FEEDBACK] = "the tool failed"
-        reflect(3, lambda: data, write)
-
-        assert data[ContextKeys.AGENT_FEEDBACK] == f"the tool failed\n{first}"
-
     def test_no_hooks_means_no_context_is_built_per_step(self):
         built: list[HookContext] = []
         hook = iteration_hook(

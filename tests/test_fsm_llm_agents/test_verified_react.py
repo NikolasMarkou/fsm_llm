@@ -1,8 +1,6 @@
-"""Tests for the ``verified_react`` preset: verify-and-retry + periodic reflection."""
+"""Tests for the ``verified_react`` preset: verify-and-retry; the reflection note is a form of ``react``."""
 
 from __future__ import annotations
-
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -32,11 +30,6 @@ def _agent(max_verify_retries=1, **settings):
     )
 
 
-def _between_steps(agent, api):
-    """The before-step hook the run hooks of *agent* make (``None`` with no ``on_iteration`` hook bound)."""
-    return iteration_hook(api, agent.envelope.body.run.hooks, agent._hook_context)
-
-
 class TestConstruction:
     def test_invalid_retries(self):
         with pytest.raises(Exception):
@@ -44,19 +37,13 @@ class TestConstruction:
 
 
 class TestReflection:
-    def _api(self):
-        api = MagicMock()
-        api.get_data.return_value = {"observations": ["[Step 1] ..."]}
-        return api
+    """The note is the ``reflect`` variant of ``react`` (``test_reflect_variant.py``): no hook runs per step."""
 
-    def test_no_injection_off_cadence(self):
-        agent = _agent(reflect_every_n=3)
-        api = self._api()
-        _between_steps(agent, api)("cid", 2)  # 2 % 3 != 0
-        assert not api.update_context.called
+    @pytest.mark.parametrize("settings", [{}, {"reflect_every_n": 3}])
+    def test_no_hook_runs_between_steps(self, settings):
+        agent = _agent(**settings)
 
-    def test_no_injection_when_disabled(self):
-        agent = _agent()  # reflect_every_n None
-        api = self._api()
-        _between_steps(agent, api)("cid", 4)
-        assert not api.update_context.called
+        assert (
+            iteration_hook(None, agent.envelope.body.run.hooks, agent._hook_context)
+            is None
+        )

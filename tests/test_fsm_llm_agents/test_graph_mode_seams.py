@@ -42,7 +42,7 @@ from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.test_fsm_llm_agents.support import _plain_doc
 
-_REFLECT = "agents.periodic_reflection"
+_ITERATE = "tests.iterate_note"  # an on_iteration hook only the tests register (no shipped file binds one)
 _VERIFY = "agents.verify_retry"
 _RECALL = "agents.memory_recall"
 _REMEMBER = "agents.memory_remember"
@@ -127,17 +127,25 @@ class TestHooksRunInGraphMode:
         stored = [t for t, _, _ in store.search("alpha thing", k=50)]
         assert any(t.startswith("Q: alpha thing please") for t in stored)
 
-    def test_the_reflection_note_written_by_an_on_iteration_hook_reaches_the_run(self):
+    def test_a_note_written_by_an_on_iteration_hook_reaches_the_run(self, monkeypatch):
+        def factory(ctx: Any, binding: Any) -> Any:
+            def note(step: int, read: Any, write: Any) -> None:
+                if step > 0:
+                    write({"agent_feedback": "[Stub] pause and assess"})
+
+            return note
+
+        monkeypatch.setitem(HANDLERS._objects, _ITERATE, factory)
         model = runs.ScriptedModel(terminate_at=None, pass_at=None)
         agent = _agent(
-            _hooked_doc((_REFLECT, "on_iteration")),
+            _hooked_doc((_ITERATE, "on_iteration")),
             model=model,
-            config=dict(model="mock-model", max_iterations=3, reflect_every_n=1),
+            config=dict(model="mock-model", max_iterations=3),
         )
 
         agent.run(runs._TASK)
 
-        assert "[Reflection]" in _requests(model)
+        assert "[Stub] pause and assess" in _requests(model)
 
     def test_verify_retry_runs_the_graph_again_and_ships_the_accepted_attempt(self):
         model = runs.ScriptedModel()
@@ -193,9 +201,9 @@ class TestHooksRunInGraphMode:
         def factory(ctx: Any, binding: Any) -> Any:
             return lambda step, read, write: write({"fine": 1, key: True})
 
-        monkeypatch.setitem(HANDLERS._objects, "agents.periodic_reflection", factory)
+        monkeypatch.setitem(HANDLERS._objects, _ITERATE, factory)
         model = runs.ScriptedModel()
-        agent = _agent(_hooked_doc((_REFLECT, "on_iteration")), model=model)
+        agent = _agent(_hooked_doc((_ITERATE, "on_iteration")), model=model)
 
         with pytest.raises(AgentError, match="internal keys"):
             agent.run(runs._TASK)
@@ -208,14 +216,15 @@ class TestHooksRunInGraphMode:
         def factory(ctx: Any, binding: Any) -> Any:
             return lambda step, read, write: write({"api_key": "sk-123456789abcdef"})
 
-        monkeypatch.setitem(HANDLERS._objects, "agents.periodic_reflection", factory)
-        agent = _agent(_hooked_doc((_REFLECT, "on_iteration")))
+        monkeypatch.setitem(HANDLERS._objects, _ITERATE, factory)
+        agent = _agent(_hooked_doc((_ITERATE, "on_iteration")))
 
         with pytest.raises(AgentError, match="secret-looking"):
             agent.run(runs._TASK)
 
-    def test_a_model_origin_document_still_may_not_bind_a_hook(self):
-        doc = _hooked_doc((_REFLECT, "on_iteration"))
+    def test_a_model_origin_document_still_may_not_bind_a_hook(self, monkeypatch):
+        monkeypatch.setitem(HANDLERS._objects, _ITERATE, lambda ctx, binding: None)
+        doc = _hooked_doc((_ITERATE, "on_iteration"))
         doc["lifecycle"] = "draft"
 
         _, report = load_executable(

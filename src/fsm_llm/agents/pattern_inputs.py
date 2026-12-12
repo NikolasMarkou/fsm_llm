@@ -7,7 +7,7 @@ with the name of a variant selects it) and the DERIVED inputs, which are the age
 a caller may not give.
 
 Interface contract: ``pattern_fsm(envelope, *, tools, task_description="", approval=False,
-options=None, output_schema=None, context_keys=(), variables=None) -> dict``: the instantiated FSM
+options=None, output_schema=None, context_keys=(), variables=None, reflect_every_n=None) -> dict``: the instantiated FSM
 as a fresh dict (key order is the template's).
 
 - ``tools`` is the run's ``ToolRegistry`` (``None`` for a pattern with no tools),
@@ -15,9 +15,10 @@ as a fresh dict (key order is the template's).
   ``approval`` variant, ``options`` are the caller's, ``output_schema`` the config's output model,
   ``context_keys`` the caller's prompt keys (names only, ``caller_prompt_keys``) and ``variables``
   the agent's own extra text variables, merged after the derived ones.
-- Two variants are derived, when the file declares them: ``without_tools`` for a run whose registry
+- Three variants are derived, when the file declares them: ``without_tools`` for a run whose registry
   is ``None`` or empty (a graph template that declares it is built so, with ``tools`` ``[]``; one
-  that does not raises ``AgentError``) and ``structured`` for a run with an ``output_schema``.
+  that does not raises ``AgentError``), ``structured`` for a run with an ``output_schema`` and
+  ``reflect`` for a run with ``reflect_every_n`` (the setting, also the derived option of that name).
 - Derived, filled for the names the envelope declares: the options ``context_keys`` (the file's lead
   keys, then the caller's), ``schema_field_names``, ``tool_intents`` (with the ``classification``
   variant), ``tool_targets`` (the tool names) and ``tools`` (a graph: ``pattern_tools.tool_options``); the text variables
@@ -108,6 +109,7 @@ __all__ = [
     "OPTIONAL_TOOLS",
     "PATTERN_RUN_OUTPUTS",
     "PATTERN_SEED_EXTRAS",
+    "REFLECT_VARIANT",
     "STRUCTURED_VARIANT",
     "TOOLLESS_VARIANT",
     "RESPOND_KEYWORD",
@@ -133,6 +135,7 @@ DERIVED_OPTIONS = frozenset(
         "tool_intents",
         "tool_targets",
         "tools",
+        "reflect_every_n",
         *CHAIN_DERIVED_OPTIONS,
     }
 )
@@ -141,6 +144,15 @@ DERIVED_OPTIONS = frozenset(
 #: engine enforces the structured response format only on a TERMINAL state, so the variant makes
 #: ``conclude`` terminal; plan b6b24aef step 4, D-013). Never a caller's option.
 STRUCTURED_VARIANT = "structured"
+
+#: The variant a run with the ``reflect_every_n`` setting selects when the file declares it (the option of that
+#: name is the setting, filled by ``graph_options``): the ``set`` of ``think`` writes the reflection note to
+#: ``agent_feedback`` every that many think turns. Never a caller's option.
+# DECISION plan-2026-09-29T103145-06a5ec0a/D-046: the note goes to `agent_feedback`. Do NOT append it to
+# `observations`: the executor sets `observation_count` from that list, and the conclude edge's evidence
+# guard (c1d5bfbc D-008) must count real tool results only. Pending feedback is kept ahead of the note, and
+# a note that is still pending is NOT written again (the `reflect` patch of `react.json` holds both rules).
+REFLECT_VARIANT = "reflect"
 
 #: The variant a run with no tools (``None`` or an empty registry) selects when the file declares it.
 TOOLLESS_VARIANT = "without_tools"
@@ -518,6 +530,7 @@ def pattern_fsm(
     output_schema: type | None = None,
     context_keys: Sequence[str] = (),
     variables: Mapping[str, str] | None = None,
+    reflect_every_n: int | None = None,
 ) -> dict[str, Any]:
     """The instantiated FSM of *envelope* for one run (see the module docstring)."""
     given = dict(options or {})
@@ -534,6 +547,8 @@ def pattern_fsm(
         variants.append(TOOLLESS_VARIANT)
     if STRUCTURED_VARIANT in body.variants and output_schema is not None:
         variants.append(STRUCTURED_VARIANT)
+    if REFLECT_VARIANT in body.variants and reflect_every_n:
+        variants.append(REFLECT_VARIANT)
     texts: dict[str, str] = {}
     for name, build in _TOOL_TEXTS.items():
         if name in envelope.variables:
@@ -563,6 +578,8 @@ def pattern_fsm(
             texts[_KEYS_TEXT] = ", ".join(repr(key) for key in keys)
     if "schema_field_names" in declared:
         values["schema_field_names"] = _schema_field_names(output_schema)
+    if reflect_every_n and REFLECT_VARIANT in body.variants:
+        values["reflect_every_n"] = reflect_every_n
     if "tools" in declared:
         # a graph pattern reads its tool calls from this option (plan b6b24aef): the option is the
         # run's registry read by `pattern_tools.tool_options`, never a caller's value

@@ -18,8 +18,8 @@ and what it deliberately changes:
 4. THE NAMED DEVIATIONS (each one is a test below and a line of ``docs/executables.md``, never silent):
    ``input_values_dropped``, ``call_result_visible`` and ``trace_timestamp`` in the requests after a tool ran;
    the tool parameters of a trace entry are ``<omitted>`` values; a tool name must be state safe; the name of
-   a run is the id of the preset; ``respond`` is a call state; ``periodic_reflection`` counts the core steps
-   of a graph turn (``test_pattern_request_bytes.py``).
+   a run is the id of the preset; ``respond`` is a call state; the reflection note counts think turns
+   (``test_reflect_variant.py``).
 5. THE GUARDS THAT STAY: a retry asks the human again, a denied tool never runs, a model-written preset
    cannot bind a hook and an unlisted hook-bearing base is refused.
 """
@@ -56,7 +56,7 @@ PRESETS = (
     "auto_memory",
 )
 HOOK_PRESETS = {
-    "verified_react": ("agents.verify_retry", "agents.periodic_reflection"),
+    "verified_react": ("agents.verify_retry",),
     "auto_memory": ("agents.memory_recall", "agents.memory_remember"),
 }
 #: the default ``max_iterations`` each preset file gives: the values the three plain files had, and the

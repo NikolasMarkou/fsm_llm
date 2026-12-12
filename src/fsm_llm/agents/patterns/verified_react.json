@@ -3,12 +3,11 @@
   "kind": "pattern",
   "id": "verified_react",
   "name": "verified_react",
-  "description": "ReAct agent whose answer is verified (retry with feedback) and that reflects every N steps",
+  "description": "ReAct agent whose answer is verified (retry with feedback) and that reflects every N think turns",
   "lifecycle": "builtin",
   "requires": {
     "handlers": [
-      "agents.verify_retry",
-      "agents.periodic_reflection"
+      "agents.verify_retry"
     ]
   },
   "body": {
@@ -32,10 +31,6 @@
         {
           "hook": "agents.verify_retry",
           "at": "after_run"
-        },
-        {
-          "hook": "agents.periodic_reflection",
-          "at": "on_iteration"
         }
       ]
     }

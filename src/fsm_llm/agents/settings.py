@@ -60,7 +60,7 @@ class AgentSettings(BaseModel):
     enable_prompt_cache: bool = False
     """Forward ``caching=True`` to the interface ``Agent`` builds (refused beside ``llm_interface=``)."""
     reflect_every_n: int | None = None
-    """Cadence of the ``agents.periodic_reflection`` hook; ``None`` disables it."""
+    """Think turns between reflection notes of the ``react`` family (its ``reflect`` variant); ``None`` disables it."""
     auto_summarize_after: int | None = None
     """Observation count after which the summarizer handler condenses them; below ``MAX_OBSERVATIONS``."""
     verification_fn: Callable[..., Any] | None = Field(default=None, exclude=True)

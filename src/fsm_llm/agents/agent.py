@@ -36,8 +36,9 @@ Interface contract:
   ``chain`` of ``prompt_chain``, ``worker_factory`` of ``orchestrator``, ``num_samples`` and
   ``aggregation_fn`` of ``self_consistency``, ``memory`` (a new ``SemanticMemoryStore`` when none is given)
   and ``enable_respond`` of a file that binds the memory hooks, ``system_policy`` of ``native_fc``);
-  ``verification_fn`` and ``reflect_every_n`` are read by the hooks ``agents.verify_retry`` and
-  ``agents.periodic_reflection``, ``force_final_tool`` by ``native_fc`` alone, ``seed`` is a setting of the
+  ``verification_fn`` is read by the hook ``agents.verify_retry``, ``reflect_every_n`` selects the ``reflect``
+  variant of a file that has one (the ``react`` family: a reflection note every that many think turns),
+  ``force_final_tool`` by ``native_fc`` alone, ``seed`` is a setting of the
   interface ``Agent`` builds (refused beside ``llm_interface=``) and ``auto_summarize_after`` registers the
   observation summarizer; ``handlers`` are the host's handlers, registered on the run's ``API`` before the lifecycle ones,
   and ``roles`` is the ``RoleCatalog`` the run's ``API`` is given; a file with ``requires.tools``
@@ -159,7 +160,6 @@ _SETTINGS = (
     "max_tokens",
     "max_history_size",
     "enable_prompt_cache",
-    "reflect_every_n",
     "auto_summarize_after",
 )
 
@@ -570,6 +570,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             initial_context=caller,
             hidden=hidden,
             text_variables=texts or None,
+            reflect_every_n=self.config.reflect_every_n,
         )
         try:
             definition, _ = API.process_fsm_definition(

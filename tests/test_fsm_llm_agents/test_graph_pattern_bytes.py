@@ -202,9 +202,14 @@ class TestTheGraphDocuments:
             "max_iterations",
             "context_keys",
             *(("max_reflections",) if name == "reflexion" else ()),
-            # step 4 of plan b6b24aef: the react twin of use_classification and of output_schema
+            # the react twin of use_classification and of output_schema, and the period of the reflect variant
             *(
-                ("classification", "schema_field_names", "tool_intents")
+                (
+                    "classification",
+                    "schema_field_names",
+                    "tool_intents",
+                    "reflect_every_n",
+                )
                 if name == "react"
                 else ()
             ),
