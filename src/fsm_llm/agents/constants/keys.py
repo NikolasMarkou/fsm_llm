@@ -18,6 +18,7 @@ RESULT_DROPPED_CONTEXT_KEYS: frozenset[str] = frozenset(
         ContextKeys.PREVIOUS_DRAFT,
         ContextKeys.PREVIOUS_OUTPUT,
         ContextKeys.PREVIOUS_PLAN_STEPS,
+        ContextKeys.REMEMBER_RESULT,
         ContextKeys.REWOO_TRACE,
         ContextKeys.SAMPLE_ENTRIES,
         DEFAULT_PARALLEL_RESULT_KEY,

@@ -2664,6 +2664,11 @@
       "delta": -1,
       "reason": "plan 8c77cf9e step 4: the rewoo cut-off hook and its D-025 anchor go with the hook body; the rule (a cut plan runs no tool) stays at rewoo_plan.py",
       "token": "plan-2026-11-06T093029-0068b055/D-025"
+    },
+    {
+      "delta": -1,
+      "reason": "step 7 plan 8c77cf9e D-010, D-070: the memory half of D-051 (the remember hook) is gone with the hook: a graph has no finally, so a run stopped before conclude stores nothing; the verify half stays at verify_retry",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-051"
     }
   ]
 }

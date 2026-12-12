@@ -103,6 +103,7 @@ def file_definition(
     pattern: str, placeholder: str = PLACEHOLDER
 ) -> tuple[dict, list[str]]:
     """The drawing route of a pattern file: placeholders for its variables."""
+    from fsm_llm.agents.auto_memory_steps import MEMORY_VARIANT, is_memory_file
     from fsm_llm.agents.pattern_files import load_envelope
     from fsm_llm.core.definitions.executable_instance import instantiate_body
 
@@ -111,6 +112,8 @@ def file_definition(
     definition = instantiate_body(
         envelope,
         None,
+        # a file that takes a memory store draws the states its agent runs them in
+        variants=(MEMORY_VARIANT,) if is_memory_file(envelope) else (),
         variables={n: placeholder.format(n) for n in names},
     )
     return definition, names

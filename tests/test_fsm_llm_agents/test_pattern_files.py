@@ -147,10 +147,13 @@ class TestWhatTheReactFileSays:
             "classification",
             "structured",
             "reflect",
+            "memory",
         ]
         assert "classification" in document["body"]["options_schema"]["properties"]
         # the reflect variant is derived from the setting of the period, never selected by an option of its name
         assert "reflect" not in document["body"]["options_schema"]["properties"]
+        # and the memory variant by the file that takes a store (`auto_memory_steps.is_memory_file`)
+        assert "memory" not in document["body"]["options_schema"]["properties"]
 
     def test_a_json_file_holds_no_decision_anchor(self):
         for path in PATTERNS.glob("*.json"):

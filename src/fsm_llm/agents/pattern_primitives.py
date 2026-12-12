@@ -1,7 +1,8 @@
 """Private primitives: a handler-shaped function applied by one ``call`` state of a graph pattern.
 
 A graph document holds no code. The private primitives are ``rewoo_execute`` (``rewoo_plan``),
-``plan_execute_describe`` and ``plan_execute_check`` (``plan_execute_steps``), ``orchestrator_delegate``
+``plan_execute_describe`` and ``plan_execute_check`` (``plan_execute_steps``), ``memory_recall`` and ``memory_remember``
+(``auto_memory_steps``), ``orchestrator_delegate``
 (``orchestrator_workers``), ``adapt_subtasks`` (``adapt_subtasks``), ``self_consistency_sample`` and
 ``self_consistency_vote`` (``self_consistency_steps``), ``parallel_react_record`` (``parallel_react_steps``) and ``native_fc_turn``, ``native_fc_forced`` and
 ``native_fc_repair`` (``native_fc_turns``). What a pattern did in a handler (read context keys, compute, write
@@ -15,6 +16,8 @@ Interface contract:
   state of the file names as a literal ``target`` (``()`` for every other file). Pure, never raises. None of them
   asks an approval, so ``Agent`` refuses a ``HumanInTheLoop`` for such a file, and none can name a
   tool of the agent's registry (the run's ``API`` gets the private one alone).
+- ``with_private_steps_unasked(envelope, approver) -> approver``: the host's approver wrapped so that it is never asked
+  about the memory steps of *envelope* (``approver`` itself for another file or ``None``).
 - ``runs_tools(names) -> bool``: whether one of those primitives runs the agent's tools, with NO approval
   path (``Agent`` then refuses a flagged tool). The delegation does not: it runs the host's callable.
 - ``primitive_callables(envelope) -> frozenset[str]``: the ``callables=`` names their bodies read.
@@ -22,8 +25,12 @@ Interface contract:
   file that applies ``CHECK_TOOL``.
 - ``primitive_writes(envelope) -> frozenset[str]``: the context keys those primitives write. They are
   run outputs a caller may not seed (the loader refuses them in ``handler_only_keys``, being ``returns``).
-- ``primitive_registry(agent, *, timeout_seconds=None) -> ToolRegistry``: a NEW registry of exactly
-  those tools, bound to the agent of one run, over a live view of the agent's own registry when a
+- ``memory_primitives(envelope) -> tuple[str, ...]``, ``memory_result_keys(envelope) -> frozenset[str]``: the two
+  steps of the ``memory`` variant of a file that takes a store (``auto_memory_steps``) and the record key of the second;
+  ``()`` and ``frozenset()`` for any other file. Not in ``applied_primitives``: they ask no approval and run
+  no tool.
+- ``primitive_registry(agent, *, timeout_seconds=None, base=None) -> ToolRegistry``: a NEW registry of exactly
+  those tools (the memory steps included), bound to the agent of one run, over a live view of the agent's own registry when a
   primitive is ``beside_tools`` (the file applies them in a ``parallel`` state: ``parallel_react``). ``AgentError``
   when a primitive needs the run's tools and the agent has none; ``NameCollisionError`` for an agent tool
   named like a private one.
@@ -46,6 +53,17 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from fsm_llm.agents.adapt_subtasks import adapt_subtasks, sub_run
+from fsm_llm.agents.auto_memory_steps import (
+    DEFAULT_RECALL_K,
+    DEFAULT_RECALL_MIN_SCORE,
+    MEMORY_CALLABLE,
+    RECALL_TOOL,
+    REMEMBER_RESULT_KEY,
+    REMEMBER_TOOL,
+    is_memory_file,
+    recall_step,
+    remember_step,
+)
 from fsm_llm.agents.constants import ContextKeys, Defaults, NativeFCContextKeys
 from fsm_llm.agents.native_fc_turns import check_repair, run_forced, run_turn
 from fsm_llm.agents.orchestrator_workers import delegate_to_workers
@@ -63,7 +81,7 @@ from fsm_llm.agents.plan_execute_steps import (
 )
 from fsm_llm.agents.rewoo_plan import execute_plans
 from fsm_llm.agents.run_guards import run_holder
-from fsm_llm.agents.run_hooks.seam import RUN_DEADLINE, RUN_SEED
+from fsm_llm.agents.run_hooks.seam import RUN_DEADLINE, RUN_REPLY, RUN_SEED, RUN_TASK
 from fsm_llm.agents.self_consistency_steps import take_sample, tally
 from fsm_llm.agents.tool_registries import OverlayToolRegistry
 from fsm_llm.agents.tools import has_tools
@@ -97,11 +115,15 @@ __all__ = [
     "applied_primitives",
     "drop_record_value",
     "failed_critical_call",
+    "last_reply",
+    "memory_primitives",
+    "memory_result_keys",
     "plan_step_ceiling",
     "primitive_callables",
     "primitive_registry",
     "primitive_writes",
     "runs_tools",
+    "with_private_steps_unasked",
 ]
 
 #: The primitive ``patterns/rewoo.json`` applies: it runs the whole plan.
@@ -213,6 +235,56 @@ def _bind_vote(agent: Agent) -> _Body:
     return partial(tally, aggregate=agent._callables.get("aggregation_fn"))
 
 
+def _store(agent: Agent, name: str) -> Any:
+    """The host memory store of the run (``AgentError`` naming *name* when the agent holds none)."""
+    memory = agent._callables.get(MEMORY_CALLABLE)
+    if memory is None:
+        raise AgentError(
+            f"{name} needs the host object {MEMORY_CALLABLE!r} and the run has none"
+        )
+    return memory
+
+
+def _bind_recall(agent: Agent) -> _Body:
+    scope = {} if agent._scope is None else agent._scope
+    return partial(
+        recall_step,
+        memory=_store(agent, RECALL_TOOL),
+        # the caller's own task, never the text a first pass wrote into the context
+        task=scope.get(RUN_TASK),
+        recall_k=agent._options.get("recall_k", DEFAULT_RECALL_K),
+        min_score=agent._options.get("recall_min_score", DEFAULT_RECALL_MIN_SCORE),
+    )
+
+
+def _no_reply() -> str:
+    return ""
+
+
+def last_reply(api: Any) -> str:
+    """The last reply of the run on *api*, read from its one conversation (``""`` when there is none)."""
+    ids = api.list_active_conversations()
+    if len(ids) != 1:
+        return ""
+    for exchange in reversed(api.get_conversation_history(ids[0])):
+        if exchange.get("system"):
+            return str(exchange["system"])
+    return ""
+
+
+def _bind_remember(agent: Agent) -> _Body:
+    scope = {} if agent._scope is None else agent._scope
+    return partial(
+        remember_step,
+        memory=_store(agent, REMEMBER_TOOL),
+        task=scope.get(RUN_TASK),
+        # read when the step runs: the reader is put in the scope once the run's `API` exists
+        answer=lambda: scope.get(RUN_REPLY, _no_reply)(),
+        auto_remember=agent._options.get("auto_remember", True),
+        only_on_success=agent._options.get("remember_only_on_success", False),
+    )
+
+
 def _parser(agent: Agent) -> Callable[[str], Any] | None:
     """The output schema parser of a run, ``None`` with no schema (no repair is then flagged)."""
     if agent.config.output_schema is None:
@@ -233,6 +305,32 @@ def _bind_native_turn(agent: Agent) -> _Body:
 _NATIVE = NativeFCContextKeys
 
 _PRIMITIVES: Mapping[str, _Primitive] = {
+    # The two steps of the memory variant of `react` (`auto_memory_steps`): they are NOT in `applied_primitives`
+    # (the template of `react` holds no call to them, the variant does) but in `memory_primitives`, and
+    # they ask no approval and run no tool, so a flagged tool of the same run keeps the approval path of
+    # `react`. A failing store is a warning inside the body, never a failed call.
+    RECALL_TOOL: _Primitive(
+        reads=(ContextKeys.TASK,),
+        writes=(ContextKeys.TASK,),
+        bind=_bind_recall,
+        description="Put the memories relevant to the task before it.",
+        runs_tools=False,
+        callables=(MEMORY_CALLABLE,),
+        beside_tools=True,
+    ),
+    REMEMBER_TOOL: _Primitive(
+        reads=(
+            ContextKeys.TASK,
+            ContextKeys.FORCED_STOP_REASON,
+            ContextKeys.MAX_ITERATIONS_REACHED,
+        ),
+        writes=(),
+        bind=_bind_remember,
+        description="Store the task and the answer of the run in memory.",
+        runs_tools=False,
+        callables=(MEMORY_CALLABLE,),
+        beside_tools=True,
+    ),
     # DECISION plan-2026-12-08T223831-e2f26d0e/D-042
     # The tools of a batch are run by the engine (a `parallel` state), never by this body: it only writes
     # down the entries the state recorded. The agent's tools sit beside it in a LIVE VIEW of the agent's
@@ -468,16 +566,70 @@ def applied_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:
     return tuple(name for name in _PRIMITIVES if name in targets)
 
 
+def memory_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:
+    """The two memory steps of a file that takes a store (``()`` for any other file): the ``recall`` and
+    ``remember`` states of its ``memory`` variant apply them, so they are not in ``applied_primitives``
+    (the template holds no call to them) and ask no approval."""
+    return (RECALL_TOOL, REMEMBER_TOOL) if is_memory_file(envelope) else ()
+
+
+class _AsksNothingOfThePrivateSteps:
+    """The host's approver, never asked about a private step of the run (see ``with_private_steps_unasked``)."""
+
+    def __init__(self, approver: Any, names: frozenset[str]) -> None:
+        self._approver = approver
+        self._names = names
+
+    @property
+    def has_approval_policy(self) -> bool:
+        return bool(self._approver.has_approval_policy)
+
+    @property
+    def has_approval_callback(self) -> bool:
+        return bool(self._approver.has_approval_callback)
+
+    def requires_approval(self, call: Any, context: Any) -> bool:
+        if call.tool_name in self._names:
+            return False
+        return bool(self._approver.requires_approval(call, context))
+
+    def request_approval(self, call: Any, context: Any) -> Any:
+        return self._approver.request_approval(call, context)
+
+
+def with_private_steps_unasked(envelope: PatternEnvelope, approver: Any) -> Any:
+    """*approver*, never asked about the memory steps of *envelope* (``approver`` itself for any other file).
+
+    An approver with a policy decides EVERY call a ``call`` state applies, flagged or not, so the policy would
+    be shown ``memory_recall`` and ``memory_remember`` and a human would be asked to approve a recall. The
+    wrapper answers ``False`` to ``requires_approval`` for those two names only and passes every other call
+    on. They can never stand for a tool a model names: ``primitive_registry`` refuses a host tool of the same
+    name, and the tool a model selects is one of the closed list of the agent's own tools.
+    """
+    names = frozenset(memory_primitives(envelope))
+    if approver is None or not names:
+        return approver
+    return _AsksNothingOfThePrivateSteps(approver, names)
+
+
+def memory_result_keys(envelope: PatternEnvelope) -> frozenset[str]:
+    """The record key of the second memory state (a run output a caller may not seed), ``frozenset()`` for
+    a file that takes no store."""
+    return (
+        frozenset({REMEMBER_RESULT_KEY}) if memory_primitives(envelope) else frozenset()
+    )
+
+
 def runs_tools(names: Sequence[str]) -> bool:
     """Whether one of the private primitives *names* runs the agent's tools."""
     return any(_PRIMITIVES[name].runs_tools for name in names)
 
 
 def primitive_callables(envelope: PatternEnvelope) -> frozenset[str]:
-    """The ``callables=`` names the private primitives of the file read."""
+    """The ``callables=`` names the private primitives of the file read (the memory steps' included)."""
     return frozenset(
         key
-        for name in applied_primitives(envelope)
+        for name in (*applied_primitives(envelope), *memory_primitives(envelope))
         for key in _PRIMITIVES[name].callables
     )
 
@@ -497,22 +649,31 @@ def primitive_writes(envelope: PatternEnvelope) -> frozenset[str]:
 # target, not on the pattern id: a preset or a host's copy of the graph needs the tool too.
 # See decisions.md D-005.
 def primitive_registry(
-    agent: Agent, *, timeout_seconds: float | None = None
+    agent: Agent,
+    *,
+    timeout_seconds: float | None = None,
+    base: ToolRegistry | None = None,
 ) -> ToolRegistry:
-    """A new registry of the private primitives of *agent*'s file (see the module text)."""
-    names = applied_primitives(agent.envelope)
+    """A new registry of the private primitives of *agent*'s file (see the module text).
+
+    *base* is the registry a file that applies its primitives beside the agent's tools hands to its ``API``
+    (default: the agent's own ``tools``); a run with the memory steps passes the one it already built
+    (``ShownResults`` over the tools), so the tools keep what they showed.
+    """
+    names = (*applied_primitives(agent.envelope), *memory_primitives(agent.envelope))
+    tools = agent.tools if base is None else base
     # the agent's own tools stay on the agent's registry (a live view: a cache or a retry keeps its
     # behaviour, a tool's flag is read where it runs); the primitives are registered beside them
     registry: ToolRegistry = ToolRegistry()
-    if agent.tools is not None and any(_PRIMITIVES[n].beside_tools for n in names):
+    if tools is not None and any(_PRIMITIVES[n].beside_tools for n in names):
         # the view answers its own names (the private ones) first, so a tool of the host named like
         # a private one must be refused here: it would be hidden behind the private tool, never
         # reached (D-052)
-        if taken := sorted(n for n in names if n in agent.tools):
+        if taken := sorted(n for n in names if n in tools):
             raise NameCollisionError(
                 f"the tool name {taken[0]!r} of the agent is taken by a private tool of the pattern"
             )
-        registry = OverlayToolRegistry(agent.tools)
+        registry = OverlayToolRegistry(tools)
     for name in names:
         primitive = _PRIMITIVES[name]
         body = primitive.bind(agent)

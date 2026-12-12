@@ -346,8 +346,9 @@ _BUILTIN_DIGESTS = {
         "e9b1aea4f8cb15788635717b72478d571dcaa344e15beb0b090f1e9725bfeacb",
         "1285edd668e15011f62439a65ec5b098462efa8ac095b0e9965a6a357868b0f9",
     ),
+    # plan 8c77cf9e step 7: the preset binds no hook and names no handler
     "auto_memory": (
-        "f546b58ccd6ce8439e6aa5c718ef6600b0b1a9e1e532dda3b740bd20a543fc8d",
+        "212c810d55fa6cda5b0323c9d37713b6a297255ce5f58008c1a01df71f93cf8b",
         None,
     ),
     "code-review": (
@@ -390,9 +391,10 @@ _BUILTIN_DIGESTS = {
     # plan b6b24aef step 5: the shipped ``react`` and ``reflexion`` are graph templates (new identities);
     # plan 791517ca step 9.2 (D-017): the observation and denial sentences of `react` and `reflexion` changed;
     # plan 86494fb1 step 8 (D-012): one `call` state for every tool;
-    # plan 8c77cf9e step 6 (D-060): the `reflect` variant and its option (the template identity only)
+    # plan 8c77cf9e step 6 (D-060): the `reflect` variant and its option (the template identity only);
+    # step 7: the `memory` variant (the template identity only)
     "react": (
-        "148a004c00d27a0ba84e05f3a2482a5d4419e28e708f98ae8191aba124ace319",
+        "a24dd1cc0436a94334362c6f7a4a71e18e952e031e760d996a7e794cb53e29bc",
         "2f2079a77152fb18b8d07115516c26beaa5540160c72fd5b8f674d5dd2683caa",
     ),
     "reflexion": (

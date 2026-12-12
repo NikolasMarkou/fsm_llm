@@ -1660,6 +1660,263 @@
             ]
           }
         }
+      ],
+      "memory": [
+        {
+          "op": "add",
+          "path": "/$each/do/$value/recall",
+          "value": {
+            "id": "recall",
+            "description": "Recall what the memory holds on the task",
+            "purpose": "Put the memories relevant to the task before it",
+            "response_instructions": "",
+            "call": {
+              "target": "memory_recall",
+              "inputs": {
+                "task": {
+                  "obj": [
+                    "v",
+                    {
+                      "var": [
+                        "task",
+                        null
+                      ]
+                    }
+                  ]
+                }
+              },
+              "returns": {
+                "task": "value.task"
+              },
+              "on_failure": "think"
+            },
+            "transitions": [
+              {
+                "target_state": "think",
+                "description": "The recall is over",
+                "priority": 100,
+                "conditions": [
+                  {
+                    "description": "The call is over",
+                    "logic": {
+                      "in": [
+                        {
+                          "var": "call_result.status"
+                        },
+                        [
+                          "ok",
+                          "failed",
+                          "aborted"
+                        ]
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "op": "replace",
+          "path": "/$each/do/$value/start/transitions/0/target_state",
+          "value": "recall"
+        },
+        {
+          "op": "add",
+          "path": "/$each/do/$value/done_ok",
+          "value": {
+            "id": "done_ok",
+            "description": "The run answered",
+            "purpose": "End of an answered run",
+            "response_instructions": "",
+            "result": {
+              "status": "ok"
+            },
+            "transitions": []
+          }
+        },
+        {
+          "op": "add",
+          "path": "/$each/do/$value/done_forced",
+          "value": {
+            "id": "done_forced",
+            "description": "The iteration budget forced the stop",
+            "purpose": "End of a forced run",
+            "response_instructions": "",
+            "result": {
+              "status": "aborted",
+              "reason": "budget_spent"
+            },
+            "transitions": []
+          }
+        },
+        {
+          "op": "add",
+          "path": "/$each/do/$value/done_stalled",
+          "value": {
+            "id": "done_stalled",
+            "description": "The run stalled",
+            "purpose": "End of a stalled run",
+            "response_instructions": "",
+            "result": {
+              "status": "failed"
+            },
+            "transitions": []
+          }
+        },
+        {
+          "op": "add",
+          "path": "/$each/do/$value/remember",
+          "value": {
+            "id": "remember",
+            "description": "Store the interaction in memory",
+            "purpose": "Persist the task and the answer of the run",
+            "response_instructions": "",
+            "call": {
+              "target": "memory_remember",
+              "inputs": {
+                "task": {
+                  "obj": [
+                    "v",
+                    {
+                      "var": [
+                        "task",
+                        null
+                      ]
+                    }
+                  ]
+                },
+                "forced_stop_reason": {
+                  "obj": [
+                    "v",
+                    {
+                      "var": [
+                        "forced_stop_reason",
+                        null
+                      ]
+                    }
+                  ]
+                },
+                "max_iterations_reached": {
+                  "obj": [
+                    "v",
+                    {
+                      "var": [
+                        "max_iterations_reached",
+                        null
+                      ]
+                    }
+                  ]
+                }
+              },
+              "on_failure": "done_ok",
+              "result_key": "remember_result"
+            },
+            "transitions": [
+              {
+                "target_state": "done_stalled",
+                "description": "The run stalled",
+                "priority": 1,
+                "conditions": [
+                  {
+                    "description": "The run stalled",
+                    "logic": {
+                      "and": [
+                        {
+                          "in": [
+                            {
+                              "var": "remember_result.status"
+                            },
+                            [
+                              "ok",
+                              "failed",
+                              "aborted"
+                            ]
+                          ]
+                        },
+                        {
+                          "==": [
+                            {
+                              "var": "forced_stop_reason"
+                            },
+                            "stalled"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "target_state": "done_forced",
+                "description": "The iteration budget forced the stop",
+                "priority": 2,
+                "conditions": [
+                  {
+                    "description": "The iteration budget forced the stop",
+                    "logic": {
+                      "and": [
+                        {
+                          "in": [
+                            {
+                              "var": "remember_result.status"
+                            },
+                            [
+                              "ok",
+                              "failed",
+                              "aborted"
+                            ]
+                          ]
+                        },
+                        {
+                          "==": [
+                            {
+                              "var": "max_iterations_reached"
+                            },
+                            true
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "target_state": "done_ok",
+                "description": "The run answered",
+                "priority": 3,
+                "conditions": [
+                  {
+                    "description": "The run answered",
+                    "logic": {
+                      "in": [
+                        {
+                          "var": "remember_result.status"
+                        },
+                        [
+                          "ok",
+                          "failed",
+                          "aborted"
+                        ]
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "op": "replace",
+          "path": "/$each/do/$value/conclude/transitions",
+          "value": [
+            {
+              "target_state": "remember",
+              "description": "Remember the run",
+              "priority": 100
+            }
+          ]
+        }
       ]
     }
   }

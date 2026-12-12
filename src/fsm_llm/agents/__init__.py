@@ -67,6 +67,7 @@ from fsm_llm.tools import (
 from .__version__ import __version__
 from .agent import Agent
 from .agent_skills import create_skill_tools
+from .auto_memory_steps import augment_task_with_memories, remember_interaction
 from .definitions import (
     ArtifactType,
     BuildProgress,
@@ -111,7 +112,6 @@ from .python_tools import (
     PythonToolLoadReport,
 )
 from .remote import AgentServer, RemoteAgentTool
-from .run_hooks.memory import augment_task_with_memories, remember_interaction
 from .semantic_memory import (
     MemoryEntry,
     SemanticMemoryStore,

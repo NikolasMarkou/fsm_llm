@@ -18,12 +18,10 @@ from fsm_llm.agents import Agent, SemanticMemoryStore
 from fsm_llm.agents import agent as agent_module
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.run_hooks import hooks as hook_lib
 from fsm_llm.agents.run_hooks.seam import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, Retry
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executable
-from fsm_llm.core.definitions.executable_pattern import HookBinding
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.engine.executables.namespaces import HANDLERS
@@ -220,88 +218,8 @@ class TestVerifyRetryOnAgent:
         assert result.answer
 
 
-class TestRecallAndRememberOnAgent:
-    def test_recall_rewrites_the_task_before_and_remember_stores_the_original(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        store = _store()
-        store.add("My favorite language is Python")
-        tasks: list[str] = []
-        _loop(monkeypatch, ["Python"], tasks)
-
-        _memory_agent(store).run("what language do I like?")
-
-        assert tasks[0].startswith("[Relevant things you remember]")
-        assert "Python" in tasks[0]
-        added = [text for text, _, _ in store.search("what language do I like?", k=5)]
-        assert any(
-            t.startswith("Q: what language do I like?\nA: Python") for t in added
-        )
-        assert not any("[Relevant things" in t for t in added)
-
-    def test_remember_runs_in_a_finally_when_the_run_raises(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        store = _store()
-        _loop(monkeypatch, [RuntimeError("budget exhausted")])
-
-        with pytest.raises(RuntimeError, match="budget exhausted"):
-            _memory_agent(store).run("remember: my name is Nikolas")
-
-        assert len(store) == 1  # the raw task, as the class did
-
-    def test_the_options_switch_remember_and_recall_off(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        store = _store()
-        store.add("zephyr fact")
-        tasks: list[str] = []
-        _loop(monkeypatch, ["a", "b"], tasks)
-
-        _memory_agent(store, auto_remember=False, recall_k=0).run("zephyr?")
-        assert len(store) == 1 and tasks == ["zephyr?"]
-        agent = _memory_agent(store, remember_only_on_success=True)
-
-        async def failing(self: Any, task: str, ic: Any, scope: Any) -> Any:
-            return _result("n", False)
-
-        monkeypatch.setattr(Agent, "_arun_once", failing)
-        agent.run("q")
-        assert len(store) == 1  # a failed run is not stored when opted in
-
-    def test_a_retry_chain_remembers_once_for_the_final_attempt(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        store = _store()
-        _loop(monkeypatch, ["bad", "good"])
-        # the flat `verified_react` file with the two memory hooks added after its verify hook
-        flat = pf.load_envelope("verified_react")
-        run = flat.body.run
-        hooks = [
-            *run.hooks,
-            HookBinding(hook="agents.memory_recall", at="before_run"),
-            HookBinding(hook="agents.memory_remember", at="after_run"),
-        ]
-        envelope = flat.model_copy(
-            update={
-                "body": flat.body.model_copy(
-                    update={"run": run.model_copy(update={"hooks": hooks})}
-                )
-            }
-        )
-        agent = Agent(
-            envelope,
-            runs._tools(),
-            verification_fn=lambda a, c: a == "good",
-            max_verify_retries=2,
-            memory=store,
-            llm_interface=runs.ScriptedModel(),
-        )
-
-        assert agent.run("q").answer == "good"
-        assert len(store) == 1  # the rejected attempt stopped the chain before remember
-
-    def test_a_store_is_made_when_none_is_given_and_a_file_without_the_hook_takes_none(
+class TestTheMemoryPresetOnAgent:
+    def test_a_store_is_made_when_none_is_given_and_a_file_that_takes_no_store_takes_none(
         self,
     ) -> None:
         agent = Agent("auto_memory", runs._tools(), llm_interface=runs.ScriptedModel())
@@ -338,11 +256,6 @@ class TestRecallAndRememberOnAgent:
         before = own.get("respond")
         Agent("auto_memory", own, memory=_store(), llm_interface=runs.ScriptedModel())
         assert own.get("respond") is before
-
-    def test_a_missing_memory_object_is_a_named_error(self) -> None:
-        for factory in (hook_lib.memory_recall, hook_lib.memory_remember):
-            with pytest.raises(AgentError, match="'memory'"):
-                factory(hook_lib.HookContext(), None)
 
 
 class TestTheSeamShapesOnAgent:

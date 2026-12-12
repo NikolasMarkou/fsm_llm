@@ -70,9 +70,8 @@ Interface contract:
   a wrapping pattern that also runs tools or a bad extra-keys option (``check_wrapped``); an
   ``approver`` keyword or a catalog with tools beside ``debate_position``; a file that applies a
   private primitive and also records the run's tool calls; and a host callable (``callables=``) that
-  is neither wrapped as a tool, read by an applied primitive (``worker_factory``) nor declared by a
-  bound run hook (``run_hooks.hooks.HOOK_CALLABLES``), such as an ``evaluation_fn`` given to
-  ``reflexion``: a graph holds no callable.
+  is neither wrapped as a tool nor read by a private primitive (``worker_factory``, the ``memory`` store), such as an
+  ``evaluation_fn`` given to ``reflexion``: a graph holds no callable.
 
 Not refused: run hooks (``Agent.arun`` is their one seam, with the write guard of
 ``run_hooks.drive``; a model-origin document binds none) and structured output
@@ -107,12 +106,14 @@ from fsm_llm.agents.pattern_primitives import (
     applied_primitives,
     drop_record_value,
     failed_critical_call,
+    memory_primitives,
+    memory_result_keys,
     primitive_callables,
     primitive_registry,
     primitive_writes,
+    with_private_steps_unasked,
 )
 from fsm_llm.agents.pattern_tools import ShownResults, records_results
-from fsm_llm.agents.run_hooks.hooks import hook_callables
 from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
@@ -227,10 +228,22 @@ def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
             if getattr(roles, "tools", None) is agent.tools:
                 out["roles"] = catalog = copy.copy(roles)
                 cast(Any, catalog).tools = shown
+        if memory_primitives(agent.envelope):
+            # the two memory steps beside the tools the run already shows, in one registry of the API
+            before = out["tools"]
+            out["tools"] = overlay = primitive_registry(
+                agent,
+                timeout_seconds=tool_timeout(agent._api_kwargs.get("handler_timeout")),
+                base=before,
+            )
+            roles = out.get("roles", agent._api_kwargs.get("roles"))
+            if getattr(roles, "tools", None) is before:
+                out["roles"] = catalog = copy.copy(roles)
+                cast(Any, catalog).tools = overlay
     if (tools := with_position_tool(agent.envelope, out.get("tools"))) is not None:
         out["tools"] = tools
     if agent.hitl is not None:
-        out["approver"] = agent.hitl
+        out["approver"] = with_private_steps_unasked(agent.envelope, agent.hitl)
     return out
 
 
@@ -254,9 +267,8 @@ def _refuse_beside_position_tool(agent: Agent) -> None:
 
 def refuse_unsupported(agent: Agent) -> None:
     """Raise ``AgentError`` for what a graph run has no form for (see the module text)."""
-    # The run hooks are not refused (plan 791517ca step 2, D1): they run in `Agent.arun` around the
-    # standard run. What a graph still holds no form for is a host
-    # object nobody declared: the one a bound hook reads (`memory`) is the exception.
+    # What a graph holds no form for is a host object nobody declared: the store of a memory file is
+    # the exception (`primitive_callables`).
     check_wrapped(agent.envelope, agent._options)
     _refuse_beside_position_tool(agent)
     primitives = applied_primitives(agent.envelope)
@@ -267,11 +279,7 @@ def refuse_unsupported(agent: Agent) -> None:
         )
     if primitives or wrapped_callables(agent.envelope):
         tool_timeout(agent._api_kwargs.get("handler_timeout"))
-    allowed = (
-        hook_callables(agent.envelope.body.run.hooks)
-        | wrapped_callables(agent.envelope)
-        | primitive_callables(agent.envelope)
-    )
+    allowed = wrapped_callables(agent.envelope) | primitive_callables(agent.envelope)
     if extra := sorted(str(n) for n in agent._callables if n not in allowed):
         removed = (
             "evaluation_fn was removed from the graph reflexion (the evaluate state is "
@@ -281,7 +289,7 @@ def refuse_unsupported(agent: Agent) -> None:
         )
         raise AgentError(
             f"pattern {agent.envelope.id!r} runs as a graph and takes no host callables "
-            f"(got {extra}) beyond the objects its run hooks read and the callable it wraps as "
+            f"(got {extra}) beyond the objects its private steps read and the callable it wraps as "
             "a tool: a graph holds no callable. "
             f"{removed}unset callables= (and evaluation_fn=)"
         )
@@ -341,6 +349,7 @@ def graph_run_output_keys(envelope: PatternEnvelope) -> frozenset[str]:
             DEFAULT_PARALLEL_RESULT_KEY,
             CARRIED_CUT_OFF,
             *primitive_writes(envelope),
+            *memory_result_keys(envelope),
         }
     )
 
@@ -425,7 +434,7 @@ def graph_upkeep(
     here). The hook holds the per-conversation keepers it makes and nothing else.
     """
     records = records_results(envelope)
-    primitives = applied_primitives(envelope)
+    primitives = (*applied_primitives(envelope), *memory_primitives(envelope))
     gates = GATE_CALLABLES in wrapped_callables(envelope)
     keepers: dict[str, Callable[[], None]] = {}
 

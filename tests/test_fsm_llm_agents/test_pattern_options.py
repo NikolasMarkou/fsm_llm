@@ -16,6 +16,10 @@ import pytest
 
 from fsm_llm.agents import Agent, SemanticMemoryStore, create_agent
 from fsm_llm.agents import pattern_files as pf
+from fsm_llm.agents.auto_memory_steps import (
+    DEFAULT_RECALL_K,
+    DEFAULT_RECALL_MIN_SCORE,
+)
 from fsm_llm.agents.constants import Defaults
 from fsm_llm.agents.run_hooks import hooks
 from fsm_llm.core.definitions import AgentError
@@ -142,8 +146,8 @@ class TestTheDefaultsEqualTheOldPythonConstants:
             ("debate", "max_rounds", 3),
             ("evaluator_optimizer", "max_refinements", 3),
             ("verified_react", "max_verify_retries", hooks.DEFAULT_MAX_VERIFY_RETRIES),
-            ("auto_memory", "recall_k", hooks.DEFAULT_RECALL_K),
-            ("auto_memory", "recall_min_score", hooks.DEFAULT_RECALL_MIN_SCORE),
+            ("auto_memory", "recall_k", DEFAULT_RECALL_K),
+            ("auto_memory", "recall_min_score", DEFAULT_RECALL_MIN_SCORE),
         ]:
             with subtests.test(pattern=pattern, option=option, constant=constant):
                 assert pf.load_envelope(pattern).body.options[option] == constant

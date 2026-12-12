@@ -1,4 +1,4 @@
-"""The run hooks of the pattern files: for the react presets, verify-and-retry, memory recall and remember.
+"""The run hooks of the pattern files: for the react presets, verify-and-retry.
 
 A hook is a FACTORY registered here, at import, in the ``HANDLERS`` namespace of
 ``fsm_llm.engine.executables.namespaces`` under ``agents.<name>`` and bound under ``run.hooks`` of a
@@ -22,41 +22,22 @@ contract (the shape by ``at``):
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import StopReason
 from fsm_llm.agents.run_guards import run_stopped
 from fsm_llm.core.codes import status_of_stop_reason
-from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables.namespaces import HANDLERS
 from fsm_llm.logging import logger
 
-from .memory import augment_task_with_memories, remember_interaction
-from .seam import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, HookContext, Retry
+from .seam import RUN_ATTEMPT, RUN_RESULT, HookContext, Retry
 
 if TYPE_CHECKING:
     from fsm_llm.core.definitions.executable_pattern import HookBinding
 
-#: Option defaults of the hooks: the defaults of the constructors the presets replaced.
+#: Option default of the hook: the default of the constructor the preset replaced.
 DEFAULT_MAX_VERIFY_RETRIES = 1
-DEFAULT_RECALL_K = 3
-DEFAULT_RECALL_MIN_SCORE = 0.25
-
-#: The host objects (``callables=`` of the agent) a hook reads, by hook name. A graph pattern takes no host
-#: callable except the ones a hook it binds names here (``pattern_graph.refuse_unsupported``); a hook that is
-#: not listed declares none. Interface contract: ``hook_callables(hooks)`` is the union over the bindings
-#: (``HookBinding.hook`` names), never raises.
-MEMORY_CALLABLE = "memory"
-HOOK_CALLABLES: Mapping[str, frozenset[str]] = {
-    "agents.memory_recall": frozenset({MEMORY_CALLABLE}),
-    "agents.memory_remember": frozenset({MEMORY_CALLABLE}),
-}
-
-
-def hook_callables(hooks: Iterable[HookBinding]) -> frozenset[str]:
-    """The host object names the bound *hooks* read (see ``HOOK_CALLABLES``)."""
-    return frozenset().union(*(HOOK_CALLABLES.get(h.hook, ()) for h in hooks))
 
 
 def result_view(result: Any) -> tuple[str, Mapping[str, Any]]:
@@ -133,60 +114,10 @@ def verify_retry(
     return check
 
 
-def _memory(ctx: HookContext, name: str) -> Any:
-    memory = ctx.callables.get(MEMORY_CALLABLE)
-    if memory is None:
-        raise AgentError(
-            f"{name} needs the host object {MEMORY_CALLABLE!r} and the run has none"
-        )
-    return memory
-
-
-def memory_recall(
-    ctx: HookContext, binding: HookBinding | None = None
-) -> Callable[[str], str]:
-    """``agents.memory_recall`` (``at: before_run``): prepend the memories relevant to the task
-    (options ``recall_k``, ``recall_min_score``; the task is unchanged when nothing is found)."""
-    memory = _memory(ctx, "agents.memory_recall")
-    k = ctx.options.get("recall_k", DEFAULT_RECALL_K)
-    floor = ctx.options.get("recall_min_score", DEFAULT_RECALL_MIN_SCORE)
-    return lambda task: augment_task_with_memories(task, memory, k, min_score=floor)
-
-
-def memory_remember(
-    ctx: HookContext, binding: HookBinding | None = None
-) -> Callable[[], None]:
-    """``agents.memory_remember`` (``at: after_run``): persist the interaction (options
-    ``auto_remember``, ``remember_only_on_success``); a run that raised (no result) or that the engine
-    stopped with no answer (a budget, a cancel, an outage) persists the raw task, so a stated fact survives a stop."""
-    memory = _memory(ctx, "agents.memory_remember")
-    options: Mapping[str, Any] = ctx.options
-
-    def remember() -> None:
-        if not options.get("auto_remember", True):
-            return
-        task, result = ctx.scope[RUN_TASK], ctx.scope.get(RUN_RESULT)
-        # DECISION plan-2026-12-09T152531-f2de25c6/D-051 (memory half): a run the engine stopped and that has no
-        # answer is stored like a run that raised: the raw task, so a stated fact survives a stop. Do NOT drop
-        # a stop with no answer here (`remember_interaction` skips an empty answer, so nothing would be kept).
-        if result is None or (run_stopped(result) and not result.answer):
-            if task and task.strip():
-                try:
-                    memory.add(task)
-                except Exception as e:  # pragma: no cover - defensive
-                    logger.warning(f"Auto-remember (on failure) failed: {e}")
-        elif result.success or not options.get("remember_only_on_success", False):
-            remember_interaction(memory, task, result.answer)
-
-    return remember
-
-
 #: ``(registered name, factory)`` of every hook, each function once (a ``NameRegistry``
 #: refuses one function under two names).
 HOOKS: tuple[tuple[str, Callable[..., Callable[..., Any]]], ...] = (
     ("agents.verify_retry", verify_retry),
-    ("agents.memory_recall", memory_recall),
-    ("agents.memory_remember", memory_remember),
 )
 
 #: The hooks that can return a ``Retry`` (D-035 of plan a555dcfe): a retry needs the finished result of

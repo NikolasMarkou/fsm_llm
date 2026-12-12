@@ -15,10 +15,11 @@ as a fresh dict (key order is the template's).
   ``approval`` variant, ``options`` are the caller's, ``output_schema`` the config's output model,
   ``context_keys`` the caller's prompt keys (names only, ``caller_prompt_keys``) and ``variables``
   the agent's own extra text variables, merged after the derived ones.
-- Three variants are derived, when the file declares them: ``without_tools`` for a run whose registry
+- Four variants are derived, when the file declares them: ``without_tools`` for a run whose registry
   is ``None`` or empty (a graph template that declares it is built so, with ``tools`` ``[]``; one
-  that does not raises ``AgentError``), ``structured`` for a run with an ``output_schema`` and
-  ``reflect`` for a run with ``reflect_every_n`` (the setting, also the derived option of that name).
+  that does not raises ``AgentError``), ``structured`` for a run with an ``output_schema``,
+  ``reflect`` for a run with ``reflect_every_n`` (the setting, also the derived option of that name) and
+  ``memory`` for a file that takes a memory store (``auto_memory_steps.is_memory_file``).
 - Derived, filled for the names the envelope declares: the options ``context_keys`` (the file's lead
   keys, then the caller's), ``schema_field_names``, ``tool_intents`` (with the ``classification``
   variant), ``tool_targets`` (the tool names) and ``tools`` (a graph: ``pattern_tools.tool_options``); the text variables
@@ -44,8 +45,8 @@ The per-pattern tables of ``agents.agent.Agent`` (plan f2de25c6 steps 3 and 4) l
   ``AgentError``); the others are the pattern's own (``extra_texts``, ``extra_callables``); an unknown
   name is a ``TypeError``, a required one that is missing a ``TypeError``, a name given both as a
   keyword and in ``options=`` an ``AgentError``.
-- ``hook_keywords(envelope)``: the keywords the run hooks of a file ask of an ``Agent`` (the host objects they read,
-  ``memory``, and ``enable_respond`` with the memory hooks); ``extra_callables`` carries the objects.
+- ``memory_keywords(envelope)``: the keywords a file that takes a memory store asks of an ``Agent`` (``memory`` and
+  ``enable_respond``); ``extra_callables`` carries the store.
 - ``pattern_iterations(envelope, options, default) -> int``: the iterations the step ceiling of a run is
   figured on: *default* (the config's ``max_iterations``) except for ``debate``, whose turns are rounds
   (its ``max_rounds``).
@@ -61,6 +62,11 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import partial
 from typing import Any, cast
 
+from fsm_llm.agents.auto_memory_steps import (
+    MEMORY_CALLABLE,
+    MEMORY_VARIANT,
+    is_memory_file,
+)
 from fsm_llm.agents.constants import (
     NATIVE_FC_HANDLER_ONLY_KEYS,
     ContextKeys,
@@ -90,7 +96,6 @@ from fsm_llm.agents.prompts import (
     build_rewoo_plan_field_instructions,
     build_think_extraction_instructions,
 )
-from fsm_llm.agents.run_hooks.hooks import MEMORY_CALLABLE, hook_callables
 from fsm_llm.agents.self_consistency_steps import sample_temperatures
 from fsm_llm.agents.tools import has_tools
 from fsm_llm.core.definitions import AgentError
@@ -115,7 +120,7 @@ __all__ = [
     "RESPOND_KEYWORD",
     "derived_options",
     "extra_callables",
-    "hook_keywords",
+    "memory_keywords",
     "extra_texts",
     "pattern_fsm",
     "pattern_iterations",
@@ -337,13 +342,10 @@ _OPTION_DEFAULTS: Mapping[str, Mapping[str, Any]] = {"maker_checker": {"cap": Tr
 RESPOND_KEYWORD = "enable_respond"
 
 
-def hook_keywords(envelope: PatternEnvelope) -> tuple[str, ...]:
-    """The keywords of ``Agent`` the run hooks of *envelope* ask for: the host objects they read (``memory``) and,
-    with the memory hooks, ``enable_respond`` (``()`` for a file that binds no such hook)."""
-    names = hook_callables(envelope.body.run.hooks)
-    if MEMORY_CALLABLE not in names:
-        return ()
-    return (*sorted(names), RESPOND_KEYWORD)
+def memory_keywords(envelope: PatternEnvelope) -> tuple[str, ...]:
+    """The keywords of ``Agent`` a file that takes a memory store asks for: the store (``memory``) and
+    ``enable_respond`` (``()`` for any other file)."""
+    return (MEMORY_CALLABLE, RESPOND_KEYWORD) if is_memory_file(envelope) else ()
 
 
 def refuse_reserved_options(
@@ -424,7 +426,7 @@ def pattern_keywords(
         *_CALLABLE_KEYWORDS.get(envelope.id, ()),
         *_DERIVING_KEYWORDS.get(envelope.id, ()),
         *file_callables(envelope),
-        *hook_keywords(envelope),
+        *memory_keywords(envelope),
     )
     # a removed keyword that a plain `**` could swallow is refused by name, never dropped
     if envelope.id == "reflexion" and "evaluation_fn" in extras:
@@ -476,11 +478,11 @@ def extra_callables(
     envelope: PatternEnvelope, extras: Mapping[str, Any]
 ) -> dict[str, Any]:
     """The host callables the pattern's own keywords carry (``{}`` for a pattern with none): the ones the file
-    wraps as a tool and the objects its run hooks read (``memory``)."""
+    wraps as a tool and the store a memory file reads (``memory``)."""
     names = (
         *_CALLABLE_KEYWORDS.get(envelope.id, ()),
         *file_callables(envelope),
-        *sorted(hook_callables(envelope.body.run.hooks)),
+        *((MEMORY_CALLABLE,) if is_memory_file(envelope) else ()),
     )
     return {k: extras[k] for k in names if k in extras}
 
@@ -549,6 +551,8 @@ def pattern_fsm(
         variants.append(STRUCTURED_VARIANT)
     if REFLECT_VARIANT in body.variants and reflect_every_n:
         variants.append(REFLECT_VARIANT)
+    if is_memory_file(envelope):
+        variants.append(MEMORY_VARIANT)
     texts: dict[str, str] = {}
     for name, build in _TOOL_TEXTS.items():
         if name in envelope.variables:

@@ -59,6 +59,7 @@ from functools import partial
 from typing import Any, Literal
 
 from fsm_llm.agents import Agent, create_agent, fsm_definitions
+from fsm_llm.agents.auto_memory_steps import MEMORY_VARIANT, is_memory_file
 from fsm_llm.agents.definitions import (
     MetaBuilderConfig,
     MetaBuilderResult,
@@ -234,7 +235,11 @@ class PatternExecutable(CodeBackedExecutable):
             # a chain's states follow its `steps` through what the agent derives, also in a preset
             if CHAIN_DERIVED_OPTIONS[0] in self.envelope.body.options:
                 return pattern_fsm(self.envelope, tools=None, variables=variables)
-            return instantiate_body(self.envelope, None, variables=variables)
+            # a file that takes a memory store draws its recall and remember states, as an agent runs them
+            memory = (MEMORY_VARIANT,) if is_memory_file(self.envelope) else ()
+            return instantiate_body(
+                self.envelope, None, variants=memory, variables=variables
+            )
         stub = ToolRegistry().register_function(
             lambda: "", name="lookup", description="A stub tool."
         )

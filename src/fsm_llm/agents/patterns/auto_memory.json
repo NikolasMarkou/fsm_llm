@@ -5,12 +5,6 @@
   "name": "auto_memory",
   "description": "ReAct agent with automatic memory recall before the run and persistence after it",
   "lifecycle": "builtin",
-  "requires": {
-    "handlers": [
-      "agents.memory_recall",
-      "agents.memory_remember"
-    ]
-  },
   "body": {
     "extends": "react",
     "options_schema": {
@@ -42,18 +36,6 @@
       "recall_min_score": 0.25,
       "auto_remember": true,
       "remember_only_on_success": false
-    },
-    "run": {
-      "hooks": [
-        {
-          "hook": "agents.memory_recall",
-          "at": "before_run"
-        },
-        {
-          "hook": "agents.memory_remember",
-          "at": "after_run"
-        }
-      ]
     }
   }
 }

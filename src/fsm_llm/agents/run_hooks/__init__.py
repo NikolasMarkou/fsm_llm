@@ -1,14 +1,12 @@
-"""The run hooks of a pattern: the seam names, the library hooks and the memory helpers they call.
+"""The run hooks of a pattern: the seam names and the library hooks.
 
 ``agents.agent.Agent.arun`` is the one seam of ``run.hooks`` (``before_run``, ``after_run``,
 ``on_iteration``); ``drive`` holds the steps they share.
 
 - ``seam`` -- ``Retry``, ``RUN_TASK``, ``RUN_ATTEMPT``, ``RUN_RESULT`` and ``HookContext`` (re-exported here)
 - ``drive`` -- the seam as free functions (``hook_calls``, ``run_after``, ``open_scope``, ``hook_write``, ``iteration_hook``)
-- ``hooks`` -- the hooks a shipped file binds (``agents.verify_retry``, ``agents.memory_recall``, ``agents.memory_remember``),
+- ``hooks`` -- the hooks a shipped file binds (``agents.verify_retry``),
   registered in the ``HANDLERS`` namespace when this package is imported; not in ``__all__``
-- ``memory`` -- ``MemoryBackend``, ``augment_task_with_memories`` and ``remember_interaction``, the bodies the
-  memory hooks call (``fsm_llm.agents`` re-exports the two functions; not in ``__all__``)
 """
 
 from __future__ import annotations

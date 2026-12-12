@@ -5,7 +5,7 @@ lifted here by a seam in agent-side code, and no operator, form, core rule or sh
 
 - Run hooks (D1): ``before_run``, ``after_run`` and ``on_iteration`` run in graph mode exactly as on the
   every other pattern (``Agent.run`` is the one seam), with the ``HookContext`` of the attempt. The write guard, the V7 refusal at model origin and the error propagation are unchanged.
-  The callable refusal narrows to the host objects a bound hook declares (``memory``).
+  The callable refusal narrows to the host objects the file's private steps read (``memory``).
 - Text variables (D1): ``_text_variables()`` reaches the instantiation of a graph run.
 - The step ceiling (D6): ``run.step_budget`` is the STEPS PER ITERATION of a graph pattern; the ceiling is
   ``step_budget * max_iterations + GRAPH_STEP_MARGIN``; the default stays 8, the value of react.
@@ -44,8 +44,6 @@ from tests.test_fsm_llm_agents.support import _plain_doc
 
 _ITERATE = "tests.iterate_note"  # an on_iteration hook only the tests register (no shipped file binds one)
 _VERIFY = "agents.verify_retry"
-_RECALL = "agents.memory_recall"
-_REMEMBER = "agents.memory_remember"
 
 
 def _react_doc(**run: Any) -> dict[str, Any]:
@@ -109,24 +107,6 @@ def _requests(model: runs.ScriptedModel) -> str:
 
 
 class TestHooksRunInGraphMode:
-    def test_before_run_recalls_and_after_run_remembers_on_a_graph_run(self):
-        store = _store()
-        model = runs.ScriptedModel()
-        agent = _agent(
-            _hooked_doc((_RECALL, "before_run"), (_REMEMBER, "after_run")),
-            model=model,
-            memory=store,
-        )
-
-        result = agent.run("alpha thing please")
-
-        assert result.answer
-        # the recalled memory reached a request of the run through the rewritten task
-        assert "second shelf" in _requests(model)
-        # and the interaction was persisted once the loop ended
-        stored = [t for t, _, _ in store.search("alpha thing", k=50)]
-        assert any(t.startswith("Q: alpha thing please") for t in stored)
-
     def test_a_note_written_by_an_on_iteration_hook_reaches_the_run(self, monkeypatch):
         def factory(ctx: Any, binding: Any) -> Any:
             def note(step: int, read: Any, write: Any) -> None:
@@ -248,17 +228,27 @@ def _preset_with_retries() -> dict[str, Any]:
     return doc
 
 
-# ---- D1: the callable refusal narrows to what a bound hook declares ---------------------------
+# ---- D1: the callable refusal narrows to the objects the file's private steps read ---------------------------
 
 
 class TestCallablesOfAGraphPattern:
-    def test_a_hook_declares_the_host_object_it_reads(self):
-        agent = _agent(_hooked_doc((_RECALL, "before_run")), memory=_store())
+    def test_a_memory_file_declares_the_store_it_reads(self):
+        agent = Agent(
+            "auto_memory",
+            runs._tools(),
+            memory=_store(),
+            llm_interface=runs.ScriptedModel(),
+        )
 
         assert set(agent._callables) == {"memory"}
 
     def test_a_callable_added_after_construction_is_refused_at_run_start(self):
-        agent = _agent(_hooked_doc((_RECALL, "before_run")), memory=_store())
+        agent = Agent(
+            "auto_memory",
+            runs._tools(),
+            memory=_store(),
+            llm_interface=runs.ScriptedModel(),
+        )
         agent._callables["other"] = object()
 
         with pytest.raises(AgentError, match="other"):

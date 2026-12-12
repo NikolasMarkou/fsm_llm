@@ -7,7 +7,7 @@ run's result after it never ran on a stop. Four consumers of the value took it f
 - ``agents.verify_retry`` (``verified_react``) ran the host verifier on it, retried with a fresh clock and
   rewrote it to ``failed/verification_failed``;
 - ``agents.memory_remember`` (``auto_memory``) stored nothing when the run stopped (it stored the raw task only
-  when the run raised);
+  when the run raised); it is now a ``call`` state of the graph (``TestMemoryStoresNothingWhenARunStopsBeforeItConcludes``);
 - ``SwarmAgent`` and ``adapt_subtasks`` (through ``run_guards.ending_error_of``) read a ``max_iterations`` FORCED
   stop, which ships an answer and maps to the same ``aborted/budget_spent``, as a spent budget and stopped;
 - ``orchestrator`` kept delegating after a worker stopped.
@@ -36,6 +36,7 @@ from fsm_llm.agents.adapt_subtasks import adapt_subtasks
 from fsm_llm.agents.run_guards import RunEndingErrorHolder, ending_error_of
 from fsm_llm.agents.swarm import SwarmAgent
 from fsm_llm.core.codes import SUSPENSION_REASONS, Reason, Status
+from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -372,8 +373,14 @@ class _Memory:
         return []
 
 
-class TestMemoryRemembersWhatTheUserSaidWhenARunStops:
-    """Concern 6: the raw task is stored for a run that stopped (it was, when the run raised)."""
+class TestMemoryStoresNothingWhenARunStopsBeforeItConcludes:
+    """A graph has no ``finally``: the ``remember`` state is entered after ``conclude`` or never.
+
+    A run the engine stops (a spent clock, a set cancel token) or that raises before it concluded stores nothing,
+    where the hook of the parent stored the raw task in a ``finally`` so that a stated fact survived a stop. The
+    rows name that cause: the memory step is a state of the graph, and a stop ends the run in the state it stood in.
+    A run that reaches ``conclude`` (a normal one, a forced stop that ships its answer) still stores the interaction.
+    """
 
     def _agent(self, memory: _Memory, model: ScriptedModel, **kw: Any) -> Agent:
         return Agent(
@@ -384,9 +391,10 @@ class TestMemoryRemembersWhatTheUserSaidWhenARunStops:
             **kw,
         )
 
-    def test_core_time_budget_ending_the_run_still_stores_the_raw_task(
+    def test_a_spent_clock_stores_nothing(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """Red on the parent (it stored ``_FACT``). Kills: a ``remember`` that runs for a run that was stopped."""
         memory = _Memory()
         model = _slow(monkeypatch)
         result = self._agent(memory, model, timeout_seconds=2.0, max_iterations=50).run(
@@ -394,44 +402,36 @@ class TestMemoryRemembersWhatTheUserSaidWhenARunStops:
         )
         assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
         assert result.answer is None
-        assert memory.items == [_FACT]
+        assert memory.items == []
 
-    def test_a_cancelled_run_stores_the_raw_task(self) -> None:
+    def test_a_cancelled_run_stores_nothing(self) -> None:
+        """Red on the parent (it stored ``_FACT``)."""
         memory = _Memory()
         result = self._agent(memory, ScriptedModel(), context=_cancelled()).run(_FACT)
         assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert memory.items == [_FACT]
+        assert memory.items == []
 
-    def test_a_suspended_run_stores_the_raw_task(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Plan 9ee64bbc step 5: a run that stood still has no answer, so the fact the user stated is kept as
-        the raw task. Red on the parent (nothing was stored). Kills: ``needs_user_input`` left out of
-        ``_STOP_REASONS``."""
+    def test_a_provider_failure_stores_nothing(self) -> None:
+        """Red on the parent (it stored ``_FACT`` for a run that ended with no answer)."""
         memory = _Memory()
 
-        async def attempt(
-            self: Any, task: str, initial_context: Any, scope: Any
-        ) -> Any:
-            return _suspension()
+        class _Down(ScriptedModel):
+            def generate_response(self, request: Any) -> Any:
+                raise LLMResponseError("the model is down")
 
-        monkeypatch.setattr(Agent, "_arun_once", attempt)
-        self._agent(memory, ScriptedModel()).run(_FACT)
-        assert memory.items == [_FACT]
+        result = self._agent(memory, _Down()).run(_FACT)
+        assert (result.status, result.reason) == (Status.FAILED, Reason.PROVIDER_ERROR)
+        assert result.answer is None
+        assert memory.items == []
 
-    def test_a_stop_that_still_has_an_answer_stores_the_interaction(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_a_forced_stop_that_ships_its_answer_stores_the_interaction(self) -> None:
+        """The same on the parent: a run that reached ``conclude`` has an answer and is stored."""
         memory = _Memory()
-
-        async def attempt(
-            self: Any, task: str, initial_context: Any, scope: Any
-        ) -> Any:
-            return _forced()  # a forced stop ships its answer
-
-        monkeypatch.setattr(Agent, "_arun_once", attempt)
-        self._agent(memory, ScriptedModel()).run(_FACT)
-        assert memory.items == [f"Q: {_FACT}\nA: partial"]
+        result = self._agent(
+            memory, ScriptedModel(terminate_at=None), max_iterations=2
+        ).run(_FACT)
+        assert result.detail["stop_reason"] == "max_iterations" and result.answer
+        assert memory.items == [f"Q: {_FACT}\nA: {result.answer}"]
 
     def test_a_normal_run_still_stores_the_interaction(self) -> None:
         memory = _Memory()

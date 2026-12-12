@@ -140,7 +140,7 @@
     "fsm_llm.agents.handlers.freshness": "fsm_llm.agents.outcome",
     "fsm_llm.agents.handlers.hooks": "fsm_llm.agents.run_hooks.hooks",
     "fsm_llm.agents.handlers.limiters": "fsm_llm.agents.outcome",
-    "fsm_llm.agents.handlers.memory": "fsm_llm.agents.run_hooks.memory",
+    "fsm_llm.agents.handlers.memory": "fsm_llm.agents.auto_memory_steps",
     "fsm_llm.agents.handlers.native_fc": "fsm_llm.agents.native_fc_turns",
     "fsm_llm.agents.handlers.orchestrator": "fsm_llm.agents.orchestrator_workers",
     "fsm_llm.agents.handlers.plan_execute": "fsm_llm.agents.plan_execute_steps",

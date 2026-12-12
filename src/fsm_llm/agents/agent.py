@@ -63,6 +63,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from typing import Any
 
 from pydantic import BaseModel
@@ -71,6 +72,11 @@ from fsm_llm import API
 from fsm_llm.agents.agent_context import _NATIVE_FC, AgentRunContext
 from fsm_llm.agents.agent_hitl import HitlGateMixin
 from fsm_llm.agents.agent_verdict import AgentVerdict
+from fsm_llm.agents.auto_memory_steps import (
+    MEMORY_CALLABLE,
+    RESPOND_TOOL,
+    is_memory_file,
+)
 from fsm_llm.agents.constants import (
     Defaults,
 )
@@ -113,6 +119,8 @@ from fsm_llm.agents.pattern_inputs import (
 from fsm_llm.agents.pattern_primitives import (
     CHECK_TOOL,
     applied_primitives,
+    last_reply,
+    memory_primitives,
     plan_step_ceiling,
     runs_tools,
 )
@@ -126,12 +134,7 @@ from fsm_llm.agents.run_hooks.drive import (
     open_scope,
     run_after,
 )
-from fsm_llm.agents.run_hooks.hooks import (
-    MEMORY_CALLABLE,
-    hook_callables,
-)
-from fsm_llm.agents.run_hooks.memory import RESPOND_TOOL
-from fsm_llm.agents.run_hooks.seam import RUN_RESULT, HookContext, Retry
+from fsm_llm.agents.run_hooks.seam import RUN_REPLY, RUN_RESULT, HookContext, Retry
 from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.agents.tools import refuse_execute_without_gated
 from fsm_llm.aio import run_sync
@@ -258,8 +261,8 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         self._run_output_keys = PATTERN_RUN_OUTPUTS.get(envelope.id, frozenset())
         self._texts = extra_texts(envelope, extras, self._options)
         self._callables = extra_callables(envelope, extras)
-        if MEMORY_CALLABLE in hook_callables(body.run.hooks):
-            # the memory hooks read a store: the host's, else a new one
+        if is_memory_file(envelope):
+            # a memory file reads a store: the host's, else a new one
             from fsm_llm.agents.semantic_memory import SemanticMemoryStore
 
             self._callables.setdefault(MEMORY_CALLABLE, SemanticMemoryStore())
@@ -415,7 +418,9 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         """``self``, or for a file with a private primitive a shallow copy that holds this attempt's *scope*
         (the task, the caller's ``initial_context``, the instant the clock runs out, and where a primitive
         keeps the error that ends the run): a copy per run, so a shared agent races nothing."""
-        if not applied_primitives(self.envelope):
+        if not applied_primitives(self.envelope) and not memory_primitives(
+            self.envelope
+        ):
             return self
         attempt = copy.copy(self)
         attempt._scope = scope
@@ -589,7 +594,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         instance = FsmInstance(
             FsmBodyExecutable(
                 envelope,
-                approver=self.hitl,
+                approver=graph_kwargs.get("approver"),
                 roles=graph_kwargs.get("roles", self._api_kwargs.get("roles")),
             ),
             definition,
@@ -604,6 +609,9 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
 
         def setup(api: API) -> Callable[[str, int], None]:
             holder["api"] = api
+            if self._scope is not None and memory_primitives(envelope):
+                # `memory_remember` reads the last reply of the run, and nothing else of the conversation
+                self._scope[RUN_REPLY] = partial(last_reply, api)
             for handler in self._api_kwargs.get("handlers", ()):
                 api.register_handler(handler)
             self._register_lifecycle_handlers(api, agent_type)

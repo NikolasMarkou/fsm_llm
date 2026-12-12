@@ -55,10 +55,9 @@ PRESETS = (
     "verified_react",
     "auto_memory",
 )
-HOOK_PRESETS = {
-    "verified_react": ("agents.verify_retry",),
-    "auto_memory": ("agents.memory_recall", "agents.memory_remember"),
-}
+HOOK_PRESETS = {"verified_react": ("agents.verify_retry",)}
+#: the presets whose file names no ``max_iterations`` of its own (the config default stays their cap)
+DEFAULT_CAP_PRESETS = ("verified_react", "auto_memory")
 #: the default ``max_iterations`` each preset file gives: the values the three plain files had, and the
 #: ``AgentSettings`` default (10) for the two hook presets, which named none (the graph ``react`` says 5, so the
 #: files say 10 again: a standalone ``Agent`` over either keeps the cap it had)
@@ -141,7 +140,7 @@ class TestThePresetDocuments:
             cap,
         )
 
-    @pytest.mark.parametrize("name", sorted(HOOK_PRESETS))
+    @pytest.mark.parametrize("name", DEFAULT_CAP_PRESETS)
     def test_a_standalone_hook_preset_keeps_the_cap_of_the_config_default(self, name):
         """Re-based on ``react`` (default 5) a file that names no ``max_iterations`` would have halved its cap."""
         agent = Agent(
@@ -527,7 +526,7 @@ class TestTheGuardsThatStay:
             HOOK_PRESETS["verified_react"]
         )
 
-    def test_a_model_written_copy_of_a_shipped_preset_with_its_hooks_is_refused(self):
+    def test_a_model_written_copy_of_a_shipped_preset_is_refused(self):
         document = pf.load_document("auto_memory")
 
         envelope, report = load_executable(
@@ -539,4 +538,5 @@ class TestTheGuardsThatStay:
         )
 
         assert envelope is None
-        assert any("body.run.hooks" in e for e in report.errors)
+        # the file binds no hook now: what a model may not do is declare options and claim a lifecycle
+        assert any("body.options_schema" in e for e in report.errors)

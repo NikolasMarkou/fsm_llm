@@ -324,34 +324,6 @@ class TestTheConsumersOfAHeldStopTakeItForAStop:
         assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
         assert result.detail["budget"] == "seconds"
 
-    def test_memory_remember_stores_the_interaction_of_a_held_stop_that_has_an_answer(
-        self,
-    ) -> None:
-        class _Memory:
-            def __init__(self) -> None:
-                self.items: list[str] = []
-
-            def add(self, text: str, metadata: Any = None) -> None:
-                self.items.append(text)
-
-            def search(self, query: str, k: int = 3) -> list[Any]:
-                return []
-
-        memory = _Memory()
-        result = Agent(
-            _hooked_orchestrator("agents.memory_remember"),
-            memory=memory,
-            worker_factory=self._stopping_worker,
-            llm_interface=_Three(),
-            max_iterations=3,
-        ).run(runs._TASK)
-
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        # the graph went on to its last state and spoke: a stop with an answer is stored like any answer
-        assert result.answer and memory.items == [
-            f"Q: {runs._TASK}\nA: {result.answer}"
-        ]
-
     def test_a_swarm_member_with_no_binding_ends_the_swarm_with_the_held_stop(
         self,
     ) -> None:

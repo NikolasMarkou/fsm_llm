@@ -134,6 +134,10 @@ class ContextKeys(metaclass=MirroredConstants):
     REFINEMENT_COUNT = "refinement_count"
     PREVIOUS_OUTPUT = "previous_output"
 
+    # The record of the ``remember`` call state of the memory variant of ``react`` (a stash, see
+    # RESULT_DROPPED_CONTEXT_KEYS).
+    REMEMBER_RESULT = "remember_result"
+
     # Maker-Checker
     QUALITY_SCORE = "quality_score"
     DRAFT_OUTPUT = "draft_output"
