@@ -12,9 +12,6 @@
   },
   "requires": {
     "tools": "some",
-    "handlers": [
-      "agents.rewoo_cut_off_answer"
-    ],
     "callables": [
       "tools"
     ]
@@ -138,16 +135,29 @@
         "plan_cut": {
           "id": "plan_cut",
           "description": "The plan was cut off, so no tool runs",
-          "purpose": "Record why there is no evidence",
-          "response_instructions": "",
+          "purpose": "End the run with the cause as the answer",
           "set": {
+            "agent_trace": {
+              "merge": [
+                {
+                  "var": "agent_trace"
+                },
+                {
+                  "var": [
+                    "rewoo_trace",
+                    []
+                  ]
+                }
+              ]
+            },
+            "iteration_count": 2,
             "max_iterations_reached": {
               "$": {
                 "<=": [
                   {
                     "var": "options.max_iterations"
                   },
-                  2
+                  3
                 ]
               }
             },
@@ -159,7 +169,7 @@
                       {
                         "var": "options.max_iterations"
                       },
-                      2
+                      3
                     ]
                   },
                   [
@@ -183,13 +193,10 @@
             "plan_cut_off": true,
             "forced_stop_reason": "truncated"
           },
-          "transitions": [
-            {
-              "target_state": "solve",
-              "description": "Nothing to execute",
-              "priority": 100
-            }
-          ]
+          "say": "The plan was cut off at max_tokens before it was complete, so no tool ran. Raise AgentConfig.max_tokens (or LLM_MAX_TOKENS) or give the agent a smaller task.",
+          "result": {
+            "status": "failed"
+          }
         },
         "solve": {
           "id": "solve",
@@ -313,13 +320,7 @@
       "context_seed": {
         "evidence_status": [],
         "rewoo_trace": []
-      },
-      "hooks": [
-        {
-          "hook": "agents.rewoo_cut_off_answer",
-          "at": "after_run"
-        }
-      ]
+      }
     }
   }
 }

@@ -2,11 +2,12 @@
 
 ``rewoo agent`` is thin on ``Agent``: the machine is the template ``patterns/rewoo.json`` (the tool
 section of the plan prompt is the text variable ``plan_instructions``), the whole plan runs in one ``call``
-state as the private primitive ``rewoo_execute`` (``pattern_primitives``) and the cut-off answer is the
-hook ``agents.rewoo_cut_off_answer``, which replaces the result in ``scope[RUN_RESULT]``. What the handler
-agent did is data (``tests/rewoo_rows.py``) and every row but the shared step budget is held equal,
-the solve request included. Census rows: D1 (no HITL path: a flagged tool is refused at construction, at
-run start and by the executor, ``hitl=`` is refused, a model-origin document cannot bind the hook), D4
+state as the private primitive ``rewoo_execute`` (``pattern_primitives``) and a cut plan ends in the
+terminal ``plan_cut`` state, which says why (``test_rewoo_cut_plan.py``). What the handler agent did is
+data (``tests/rewoo_rows.py``) and every row but the shared step budget is held equal, the solve request
+included, except the cut-plan rows, which make no solve request. Census rows: D1 (no HITL path: a flagged
+tool is refused at construction, at run start and by the executor, ``hitl=`` is refused, the file binds
+no hook), D4
 (the result slot, the seed and the primitive's registry are per run), D5 (request bytes, in the goldens).
 """
 
@@ -18,7 +19,7 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.constants import ContextKeys, ErrorMessages
+from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.agents.pattern_primitives import (
     PLAN_TOOL,
@@ -29,11 +30,7 @@ from fsm_llm.agents.rewoo_plan import (
     execute_plans,
     substitute_evidence_refs,
 )
-from fsm_llm.agents.run_hooks import RUN_RESULT, HookContext
-from fsm_llm.agents.run_hooks import hooks as run_hooks
-from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.core.results import RunResult
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -55,10 +52,6 @@ def _agent(**kw: Any) -> Agent:
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
     )
-
-
-def _result(**context: Any) -> RunResult:
-    return RunResult(answer="filler", status=Status.OK, outputs=context)
 
 
 class TestRewooIsAPatternAgent:
@@ -87,11 +80,9 @@ class TestRewooIsAPatternAgent:
 
         assert envelope.requires.tools == "some"
         assert list(envelope.requires.callables) == ["tools"]
-        assert envelope.requires.handlers == ["agents.rewoo_cut_off_answer"]
+        assert envelope.requires.handlers == []
         assert applied_primitives(envelope) == (PLAN_TOOL,)
-        assert [h.hook for h in envelope.body.run.hooks] == [
-            "agents.rewoo_cut_off_answer"
-        ]
+        assert envelope.body.run.hooks == []
         assert envelope.body.run.evidence_keys == [ContextKeys.EVIDENCE_STATUS]
         assert envelope.body.variants == {}
 
@@ -230,38 +221,6 @@ class TestTheWrapper:
         assert out.result[ContextKeys.EVIDENCE] == {"E1": "result"}
 
 
-class TestTheCutOffHook:
-    def _hook(self):
-        ctx = HookContext()
-        return ctx, dict(run_hooks.HOOKS)["agents.rewoo_cut_off_answer"](ctx)
-
-    def test_a_cut_plan_replaces_the_answer_with_its_cause(self):
-        ctx, hook = self._hook()
-        ctx.scope[RUN_RESULT] = _result(**{ContextKeys.PLAN_CUT_OFF: True})
-
-        hook()
-
-        assert ctx.scope[RUN_RESULT].answer == ErrorMessages.REWOO_PLAN_CUT_OFF
-
-    def test_only_a_marker_that_is_true_counts(self, subtests):
-        for marker in [False, "true", 1, None]:
-            with subtests.test(marker=marker):
-                ctx, hook = self._hook()
-                original = _result(**{ContextKeys.PLAN_CUT_OFF: marker})
-                ctx.scope[RUN_RESULT] = original
-
-                hook()
-
-                assert ctx.scope[RUN_RESULT] is original
-
-    def test_with_no_result_the_hook_does_nothing(self):
-        ctx, hook = self._hook()
-
-        hook()
-
-        assert RUN_RESULT not in ctx.scope
-
-
 class TestTheRun:
     def test_a_run_ships_the_evidence_and_succeeds(self):
         result = _agent().run("go")
@@ -299,14 +258,12 @@ class TestAgainstTheHandlerAgent:
         "name", [n for n in rows.ROWS if n not in {"run_budget", "cancel", "large"}]
     )
     def test_the_row_is_what_the_handler_agent_did(self, name):
-        assert rows.run(name) == rows.recorded(name)
-
-    @pytest.mark.parametrize("name", ["cut_plan", "cut_plan_lost"])
-    def test_a_cut_plan_runs_no_tool(self, name):
-        got = rows.run(name)
-
-        assert got["calls"] == [] and got["stop_reason"] == "truncated"
-        assert got["answer"] == ErrorMessages.REWOO_PLAN_CUT_OFF
+        got, frozen = rows.run(name), dict(rows.recorded(name))
+        if rows.ROWS[name].cut:
+            # the one difference: the solve request the handler agent made and threw away (test_rewoo_cut_plan.py)
+            assert got.pop("reply") is None
+            frozen.pop("reply")
+        assert got == frozen
 
     def test_every_long_result_reaches_the_evidence_and_the_solve_request(self):
         got = rows.run("five_results")
@@ -361,6 +318,9 @@ class TestTheModelOriginRefusesTheHook:
     def test_a_model_origin_document_cannot_bind_the_hook(self):
         doc = pf.load_document("rewoo")
         doc["id"] = "model.rewoo"
+        doc["body"]["run"]["hooks"] = [
+            {"hook": "agents.verify_retry", "at": "after_run"}
+        ]
 
         envelope, result = load_executable(
             doc, origin="model", resolver=namespace_resolver()

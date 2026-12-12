@@ -102,17 +102,17 @@ class TestREWOOFSM:
         assert len(fsm["states"]["solve"]["transitions"]) == 0
 
     def test_every_flow_ends_in_solve(self):
-        """plan_all -> execute_plans -> solve; a cut plan goes plan_all -> plan_cut -> solve."""
+        """plan_all -> execute_plans -> solve; a cut plan goes plan_all -> plan_cut and ends there."""
         registry = _make_registry()
         states = build_rewoo_fsm(registry)["states"]
 
         assert {
-            name: [t["target_state"] for t in state["transitions"]]
+            name: [t["target_state"] for t in state.get("transitions", [])]
             for name, state in states.items()
         } == {
             "plan_all": ["plan_cut", "execute_plans"],
             "execute_plans": ["solve"],
-            "plan_cut": ["solve"],
+            "plan_cut": [],
             "solve": [],
         }
         assert states["execute_plans"]["call"]["target"] == "rewoo_execute"
@@ -144,10 +144,14 @@ class TestREWOOFSM:
         assert state["response_instructions"]
 
     def test_only_solve_has_response_instructions(self):
-        """Intermediate states are silent (empty response_instructions)."""
+        """Intermediate states are silent (empty response_instructions); only the cut plan says its cause."""
         registry = _make_registry()
         fsm = build_rewoo_fsm(registry)
         for state_name, state in fsm["states"].items():
+            if state_name == "plan_cut":
+                # the cut plan's terminal state speaks by `say`, with no model call
+                assert "response_instructions" not in state and state["say"]
+                continue
             assert "response_instructions" in state, (
                 f"State '{state_name}' is missing response_instructions"
             )

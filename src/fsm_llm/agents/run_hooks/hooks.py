@@ -1,11 +1,10 @@
-"""The run hooks of the pattern files: the worker error of ``orchestrator``, the cut-plan answer of
-``rewoo`` and, for the react presets, verify-and-retry, periodic reflection, memory recall and
-remember.
+"""The run hooks of the pattern files: the worker error of ``orchestrator`` and, for the react presets,
+verify-and-retry, periodic reflection, memory recall and remember.
 
 A hook is a FACTORY registered here, at import, in the ``HANDLERS`` namespace of
 ``fsm_llm.engine.executables.namespaces`` under ``agents.<name>`` and bound under ``run.hooks`` of a
 pattern file; ``agents.agent.Agent`` calls it at its position (``drive``). ``HOOKS`` is the
-table, ``RETRY_HOOKS`` the names that can return a ``Retry``, ``NATIVE_HOOKS`` the two that ``Agent`` serves itself and
+table, ``RETRY_HOOKS`` the names that can return a ``Retry``, ``NATIVE_HOOKS`` the one that ``Agent`` serves itself and
 ``register_hooks()`` the (idempotent) registration. Interface
 contract (the shape by ``at``):
 
@@ -28,11 +27,10 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from fsm_llm.agents.constants import ContextKeys, ErrorMessages, StopReason
+from fsm_llm.agents.constants import ContextKeys, StopReason
 from fsm_llm.agents.run_guards import run_holder, run_stopped
 from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables.namespaces import HANDLERS
 from fsm_llm.logging import logger
 
@@ -42,11 +40,10 @@ from .seam import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, HookContext, Retry
 if TYPE_CHECKING:
     from fsm_llm.core.definitions.executable_pattern import HookBinding
 
-#: The two hooks ``agents.agent.Agent`` serves natively (``agent_verdict``, ``Agent._held_stop``); every other hook
+#: The hook ``agents.agent.Agent`` serves natively (``Agent._held_stop``); every other hook
 #: runs through the seam of ``run_hooks.drive``.
 RAISE_HOOK = "agents.raise_run_ending_error"
-REWOO_CUT_OFF_HOOK = "agents.rewoo_cut_off_answer"
-NATIVE_HOOKS = frozenset({RAISE_HOOK, REWOO_CUT_OFF_HOOK})
+NATIVE_HOOKS = frozenset({RAISE_HOOK})
 
 #: Option defaults of the hooks: the defaults of the constructors the presets replaced.
 DEFAULT_MAX_VERIFY_RETRIES = 1
@@ -78,42 +75,6 @@ def raise_run_ending_error(
     # re-raise inside the delegation (the tool seam swallows it)
     # and do NOT keep the holder on self (shared across runs, D-014).
     return run_holder(ctx.scope).raise_if_set
-
-
-def plan_cut_off_answer(outputs: Mapping[str, Any]) -> str | None:
-    """The answer of a ``rewoo`` run whose plan was cut off at ``max_tokens``, else ``None``.
-
-    Contract (callers: the ``agents.rewoo_cut_off_answer`` hook and ``agents.agent.Agent``):
-    *outputs* is the public context of the finished run (``RunResult.outputs``). Never raises.
-    """
-    if outputs.get(ContextKeys.PLAN_CUT_OFF) is True:
-        return ErrorMessages.REWOO_PLAN_CUT_OFF
-    return None
-
-
-def rewoo_cut_off_answer(
-    ctx: HookContext, binding: HookBinding | None = None
-) -> Callable[[], None]:
-    """``agents.rewoo_cut_off_answer`` (``at: after_run``): a plan cut off at ``max_tokens`` ships its cause."""
-
-    # DECISION plan-2026-11-06T093029-0068b055/D-025: a plan cut off at
-    # max_tokens ships the cause as the answer, not the `solve` state's
-    # filler about evidence that does not exist. The `solve` call has
-    # already been made by then (a second terminal state for the rare cut
-    # is not worth a second plan path). Do NOT run the cut plan's
-    # prefix and do NOT retry at a higher cap here.
-    def rewrite() -> None:
-        result = ctx.scope.get(RUN_RESULT)
-        if result is not None and (
-            answer := plan_cut_off_answer(result_view(result)[1])
-        ):
-            # a `RunResult` holds no structured output (`Agent.parsed` reads the answer, which is now the cause)
-            update: dict[str, Any] = {"answer": answer}
-            if not isinstance(result, RunResult):
-                update["structured_output"] = None
-            ctx.scope[RUN_RESULT] = result.model_copy(update=update)
-
-    return rewrite
 
 
 _REFLECTION_NOTE = (
@@ -286,7 +247,6 @@ def memory_remember(
 #: refuses one function under two names).
 HOOKS: tuple[tuple[str, Callable[..., Callable[..., Any]]], ...] = (
     (RAISE_HOOK, raise_run_ending_error),
-    (REWOO_CUT_OFF_HOOK, rewoo_cut_off_answer),
     ("agents.verify_retry", verify_retry),
     ("agents.periodic_reflection", periodic_reflection),
     ("agents.memory_recall", memory_recall),

@@ -86,8 +86,8 @@ def hook_calls(
 # left in the run's holder must re-raise even when the loop itself raised (the `finally` the
 # orchestrator had). Do NOT run them only on success, do NOT swallow a hook error, do NOT accept a
 # non-callable as a hook. A model-origin document never binds a hook (V7). A
-# hook may replace the result of a finished run through `hooks.scope[RUN_RESULT]` (D-025 of
-# this plan: REWOO's cut-off answer); on a raising loop or a stream the slot is empty. D-032 adds
+# hook may replace the result of a finished run through `hooks.scope[RUN_RESULT]` (the verify
+# retry does); on a raising loop or a stream the slot is empty. D-032 adds
 # the other two positions and the `Retry` verdict on top of this one seam.
 def run_after(calls: Iterable[Callable[..., Any]]) -> Retry | None:
     """Call the ``after_run`` hooks in declared order; the first ``Retry`` ends the chain (see the module text)."""

@@ -294,7 +294,7 @@
   },
   "document": {
    "warning body": "plan_all",
-   "warning contract/undeclared-input": "solve:agent_trace solve:rewoo_trace",
+   "warning contract/undeclared-input": "plan_cut:agent_trace plan_cut:rewoo_trace solve:agent_trace",
    "warning contract/undeclared-read": "plan_all:_cut_off"
   }
  },

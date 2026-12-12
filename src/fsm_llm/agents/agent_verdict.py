@@ -36,7 +36,6 @@ from fsm_llm.agents.pattern_judges import (
     native_answer,
     native_clean,
 )
-from fsm_llm.agents.run_hooks.hooks import REWOO_CUT_OFF_HOOK, plan_cut_off_answer
 from fsm_llm.constants import is_forbidden_context_entry
 from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF
@@ -105,9 +104,6 @@ class AgentVerdict(OutcomeMixin):
             if k not in RESULT_DROPPED_CONTEXT_KEYS
             and not is_forbidden_context_entry(k, v)
         }
-        if any(hook.hook == REWOO_CUT_OFF_HOOK for hook in run.hooks):
-            # `agents.rewoo_cut_off_answer`: a plan cut off at max_tokens ships its cause as the answer
-            answer = plan_cut_off_answer(final_context) or answer
         return result.model_copy(
             update={
                 "status": status,

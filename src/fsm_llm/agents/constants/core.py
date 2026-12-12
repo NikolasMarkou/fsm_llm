@@ -264,12 +264,6 @@ class ErrorMessages(metaclass=MirroredConstants):
     )
     # The answer when no speaking state replied (base and PromptChain).
     NO_ANSWER = "Agent could not determine an answer."
-    # REWOO's answer when its plan was cut off at max_tokens: no tool ran.
-    REWOO_PLAN_CUT_OFF = (
-        "The plan was cut off at max_tokens before it was complete, so no tool "
-        "ran. Raise AgentConfig.max_tokens (or LLM_MAX_TOKENS) or give the "
-        "agent a smaller task."
-    )
     EMPTY_CHAIN = "Cannot create prompt chain agent with empty chain"
     PROMPT_SLOT_OVERFLOW = (
         "Agent prompt too long: {slot} exceeds core's {limit}-character "

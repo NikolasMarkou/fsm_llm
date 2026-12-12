@@ -5,7 +5,7 @@
 
 - ``seam`` -- ``Retry``, ``RUN_TASK``, ``RUN_ATTEMPT``, ``RUN_RESULT`` and ``HookContext`` (re-exported here)
 - ``drive`` -- the seam as free functions (``hook_calls``, ``run_after``, ``open_scope``, ``hook_write``, ``iteration_hook``)
-- ``hooks`` -- the hooks a shipped file binds (``agents.raise_run_ending_error``, ``agents.rewoo_cut_off_answer``,
+- ``hooks`` -- the hooks a shipped file binds (``agents.raise_run_ending_error``,
   ``agents.verify_retry``, ``agents.periodic_reflection``, ``agents.memory_recall``, ``agents.memory_remember``),
   registered in the ``HANDLERS`` namespace when this package is imported; not in ``__all__``
 - ``memory`` -- ``MemoryBackend``, ``augment_task_with_memories`` and ``remember_interaction``, the bodies the

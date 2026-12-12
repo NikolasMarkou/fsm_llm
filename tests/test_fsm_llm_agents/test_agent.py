@@ -574,7 +574,12 @@ class TestRewooRowsOnAgent:
 
         got = rows.run(name, self._build)
         if name not in self._STOPS:
-            assert got == rows.recorded(name)
+            frozen = dict(rows.recorded(name))
+            if rows.ROWS[name].cut:
+                # a cut plan makes no `solve` request (test_rewoo_cut_plan.py)
+                assert got.pop("reply") is None
+                frozen.pop("reply")
+            assert got == frozen
             return
         assert "raised" not in got, "a run-time stop is a value on Agent (D-004)"
         assert got["status"] in {"aborted", "failed"}

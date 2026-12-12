@@ -16,7 +16,6 @@ from typing import Any
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
     ContextKeys,
-    ErrorMessages,
     StopReason,
 )
 from fsm_llm.core.definitions import (
@@ -244,7 +243,7 @@ class TestRewooCutPlan:
         assert calls == []
         assert result.success is False
         assert result.detail["stop_reason"] == StopReason.TRUNCATED
-        assert result.answer == ErrorMessages.REWOO_PLAN_CUT_OFF
+        assert result.answer.startswith("The plan was cut off at max_tokens")
         assert "max_tokens" in result.answer
         assert result.outputs[ContextKeys.PLAN_CUT_OFF] is True
 

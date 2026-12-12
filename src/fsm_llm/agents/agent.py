@@ -15,8 +15,8 @@ The patterns it runs: the GRAPH patterns of the files
 message, the transcript seed), ``reasoning_react`` (the react file with a ``reason`` tool, the keywords
 ``reasoning_model`` and ``reasoning_registry``) and the react presets ``verified_react``, ``auto_memory``, ``code-review``, ``summarize``
 and ``data-extraction`` (and a user file that needs no more than they do): the run hooks of a file through the
-seam of ``run_hooks.drive`` (D-026) and, natively, ``agents.rewoo_cut_off_answer`` and
-``agents.raise_run_ending_error``, the private primitives of those files and the wrapped host callables
+seam of ``run_hooks.drive`` (D-026) and, natively, ``agents.raise_run_ending_error``, the private primitives
+of those files and the wrapped host callables
 ``evaluation_fn`` and the chain's gates; any other file is an ``AgentError`` naming it. ``create_agent``
 returns an ``Agent`` for every file id (``swarm`` and ``meta_builder`` are the two code-backed ids).
 

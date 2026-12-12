@@ -384,20 +384,20 @@
   "none/plain": "9ab94b06fbd9da6a5bf5d148c5d4347d5280045a830721dadf27d2faafd39f20"
  },
  "tests/fixtures/executables/agents/rewoo.json": {
-  "''/json": "5e258cdd3386323df857507d4a9af1f6230be68b8dd41edfc01697e2fa039e57",
-  "''/plain": "9603c4e29df17f79f8bbc91e0fc507952c85fe9a35a3a8353025c332e867ec71",
-  "'hello'/json": "a7be5e4d7f8a7bddafdaa67a9dbf7461f7aa02cb867483ea8e88c6b2abdf1451",
-  "'hello'/plain": "b4702456252771993afebc8faaabe60e2bd33d65bbef274fa08aafe45c1c66a7",
-  "none/json": "b5733cd610f50df0d99f51d66857307595fa824597efdd19bd97f1df65da7bcf",
-  "none/plain": "19b7b0939b96f511cef4998abd865fe6b550223285a63b7f2cc34cef2f0d9969"
+  "''/json": "c78c3877cf26a8e02dd87f2d9440c17531ad82f036d6559bfdb98a8d03781b5f",
+  "''/plain": "5e4d80bdb2413381c4c22a804fdd1d9bee64e7a180d76e996a5005b36f7efc17",
+  "'hello'/json": "a8f00285f3fdc59c575f8fd32b730244349fa7b1cb0b644540ebaefd747890a7",
+  "'hello'/plain": "1744d1b2231e3933f386830c9626cd83661362e03e19e7d6df4c38fc7b0239ba",
+  "none/json": "87bde7a8a37d2c6d315a546e64365e72f68cfdf08601e8a479f807e8949f2566",
+  "none/plain": "2842d395d7e67de5ebf29fad4d5fda47d73b42d92f48a197d7322815ec14c9d2"
  },
  "tests/fixtures/executables/agents/rewoo_task_keys.json": {
-  "''/json": "5e258cdd3386323df857507d4a9af1f6230be68b8dd41edfc01697e2fa039e57",
-  "''/plain": "9603c4e29df17f79f8bbc91e0fc507952c85fe9a35a3a8353025c332e867ec71",
-  "'hello'/json": "a7be5e4d7f8a7bddafdaa67a9dbf7461f7aa02cb867483ea8e88c6b2abdf1451",
-  "'hello'/plain": "b4702456252771993afebc8faaabe60e2bd33d65bbef274fa08aafe45c1c66a7",
-  "none/json": "b5733cd610f50df0d99f51d66857307595fa824597efdd19bd97f1df65da7bcf",
-  "none/plain": "19b7b0939b96f511cef4998abd865fe6b550223285a63b7f2cc34cef2f0d9969"
+  "''/json": "c78c3877cf26a8e02dd87f2d9440c17531ad82f036d6559bfdb98a8d03781b5f",
+  "''/plain": "5e4d80bdb2413381c4c22a804fdd1d9bee64e7a180d76e996a5005b36f7efc17",
+  "'hello'/json": "a8f00285f3fdc59c575f8fd32b730244349fa7b1cb0b644540ebaefd747890a7",
+  "'hello'/plain": "1744d1b2231e3933f386830c9626cd83661362e03e19e7d6df4c38fc7b0239ba",
+  "none/json": "87bde7a8a37d2c6d315a546e64365e72f68cfdf08601e8a479f807e8949f2566",
+  "none/plain": "2842d395d7e67de5ebf29fad4d5fda47d73b42d92f48a197d7322815ec14c9d2"
  },
  "tests/fixtures/executables/agents/self_consistency.json": {
   "''/json": "9aaed342f4fbbde8f25ff75e5177dc27b868dc32ee56acb2d39e2e079bc1c6de",
