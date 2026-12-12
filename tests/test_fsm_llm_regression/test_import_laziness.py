@@ -111,6 +111,10 @@ MUST_NOT_LOAD_AT_IMPORT: dict[str, str] = {
         "the resolution of a preset (a pattern that `extends` another, D-033) loads when "
         "`core/verify/executable.py` is imported; `core/definitions/__init__.py` does not re-export it"
     ),
+    "fsm_llm.core.verify.executable_model": (
+        "the model-origin checks of the load sequence (V7) load when `core/verify/executable.py` "
+        "is imported; `core/verify/__init__.py` does not"
+    ),
     "fsm_llm.core.verify.executable_pattern": (
         "the pattern checks of the load sequence (instances, names, the hitl rule, V4, V7) load "
         "when `core/verify/executable.py` is imported; `core/verify/__init__.py` does not"
@@ -430,6 +434,7 @@ class TestImportWorkflowsRegistersNothing:
             "fsm_llm.core.definitions.executable_preset",
             "fsm_llm.core.definitions.executable_workflow",
             "fsm_llm.core.verify.executable",
+            "fsm_llm.core.verify.executable_model",
             "fsm_llm.core.verify.executable_pattern",
             "fsm_llm.core.verify.executable_workflow",
             "fsm_llm.engine.executables",

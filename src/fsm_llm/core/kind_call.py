@@ -395,7 +395,7 @@ def parallel_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
 # A model never writes a `parallel` state (version 1). Gate G5 has no code of its own for it: it
 # reads this hook as "the state names a target" and refuses the state (`call-state`), so the hook
 # must NEVER return an empty tuple, whatever the shape (a malformed `parallel` is one `None`
-# entry), and V7 refuses the key outright (`core/verify/executable.py`). Do NOT return `()` for a
+# entry), and V7 refuses the key outright (`core/verify/executable_model.py`). Do NOT return `()` for a
 # shape that names nothing, do NOT judge branch targets against an allow-list here (a fan-out has
 # no allow-list answer yet), and do NOT add the field to `synthesis/policy.py` (it is within 50
 # lines of the module cap). See decisions.md D-030.
@@ -473,7 +473,7 @@ def wait_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
 # A model never writes a `wait` state. A wait names no executable, but gate G5 refuses a state
 # only through this hook ("names a target", `call-state`, as for `parallel`), so it answers ONE
 # unreadable entry whatever the shape, and V7 refuses the key outright
-# (`core/verify/executable.py`). Do NOT return `()` because a wait names no target (G5 would let
+# (`core/verify/executable_model.py`). Do NOT return `()` because a wait names no target (G5 would let
 # the state through), do NOT return the notice name as a target (a notice is no executable id
 # and would then be judged against the executables allow-list), and do NOT add a field to
 # `synthesis/policy.py` (within 50 lines of the module cap).

@@ -1058,7 +1058,7 @@ class TestArgumentObject:
         )
 
     def test_a_model_may_not_write_the_string_form_at_all(self):
-        from fsm_llm.core.verify.executable import _arrival_key_problems
+        from fsm_llm.core.verify.executable_model import _arrival_key_problems
 
         state = {"call": {"target": "t", "inputs": "flag.args"}}
         assert _arrival_key_problems("state 's'", state, frozenset({"flag"})) == [

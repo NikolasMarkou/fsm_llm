@@ -14,7 +14,7 @@ import pytest
 
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition, LLMResponseError
-from fsm_llm.core.verify.executable import _arrival_key_problems
+from fsm_llm.core.verify.executable_model import _arrival_key_problems
 from fsm_llm.testing import final_reply
 from fsm_llm.tools import ToolRegistry
 from tests.test_fsm_llm.test_call_executor import _Resolver
