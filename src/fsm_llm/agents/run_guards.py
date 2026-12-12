@@ -139,7 +139,8 @@ def run_holder(scope: dict[str, Any]) -> RunEndingErrorHolder:
 # DECISION plan-2026-12-12T001207-8c77cf9e/D-191
 # A private step that calls host code with an effect (`verify_answer`, `memory_remember`) asks this first: the
 # engine runs an ungated tool whatever the token says, and a cancel can land on the silent turn that enters the
-# step. Do NOT drop the check (a stopped run would be judged, or stored in memory). See decisions.md D-191.
+# step. It reads the token only: a budget that runs out on that turn still lets the step run. Do NOT drop the
+# check (a cancelled run would be judged, or stored in memory). See decisions.md D-191.
 def run_cancelled(agent: Any) -> bool:
     """Whether the cancel token of the context *agent* was given is set (``False`` with no context)."""
     context = agent._context

@@ -456,7 +456,7 @@ class ReadingMixin:
         def fail(item: tuple[str, dict[str, Any]], problem: str) -> None:
             base = _extends_of(item[1])
             if base is not None and base.casefold() in old:
-                problem += " (its base is a 1.x document: convert that file first)"
+                problem += " (its base may be a 1.x document: convert that file first)"
             failed[item[0]] = [problem]
             keep.add(item[0])
 

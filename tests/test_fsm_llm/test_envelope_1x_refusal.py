@@ -96,7 +96,7 @@ def test_a_preset_over_a_1x_file_says_the_base_is_the_one_to_convert(
     report = ExecutableRegistry([tmp_path / "exe"]).reload()
 
     (problem,) = report.failed[str(tmp_path / "exe" / "preset.json")]
-    assert problem.endswith("(its base is a 1.x document: convert that file first)")
+    assert problem.endswith("(its base may be a 1.x document: convert that file first)")
 
 
 def _upgrade_imports() -> dict[str, set[str]]:
