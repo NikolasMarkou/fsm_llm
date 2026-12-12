@@ -204,10 +204,10 @@ def _body_lines(doc: dict[str, Any], **kw: Any) -> list[str]:
     return [line for line in report.errors if line.startswith("[body]")]
 
 
-def _refused_key(lines: list[str], key: str) -> str:
+def _refused_key(lines: list[str], key: str, option: str = "NAME") -> str:
     found = [line for line in lines if f"the key '{key}'" in line]
     assert len(found) == 1, lines
-    assert '{"$": {"var": "options.NAME"}}' in found[0]
+    assert f'{{"$": {{"var": "options.{option}"}}}}' in found[0]
     assert '"template": {"id": ...}' in found[0]
     return found[0]
 
@@ -233,11 +233,9 @@ class TestOptionsReachTheFsmByExpressionOnly:
         fsm = _fsm() if header else _plain_fsm()
         fsm["states"]["start"]["purpose"] = {_RETIRED: "keys"}
 
-        line = _refused_key(
-            _body_lines(_doc(body=_body(fsm=fsm, variants={}))), _RETIRED
-        )
+        lines = _body_lines(_doc(body=_body(fsm=fsm, variants={})))
 
-        assert "in fsm" in line
+        assert "in fsm" in _refused_key(lines, _RETIRED, "keys")
 
     @pytest.mark.parametrize("header", [True, False])
     def test_it_is_refused_in_a_slot_that_would_keep_it_as_data(self, header):
@@ -245,7 +243,9 @@ class TestOptionsReachTheFsmByExpressionOnly:
         fsm = _fsm() if header else _plain_fsm()
         fsm["states"]["start"]["metadata"] = {"v": {_RETIRED: "keys"}}
 
-        _refused_key(_body_lines(_doc(body=_body(fsm=fsm, variants={}))), _RETIRED)
+        lines = _body_lines(_doc(body=_body(fsm=fsm, variants={})))
+
+        _refused_key(lines, _RETIRED, "keys")
 
     def test_it_is_refused_in_a_variant_value_and_in_a_variant_path(self):
         value = {
@@ -254,11 +254,11 @@ class TestOptionsReachTheFsmByExpressionOnly:
             "value": {_RETIRED: "keys"},
         }
         path = {"op": "add", "path": f"/states/start/{_RETIRED}", "value": "keys"}
-        for plant in (value, path):
+        for plant, option in ((value, "keys"), (path, "NAME")):
             for fsm in (_fsm(), _plain_fsm()):
                 lines = _body_lines(_doc(body=_body(fsm=fsm, variants={"v": [plant]})))
 
-                assert "in variant 'v'" in _refused_key(lines, _RETIRED)
+                assert "in variant 'v'" in _refused_key(lines, _RETIRED, option)
 
     @pytest.mark.parametrize("key", ["$", "$each", "$key", "$value"])
     def test_expander_syntax_in_a_body_with_no_header_is_refused(self, key):

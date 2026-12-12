@@ -267,14 +267,15 @@ def hole_text_problems(body: PatternBody) -> list[str]:
 _SCHEMA_KEYWORDS = frozenset({"$ref", "$defs", "$schema", "$id", "$anchor", "$comment"})
 
 
-def _dollar_problems(body: PatternBody) -> list[str]:
-    """One line per ``$`` key of the body that is no template syntax of it.
+def _dollar_problems(fsm: Any, variants: Any) -> list[str]:
+    """One line per ``$`` key of a pattern body that is no template syntax of it.
 
     A body with a ``template`` header has the syntax of the expander and nothing else; a body
     with none has no syntax at all, only the JSON Schema keywords as data. A variant is read
-    through the value of its ops and the segments of their paths. Iterative, document order.
+    through the value of its ops and the segments of their paths. Takes the two raw members of
+    a body (``convert_envelope`` has no model) and never raises on a JSON value. A line names
+    the option a one-key node holds. Iterative, document order.
     """
-    fsm = body.fsm
     if not isinstance(fsm, Mapping):
         return []
     # DECISION plan-2026-12-12T001207-8c77cf9e/D-101
@@ -283,8 +284,10 @@ def _dollar_problems(body: PatternBody) -> list[str]:
     # takes any mapping, so a stray `$` node would load and reach the model as data. See D-101.
     allowed = TEMPLATE_SYNTAX_KEYS if TEMPLATE_KEY in fsm else _SCHEMA_KEYWORDS
     nodes: list[tuple[Any, str]] = [(fsm, "fsm")]
-    for variant, ops in body.variants.items():
-        for op in ops:
+    for variant, ops in variants.items() if isinstance(variants, Mapping) else ():
+        for op in ops if isinstance(ops, list) else ():
+            if not isinstance(op, Mapping):
+                continue
             planted = {part: None for part in str(op.get("path", "")).split("/")}
             nodes += [
                 (planted, f"variant {_shown(variant)}"),
@@ -296,15 +299,17 @@ def _dollar_problems(body: PatternBody) -> list[str]:
         while stack:
             current = stack.pop()
             if isinstance(current, Mapping):
-                problems += [
-                    f"the key {_shown(key)} in {where} is no template syntax here: an "
-                    'option value is written {"$": {"var": "options.NAME"}} in a body '
-                    'with a "template": {"id": ...} header'
-                    for key in current
-                    if isinstance(key, str)
-                    and key.startswith("$")
-                    and key not in allowed
-                ]
+                for key, value in current.items():
+                    if not str(key).startswith("$") or key in allowed:
+                        continue
+                    named = len(current) == 1 and isinstance(value, str)
+                    named = named and value.isidentifier()
+                    option = capped_line(value, 64) if named else "NAME"
+                    problems.append(
+                        f"the key {_shown(key)} in {where} is no template syntax here: an "
+                        f'option value is written {{"$": {{"var": "options.{option}"}}}} '
+                        'in a body with a "template": {"id": ...} header'
+                    )
                 stack.extend(reversed(list(current.values())))
             elif isinstance(current, list):
                 stack.extend(reversed(current))
@@ -322,7 +327,7 @@ def template_problems(body: PatternBody) -> list[str]:
     the default instance cannot be built.
     """
     fsm = body.fsm
-    problems = _dollar_problems(body)
+    problems = _dollar_problems(body.fsm, body.variants)
     if not isinstance(fsm, Mapping) or TEMPLATE_KEY not in fsm:
         return problems
     header = fsm[TEMPLATE_KEY]

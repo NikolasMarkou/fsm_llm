@@ -2709,6 +2709,11 @@
       "delta": 1,
       "reason": "plan 8c77cf9e step 10: the fill_holes anchor (a555dcfe D-011) left with the function; D-100 (variables before expansion) and D-101 (stray dollar keys) added",
       "token": "plan-2026-12-12T001207-8c77cf9e/D-101"
+    },
+    {
+      "delta": 1,
+      "reason": "step 12 of plan 8c77cf9e: the converter's do-not rule beside its body key table (D-120)",
+      "token": "plan-2026-12-12T001207-8c77cf9e/D-120"
     }
   ]
 }

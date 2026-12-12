@@ -7,14 +7,19 @@ an ``FSMDefinition`` before anything is written.
 ``fsm-llm-validate --upgrade`` is the one place a user's file is rewritten: it validates
 first and rewrites only a file of a version from 4.0 up to below the current default (see
 ``upgrade_fsm_file``).
+
+``convert_envelope`` is the second transform: a 1.x executable document to envelope 2.0, a
+pure function of the dict (nothing is read or written here).
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import stat
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -39,6 +44,20 @@ from fsm_llm.logging import logger
 # near 500). Such a file is refused here, before `json.dumps`, not rewritten. 256 is
 # more than 2x the operator maximum (108), and a dump at that depth is about 64 KB.
 _MAX_NESTING_DEPTH = 256
+
+# The body keys each 1.x ``kind`` could write.
+# DECISION plan-2026-12-12T001207-8c77cf9e/D-120
+# Refuse what 2.0 would read differently (a body key of another kind or of 2.0, a
+# `metadata.provenance` it would take for a procedure, a strategy with no declaration). Do NOT
+# pass it through or drop it: 2.0 has one body for every kind, so a refused or plain 1.x
+# document would load as a different one. See D-120.
+_BODY_KEYS = {
+    "fsm": {"fsm"},
+    "strategy": {"fsm", "strategy"},
+    "procedure": {"fsm", "provenance"},
+    "pattern": {"fsm", "extends", "options_schema", "options", "variants", "run"},
+    "workflow": {"initial_step_id", "steps"},
+}
 
 
 @dataclass(frozen=True)
@@ -186,3 +205,165 @@ def upgrade_fsm_file(path: str) -> UpgradeResult:
 def _refuse(path: str, reason: str) -> UpgradeResult:
     logger.warning(f"Not upgrading '{path}': {reason}")
     return UpgradeResult(rewritten=False, refusal=reason)
+
+
+# `import fsm_llm` loads this module, so what only the converter needs is imported inside it.
+def _shown(value: object) -> str:
+    from fsm_llm.text import capped_line
+
+    return repr(capped_line(str(value), 60))
+
+
+def is_envelope_1x(document: object) -> bool:
+    """True for an executable document of format 1.x: a ``kind`` or a major-1 ``schema_version``.
+
+    ``schema_version`` may be omitted by a 1.x document, ``kind`` may not. Never raises.
+    """
+    if not isinstance(document, Mapping):
+        return False
+    version = parse_version(document.get("schema_version"))
+    return document.get("schema") == "fsm-llm/executable" and (
+        "kind" in document or (version is not None and version[0] == 1)
+    )
+
+
+def convert_envelope(document: object) -> dict[str, Any]:
+    """A 1.x executable document as envelope 2.0: a new dict, *document* is not changed.
+
+    ``kind`` is dropped and ``schema_version`` set to ``"2.0"``. A ``procedure`` moves
+    ``body.provenance`` to ``metadata.provenance`` (written even when empty: it is the mark of
+    a procedure). A ``pattern`` renames ``body.run`` to ``body.agent`` (a template with no
+    options and no variants gets ``{}``, so it stays a pattern; a preset gets none) and loses
+    ``run.agent_type`` when it equals the id. An empty ``requires.handlers``, ``run.hooks``,
+    ``run.run_output_keys`` and ``run.seconds_exempt`` states nothing and is dropped.
+    ``body.fsm`` is never rewritten. The result is not checked: load it before writing it.
+
+    Raises ``ExecutableDocumentError`` (``problems``: one line per refusal) and, for a JSON
+    value, nothing else: for a document that is not 1.x (one already 2.0 included), and for
+    anything 2.0 cannot say with the same meaning.
+    """
+    from fsm_llm.core.definitions.executable import (
+        MAX_DOCUMENT_DEPTH,
+        PROBLEM_LINE_CHARS,
+        ExecutableDocumentError,
+    )
+    from fsm_llm.text import capped_line
+
+    def refused(problems: list[str]) -> ExecutableDocumentError:
+        lines = tuple(capped_line(line, PROBLEM_LINE_CHARS) for line in problems)
+        message = f"not converted to envelope 2.0: {lines[0]}"
+        return ExecutableDocumentError(message, problems=lines)
+
+    if not isinstance(document, Mapping):
+        raise refused(["document: must be a JSON object"])
+    if nests_deeper_than(document, MAX_DOCUMENT_DEPTH):
+        raise refused([f"document: nests deeper than {MAX_DOCUMENT_DEPTH} levels"])
+    if problem := _not_convertible(document):
+        raise refused([problem])
+    converted = copy.deepcopy(dict(document))
+    if problems := _move_1x_fields(converted):
+        raise refused(problems)
+    return converted
+
+
+def _not_convertible(document: Mapping[str, Any]) -> str | None:
+    """Why the header is no 1.x header of a known ``kind``, or None."""
+    if document.get("schema") != "fsm-llm/executable":
+        return 'schema: not an executable document ("fsm-llm/executable")'
+    version = document.get("schema_version")
+    parsed = parse_version(version)
+    if "schema_version" in document and (parsed is None or parsed[0] not in (1, 2)):
+        return f"schema_version: {_shown(version)} is not a version this release reads"
+    if not is_envelope_1x(document):
+        return "document: it is already format 2.0 (no `kind`): nothing to convert"
+    if parsed is not None and parsed[0] == 2:
+        return "kind: a 2.0 document has no `kind`"
+    kind = document.get("kind")
+    if not isinstance(kind, str) or kind not in _BODY_KEYS:
+        return f"kind: unknown kind {_shown(kind)}"
+    return None
+
+
+def _move_1x_fields(document: dict[str, Any]) -> list[str]:
+    """Rewrite *document* (a private copy, a known ``kind``) in place; the refusals."""
+    kind = document.pop("kind")
+    document["schema_version"] = "2.0"
+    body = document.get("body")
+    requires = document.get("requires", {})
+    metadata = document.get("metadata", {})
+    if not (
+        isinstance(body, dict)
+        and isinstance(requires, dict)
+        and isinstance(metadata, dict)
+    ):
+        return ["body, requires, metadata: each must be a JSON object"]
+    problems = [
+        f"body: a {kind} body has no key {_shown(key)}"
+        for key in body
+        if key not in _BODY_KEYS[kind]
+    ]
+    problems += [
+        f"requires.handlers names {_shown(name)}: a handler binding no longer exists; "
+        "register the name as a primitive and call it from a `call` state"
+        for name in _entries(requires.pop("handlers", []))
+    ]
+    if kind == "strategy" and not isinstance(body.get("strategy"), dict):
+        problems.append("body.strategy: a strategy document declares it")
+    if kind in ("fsm", "procedure") and "provenance" in metadata:
+        problems.append(
+            "metadata.provenance: 2.0 reads it as the mark of a procedure; rename the key"
+        )
+    if kind == "procedure":
+        provenance = body.pop("provenance", {})
+        if not isinstance(provenance, dict):
+            problems.append("body.provenance: must be a JSON object")
+        document["metadata"] = {**metadata, "provenance": provenance}
+    if kind == "pattern":
+        problems += _move_run_block(document.get("id"), body)
+    return problems
+
+
+def _entries(value: object) -> list[Any]:
+    """The entries of a list field 2.0 no longer has (a non-list is one entry)."""
+    return value if isinstance(value, list) else [value]
+
+
+def _move_run_block(identifier: object, body: dict[str, Any]) -> list[str]:
+    """``body.run`` as ``body.agent``, in place; the refusals of a pattern body."""
+    from .executable_pattern import _dollar_problems
+
+    written = "run" in body
+    run = body.pop("run", {})
+    if not isinstance(run, dict):
+        return ["body.run: must be a JSON object"]
+    preset = body.get("extends") is not None
+    problems = []
+    if preset and set(run) - {"hooks"}:
+        problems.append("body.run: a preset adds only options")
+    problems += [
+        "body.run.hooks binds "
+        f"{_shown(hook.get('hook') if isinstance(hook, dict) else hook)}: a run hook no "
+        "longer exists; say it in the graph (a state, a `set`, a `call` of a primitive)"
+        for hook in _entries(run.pop("hooks", []))
+    ]
+    for name in ("run_output_keys", "seconds_exempt"):
+        problems += [
+            f"body.run.{name} names {_shown(entry)}: the field no longer exists"
+            for entry in _entries(run.pop(name, []))
+        ]
+    agent_type = run.pop("agent_type", None)
+    if agent_type is not None and agent_type != identifier:
+        problems.append(
+            f"body.run.agent_type is {_shown(agent_type)}, not the id: a template runs "
+            "under its id and names no other agent type"
+        )
+    problems += [
+        f"body: {line}"
+        for line in _dollar_problems(body.get("fsm"), body.get("variants"))
+    ]
+    # A pattern is read off its template keys: keep one when `run` was the only mark.
+    if not preset and (
+        written or not (body.get("options_schema") or body.get("variants"))
+    ):
+        body["agent"] = run
+    return problems
