@@ -248,11 +248,11 @@ class TestV3Names:
     def test_a_template_with_no_name_loads_with_no_resolver(self):
         _loads(_doc())
 
-    def test_names_with_no_resolver_are_noted_and_not_refused(self):
+    def test_names_with_no_resolver_are_not_refused_and_nothing_is_said(self):
         _, result = load_executable(self._named())
 
         assert result.is_valid, result.errors
-        assert any("names are not resolved" in m for m in result.info)
+        assert not [m for m in result.info if m.startswith("[names]")]
 
     def test_each_name_goes_through_the_resolver_once_by_category(self):
         calls: list[tuple[str, str]] = []

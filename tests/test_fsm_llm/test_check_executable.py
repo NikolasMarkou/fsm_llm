@@ -177,13 +177,11 @@ class TestAPresetNeedsItsBases:
         return bases
 
     def test_the_preset_loads_with_bases_and_a_resolver(self) -> None:
-        from fsm_llm.engine.executables.namespaces import namespace_resolver
 
         report = check_executable(
             self._preset(),
             allow={"executables": ["summarize"]},
             bases=self._bases(),
-            resolver=namespace_resolver(),
         )
 
         assert report.is_valid, report.errors
@@ -195,13 +193,11 @@ class TestAPresetNeedsItsBases:
         assert "bases" in report.errors[0] and report.findings[0].code == "schema"
 
     def test_a_base_off_the_allow_list_is_a_model_error(self) -> None:
-        from fsm_llm.engine.executables.namespaces import namespace_resolver
 
         report = check_executable(
             self._preset(),
             allow={"executables": ["debate"]},
             bases=self._bases(),
-            resolver=namespace_resolver(),
         )
 
         assert any(

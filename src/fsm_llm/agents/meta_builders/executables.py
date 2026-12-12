@@ -37,7 +37,6 @@ from fsm_llm.agents.pattern_inputs import DERIVED_OPTIONS, DERIVED_VARIABLES
 from fsm_llm.core.definitions.executable_workflow import executable_result_prefixes
 from fsm_llm.core.verify.check import CheckReport, check_executable
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.text import safe_text
 
 # The workflow's own input (the one contract input of every built workflow), the placeholder of an
@@ -296,5 +295,4 @@ def check_document(
         doc,
         allow={"executables": list(ids), "callables": [], "tools": []},
         bases=lookup,
-        resolver=namespace_resolver(),
     )

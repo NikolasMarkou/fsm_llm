@@ -24,7 +24,6 @@ from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.core.definitions import AgentError, FSMDefinition
 from fsm_llm.core.definitions.executable import InstantiationError, parse_executable
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.engine.executables.namespaces import namespace_resolver
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run, tool_calls
 
@@ -510,16 +509,13 @@ class TestTheFileAndItsDefaults:
         assert body.options["max_iterations"] == 3 * len(body.options["steps"])
 
     def test_the_shipped_file_loads_with_its_default_instance_checked(self):
-        envelope, report = load_executable(
-            load_document("prompt_chain"), resolver=namespace_resolver()
-        )
+        envelope, report = load_executable(load_document("prompt_chain"))
 
         assert envelope is not None and report.is_valid, report.errors
 
     def test_the_file_is_never_a_models_document(self):
         _, report = load_executable(
             {**load_document("prompt_chain"), "lifecycle": "draft"},
-            resolver=namespace_resolver(),
             origin="model",
         )
 

@@ -3,7 +3,7 @@
 A session never writes an artifact by itself and no model has a path: ``DesignSession.save`` hands
 the current draft to one injected ``SavePort``. The default port writes into a library directory as
 ``fsm-llm-meta --library`` does: an FSM through ``save_fsm``, a workflow or agent through
-``save_executable`` at origin ``model`` with the allow-list, bases, resolver and adapter of
+``save_executable`` at origin ``model`` with the allow-list, bases and adapter of
 ``checks.save_policy`` (the construction the draft checker uses, so a draft the session calls valid
 is one the save accepts) and the built-in ids reserved.
 

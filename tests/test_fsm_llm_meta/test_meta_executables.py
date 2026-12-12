@@ -327,9 +327,6 @@ class TestTheCompiledDocuments:
             origin="model",
             allow={"executables": ["plan_execute"]},
             bases=bases_lookup(registry),
-            resolver=__import__(
-                "fsm_llm.engine.executables.namespaces", fromlist=["x"]
-            ).namespace_resolver(),
         )
         assert report.is_valid, report.errors
 

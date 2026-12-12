@@ -1,7 +1,7 @@
 """Tests for ``fsm_llm.agents.meta_design.checks``: no model call.
 
 The draft is judged in ONE place. These rows hold that a workflow or agent document is judged
-with the allow-list, bases, resolver and adapter a library save uses (compared against the real
+with the allow-list, bases and adapter a library save uses (compared against the real
 ``meta_cli._save`` and ``save_executable``, not against a second copy of the rule), that an FSM
 goes through ``check_fsm``, and that every text a ``DraftCheck`` hands out is defanged.
 
@@ -367,8 +367,7 @@ class TestSameAsASave:
             assert policy["adapter"] is seen["adapter"] is adapter_problems
             for probe in ("plan_execute", "react", "nope"):
                 assert policy["bases"](probe) is seen["bases"](probe)
-            for pair in (("tools", "x"), ("executables", "react"), ("handlers", "y")):
-                assert policy["resolver"](*pair) == seen["resolver"](*pair)
+            assert "resolver" not in policy and "resolver" not in seen
 
     def test_a_workflow_and_an_agent_that_save_are_valid_here(self, tmp_path, registry):
         for kind, doc in (("workflow", _workflow()), ("agent", _agent())):

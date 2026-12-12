@@ -12,21 +12,22 @@ no per-run state is kept on the executable.
 
 Interface contract:
 
-- ``PatternExecutable(pattern)``, a pattern with no file: lifecycle ``builtin``, contract input
-  ``task`` (a ``str``) and, except for the meta-builder, the optional input ``initial_context``
-  (also taken by every pattern file; a mapping; the agent strips caller grant and run-output keys itself). ``requires.callables``
-  lists the host objects the constructor NEEDS (``chain``, ``tools``, ...: ``_ROWS``), so a
-  pattern that needs one is not ``launchable`` and serve and the monitor refuse it. The optional
-  objects of its row (``hitl``, ``tools``, ``worker_factory``, ``memory``) are read
-  from ``RunContext.callables`` when present. A name is the keyword of the pattern's
-  constructor; ``tools`` reaches the parameters of ``create_agent``. There is no ``config`` object
-  (plan f2de25c6 step 5.1): the limits of a run are the ``RunContext``'s.
-- ``PatternExecutable(pattern, envelope=...)``, a loaded pattern file: header, contract and
+- ``PatternExecutable(pattern)``, a code-backed pattern (``swarm``, ``meta_builder``,
+  ``reasoning_react``: ``_ROWS``): lifecycle ``builtin``, contract input ``task`` (a ``str``) and,
+  except for the meta-builder, the optional input ``initial_context`` (also taken by every pattern
+  file; a mapping; the agent strips caller grant and run-output keys itself). ``requires.callables``
+  lists the host objects the constructor NEEDS, so a pattern that needs one is not ``launchable``
+  and serve and the monitor refuse it. The optional objects of its row or file (``hitl``,
+  ``tools``, ``worker_factory``, ``memory``) are read from ``RunContext.callables`` when present. A
+  name is the keyword of the pattern's constructor; ``tools`` reaches the parameters of
+  ``create_agent``. There is no ``config`` object (plan f2de25c6 step 5.1): the limits of a run are
+  the ``RunContext``'s.
+- A pattern with a shipped file is served by that file: ``PatternExecutable(name)`` loads it.
+  ``PatternExecutable(id, envelope=...)`` takes any other loaded pattern file. Header, contract and
   requires come from the envelope. ``template_identity`` is the digest of the document (stable
   across releases, never of a task or an option) and there is no instance identity (the tool
   text depends on the registry of the run). A run builds an ``Agent`` over the file (through
-  ``create_agent`` for a built-in id). ``pins`` is accepted for the registry's call
-  and unused: code runs no retained instance.
+  ``create_agent`` for a built-in id).
 - Budgets and cancel: the run is ``await agent.arun(...)``, the one native body of an ``Agent``
   (no worker thread; a cancelled await rolls the turn back). The token is checked before the run and
   between its steps; ``context.max_seconds`` narrows the agent's ``timeout_seconds`` (the agent takes
@@ -105,28 +106,14 @@ class _Row:
     initial_context: bool = True
 
 
-# One row per id of the ``pattern_agents`` namespace (a test holds the key sets equal).
+# One row per id of the ``pattern_agents`` namespace with no shipped file (a test holds the key
+# sets equal); a file states all of this itself.
 _ROWS: dict[str, _Row] = {
-    "react": _Row(("tools",), ("hitl",), "some", (_TOOLS, _HITL)),
-    "rewoo": _Row(("tools",), (), "some", (_TOOLS,)),
-    "debate": _Row(),
-    "plan_execute": _Row(optional=("tools",)),
-    "prompt_chain": _Row(("chain",)),
-    "self_consistency": _Row(),
-    "orchestrator": _Row(optional=("tools", "worker_factory")),
-    "adapt": _Row(optional=("tools",)),
-    "evaluator_optimizer": _Row(("evaluation_fn",)),
-    "maker_checker": _Row(("maker_instructions", "checker_instructions")),
-    "reflexion": _Row(("tools",), ("hitl",), "some", (_TOOLS, _HITL)),
     "meta_builder": _Row(
         capabilities=(Capability.CONVERSATIONAL,),
         initial_context=False,
     ),
     "swarm": _Row(("agents", "entry_agent"), ("memory",)),
-    "parallel_react": _Row(("tools",), (), "some", (_TOOLS,)),
-    "native_fc": _Row(("tools",), (), "some", (_TOOLS,)),
-    "verified_react": _Row(("tools",), ("hitl",), "some", (_TOOLS, _HITL)),
-    "auto_memory": _Row(("tools",), ("hitl", "memory"), "some", (_TOOLS, _HITL)),
     "reasoning_react": _Row(("tools",), ("hitl",), "some", (_TOOLS, _HITL)),
 }
 
@@ -157,19 +144,16 @@ class PatternExecutable(CodeBackedExecutable):
     )  # `execute` refuses it: build the agent with `max_iterations`
 
     def __init__(
-        self,
-        pattern: str,
-        *,
-        envelope: ExecutableEnvelope | None = None,
-        builtin: bool = False,
-        pins: Any = None,
+        self, pattern: str, *, envelope: ExecutableEnvelope | None = None
     ) -> None:
         self.pattern = pattern
-        self.envelope = envelope
         # a built-in id is built by `create_agent` (which never consults a registry); any other file by `Agent`
-        self._builtin = builtin
+        self._builtin = envelope is None and pattern in PATTERN_AGENTS
+        if envelope is None and pattern in PATTERN_ORDER:
+            envelope = load_envelope(pattern)
+        self.envelope = envelope
         if envelope is not None:
-            self._init_from_file(envelope, builtin)
+            self._init_from_file(envelope)
             return
         row = _ROWS[pattern]
         self._row = row
@@ -185,7 +169,7 @@ class PatternExecutable(CodeBackedExecutable):
             optional_callables=row.optional,
         )
 
-    def _init_from_file(self, envelope: ExecutableEnvelope, builtin: bool) -> None:
+    def _init_from_file(self, envelope: ExecutableEnvelope) -> None:
         """Header, contract and objects from a loaded pattern file.
 
         ``template_identity`` is the digest of the document (never of a release or a caller),
@@ -203,7 +187,7 @@ class PatternExecutable(CodeBackedExecutable):
             and (name != "hitl" or Capability.HITL in envelope.capabilities)
             and (name != "tools" or some_tools)
         )
-        if builtin:
+        if self._builtin:
             # a pattern may name host objects it reads when present (orchestrator: worker_factory); a
             # file's requires.callables are REQUIRED ones (D-018)
             if envelope.id in OPTIONAL_TOOLS and "tools" not in optional:
@@ -372,24 +356,16 @@ class PatternExecutable(CodeBackedExecutable):
 def pattern_adapter(
     envelope: ExecutableEnvelope, *, pins: Any = None
 ) -> PatternExecutable:
-    """The adapter of the ``pattern`` kind (``EXECUTABLE_KINDS``): a loaded envelope to an executable."""
-    return PatternExecutable(envelope.id, envelope=envelope, pins=pins)
+    """The adapter of the ``pattern`` kind (``EXECUTABLE_KINDS``): a loaded envelope to an executable.
+
+    ``pins`` is accepted for the registry's call and unused: code runs no retained instance.
+    """
+    return PatternExecutable(envelope.id, envelope=envelope)
 
 
 def builtin_executables() -> list[PatternExecutable]:
-    """One executable per ``create_agent`` pattern, in the order of ``PATTERN_AGENTS``.
-
-    A pattern with a shipped file (``pattern_files.PATTERN_ORDER``) is served by its file.
-    """
-    shipped = {
-        name: PatternExecutable(name, envelope=load_envelope(name), builtin=True)
-        for name in PATTERN_ORDER
-        if name in PATTERN_AGENTS
-    }
-    return [
-        shipped.get(pattern) or PatternExecutable(pattern)
-        for pattern in (name for name, _ in PATTERN_AGENTS.items())
-    ]
+    """One executable per ``create_agent`` pattern, in the order of ``PATTERN_AGENTS``."""
+    return [PatternExecutable(name) for name, _ in PATTERN_AGENTS.items()]
 
 
 def preset_executables() -> list[PatternExecutable]:
@@ -397,7 +373,5 @@ def preset_executables() -> list[PatternExecutable]:
     ``contract.input_templates`` render the caller's arguments.
     """
     return [
-        PatternExecutable(name, envelope=load_envelope(name))
-        for name in PATTERN_ORDER
-        if name not in PATTERN_AGENTS
+        PatternExecutable(name) for name in PATTERN_ORDER if name not in PATTERN_AGENTS
     ]

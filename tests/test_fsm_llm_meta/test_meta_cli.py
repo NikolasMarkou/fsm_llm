@@ -649,9 +649,7 @@ class TestLibrarySave:
         ]
         assert seen["allow"]["callables"] == [] and seen["allow"]["tools"] == []
         assert "react" in seen["reserved"] and "reasoning.solve" in seen["reserved"]
-        assert (
-            seen["bases"]("plan_execute") is not None and seen["resolver"] is not None
-        )
+        assert seen["bases"]("plan_execute") is not None and "resolver" not in seen
         assert seen["overwrite"] is False
 
     def test_an_agent_is_saved_against_the_bases_not_the_workflow_targets(

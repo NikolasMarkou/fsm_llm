@@ -27,7 +27,6 @@ from fsm_llm.core.definitions.executable_instance import (
 )
 from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
@@ -145,7 +144,6 @@ def _run(
 def _envelope(name: str) -> Any:
     envelope, report = load_executable(
         json.loads(runs.graph_doc(name).read_text(encoding="utf-8")),
-        resolver=namespace_resolver(),
     )
     assert report.is_valid, report.errors
     return envelope

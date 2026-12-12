@@ -57,7 +57,7 @@ from fsm_llm.core.fsm_library import LibraryError, fsm_path
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.directory import load_directory_registry
-from fsm_llm.engine.executables.namespaces import adapter_problems, namespace_resolver
+from fsm_llm.engine.executables.namespaces import adapter_problems
 from fsm_llm.llm import resolve_model
 from fsm_llm.llm.providers.litellm import LiteLLMInterface
 from fsm_llm.text import strip_unsafe_text
@@ -221,7 +221,6 @@ def _run(args: argparse.Namespace) -> int:
         rows = list_executables(
             args.library,
             bases=bases_lookup(registry),
-            resolver=namespace_resolver(),
             adapter=adapter_problems,
         )
         print(json.dumps(rows))

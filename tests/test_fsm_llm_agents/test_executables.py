@@ -28,7 +28,13 @@ from fsm_llm.agents import Agent, create_agent
 from fsm_llm.agents import executables as module
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import ChainStep, EvaluationResult
-from fsm_llm.agents.executables import PatternExecutable, builtin_executables
+from fsm_llm.agents.executables import (
+    PatternExecutable,
+    builtin_executables,
+    pattern_adapter,
+    preset_executables,
+)
+from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
 from fsm_llm.core.codes import Lifecycle, Reason, Status
 from fsm_llm.core.definitions import (
     AgentError,
@@ -272,9 +278,28 @@ class TestTheSource:
             assert registry.get(pattern).id == pattern
 
     def test_the_table_and_create_agent_hold_the_same_patterns(self) -> None:
-        assert set(module._ROWS) == set(PATTERN_AGENTS.list())
+        assert set(module._ROWS) == set(PATTERN_AGENTS.list()) - set(PATTERN_ORDER)
         assert [e.id for e in builtin_executables()] == [
             name for name, _ in PATTERN_AGENTS.items()
+        ]
+
+    def test_an_id_with_a_shipped_file_is_served_by_that_file(self) -> None:
+        direct = PatternExecutable("orchestrator")
+        assert direct.envelope is load_envelope("orchestrator")
+        assert "worker_factory" in direct.optional_callables
+
+    def test_a_loaded_envelope_is_not_the_built_in(self) -> None:
+        exe = pattern_adapter(load_envelope("orchestrator"))
+        assert "worker_factory" not in exe.optional_callables
+
+    def test_the_removed_constructor_keywords_are_refused(self, subtests) -> None:
+        for keyword in ("builtin", "pins"):
+            with subtests.test(keyword=keyword), pytest.raises(TypeError):
+                PatternExecutable("debate", **{keyword: None})
+
+    def test_the_preset_source_serves_the_files_no_pattern_id_names(self) -> None:
+        assert [e.id for e in preset_executables()] == [
+            name for name in PATTERN_ORDER if name not in PATTERN_AGENTS.list()
         ]
 
     def test_launchable_is_false_exactly_for_the_twelve_that_need_objects(

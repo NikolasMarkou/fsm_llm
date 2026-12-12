@@ -36,7 +36,6 @@ from fsm_llm.agents.pattern_graph import (
 from fsm_llm.agents.pattern_inputs import DERIVED_OPTIONS, pattern_fsm
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.test_fsm_llm_agents.support import _plain_doc
@@ -59,7 +58,6 @@ def _envelope(doc: dict[str, Any]) -> Any:
 
     envelope, report = load_executable(
         doc,
-        resolver=namespace_resolver(),
         bases=_as_written,
     )
     assert report.is_valid, report.errors
@@ -99,9 +97,7 @@ class TestNoHandlerBinding:
     def test_a_document_that_binds_a_hook_does_not_load(self, origin):
         doc = _react_doc(hooks=[{"hook": "agents.note", "at": "after_run"}])
 
-        envelope, report = load_executable(
-            doc, origin=origin, resolver=namespace_resolver()
-        )
+        envelope, report = load_executable(doc, origin=origin)
 
         assert envelope is None
         assert any("body.agent.hooks" in e for e in report.errors)
@@ -111,7 +107,7 @@ class TestNoHandlerBinding:
         doc = _react_doc()
         doc["requires"]["handlers"] = ["agents.note", "agents.other"]
 
-        _, report = load_executable(doc, origin=origin, resolver=namespace_resolver())
+        _, report = load_executable(doc, origin=origin)
 
         assert report.errors == [
             "[schema] requires.handlers: Extra inputs are not permitted"
@@ -133,7 +129,7 @@ class TestNoHandlerBinding:
         )
         doc["requires"]["handlers"] = ["agents.note"]
 
-        _, report = load_executable(doc, resolver=namespace_resolver())
+        _, report = load_executable(doc)
 
         assert any(e.startswith("[schema] requires.handlers") for e in report.errors)
 
@@ -437,9 +433,7 @@ class TestStepCeilingOfAGraphDocument:
 
     @pytest.mark.parametrize("field", ["run_output_keys", "seconds_exempt"])
     def test_a_document_with_a_removed_run_field_does_not_load(self, field):
-        envelope, report = load_executable(
-            _react_doc(**{field: ["conclude"]}), resolver=namespace_resolver()
-        )
+        envelope, report = load_executable(_react_doc(**{field: ["conclude"]}))
 
         assert envelope is None
         assert any(f"body.agent.{field}" in e for e in report.errors)

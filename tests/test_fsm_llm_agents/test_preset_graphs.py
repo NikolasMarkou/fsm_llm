@@ -39,7 +39,6 @@ from fsm_llm.agents.constants import Defaults
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.tools import ToolRegistry
 from tests import graph_differences as diff
 from tests import pattern_runs as runs
@@ -467,7 +466,6 @@ class TestTheGuardsThatStay:
 
         envelope, report = load_executable(
             document,
-            resolver=namespace_resolver(),
             origin="model",
             allow={"executables": ["react"], "tools": [], "callables": ["tools"]},
             bases=pf._as_written,
@@ -486,14 +484,12 @@ class TestTheGuardsThatStay:
 
         refused, report = load_executable(
             document,
-            resolver=namespace_resolver(),
             origin="model",
             allow={"executables": [], "tools": [], "callables": ["tools"]},
             bases=pf._as_written,
         )
         _, listed_report = load_executable(
             document,
-            resolver=namespace_resolver(),
             origin="model",
             allow={
                 "executables": ["verified_react"],
@@ -514,7 +510,6 @@ class TestTheGuardsThatStay:
 
         envelope, report = load_executable(
             document,
-            resolver=namespace_resolver(),
             origin="model",
             allow={"executables": ["react"], "tools": [], "callables": ["tools"]},
             bases=lambda n: parse_executable(pf.load_document(n)),

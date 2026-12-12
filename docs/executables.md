@@ -227,7 +227,7 @@ It returns `(envelope or None, FSMValidationResult)`. The envelope is returned o
 | V2 | `[body]` | `FSMValidator` over the body. Its errors, warnings and info are copied in. |
 | V4 (text) | `[inputs]`, `[variables]` | A `{{caller input}}` in body text, a role's `persona` and `instructions` included, is an error (they are the text keys V4 already scans). A `{{name}}` that is not declared, or a declared one that sits in a key (keys are left alone), is a warning. |
 | V5 | `[contract]` | The data-flow and liveness analyses against the declared inputs and outputs. These are warnings only, so a document is never refused for a finding the analysis can get wrong. (A workflow has its own V5, an error: see [The workflow body](#the-workflow-body).) |
-| V3 | `[names]` | LLM tool names in the raw states, and the `tools` of every entry of a `roles` table, must be listed in `requires.tools` (when it is a list), for every origin. With a `resolver`, every name of `requires.tools`, `callables` and `executables` must resolve. With none, one info line says names were not resolved. |
+| V3 | `[names]` | LLM tool names in the raw states, and the `tools` of every entry of a `roles` table, must be listed in `requires.tools` (when it is a list), for every origin. With a `resolver`, every name of `requires.tools`, `callables` and `executables` must resolve. With none, no name is resolved: the loader checks what the document declares. |
 | V7 | `[model]` | Only when `origin="model"`. See below. |
 
 The numbering follows the roadmap: V6 (a strict mode) is not built. A pattern takes the same sequence over instances:

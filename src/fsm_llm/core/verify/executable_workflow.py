@@ -264,8 +264,6 @@ def workflow_findings(
                 for n in (claimed if isinstance(claimed, list) else ())
                 if not resolver(category, n)
             ]
-    else:
-        out.append(("names", "info", "names are not resolved: no resolver was given"))
     return out
 
 

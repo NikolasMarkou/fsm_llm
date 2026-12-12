@@ -40,7 +40,6 @@ from fsm_llm.agents.pattern_files import (
 from fsm_llm.agents.pattern_graph import is_graph_pattern
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.core.verify.check import CheckReport, check_executable, check_fsm
-from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.tools import ToolRegistry
 
 FIXTURE = Path(__file__).parent / "fixtures" / "shipped_pattern_findings.json"
@@ -202,7 +201,6 @@ def _grouped(report: CheckReport) -> dict[str, str]:
 def _record(name: str) -> dict[str, dict[str, str]]:
     document = check_executable(
         load_document(name),
-        resolver=namespace_resolver(),
         bases=_as_written,
         origin="operator",
     )

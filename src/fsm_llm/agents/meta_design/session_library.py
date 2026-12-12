@@ -290,7 +290,6 @@ class LibraryMixin(_SessionSurface):
             for row in list_executables(
                 root,
                 bases=policy["bases"],
-                resolver=policy["resolver"],
                 adapter=policy["adapter"],
             ):
                 if len(rows) >= MAX_LIBRARY_ENTRIES:

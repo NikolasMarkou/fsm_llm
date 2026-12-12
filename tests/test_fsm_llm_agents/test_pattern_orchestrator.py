@@ -37,7 +37,6 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import namespace_resolver
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run, tool_calls
 from tests.pattern_fsms import build_orchestrator_fsm
@@ -353,9 +352,7 @@ class TestTheWorkerToolIsPrivate:
         doc["id"] = "model.orchestrator"
         doc["body"].get("run", {}).pop("agent_type", None)
 
-        envelope, result = load_executable(
-            doc, origin="model", resolver=namespace_resolver()
-        )
+        envelope, result = load_executable(doc, origin="model")
 
         assert envelope is None
         assert any(DELEGATE_TOOL in e for e in result.errors)

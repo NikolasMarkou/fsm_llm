@@ -3,7 +3,7 @@ The one place a draft is judged: ``check_draft(kind, document, ...) -> DraftChec
 
 No model call, no I/O beyond what the registry already loaded. An FSM goes through
 ``check_fsm``; a workflow or agent document goes through ``check_executable`` at origin
-``model`` with exactly the allow-list, bases, resolver and adapter a library save uses
+``model`` with exactly the allow-list, bases and adapter a library save uses
 (``fsm-llm-meta --library``, ``meta_cli._save``), so a draft the session calls valid is a draft
 a save accepts, and a draft naming an executable that is not allowed is refused here with the
 words the save would refuse it with.
@@ -20,7 +20,7 @@ Interface contract
   a save passes (``engine.executables.namespaces.adapter_problems``); pass ``lambda envelope: ()``
   to switch it off.
 ``save_policy(kind, registry=None, only=(), adapter=None) -> dict``
-  the keywords ``allow``, ``bases``, ``resolver`` and ``adapter`` a save hands
+  the keywords ``allow``, ``bases`` and ``adapter`` a save hands
   ``save_executable`` (empty for an FSM). One construction, so the checker and the save cannot
   disagree about what is allowed.
 ``DraftCheck``
@@ -67,7 +67,7 @@ from fsm_llm.core.verify.check import (
 )
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import adapter_problems, namespace_resolver
+from fsm_llm.engine.executables.namespaces import adapter_problems
 from fsm_llm.text import safe_text
 
 __all__ = [
@@ -231,7 +231,7 @@ def save_policy(
     only: Iterable[str] = (),
     adapter: Callable[[Any], Iterable[str]] | None = None,
 ) -> dict[str, Any]:
-    """The ``allow``, ``bases``, ``resolver`` and ``adapter`` keywords of a save of ``kind``.
+    """The ``allow``, ``bases`` and ``adapter`` keywords of a save of ``kind``.
 
     A workflow may name the targets the build was offered (``workflow_targets``, narrowed by
     ``only``), an agent extends the bases (``agent_bases``); callables and tools are never allowed.
@@ -254,7 +254,6 @@ def save_policy(
             "tools": [],
         },
         "bases": bases_lookup(registry),
-        "resolver": namespace_resolver(),
         "adapter": adapter_problems if adapter is None else adapter,
     }
 

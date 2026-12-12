@@ -43,9 +43,6 @@ from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.api.conversation import API
-from fsm_llm.engine.executables.namespaces import (
-    namespace_resolver,
-)
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import handler_frozen as hf
@@ -881,7 +878,7 @@ class TestTheHitlRuleOfAGraphPattern:
         return document
 
     def _errors(self, document: dict[str, Any]) -> list[str]:
-        _envelope, report = load_executable(document, resolver=namespace_resolver())
+        _envelope, report = load_executable(document)
         return [e for e in report.errors if "hitl" in e]
 
     def test_a_claim_with_an_approval_required_call_state_loads(self):

@@ -31,7 +31,6 @@ from fsm_llm.core.definitions import AgentError, FieldExtractionResponse
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run
@@ -377,9 +376,7 @@ class TestNoApprovalPath:
         doc["id"] = "model.plan_execute"
         doc["body"].get("run", {}).pop("agent_type", None)
 
-        envelope, result = load_executable(
-            doc, origin="model", resolver=namespace_resolver()
-        )
+        envelope, result = load_executable(doc, origin="model")
 
         assert envelope is None
         assert any("plan_execute_check" in e for e in result.errors)

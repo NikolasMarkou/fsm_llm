@@ -247,7 +247,6 @@ class TestTheForms:
 
     def test_a_preset_over_verified_react_takes_the_variant_too(self) -> None:
         from fsm_llm.core.verify.executable import load_executable
-        from fsm_llm.engine.executables.namespaces import namespace_resolver
 
         document = {
             "schema": "fsm-llm/executable",
@@ -257,7 +256,6 @@ class TestTheForms:
         }
         envelope, _ = load_executable(
             document,
-            resolver=namespace_resolver(),
             origin="operator",
             allow={
                 "executables": ["verified_react"],

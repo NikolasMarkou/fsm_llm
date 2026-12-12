@@ -12,7 +12,7 @@ save):
     - ``save_executable(root, name, doc, *, allow, bases=None, resolver=None, reserved=(),
       overwrite=False, adapter=None)`` -> ``SaveResult``. ``allow``, ``bases`` and
       ``resolver`` are those of ``load_executable(origin="model")`` (a preset needs
-      ``bases`` and a resolver such as ``namespace_resolver()``, which core cannot import);
+      ``bases``);
       ``adapter`` is that of ``check_executable`` (V2 of a workflow: the registry's own
       refusals, so a saved document is one the registry loads; an entry point passes
       ``adapter_problems`` after importing the package that registers the kind). The ``id``

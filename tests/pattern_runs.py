@@ -320,13 +320,9 @@ def _document(pattern: str | Path) -> Any:
         return load_envelope(pattern)
     from fsm_llm.agents.pattern_files import _as_written
     from fsm_llm.core.verify.executable import load_executable
-    from fsm_llm.engine.executables.namespaces import (
-        namespace_resolver,
-    )
 
     envelope, report = load_executable(
         json.loads(pattern.read_text(encoding="utf-8")),
-        resolver=namespace_resolver(),
         bases=_as_written,
     )
     assert report.is_valid, report.errors
@@ -412,7 +408,6 @@ class GraphAgent:
         variants: tuple[str, ...] = (),
     ) -> None:
         from fsm_llm.core.verify.executable import load_executable
-        from fsm_llm.engine.executables.namespaces import namespace_resolver
 
         document = json.loads(path.read_text(encoding="utf-8"))
         # This harness runs the template as a plain FSM body (``GraphExecutable``), where the graph's
@@ -423,7 +418,7 @@ class GraphAgent:
             "inputs": ["task", "agent_trace"],
             "outputs": ["observations"],
         }
-        envelope, report = load_executable(document, resolver=namespace_resolver())
+        envelope, report = load_executable(document)
         assert report.is_valid, report.errors
         self.envelope = envelope
         self.tools = tools

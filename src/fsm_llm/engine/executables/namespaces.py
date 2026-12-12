@@ -21,8 +21,6 @@ Interface contract:
   (V2 of a kind whose structure only its adapter can build, e.g. a workflow), ``[]`` when it builds
   or when no adapter is registered for the kind (core cannot import the package that registers
   it: a caller that wants the check imports that package first). Never raises for a document.
-- ``namespace_resolver()`` is the ``(category, name) -> bool`` that ``load_executable(resolver=)``
-  takes: no category (tools, callables, executables) is judged here, so it answers True.
 - No namespace has an entry in ``pyproject.toml``: a source registers by an explicit
   ``EXECUTABLE_SOURCES.register(name, factory)`` call. The registries are plain module constants,
   listed by the namespace test of ``tests/test_fsm_llm/test_names.py``.
@@ -48,7 +46,6 @@ __all__ = [
     "PATTERN_AGENTS",
     "adapter_for",
     "adapter_problems",
-    "namespace_resolver",
 ]
 
 EXECUTABLE_KINDS: NameRegistry[Callable[..., Any]] = NameRegistry(
@@ -63,11 +60,6 @@ EXECUTABLE_SOURCES: NameRegistry[Callable[[], Iterable[Any]]] = NameRegistry(
 )
 
 PATTERN_AGENTS: NameRegistry[Callable[..., Any]] = NameRegistry("pattern_agents")
-
-
-def namespace_resolver() -> Callable[[str, str], bool]:
-    """The ``(category, name) -> bool`` resolver of ``load_executable``: every name resolves."""
-    return lambda category, name: True
 
 
 def adapter_for(

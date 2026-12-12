@@ -37,7 +37,6 @@ from fsm_llm.core.definitions.executable_preset import (
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
@@ -101,7 +100,7 @@ def _bases(name: str):
 
 def _load(document: dict[str, Any], **kwargs: Any):
     kwargs.setdefault("bases", _bases)
-    return load_executable(document, resolver=namespace_resolver(), **kwargs)
+    return load_executable(document, **kwargs)
 
 
 def _chain(length: int, *, cycle: bool = False) -> dict[str, ExecutableEnvelope]:
@@ -429,7 +428,7 @@ class TestExtends:
             instantiate_envelope(parse_executable(_preset()))
 
     def test_a_preset_with_no_bases_is_refused_not_guessed(self):
-        envelope, report = load_executable(_preset(), resolver=namespace_resolver())
+        envelope, report = load_executable(_preset())
 
         assert envelope is None and any("bases=" in e for e in report.errors)
 

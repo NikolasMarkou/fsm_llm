@@ -668,7 +668,7 @@ def check_executable(
     """``load_executable`` as one ``CheckReport`` (callers: ``core.executable_library``, the repair loop).
 
     ``allow``, ``bases``, ``resolver`` and ``origin`` are its arguments (``origin="model"`` applies
-    V7; a preset needs ``bases`` and a resolver). One finding per verdict line: ``code`` is the load
+    V7; a preset needs ``bases``). One finding per verdict line: ``code`` is the load
     step (``schema``, ``body``, ``variables``, ``inputs``, ``contract``, ``names``, ``model``),
     ``state`` is ``""``; ``repair_text`` is the text ``check_fsm`` gives. ``adapter`` is V2 of a
     kind whose structure only its adapter builds (a workflow's step classes; core cannot import

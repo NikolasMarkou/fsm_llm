@@ -115,7 +115,6 @@ from .namespaces import (
     EXECUTABLE_KINDS,
     EXECUTABLE_SOURCES,
     adapter_for,
-    namespace_resolver,
 )
 from .protocol import (
     Executable,
@@ -264,10 +263,6 @@ class ExecutableRegistry(ReadingMixin, ResolutionMixin):
         resolver: Callable[[str, str], bool] | None = None,
         bases: Callable[[str], ExecutableEnvelope | None] | None = None,
     ) -> Executable:
-        if resolver is None and adapter_label(data) == "pattern":
-            # a pattern gets the resolver that accepts every name (its host objects are checked
-            # by the run), so it has no "names are not resolved" line; any other label keeps it
-            resolver = namespace_resolver()
         envelope, report = load_executable(
             data,
             variables=variables,

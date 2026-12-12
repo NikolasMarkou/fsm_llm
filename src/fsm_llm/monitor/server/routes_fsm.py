@@ -26,7 +26,7 @@ from fsm_llm.core.fsm_library import list_fsms, load_fsm, save_fsm
 from fsm_llm.core.verify.check import check_executable, check_fsm
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import adapter_problems, namespace_resolver
+from fsm_llm.engine.executables.namespaces import adapter_problems
 
 from ..definitions import (
     EndConversationRequest,
@@ -196,7 +196,6 @@ def _listing(root: Path) -> dict[str, Any]:
             for row in list_executables(
                 root,
                 bases=bases_lookup(registry),
-                resolver=namespace_resolver(),
                 adapter=adapter_problems,
             )
         ],
@@ -273,13 +272,13 @@ async def api_library_get(name: str, kind: str | None = None) -> dict[str, Any]:
 
 
 # DECISION plan-2026-11-28T175224-276ef57a/D-058
-# The allow-list, the bases and the resolver of a model's document come from the SERVER's registry
+# The allow-list and the bases of a model's document come from the SERVER's registry
 # (`workflow_targets` or `agent_bases`, as `fsm-llm-meta --library` does), never from a request
 # field: a document must not choose its own targets (invariant 3). Do NOT read `allow`, `bases` or
 # a path from the body, do NOT save at origin `operator`, and do NOT let the request `kind` stand
 # for the document's own (`_save_executable` refuses a document of another envelope kind).
 def _policy(registry: ExecutableRegistry, kind: str) -> dict[str, Any]:
-    """``allow``, ``bases`` and ``resolver`` of a model's document of *kind* (and the adapter
+    """``allow`` and ``bases`` of a model's document of *kind* (and the adapter
     check), all from the server's own registry: the operator's allow-list, never a request
     field.
     """
@@ -289,7 +288,6 @@ def _policy(registry: ExecutableRegistry, kind: str) -> dict[str, Any]:
     return {
         "allow": {"executables": [t.id for t in targets], "callables": [], "tools": []},
         "bases": bases_lookup(registry),
-        "resolver": namespace_resolver(),
         "adapter": adapter_problems,
     }
 

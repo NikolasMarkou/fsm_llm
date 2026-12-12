@@ -34,8 +34,8 @@ bases=None, base_unavailable=False) -> (envelope | None, FSMValidationResult)``.
   required); a mapping, possibly empty, fills them first: a missing, undeclared or non-text
   value is a ``[variables]`` error, and V2 then checks the FILLED body.
 - ``resolver``: ``Callable[[str, str], bool]`` called with ``(category, name)``, the
-  category one of ``tools``, ``callables``, ``executables``. ``None`` skips resolution and
-  says so once. This module reads no registry.
+  category one of ``tools``, ``callables``, ``executables``. ``None`` skips resolution. This
+  module reads no registry.
 - ``bases`` (``id -> ExecutableEnvelope | None``): where a PRESET (a pattern whose body
   ``extends`` another) finds its base. What is returned is the FLAT envelope
   (``core.definitions.executable_preset``), checked like any pattern. A preset with no
@@ -366,9 +366,7 @@ def load_executable(
     if pattern is not None:
         for line in hitl_problems(pattern, read):
             note("names", "error", line)
-    if resolver is None:
-        note("names", "info", "names are not resolved: no resolver was given")
-    else:
+    if resolver is not None:
         for category in _CATEGORIES:
             for name in names[category] if isinstance(names[category], list) else ():
                 if not resolver(category, name):

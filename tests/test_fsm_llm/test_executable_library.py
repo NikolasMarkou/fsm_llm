@@ -441,7 +441,6 @@ class TestAPresetIsStoredWithItsBases:
     def test_an_agent_preset_round_trips_and_its_id_is_the_name(
         self, tmp_path: Path
     ) -> None:
-        from fsm_llm.engine.executables.namespaces import namespace_resolver
         from tests.test_fsm_llm.test_check_executable import (
             TestAPresetNeedsItsBases as P,
         )
@@ -452,7 +451,6 @@ class TestAPresetIsStoredWithItsBases:
             P._preset(),
             allow={"executables": ["summarize"]},
             bases=P._bases(),
-            resolver=namespace_resolver(),
             reserved=_RESERVED,
         )
 
@@ -461,9 +459,7 @@ class TestAPresetIsStoredWithItsBases:
         assert stored["id"] == "complaint-helper" and stored["body"] == {
             "extends": "summarize"
         }
-        (row,) = list_executables(
-            tmp_path, bases=P._bases(), resolver=namespace_resolver()
-        )
+        (row,) = list_executables(tmp_path, bases=P._bases())
         assert (row["kind"], row["valid"]) == ("pattern", True)
 
     def test_a_preset_saved_without_bases_is_refused(self, tmp_path: Path) -> None:

@@ -147,9 +147,8 @@ def _instance(name: str, tools: Any = None, **options: Any) -> Any:
     from fsm_llm.agents.pattern_tools import tool_options
     from fsm_llm.core.definitions.executable_instance import instantiate_envelope
     from fsm_llm.core.verify.executable import load_executable
-    from fsm_llm.engine.executables.namespaces import namespace_resolver
 
-    envelope, report = load_executable(_template(name), resolver=namespace_resolver())
+    envelope, report = load_executable(_template(name))
     assert report.is_valid, report.errors
     values = {
         "tools": tool_options(tools or runs._tools(many=True)),
@@ -219,11 +218,8 @@ class TestTheGraphDocuments:
     @pytest.mark.parametrize("name", _DOCUMENTS)
     def test_a_document_loads_under_the_current_loader(self, name):
         from fsm_llm.core.verify.executable import load_executable
-        from fsm_llm.engine.executables.namespaces import namespace_resolver
 
-        _envelope, report = load_executable(
-            _template(name), resolver=namespace_resolver()
-        )
+        _envelope, report = load_executable(_template(name))
         assert report.is_valid, report.errors
 
     @pytest.mark.parametrize("name", _GRAPHS)

@@ -87,12 +87,13 @@ class TestEveryBuiltInLoads:
             total > 0
         )  # the built-ins do give findings: a loader that drops V5 is seen
 
-    def test_without_a_resolver_the_names_are_not_resolved_and_it_says_so_once(self):
-        _, result = load_executable(_doc())
+    def test_without_a_resolver_no_name_is_resolved_and_nothing_is_said(self):
+        requires = {"tools": "some", "callables": ["c1"], "executables": ["e1"]}
 
-        assert [i for i in result.info if i.startswith("[names]")] == [
-            "[names] names are not resolved: no resolver was given"
-        ]
+        _, result = load_executable(_doc(requires=requires))
+
+        assert result.is_valid, result.errors
+        assert not [i for i in result.info if i.startswith("[names]")]
 
 
 class TestAllFailuresAtOnce:
@@ -292,9 +293,6 @@ class TestNames:
         ]
         assert [m for m in _errors(result, "names") if "nope" in m]
         assert len(_errors(result, "names")) == 1
-        assert not any(
-            i.startswith("[names] names are not resolved") for i in result.info
-        )
 
     def test_a_bare_tools_claim_has_no_names_to_resolve(self):
         calls: list[tuple[str, str]] = []

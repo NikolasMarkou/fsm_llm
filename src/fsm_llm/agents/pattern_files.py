@@ -15,8 +15,7 @@ Interface contract:
 - ``load_document(name)``: a deep copy of the parsed document (``KeyError`` for a name not in the
   tuple; a name is never joined into a path unchecked). The text of every file is canonical
   (``json.dumps(indent=2, ensure_ascii=True)``, LF, one final newline).
-- ``load_envelope(name)``: the parsed, LOADED ``ExecutableEnvelope`` (``load_executable`` with the
-  handler resolver, so the default instance and the every-variant instance are checked as FSMs; a
+- ``load_envelope(name)``: the parsed, LOADED ``ExecutableEnvelope`` (``load_executable``, so the default instance and the every-variant instance are checked as FSMs; a
   preset is returned FLAT, its base read from the shipped files), cached for the process and shared:
   read it, never mutate it. A shipped file that does not load raises ``ExecutableError`` naming the
   file and its first problems: that is a packaging bug, not an input.
@@ -40,7 +39,6 @@ from fsm_llm.core.definitions.executable import (
     parse_executable,
 )
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.engine.executables.namespaces import namespace_resolver
 
 __all__ = ["PATTERN_ORDER", "load_document", "load_envelope"]
 
@@ -110,11 +108,7 @@ def _as_written(name: str) -> ExecutableEnvelope | None:
 def load_envelope(name: str) -> ExecutableEnvelope:
     """The loaded envelope of the shipped pattern *name* (cached; ``KeyError`` when unknown)."""
     document = load_document(name)
-    envelope, report = load_executable(
-        document,
-        resolver=namespace_resolver(),
-        bases=_as_written,
-    )
+    envelope, report = load_executable(document, bases=_as_written)
     if envelope is None or adapter_label(envelope) != "pattern" or not report.is_valid:
         raise ExecutableError(
             f"the shipped pattern file {name}.json does not load: "

@@ -1051,7 +1051,6 @@ def run_exec(
     from fsm_llm.core.fsm_library import LibraryError
     from fsm_llm.engine.context import RunContext
     from fsm_llm.engine.executables.directory import load_directory_registry
-    from fsm_llm.engine.executables.namespaces import namespace_resolver
     from fsm_llm.llm.providers.litellm import LiteLLMInterface
 
     rec = _record("exec", task, model, repair, run)
@@ -1108,7 +1107,6 @@ def run_exec(
                 doc,
                 allow={"executables": ids, "callables": [], "tools": []},
                 bases=bases_lookup(registry),
-                resolver=namespace_resolver(),
                 reserved=[e.id for e in builtins],
                 overwrite=True,
             )

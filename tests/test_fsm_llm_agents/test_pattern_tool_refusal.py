@@ -23,9 +23,6 @@ from fsm_llm.agents.rewoo_plan import execute_plans
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import (
-    namespace_resolver,
-)
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.test_fsm_llm_agents.agent_preview_cells import takes_tools
@@ -239,7 +236,6 @@ class TestAModelOriginPreset:
         return load_executable(
             doc,
             origin="model",
-            resolver=namespace_resolver(),
             allow=_ALLOW,
             bases=lambda name: getattr(held.get(name), "envelope", None),
         )

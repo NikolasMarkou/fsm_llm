@@ -373,7 +373,7 @@ def _save(
     """Write the artifact where ``--output`` or ``--library`` says; the path, or ``None``.
 
     A workflow or agent goes through ``save_executable`` (origin ``model``: V1 to V7 and the data-flow
-    rule again, against the targets the build was offered: the ``allow``, ``bases``, ``resolver`` and
+    rule again, against the targets the build was offered: the ``allow``, ``bases`` and
     ``adapter`` of ``meta_design.save_policy``, the one construction the design chat's
     ``LibrarySavePort`` and its draft checker use too). Raises ``LibraryError`` when the library
     refuses.

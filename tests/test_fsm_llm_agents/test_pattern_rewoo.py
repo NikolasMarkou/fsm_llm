@@ -34,7 +34,6 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.engine.roles import RoleCatalog
 from fsm_llm.tools import ToolCall, ToolRegistry
 from fsm_llm.tools.models import handler_tool
@@ -320,9 +319,7 @@ class TestTheModelOriginRefusesTheHook:
             {"hook": "agents.verify_retry", "at": "after_run"}
         ]
 
-        envelope, result = load_executable(
-            doc, origin="model", resolver=namespace_resolver()
-        )
+        envelope, result = load_executable(doc, origin="model")
 
         assert envelope is None
         assert any("body.agent.hooks" in e for e in result.errors)

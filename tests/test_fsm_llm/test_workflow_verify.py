@@ -233,12 +233,10 @@ class TestV3NamesAreReadFromTheBody:
             "[names] executables name 'tool.one' does not resolve"
         ]
 
-    def test_with_no_resolver_one_info_line_says_so(self):
+    def test_with_no_resolver_nothing_is_said_about_names(self):
         result = _loads(_wf())
 
-        assert _lines(result, "names", "info") == [
-            "[names] names are not resolved: no resolver was given"
-        ]
+        assert _lines(result, "names", "info") == []
 
 
 class TestV3ReservedAndBlankNames:
