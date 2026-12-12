@@ -18,7 +18,7 @@ from fsm_llm.agents import Agent, SemanticMemoryStore
 from fsm_llm.agents import agent as agent_module
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.run_hooks.seam import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, Retry
+from fsm_llm.agents.run_hooks.seam import Retry
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executable
@@ -100,37 +100,6 @@ def _memory_agent(store: Any = None, **kw: Any) -> Agent:
 
 
 class TestVerifyRetryOnAgent:
-    def test_a_rejected_answer_reruns_with_the_feedback_up_to_the_option(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        tasks: list[str] = []
-        _loop(monkeypatch, ["bad", "bad", "good"], tasks)
-        agent = _verified(lambda a, c: {"ok": a == "good", "feedback": "say good"}, 2)
-
-        result = agent.run("q")
-
-        assert result.answer == "good" and result.success
-        assert tasks[0] == "q" and len(tasks) == 3
-        # the note is folded into the BASE task each time, never into the previous attempt
-        assert tasks[1] == tasks[2]
-        assert tasks[1].startswith("q\n\n[A previous answer was rejected")
-        assert (
-            tasks[1].count("rejected by verification") == 1 and "say good" in tasks[1]
-        )
-
-    def test_the_last_rejected_answer_ships_as_verification_failed(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        tasks: list[str] = []
-        _loop(monkeypatch, ["a", "b", "c"], tasks)
-
-        result = _verified(lambda a, c: False, 1).run("q")
-
-        assert len(tasks) == 2  # one extra attempt, as max_verify_retries says
-        assert result.answer == "b" and result.success is False
-        assert result.status is Status.FAILED
-        assert result.detail["stop_reason"] == "verification_failed"
-
     def test_the_verifier_reads_the_answer_and_the_public_context(self) -> None:
         seen: list[Any] = []
 
@@ -143,65 +112,6 @@ class TestVerifyRetryOnAgent:
         ((answer, context),) = seen
         assert answer == result.answer and isinstance(answer, str)
         assert dict(context) == dict(result.outputs)
-
-    def test_a_raising_verifier_is_a_rejection_never_a_pass(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        tasks: list[str] = []
-        _loop(monkeypatch, ["x", "x"], tasks)
-
-        def boom(answer: Any, context: Any) -> Any:
-            raise RuntimeError("verifier crashed")
-
-        result = _verified(boom, 1).run("q")
-
-        assert len(tasks) == 2 and "verifier crashed" in tasks[1]
-        assert result.success is False
-        assert result.detail["stop_reason"] == "verification_failed"
-
-    def test_zero_retries_means_one_attempt(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        tasks: list[str] = []
-        _loop(monkeypatch, ["a", "b"], tasks)
-
-        result = _verified(lambda a, c: False, 0).run("q")
-
-        assert len(tasks) == 1
-        assert result.detail["stop_reason"] == "verification_failed"
-
-    def test_no_verifier_runs_once_and_a_raising_loop_is_not_retried(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        tasks: list[str] = []
-        _loop(monkeypatch, [RuntimeError("provider down")], tasks)
-
-        with pytest.raises(RuntimeError, match="provider down"):
-            _verified(lambda a, c: False, 3).run("q")
-
-        assert tasks == ["q"]  # nothing to verify, so nothing to retry
-        tasks.clear()
-        _loop(monkeypatch, ["a", "b"], tasks)
-        assert _verified(None, 3).run("q").answer == "a" and tasks == ["q"]
-
-    def test_each_attempt_has_its_own_context_with_the_attempt_number(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        scopes: list[dict[str, Any]] = []
-
-        async def attempt(
-            self: Any, task: str, initial_context: Any, scope: Any
-        ) -> Any:
-            scopes.append(scope)
-            return _result("x")
-
-        monkeypatch.setattr(Agent, "_arun_once", attempt)
-        _verified(lambda a, c: False, 2).run("caller task")
-
-        assert len({id(s) for s in scopes}) == 3
-        assert [s[RUN_ATTEMPT] for s in scopes] == [0, 1, 2]
-        assert {s[RUN_TASK] for s in scopes} == {"caller task"}
-        assert all(RUN_RESULT in s for s in scopes)
 
     def test_a_negative_retry_count_and_a_bool_are_refused(self) -> None:
         for bad in (-1, True):
@@ -490,27 +400,6 @@ class TestPresetGuardsOnAgent:
 
         return verify
 
-    def test_a_retry_asks_the_human_again_for_a_flagged_tool(self) -> None:
-        asks: list[dict[str, Any]] = []
-
-        def callback(request: Any) -> bool:
-            asks.append(dict(request.parameters))
-            return True
-
-        agent = Agent(
-            "verified_react",
-            runs._tools(flagged=True),
-            hitl=runs.HumanInTheLoop(approval_callback=callback),
-            verification_fn=self._verifier(2),
-            max_iterations=5,
-            llm_interface=runs.ScriptedModel(),
-        )
-        with runs._frozen_today():
-            result = agent.run(runs._TASK)
-
-        assert len(asks) == 2  # a grant is bound to one call: each attempt is asked
-        assert result.success and result.detail["tools_used"] == ["search"]
-
     def test_a_denied_tool_never_runs_on_any_attempt(self) -> None:
         ran: list[str] = []
         registry = runs.ToolRegistry()
@@ -542,24 +431,6 @@ class TestPresetGuardsOnAgent:
                     runs._tools(flagged=True),
                     llm_interface=runs.ScriptedModel(),
                 )
-
-    def test_a_retried_run_builds_a_fresh_api_per_attempt_with_only_the_lifecycle_handlers(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        seen: list[list[Any]] = []
-        real = Agent._register_lifecycle_handlers
-
-        def spy(self: Any, api: Any, agent_type: str) -> None:
-            real(self, api, agent_type)
-            seen.append(list(api.handler_system.handlers))
-
-        monkeypatch.setattr(Agent, "_register_lifecycle_handlers", spy)
-        runs.run_case("verified_react_retry")
-
-        assert len(seen) == 2
-        for handlers in seen:
-            assert [h.name for h in handlers] == ["AgentError", "AgentContextCompactor"]
-        assert not {id(h) for h in seen[0]} & {id(h) for h in seen[1]}
 
     def test_a_caller_initial_context_cannot_forge_the_hook_surfaces(self) -> None:
         # the hooks read the run's own result, never a seeded key: a forged answer and a forged grant are

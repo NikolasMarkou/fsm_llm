@@ -1917,6 +1917,338 @@
             }
           ]
         }
+      ],
+      "verify": [
+        {
+          "op": "add",
+          "path": "/$each/do/$value/done_ok",
+          "value": {
+            "id": "done_ok",
+            "description": "The run answered",
+            "purpose": "End of an answered run",
+            "response_instructions": "",
+            "result": {
+              "status": "ok"
+            },
+            "transitions": []
+          }
+        },
+        {
+          "op": "add",
+          "path": "/$each/do/$value/done_forced",
+          "value": {
+            "id": "done_forced",
+            "description": "The iteration budget forced the stop",
+            "purpose": "End of a forced run",
+            "response_instructions": "",
+            "result": {
+              "status": "aborted",
+              "reason": "budget_spent"
+            },
+            "transitions": []
+          }
+        },
+        {
+          "op": "add",
+          "path": "/$each/do/$value/done_stalled",
+          "value": {
+            "id": "done_stalled",
+            "description": "The run stalled",
+            "purpose": "End of a stalled run",
+            "response_instructions": "",
+            "result": {
+              "status": "failed"
+            },
+            "transitions": []
+          }
+        },
+        {
+          "op": "add",
+          "path": "/$each/do/$value/verify",
+          "value": {
+            "id": "verify",
+            "description": "Check the answer with the verifier of the host",
+            "purpose": "Accept the answer, or ask for a corrected one while a retry is left",
+            "response_instructions": "",
+            "call": {
+              "target": "verify_answer",
+              "inputs": {
+                "task": {
+                  "obj": [
+                    "v",
+                    {
+                      "var": [
+                        "task",
+                        null
+                      ]
+                    }
+                  ]
+                },
+                "forced_stop_reason": {
+                  "obj": [
+                    "v",
+                    {
+                      "var": [
+                        "forced_stop_reason",
+                        null
+                      ]
+                    }
+                  ]
+                },
+                "max_iterations_reached": {
+                  "obj": [
+                    "v",
+                    {
+                      "var": [
+                        "max_iterations_reached",
+                        null
+                      ]
+                    }
+                  ]
+                },
+                "attempt": {
+                  "obj": [
+                    "v",
+                    {
+                      "var": "visits.verify"
+                    }
+                  ]
+                }
+              },
+              "returns": {
+                "task": "value.task",
+                "verification": "value.verdict"
+              },
+              "on_failure": "failed_verification",
+              "result_key": "verify_result"
+            },
+            "transitions": [
+              {
+                "target_state": "think",
+                "description": "The answer was rejected and a retry is left",
+                "priority": 1,
+                "conditions": [
+                  {
+                    "description": "The answer was rejected and a retry is left",
+                    "logic": {
+                      "and": [
+                        {
+                          "==": [
+                            {
+                              "var": "verify_result.status"
+                            },
+                            "ok"
+                          ]
+                        },
+                        {
+                          "==": [
+                            {
+                              "var": "verification.retry"
+                            },
+                            true
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "target_state": "failed_verification",
+                "description": "The answer was rejected and no retry is left",
+                "priority": 2,
+                "conditions": [
+                  {
+                    "description": "The answer was rejected and no retry is left",
+                    "logic": {
+                      "or": [
+                        {
+                          "in": [
+                            {
+                              "var": "verify_result.status"
+                            },
+                            [
+                              "failed",
+                              "aborted"
+                            ]
+                          ]
+                        },
+                        {
+                          "and": [
+                            {
+                              "==": [
+                                {
+                                  "var": "verify_result.status"
+                                },
+                                "ok"
+                              ]
+                            },
+                            {
+                              "==": [
+                                {
+                                  "var": "verification.ok"
+                                },
+                                false
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "target_state": "done_stalled",
+                "description": "The run stalled",
+                "priority": 3,
+                "conditions": [
+                  {
+                    "description": "The run stalled",
+                    "logic": {
+                      "and": [
+                        {
+                          "==": [
+                            {
+                              "var": "verify_result.status"
+                            },
+                            "ok"
+                          ]
+                        },
+                        {
+                          "==": [
+                            {
+                              "var": "forced_stop_reason"
+                            },
+                            "stalled"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "target_state": "done_forced",
+                "description": "The iteration budget forced the stop",
+                "priority": 4,
+                "conditions": [
+                  {
+                    "description": "The iteration budget forced the stop",
+                    "logic": {
+                      "and": [
+                        {
+                          "==": [
+                            {
+                              "var": "verify_result.status"
+                            },
+                            "ok"
+                          ]
+                        },
+                        {
+                          "==": [
+                            {
+                              "var": "max_iterations_reached"
+                            },
+                            true
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "target_state": "done_ok",
+                "description": "The run answered",
+                "priority": 5,
+                "conditions": [
+                  {
+                    "description": "The run answered",
+                    "logic": {
+                      "==": [
+                        {
+                          "var": "verify_result.status"
+                        },
+                        "ok"
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "op": "add",
+          "path": "/$each/do/$value/failed_verification",
+          "value": {
+            "id": "failed_verification",
+            "description": "The answer was rejected by verification",
+            "purpose": "End of a run whose answer no retry made acceptable",
+            "response_instructions": "",
+            "result": {
+              "status": "failed"
+            },
+            "set": {
+              "forced_stop_reason": "verification_failed"
+            },
+            "transitions": []
+          }
+        },
+        {
+          "op": "replace",
+          "path": "/$each/do/$value/conclude/transitions",
+          "value": [
+            {
+              "target_state": "verify",
+              "description": "Verify the answer",
+              "priority": 100
+            }
+          ]
+        },
+        {
+          "op": "replace",
+          "path": "/$each/do/$value/conclude/clear",
+          "value": [
+            "agent_feedback",
+            "no_tool_streak",
+            "verification"
+          ]
+        }
+      ],
+      "memory_verify": [
+        {
+          "op": "replace",
+          "path": "/$each/do/$value/conclude/transitions",
+          "value": [
+            {
+              "target_state": "remember",
+              "description": "Remember the run",
+              "priority": 100
+            }
+          ]
+        },
+        {
+          "op": "replace",
+          "path": "/$each/do/$value/remember/transitions/0/target_state",
+          "value": "verify"
+        },
+        {
+          "op": "replace",
+          "path": "/$each/do/$value/remember/transitions/1/target_state",
+          "value": "verify"
+        },
+        {
+          "op": "replace",
+          "path": "/$each/do/$value/remember/transitions/2/target_state",
+          "value": "verify"
+        },
+        {
+          "op": "replace",
+          "path": "/$each/do/$value/remember/call/on_failure",
+          "value": "verify"
+        }
       ]
     }
   }

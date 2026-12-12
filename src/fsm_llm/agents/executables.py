@@ -68,6 +68,7 @@ from fsm_llm.agents.definitions import (
 from fsm_llm.agents.pattern_chain import CHAIN_DERIVED_OPTIONS
 from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
 from fsm_llm.agents.pattern_inputs import OPTIONAL_TOOLS, pattern_fsm
+from fsm_llm.agents.verify_steps import VERIFY_VARIANT, is_verify_file
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import (
     Capability,
@@ -235,10 +236,14 @@ class PatternExecutable(CodeBackedExecutable):
             # a chain's states follow its `steps` through what the agent derives, also in a preset
             if CHAIN_DERIVED_OPTIONS[0] in self.envelope.body.options:
                 return pattern_fsm(self.envelope, tools=None, variables=variables)
-            # a file that takes a memory store draws its recall and remember states, as an agent runs them
-            memory = (MEMORY_VARIANT,) if is_memory_file(self.envelope) else ()
+            # a file that takes a memory store or a verifier draws its recall, remember and verify states, as an
+            # agent runs them
+            steps = (
+                *((MEMORY_VARIANT,) if is_memory_file(self.envelope) else ()),
+                *((VERIFY_VARIANT,) if is_verify_file(self.envelope) else ()),
+            )
             return instantiate_body(
-                self.envelope, None, variants=memory, variables=variables
+                self.envelope, None, variants=steps, variables=variables
             )
         stub = ToolRegistry().register_function(
             lambda: "", name="lookup", description="A stub tool."

@@ -454,12 +454,15 @@ class TestAfterRunHooks:
 
 
 class TestAModelDocumentCannotBindAHook:
-    def test_the_shipped_file_binds_no_hook_and_a_model_origin_hook_is_refused(self):
+    def test_the_shipped_file_binds_no_hook_and_a_model_origin_hook_is_refused(
+        self, monkeypatch
+    ):
         doc = pf.load_document("orchestrator")
         assert doc["body"]["run"].get("hooks", []) == []
         assert "handlers" not in doc["requires"]
-        hooked = _user_doc([{"hook": "agents.verify_retry", "at": "after_run"}])
-        hooked["requires"]["handlers"] = ["agents.verify_retry"]
+        monkeypatch.setitem(HANDLERS._objects, "tests.after_note", lambda c, b: None)
+        hooked = _user_doc([{"hook": "tests.after_note", "at": "after_run"}])
+        hooked["requires"]["handlers"] = ["tests.after_note"]
 
         envelope, result = load_executable(
             hooked, origin="model", resolver=namespace_resolver()
@@ -470,7 +473,7 @@ class TestAModelDocumentCannotBindAHook:
         )
 
         assert envelope is None and len(lines) == 1, result.errors
-        assert "agents.verify_retry" in lines[0]
+        assert "tests.after_note" in lines[0]
         assert operator is not None and report.is_valid, report.errors
 
     def test_the_hook_name_is_resolved_like_a_handler_name_at_load(self):

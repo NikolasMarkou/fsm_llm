@@ -10,7 +10,10 @@ Interface contract:
   caller's own task (before any ``before_run`` rewrite) and the attempt number from 0.
 - ``RUN_REPLY``: the ``scope`` key under which ``Agent`` puts, once the attempt's ``API`` exists, a reader of the
   last reply of the run (a zero argument callable returning text, ``""`` when none): the one thing of the
-  conversation a private primitive (``memory_remember``) reads.
+  conversation a private primitive (``memory_remember``, ``verify_answer``) reads.
+- ``RUN_OUTPUTS``: the ``scope`` key under which ``Agent`` puts the reader of the public context of the run so far
+  (a zero argument callable returning a new dict: what ``RunResult.outputs`` would hold), which ``verify_answer`` hands
+  to the host's verifier.
 - ``RUN_SEED`` and ``RUN_DEADLINE``: the ``scope`` keys the run sets with them: the caller's
   ``initial_context`` (``None`` when none was given) and the ``time.monotonic()`` reading at which the
   attempt's wall clock (``config.timeout_seconds``) is spent. A private primitive that runs the
@@ -31,6 +34,7 @@ from types import MappingProxyType
 from typing import Any
 
 __all__ = [
+    "RUN_OUTPUTS",
     "RUN_REPLY",
     "RUN_ATTEMPT",
     "RUN_DEADLINE",
@@ -52,6 +56,7 @@ RUN_ATTEMPT = "run_attempt"
 RUN_SEED = "run_seed"
 RUN_DEADLINE = "run_deadline"
 RUN_REPLY = "run_reply"
+RUN_OUTPUTS = "run_outputs"
 
 
 @dataclass(frozen=True)

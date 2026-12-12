@@ -22,11 +22,9 @@ from fsm_llm.agents.auto_memory_steps import (
 from fsm_llm.agents.run_hooks import (
     HookContext,
 )
-from fsm_llm.agents.run_hooks import hooks as hook_lib
 from fsm_llm.agents.run_hooks.drive import iteration_hook
-from fsm_llm.core.definitions.executable import parse_executable
-from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
+from fsm_llm.agents.verify_steps import DEFAULT_MAX_VERIFY_RETRIES
+from fsm_llm.engine.executables.namespaces import HANDLERS
 
 
 class TestOnIterationRunsAfterTheBaseStep:
@@ -75,28 +73,8 @@ class TestPresets:
         verified = pf.load_envelope("verified_react").body.options
         memory = pf.load_envelope("auto_memory").body.options
 
-        assert verified["max_verify_retries"] == hook_lib.DEFAULT_MAX_VERIFY_RETRIES
+        assert verified["max_verify_retries"] == DEFAULT_MAX_VERIFY_RETRIES
         assert memory["recall_k"] == DEFAULT_RECALL_K
         assert memory["recall_min_score"] == DEFAULT_RECALL_MIN_SCORE
         assert memory["auto_remember"] is True
         assert memory["remember_only_on_success"] is False
-
-    def test_a_model_origin_copy_with_hooks_is_refused_by_v7(self):
-        name = "verified_react"
-        document = pf.load_document(name)
-
-        _, report = load_executable(
-            document,
-            resolver=namespace_resolver(),
-            origin="model",
-            allow={
-                "tools": [],
-                "handlers": [],
-                "hooks": [],
-                "executables": ["react"],
-            },
-            bases=lambda n: parse_executable(pf.load_document(n)),
-        )
-
-        assert not report.is_valid
-        assert any("body.run.hooks" in e for e in report.errors)

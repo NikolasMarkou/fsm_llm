@@ -89,6 +89,14 @@ class TestTheFixtureHoldsTheTable:
 #: every family of the fixture runs as a graph
 CONVERTED = set(FAMILIES)
 
+#: What a retry changes on purpose (the verify step of ``verified_react`` keeps the conversation, so the think turns
+#: of every pass add up where the frozen handler path counted the last attempt alone): the cell with the one
+#: field that moves. The rest of each outcome is the cell's.
+RETRIES_ADD_UP = {
+    "verified_react/retry_then_accepted": {"total_iterations": 3},
+    "verified_react/rejected_exhausted": {"total_iterations": 4},
+}
+
 
 def _names(families: set[str]) -> list[str]:
     return sorted(n for n in w.SCENARIOS if n.split("/")[0] in families)
@@ -107,7 +115,7 @@ class TestTheConvertedFamiliesOnTheGraphEqualTheirCells:
     def test_the_outcome_is_the_cell(self, name):
         got, want = w.run_scenario(name), w.cell(name)
 
-        assert got["outcome"] == want["outcome"]
+        assert got["outcome"] == {**want["outcome"], **RETRIES_ADD_UP.get(name, {})}
 
     @pytest.mark.parametrize("name", _names(CONVERTED))
     def test_the_marks_and_what_the_hosts_objects_hold_are_the_cell(self, name):

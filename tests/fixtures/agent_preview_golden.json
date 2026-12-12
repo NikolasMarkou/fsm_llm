@@ -4605,7 +4605,110 @@
       "route": "none"
     },
     "verified_react": {
+      "route": "file",
       "graph": {
+        "nodes": [
+          [
+            "call_failed",
+            false,
+            false
+          ],
+          [
+            "conclude",
+            false,
+            false
+          ],
+          [
+            "denied",
+            false,
+            false
+          ],
+          [
+            "done_forced",
+            false,
+            true
+          ],
+          [
+            "done_ok",
+            false,
+            true
+          ],
+          [
+            "done_stalled",
+            false,
+            true
+          ],
+          [
+            "failed_verification",
+            false,
+            true
+          ],
+          [
+            "no_tool",
+            false,
+            false
+          ],
+          [
+            "note",
+            false,
+            false
+          ],
+          [
+            "premature",
+            false,
+            false
+          ],
+          [
+            "recorded",
+            false,
+            false
+          ],
+          [
+            "refused",
+            false,
+            false
+          ],
+          [
+            "run_tool",
+            false,
+            false
+          ],
+          [
+            "select",
+            false,
+            false
+          ],
+          [
+            "stalled",
+            false,
+            false
+          ],
+          [
+            "start",
+            true,
+            false
+          ],
+          [
+            "think",
+            false,
+            false
+          ],
+          [
+            "tool_ran",
+            false,
+            false
+          ],
+          [
+            "verify",
+            false,
+            false
+          ],
+          [
+            "warn",
+            false,
+            false
+          ]
+        ],
         "edges": [
           [
             "call_failed",
@@ -4624,18 +4727,8 @@
           ],
           [
             "conclude",
-            "done_forced",
-            2
-          ],
-          [
-            "conclude",
-            "done_ok",
-            3
-          ],
-          [
-            "conclude",
-            "done_stalled",
-            1
+            "verify",
+            100
           ],
           [
             "denied",
@@ -4758,6 +4851,31 @@
             100
           ],
           [
+            "verify",
+            "done_forced",
+            4
+          ],
+          [
+            "verify",
+            "done_ok",
+            5
+          ],
+          [
+            "verify",
+            "done_stalled",
+            3
+          ],
+          [
+            "verify",
+            "failed_verification",
+            2
+          ],
+          [
+            "verify",
+            "think",
+            1
+          ],
+          [
             "warn",
             "conclude",
             1
@@ -4767,98 +4885,6 @@
             "think",
             900
           ]
-        ],
-        "nodes": [
-          [
-            "call_failed",
-            false,
-            false
-          ],
-          [
-            "conclude",
-            false,
-            false
-          ],
-          [
-            "denied",
-            false,
-            false
-          ],
-          [
-            "done_forced",
-            false,
-            true
-          ],
-          [
-            "done_ok",
-            false,
-            true
-          ],
-          [
-            "done_stalled",
-            false,
-            true
-          ],
-          [
-            "no_tool",
-            false,
-            false
-          ],
-          [
-            "note",
-            false,
-            false
-          ],
-          [
-            "premature",
-            false,
-            false
-          ],
-          [
-            "recorded",
-            false,
-            false
-          ],
-          [
-            "refused",
-            false,
-            false
-          ],
-          [
-            "run_tool",
-            false,
-            false
-          ],
-          [
-            "select",
-            false,
-            false
-          ],
-          [
-            "stalled",
-            false,
-            false
-          ],
-          [
-            "start",
-            true,
-            false
-          ],
-          [
-            "think",
-            false,
-            false
-          ],
-          [
-            "tool_ran",
-            false,
-            false
-          ],
-          [
-            "warn",
-            false,
-            false
-          ]
         ]
       },
       "placeholders": [
@@ -4867,7 +4893,110 @@
         "tool_names"
       ],
       "real": {
+        "states": 20,
         "graph": {
+          "nodes": [
+            [
+              "call_failed",
+              false,
+              false
+            ],
+            [
+              "conclude",
+              false,
+              false
+            ],
+            [
+              "denied",
+              false,
+              false
+            ],
+            [
+              "done_forced",
+              false,
+              true
+            ],
+            [
+              "done_ok",
+              false,
+              true
+            ],
+            [
+              "done_stalled",
+              false,
+              true
+            ],
+            [
+              "failed_verification",
+              false,
+              true
+            ],
+            [
+              "no_tool",
+              false,
+              false
+            ],
+            [
+              "note",
+              false,
+              false
+            ],
+            [
+              "premature",
+              false,
+              false
+            ],
+            [
+              "recorded",
+              false,
+              false
+            ],
+            [
+              "refused",
+              false,
+              false
+            ],
+            [
+              "run_tool",
+              false,
+              false
+            ],
+            [
+              "select",
+              false,
+              false
+            ],
+            [
+              "stalled",
+              false,
+              false
+            ],
+            [
+              "start",
+              true,
+              false
+            ],
+            [
+              "think",
+              false,
+              false
+            ],
+            [
+              "tool_ran",
+              false,
+              false
+            ],
+            [
+              "verify",
+              false,
+              false
+            ],
+            [
+              "warn",
+              false,
+              false
+            ]
+          ],
           "edges": [
             [
               "call_failed",
@@ -4886,18 +5015,8 @@
             ],
             [
               "conclude",
-              "done_forced",
-              2
-            ],
-            [
-              "conclude",
-              "done_ok",
-              3
-            ],
-            [
-              "conclude",
-              "done_stalled",
-              1
+              "verify",
+              100
             ],
             [
               "denied",
@@ -5020,6 +5139,31 @@
               100
             ],
             [
+              "verify",
+              "done_forced",
+              4
+            ],
+            [
+              "verify",
+              "done_ok",
+              5
+            ],
+            [
+              "verify",
+              "done_stalled",
+              3
+            ],
+            [
+              "verify",
+              "failed_verification",
+              2
+            ],
+            [
+              "verify",
+              "think",
+              1
+            ],
+            [
               "warn",
               "conclude",
               1
@@ -5029,103 +5173,9 @@
               "think",
               900
             ]
-          ],
-          "nodes": [
-            [
-              "call_failed",
-              false,
-              false
-            ],
-            [
-              "conclude",
-              false,
-              false
-            ],
-            [
-              "denied",
-              false,
-              false
-            ],
-            [
-              "done_forced",
-              false,
-              true
-            ],
-            [
-              "done_ok",
-              false,
-              true
-            ],
-            [
-              "done_stalled",
-              false,
-              true
-            ],
-            [
-              "no_tool",
-              false,
-              false
-            ],
-            [
-              "note",
-              false,
-              false
-            ],
-            [
-              "premature",
-              false,
-              false
-            ],
-            [
-              "recorded",
-              false,
-              false
-            ],
-            [
-              "refused",
-              false,
-              false
-            ],
-            [
-              "run_tool",
-              false,
-              false
-            ],
-            [
-              "select",
-              false,
-              false
-            ],
-            [
-              "stalled",
-              false,
-              false
-            ],
-            [
-              "start",
-              true,
-              false
-            ],
-            [
-              "think",
-              false,
-              false
-            ],
-            [
-              "tool_ran",
-              false,
-              false
-            ],
-            [
-              "warn",
-              false,
-              false
-            ]
           ]
-        },
-        "states": 18
-      },
-      "route": "file"
+        }
+      }
     }
   },
   "g2": {

@@ -283,46 +283,12 @@ class TestSelfConsistencyWithNoBindingStillEndsWithTheSamplesStop:
         assert result.detail["budget"] == "seconds" and result.detail["limit"] == 0.001
 
 
-def _hooked_orchestrator(hook: str) -> PatternEnvelope:
-    """The orchestrator file with no ``raise`` binding and the after_run hook *hook* (a user file)."""
-    doc = pf.load_document("orchestrator")
-    doc["body"]["run"]["hooks"] = [{"hook": hook, "at": "after_run"}]
-    doc["requires"]["handlers"] = [hook]
-    envelope = parse_executable(doc)
-    assert isinstance(envelope, PatternEnvelope)
-    return envelope
-
-
 class TestTheConsumersOfAHeldStopTakeItForAStop:
-    """The value a held stop gives is read by the after_run hooks and by a swarm: none takes it for an answer."""
+    """The value a held stop gives is read by a swarm: it never takes it for an answer."""
 
     @staticmethod
     def _stopping_worker(subtask: str) -> Any:
         raise AgentTimeoutError(7.0)
-
-    def test_verify_retry_does_not_judge_or_retry_a_held_stop(self) -> None:
-        verified: list[str] = []
-        started: list[str] = []
-
-        def verifier(answer: str, context: Any) -> bool:
-            verified.append(answer)
-            return False
-
-        def worker(subtask: str) -> Any:
-            started.append(subtask)
-            raise AgentTimeoutError(7.0)
-
-        result = Agent(
-            _hooked_orchestrator("agents.verify_retry"),
-            verification_fn=verifier,
-            worker_factory=worker,
-            llm_interface=_Three(),
-            max_iterations=3,
-        ).run(runs._TASK)
-
-        assert verified == [] and started == ["a"]
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert result.detail["budget"] == "seconds"
 
     def test_a_swarm_member_with_no_binding_ends_the_swarm_with_the_held_stop(
         self,

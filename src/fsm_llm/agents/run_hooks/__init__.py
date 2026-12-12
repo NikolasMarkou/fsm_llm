@@ -5,8 +5,8 @@
 
 - ``seam`` -- ``Retry``, ``RUN_TASK``, ``RUN_ATTEMPT``, ``RUN_RESULT`` and ``HookContext`` (re-exported here)
 - ``drive`` -- the seam as free functions (``hook_calls``, ``run_after``, ``open_scope``, ``hook_write``, ``iteration_hook``)
-- ``hooks`` -- the hooks a shipped file binds (``agents.verify_retry``),
-  registered in the ``HANDLERS`` namespace when this package is imported; not in ``__all__``
+- ``hooks`` -- the table of hooks registered in the ``HANDLERS`` namespace when this package is imported (no shipped
+  file binds one); not in ``__all__``
 """
 
 from __future__ import annotations

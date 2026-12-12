@@ -1,27 +1,28 @@
 """The five presets on the graph ``react`` (plan 791517ca, step 3).
 
 ``code-review``, ``data-extraction``, ``summarize``, ``verified_react`` and ``auto_memory`` extend the graph
-``react`` (``extends: react``); the two hook presets keep
-their run hooks as driver seams (``Agent.run``, step 2). This file holds what the conversion promises
+``react`` (``extends: react``); ``verified_react`` verifies in a ``verify`` state of the graph (``test_verify_steps.py``). This file holds what the conversion promises
 and what it deliberately changes:
 
 1. THE DOCUMENTS: the flat document of each preset is a graph pattern with no handler, the preset overlay
-   no longer redeclares ``max_iterations`` (the graph ``react`` declares it) and keeps its default value, the
-   hooks of the two hook presets are the ones the files named before.
+   no longer redeclares ``max_iterations`` (the graph ``react`` declares it) and keeps its default value, and
+   no preset binds a hook.
 2. EQUAL TO THE HANDLER PATH: the seven rows that were handler rows of ``pattern_request_bytes.json`` run on
    the graph and send, request for request, the requests recorded from the handler path
    (``tests/fixtures/executables/preset_handler_rows.json``), except the enumerated kinds of difference of
    ``tests/graph_differences.py``; the outcome is equal but for the parameters of the tool call, read as
    key names (D-006). The twenty-five wave-two scenarios of the presets
-   (``handler_expected_wave2.json``) are held equal in ``test_wave2_frozen.py``.
+   (``handler_expected_wave2.json``) are held equal in ``test_wave2_frozen.py``. The two retry rows are held to the
+   handler path for their FIRST attempt only: after a rejection the retry keeps the conversation (the named
+   departure, ``test_verify_steps.py``).
 3. THE GRAPH GOLDEN: the graph run of each row is the recorded one (``pattern_graph_request_bytes.json``).
 4. THE NAMED DEVIATIONS (each one is a test below and a line of ``docs/executables.md``, never silent):
    ``input_values_dropped``, ``call_result_visible`` and ``trace_timestamp`` in the requests after a tool ran;
    the tool parameters of a trace entry are ``<omitted>`` values; a tool name must be state safe; the name of
    a run is the id of the preset; ``respond`` is a call state; the reflection note counts think turns
    (``test_reflect_variant.py``).
-5. THE GUARDS THAT STAY: a retry asks the human again, a denied tool never runs, a model-written preset
-   cannot bind a hook and an unlisted hook-bearing base is refused.
+5. THE GUARDS THAT STAY: a retry asks the human again, a denied tool never runs and a model-written preset
+   cannot bind a hook.
 """
 
 from __future__ import annotations
@@ -39,7 +40,6 @@ from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import namespace_resolver
-from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import graph_differences as diff
 from tests import pattern_runs as runs
@@ -55,7 +55,6 @@ PRESETS = (
     "verified_react",
     "auto_memory",
 )
-HOOK_PRESETS = {"verified_react": ("agents.verify_retry",)}
 #: the presets whose file names no ``max_iterations`` of its own (the config default stays their cap)
 DEFAULT_CAP_PRESETS = ("verified_react", "auto_memory")
 #: the default ``max_iterations`` each preset file gives: the values the three plain files had, and the
@@ -76,14 +75,28 @@ _ROWS = tuple(n for n in runs.PRESET_ROWS if not n.endswith("_stream"))
 
 #: the rows the handler path froze with their texts, and the request index -> kinds of difference of each
 _AFTER_ONE_TOOL = {3: _DROP, 4: _DROP, 5: _DROP, 6: _TRACE}
-_AFTER_TWO_ATTEMPTS = {**_AFTER_ONE_TOOL, 10: _DROP, 11: _DROP, 12: _DROP, 13: _TRACE}
+#: the requests of the first attempt of a run that verifies and retries: the handler path ran 7 more
+_FIRST_ATTEMPT = 7
 DIFFERENCES: dict[str, dict[int, set[str]]] = {
     "auto_memory": _AFTER_ONE_TOOL,
     "auto_memory_floor": _AFTER_ONE_TOOL,
     "verified_react_approval": _AFTER_ONE_TOOL,
-    "verified_react_retry": _AFTER_TWO_ATTEMPTS,
-    "verified_react_rejected": _AFTER_TWO_ATTEMPTS,
+    "verified_react_retry": _AFTER_ONE_TOOL,
+    "verified_react_rejected": _AFTER_ONE_TOOL,
 }
+#: the rows whose requests after the first attempt are the retry of the graph, not a second run
+_RETRIED = ("verified_react_retry", "verified_react_rejected")
+
+
+def _attempt_one(name: str, run: dict[str, Any]) -> dict[str, Any]:
+    """*run* cut to the requests both paths share: the whole run, or the first attempt of a retried row."""
+    if name not in _RETRIED:
+        return run
+    return {
+        **run,
+        "texts": run["texts"][:_FIRST_ATTEMPT],
+        "requests": run["requests"][:_FIRST_ATTEMPT],
+    }
 
 
 def _lookup_tools(name: str) -> ToolRegistry:
@@ -149,12 +162,12 @@ class TestThePresetDocuments:
 
         assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
 
-    @pytest.mark.parametrize("name", sorted(HOOK_PRESETS))
-    def test_a_hook_preset_keeps_the_hooks_its_file_named(self, name):
+    @pytest.mark.parametrize("name", PRESETS)
+    def test_no_preset_binds_a_hook_or_names_a_handler(self, name):
         envelope = pf.load_envelope(name)
 
-        assert tuple(h.hook for h in envelope.body.run.hooks) == HOOK_PRESETS[name]
-        assert set(HOOK_PRESETS[name]) <= set(envelope.requires.handlers)
+        assert envelope.body.run.hooks == []
+        assert envelope.requires.handlers == []
 
 
 class TestThePresetRowsOnTheGraphEqualTheHandlerPath:
@@ -162,8 +175,8 @@ class TestThePresetRowsOnTheGraphEqualTheHandlerPath:
 
     @pytest.mark.parametrize("name", sorted(DIFFERENCES))
     def test_the_row_differs_by_exactly_the_enumerated_kinds(self, name):
-        handler = phr.row(name)
-        graph = runs.run_case(name)
+        handler = _attempt_one(name, phr.row(name))
+        graph = _attempt_one(name, runs.run_case(name))
 
         found = diff.explain_run({"texts": handler["texts"]}, graph)
 
@@ -172,7 +185,8 @@ class TestThePresetRowsOnTheGraphEqualTheHandlerPath:
 
     @pytest.mark.parametrize("name", sorted(DIFFERENCES))
     def test_the_labels_and_calls_of_every_request_are_the_handler_paths(self, name):
-        handler, graph = phr.row(name), runs.run_case(name)
+        handler = _attempt_one(name, phr.row(name))
+        graph = _attempt_one(name, runs.run_case(name))
 
         assert [(r["call"], r["label"]) for r in graph["requests"]] == [
             (r["call"], r["label"]) for r in handler["requests"]
@@ -409,29 +423,6 @@ class TestTheGuardsThatStay:
 
         return verify
 
-    def test_a_retry_asks_the_human_again_for_a_flagged_tool(self):
-        """The handler path asked once per attempt and so does the graph: a grant is bound to one call."""
-        asks: list[dict[str, Any]] = []
-
-        def callback(request: Any) -> bool:
-            asks.append(dict(request.parameters))
-            return True
-
-        agent = Agent(
-            "verified_react",
-            runs._tools(flagged=True),
-            model="m",
-            max_iterations=5,
-            verification_fn=self._verifier(2),
-            hitl=HumanInTheLoop(approval_callback=callback),
-            llm_interface=runs.ScriptedModel(),
-        )
-        with _frozen_today():
-            result = agent.run(runs._TASK)
-
-        assert len(asks) == 2
-        assert (result.success, result.detail["tools_used"]) == (True, ["search"])
-
     def test_a_denied_tool_never_runs_on_any_attempt(self):
         ran: list[str] = []
         registry = ToolRegistry()
@@ -456,15 +447,12 @@ class TestTheGuardsThatStay:
 
         assert ran == []
 
-    def test_a_retried_run_builds_a_fresh_api_per_attempt_with_no_handler_of_the_pattern(
-        self,
-    ):
-        run = runs.run_case("verified_react_retry")
+    def test_a_retried_run_builds_one_api_with_no_handler_of_the_pattern(self):
+        """The retry stays in one conversation: one ``API`` (``run_case`` gives a list of API handler lists for
+        several), the lifecycle handlers of every agent run only."""
+        seen = runs.run_case("verified_react_retry")["handlers"]
 
-        seen = run["handlers"]
-        assert len(seen) == 2
-        for handlers in seen:
-            assert [h[0] for h in handlers] == ["AgentError", "AgentContextCompactor"]
+        assert [h[0] for h in seen] == ["AgentError", "AgentContextCompactor"]
 
     def test_a_model_written_preset_over_a_graph_base_may_not_bind_a_hook(self):
         document = {
@@ -488,9 +476,7 @@ class TestTheGuardsThatStay:
         assert envelope is None
         assert any("body.run.hooks" in e for e in report.errors)
 
-    def test_a_model_written_preset_over_a_hook_bearing_base_needs_that_base_on_the_allow_list(
-        self,
-    ):
+    def test_a_model_written_preset_needs_its_base_on_the_allow_list(self):
         document = {
             "schema": "fsm-llm/executable",
             "kind": "pattern",
@@ -520,11 +506,9 @@ class TestTheGuardsThatStay:
         assert refused is None and any(
             "not on the allow-list" in e for e in report.errors
         )
-        # the operator listed the base: its hooks are the base's, and only the base's (none of the model's)
+        # the operator listed the base: the preset is valid and binds no hook
         assert listed_report.is_valid
-        assert [h.hook for h in listed.body.run.hooks] == list(
-            HOOK_PRESETS["verified_react"]
-        )
+        assert listed.body.run.hooks == []
 
     def test_a_model_written_copy_of_a_shipped_preset_is_refused(self):
         document = pf.load_document("auto_memory")

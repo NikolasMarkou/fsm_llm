@@ -5,11 +5,6 @@
   "name": "verified_react",
   "description": "ReAct agent whose answer is verified (retry with feedback) and that reflects every N think turns",
   "lifecycle": "builtin",
-  "requires": {
-    "handlers": [
-      "agents.verify_retry"
-    ]
-  },
   "body": {
     "extends": "react",
     "options_schema": {
@@ -25,14 +20,6 @@
     "options": {
       "max_iterations": 10,
       "max_verify_retries": 1
-    },
-    "run": {
-      "hooks": [
-        {
-          "hook": "agents.verify_retry",
-          "at": "after_run"
-        }
-      ]
     }
   }
 }

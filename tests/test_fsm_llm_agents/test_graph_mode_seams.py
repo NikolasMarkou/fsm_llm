@@ -43,7 +43,7 @@ from tests import pattern_runs as runs
 from tests.test_fsm_llm_agents.support import _plain_doc
 
 _ITERATE = "tests.iterate_note"  # an on_iteration hook only the tests register (no shipped file binds one)
-_VERIFY = "agents.verify_retry"
+_BEFORE = "tests.before_note"  # a before_run hook only the tests register
 
 
 def _react_doc(**run: Any) -> dict[str, Any]:
@@ -127,40 +127,6 @@ class TestHooksRunInGraphMode:
 
         assert "[Stub] pause and assess" in _requests(model)
 
-    def test_verify_retry_runs_the_graph_again_and_ships_the_accepted_attempt(self):
-        model = runs.ScriptedModel()
-        agent = _agent(
-            _hooked_doc((_VERIFY, "after_run")),
-            model=model,
-            config=dict(
-                model="mock-model",
-                max_iterations=5,
-                verification_fn=runs._rejecting(accept_from=2),
-            ),
-        )
-
-        result = agent.run(runs._TASK)
-
-        assert result.detail["stop_reason"] != StopReason.VERIFICATION_FAILED
-        assert "rejected by verification" in _requests(model)
-        # two attempts: the final answer was asked for twice
-        assert sum(1 for call, _ in model.log if call == "generate_response") == 2
-
-    def test_the_last_rejected_attempt_ships_as_verification_failed(self):
-        agent = _agent(
-            _preset_with_retries(),
-            config=dict(
-                model="mock-model",
-                max_iterations=5,
-                verification_fn=lambda answer, context: False,
-            ),
-        )
-
-        result = agent.run(runs._TASK)
-
-        assert result.detail["stop_reason"] == StopReason.VERIFICATION_FAILED
-        assert not result.success
-
     def test_a_hook_that_raises_ends_the_graph_run(self, monkeypatch):
         def factory(ctx: Any, binding: Any) -> Any:
             def boom(task: str) -> str:
@@ -168,8 +134,8 @@ class TestHooksRunInGraphMode:
 
             return boom
 
-        monkeypatch.setitem(HANDLERS._objects, "agents.verify_retry", factory)
-        agent = _agent(_hooked_doc((_VERIFY, "before_run")))
+        monkeypatch.setitem(HANDLERS._objects, _BEFORE, factory)
+        agent = _agent(_hooked_doc((_BEFORE, "before_run")))
 
         with pytest.raises(RuntimeError, match="hook failed"):
             agent.run(runs._TASK)
@@ -215,17 +181,6 @@ class TestHooksRunInGraphMode:
 
         assert not report.is_valid
         assert any("body.run.hooks" in e for e in report.errors)
-
-
-def _preset_with_retries() -> dict[str, Any]:
-    """The graph ``react`` with ``verify_retry`` and the option the hook reads (one retry)."""
-    doc = _hooked_doc((_VERIFY, "after_run"))
-    doc["body"]["options_schema"]["properties"]["max_verify_retries"] = {
-        "type": "integer",
-        "minimum": 0,
-    }
-    doc["body"]["options"]["max_verify_retries"] = 1
-    return doc
 
 
 # ---- D1: the callable refusal narrows to the objects the file's private steps read ---------------------------

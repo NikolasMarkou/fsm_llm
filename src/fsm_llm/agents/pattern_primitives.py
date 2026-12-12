@@ -17,7 +17,7 @@ Interface contract:
   asks an approval, so ``Agent`` refuses a ``HumanInTheLoop`` for such a file, and none can name a
   tool of the agent's registry (the run's ``API`` gets the private one alone).
 - ``with_private_steps_unasked(envelope, approver) -> approver``: the host's approver wrapped so that it is never asked
-  about the memory steps of *envelope* (``approver`` itself for another file or ``None``).
+  about the private steps of a variant of *envelope* (``approver`` itself for another file or ``None``).
 - ``runs_tools(names) -> bool``: whether one of those primitives runs the agent's tools, with NO approval
   path (``Agent`` then refuses a flagged tool). The delegation does not: it runs the host's callable.
 - ``primitive_callables(envelope) -> frozenset[str]``: the ``callables=`` names their bodies read.
@@ -25,19 +25,21 @@ Interface contract:
   file that applies ``CHECK_TOOL``.
 - ``primitive_writes(envelope) -> frozenset[str]``: the context keys those primitives write. They are
   run outputs a caller may not seed (the loader refuses them in ``handler_only_keys``, being ``returns``).
-- ``memory_primitives(envelope) -> tuple[str, ...]``, ``memory_result_keys(envelope) -> frozenset[str]``: the two
-  steps of the ``memory`` variant of a file that takes a store (``auto_memory_steps``) and the record key of the second;
-  ``()`` and ``frozenset()`` for any other file. Not in ``applied_primitives``: they ask no approval and run
-  no tool.
+- ``memory_primitives(envelope)``, ``verify_primitives(envelope)``, ``step_primitives(envelope)`` -> ``tuple[str, ...]``:
+  the two steps of the ``memory`` variant of a file that takes a store (``auto_memory_steps``), the step of the ``verify``
+  variant of a file that takes a verifier (``verify_steps``) and both together; ``()`` for any other file. Not in
+  ``applied_primitives``: they ask no approval and run no tool.
+- ``step_result_keys(envelope) -> frozenset[str]``: the keys those steps write for themselves (the record of
+  ``remember``, the record and the verdict of ``verify``); ``frozenset()`` for any other file.
 - ``primitive_registry(agent, *, timeout_seconds=None, base=None) -> ToolRegistry``: a NEW registry of exactly
-  those tools (the memory steps included), bound to the agent of one run, over a live view of the agent's own registry when a
+  those tools (the steps of a variant included), bound to the agent of one run, over a live view of the agent's own registry when a
   primitive is ``beside_tools`` (the file applies them in a ``parallel`` state: ``parallel_react``). ``AgentError``
   when a primitive needs the run's tools and the agent has none; ``NameCollisionError`` for an agent tool
   named like a private one.
 - ``failed_critical_call(api, conversation_id, names, scope) -> Exception | None``: for a finished call of a
   CRITICAL primitive of *names* that did not end ``ok``, the error the run ends with: the one its body
   raised (kept in the attempt's scope) or an ``AgentError`` naming the target and the reason.
-- ``drop_record_value(api, conversation_id, names)``: removes ``value`` from the ``call_result`` record
+- ``drop_record_value(api, conversation_id, names, key="call_result")``: removes ``value`` from the record under *key*
   of a finished call of one of *names*. What the primitive returned is already in the context keys of
   ``returns``; the record would hold a second copy in the result's final context. For ``RECORD_TOOL``
   it also removes ``value`` from the ``parallel_result`` record of the batch the tool recorded: the
@@ -54,15 +56,13 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from fsm_llm.agents.adapt_subtasks import adapt_subtasks, sub_run
 from fsm_llm.agents.auto_memory_steps import (
-    DEFAULT_RECALL_K,
-    DEFAULT_RECALL_MIN_SCORE,
     MEMORY_CALLABLE,
     RECALL_TOOL,
     REMEMBER_RESULT_KEY,
     REMEMBER_TOOL,
+    bind_recall,
+    bind_remember,
     is_memory_file,
-    recall_step,
-    remember_step,
 )
 from fsm_llm.agents.constants import ContextKeys, Defaults, NativeFCContextKeys
 from fsm_llm.agents.native_fc_turns import check_repair, run_forced, run_turn
@@ -81,10 +81,17 @@ from fsm_llm.agents.plan_execute_steps import (
 )
 from fsm_llm.agents.rewoo_plan import execute_plans
 from fsm_llm.agents.run_guards import run_holder
-from fsm_llm.agents.run_hooks.seam import RUN_DEADLINE, RUN_REPLY, RUN_SEED, RUN_TASK
+from fsm_llm.agents.run_hooks.seam import RUN_DEADLINE, RUN_SEED
 from fsm_llm.agents.self_consistency_steps import take_sample, tally
 from fsm_llm.agents.tool_registries import OverlayToolRegistry
 from fsm_llm.agents.tools import has_tools
+from fsm_llm.agents.verify_steps import (
+    VERIFICATION_KEY,
+    VERIFY_RESULT_KEY,
+    VERIFY_TOOL,
+    bind_verify,
+    is_verify_file,
+)
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
     DEFAULT_CALL_RESULT_KEY,
@@ -117,12 +124,14 @@ __all__ = [
     "failed_critical_call",
     "last_reply",
     "memory_primitives",
-    "memory_result_keys",
     "plan_step_ceiling",
     "primitive_callables",
     "primitive_registry",
     "primitive_writes",
     "runs_tools",
+    "step_primitives",
+    "step_result_keys",
+    "verify_primitives",
     "with_private_steps_unasked",
 ]
 
@@ -235,32 +244,6 @@ def _bind_vote(agent: Agent) -> _Body:
     return partial(tally, aggregate=agent._callables.get("aggregation_fn"))
 
 
-def _store(agent: Agent, name: str) -> Any:
-    """The host memory store of the run (``AgentError`` naming *name* when the agent holds none)."""
-    memory = agent._callables.get(MEMORY_CALLABLE)
-    if memory is None:
-        raise AgentError(
-            f"{name} needs the host object {MEMORY_CALLABLE!r} and the run has none"
-        )
-    return memory
-
-
-def _bind_recall(agent: Agent) -> _Body:
-    scope = {} if agent._scope is None else agent._scope
-    return partial(
-        recall_step,
-        memory=_store(agent, RECALL_TOOL),
-        # the caller's own task, never the text a first pass wrote into the context
-        task=scope.get(RUN_TASK),
-        recall_k=agent._options.get("recall_k", DEFAULT_RECALL_K),
-        min_score=agent._options.get("recall_min_score", DEFAULT_RECALL_MIN_SCORE),
-    )
-
-
-def _no_reply() -> str:
-    return ""
-
-
 def last_reply(api: Any) -> str:
     """The last reply of the run on *api*, read from its one conversation (``""`` when there is none)."""
     ids = api.list_active_conversations()
@@ -270,19 +253,6 @@ def last_reply(api: Any) -> str:
         if exchange.get("system"):
             return str(exchange["system"])
     return ""
-
-
-def _bind_remember(agent: Agent) -> _Body:
-    scope = {} if agent._scope is None else agent._scope
-    return partial(
-        remember_step,
-        memory=_store(agent, REMEMBER_TOOL),
-        task=scope.get(RUN_TASK),
-        # read when the step runs: the reader is put in the scope once the run's `API` exists
-        answer=lambda: scope.get(RUN_REPLY, _no_reply)(),
-        auto_remember=agent._options.get("auto_remember", True),
-        only_on_success=agent._options.get("remember_only_on_success", False),
-    )
 
 
 def _parser(agent: Agent) -> Callable[[str], Any] | None:
@@ -312,7 +282,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
     RECALL_TOOL: _Primitive(
         reads=(ContextKeys.TASK,),
         writes=(ContextKeys.TASK,),
-        bind=_bind_recall,
+        bind=bind_recall,
         description="Put the memories relevant to the task before it.",
         runs_tools=False,
         callables=(MEMORY_CALLABLE,),
@@ -325,10 +295,26 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
             ContextKeys.MAX_ITERATIONS_REACHED,
         ),
         writes=(),
-        bind=_bind_remember,
+        bind=bind_remember,
         description="Store the task and the answer of the run in memory.",
         runs_tools=False,
         callables=(MEMORY_CALLABLE,),
+        beside_tools=True,
+    ),
+    # The step of the verify variant of `react` (`verify_steps`): like the memory steps it is in `step_primitives`, not in
+    # `applied_primitives`, asks no approval and runs no tool. The host's verifier runs inside it, bounded by the
+    # tool timeout; the call target is a literal of the `verify` state and no tool a model selects can be named like it.
+    VERIFY_TOOL: _Primitive(
+        reads=(
+            ContextKeys.TASK,
+            ContextKeys.FORCED_STOP_REASON,
+            ContextKeys.MAX_ITERATIONS_REACHED,
+            "attempt",
+        ),
+        writes=(ContextKeys.TASK, "verdict"),
+        bind=bind_verify,
+        description="Check the answer of the run with the verifier of the host.",
+        runs_tools=False,
         beside_tools=True,
     ),
     # DECISION plan-2026-12-08T223831-e2f26d0e/D-042
@@ -573,6 +559,18 @@ def memory_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:
     return (RECALL_TOOL, REMEMBER_TOOL) if is_memory_file(envelope) else ()
 
 
+def verify_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:
+    """The verify step of a file that takes a verifier (``()`` for any other file): the ``verify`` state of its ``verify``
+    variant applies it, so it is not in ``applied_primitives`` and asks no approval."""
+    return (VERIFY_TOOL,) if is_verify_file(envelope) else ()
+
+
+def step_primitives(envelope: PatternEnvelope) -> tuple[str, ...]:
+    """The private steps a variant of *envelope* adds (the memory steps and the verify step), none of them in
+    ``applied_primitives``."""
+    return (*memory_primitives(envelope), *verify_primitives(envelope))
+
+
 class _AsksNothingOfThePrivateSteps:
     """The host's approver, never asked about a private step of the run (see ``with_private_steps_unasked``)."""
 
@@ -598,25 +596,30 @@ class _AsksNothingOfThePrivateSteps:
 
 
 def with_private_steps_unasked(envelope: PatternEnvelope, approver: Any) -> Any:
-    """*approver*, never asked about the memory steps of *envelope* (``approver`` itself for any other file).
+    """*approver*, never asked about the private steps of *envelope* (``approver`` itself for any other file).
 
     An approver with a policy decides EVERY call a ``call`` state applies, flagged or not, so the policy would
-    be shown ``memory_recall`` and ``memory_remember`` and a human would be asked to approve a recall. The
-    wrapper answers ``False`` to ``requires_approval`` for those two names only and passes every other call
-    on. They can never stand for a tool a model names: ``primitive_registry`` refuses a host tool of the same
-    name, and the tool a model selects is one of the closed list of the agent's own tools.
+    be shown ``memory_recall``, ``memory_remember`` and ``verify_answer`` and a human would be asked to approve a
+    recall or a verification. The wrapper answers ``False`` to ``requires_approval`` for those names only and passes
+    every other call on. They can never stand for a tool a model names: ``primitive_registry`` refuses a host tool of
+    the same name, and the tool a model selects is one of the closed list of the agent's own tools.
     """
-    names = frozenset(memory_primitives(envelope))
+    names = frozenset(step_primitives(envelope))
     if approver is None or not names:
         return approver
     return _AsksNothingOfThePrivateSteps(approver, names)
 
 
-def memory_result_keys(envelope: PatternEnvelope) -> frozenset[str]:
-    """The record key of the second memory state (a run output a caller may not seed), ``frozenset()`` for
-    a file that takes no store."""
-    return (
-        frozenset({REMEMBER_RESULT_KEY}) if memory_primitives(envelope) else frozenset()
+def step_result_keys(envelope: PatternEnvelope) -> frozenset[str]:
+    """The keys the private steps of a variant write for themselves (the record of ``remember``, and the record and
+    the verdict of ``verify``): run outputs a caller may not seed, ``frozenset()`` for a file with no such step."""
+    return frozenset(
+        ({REMEMBER_RESULT_KEY} if memory_primitives(envelope) else set())
+        | (
+            {VERIFY_RESULT_KEY, VERIFICATION_KEY}
+            if verify_primitives(envelope)
+            else set()
+        )
     )
 
 
@@ -626,10 +629,10 @@ def runs_tools(names: Sequence[str]) -> bool:
 
 
 def primitive_callables(envelope: PatternEnvelope) -> frozenset[str]:
-    """The ``callables=`` names the private primitives of the file read (the memory steps' included)."""
+    """The ``callables=`` names the private primitives of the file read (the steps of a variant included)."""
     return frozenset(
         key
-        for name in (*applied_primitives(envelope), *memory_primitives(envelope))
+        for name in (*applied_primitives(envelope), *step_primitives(envelope))
         for key in _PRIMITIVES[name].callables
     )
 
@@ -657,10 +660,10 @@ def primitive_registry(
     """A new registry of the private primitives of *agent*'s file (see the module text).
 
     *base* is the registry a file that applies its primitives beside the agent's tools hands to its ``API``
-    (default: the agent's own ``tools``); a run with the memory steps passes the one it already built
+    (default: the agent's own ``tools``); a run with the steps of a variant passes the one it already built
     (``ShownResults`` over the tools), so the tools keep what they showed.
     """
-    names = (*applied_primitives(agent.envelope), *memory_primitives(agent.envelope))
+    names = (*applied_primitives(agent.envelope), *step_primitives(agent.envelope))
     tools = agent.tools if base is None else base
     # the agent's own tools stay on the agent's registry (a live view: a cache or a retry keeps its
     # behaviour, a tool's flag is read where it runs); the primitives are registered beside them
@@ -706,10 +709,13 @@ def _keeping_error(body: _Body, scope: dict[str, Any]) -> _Body:
 
 
 def _record(
-    api: Any, conversation_id: str, names: Sequence[str]
+    api: Any,
+    conversation_id: str,
+    names: Sequence[str],
+    key: str = DEFAULT_CALL_RESULT_KEY,
 ) -> dict[str, Any] | None:
-    """The ``call_result`` record of a call of one of *names*, else ``None``."""
-    record = raw_context(api, conversation_id).get(DEFAULT_CALL_RESULT_KEY)
+    """The record under *key* (``call_result``) of a call of one of *names*, else ``None``."""
+    record = raw_context(api, conversation_id).get(key)
     return (
         record if isinstance(record, dict) and record.get("target") in names else None
     )
@@ -732,16 +738,19 @@ def failed_critical_call(
     )
 
 
-def drop_record_value(api: Any, conversation_id: str, names: Sequence[str]) -> None:
-    """Remove the returned value from the record of a private call (see the module text)."""
-    record = _record(api, conversation_id, names)
+def drop_record_value(
+    api: Any,
+    conversation_id: str,
+    names: Sequence[str],
+    key: str = DEFAULT_CALL_RESULT_KEY,
+) -> None:
+    """Remove the returned value from the record (under *key*) of a private call (see the module text)."""
+    record = _record(api, conversation_id, names, key)
     if record is None:
         return
     update: dict[str, Any] = {}
     if "value" in record:
-        update[DEFAULT_CALL_RESULT_KEY] = {
-            k: v for k, v in record.items() if k != "value"
-        }
+        update[key] = {k: v for k, v in record.items() if k != "value"}
     if RECORD_TOOL in names:
         batch = raw_context(api, conversation_id).get(DEFAULT_PARALLEL_RESULT_KEY)
         if isinstance(batch, dict) and "value" in batch:

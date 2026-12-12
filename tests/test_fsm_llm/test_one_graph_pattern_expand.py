@@ -392,9 +392,10 @@ _BUILTIN_DIGESTS = {
     # plan 791517ca step 9.2 (D-017): the observation and denial sentences of `react` and `reflexion` changed;
     # plan 86494fb1 step 8 (D-012): one `call` state for every tool;
     # plan 8c77cf9e step 6 (D-060): the `reflect` variant and its option (the template identity only);
-    # step 7: the `memory` variant (the template identity only)
+    # step 7: the `memory` variant (the template identity only);
+    # step 8: the `verify` and `memory_verify` variants (the template identity only)
     "react": (
-        "a24dd1cc0436a94334362c6f7a4a71e18e952e031e760d996a7e794cb53e29bc",
+        "44b9968adf0415fff0e8a57f63ebb2a415c5a13b64e1bc7dcd027e310b6ecd1c",
         "2f2079a77152fb18b8d07115516c26beaa5540160c72fd5b8f674d5dd2683caa",
     ),
     "reflexion": (
@@ -409,8 +410,9 @@ _BUILTIN_DIGESTS = {
         "023780e81ffd2612a480ce74e992d56c036967ceff9e6f8280f6bc1d75be583a",
         None,
     ),
+    # plan 8c77cf9e step 8: the preset binds no hook and names no handler
     "verified_react": (
-        "3a9d91fc65efc2741d54f5c63d0b42824d6befda6a99c8020df923af26b9ab15",
+        "0374822323eb1915a940406e0df8d61c5d3f537dad64effbaecec44f5c5aa191",
         None,
     ),
 }

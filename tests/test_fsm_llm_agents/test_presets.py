@@ -36,7 +36,7 @@ from fsm_llm.core.definitions.executable_preset import (
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import namespace_resolver
+from fsm_llm.engine.executables.namespaces import HANDLERS, namespace_resolver
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
@@ -366,17 +366,18 @@ class TestAFileThatDeclaresAnOptionNamedModel:
 
 
 class TestExtends:
-    def test_the_flat_document_is_the_base_with_the_preset_applied(self):
+    def test_the_flat_document_is_the_base_with_the_preset_applied(self, monkeypatch):
+        monkeypatch.setitem(HANDLERS._objects, "tests.after_note", lambda c, b: None)
         document = _preset(
             "mine",
             **_added(temperature="number"),
             options={"temperature": 0.2, "classification": True},
-            run={"hooks": [{"hook": "agents.verify_retry", "at": "after_run"}]},
+            run={"hooks": [{"hook": "tests.after_note", "at": "after_run"}]},
         )
         document.update(
             name="Mine",
             contract={"inputs": ["task", "extra"]},
-            requires={"handlers": ["agents.verify_retry"]},
+            requires={"handlers": ["tests.after_note"]},
         )
 
         envelope, report = _load(document)
@@ -398,7 +399,7 @@ class TestExtends:
         ]  # written: replaces the base's
         assert envelope.requires.handlers == [
             *react.requires.handlers,
-            "agents.verify_retry",
+            "tests.after_note",
         ]
         assert envelope.requires.executables == [
             "react"
@@ -410,7 +411,7 @@ class TestExtends:
             envelope.body.options["classification"] is True
         )  # a base option, overridden
         assert envelope.body.options["temperature"] == 0.2
-        assert [h.hook for h in envelope.body.run.hooks] == ["agents.verify_retry"]
+        assert [h.hook for h in envelope.body.run.hooks] == ["tests.after_note"]
         assert envelope.body.extends is None
 
     def test_the_flat_envelope_runs_as_any_pattern_and_its_identity_is_not_the_bases(

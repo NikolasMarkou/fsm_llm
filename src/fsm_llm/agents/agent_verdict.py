@@ -89,21 +89,7 @@ class AgentVerdict(OutcomeMixin):
                 "shipping its last answer."
             )
         status, reason = status_of_stop_reason(stop_reason.value)
-        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-012 (moved here from the deleted run drivers, plan f2de25c6 step
-        # 7.2): the redo stash leaves the result here, not in `_filter_context` (shared with adapt) and not via an
-        # internal prefix (prompts need it).
-        # DECISION plan-2026-12-09T152531-f2de25c6/D-052
-        # `outputs` is the PUBLIC context (D-006): an internal-prefixed entry (`_filter_context`) and a
-        # secret-looking one (`is_forbidden_context_entry`, the one rule: a credential a caller seeded under
-        # its own name, `api_key` or `db_password`) never leave the run, because `fsm-llm-run` prints `outputs`
-        # and a workflow step maps them into its context. `RunResult` has no rule of its own. Do NOT re-inline
-        # a name test here and do NOT drop this filter to widen `outputs`.
-        outputs = {
-            k: v
-            for k, v in self._filter_context(final_context).items()
-            if k not in RESULT_DROPPED_CONTEXT_KEYS
-            and not is_forbidden_context_entry(k, v)
-        }
+        outputs = self._public_outputs(final_context)
         return result.model_copy(
             update={
                 "status": status,
@@ -119,6 +105,25 @@ class AgentVerdict(OutcomeMixin):
                 },
             }
         )
+
+    def _public_outputs(self, context: Mapping[str, Any]) -> dict[str, Any]:
+        """The public context of a run (``RunResult.outputs``), a new dict; the verifier of the verify variant gets the
+        same view while the run is still open."""
+        # DECISION plan-2026-09-24T091842-c1d5bfbc/D-012 (moved here from the deleted run drivers, plan f2de25c6 step
+        # 7.2): the redo stash leaves the result here, not in `_filter_context` (shared with adapt) and not via an
+        # internal prefix (prompts need it).
+        # DECISION plan-2026-12-09T152531-f2de25c6/D-052
+        # `outputs` is the PUBLIC context (D-006): an internal-prefixed entry (`_filter_context`) and a
+        # secret-looking one (`is_forbidden_context_entry`, the one rule: a credential a caller seeded under
+        # its own name, `api_key` or `db_password`) never leave the run, because `fsm-llm-run` prints `outputs`
+        # and a workflow step maps them into its context. `RunResult` has no rule of its own. Do NOT re-inline
+        # a name test here and do NOT drop this filter to widen `outputs`.
+        return {
+            k: v
+            for k, v in self._filter_context(dict(context)).items()
+            if k not in RESULT_DROPPED_CONTEXT_KEYS
+            and not is_forbidden_context_entry(k, v)
+        }
 
     def _run_cut_off(self, api: API, conversation_id: str) -> dict[str, Any]:
         """The cut-off record the run is judged on: the last turn's, else the carried one of a

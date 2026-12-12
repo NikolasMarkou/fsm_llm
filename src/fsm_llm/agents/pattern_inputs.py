@@ -15,11 +15,12 @@ as a fresh dict (key order is the template's).
   ``approval`` variant, ``options`` are the caller's, ``output_schema`` the config's output model,
   ``context_keys`` the caller's prompt keys (names only, ``caller_prompt_keys``) and ``variables``
   the agent's own extra text variables, merged after the derived ones.
-- Four variants are derived, when the file declares them: ``without_tools`` for a run whose registry
+- Five variants are derived, when the file declares them: ``without_tools`` for a run whose registry
   is ``None`` or empty (a graph template that declares it is built so, with ``tools`` ``[]``; one
   that does not raises ``AgentError``), ``structured`` for a run with an ``output_schema``,
   ``reflect`` for a run with ``reflect_every_n`` (the setting, also the derived option of that name) and
-  ``memory`` for a file that takes a memory store (``auto_memory_steps.is_memory_file``).
+  ``memory`` for a file that takes a memory store (``auto_memory_steps.is_memory_file``) and ``verify`` for a file that
+  takes a verifier (``verify_steps.is_verify_file``).
 - Derived, filled for the names the envelope declares: the options ``context_keys`` (the file's lead
   keys, then the caller's), ``schema_field_names``, ``tool_intents`` (with the ``classification``
   variant), ``tool_targets`` (the tool names) and ``tools`` (a graph: ``pattern_tools.tool_options``); the text variables
@@ -98,6 +99,7 @@ from fsm_llm.agents.prompts import (
 )
 from fsm_llm.agents.self_consistency_steps import sample_temperatures
 from fsm_llm.agents.tools import has_tools
+from fsm_llm.agents.verify_steps import VERIFY_VARIANT, is_verify_file
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope
 from fsm_llm.core.definitions.executable_instance import instantiate_body
@@ -553,6 +555,8 @@ def pattern_fsm(
         variants.append(REFLECT_VARIANT)
     if is_memory_file(envelope):
         variants.append(MEMORY_VARIANT)
+    if is_verify_file(envelope):
+        variants.append(VERIFY_VARIANT)
     texts: dict[str, str] = {}
     for name, build in _TOOL_TEXTS.items():
         if name in envelope.variables:

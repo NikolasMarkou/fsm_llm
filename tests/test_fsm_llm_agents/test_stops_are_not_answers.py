@@ -5,7 +5,8 @@ clock, step ledger or ceiling) and ``failed/provider_error``. On the parent a st
 run's result after it never ran on a stop. Four consumers of the value took it for an answer:
 
 - ``agents.verify_retry`` (``verified_react``) ran the host verifier on it, retried with a fresh clock and
-  rewrote it to ``failed/verification_failed``;
+  rewrote it to ``failed/verification_failed``; the verify step is a state of the graph now (``test_verify_steps.py``),
+  so a stop ends the run before it and the rows below hold that a stop is neither judged nor rewritten;
 - ``agents.memory_remember`` (``auto_memory``) stored nothing when the run stopped (it stored the raw task only
   when the run raised); it is now a ``call`` state of the graph (``TestMemoryStoresNothingWhenARunStopsBeforeItConcludes``);
 - ``SwarmAgent`` and ``adapt_subtasks`` (through ``run_guards.ending_error_of``) read a ``max_iterations`` FORCED
@@ -17,8 +18,8 @@ stop); a forced stop has the ``stop_reason`` ``max_iterations`` and no ``budget`
 
 Plan 9ee64bbc step 5 (D-013, D-020) added a fourth kind of engine stop: a SUSPENSION. A run whose body stands still
 (it waits for a user message no run will send) is stopped by the run loop's dwell rule and returned as
-``aborted/needs_user_input`` with ``detail["suspended"]`` (where it spent its whole budget). ``run_stopped`` reads it
-as a stop (no verdict, no retry, no rewrite, the raw task remembered), and ``ending_error_of`` gives ``None``: it
+``aborted/needs_user_input`` with ``detail["suspended"]`` (where it spent its whole budget). It is a stop (no
+verdict, no retry, no rewrite, the raw task remembered), and ``ending_error_of`` gives ``None``: it
 ends only its own sub-run, so a swarm, an orchestrator round and ``adapt`` go on as for a failed sub-run. The rows
 of the three parents run a REAL stalled FSM-body executable (``_stalled_run``), so they fail on a tree that still
 spends the budget.
@@ -171,18 +172,16 @@ def _stalled_run() -> RunResult:
 
 
 class TestTheTwoPredicates:
-    """``is_forced_stop`` and ``run_stopped`` of ``run_guards``: the one rule the consumers share."""
+    """``is_forced_stop`` and ``ending_error_of`` of ``run_guards``: the one rule the consumers share."""
 
     @pytest.mark.parametrize(
         "result", [_spent(), _spent("seconds"), _cancel_value(), _outage()]
     )
     def test_the_engines_stops_are_stops(self, result: RunResult) -> None:
-        assert run_guards.run_stopped(result) is True
         assert run_guards.is_forced_stop(result) is False
 
     def test_a_forced_max_iterations_stop_is_an_answer_not_a_stop(self) -> None:
         assert run_guards.is_forced_stop(_forced()) is True
-        assert run_guards.run_stopped(_forced()) is False
         assert ending_error_of(_forced()) is None
 
     def test_a_stop_that_names_a_budget_is_a_stop_whatever_its_stop_reason(
@@ -194,33 +193,14 @@ class TestTheTwoPredicates:
             detail={"budget": "seconds", "limit": 1.0, "stop_reason": "max_iterations"},
         )
         assert run_guards.is_forced_stop(both) is False
-        assert run_guards.run_stopped(both) is True
         assert ending_error_of(both) is not None
-
-    def test_an_ordinary_verdict_is_no_stop(self, subtests) -> None:
-        for result in [
-            RunResult(status=Status.OK, answer="x"),
-            RunResult(status=Status.FAILED, detail={"stop_reason": "no_result"}),
-            RunResult(status=Status.FAILED, detail={"stop_reason": "stalled"}),
-        ]:
-            with subtests.test(result=result):
-                assert run_guards.run_stopped(result) is False
-
-    def test_a_shared_ledger_stop_is_a_stop(self) -> None:
-        result = RunResult(
-            status=Status.ABORTED,
-            reason=Reason.BUDGET_SPENT,
-            detail={"shared_budget": "steps"},
-        )
-        assert run_guards.run_stopped(result) is True
 
     def test_a_suspension_is_a_stop_that_ends_only_its_own_run(self, subtests) -> None:
         """Plan 9ee64bbc D-013: every suspension reason is a stop (red on the parent, where only the four
         engine stops were) and no run-ending error (the parent goes on). Kills: a reason left out of
-        ``_STOP_REASONS``, a suspension mapped to a ``BudgetExhaustedError``."""
+        ``SUSPENSION_REASONS``, a suspension mapped to a ``BudgetExhaustedError``."""
         for reason in sorted(SUSPENSION_REASONS):
             with subtests.test(reason=reason.value):
-                assert run_guards.run_stopped(_suspension(reason)) is True
                 assert run_guards.is_forced_stop(_suspension(reason)) is False
                 assert ending_error_of(_suspension(reason)) is None
 
@@ -231,7 +211,7 @@ class TestTheTwoPredicates:
             Reason.NEEDS_USER_INPUT,
         )
         assert stalled.detail["suspended"] is True and stalled.answer is None
-        assert run_guards.run_stopped(stalled) and ending_error_of(stalled) is None
+        assert ending_error_of(stalled) is None
 
 
 class TestVerifyRetryLeavesAStopAlone:
@@ -304,62 +284,6 @@ class TestVerifyRetryLeavesAStopAlone:
         result = agent.run(runs._TASK)
         assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
         assert verified == [] and ran == ["search"]
-
-    def test_a_provider_stop_is_returned_as_it_is(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        verified: list[str] = []
-        attempts: list[str] = []
-
-        async def attempt(
-            self: Any, task: str, initial_context: Any, scope: Any
-        ) -> Any:
-            attempts.append(task)
-            return _outage()
-
-        monkeypatch.setattr(Agent, "_arun_once", attempt)
-        result = self._agent(verified, ScriptedModel()).run(runs._TASK)
-        assert (result.status, result.reason) == (Status.FAILED, Reason.PROVIDER_ERROR)
-        assert verified == [] and len(attempts) == 1
-
-    def test_a_suspended_run_is_returned_as_it_is(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Plan 9ee64bbc step 5: a run that stood still has no answer to verify. Red on the parent (the
-        verifier ran on it, a retry started, the result was rewritten). Kills: ``needs_user_input`` left out
-        of ``_STOP_REASONS``."""
-        verified: list[str] = []
-        attempts: list[str] = []
-
-        async def attempt(
-            self: Any, task: str, initial_context: Any, scope: Any
-        ) -> Any:
-            attempts.append(task)
-            return _suspension()
-
-        monkeypatch.setattr(Agent, "_arun_once", attempt)
-        result = self._agent(verified, ScriptedModel()).run(runs._TASK)
-        assert (result.status, result.reason) == (
-            Status.ABORTED,
-            Reason.NEEDS_USER_INPUT,
-        )
-        assert result.detail == _suspension().detail
-        assert verified == [] and len(attempts) == 1
-
-    def test_a_forced_stop_ships_an_answer_and_the_verifier_still_judges_it(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        verified: list[str] = []
-
-        async def attempt(
-            self: Any, task: str, initial_context: Any, scope: Any
-        ) -> Any:
-            return _forced()
-
-        monkeypatch.setattr(Agent, "_arun_once", attempt)
-        result = self._agent(verified, ScriptedModel()).run(runs._TASK)
-        assert verified == ["partial", "partial"]  # an attempt and its one retry
-        assert result.detail["stop_reason"] == "verification_failed"
 
 
 class _Memory:
@@ -615,7 +539,7 @@ class TestOrchestratorStopsDelegatingWhenAWorkerStops:
             max_iterations=3,
         ).run(runs._TASK)
         assert started == ["a", "b", "c"]
-        assert not run_guards.run_stopped(result)
+        assert ending_error_of(result) is None
 
     def test_a_real_agent_worker_with_a_set_token_stops_the_round(self) -> None:
         started: list[str] = []

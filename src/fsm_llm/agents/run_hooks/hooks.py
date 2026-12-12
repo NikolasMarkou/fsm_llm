@@ -1,9 +1,9 @@
-"""The run hooks of the pattern files: for the react presets, verify-and-retry.
+"""The run hooks of the pattern files: none is shipped.
 
 A hook is a FACTORY registered here, at import, in the ``HANDLERS`` namespace of
 ``fsm_llm.engine.executables.namespaces`` under ``agents.<name>`` and bound under ``run.hooks`` of a
 pattern file; ``agents.agent.Agent`` calls it at its position (``drive``). ``HOOKS`` is the
-table, ``RETRY_HOOKS`` the names that can return a ``Retry`` and ``register_hooks()`` the (idempotent) registration. Interface
+table and ``register_hooks()`` the (idempotent) registration. Interface
 contract (the shape by ``at``):
 
 - ``before_run``: ``factory(ctx, binding) -> Callable[[str], str]``, built once per ``run`` from a
@@ -22,108 +22,14 @@ contract (the shape by ``at``):
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable
+from typing import Any
 
-from fsm_llm.agents.constants import StopReason
-from fsm_llm.agents.run_guards import run_stopped
-from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.engine.executables.namespaces import HANDLERS
-from fsm_llm.logging import logger
-
-from .seam import RUN_ATTEMPT, RUN_RESULT, HookContext, Retry
-
-if TYPE_CHECKING:
-    from fsm_llm.core.definitions.executable_pattern import HookBinding
-
-#: Option default of the hook: the default of the constructor the preset replaced.
-DEFAULT_MAX_VERIFY_RETRIES = 1
-
-
-def result_view(result: Any) -> tuple[str, Mapping[str, Any]]:
-    """``(answer, public context)`` of the ``RunResult`` of a run (``outputs``). Never raises."""
-    return result.answer or "", result.outputs
-
-
-def _verdict(fn: Callable[..., Any], result: Any) -> tuple[bool, str]:
-    """``(ok, feedback)`` of the caller's verifier over a result."""
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-011: a raising verifier
-    # is a rejection (fail closed). Do NOT treat it as a pass: a verifier
-    # that crashes on a malformed answer would ship exactly that answer as
-    # verified.
-    try:
-        verdict = fn(*result_view(result))
-    except Exception as e:
-        logger.warning(f"verification_fn raised, treating as rejection: {e}")
-        return False, f"the verifier raised an error: {e}"
-    if isinstance(verdict, dict):
-        ok = bool(verdict.get("ok", verdict.get("passed", False)))
-        return ok, str(verdict.get("feedback", ""))
-    return bool(verdict), ""
-
-
-def verify_retry(
-    ctx: HookContext, binding: HookBinding | None = None
-) -> Callable[[], Retry | None]:
-    """``agents.verify_retry`` (``at: after_run``): check the answer with ``config.verification_fn``.
-
-    A rejected attempt is retried with the verifier's feedback folded into the task, up to the
-    option ``max_verify_retries`` extra attempts; the last answer still rejected ships with
-    ``stop_reason="verification_failed"``. With no verifier it accepts.
-    """
-    fn = getattr(ctx.config, "verification_fn", None)
-    limit = ctx.options.get("max_verify_retries", DEFAULT_MAX_VERIFY_RETRIES)
-
-    def check() -> Retry | None:
-        result = ctx.scope.get(RUN_RESULT)
-        if fn is None or result is None:
-            return None
-        # DECISION plan-2026-12-09T152531-f2de25c6/D-051
-        # A run the engine STOPPED (a cancel, a spent clock or ledger, a provider failure) has no answer: it is
-        # returned as it is, never shown to the verifier, never retried (a retry starts with a full new clock
-        # and step ceiling) and never rewritten to `verification_failed`. Do NOT drop this test when the hook
-        # reads the result, and do NOT read a `max_iterations` forced stop as a stop (`run_stopped`: it ships
-        # an answer and the verifier judges it).
-        if run_stopped(result):
-            return None
-        ok, feedback = _verdict(fn, result)
-        if ok:
-            return None
-        attempt = ctx.scope[RUN_ATTEMPT]
-        logger.info(
-            f"Verification rejected attempt {attempt + 1}/{limit + 1}: {feedback}"
-        )
-        if attempt < limit:
-            return Retry(
-                f"[A previous answer was rejected by verification: {feedback}\n"
-                "Produce a corrected answer that addresses this.]"
-            )
-        # REACT-04: the last answer still ships, but it is not verified.
-        # ``model_copy`` does not validate, so the derived pair is set here.
-        status, reason = status_of_stop_reason(StopReason.VERIFICATION_FAILED)
-        # the stop reason is a key of the ``detail`` of a ``RunResult``
-        stop = StopReason.VERIFICATION_FAILED.value
-        update: dict[str, Any] = {
-            "status": status,
-            "reason": reason,
-            "detail": {**result.detail, "stop_reason": stop},
-        }
-        ctx.scope[RUN_RESULT] = result.model_copy(update=update)
-        return None
-
-    return check
-
 
 #: ``(registered name, factory)`` of every hook, each function once (a ``NameRegistry``
 #: refuses one function under two names).
-HOOKS: tuple[tuple[str, Callable[..., Callable[..., Any]]], ...] = (
-    ("agents.verify_retry", verify_retry),
-)
-
-#: The hooks that can return a ``Retry`` (D-035 of plan a555dcfe): a retry needs the finished result of
-#: a run, which a stream does not have, so a file that binds one of them streams through ``run`` (the
-#: answer once). A hook that builds a ``Retry`` joins this set (a test scans ``run_hooks/`` for the call).
-RETRY_HOOKS: frozenset[str] = frozenset({"agents.verify_retry"})
+HOOKS: tuple[tuple[str, Callable[..., Callable[..., Any]]], ...] = ()
 
 
 def register_hooks() -> None:

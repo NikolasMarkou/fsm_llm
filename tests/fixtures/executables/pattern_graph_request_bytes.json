@@ -2366,37 +2366,22 @@
    {
     "call": "extract_field",
     "label": "field:tool_name",
-    "sha256": "bedd8ce5dbddc667dd6ed6206540e852ef4bf8132d8aee9246c2032844ae5027"
+    "sha256": "02268a6471636708f0c370837bd2a7753c620911b534108d2a79d462bd6b0503"
    },
    {
     "call": "extract_field",
     "label": "field:tool_input",
-    "sha256": "1988f0cdc87e1bba8a24d8e0a1fa594618cc1e1eae276e2b8173f7d5742e300f"
+    "sha256": "6b06aa75c97abb3c86882dc241c8f64ef9f57029f956e4465c995b5608c365cd"
    },
    {
     "call": "extract_field",
     "label": "field:should_terminate",
-    "sha256": "53a815815a36938e754ec4992d879af17fd2f4bcd74036e506a809ffdf5bf79e"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_name",
-    "sha256": "471d9ec5978ca8e458e318839757cb46b0a251a0ef61ec04fdc491c949d14e11"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_input",
-    "sha256": "3baeac1cc81ad0b78ff33f350fd16e47fffb794627629e5d4d207222b072fce5"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:should_terminate",
-    "sha256": "f90ffda9616123505018587cfa6bf58dce84e32ca3066c1f850912e08bb37c87"
+    "sha256": "e59305ad32721b08fddc3d9d3ccccf21ac4dca92fff12dd7cdbaa0a05f12f188"
    },
    {
     "call": "generate_response",
     "label": "reply",
-    "sha256": "4cc705240542c6b63c389b4b485e4b01946b83becd7327802d9b7e483a10b5c0"
+    "sha256": "1d952720e7ba25b4e41ba6d3335789347925344972075d40122241a18c341d59"
    }
   ]
  },
@@ -2453,37 +2438,22 @@
    {
     "call": "extract_field",
     "label": "field:tool_name",
-    "sha256": "bedd8ce5dbddc667dd6ed6206540e852ef4bf8132d8aee9246c2032844ae5027"
+    "sha256": "02268a6471636708f0c370837bd2a7753c620911b534108d2a79d462bd6b0503"
    },
    {
     "call": "extract_field",
     "label": "field:tool_input",
-    "sha256": "1988f0cdc87e1bba8a24d8e0a1fa594618cc1e1eae276e2b8173f7d5742e300f"
+    "sha256": "6b06aa75c97abb3c86882dc241c8f64ef9f57029f956e4465c995b5608c365cd"
    },
    {
     "call": "extract_field",
     "label": "field:should_terminate",
-    "sha256": "53a815815a36938e754ec4992d879af17fd2f4bcd74036e506a809ffdf5bf79e"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_name",
-    "sha256": "471d9ec5978ca8e458e318839757cb46b0a251a0ef61ec04fdc491c949d14e11"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:tool_input",
-    "sha256": "3baeac1cc81ad0b78ff33f350fd16e47fffb794627629e5d4d207222b072fce5"
-   },
-   {
-    "call": "extract_field",
-    "label": "field:should_terminate",
-    "sha256": "f90ffda9616123505018587cfa6bf58dce84e32ca3066c1f850912e08bb37c87"
+    "sha256": "e59305ad32721b08fddc3d9d3ccccf21ac4dca92fff12dd7cdbaa0a05f12f188"
    },
    {
     "call": "generate_response",
     "label": "reply",
-    "sha256": "4cc705240542c6b63c389b4b485e4b01946b83becd7327802d9b7e483a10b5c0"
+    "sha256": "1d952720e7ba25b4e41ba6d3335789347925344972075d40122241a18c341d59"
    }
   ]
  },

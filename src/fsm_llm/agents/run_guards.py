@@ -12,7 +12,7 @@ from typing import Any
 from fsm_llm.agents.constants import StopReason
 from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
-from fsm_llm.core.codes import SUSPENSION_REASONS, Reason, Status
+from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.logging import logger
@@ -63,19 +63,6 @@ def run_evaluation_fn(
         )
     return result
 
-
-#: The reasons the engine ends a run with when it stopped it (``FsmInstance.arun``): the run has no verdict.
-#: A suspension (``SUSPENSION_REASONS``: a run that stood still and needs input it cannot get) is one too
-#: (plan 9ee64bbc D-013, D-020): it has no answer, so it is never judged, retried or rewritten.
-_STOP_REASONS = frozenset(
-    {
-        Reason.CANCELLED,
-        Reason.BUDGET_SPENT,
-        Reason.PROVIDER_ERROR,
-        Reason.PROMPT_TOO_LARGE,
-        *SUSPENSION_REASONS,
-    }
-)
 
 # Errors that end a whole run even when a sub-agent raises them inside a handler (a cancelled
 # context included: D-008 of plan 7efd5cb4).
@@ -140,14 +127,6 @@ def is_forced_stop(result: RunResult) -> bool:
         and "shared_budget" not in detail
         and detail.get("stop_reason") == StopReason.MAX_ITERATIONS.value
     )
-
-
-def run_stopped(result: RunResult) -> bool:
-    """True when the engine STOPPED the run (a set cancel token, a spent step ledger or clock, a provider
-    failure, a suspension such as ``aborted/needs_user_input``) instead of the pattern reaching a verdict: *result* is then no answer, so a consumer that judges,
-    retries or rewrites answers must leave it as it is. A ``max_iterations`` forced stop is a verdict (see
-    ``is_forced_stop``), not a stop. Never raises."""
-    return result.reason in _STOP_REASONS and not is_forced_stop(result)
 
 
 def ending_error_of(result: RunResult) -> Exception | None:

@@ -1028,6 +1028,7 @@
     "fsm_llm.agents.summarization",
     "fsm_llm.agents.swarm",
     "fsm_llm.agents.tool_registries",
+    "fsm_llm.agents.verify_steps",
     "fsm_llm.aio",
     "fsm_llm.cli_support",
     "fsm_llm.constants",

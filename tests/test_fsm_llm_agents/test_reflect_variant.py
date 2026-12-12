@@ -206,7 +206,7 @@ class TestInARun:
     def test_the_hook_is_gone(self) -> None:
         assert "agents.periodic_reflection" not in HANDLERS
         body = pf.load_envelope("verified_react").body
-        assert [h.hook for h in body.run.hooks] == ["agents.verify_retry"]
+        assert body.run.hooks == []
 
 
 #: sha256 of the normalised request (``runs.normalise``) the hook wrote the note into, taken from the tree

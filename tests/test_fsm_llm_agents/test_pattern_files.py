@@ -148,6 +148,8 @@ class TestWhatTheReactFileSays:
             "structured",
             "reflect",
             "memory",
+            "verify",
+            "memory_verify",
         ]
         assert "classification" in document["body"]["options_schema"]["properties"]
         # the reflect variant is derived from the setting of the period, never selected by an option of its name

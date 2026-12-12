@@ -137,6 +137,10 @@ class ContextKeys(metaclass=MirroredConstants):
     # The record of the ``remember`` call state of the memory variant of ``react`` (a stash, see
     # RESULT_DROPPED_CONTEXT_KEYS).
     REMEMBER_RESULT = "remember_result"
+    # The record and the verdict of the ``verify`` call state of the verify variant of ``react`` (stashes, see
+    # RESULT_DROPPED_CONTEXT_KEYS).
+    VERIFY_RESULT = "verify_result"
+    VERIFICATION = "verification"
 
     # Maker-Checker
     QUALITY_SCORE = "quality_score"

@@ -36,7 +36,7 @@ Interface contract:
   ``chain`` of ``prompt_chain``, ``worker_factory`` of ``orchestrator``, ``num_samples`` and
   ``aggregation_fn`` of ``self_consistency``, ``memory`` (a new ``SemanticMemoryStore`` when none is given)
   and ``enable_respond`` of a file that binds the memory hooks, ``system_policy`` of ``native_fc``);
-  ``verification_fn`` is read by the hook ``agents.verify_retry``, ``reflect_every_n`` selects the ``reflect``
+  ``verification_fn`` is read by the ``verify`` state of a file that takes a verifier (``verify_steps``), ``reflect_every_n`` selects the ``reflect``
   variant of a file that has one (the ``react`` family: a reflection note every that many think turns),
   ``force_final_tool`` by ``native_fc`` alone, ``seed`` is a setting of the
   interface ``Agent`` builds (refused beside ``llm_interface=``) and ``auto_summarize_after`` registers the
@@ -120,9 +120,9 @@ from fsm_llm.agents.pattern_primitives import (
     CHECK_TOOL,
     applied_primitives,
     last_reply,
-    memory_primitives,
     plan_step_ceiling,
     runs_tools,
+    step_primitives,
 )
 from fsm_llm.agents.reasoning_tool import ReasonToolMixin
 from fsm_llm.agents.run_guards import run_holder, stopped_result
@@ -134,7 +134,13 @@ from fsm_llm.agents.run_hooks.drive import (
     open_scope,
     run_after,
 )
-from fsm_llm.agents.run_hooks.seam import RUN_REPLY, RUN_RESULT, HookContext, Retry
+from fsm_llm.agents.run_hooks.seam import (
+    RUN_OUTPUTS,
+    RUN_REPLY,
+    RUN_RESULT,
+    HookContext,
+    Retry,
+)
 from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.agents.tools import refuse_execute_without_gated
 from fsm_llm.aio import run_sync
@@ -418,9 +424,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         """``self``, or for a file with a private primitive a shallow copy that holds this attempt's *scope*
         (the task, the caller's ``initial_context``, the instant the clock runs out, and where a primitive
         keeps the error that ends the run): a copy per run, so a shared agent races nothing."""
-        if not applied_primitives(self.envelope) and not memory_primitives(
-            self.envelope
-        ):
+        if not applied_primitives(self.envelope) and not step_primitives(self.envelope):
             return self
         attempt = copy.copy(self)
         attempt._scope = scope
@@ -454,6 +458,11 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             return None
         error = run_holder(self._scope).error
         return None if error is None else stopped_result(error, run)
+
+    def _outputs_so_far(self, api: API) -> dict[str, Any]:
+        """The public context of the run so far (what ``RunResult.outputs`` would hold), ``{}`` with no one conversation."""
+        ids = api.list_active_conversations()
+        return self._public_outputs(api.get_data(ids[0])) if len(ids) == 1 else {}
 
     def _step_ceiling(self, iterations: int) -> int:
         """The core step ceiling: the plan rule for a file that applies ``CHECK_TOOL``, the native rule for
@@ -609,9 +618,11 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
 
         def setup(api: API) -> Callable[[str, int], None]:
             holder["api"] = api
-            if self._scope is not None and memory_primitives(envelope):
-                # `memory_remember` reads the last reply of the run, and nothing else of the conversation
+            if self._scope is not None and step_primitives(envelope):
+                # `memory_remember` and `verify_answer` read the last reply of the run, and the verifier the public
+                # context so far: readers, never the conversation itself
                 self._scope[RUN_REPLY] = partial(last_reply, api)
+                self._scope[RUN_OUTPUTS] = partial(self._outputs_so_far, api)
             for handler in self._api_kwargs.get("handlers", ()):
                 api.register_handler(handler)
             self._register_lifecycle_handlers(api, agent_type)

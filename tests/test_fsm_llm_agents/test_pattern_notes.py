@@ -1,8 +1,7 @@
 """The notes of the Phase P1 review (plan a555dcfe, step 28.4, D-035).
 
-(a) a file that requires tools built with none is an ``AgentError``, not a ``TypeError``; (b) a stream
-of a file that binds a hook that can ask for a retry goes through ``run``, so it never ships an
-unverified answer; (c) the writer an ``on_iteration`` hook gets refuses a secret-looking entry as well
+(a) a file that requires tools built with none is an ``AgentError``, not a ``TypeError``; (b) a run of
+a file that takes a verifier never ships an unverified answer; (c) the writer an ``on_iteration`` hook gets refuses a secret-looking entry as well
 as an internal-prefixed key; (e) an option named like an ``AgentSettings`` field a file may not set
 (``instructions``, ``force_final_tool``, ...) is refused, so no option puts text into the prompt;
 (f) the ``--info`` text of ``python -m fsm_llm.agents`` states no count.
@@ -10,17 +9,14 @@ as an internal-prefixed key; (e) an option named like an ``AgentSettings`` field
 
 from __future__ import annotations
 
-import ast
 import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-from fsm_llm.agents import Agent, create_agent, run_hooks
+from fsm_llm.agents import Agent, create_agent
 from fsm_llm.agents import __main__ as agents_main
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.run_hooks import hooks as lib
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import PatternEnvelope, parse_executable
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -76,9 +72,9 @@ class TestAFileThatRequiresToolsBuiltWithNone:
             )
 
 
-class TestARunThroughARetryHook:
-    """The stream of an agent is gone (plan f2de25c6 D-007: a host drives ``API.run_until_terminal_stream``);
-    the one row that held a property of the retry hook runs on ``run``."""
+class TestARunThroughTheVerifyStep:
+    """The stream of an agent is gone (a host drives ``API.run_until_terminal_stream``); the one row that held a
+    property of the verify and retry runs on ``run``."""
 
     def _agent(self, calls: list[str], model: Any) -> Any:
         registry = _registry(_preset("user.strict", "verified_react"))
@@ -106,25 +102,6 @@ class TestARunThroughARetryHook:
         assert type(agent) is Agent
         assert result.answer
         assert len(calls) == 2  # the first attempt and the one retry of the preset
-
-    def test_the_hook_table_names_the_hooks_that_can_retry(self):
-        assert lib.RETRY_HOOKS == {"agents.verify_retry"}
-        assert lib.RETRY_HOOKS <= {name for name, _ in lib.HOOKS}
-
-    def test_no_other_hook_module_builds_a_retry(self):
-        """A hook that can return a ``Retry`` must be named in ``RETRY_HOOKS``."""
-        root = Path(run_hooks.__file__).parent
-        makers = set()
-        for path in sorted(root.glob("*.py")):
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            if any(
-                isinstance(n, ast.Call)
-                and isinstance(n.func, ast.Name)
-                and n.func.id == "Retry"
-                for n in ast.walk(tree)
-            ):
-                makers.add(path.stem)
-        assert makers == {"hooks"}
 
 
 class _Api:

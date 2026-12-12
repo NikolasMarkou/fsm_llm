@@ -403,6 +403,14 @@ class OutcomeMixin:
         # (EvalOpt, MakerChecker) report forced only on the judge handler's
         # recorded override. Do NOT read their bare limiter flag here: a
         # genuine pass on the limiter's round read as forced_pass.
+        # A run whose answer no verification retry made acceptable records `verification_failed` (the terminal state
+        # `failed_verification` of the verify variant). Like `no_result` below it is no forced stop (no warning, no
+        # limiter reads it), but it outranks one: the answer was judged and shipped rejected, whatever budget was left.
+        if (
+            final_context.get(ContextKeys.FORCED_STOP_REASON)
+            == StopReason.VERIFICATION_FAILED
+        ):
+            return False, StopReason.VERIFICATION_FAILED
         forced = OutcomeMixin._forced_stop_reason(final_context, judged=judged)
         if forced is not None:
             return False, forced

@@ -106,15 +106,17 @@ from fsm_llm.agents.pattern_primitives import (
     applied_primitives,
     drop_record_value,
     failed_critical_call,
-    memory_primitives,
-    memory_result_keys,
     primitive_callables,
     primitive_registry,
     primitive_writes,
+    step_primitives,
+    step_result_keys,
+    verify_primitives,
     with_private_steps_unasked,
 )
 from fsm_llm.agents.pattern_tools import ShownResults, records_results
 from fsm_llm.agents.tools import has_tools
+from fsm_llm.agents.verify_steps import VERIFY_RESULT_KEY
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
     DEFAULT_CALL_RESULT_KEY,
@@ -228,8 +230,8 @@ def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
             if getattr(roles, "tools", None) is agent.tools:
                 out["roles"] = catalog = copy.copy(roles)
                 cast(Any, catalog).tools = shown
-        if memory_primitives(agent.envelope):
-            # the two memory steps beside the tools the run already shows, in one registry of the API
+        if step_primitives(agent.envelope):
+            # the steps of a variant (memory, verify) beside the tools the run already shows, in one registry of the API
             before = out["tools"]
             out["tools"] = overlay = primitive_registry(
                 agent,
@@ -349,7 +351,7 @@ def graph_run_output_keys(envelope: PatternEnvelope) -> frozenset[str]:
             DEFAULT_PARALLEL_RESULT_KEY,
             CARRIED_CUT_OFF,
             *primitive_writes(envelope),
-            *memory_result_keys(envelope),
+            *step_result_keys(envelope),
         }
     )
 
@@ -434,7 +436,8 @@ def graph_upkeep(
     here). The hook holds the per-conversation keepers it makes and nothing else.
     """
     records = records_results(envelope)
-    primitives = (*applied_primitives(envelope), *memory_primitives(envelope))
+    primitives = (*applied_primitives(envelope), *step_primitives(envelope))
+    verifies = verify_primitives(envelope)
     gates = GATE_CALLABLES in wrapped_callables(envelope)
     keepers: dict[str, Callable[[], None]] = {}
 
@@ -448,6 +451,9 @@ def graph_upkeep(
         failed = None
         if primitives:
             drop_record_value(api, conversation_id, primitives)
+            if verifies:
+                # the verdict is in `verification`; the record would show the task a second time
+                drop_record_value(api, conversation_id, verifies, key=VERIFY_RESULT_KEY)
             failed = failed_critical_call(api, conversation_id, primitives, scope)
         if gates:
             keep_gate_turn(api, conversation_id)

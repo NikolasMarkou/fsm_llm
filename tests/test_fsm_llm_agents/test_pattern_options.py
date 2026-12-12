@@ -21,7 +21,7 @@ from fsm_llm.agents.auto_memory_steps import (
     DEFAULT_RECALL_MIN_SCORE,
 )
 from fsm_llm.agents.constants import Defaults
-from fsm_llm.agents.run_hooks import hooks
+from fsm_llm.agents.verify_steps import DEFAULT_MAX_VERIFY_RETRIES
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
@@ -145,7 +145,7 @@ class TestTheDefaultsEqualTheOldPythonConstants:
             ("maker_checker", "quality_threshold", 0.7),
             ("debate", "max_rounds", 3),
             ("evaluator_optimizer", "max_refinements", 3),
-            ("verified_react", "max_verify_retries", hooks.DEFAULT_MAX_VERIFY_RETRIES),
+            ("verified_react", "max_verify_retries", DEFAULT_MAX_VERIFY_RETRIES),
             ("auto_memory", "recall_k", DEFAULT_RECALL_K),
             ("auto_memory", "recall_min_score", DEFAULT_RECALL_MIN_SCORE),
         ]:
