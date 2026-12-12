@@ -553,4 +553,23 @@ Quick reference for all evaluation runs. The raw run directories (`scorecard.md`
 
 ---
 
+### Run 012 -- 2026-12-12 (the One Graph slice, after the hook ports and envelope 2.0, against Run 011)
+
+- **Model**: `ollama_chat/frob/ternary-bonsai-2.5` | **Commit**: `961d616d` | **Workers**: 1 | **Timeout**: 120 s default (a per-example table raises some) | **Wall time**: 4033.8 s
+- **Health Score**: 386/412 = 93.7% (Run 011 on the parent `6a77a5a8`: 382/412 = 92.7%). Distribution 91 x 4, 10 x 2, 2 x 1. No category scored below Run 011. N=1, so a one-example difference is noise.
+
+| Category | Run 011 | Run 012 |
+|---|---|---|
+| basic | 100.0% | 100.0% |
+| classification | 90.0% | 90.0% |
+| intermediate | 83.3% | 83.3% |
+| advanced | 97.1% | 97.1% |
+| agents | 87.8% | 89.8% |
+| workflows | 100.0% | 100.0% |
+| reasoning | 100.0% | 100.0% |
+| meta | 100.0% | 100.0% |
+
+- **Changed examples**: `agents/hierarchical_orchestrator` 2 -> 4 and `agents/investment_portfolio` 2 -> 4. No example scored lower.
+- **Live smokes** (same scripts as Run 011): `verified_react` with a tool that raises and a verifier that rejects once: ok, answered, verifier ran twice, 14 model calls (Run 011: 17; a retry now keeps the conversation, so the tool is not asked again). `auto_memory` twice on one store: the second run recalls, 7 and 7 calls as before. `rewoo`: ok, evidence, 2 calls as before.
+
 _New evaluation runs should be appended above this line._
