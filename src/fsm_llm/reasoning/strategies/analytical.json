@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "strategy",
+  "schema_version": "2.0",
   "id": "reasoning.analytical",
   "name": "analytical",
   "description": "Breaking down complex problems into components",
@@ -10,9 +10,7 @@
     ],
     "outputs": []
   },
-  "requires": {
-    "handlers": []
-  },
+  "requires": {},
   "capabilities": [
     "strategy"
   ],

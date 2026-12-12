@@ -14,7 +14,7 @@ from fsm_llm.core.loaders import read_json_object
 from fsm_llm.logging import enable_library_logging, logger, setup_cli_logging
 
 from .result import FSMValidationResult
-from .upgrade import upgrade_fsm_file
+from .upgrade import upgrade_executable_file, upgrade_fsm_file
 from .validator import validate_fsm_from_file
 
 
@@ -39,24 +39,21 @@ def _validate_executable(
 
     The loader is imported here, not at module top: ``fsm_llm.core.verify.executable`` stays
     out of ``sys.modules`` for an FSM file (the laziness pin). No resolver is given, so names
-    are not resolved. ``--upgrade`` never applies: an executable carries its own
-    ``schema_version`` and no file is rewritten.
+    are not resolved. The report is that of the document as envelope 2.0 (the loader converts a
+    1.x one first, its refusals are ``[schema]`` lines), so it is also the report of what
+    ``--upgrade`` writes.
     """
     from .executable import load_executable
 
-    refused = upgrade
-    if upgrade:
-        logger.warning(
-            f"Not upgrading '{path}': an executable document is never rewritten "
-            "(--upgrade rewrites an older FSM definition file only)"
-        )
     # DECISION plan-2026-11-28T175224-276ef57a/D-068
     # This command has no registry, so a preset's base is never loaded here: it asks for one INFO
     # line, not the "base cannot be found" error that `fsm-llm-meta --type agent` files would get
     # (and that would print as an ERROR record before a valid verdict). Do NOT downgrade the error
     # afterwards, do NOT give `load_executable` a default that skips the base (a model-origin preset
     # must not pass V7 unchecked) and do NOT import the agents package here.
-    return load_executable(data, base_unavailable=True)[1], refused
+    report = load_executable(data, base_unavailable=True)[1]
+    refused = upgrade and upgrade_executable_file(path).refusal is not None
+    return report, refused
 
 
 def main(fsm_path, upgrade: bool = False):
@@ -134,10 +131,10 @@ def main_cli():
             "Validate the file (the report is that of the file as handed in), "
             "then rewrite it in place to the current "
             f"definition version ({SCHEMA_VERSION_DEFAULT}) when it is an FSM "
-            f"declaring {SCHEMA_VERSION_OLDEST} up to the current one. "
+            f"declaring {SCHEMA_VERSION_OLDEST} up to the current one, or convert "
+            "it to envelope 2.0 when it is a 1.x executable document. "
             "Never downgrades or touches another version (an omitted version is "
-            "left omitted); exits 1 when the upgrade was refused or failed (an "
-            "executable document is never rewritten, so --upgrade on one exits 1)"
+            "left omitted); exits 1 when the upgrade was refused or failed"
         ),
     )
     args = parser.parse_args()

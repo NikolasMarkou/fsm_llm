@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "pattern",
+  "schema_version": "2.0",
   "id": "rewoo",
   "name": "rewoo",
   "description": "REWOO agent: plans every tool call upfront, runs them with no model call and answers from the evidence",
@@ -314,8 +314,7 @@
       "context_keys": [],
       "max_iterations": 10
     },
-    "run": {
-      "agent_type": "rewoo",
+    "agent": {
       "evidence_keys": [
         "evidence_status"
       ],

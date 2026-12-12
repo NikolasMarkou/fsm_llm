@@ -1,8 +1,9 @@
 """``convert_envelope``: a 1.x executable document to envelope 2.0, as a pure function.
 
 A conversion moves only what 2.0 moved and never rewrites ``body.fsm``; what 2.0 cannot say
-with the same meaning is one refusal line per name. The shipped documents are read as they
-are written today (format 1.x).
+with the same meaning is one refusal line per name. The shipped documents are read in the
+format 1.x they had before they were restamped (``tests/fixtures/envelope_1x``), and each
+restamped file is held to be the converter's output with the same template identity.
 """
 
 from __future__ import annotations
@@ -17,17 +18,31 @@ import pytest
 from fsm_llm.core.definitions.executable import (
     ExecutableDocumentError,
     adapter_label,
+    parse_executable,
 )
+from fsm_llm.core.definitions.executable_instance import identity_of
 from fsm_llm.core.verify.upgrade import convert_envelope, is_envelope_1x
 from tests import executables_corpus as corpus
 
-_SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
+_ROOT = Path(__file__).resolve().parents[2]
 _SHIPPED = sorted(
-    path
+    path.relative_to(_ROOT).as_posix()
     for folder in ("agents/patterns", "reasoning/strategies", "monitor/workflows")
-    for path in (_SRC / folder).glob("*.json")
+    for path in (_ROOT / "src" / "fsm_llm" / folder).glob("*.json")
 )
-_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "design"
+_FROZEN = Path(__file__).resolve().parents[1] / "fixtures" / "envelope_1x"
+
+
+def _frozen(group: str) -> dict[str, dict[str, Any]]:
+    """repository path -> the document as format 1.x wrote it."""
+    return json.loads((_FROZEN / f"{group}.json").read_text(encoding="utf-8"))
+
+
+_SHIPPED_1X = {
+    path: document
+    for group in ("patterns", "strategies", "workflows")
+    for path, document in _frozen(group).items()
+}
 #: The retired leaf: ``$`` plus the word, spelled apart so a grep for it finds no user
 _RETIRED = "$" + "hole"
 _EXPRESSION = '{"$": {"var": "options.%s"}}'
@@ -76,6 +91,7 @@ def _checked(document: dict[str, Any]) -> dict[str, Any]:
     assert json.dumps(document) == before
     assert json.dumps(convert_envelope(document)) == json.dumps(converted)
     assert "kind" not in converted and converted["schema_version"] == "2.0"
+    assert list(converted)[:2] == ["schema", "schema_version"]
     assert not is_envelope_1x(converted)
     assert json.dumps(converted["body"].get("fsm")) == json.dumps(
         document["body"].get("fsm")
@@ -102,16 +118,35 @@ def _check_real(document: dict[str, Any]) -> None:
 
 
 class TestTheDocumentsOfTheRepository:
-    def test_every_shipped_document_is_read(self):
+    def test_every_shipped_document_has_its_1x_form(self):
         assert len(_SHIPPED) == 31
+        assert sorted(_SHIPPED_1X) == _SHIPPED
 
-    @pytest.mark.parametrize("path", _SHIPPED, ids=lambda p: p.stem)
+    @pytest.mark.parametrize("path", _SHIPPED, ids=lambda p: Path(p).stem)
     def test_a_shipped_document(self, path):
-        _check_real(json.loads(path.read_text(encoding="utf-8")))
+        _check_real(_SHIPPED_1X[path])
+
+    @pytest.mark.parametrize("path", _SHIPPED, ids=lambda p: Path(p).stem)
+    def test_the_restamped_file_is_the_converted_1x_one(self, path):
+        written = json.loads((_ROOT / path).read_text(encoding="utf-8"))
+        converted = convert_envelope(_SHIPPED_1X[path])
+
+        assert written == converted
+        assert list(written)[:2] == ["schema", "schema_version"]
+        assert (
+            identity_of(parse_executable(written)).template_identity
+            == identity_of(parse_executable(converted)).template_identity
+        )
 
     @pytest.mark.parametrize("name", ["agent", "wf"])
     def test_a_built_document(self, name):
-        _check_real(json.loads((_FIXTURES / f"{name}.json").read_text("utf-8")))
+        path = f"tests/fixtures/design/{name}.json"
+        document = _frozen("design")[path]
+
+        _check_real(document)
+        assert json.loads((_ROOT / path).read_text("utf-8")) == convert_envelope(
+            document
+        )
 
     def test_every_corpus_envelope(self):
         cases = corpus.fsm_cases()

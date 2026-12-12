@@ -11,6 +11,7 @@ from fsm_llm.agents.meta_builders import (
     WorkflowArtifactBuilder,
 )
 from fsm_llm.agents.meta_builders.executables import AGENT_CLOSING
+from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
 from tests.test_fsm_llm_meta.conftest import new_agent_builder, new_workflow_builder
 
@@ -320,7 +321,7 @@ class TestWorkflowBuilder:
         workflow_builder.set_overview("My Workflow", "Does stuff")
         workflow_builder.add_step("s1", "reasoning.analytical")
         d = workflow_builder.to_dict()
-        assert d["kind"] == "workflow" and d["schema"] == "fsm-llm/executable"
+        assert adapter_label(d) == "workflow" and d["schema"] == "fsm-llm/executable"
         assert d["id"] == "my_workflow"
         assert "s1" in d["body"]["steps"]
 
@@ -384,7 +385,7 @@ class TestAgentBuilder:
         agent_builder.set_task("Plan: {{request}}")
         agent_builder.set_option("max_replans", 1)
         d = agent_builder.to_dict()
-        assert d["kind"] == "pattern" and d["id"] == "bot"
+        assert adapter_label(d) == "pattern" and d["id"] == "bot"
         assert d["body"] == {"extends": "plan_execute", "options": {"max_replans": 1}}
         assert d["contract"]["input_templates"] == {
             "task": f"Plan: {{{{request}}}} {AGENT_CLOSING}"

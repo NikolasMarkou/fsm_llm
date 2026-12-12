@@ -282,6 +282,22 @@ class TestTheCompiledDocuments:
         assert result.artifact["id"] == "my_flow"
         assert "lifecycle" not in result.artifact and result.is_valid
 
+    def test_a_built_document_is_envelope_2_0(self):
+        """It is written as 2.0, so the 2.0 reader takes it with no conversion."""
+        from fsm_llm.core.definitions.executable import (
+            adapter_label,
+            parse_executable,
+        )
+
+        steps = [{"id": "a", "run": "debate", "reads": ["input"]}]
+        for doc, label in (
+            (compile_workflow("W", "d", steps, {"debate": "task"}), "workflow"),
+            (compile_agent("A", "d", "plan_execute", "t", {}), "pattern"),
+        ):
+            assert list(doc)[:2] == ["schema", "schema_version"]
+            assert doc["schema_version"] == "2.0" and "kind" not in doc
+            assert adapter_label(parse_executable(doc)) == label
+
     def test_an_agent_preset_has_no_requires_no_lifecycle_and_only_the_options_given(
         self,
     ):

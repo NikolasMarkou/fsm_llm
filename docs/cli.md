@@ -75,10 +75,12 @@ report is JSON on stdout and the exit code is 0 for a valid file and 1 otherwise
 executable the report is the whole load sequence at once, each line tagged by its step, and no
 names are resolved: a document whose `requires.handlers` is not empty is reported
 invalid, because no handler binding exists (register the name as a primitive),
-and a preset needs its base, which the command does not look up: it checks the preset's envelope (schema, contract, input templates, requires) and says in one info line that its body, placeholders, names and data flow were not checked, because they come from the base. A `workflow` document gets its body checks (shape and size, the names its steps use against `requires`, no placeholder) and an info line that the step classes and the structure are checked when a registry loads it. `--upgrade` validates first and then rewrites a definition that declares
+and a preset needs its base, which the command does not look up: it checks the preset's envelope (schema, contract, input templates, requires) and says in one info line that its body, placeholders, names and data flow were not checked, because they come from the base. A `workflow` document gets its body checks (shape and size, the names its steps use against `requires`, no placeholder) and an info line that the step classes and the structure are checked when a registry loads it. `--upgrade` validates first and then rewrites an FSM definition that declares
 version 4.0 up to below the current one to the current version; the report is the one of the file
 as it was handed in (its version warnings stay), not of the rewritten file; it exits 1 when the upgrade is
-refused or fails, and it never rewrites an executable (it prints the report, warns and exits 1).
+refused or fails. On an executable, `--upgrade` converts a 1.x document to envelope 2.0 (checked before the
+file is replaced, left as it was on any refusal) and does nothing to a 2.0 one
+([Executables](executables.md)).
 A definition with a `roles` table or a state `role` gets the loader's role rules: an unknown role, a role
 on a state kind that takes none and a field the kind does not take are errors, as they are for the loader,
 and a role in a file that declares a version below 4.4 adds the version warning. The command has no role

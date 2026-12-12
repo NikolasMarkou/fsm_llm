@@ -35,6 +35,7 @@ from fsm_llm.agents.meta_design import (
     SaveResult,
     library_folder,
 )
+from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.core.fsm_library import LibraryError
 
 from .conftest import agent_reply, workflow_reply
@@ -126,7 +127,7 @@ class TestSaveIntoALibrary:
         reply = session.save("My Flow")
         assert reply.kind is ReplyKind.COMMAND, reply.text
         saved = _read(tmp_path, "executables", "my-flow")
-        assert saved["id"] == "my-flow" and saved["kind"] == "workflow"
+        assert saved["id"] == "my-flow" and adapter_label(saved) == "workflow"
         assert not (tmp_path / "fsms").exists()
         assert "Saved the workflow as 'my-flow'" in reply.text
 
@@ -134,7 +135,7 @@ class TestSaveIntoALibrary:
         session, _ = _built(tmp_path, kind="agent")
         reply = session.save("planner")
         assert reply.kind is ReplyKind.COMMAND, reply.text
-        assert _read(tmp_path, "executables", "planner")["kind"] == "pattern"
+        assert adapter_label(_read(tmp_path, "executables", "planner")) == "pattern"
 
     def test_the_library_s_warnings_are_listed_at_most_three(self, tmp_path):
         llm = CountingLLM(intents=["fsm"], builds=[_hollow()])

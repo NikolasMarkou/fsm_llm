@@ -20,6 +20,7 @@ from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
 from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.agents.meta_builders.executables import default_registry
+from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.core.executable_library import list_executables, load_executable_doc
 from fsm_llm.core.fsm_library import LibraryError, load_fsm
 from fsm_llm.engine.executables.directory import load_directory_registry
@@ -409,7 +410,7 @@ class TestHonestLabels:
         assert (
             "the workflow is a checked executable document" in err
         )  # no "a executable"
-        assert report["artifact"]["kind"] == "workflow"
+        assert adapter_label(report["artifact"]) == "workflow"
 
     def test_an_agent_is_labelled_a_prompt_over_a_pattern_in_text_mode_too(self, cli):
         code, out, _ = cli(ScriptedMetaLLM(builds=[_AGENT]))(
@@ -436,7 +437,9 @@ class TestHonestLabels:
             "--request", "r", "--type", "agent", "--json"
         )
         artifact = json.loads(out)["artifact"]
-        assert artifact["kind"] == "pattern" and "model" not in json.dumps(artifact)
+        assert adapter_label(artifact) == "pattern" and "model" not in json.dumps(
+            artifact
+        )
         assert "gpt-4o-mini" not in out
 
     def test_no_help_or_docstring_names_the_cloud_model(self, capsys):
@@ -528,7 +531,7 @@ class TestLibrarySave:
         assert code == 0 and report["saved_to"] == str(target.resolve())
         assert not (tmp_path / "fsms").exists()
         stored = load_executable_doc(tmp_path, "flow1")
-        assert stored["kind"] == "workflow" and stored["id"] == "flow1"
+        assert adapter_label(stored) == "workflow" and stored["id"] == "flow1"
         assert stored == {**report["artifact"], "id": "flow1"}  # the id is the NAME
         rows = list_executables(tmp_path)
         assert [(r["name"], r["kind"], r["valid"]) for r in rows] == [
@@ -544,7 +547,8 @@ class TestLibrarySave:
         assert code == 0 and report["saved_to"].endswith("researcher.json")
         stored = load_executable_doc(tmp_path, "researcher")
         assert (
-            stored["kind"] == "pattern" and stored["body"]["extends"] == "plan_execute"
+            adapter_label(stored) == "pattern"
+            and stored["body"]["extends"] == "plan_execute"
         )
         registry = load_directory_registry(
             tmp_path / "executables", default_registry().list(), prog="t"

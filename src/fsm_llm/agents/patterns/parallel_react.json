@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "pattern",
+  "schema_version": "2.0",
   "id": "parallel_react",
   "name": "parallel_react",
   "description": "ReAct agent that dispatches several tool calls per step at once: think, act in parallel, record, conclude",

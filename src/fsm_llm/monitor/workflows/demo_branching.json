@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "workflow",
+  "schema_version": "2.0",
   "id": "demo_branching",
   "name": "Demo: Conditional Branch",
   "description": "Routes to a high/low path based on the 'amount' context value.",

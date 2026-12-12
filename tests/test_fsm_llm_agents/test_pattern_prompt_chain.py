@@ -544,7 +544,6 @@ class TestTheFileAndItsDefaults:
         steps = chain_options([_step(i) for i in range(3)])["steps"]
         base = load_document("prompt_chain")
         body = {**base["body"], "options": {**base["body"]["options"], "steps": steps}}
-        del body["run"]["agent_type"]  # the shipped file names itself
         envelope = read_envelope({**base, "id": "user.chain3", "body": body})
 
         drawn = pattern_adapter(envelope).preview_definition()

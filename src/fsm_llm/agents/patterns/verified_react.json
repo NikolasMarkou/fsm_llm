@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "pattern",
+  "schema_version": "2.0",
   "id": "verified_react",
   "name": "verified_react",
   "description": "ReAct agent whose answer is verified (retry with feedback) and that reflects every N think turns",

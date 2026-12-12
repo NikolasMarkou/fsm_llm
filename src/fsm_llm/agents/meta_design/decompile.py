@@ -84,6 +84,7 @@ from .decompile_read import (
 __all__ = ["Decompiled", "decompile", "spec_matches", "spec_text"]
 
 _REASON_COUNT = 3
+_CODE_HEADER = ("id", "kind", "schema_version")
 _REASON_CHARS = 600
 _LINE_BREAKS = {
     chr(0x2028): "\\u2028",
@@ -207,10 +208,12 @@ def _relax_legacy(mine: dict[str, Any], rebuilt: dict[str, Any]) -> None:
 
 
 def _norm_executable(doc: Mapping[str, Any]) -> dict[str, Any]:
-    """NORM of a workflow or agent document: the id is the library's, and an agent's task text
-    is compared without the closing sentence code appends."""
+    """NORM of a workflow or agent document: the id is the library's, the format header
+    (``kind`` of 1.x, ``schema_version``) is code's, and an agent's task text is compared
+    without the closing sentence code appends."""
     out = copy.deepcopy(dict(doc))
-    out.pop("id", None)
+    for field in _CODE_HEADER:
+        out.pop(field, None)
     contract = out.get("contract")
     templates = contract.get("input_templates") if isinstance(contract, dict) else None
     if isinstance(templates, dict) and isinstance(templates.get("task"), str):

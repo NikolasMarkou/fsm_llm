@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "pattern",
+  "schema_version": "2.0",
   "id": "evaluator_optimizer",
   "name": "evaluator_optimizer",
   "description": "Evaluator-Optimizer agent: generate, run an external evaluation function, refine on its feedback until it passes or the refinement cap is reached",
@@ -693,8 +693,7 @@
       "max_iterations": 10,
       "context_keys": []
     },
-    "run": {
-      "agent_type": "evaluator_optimizer",
+    "agent": {
       "answer_keys": [
         "generated_output"
       ],

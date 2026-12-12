@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "pattern",
+  "schema_version": "2.0",
   "id": "debate",
   "name": "debate",
   "description": "Debate agent: a proposer, a critic and a judge argue in rounds until the judge reaches consensus or the round cap is reached",
@@ -564,8 +564,7 @@
       "max_rounds": 3,
       "context_keys": []
     },
-    "run": {
-      "agent_type": "debate",
+    "agent": {
       "success_keys": [
         "proposition"
       ],

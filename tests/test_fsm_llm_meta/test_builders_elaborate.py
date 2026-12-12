@@ -185,7 +185,7 @@ class TestAgentBuilderEdgeCases:
         doc = agent_builder.to_dict()
         assert set(doc) == {
             "schema",
-            "kind",
+            "schema_version",
             "id",
             "name",
             "description",

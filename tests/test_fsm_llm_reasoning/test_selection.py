@@ -281,8 +281,8 @@ class TestStrategyChoices:
         """STOP IF a model-written ``procedure`` executable becomes selectable: the kind filter
         is the gate, the capability a procedure declares is a claim."""
         document = _document("written")
-        document["kind"] = "procedure"
-        document["body"] = {"fsm": document["body"]["fsm"], "provenance": {}}
+        document["body"] = {"fsm": document["body"]["fsm"]}
+        document["metadata"] = {"provenance": {}}
         registry = strategy_registry()
         registry.add_document(document)
         assert registry.get("user.written").kind == "procedure"
@@ -293,7 +293,6 @@ class TestStrategyChoices:
 
     def test_a_kind_fsm_with_the_capability_is_not_a_strategy(self) -> None:
         document = _document("plain")
-        document["kind"] = "fsm"
         document["body"] = {"fsm": document["body"]["fsm"]}
         registry = strategy_registry()
         registry.add_document(document)

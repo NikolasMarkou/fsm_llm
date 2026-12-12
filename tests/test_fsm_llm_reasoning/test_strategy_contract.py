@@ -117,7 +117,6 @@ class TestTheResolverCarriesTheOutputMap:
         assert isinstance(analytical, GraphExecutable)
         document = load_document("analytical")
         document.update(
-            kind="fsm",
             id="probe.plain",
             name="plain",
             body={"fsm": load_fsm("analytical")},

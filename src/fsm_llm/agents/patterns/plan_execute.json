@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "pattern",
+  "schema_version": "2.0",
   "id": "plan_execute",
   "name": "plan_execute",
   "description": "Plan-and-Execute agent: plans the steps, executes each one (with a tool when there are tools), checks the result and replans a failed step up to a cap",
@@ -12,7 +12,6 @@
   },
   "requires": {
     "tools": "none",
-    "handlers": [],
     "callables": []
   },
   "capabilities": [],
@@ -554,8 +553,7 @@
         }
       ]
     },
-    "run": {
-      "agent_type": "plan_execute",
+    "agent": {
       "evidence_keys": [
         "step_results"
       ],

@@ -65,9 +65,8 @@ _KEYED = ("field_name", "name", "id", "step_id", "target_state")
 _FSM_OWN = frozenset(
     {"states", "initial_state", "roles"}
 )  # compared below, not in the header
-_NO_HEADER = frozenset(
-    {"id"}
-)  # a workflow or an agent id follows the name or the library
+# a workflow or an agent id follows the name or the library; the format header is code's
+_NO_HEADER = frozenset({"id", "kind", "schema_version"})
 _SPACING = re.compile(r"\s*([,;:()\[\]])\s*")
 
 

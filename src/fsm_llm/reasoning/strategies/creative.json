@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "strategy",
+  "schema_version": "2.0",
   "id": "reasoning.creative",
   "name": "creative",
   "description": "Generating novel solutions through divergent thinking",
@@ -10,9 +10,7 @@
     ],
     "outputs": []
   },
-  "requires": {
-    "handlers": []
-  },
+  "requires": {},
   "capabilities": [
     "strategy"
   ],

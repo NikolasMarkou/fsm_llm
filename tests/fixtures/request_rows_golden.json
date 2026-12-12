@@ -13,7 +13,7 @@
    }
   ],
   "result": {
-   "answer": "{\n  \"schema\": \"fsm-llm/executable\",\n  \"kind\": \"pattern\",\n  \"id\": \"planner\",\n  \"name\": \"Planner\",\n  \"description\": \"d\",\n  \"contract\": {\n    \"inputs\": [\n      \"task\"\n    ],\n    \"input_templates\": {\n      \"task\": \"Plan this: {{request}} Reply with the finished result itself, not with a report that steps were carried out.\"\n    }\n  },\n  \"body\": {\n    \"extends\": \"plan_execute\"\n  }\n}",
+   "answer": "{\n  \"schema\": \"fsm-llm/executable\",\n  \"schema_version\": \"2.0\",\n  \"id\": \"planner\",\n  \"name\": \"Planner\",\n  \"description\": \"d\",\n  \"contract\": {\n    \"inputs\": [\n      \"task\"\n    ],\n    \"input_templates\": {\n      \"task\": \"Plan this: {{request}} Reply with the finished result itself, not with a report that steps were carried out.\"\n    }\n  },\n  \"body\": {\n    \"extends\": \"plan_execute\"\n  }\n}",
    "artifact": {
     "body": {
      "extends": "plan_execute"
@@ -27,9 +27,9 @@
      ]
     },
     "description": "d",
-    "kind": "pattern",
     "name": "Planner",
-    "schema": "fsm-llm/executable"
+    "schema": "fsm-llm/executable",
+    "schema_version": "2.0"
    },
    "artifact_type": "agent",
    "is_valid": true,
@@ -53,7 +53,7 @@
    }
   ],
   "result": {
-   "answer": "{\n  \"schema\": \"fsm-llm/executable\",\n  \"kind\": \"workflow\",\n  \"id\": \"flow\",\n  \"name\": \"Flow\",\n  \"description\": \"d\",\n  \"contract\": {\n    \"inputs\": [\n      \"text\"\n    ],\n    \"outputs\": [\n      \"executable_critique_answer\"\n    ]\n  },\n  \"requires\": {\n    \"tools\": \"none\",\n    \"executables\": [\n      \"reasoning.analytical\",\n      \"reasoning.critical\"\n    ]\n  },\n  \"body\": {\n    \"initial_step_id\": \"think\",\n    \"steps\": {\n      \"think\": {\n        \"type\": \"ExecutableStep\",\n        \"step_id\": \"think\",\n        \"name\": \"think\",\n        \"target\": \"reasoning.analytical\",\n        \"inputs\": {\n          \"problem_statement\": \"text\"\n        },\n        \"returns\": {},\n        \"success_step_id\": \"critique\",\n        \"error_step_id\": null\n      },\n      \"critique\": {\n        \"type\": \"ExecutableStep\",\n        \"step_id\": \"critique\",\n        \"name\": \"critique\",\n        \"target\": \"reasoning.critical\",\n        \"inputs\": {\n          \"problem_statement\": \"executable_think_answer\"\n        },\n        \"returns\": {},\n        \"success_step_id\": \"done\",\n        \"error_step_id\": null\n      },\n      \"done\": {\n        \"type\": \"AutoStep\",\n        \"step_id\": \"done\",\n        \"name\": \"Done\",\n        \"next_step_id\": \"\"\n      }\n    }\n  }\n}",
+   "answer": "{\n  \"schema\": \"fsm-llm/executable\",\n  \"schema_version\": \"2.0\",\n  \"id\": \"flow\",\n  \"name\": \"Flow\",\n  \"description\": \"d\",\n  \"contract\": {\n    \"inputs\": [\n      \"text\"\n    ],\n    \"outputs\": [\n      \"executable_critique_answer\"\n    ]\n  },\n  \"requires\": {\n    \"tools\": \"none\",\n    \"executables\": [\n      \"reasoning.analytical\",\n      \"reasoning.critical\"\n    ]\n  },\n  \"body\": {\n    \"initial_step_id\": \"think\",\n    \"steps\": {\n      \"think\": {\n        \"type\": \"ExecutableStep\",\n        \"step_id\": \"think\",\n        \"name\": \"think\",\n        \"target\": \"reasoning.analytical\",\n        \"inputs\": {\n          \"problem_statement\": \"text\"\n        },\n        \"returns\": {},\n        \"success_step_id\": \"critique\",\n        \"error_step_id\": null\n      },\n      \"critique\": {\n        \"type\": \"ExecutableStep\",\n        \"step_id\": \"critique\",\n        \"name\": \"critique\",\n        \"target\": \"reasoning.critical\",\n        \"inputs\": {\n          \"problem_statement\": \"executable_think_answer\"\n        },\n        \"returns\": {},\n        \"success_step_id\": \"done\",\n        \"error_step_id\": null\n      },\n      \"done\": {\n        \"type\": \"AutoStep\",\n        \"step_id\": \"done\",\n        \"name\": \"Done\",\n        \"next_step_id\": \"\"\n      }\n    }\n  }\n}",
    "artifact": {
     "body": {
      "initial_step_id": "think",
@@ -99,7 +99,6 @@
      ]
     },
     "description": "d",
-    "kind": "workflow",
     "name": "Flow",
     "requires": {
      "executables": [
@@ -108,7 +107,8 @@
      ],
      "tools": "none"
     },
-    "schema": "fsm-llm/executable"
+    "schema": "fsm-llm/executable",
+    "schema_version": "2.0"
    },
    "artifact_type": "workflow",
    "is_valid": true,

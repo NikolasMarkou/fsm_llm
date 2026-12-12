@@ -9,7 +9,8 @@ first and rewrites only a file of a version from 4.0 up to below the current def
 ``upgrade_fsm_file``).
 
 ``convert_envelope`` is the second transform: a 1.x executable document to envelope 2.0, a
-pure function of the dict (nothing is read or written here).
+pure function of the dict. ``upgrade_executable_file`` is the same command for an executable
+file: convert, load, then the same atomic replace as an FSM file.
 """
 
 from __future__ import annotations
@@ -84,6 +85,45 @@ def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return dict(pairs)
 
 
+def _read_for_rewrite(path: str) -> tuple[str, dict[str, Any]]:
+    """``(real path, object)`` of a file a command may rewrite.
+
+    A symlink is followed. Raises for a file that cannot be read, is not JSON, holds no
+    object or repeats a key (a rewrite would drop one).
+    """
+    target = os.path.realpath(path)
+    with open(target, encoding="utf-8") as f:
+        data = json.load(f, object_pairs_hook=_no_duplicate_keys)
+    if not isinstance(data, dict):
+        raise ValueError("the file must hold a JSON object")
+    return target, data
+
+
+def _replace_file(target: str, data: dict[str, Any]) -> None:
+    """Replace *target* with *data* as indented JSON, the file mode kept.
+
+    Atomic: a same-directory temp file and ``os.replace``. Raises ``OSError`` or ``ValueError``
+    (a lone surrogate in a string) and then *target* is as it was.
+    """
+    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    mode = stat.S_IMODE(os.stat(target).st_mode)
+    fd, tmp_name = tempfile.mkstemp(dir=os.path.dirname(target), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, target)
+    finally:
+        # No-op after a successful os.replace, which consumed tmp_name.
+        if os.path.exists(tmp_name):
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+
+
 def upgrade_fsm_file(path: str) -> UpgradeResult:
     """Upgrade an older FSM file to the current definition version, in place.
 
@@ -129,12 +169,8 @@ def upgrade_fsm_file(path: str) -> UpgradeResult:
     # is normalised (indent 2; JSON has no comments to lose). Do NOT narrow the
     # two `except Exception` below: a 100,000-deep `[` file raises RecursionError
     # (not a ValueError) and the contract is "never raises".
-    target = os.path.realpath(path)
     try:
-        with open(target, encoding="utf-8") as f:
-            data = json.load(f, object_pairs_hook=_no_duplicate_keys)
-        if not isinstance(data, dict):
-            raise ValueError("FSM definition must be a JSON object")
+        target, data = _read_for_rewrite(path)
     except Exception as e:  # OSError, ValueError, RecursionError, ...
         return _refuse(path, str(e) or type(e).__name__)
     if (
@@ -174,30 +210,46 @@ def upgrade_fsm_file(path: str) -> UpgradeResult:
     except Exception as e:  # ValueError (both spellings), pydantic ValidationError, ...
         detail = " ".join(str(e).split())[:200] or type(e).__name__
         return _refuse(path, f"the upgraded definition does not load ({detail})")
-    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
     try:
-        mode = stat.S_IMODE(os.stat(target).st_mode)
-        fd, tmp_name = tempfile.mkstemp(dir=os.path.dirname(target), suffix=".tmp")
-    except OSError as e:
-        return _refuse(path, str(e))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp_name, mode)
-        os.replace(tmp_name, target)
+        _replace_file(target, data)
     except (OSError, ValueError) as e:  # ValueError: a lone surrogate in a string
         return _refuse(path, str(e))
-    finally:
-        # No-op after a successful os.replace, which consumed tmp_name.
-        if os.path.exists(tmp_name):
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
     logger.info(f"Upgraded '{path}' to definition version {SCHEMA_VERSION_DEFAULT}")
+    return UpgradeResult(rewritten=True)
+
+
+def upgrade_executable_file(path: str) -> UpgradeResult:
+    """Convert a 1.x executable file to envelope 2.0, in place.
+
+    Contract:
+        path: an executable document file (a symlink is followed; the link is kept and its
+            target rewritten; the file mode is kept).
+        Returns: an `UpgradeResult`. ``rewritten`` is True after the file holds the converted
+            document. A document that is not 1.x is nothing to do (no write, no refusal).
+            ``refusal`` names the reason when a 1.x file was NOT converted: the file cannot
+            be read for a rewrite, ``convert_envelope`` refuses it, the converted document
+            does not load (``load_executable``, operator origin; the base of a preset is not
+            looked up) or the write fails.
+        Never raises; every refusal leaves the file byte-identical.
+    """
+    from .executable import load_executable  # it imports this module
+
+    try:
+        target, data = _read_for_rewrite(path)
+        if not is_envelope_1x(data):
+            logger.info(f"Nothing to do for '{path}': not a 1.x executable document")
+            return UpgradeResult(rewritten=False)
+        converted = convert_envelope(data)
+        report = load_executable(converted, base_unavailable=True)[1]
+        if not report.is_valid:
+            return _refuse(
+                path, f"the converted document does not load ({report.errors[0]})"
+            )
+        _replace_file(target, converted)
+    except Exception as e:  # the file is the user's: any failure leaves it alone
+        return _refuse(path, str(e) or type(e).__name__)
+    logger.info(f"Upgraded '{path}' to executable envelope 2.0")
     return UpgradeResult(rewritten=True)
 
 
@@ -264,7 +316,9 @@ def convert_envelope(document: object) -> dict[str, Any]:
     converted: dict[str, Any] = substitute_variables(document, {})
     if problems := _move_1x_fields(converted):
         raise refused(problems)
-    return converted
+    # the version is written where a reader looks for it, next to the format id
+    header = {key: converted.pop(key) for key in ("schema", "schema_version")}
+    return {**header, **converted}
 
 
 def _not_convertible(document: Mapping[str, Any]) -> str | None:

@@ -425,7 +425,7 @@ class TestADocumentCannotBindAHandler:
         doc = _user_doc()
         doc["body"]["handlers"] = []
 
-        with pytest.raises(ExecutableDocumentError, match=r"no key 'handlers'"):
+        with pytest.raises(ExecutableDocumentError, match=r"body\.handlers"):
             _envelope(doc)
 
 

@@ -44,14 +44,13 @@ from tests.test_fsm_llm_agents.support import _plain_doc
 _SHIPPED = Path(fsm_llm.__file__).parent
 
 
-def _react_doc(**run: Any) -> dict[str, Any]:
-    """The shipped graph ``react`` as a user document: a new id, a draft, an optional run block."""
+def _react_doc(**agent: Any) -> dict[str, Any]:
+    """The shipped graph ``react`` as a user document: a new id, a draft, an optional agent block."""
     doc = json.loads(runs.graph_doc("react").read_text(encoding="utf-8"))
     doc["id"] = "seam_react"
-    doc["body"].get("run", {}).pop("agent_type", None)
     doc["lifecycle"] = "draft"
-    if run:
-        doc["body"]["run"] = dict(run)
+    if agent:
+        doc["body"]["agent"] = dict(agent)
     return doc
 
 
@@ -105,21 +104,18 @@ class TestNoHandlerBinding:
         )
 
         assert envelope is None
-        assert any("body.run.hooks" in e for e in report.errors)
+        assert any("body.agent.hooks" in e for e in report.errors)
 
     @pytest.mark.parametrize("origin", ["operator", "model"])
-    def test_a_name_in_requires_handlers_fails_and_says_to_register_a_primitive(
-        self, origin
-    ):
+    def test_a_document_has_no_requires_handlers(self, origin):
         doc = _react_doc()
         doc["requires"]["handlers"] = ["agents.note", "agents.other"]
 
         _, report = load_executable(doc, origin=origin, resolver=namespace_resolver())
 
-        lines = [e for e in report.errors if e.startswith("[schema] requires.handlers")]
-        assert len(lines) == 2  # one finding per name
-        assert all("register the name as a primitive" in line for line in lines)
-        assert "agents.note" in lines[0] and "agents.other" in lines[1]
+        assert report.errors == [
+            "[schema] requires.handlers: Extra inputs are not permitted"
+        ]
 
     def test_the_finding_does_not_depend_on_a_resolver(self):
         doc = _react_doc()
@@ -127,7 +123,7 @@ class TestNoHandlerBinding:
 
         _, report = load_executable(doc)
 
-        assert any("requires.handlers names 'agents.note'" in e for e in report.errors)
+        assert any(e.startswith("[schema] requires.handlers") for e in report.errors)
 
     def test_a_workflow_that_names_a_handler_fails_too(self):
         doc = json.loads(
@@ -155,7 +151,7 @@ class TestNoHandlerBinding:
         for path in paths:
             doc = json.loads(path.read_text(encoding="utf-8"))
             assert doc.get("requires", {}).get("handlers", []) == [], path.name
-            assert doc["body"].get("run", {}).get("hooks", []) == [], path.name
+            assert doc["body"].get("agent", {}).get("hooks", []) == [], path.name
 
 
 # ---- D1: the callable refusal narrows to the objects the file's private steps read ---------------------------
@@ -446,7 +442,7 @@ class TestStepCeilingOfAGraphDocument:
         )
 
         assert envelope is None
-        assert any(f"body.run.{field} names 'conclude'" in e for e in report.errors)
+        assert any(f"body.agent.{field}" in e for e in report.errors)
 
 
 class TestSecondsExemptStates:

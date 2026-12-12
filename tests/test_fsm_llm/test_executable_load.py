@@ -957,29 +957,20 @@ class TestFsmLlmValidateReadsExecutables:
         assert main(str(path)) == 1
         assert json.loads(capsys.readouterr().out)["is_valid"] is False
 
-    def test_upgrade_on_an_executable_fails_and_writes_nothing(
-        self, tmp_path, capsys, monkeypatch
-    ):
+    def test_upgrade_on_a_1x_executable_writes_2_0(self, tmp_path, capsys, monkeypatch):
         from fsm_llm.core.verify.cli import main_cli
-        from fsm_llm.logging import logger
 
         path = self._write(tmp_path, "agent.json", _doc())
-        before = path.read_bytes()
-        seen: list[str] = []
-        sink = logger.add(lambda m: seen.append(str(m)), level="WARNING")
         monkeypatch.setattr(
             sys, "argv", ["fsm-llm-validate", "--fsm", str(path), "--upgrade"]
         )
-        try:
-            with pytest.raises(SystemExit) as exit_info:
-                main_cli()
-        finally:
-            logger.remove(sink)
+        with pytest.raises(SystemExit) as exit_info:
+            main_cli()
 
-        assert exit_info.value.code == 1
+        assert exit_info.value.code == 0
         assert json.loads(capsys.readouterr().out)["is_valid"] is True
-        assert path.read_bytes() == before
-        assert [m for m in seen if "executable" in m and "upgrade" in m.lower()]
+        written = json.loads(path.read_text(encoding="utf-8"))
+        assert written["schema_version"] == "2.0" and "kind" not in written
 
     def test_the_help_names_executables(self, capsys, monkeypatch):
         from fsm_llm.core.verify.cli import main_cli

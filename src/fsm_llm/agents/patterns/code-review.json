@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "pattern",
+  "schema_version": "2.0",
   "id": "code-review",
   "name": "code-review",
   "description": "Review code for bugs, style issues, and improvements",

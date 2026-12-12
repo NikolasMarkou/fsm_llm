@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "strategy",
+  "schema_version": "2.0",
   "id": "reasoning.critical",
   "name": "critical",
   "description": "Evaluating arguments and evidence",
@@ -10,9 +10,7 @@
     ],
     "outputs": []
   },
-  "requires": {
-    "handlers": []
-  },
+  "requires": {},
   "capabilities": [
     "strategy"
   ],

@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "pattern",
+  "schema_version": "2.0",
   "id": "auto_memory",
   "name": "auto_memory",
   "description": "ReAct agent with automatic memory recall before the run and persistence after it",

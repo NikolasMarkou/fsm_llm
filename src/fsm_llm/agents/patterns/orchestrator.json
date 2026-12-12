@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "pattern",
+  "schema_version": "2.0",
   "id": "orchestrator",
   "name": "orchestrator",
   "description": "Orchestrator agent: decomposes a task, delegates the subtasks to workers and synthesizes the results",
@@ -444,8 +444,7 @@
       "max_workers": 5,
       "max_iterations": 10
     },
-    "run": {
-      "agent_type": "orchestrator",
+    "agent": {
       "evidence_keys": [
         "worker_results"
       ],

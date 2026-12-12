@@ -41,6 +41,8 @@ from fsm_llm.agents.meta_builders.executables import (
     workflow_targets,
 )
 from fsm_llm.agents.meta_design import Decompiled, check_draft, decompile
+from fsm_llm.agents.meta_design.decompile import spec_matches
+from fsm_llm.agents.meta_design.diff import diff_artifacts
 from fsm_llm.agents.meta_output import format_artifact_json
 from fsm_llm.agents.meta_prompts import build_artifact_prompt
 
@@ -203,6 +205,21 @@ class TestRoundTripOverWhatTheBuilderWrote:
         assert _build("agent", result.spec) == doc
         assert result.spec["options"] == {"max_replans": 2}
         assert "carried out" not in result.spec["task_template"]
+
+    @pytest.mark.parametrize(("name", "kind"), [("wf", "workflow"), ("agent", "agent")])
+    def test_a_document_the_1x_builder_saved_is_still_editable(self, name, kind):
+        """A library file from before 2.0 differs only in the header code writes."""
+        frozen = _load(ROOT / "tests" / "fixtures" / "envelope_1x" / "design.json")
+        old = frozen[f"tests/fixtures/design/{name}.json"]
+        new = _load(DESIGN / f"{name}.json")
+        assert "kind" in old and "kind" not in new
+
+        result = decompile(kind, old)
+
+        assert result.editable, result.editable_reason
+        assert result.spec == decompile(kind, new).spec
+        assert spec_matches(kind, result.spec, old)
+        assert diff_artifacts(kind, old, new).changes == ()
 
     def test_real_builds_of_the_meta_builder(self, subtests):
         for path in sorted(BUILDS.glob("*.json")):

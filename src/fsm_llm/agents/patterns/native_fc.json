@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "pattern",
+  "schema_version": "2.0",
   "id": "native_fc",
   "name": "native_fc",
   "description": "Native function calling: model turns with the tools declared to the provider, an optional forced final tool turn and repair turn",
@@ -624,8 +624,7 @@
         }
       ]
     },
-    "run": {
-      "agent_type": "native_fc",
+    "agent": {
       "success_keys": [
         "native_answer"
       ]

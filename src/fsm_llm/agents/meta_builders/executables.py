@@ -165,10 +165,10 @@ def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:64] or "executable"
 
 
-def _header(kind: str, name: str, description: str) -> dict[str, Any]:
+def _header(name: str, description: str) -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
-        "kind": kind,
+        "schema_version": "2.0",
         "id": _slug(name),
         "name": name[:128] or "Unnamed",
         "description": description,
@@ -244,7 +244,7 @@ def compile_workflow(
     }
     last = f"{executable_result_prefixes(order[-1])[1]}_answer" if order else ""
     return {
-        **_header("workflow", name, description),
+        **_header(name, description),
         "contract": {"inputs": [INPUT_KEY], "outputs": [last] if last else []},
         "requires": {
             "tools": "none",
@@ -282,7 +282,7 @@ def compile_agent(
     ):
         text = f"{text} {AGENT_CLOSING}"
     return {
-        **_header("pattern", name, description),
+        **_header(name, description),
         "contract": {"inputs": ["task"], "input_templates": {"task": text}},
         "body": {"extends": extends, **({"options": dict(options)} if options else {})},
     }

@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "pattern",
+  "schema_version": "2.0",
   "id": "adapt",
   "name": "adapt",
   "description": "ADaPT agent: attempts the task directly and, only when the attempt falls short, decomposes it into subtasks that it solves by recursive runs",
@@ -49,16 +49,6 @@
       ],
       "max_depth": 3,
       "depth": 0
-    },
-    "run": {
-      "agent_type": "adapt",
-      "answer_keys": [
-        "attempt_result"
-      ],
-      "context_seed": {
-        "current_depth": 0,
-        "subtask_results": []
-      }
     },
     "fsm": {
       "template": {
@@ -425,6 +415,15 @@
             }
           }
         }
+      }
+    },
+    "agent": {
+      "answer_keys": [
+        "attempt_result"
+      ],
+      "context_seed": {
+        "current_depth": 0,
+        "subtask_results": []
       }
     }
   }

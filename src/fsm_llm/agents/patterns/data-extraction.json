@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "pattern",
+  "schema_version": "2.0",
   "id": "data-extraction",
   "name": "data-extraction",
   "description": "Extract structured data from unstructured text",

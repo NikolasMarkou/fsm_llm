@@ -1,6 +1,6 @@
 {
   "schema": "fsm-llm/executable",
-  "kind": "pattern",
+  "schema_version": "2.0",
   "id": "reflexion",
   "name": "reflexion",
   "description": "Reflexion agent: ReAct with evaluation, self-critique and episodic memory",

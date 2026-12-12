@@ -45,6 +45,7 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.core.verify.check import check_fsm
 from tests import graph_differences as diff
 from tests import handler_frozen as hf
@@ -173,7 +174,7 @@ class TestTheGraphDocuments:
     @pytest.mark.parametrize("name", _DOCUMENTS)
     def test_a_document_binds_no_handler_hook_or_callable(self, name):
         document = _template(name)
-        assert document["kind"] == "pattern"
+        assert adapter_label(document) == "pattern"
         assert set(document["body"]) == {
             "fsm",
             "options_schema",
@@ -186,7 +187,7 @@ class TestTheGraphDocuments:
         assert requires.get("callables", ["tools"]) == ["tools"]
         assert document["lifecycle"] == "builtin"
         body = json.dumps(document["body"])
-        for binding in ('"hooks"', '"callables"', '"registry"', '"run"'):
+        for binding in ('"hooks"', '"callables"', '"registry"', '"agent"'):
             assert binding not in body
 
     @pytest.mark.parametrize("name", _DOCUMENTS)

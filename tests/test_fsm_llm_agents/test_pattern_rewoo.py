@@ -316,8 +316,7 @@ class TestTheModelOriginRefusesTheHook:
     def test_a_model_origin_document_cannot_bind_the_hook(self):
         doc = pf.load_document("rewoo")
         doc["id"] = "model.rewoo"
-        doc["body"].get("run", {}).pop("agent_type", None)
-        doc["body"]["run"]["hooks"] = [
+        doc["body"]["agent"]["hooks"] = [
             {"hook": "agents.verify_retry", "at": "after_run"}
         ]
 
@@ -326,7 +325,7 @@ class TestTheModelOriginRefusesTheHook:
         )
 
         assert envelope is None
-        assert any("body.run.hooks" in e for e in result.errors)
+        assert any("body.agent.hooks" in e for e in result.errors)
 
 
 class TestTheRewooExecutableIsTheFile:
