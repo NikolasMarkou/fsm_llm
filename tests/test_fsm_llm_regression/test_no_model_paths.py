@@ -183,7 +183,7 @@ def _preset_document(name: str, options: dict[str, Any]) -> dict[str, Any]:
     properties = {name: {"type": kinds[name]} for name in options}
     return {
         "schema": "fsm-llm/executable",
-        "kind": "pattern",
+        "schema_version": "2.0",
         "id": name,
         "body": {
             "extends": "react",

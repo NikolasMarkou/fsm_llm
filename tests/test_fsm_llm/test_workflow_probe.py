@@ -15,9 +15,9 @@ import pytest
 
 from fsm_llm.core.definitions.executable import (
     ExecutableDocumentError,
+    parse_executable,
 )
 from fsm_llm.core.definitions.executable_workflow import walk_steps
-from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.workflows import executable as wfexec
 from fsm_llm.workflows.executable import (
     WorkflowExecutable,
@@ -52,7 +52,7 @@ def _envelope(steps: dict[str, Any], initial: str | None = None) -> Any:
     return parse_executable(
         {
             "schema": "fsm-llm/executable",
-            "kind": "workflow",
+            "schema_version": "2.0",
             "id": "probe",
             "body": {"initial_step_id": initial or next(iter(steps)), "steps": steps},
         }

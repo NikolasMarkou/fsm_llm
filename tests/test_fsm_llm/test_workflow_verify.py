@@ -21,9 +21,10 @@ from typing import Any
 import pytest
 
 from fsm_llm.core.definitions import executable as ex
+from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.definitions.executable_workflow import workflow_names
 from fsm_llm.core.verify import executable_workflow as ew
-from fsm_llm.core.verify.executable import load_executable, read_envelope
+from fsm_llm.core.verify.executable import load_executable
 from tests import executables_corpus as corpus
 
 _SECRET = "SECRET-VALUE-4711"
@@ -54,7 +55,7 @@ def _wf(
         needs["executables"] = executables
     return {
         "schema": "fsm-llm/executable",
-        "kind": "workflow",
+        "schema_version": "2.0",
         "id": "wf",
         "body": {
             "initial_step_id": initial,
@@ -437,7 +438,7 @@ class TestV7TheClosedStepList:
         envelope, result = load_executable(beside, origin="model", allow=_ALLOW_ALL)
         assert envelope is None
         assert _lines(result, "schema") == [
-            "[schema] body: a workflow body has no key 'roles'"
+            "[schema] body.roles: Extra inputs are not permitted"
         ]
         _one_model_line(inside, "has type 'ConversationStep'")
 
@@ -537,8 +538,9 @@ class TestV7TheClosedStepList:
             envelope, result = load_executable(doc, origin=origin, allow=_ALLOW_ALL)
             lines = _lines(result, "schema")
             assert envelope is None and len(lines) == 1, result.errors
-            assert "requires.handlers names 'agents.limiter'" in lines[0]
-            assert "register the name as a primitive" in lines[0]
+            assert (
+                lines[0] == "[schema] requires.handlers: Extra inputs are not permitted"
+            )
 
     @pytest.mark.parametrize("tools", ["some", ["search"], ["a", "b"]])
     def test_a_tool_binding_is_refused_whatever_it_lists(self, tools):
@@ -618,7 +620,7 @@ class TestTheAllowListIsHeldToTheLoader:
 
 class TestAnotherKindIsNotJudgedByTheWorkflowRules:
     def test_model_problems_is_empty_for_a_non_workflow(self):
-        envelope = read_envelope(corpus.wrap(next(iter(corpus.fsm_cases()))))
+        envelope = parse_executable(corpus.wrap(next(iter(corpus.fsm_cases()))))
 
         assert ex.adapter_label(envelope) != "workflow"
         assert ew.model_problems(envelope, {}) == []

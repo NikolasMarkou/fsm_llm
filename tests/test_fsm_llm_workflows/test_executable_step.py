@@ -128,7 +128,7 @@ def _fsm_doc(ident: str = "demo") -> dict[str, Any]:
     """a -> b: state ``a`` extracts ``result`` and speaks, ``b`` is terminal and speaks."""
     return {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": ident,
         "contract": {"inputs": ["topic"], "outputs": ["result"]},
         "body": {

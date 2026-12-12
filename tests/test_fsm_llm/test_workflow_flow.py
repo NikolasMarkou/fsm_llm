@@ -70,7 +70,7 @@ def _wf(
     used = {s.get("target") for s in steps.values() if s.get("target")}
     return {
         "schema": "fsm-llm/executable",
-        "kind": "workflow",
+        "schema_version": "2.0",
         "id": "wf",
         "name": "wf",
         "contract": {"inputs": list(inputs), "outputs": list(outputs)},

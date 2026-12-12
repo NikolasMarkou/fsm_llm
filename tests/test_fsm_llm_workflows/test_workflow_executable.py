@@ -27,10 +27,10 @@ from fsm_llm.core.definitions.executable import (
     ExecutableEnvelope,
     ExecutableError,
     InstantiationError,
+    parse_executable,
 )
 from fsm_llm.core.names import NameRegistry
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables import registry as registry_module
@@ -86,7 +86,7 @@ def _document(
 ) -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "workflow",
+        "schema_version": "2.0",
         "id": ident,
         "name": ident,
         "contract": {"inputs": list(inputs), "outputs": list(outputs)},

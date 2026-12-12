@@ -251,7 +251,7 @@ class TestTheForms:
 
         document = {
             "schema": "fsm-llm/executable",
-            "kind": "pattern",
+            "schema_version": "2.0",
             "id": "mine",
             "body": {"extends": "verified_react"},
         }

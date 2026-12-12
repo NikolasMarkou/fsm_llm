@@ -25,12 +25,12 @@ from fsm_llm.core.definitions import FSMDefinition, FSMError, LLMResponseError
 from fsm_llm.core.definitions.executable import (
     InstanceIdentityMismatchError,
     InstantiationError,
+    parse_executable,
 )
 from fsm_llm.core.definitions.executable_instance import identity_of
 from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import RunResult
 from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
-from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.engine.executables import (
     DEFAULT_EXECUTABLE_MAX_STEPS,
@@ -113,6 +113,8 @@ def _doc(
     outputs: tuple[str, ...] | None = None,
     **extra: Any,
 ) -> dict[str, Any]:
+    """A 2.0 graph document whose shape carries the *kind* label (fsm, strategy, procedure)."""
+    assert kind in ("fsm", "strategy", "procedure"), kind
     if outputs is None:  # a strategy declares the orchestrator-side name of its result
         outputs = ("final_solution",) if kind == "strategy" else ("result",)
     body: dict[str, Any] = {"fsm": fsm if fsm is not None else _fsm()}
@@ -121,9 +123,11 @@ def _doc(
             "results": {"final_solution": "result", "kept": "missing_key"},
             "solution_key": "final_solution",
         }
+    if kind == "procedure":  # the mark of a procedure
+        extra.setdefault("metadata", {"provenance": {}})
     return {
         "schema": "fsm-llm/executable",
-        "kind": kind,
+        "schema_version": "2.0",
         "id": ident,
         "contract": {"inputs": list(inputs), "outputs": list(outputs)},
         "body": body,

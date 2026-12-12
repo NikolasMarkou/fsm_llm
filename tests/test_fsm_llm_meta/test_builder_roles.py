@@ -434,7 +434,7 @@ class TestTheBuilderIsOperatorOriginAndG5AndV7StayShut:
         envelope, result = load_executable(
             {
                 "schema": "fsm-llm/executable",
-                "kind": "fsm",
+                "schema_version": "2.0",
                 "id": "built",
                 "body": {"fsm": _role_document()},
             },
@@ -453,7 +453,7 @@ class TestTheBuilderIsOperatorOriginAndG5AndV7StayShut:
         envelope, result = load_executable(
             {
                 "schema": "fsm-llm/executable",
-                "kind": "fsm",
+                "schema_version": "2.0",
                 "id": "built",
                 "body": {"fsm": _role_document()},
             },

@@ -52,7 +52,7 @@ def _workflow(
 ) -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "workflow",
+        "schema_version": "2.0",
         "id": ident,
         "name": ident,
         "description": f"the {ident} workflow",
@@ -72,7 +72,7 @@ def _summarize(ident: str = "summarize_text") -> dict[str, Any]:
     """A one-state ``fsm`` envelope: one model call (Pass 2) answers it."""
     return {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": ident,
         "name": ident,
         "description": "Summarize a text",
@@ -520,7 +520,7 @@ class TestList:
     def test_a_saved_preset_is_listed_valid(self, tmp_path, capsys):
         preset = {
             "schema": "fsm-llm/executable",
-            "kind": "pattern",
+            "schema_version": "2.0",
             "id": "planner",
             "name": "planner",
             "description": "plans",

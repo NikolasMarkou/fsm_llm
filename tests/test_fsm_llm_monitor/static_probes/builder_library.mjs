@@ -145,9 +145,9 @@ result.late_lookup = { panel: panel.style.display };
 // Step 16.4: a RUNNABLE workflow or agent is an executable document. It shows its steps or base from `body`, carries no
 // spec label, saves with its kind and document, and says Launch is the library's (a click posts no launch).
 libDelay = 0;                                                              // the last block left a slow lookup
-const wfDoc = { schema: 'fsm-llm/executable', kind: 'workflow', id: 'flow', name: 'Flow <i>1</i>',
+const wfDoc = { schema: 'fsm-llm/executable', schema_version: '2.0', id: 'flow', name: 'Flow <i>1</i>',
     body: { initial_step_id: 'think', steps: { think: { type: 'ExecutableStep' }, done: { type: 'AutoStep' } } } };
-const agentDoc = { schema: 'fsm-llm/executable', kind: 'pattern', id: 'helper', name: 'Helper', body: { extends: 'plan_execute' } };
+const agentDoc = { schema: 'fsm-llm/executable', schema_version: '2.0', id: 'helper', name: 'Helper', body: { extends: 'plan_execute' } };
 const docView = () => ({ ...view(), spec: el('builder-spec-note').style.display, launchDisabled: el('builder-launch-btn').disabled,
     title: el('builder-launch-btn').title, launchNote: el('builder-launch-note').textContent,
     noteShown: el('builder-launch-note').style.display, summary: el('builder-result-summary').innerHTML });

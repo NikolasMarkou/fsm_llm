@@ -2637,7 +2637,8 @@ class TestBuilderSavesAWorkflowOrAnAgent:
         assert "Launch it from the Launch dialog (Library)." in save["status"]
         assert "w &lt;b&gt;" in save["status"] and "<b>" not in save["status"]
         agent = out["doc_agent_exists"]["body"]
-        assert (agent["kind"], agent["document"]["kind"]) == ("agent", "pattern")
+        assert agent["kind"] == "agent"
+        assert agent["document"]["body"] == {"extends": "plan_execute"}
         assert "Tick Overwrite" in out["doc_agent_exists"]["status"]
 
     def test_launch_points_at_the_library_and_posts_nothing(self, probe):

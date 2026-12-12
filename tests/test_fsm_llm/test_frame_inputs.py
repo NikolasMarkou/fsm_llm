@@ -100,14 +100,13 @@ def _registry(
 ) -> ExecutableRegistry:
     document: dict[str, Any] = {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": "kid",
         "contract": {"inputs": list(inputs), "outputs": list(outputs)},
         "requires": {"tools": "some"},
         "body": {"fsm": body},
     }
     if results is not None:
-        document["kind"] = "strategy"
         document["body"]["strategy"] = {
             "results": results,
             "solution_key": next(iter(results)),

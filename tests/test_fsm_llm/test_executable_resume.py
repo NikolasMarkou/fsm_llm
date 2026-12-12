@@ -32,9 +32,9 @@ from fsm_llm.core.codes import MessageSource, Reason, Status, message_source
 from fsm_llm.core.definitions import FSMError, LLMResponseError, PromptTooLargeError
 from fsm_llm.core.definitions.executable import (
     ExecutableError,
+    parse_executable,
 )
 from fsm_llm.core.results import RunResult
-from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.api.events import close_run
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.engine.executables import (

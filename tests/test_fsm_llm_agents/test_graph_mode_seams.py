@@ -193,7 +193,7 @@ def _toy_doc(*, tools: bool = True) -> dict[str, Any]:
     to_answer = {"target_state": "answer"}
     return {
         "schema": "fsm-llm/executable",
-        "kind": "pattern",
+        "schema_version": "2.0",
         "id": "seam_toy",
         "name": "seam_toy",
         "description": "test template",
@@ -425,7 +425,7 @@ class TestStepCeilingOfAGraphDocument:
 
     def test_a_plain_pattern_still_refuses_step_budget(self):
         doc = _plain_doc("seam_plain")
-        doc["body"]["run"] = {"step_budget": 5}
+        doc["body"]["agent"] = {"step_budget": 5}
 
         with pytest.raises(AgentError, match="not served by Agent yet"):
             Agent(

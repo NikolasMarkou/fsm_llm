@@ -593,7 +593,7 @@ class TestModelOrigin:
     def test_v7_refuses_it_at_model_origin_and_an_operator_may_write_it(self):
         document = {
             "schema": "fsm-llm/executable",
-            "kind": "fsm",
+            "schema_version": "2.0",
             "id": "hold",
             "body": {"fsm": _definition()},
         }

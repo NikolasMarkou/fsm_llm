@@ -606,7 +606,7 @@ def _scenario_frame_call(log: EventLog) -> set[str]:
 #: A resumable run's executable: a two-state body that ends after one step, no inputs or outputs.
 _RUN_DOCUMENT: dict[str, Any] = {
     "schema": "fsm-llm/executable",
-    "kind": "fsm",
+    "schema_version": "2.0",
     "id": "producers.run",
     "contract": {"inputs": [], "outputs": []},
     "body": {

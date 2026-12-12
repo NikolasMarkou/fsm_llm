@@ -1355,7 +1355,7 @@ def _refusals() -> dict[
 def _as_executable(fsm: dict[str, Any]) -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": "classified",
         "body": {"fsm": fsm},
     }

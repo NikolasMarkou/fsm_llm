@@ -174,7 +174,7 @@ class TestDetection:
                 )
 
     def test_a_document_that_is_no_template_is_not_graph_mode(self):
-        from fsm_llm.core.verify.executable import read_envelope as parse_executable
+        from fsm_llm.core.definitions.executable import parse_executable
 
         document = json.loads(runs.graph_doc("react").read_text(encoding="utf-8"))
         assert pg.is_graph_pattern(parse_executable(document))

@@ -49,7 +49,7 @@ _OK_REPORT = {
 def _workflow(**extra: Any) -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "workflow",
+        "schema_version": "2.0",
         "id": "draft",
         "name": "draft",
         "contract": {"inputs": [], "outputs": []},

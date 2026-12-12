@@ -130,7 +130,7 @@ def _stalled_run() -> RunResult:
     asked = {"description": "named", "requires_context_keys": ["name"]}
     document = {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": "asks_the_name",
         "contract": {"inputs": ["task"], "outputs": []},
         "body": {

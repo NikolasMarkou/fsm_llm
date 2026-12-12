@@ -46,7 +46,7 @@ def _registry(*docs: dict[str, Any]) -> ExecutableRegistry:
 def _preset(doc_id: str, base: str, **options: Any) -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "pattern",
+        "schema_version": "2.0",
         "id": doc_id,
         "name": doc_id,
         "description": "d",

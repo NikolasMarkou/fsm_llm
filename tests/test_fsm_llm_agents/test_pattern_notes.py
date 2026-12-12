@@ -20,8 +20,8 @@ from fsm_llm.agents import pattern_files as pf
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import (
     ExecutableEnvelope,
+    parse_executable,
 )
-from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests import pattern_runs as runs
 
@@ -45,7 +45,7 @@ def _registry(*docs: dict[str, Any]) -> ExecutableRegistry:
 def _preset(doc_id: str, base: str, **options: Any) -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "pattern",
+        "schema_version": "2.0",
         "id": doc_id,
         "name": doc_id,
         "description": "d",

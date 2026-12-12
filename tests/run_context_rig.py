@@ -177,7 +177,7 @@ def chain_document(ident: str = "chain") -> dict[str, Any]:
 
     return {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": ident,
         "contract": {"inputs": ["topic"], "outputs": ["result"]},
         "body": {
@@ -753,7 +753,7 @@ def _fsm_documents() -> dict[str, dict[str, Any]]:
     def doc(ident: str, fsm: dict[str, Any]) -> dict[str, Any]:
         return {
             "schema": "fsm-llm/executable",
-            "kind": "fsm",
+            "schema_version": "2.0",
             "id": ident,
             "contract": {"inputs": ["topic"], "outputs": ["result"]},
             "body": {"fsm": fsm},
@@ -774,7 +774,7 @@ def _workflow_document(count: int) -> dict[str, Any]:
     }
     return {
         "schema": "fsm-llm/executable",
-        "kind": "workflow",
+        "schema_version": "2.0",
         "id": "wf",
         "name": "wf",
         "contract": {"inputs": [], "outputs": []},
@@ -866,7 +866,7 @@ def adapter_section(work_dir: Path) -> dict[str, Any]:
 
     def workflow(count: int, **limits: Any) -> Callable[[Any], Any]:
         def make(log: Any) -> tuple[Any, dict[str, Any], Any]:
-            from fsm_llm.core.verify.executable import read_envelope as parse_executable
+            from fsm_llm.core.definitions.executable import parse_executable
             from fsm_llm.workflows.executable import workflow_adapter
 
             exe = workflow_adapter(parse_executable(_workflow_document(count)))

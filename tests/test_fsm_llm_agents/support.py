@@ -22,9 +22,9 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.definitions.executable import (
     ExecutableEnvelope,
+    parse_executable,
 )
 from fsm_llm.core.names import NameRegistry
-from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.llm import LLMInterface
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
@@ -276,12 +276,12 @@ def _user_doc(doc_id: str = "user.loop") -> dict[str, Any]:
 def _plain_doc(doc_id: str = "user.plain") -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "pattern",
+        "schema_version": "2.0",
         "id": doc_id,
         "name": doc_id,
         "description": "A plain pattern",
         "requires": {"tools": "some", "callables": ["tools"]},
-        "body": {"fsm": copy.deepcopy(_PLAIN_FSM)},
+        "body": {"fsm": copy.deepcopy(_PLAIN_FSM), "agent": {}},
     }
 
 

@@ -22,8 +22,8 @@ from fsm_llm.agents.pattern_chain import chain_options, chain_records
 from fsm_llm.agents.pattern_files import load_document, load_envelope
 from fsm_llm.agents.pattern_graph import graph_api_kwargs
 from fsm_llm.core.definitions import AgentError, FSMDefinition
-from fsm_llm.core.definitions.executable import InstantiationError
-from fsm_llm.core.verify.executable import load_executable, read_envelope
+from fsm_llm.core.definitions.executable import InstantiationError, parse_executable
+from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables.namespaces import namespace_resolver
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run, tool_calls
@@ -544,7 +544,7 @@ class TestTheFileAndItsDefaults:
         steps = chain_options([_step(i) for i in range(3)])["steps"]
         base = load_document("prompt_chain")
         body = {**base["body"], "options": {**base["body"]["options"], "steps": steps}}
-        envelope = read_envelope({**base, "id": "user.chain3", "body": body})
+        envelope = parse_executable({**base, "id": "user.chain3", "body": body})
 
         drawn = pattern_adapter(envelope).preview_definition()
         result = Agent(envelope, model="mock-model", llm_interface=_Model()).run(

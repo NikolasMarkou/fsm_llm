@@ -485,7 +485,7 @@ class TestWhoMayWriteSuchAName:
     def test_v7_refuses_it_at_model_origin(self, name):
         document = {
             "schema": "fsm-llm/executable",
-            "kind": "fsm",
+            "schema_version": "2.0",
             "id": "mini",
             "requires": {"executables": ["shout"]},
             "body": {"fsm": kc._call_fsm({"target": "shout", "inputs": {name: "v"}})},
@@ -516,7 +516,7 @@ def _model_report(call, state_fields=None):
     body["states"]["work"].update(state_fields or {})
     document = {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": "mini",
         "requires": {"executables": ["shout"]},
         "body": {"fsm": body},

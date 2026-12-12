@@ -23,9 +23,9 @@ from fsm_llm.agents.exceptions import AgentTimeoutError
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import (
     ExecutableEnvelope,
+    parse_executable,
 )
 from fsm_llm.core.results import RunResult
-from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.context import RunCancelledError
 from tests import pattern_runs as runs
 from tests.conftest import bind_api_clock

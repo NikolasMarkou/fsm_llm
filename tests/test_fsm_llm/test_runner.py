@@ -832,7 +832,7 @@ def _fan() -> dict[str, Any]:
     }
     return {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": "fan",
         "contract": {"inputs": ["queries"], "outputs": ["hits"]},
         "requires": {"tools": "some"},

@@ -106,7 +106,7 @@ def _body(**over: Any) -> dict[str, Any]:
 def _doc(**over: Any) -> dict[str, Any]:
     doc: dict[str, Any] = {
         "schema": "fsm-llm/executable",
-        "kind": "pattern",
+        "schema_version": "2.0",
         "id": "demo/pattern",
         "variables": ["tone"],
         "body": _body(),
@@ -289,9 +289,10 @@ class TestV3Names:
         for kw in ({}, {"resolver": _ALL}):
             _, result = load_executable(doc, **kw)
 
-            lines = _lines(result, "schema")
-            assert len(lines) == 2 and not result.is_valid
-            assert "agents.after" in lines[0] and "agents.before" in lines[1]
+            assert not result.is_valid
+            assert _lines(result, "schema") == [
+                "[schema] requires.handlers: Extra inputs are not permitted"
+            ]
 
     @pytest.mark.parametrize("origin", ["operator", "model"])
     def test_a_handler_binding_is_a_schema_error_in_every_origin(self, origin):
@@ -304,7 +305,7 @@ class TestV3Names:
         envelope, result = load_executable(doc, origin=origin, resolver=_ALL)
 
         assert envelope is None
-        assert any("no key 'handlers'" in m for m in _lines(result, "schema")), (
+        assert any("body.handlers: Extra" in m for m in _lines(result, "schema")), (
             result.errors
         )
 
@@ -319,13 +320,13 @@ class TestV3Names:
         envelope, result = load_executable(doc, origin=origin, resolver=_ALL)
 
         assert envelope is None
-        assert any("no key 'generator'" in m for m in _lines(result, "schema")), (
+        assert any("body.generator: Extra" in m for m in _lines(result, "schema")), (
             result.errors
         )
 
     def test_the_tools_of_an_instance_are_checked_against_requires_tools(self):
         doc = _doc(
-            body={"fsm": kc._tool_fsm(), "options_schema": {}},
+            body={"fsm": kc._tool_fsm(), "agent": {}},
             requires={"tools": ["add"]},
             variables=[],
         )
@@ -405,7 +406,7 @@ class TestV4TextChannel:
         _, result = load_executable(
             {
                 "schema": "fsm-llm/executable",
-                "kind": "fsm",
+                "schema_version": "2.0",
                 "id": "plain",
                 "body": {"fsm": fsm},
             }
@@ -499,7 +500,7 @@ _REFUSED_FIELDS: dict[str, tuple[Any, str]] = {
         "body.options_schema declares options",
     ),
     "context_seed": (
-        lambda b: b.update(run={"context_seed": {"k": 1}}),
+        lambda b: b.update(agent={"context_seed": {"k": 1}}),
         "body.agent.context_seed is set",
     ),
 }
@@ -513,7 +514,7 @@ def _plain_doc() -> dict[str, Any]:
         kc._state("start", transitions=[kc._go("done")]),
         kc._state("done"),
     )
-    return _doc(variables=[], body={"fsm": fsm})
+    return _doc(variables=[], body={"fsm": fsm, "agent": {}})
 
 
 def _with_field(field: str, **header: Any) -> dict[str, Any]:
@@ -592,7 +593,7 @@ class TestV7RefusesWhatBindsCode:
             envelope, result = load_executable(doc, origin=origin, resolver=_ALL)
 
             assert envelope is None
-            assert any("no key 'roles'" in m for m in _lines(result, "schema")), (
+            assert any("body.roles: Extra" in m for m in _lines(result, "schema")), (
                 result.errors
             )
 
@@ -603,7 +604,7 @@ class TestV7RefusesWhatBindsCode:
         _refused(
             doc,
             "schema",
-            "requires.handlers names 'evil.exec'",
+            "requires.handlers: Extra inputs",
             origin="model",
             resolver=_ALL,
         )
@@ -616,30 +617,30 @@ class TestV7RefusesWhatBindsCode:
 
     def test_a_name_in_a_refusal_is_capped_and_stripped(self):
         doc = _plain_doc()
-        doc["requires"] = {"handlers": ["evil\x1b[31m" + "x" * 100]}
+        doc["requires"] = {"evil\x1b[31m" + "x" * 500: []}
 
         _, result = load_executable(doc, origin="model", resolver=_ALL)
 
         line = _lines(result, "schema")[0]
-        assert "\x1b" not in line and len(line) < 400
+        assert "evil" in line and "\x1b" not in line and len(line) < 400
 
     @pytest.mark.parametrize("origin", ["operator", "model"])
     @pytest.mark.parametrize(
-        ("run", "needle"),
+        ("agent", "needle"),
         [
-            ({"agent_type": "react"}, "body.run.agent_type is 'react', not the id"),
+            ({"agent_type": "react"}, "body.agent.agent_type: Extra inputs"),
             (
                 {"run_output_keys": ["final_answer"]},
-                "body.run.run_output_keys names 'final_answer'",
+                "body.agent.run_output_keys: Extra inputs",
             ),
-            ({"seconds_exempt": ["start"]}, "body.run.seconds_exempt names 'start'"),
+            ({"seconds_exempt": ["start"]}, "body.agent.seconds_exempt: Extra inputs"),
         ],
     )
     def test_a_run_field_that_no_longer_exists_is_refused_at_every_origin(
-        self, run, needle, origin
+        self, agent, needle, origin
     ):
         doc = _plain_doc()
-        doc["body"]["run"] = run
+        doc["body"]["agent"] = agent
 
         _refused(doc, "schema", needle, origin=origin, resolver=_ALL)
 

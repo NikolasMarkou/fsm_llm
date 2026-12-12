@@ -83,7 +83,7 @@ def _fsm() -> dict:
 def _wf() -> dict:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "workflow",
+        "schema_version": "2.0",
         "id": "wf",
         "name": "Wf",
         "description": "Handles complaints",
@@ -107,7 +107,7 @@ def _wf() -> dict:
 def _agent() -> dict:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "pattern",
+        "schema_version": "2.0",
         "id": "planner",
         "name": "Planner",
         "description": "Plans a launch",

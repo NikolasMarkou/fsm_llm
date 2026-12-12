@@ -26,6 +26,7 @@ from fsm_llm.core.definitions.executable import (
     ExecutableEnvelope,
     ExecutableError,
     adapter_label,
+    parse_executable,
 )
 from fsm_llm.core.definitions.executable_instance import render_inputs
 from fsm_llm.core.definitions.executable_preset import (
@@ -34,7 +35,6 @@ from fsm_llm.core.definitions.executable_preset import (
     resolve_extends,
 )
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import namespace_resolver
@@ -78,7 +78,7 @@ def _registry() -> ExecutableRegistry:
 def _preset(doc_id: str = "p", extends: str = "react", **body: Any) -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "pattern",
+        "schema_version": "2.0",
         "id": doc_id,
         "body": {"extends": extends, **body},
     }
@@ -213,7 +213,7 @@ class TestTheFsmBodyRunPathRendersToo:
 
     DOCUMENT: ClassVar[dict[str, Any]] = {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": "greet",
         "contract": {
             "inputs": ["task"],
@@ -514,13 +514,13 @@ class TestExtends:
             {"fsm": {"states": {}}},
             {"handlers": []},
             {"variants": {"v": []}},
-            {"run": {"agent_type": "x"}},
+            {"agent": {"judged": True}},
         ]:
             with subtests.test(body=body):
                 with pytest.raises(
                     Exception,
                     match=r"exactly one of fsm and extends|only options|"
-                    r"no key 'handlers'",
+                    r"body\.handlers: Extra inputs",
                 ):
                     parse_executable(_preset(**body))
 
@@ -621,7 +621,7 @@ class TestModelOriginPresets:
         ("body", "needle"),
         [
             (_added(temperature="number"), "options_schema"),
-            ({"run": {"hooks": [{"hook": "h"}]}}, "body.run.hooks"),
+            ({"agent": {"hooks": [{"hook": "h"}]}}, "body.agent.hooks"),
         ],
     )
     def test_a_model_preset_may_not_declare_options_or_carry_a_hooks_field(

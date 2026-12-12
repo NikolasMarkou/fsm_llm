@@ -48,7 +48,7 @@ def _fsm(**state_a: Any) -> dict[str, Any]:
 def _doc(fsm: dict[str, Any] | None = None, **header: Any) -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": "mini",
         "body": {"fsm": fsm if fsm is not None else _fsm()},
         **header,
@@ -129,7 +129,7 @@ class TestAllFailuresAtOnce:
         assert _tagged(result, "schema") == []
 
     def test_a_schema_failure_ends_the_call(self):
-        envelope, result = load_executable(_doc(kind="bogus"))
+        envelope, result = load_executable(_doc(surprise=1))
 
         assert envelope is None
         assert result.errors and all(m.startswith("[schema] ") for m in result.errors)
@@ -340,7 +340,7 @@ class TestNeverRaises:
         assert all(m.startswith("[schema] ") for m in result.errors)
 
     def test_a_document_that_breaks_v1_shows_no_raw_text(self):
-        data = _doc(**{"evil\nkey\u202e": 1}, kind="y" * 600 + "\u202e")
+        data = _doc(**{"evil\nkey\u202e": 1, "y" * 600 + "\u202e": 1})
 
         _, result = load_executable(data)
 
@@ -688,9 +688,12 @@ class TestModelOriginRefusesRoles:
 
     @pytest.mark.parametrize("kind", ["fsm", "strategy", "procedure"])
     def test_a_roles_table_and_a_state_role_are_each_refused(self, kind):
-        doc = _doc(_role_fsm(), kind=kind)
+        doc = _doc(_role_fsm())
         if kind == "strategy":
             doc["body"]["strategy"] = {"solution_key": "k"}
+        if kind == "procedure":
+            doc["metadata"] = {"provenance": {}}
+        assert ex.adapter_label(doc) == kind
 
         envelope, result = load_executable(doc, origin="model", allow={})
 
@@ -803,7 +806,7 @@ def test_the_loader_imports_no_engine_and_calls_no_model():
 
 _PRESET = {
     "schema": "fsm-llm/executable",
-    "kind": "pattern",
+    "schema_version": "2.0",
     "id": "ag_notes",
     "name": "Notes",
     "description": "turn notes into a summary",

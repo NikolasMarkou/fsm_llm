@@ -72,12 +72,12 @@ class TestConstruction:
         assert isinstance(agent, Agent)
 
     def test_a_file_that_is_no_graph_pattern_is_refused_by_name(self) -> None:
-        from fsm_llm.core.verify.executable import read_envelope as parse_executable
+        from fsm_llm.core.definitions.executable import parse_executable
 
         envelope = parse_executable(
             {
                 "schema": "fsm-llm/executable",
-                "kind": "pattern",
+                "schema_version": "2.0",
                 "id": "user.plain",
                 "lifecycle": "draft",
                 "requires": {"tools": "none"},
@@ -90,7 +90,8 @@ class TestConstruction:
                         "states": {
                             "a": {"id": "a", "description": "d", "purpose": "p"}
                         },
-                    }
+                    },
+                    "agent": {},
                 },
             }
         )

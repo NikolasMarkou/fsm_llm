@@ -27,8 +27,7 @@ from fsm_llm.agents.executables import (
     preset_executables,
 )
 from fsm_llm.core.definitions import FSMDefinition
-from fsm_llm.core.definitions.executable import InstantiationError
-from fsm_llm.core.verify.executable import read_envelope
+from fsm_llm.core.definitions.executable import InstantiationError, parse_executable
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests.test_fsm_llm_agents.agent_preview_cells import graph_of
@@ -215,7 +214,7 @@ class TestAUserFile:
         doc = pf.load_document("react")
         doc["id"] = "user.react"
         doc["body"].get("run", {}).pop("agent_type", None)
-        user = pattern_adapter(read_envelope(doc))
+        user = pattern_adapter(parse_executable(doc))
 
         assert _graph(user.preview_definition()) == _graph(shipped)
         assert user.preview_definition()["states"]
@@ -224,12 +223,12 @@ class TestAUserFile:
         doc = _user_doc("user.knob")
         # a required option with no default: nothing can instantiate the file
         doc["body"]["options_schema"]["properties"]["knob"] = {"type": "integer"}
-        exe = pattern_adapter(read_envelope(doc))
+        exe = pattern_adapter(parse_executable(doc))
 
         with pytest.raises(InstantiationError):
             exe.preview_definition()
 
     def test_a_third_party_adapter_with_a_static_file_still_draws(self):
-        exe = pattern_adapter(read_envelope(_user_doc()))
+        exe = pattern_adapter(parse_executable(_user_doc()))
 
         assert isinstance(exe.preview_definition(), dict)

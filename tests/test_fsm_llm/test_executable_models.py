@@ -28,14 +28,13 @@ from fsm_llm.core.codes import Lifecycle
 from fsm_llm.core.definitions import FSMDefinition, definition_digest, limits
 from fsm_llm.core.definitions import executable as ex
 from fsm_llm.core.definitions import executable_instance as ei
+from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.definitions.schema import (
     EXECUTABLE_SCHEMA_ID,
     SchemaFinding,
     newer_fields,
 )
 from fsm_llm.core.results import Identity
-from fsm_llm.core.verify.executable import read_envelope
-from fsm_llm.core.verify.upgrade import convert_envelope
 from fsm_llm.synthesis.constants import LIFECYCLES
 from tests import executables_corpus as corpus
 from tests.test_fsm_llm import kind_corpus as kc
@@ -59,10 +58,9 @@ def _fsm(**state_a: Any) -> dict[str, Any]:
 
 
 def _doc(fsm: dict[str, Any] | None = None, **header: Any) -> dict[str, Any]:
-    """A small ``fsm`` document; ``header`` overrides or adds top-level keys."""
+    """A small plain-graph document; ``header`` overrides or adds top-level keys."""
     return {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
         "id": "mini",
         "body": {"fsm": fsm if fsm is not None else _fsm()},
         **header,
@@ -71,7 +69,7 @@ def _doc(fsm: dict[str, Any] | None = None, **header: Any) -> dict[str, Any]:
 
 def _refused(data: Any) -> ex.ExecutableDocumentError:
     with pytest.raises(ex.ExecutableDocumentError) as info:
-        read_envelope(data)
+        parse_executable(data)
     return info.value
 
 
@@ -79,10 +77,10 @@ class TestEveryBuiltInWrapped:
     @pytest.mark.parametrize("case", sorted(_CASES))
     def test_it_parses_round_trips_and_keeps_the_fsm_identity(self, case):
         document = corpus.wrap(case, _CASES[case])
-        envelope = read_envelope(document)
+        envelope = parse_executable(document)
 
         dumped = envelope.model_dump(by_alias=True, mode="json")
-        assert read_envelope(json.loads(json.dumps(dumped))) == envelope
+        assert parse_executable(json.loads(json.dumps(dumped))) == envelope
         assert dumped["schema"] == "fsm-llm/executable"
         assert "identity" not in dumped
 
@@ -101,13 +99,13 @@ class TestEveryBuiltInWrapped:
         shuffled["body"] = {k: document["body"][k] for k in reversed(document["body"])}
 
         assert (
-            ei.identity_of(read_envelope(shuffled)).template_identity
-            == ei.identity_of(read_envelope(document)).template_identity
+            ei.identity_of(parse_executable(shuffled)).template_identity
+            == ei.identity_of(parse_executable(document)).template_identity
         )
 
     def test_reasoning_strategies_are_strategy_documents(self):
         kinds = {
-            case: ex.adapter_label(read_envelope(corpus.wrap(case, raw)))
+            case: ex.adapter_label(parse_executable(corpus.wrap(case, raw)))
             for case, raw in _CASES.items()
         }
 
@@ -118,25 +116,24 @@ class TestEveryBuiltInWrapped:
 
 class TestTheTemplateIdentity:
     def test_a_default_given_explicitly_moves_nothing(self):
-        plain = read_envelope(_doc())
-        explicit = read_envelope(
-            _doc(schema_version="1.0", lifecycle="draft", version="1", variables=[])
+        plain = parse_executable(_doc())
+        explicit = parse_executable(
+            _doc(schema_version="2.0", lifecycle="draft", version="1", variables=[])
         )
 
         assert ei.identity_of(plain) == ei.identity_of(explicit)
 
     def test_a_document_of_required_keys_only_hashes_as_itself(self):
         # exclude_defaults: a defaulted field (added later, say) is not in the canonical dump
-        document = convert_envelope(_doc())
-        del document["schema_version"]
+        document = _doc()
 
         assert ei.identity_of(
-            read_envelope(document)
+            parse_executable(document)
         ).template_identity == ei.canonical_digest(document)
 
     def test_a_changed_field_moves_the_template_and_not_the_instance(self):
-        base = read_envelope(_doc())
-        other = read_envelope(_doc(description="another text"))
+        base = parse_executable(_doc())
+        other = parse_executable(_doc(description="another text"))
 
         definition = ei.instantiate_envelope(base)[0]
         assert (
@@ -150,13 +147,14 @@ class TestTheTemplateIdentity:
         )
 
     def test_the_label_is_part_of_the_template_identity(self):
-        fsm = read_envelope(_doc())
-        procedure = read_envelope(_doc(kind="procedure"))
+        fsm = parse_executable(_doc())
+        procedure = parse_executable(_doc(metadata={"provenance": {}}))
 
+        assert [ex.adapter_label(e) for e in (fsm, procedure)] == ["fsm", "procedure"]
         assert ei.identity_of(fsm) != ei.identity_of(procedure)
 
     def test_a_mapping_instance_is_hashed_by_the_canonical_recipe(self):
-        envelope = read_envelope(_doc())
+        envelope = parse_executable(_doc())
         body = {"b": 1, "a": [1, 2]}
 
         text = json.dumps(body, sort_keys=True)
@@ -171,7 +169,7 @@ class TestTheTemplateIdentity:
 
     def test_one_instance_has_one_identity_as_a_definition_or_as_a_dict(self):
         # D-054: a dict body that loads as an FSM is normalised through definition_digest
-        envelope = read_envelope(_doc())
+        envelope = parse_executable(_doc())
         definition = FSMDefinition(**_fsm())
         spelled_out = definition.model_dump(mode="json")  # every default written
         as_written = _fsm()
@@ -183,7 +181,7 @@ class TestTheTemplateIdentity:
         assert by_definition.instance_identity == definition_digest(definition)
 
     def test_a_dict_that_is_no_fsm_is_hashed_as_written_and_never_raises(self):
-        envelope = read_envelope(_doc())
+        envelope = parse_executable(_doc())
 
         for body in ({"steps": []}, {"name": "x"}, {1: "a"}, {}):
             assert ei.identity_of(
@@ -201,46 +199,41 @@ class TestTheTemplateIdentity:
 
 
 class TestPerKindRefusals:
-    def test_a_strategy_needs_its_strategy_block(self):
-        data = _doc(kind="strategy")
-        assert any("strategy" in line for line in _refused(data).problems)
-
-        data["body"]["strategy"] = {"solution_key": "answer"}
-        assert ex.adapter_label(read_envelope(data)) == "strategy"
-
-    def test_an_fsm_document_with_a_strategy_block_is_refused(self):
+    def test_the_strategy_block_alone_makes_a_strategy(self):
         data = _doc()
+        assert ex.adapter_label(parse_executable(data)) == "fsm"
+
         data["body"]["strategy"] = {"solution_key": "answer"}
+        assert ex.adapter_label(parse_executable(data)) == "strategy"
+
+    def test_a_strategy_block_that_is_no_declaration_is_refused(self):
+        data = _doc()
+        data["body"]["strategy"] = {"surprise": 1}
 
         assert any("strategy" in line for line in _refused(data).problems)
 
-    def test_a_procedure_carries_provenance_and_no_strategy(self):
-        data = _doc(kind="procedure")
-        data["body"]["provenance"] = {"approved_by": None, "gates_passed": ["G1"]}
-        assert ex.adapter_label(read_envelope(data)) == "procedure"
+    def test_provenance_makes_a_procedure_and_a_strategy_block_outranks_it(self):
+        data = _doc(metadata={"provenance": {"approved_by": None}})
+        assert ex.adapter_label(parse_executable(data)) == "procedure"
 
         data["body"]["strategy"] = {"solution_key": "answer"}
-        _refused(data)
+        assert ex.adapter_label(parse_executable(data)) == "strategy"
 
-    def test_a_workflow_parses_as_its_own_kind_and_an_fsm_body_is_not_its_body(self):
-        # was: the kind was refused by name until its adapter existed (plan 7d9c0955 step 2).
-        # Invariant kept: a body must be the body of ITS kind, and a kind outside the registry
-        # is refused (the bogus row below), so a document never loads as another kind's body.
+    def test_the_steps_make_a_workflow_and_two_bodies_at_once_are_refused(self):
+        # a document never loads as another shape's body: the fsm beside the steps is refused
         steps = {"a": {"type": "AutoStep", "step_id": "a", "next_step_id": ""}}
-        document = _doc(kind="workflow")
+        document = _doc()
         document["body"] = {"initial_step_id": "a", "steps": steps}
-        envelope = read_envelope(document)
+        envelope = parse_executable(document)
 
         assert isinstance(envelope, ex.ExecutableEnvelope)
         assert ex.adapter_label(envelope) == "workflow"
         assert envelope.body.steps == steps
-        assert _refused(
-            _doc(kind="workflow")
-        ).problems  # an FSM body is no workflow body
-        assert _refused(_doc(kind="bogus")).problems
+        document["body"]["fsm"] = _fsm()
+        assert any(line.startswith("body.fsm:") for line in _refused(document).problems)
 
-    def test_an_unknown_kind_an_unknown_key_and_a_wrong_schema_are_refused(self):
-        _refused(_doc(kind="bogus"))
+    def test_a_kind_key_an_unknown_key_and_a_wrong_schema_are_refused(self):
+        assert _refused(_doc(kind="fsm")).problems[0].startswith("kind: Extra")
         _refused(_doc(surprise=1))
         _refused({**_doc(), "schema": "fsm-llm/other"})
         bad_body = _doc()
@@ -269,11 +262,10 @@ class TestPerKindRefusals:
         assert problems and "deep" in problems[0]
 
     def test_a_problem_line_never_carries_raw_document_text(self):
-        # D-054: key names, the kind value and messages are capped and stripped
+        # D-054: key names and messages are capped and stripped, at the top and nested
         evil_key = "evil\nkey\u202e\x1b[31m" + "k" * 500
-        long_kind = "x" * 600 + "\n\u202eend"
 
-        for data in (_doc(**{evil_key: 1}), _doc(kind=long_kind)):
+        for data in (_doc(**{evil_key: 1}), _doc(requires={evil_key: 1})):
             error = _refused(data)
             texts = [*error.problems, str(error)]
             assert error.problems
@@ -307,7 +299,7 @@ class TestPerKindRefusals:
         value: Any = "x"
         for _ in range(150):  # more than the 108 levels of a JsonLogic maximum
             value = {"a": value}
-        envelope = read_envelope(_doc(metadata=value))
+        envelope = parse_executable(_doc(metadata=value))
 
         assert ei.identity_of(envelope).template_identity
 
@@ -317,9 +309,7 @@ class TestPerKindRefusals:
 _SMALL_STACK_SCRIPT = """
 import json, sys, threading
 from fsm_llm.core.definitions import executable as ex
-from fsm_llm.core.verify.executable import read_envelope
-from fsm_llm.core.verify.executable import read_envelope
-from fsm_llm.core.verify.upgrade import convert_envelope
+from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.definitions import executable_instance as ei
 depth = int(sys.argv[1])
 document = json.loads(sys.argv[2])
@@ -331,11 +321,11 @@ failures = []
 def run():
     try:
         deep_meta = dict(document, metadata=nested)
-        envelope = read_envelope(deep_meta)
+        envelope = parse_executable(deep_meta)
         assert len(ei.identity_of(envelope).template_identity) == 64
         deep_body = dict(document, body={"fsm": nested})
-        assert len(ei.identity_of(read_envelope(deep_body)).template_identity) == 64
-        envelope = read_envelope(dict(document, metadata=nested))
+        assert len(ei.identity_of(parse_executable(deep_body)).template_identity) == 64
+        envelope = parse_executable(dict(document, metadata=nested))
         definition, record = ei.instantiate_envelope(envelope)
         identity = ei.identity_of(envelope, definition)
         ei.rebuild_instance(envelope, record, identity.instance_identity)
@@ -377,7 +367,7 @@ class TestTheIdentityIsPlatformIndependent:
 
     @pytest.mark.parametrize("case", sorted(_CASES))
     def test_a_built_in_keeps_its_template_identity_byte_for_byte(self, case):
-        envelope = read_envelope(corpus.wrap(case, _CASES[case]))
+        envelope = parse_executable(corpus.wrap(case, _CASES[case]))
 
         assert ei.identity_of(envelope).template_identity == ei.canonical_digest(
             _old_template_dump(envelope)
@@ -392,25 +382,25 @@ class TestTheIdentityIsPlatformIndependent:
             "empty": {},
             "unicode": "caf\u00e9",
         }
-        envelope = read_envelope(_doc(metadata=metadata))
+        envelope = parse_executable(_doc(metadata=metadata))
 
         assert ei.identity_of(envelope).template_identity == ei.canonical_digest(
             _old_template_dump(envelope)
         )
-        bare = read_envelope(_doc())
+        bare = parse_executable(_doc())
         assert ei.identity_of(bare).template_identity == ei.canonical_digest(
             _old_template_dump(bare)
         )
         # a read-only mapping (which pydantic's own dump refuses) identifies as its dict form
-        as_proxy = read_envelope(_doc(metadata=types.MappingProxyType({"k": [1]})))
-        as_dict = read_envelope(_doc(metadata={"k": [1]}))
+        as_proxy = parse_executable(_doc(metadata=types.MappingProxyType({"k": [1]})))
+        as_dict = parse_executable(_doc(metadata={"k": [1]}))
         assert (
             ei.identity_of(as_proxy).template_identity
             == ei.identity_of(as_dict).template_identity
         )
 
     def test_a_cyclic_envelope_is_refused_and_never_walked_forever(self):
-        envelope = read_envelope(_doc(metadata={"a": 1}))
+        envelope = parse_executable(_doc(metadata={"a": 1}))
         envelope.metadata["self"] = envelope.metadata
 
         with pytest.raises(ex.ExecutableDocumentError, match="nests deeper"):
@@ -446,7 +436,7 @@ class TestTheIdentityIsPlatformIndependent:
 
 class TestHeaderFields:
     def test_the_defaults_and_the_alias(self):
-        envelope = read_envelope(_doc())
+        envelope = parse_executable(_doc())
 
         assert envelope.schema_ == EXECUTABLE_SCHEMA_ID
         assert envelope.schema_version == ex.ENVELOPE_SCHEMA_VERSION_DEFAULT == "2.0"
@@ -459,7 +449,7 @@ class TestHeaderFields:
         assert ex.adapter_label(built) == "fsm"
 
     def test_model_dump_lists_exactly_the_fields_and_no_identity(self):
-        dumped = read_envelope(_doc()).model_dump(by_alias=True)
+        dumped = parse_executable(_doc()).model_dump(by_alias=True)
 
         assert set(dumped) == {
             "schema",
@@ -480,13 +470,13 @@ class TestHeaderFields:
     def test_requires_tools_is_a_list_or_none_or_some(self):
         for tools in (["a", "b"], "none", "some"):
             data = _doc(requires={"tools": tools})
-            assert read_envelope(data).requires.tools == tools
+            assert parse_executable(data).requires.tools == tools
         _refused(_doc(requires={"tools": "all"}))
         _refused(_doc(requires={"tools": 3}))
 
     def test_capabilities_are_a_closed_vocabulary(self):
         data = _doc(capabilities=["tools", "hitl"])
-        assert [c.value for c in read_envelope(data).capabilities] == [
+        assert [c.value for c in parse_executable(data).capabilities] == [
             "tools",
             "hitl",
         ]
@@ -504,12 +494,12 @@ class TestHeaderFields:
 
     def test_lifecycle_is_the_pinned_vocabulary(self):
         for value in (*LIFECYCLES, "builtin"):
-            assert read_envelope(_doc(lifecycle=value)).lifecycle == value
+            assert parse_executable(_doc(lifecycle=value)).lifecycle == value
         _refused(_doc(lifecycle="Trusted"))
 
     def test_an_id_is_a_short_plain_name(self):
         for good in ("react", "agents/react", "a.b-c_d:1"):
-            read_envelope(_doc(id=good))
+            parse_executable(_doc(id=good))
         for bad in ("", " x", "x y", "x\ny", "a" * 129, "-x"):
             _refused(_doc(id=bad))
 
@@ -528,9 +518,9 @@ class TestPrinciple14InTheModels:
             "input_templates": {"task": "Review {{file}} against {{criteria}}"},
         }
 
-        assert read_envelope(_doc(contract=contract)).contract.input_templates
+        assert parse_executable(_doc(contract=contract)).contract.input_templates
         _refused(_doc(contract=contract, variables=["file"]))
-        read_envelope(_doc(contract=contract, variables=["tone"]))
+        parse_executable(_doc(contract=contract, variables=["tone"]))
 
     def test_an_input_template_belongs_to_a_declared_input(self):
         _refused(_doc(contract={"inputs": ["task"], "input_templates": {"x": "y"}}))
@@ -542,11 +532,13 @@ class TestPrinciple14InTheModels:
 
 class TestSchemaVersion:
     def test_an_omitted_version_takes_the_default(self):
-        assert read_envelope(_doc()).schema_version == "2.0"
+        assert parse_executable(_doc()).schema_version == "2.0"
 
     @pytest.mark.parametrize("value", ["3.0", "1", "", "1.0.0", "v1.0", 1, 1.0, None])
     def test_a_malformed_or_foreign_major_version_is_refused(self, value):
-        _refused(_doc(schema_version=value))
+        problems = _refused(_doc(schema_version=value)).problems
+
+        assert len(problems) == 1 and problems[0].startswith("schema_version:")
 
     def test_a_field_newer_than_the_declared_version_is_a_finding(self, monkeypatch):
         monkeypatch.setitem(
@@ -554,7 +546,7 @@ class TestSchemaVersion:
         )
 
         def parsed(**header: Any) -> ex.ExecutableEnvelope:
-            return read_envelope({**convert_envelope(_doc()), **header})
+            return parse_executable({**_doc(), **header})
 
         old = parsed(schema_version="2.0", name="Mini")
         new = parsed(schema_version="2.1", name="Mini")
@@ -570,7 +562,7 @@ class TestSchemaVersion:
         monkeypatch.setitem(ex.ENVELOPE_FIELD_VERSIONS, "Requires.callables", "2.1")
         data = _doc(requires={"callables": ["f"]})
 
-        assert [f.field for f in ex.newer_envelope_fields(read_envelope(data))] == [
+        assert [f.field for f in ex.newer_envelope_fields(parse_executable(data))] == [
             "callables"
         ]
 
@@ -579,7 +571,7 @@ class TestSchemaVersion:
         fsm = _fsm()
         fsm["version"] = "4.0"
         fsm["handler_only_keys"] = ["note"]  # a 4.1 field in a 4.0 body
-        envelope = read_envelope(_doc(fsm, version="2"))
+        envelope = parse_executable(_doc(fsm, version="2"))
 
         assert ex.newer_envelope_fields(envelope) == ()
         findings = newer_fields(ei.instantiate_envelope(envelope)[0])
@@ -619,7 +611,7 @@ class TestInstantiation:
     @staticmethod
     def _templated(**header: Any) -> ex.ExecutableEnvelope:
         fsm = _fsm(response_instructions="Greet in a {{tone}} tone about {{topic}}.")
-        return read_envelope(_doc(fsm, variables=["tone", "topic"], **header))
+        return parse_executable(_doc(fsm, variables=["tone", "topic"], **header))
 
     def test_variables_change_the_instance_and_not_the_template(self):
         envelope = self._templated()
@@ -675,7 +667,9 @@ class TestInstantiation:
 
     def test_options_are_refused_for_a_kind_with_no_option_schema(self):
         with pytest.raises(ex.InstantiationError, match="options"):
-            ei.instantiate_envelope(read_envelope(_doc()), options={"approval": True})
+            ei.instantiate_envelope(
+                parse_executable(_doc()), options={"approval": True}
+            )
 
     def test_substitution_touches_string_leaves_only_and_never_rescans(self):
         node = {
@@ -709,7 +703,7 @@ class TestInstantiation:
         from fsm_llm.core.verify.executable import load_executable
 
         document = _doc(contract={"inputs": ["task"]}, variables=["tone"])
-        envelope = read_envelope(document)
+        envelope = parse_executable(document)
         definition, record = ei.instantiate_envelope(envelope, variables={"tone": "a"})
         before = ei.identity_of(envelope, definition)
 
@@ -744,7 +738,7 @@ class TestInstantiation:
     def test_a_refused_body_names_error_types_and_never_a_variable_value(self):
         fsm = _fsm()
         fsm["initial_state"] = "{{first}}"
-        envelope = read_envelope(_doc(fsm, variables=["first"]))
+        envelope = parse_executable(_doc(fsm, variables=["first"]))
         value = "sk-SECRET-123\x1b[31m\u202e"
 
         with pytest.raises(ex.InstantiationError) as info:
@@ -858,7 +852,7 @@ def test_the_schema_id_constant_is_the_literal_of_the_model():
 
 def test_a_parsed_envelope_does_not_share_the_callers_dict():
     document = _doc()
-    envelope = read_envelope(document)
+    envelope = parse_executable(document)
     before = copy.deepcopy(document)
 
     ei.instantiate_envelope(envelope)

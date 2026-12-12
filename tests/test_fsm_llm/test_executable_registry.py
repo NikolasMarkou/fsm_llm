@@ -85,7 +85,7 @@ def _doc(
 ) -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": ident,
         "version": version,
         "contract": {"inputs": ["topic"], "outputs": ["result"]},

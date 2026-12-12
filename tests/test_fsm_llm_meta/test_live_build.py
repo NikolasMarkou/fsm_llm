@@ -272,7 +272,7 @@ def pack_documents() -> dict[str, dict[str, Any]]:
     def doc(doc_id: str, description: str, instruction: str) -> dict[str, Any]:
         return {
             "schema": "fsm-llm/executable",
-            "kind": "fsm",
+            "schema_version": "2.0",
             "id": doc_id,
             "name": doc_id,
             "description": description,

@@ -135,7 +135,7 @@ class TestTheRewooGraphHasNoApprovalPath:
     def _preset(self) -> dict[str, Any]:
         return {
             "schema": "fsm-llm/executable",
-            "kind": "pattern",
+            "schema_version": "2.0",
             "id": "user.rw",
             "name": "user.rw",
             "description": "d",
@@ -229,7 +229,7 @@ class TestAModelOriginPreset:
         held = {e.id: e for e in _builtin().values()}
         doc = {
             "schema": "fsm-llm/executable",
-            "kind": "pattern",
+            "schema_version": "2.0",
             "id": "m.rw",
             "name": "m.rw",
             "description": "d",

@@ -1,15 +1,14 @@
-"""Envelope 2.0: one envelope, one graph body, a label read off the shape, 1.x read by converting."""
+"""Envelope 2.0: one envelope, one graph body, a label read off the shape."""
 
 from __future__ import annotations
 
-from types import MappingProxyType
 from typing import Any
 
 import pytest
 
 from fsm_llm.core.definitions import executable as ex
 from fsm_llm.core.definitions import executable_instance as ei
-from fsm_llm.core.verify.executable import load_executable, read_envelope
+from fsm_llm.core.verify.executable import load_executable
 
 _FSM: dict[str, Any] = {
     "name": "mini",
@@ -162,43 +161,10 @@ def test_a_workflow_takes_no_variables_and_has_no_graph() -> None:
         _ = ex.parse_executable(_workflow()).graph
 
 
-@pytest.mark.parametrize(
-    ("kind", "body", "label"),
-    [
-        ("fsm", {"fsm": _FSM}, "fsm"),
-        ("strategy", _graph(strategy=_DECL), "strategy"),
-        ("procedure", {"fsm": _FSM, "provenance": {"by": "x"}}, "procedure"),
-        ("pattern", {"fsm": _FSM}, "pattern"),
-        ("pattern", _graph(options_schema={"type": "object"}), "pattern"),
-        ("pattern", _graph(variants={}), "pattern"),
-        ("workflow", {"initial_step_id": "one", "steps": _STEPS}, "workflow"),
-    ],
-)
-def test_a_1_x_document_loads_and_keeps_its_label(
-    kind: str, body: dict[str, Any], label: str
-) -> None:
-    envelope, report = load_executable(_old(kind, body))
+def test_a_1_x_document_is_read_by_the_converter_in_the_loader() -> None:
+    envelope, report = load_executable(_old("fsm", {"fsm": _FSM}))
     assert envelope is not None, report.errors
-    assert ex.adapter_label(envelope) == label
-    # the converter is the reader: the converted document has the same identity
-    again = read_envelope(envelope.model_dump(mode="json", by_alias=True))
-    assert ei.identity_of(again) == ei.identity_of(envelope)
-
-
-@pytest.mark.parametrize("provenance", [{"n": 1}, {"n": ["a", 2]}, {"n": {}}, []])
-def test_a_provenance_1_x_refused_is_still_refused(provenance: Any) -> None:
-    document = _old("procedure", {"fsm": _FSM, "provenance": provenance})
-    envelope, report = load_executable(document)
-    assert envelope is None
-    assert any("body.provenance" in line for line in report.errors)
-
-
-def test_reading_a_1_x_document_never_raises_for_a_read_only_mapping() -> None:
-    # not JSON, but a caller may hand over any mapping: it must stay a report
-    document = _old("fsm", {"fsm": _FSM}, metadata=MappingProxyType({"a": 1}))
-    envelope, report = load_executable(MappingProxyType(document))
-    assert envelope is not None, report.errors
-    assert envelope.metadata == {"a": 1}
+    assert envelope == ex.parse_executable(_doc())
 
 
 def _model(body: dict[str, Any], **over: Any) -> list[str]:

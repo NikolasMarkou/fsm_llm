@@ -801,7 +801,7 @@ class TestPatternGuard:
 def _doc(fsm: dict[str, Any], **header: Any) -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": "mini",
         "body": {"fsm": fsm},
         **header,

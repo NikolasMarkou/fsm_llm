@@ -28,7 +28,8 @@ from fsm_llm.core.definitions import FSMDefinition, definition_digest
 from fsm_llm.core.definitions import executable as ex
 from fsm_llm.core.definitions import executable_instance as ei
 from fsm_llm.core.definitions import executable_workflow as ew
-from fsm_llm.core.verify.executable import load_executable, read_envelope
+from fsm_llm.core.definitions.executable import parse_executable
+from fsm_llm.core.verify.executable import load_executable
 from tests import executables_corpus as corpus
 from tests.conftest import cpu_timer
 from tests.test_fsm_llm import kind_corpus as kc
@@ -58,7 +59,7 @@ def _doc(
     }
     return {
         "schema": "fsm-llm/executable",
-        "kind": "workflow",
+        "schema_version": "2.0",
         "id": "wf",
         "body": body,
         **header,
@@ -67,7 +68,7 @@ def _doc(
 
 def _refused(data: Any) -> ex.ExecutableDocumentError:
     with pytest.raises(ex.ExecutableDocumentError) as info:
-        read_envelope(data)
+        parse_executable(data)
     return info.value
 
 
@@ -102,12 +103,12 @@ _SHIPPED = {**corpus.workflow_documents(), **_g1_documents()}
 class TestTheKindParses:
     @pytest.mark.parametrize("name", sorted(_SHIPPED))
     def test_every_shipped_document_parses_and_round_trips(self, name):
-        envelope = read_envelope(_SHIPPED[name])
+        envelope = parse_executable(_SHIPPED[name])
 
         assert isinstance(envelope.body, ex.WorkflowBody)
         assert ex.adapter_label(envelope) == "workflow"
         dumped = json.loads(json.dumps(envelope.model_dump(by_alias=True, mode="json")))
-        assert read_envelope(dumped) == envelope
+        assert parse_executable(dumped) == envelope
         assert ex.newer_envelope_fields(envelope) == ()
 
     def test_the_two_preset_shapes_are_not_vacuous(self):
@@ -129,7 +130,7 @@ class TestTheKindParses:
         _refused(_doc(surprise=1))
         _refused(_doc(id="bad id"))
         _refused({**_doc(), "body": {**_doc()["body"], "surprise": 1}})
-        _refused({**_doc(), "body": {"fsm": {"states": {}}}})
+        _refused({**_doc(), "body": {**_doc()["body"], "fsm": {"states": {}}}})
 
 
 # ---------------------------------------------------------------- one source of names
@@ -226,7 +227,7 @@ class TestTheNamesLiveInCoreOnce:
 
 
 def _envelope(**over: Any) -> ex.ExecutableEnvelope:
-    envelope = read_envelope(_doc(**over))
+    envelope = parse_executable(_doc(**over))
     assert isinstance(envelope.body, ex.WorkflowBody)
     return envelope
 
@@ -423,7 +424,7 @@ class TestV1RefusesMalformedBodies:
             "type": "AutoStep",
             "note": "x",
         }  # the loader's pydantic reports a missing id
-        assert read_envelope(_doc(steps={"a": without}))
+        assert parse_executable(_doc(steps={"a": without}))
 
     @pytest.mark.parametrize("initial", ["zzz", "A", "", "x" * 300, "a\x1b[31m"])
     def test_an_initial_step_that_is_not_a_key_is_refused(self, initial):
@@ -460,7 +461,7 @@ class TestV1RefusesMalformedBodies:
             steps={"a": {**_chain(ew.MAX_STEP_NESTING + 1), "step_id": "a"}}
         )
 
-        assert read_envelope(ok)
+        assert parse_executable(ok)
         assert "nests deeper" in _one_line(_refused(too_deep))
 
     @pytest.mark.parametrize("depth", [100, 5_000, 100_000])
@@ -498,7 +499,7 @@ class TestV1RefusesMalformedBodies:
         fits = {"type": "ParallelStep", "step_id": "a", "steps": [_auto("c")] * 499}
         spills = {**fits, "steps": [_auto("c")] * 500}
 
-        assert read_envelope(_doc(steps={"a": fits}))
+        assert parse_executable(_doc(steps={"a": fits}))
         _one_line(_refused(_doc(steps={"a": spills})))
 
     def test_a_cyclic_step_dict_is_refused_not_walked_forever(self):

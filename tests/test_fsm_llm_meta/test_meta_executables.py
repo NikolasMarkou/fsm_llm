@@ -68,7 +68,7 @@ def _text_fsm_doc(doc_id: str) -> dict[str, Any]:
     """A one-state ``fsm`` envelope with one input (``text``): a valid workflow target."""
     return {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": doc_id,
         "name": doc_id,
         "description": "Shout the text back",
@@ -95,7 +95,7 @@ def _text_fsm_doc(doc_id: str) -> dict[str, Any]:
 def _preset_doc(doc_id: str, base: str) -> dict[str, Any]:
     return {
         "schema": "fsm-llm/executable",
-        "kind": "pattern",
+        "schema_version": "2.0",
         "id": doc_id,
         "name": doc_id,
         "description": "d",
@@ -717,9 +717,7 @@ class TestTheCliFlags:
         import sys
 
         self._put(tmp_path, "flow.json", _workflow_doc())
-        self._put(
-            tmp_path, "broken.json", {"schema": "fsm-llm/executable", "kind": "x"}
-        )
+        self._put(tmp_path, "broken.json", {"schema": "fsm-llm/executable"})
         code = (
             "import sys; from pathlib import Path; from fsm_llm.agents import meta_cli;"
             "r = meta_cli._user_registry(Path(sys.argv[1]), meta_cli.default_registry());"
@@ -858,11 +856,11 @@ class TestAStepIdIsAnIdentifierNotModelText:
 
 _WORKFLOW_DOC = {
     "schema": "fsm-llm/executable",
-    "kind": "workflow",
+    "schema_version": "2.0",
     "id": "wf1",
     "name": "wf",
     "description": "d",
-    "body": {},
+    "body": {"initial_step_id": "", "steps": {}},  # the steps mark it; it does not load
 }
 
 

@@ -37,8 +37,8 @@ from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import Defaults
 from fsm_llm.core.definitions import AgentError
+from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.executables.namespaces import namespace_resolver
 from fsm_llm.tools import ToolRegistry
 from tests import graph_differences as diff
@@ -455,11 +455,13 @@ class TestTheGuardsThatStay:
     def test_a_model_written_preset_over_a_graph_base_may_not_bind_a_hook(self):
         document = {
             "schema": "fsm-llm/executable",
-            "kind": "pattern",
+            "schema_version": "2.0",
             "id": "m",
             "body": {
                 "extends": "react",
-                "run": {"hooks": [{"hook": "agents.verify_retry", "at": "after_run"}]},
+                "agent": {
+                    "hooks": [{"hook": "agents.verify_retry", "at": "after_run"}]
+                },
             },
         }
 
@@ -472,12 +474,12 @@ class TestTheGuardsThatStay:
         )
 
         assert envelope is None
-        assert any("body.run.hooks" in e for e in report.errors)
+        assert any("body.agent.hooks" in e for e in report.errors)
 
     def test_a_model_written_preset_needs_its_base_on_the_allow_list(self):
         document = {
             "schema": "fsm-llm/executable",
-            "kind": "pattern",
+            "schema_version": "2.0",
             "id": "m",
             "body": {"extends": "verified_react"},
         }

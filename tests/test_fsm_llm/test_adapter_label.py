@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from fsm_llm.core.definitions import executable as ex
-from fsm_llm.core.verify.executable import read_envelope
+from fsm_llm.core.definitions.executable import parse_executable
 
 _SRC = Path(ex.__file__).resolve().parents[2]
 
@@ -53,7 +53,7 @@ def test_label_of_a_raw_value(document: Any, label: str | None) -> None:
 def test_label_of_a_shipped_document_raw_and_parsed(path: str, label: str) -> None:
     document = json.loads((_SRC / path).read_text(encoding="utf-8"))
     assert ex.adapter_label(document) == label
-    assert ex.adapter_label(read_envelope(document)) == label
+    assert ex.adapter_label(parse_executable(document)) == label
 
 
 def _name(node: ast.expr) -> str:

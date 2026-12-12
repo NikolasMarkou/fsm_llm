@@ -18,8 +18,9 @@ import pytest
 from fsm_llm.core.definitions import executable as ex
 from fsm_llm.core.definitions import executable_instance as ei
 from fsm_llm.core.definitions import executable_pattern as ep
+from fsm_llm.core.definitions.executable import parse_executable
 from fsm_llm.core.definitions.fsm import FSMDefinition, definition_digest
-from fsm_llm.core.verify.executable import load_executable, read_envelope
+from fsm_llm.core.verify.executable import load_executable
 
 
 def _opt(name: str) -> dict[str, Any]:
@@ -123,7 +124,7 @@ def _body(**over: Any) -> dict[str, Any]:
 def _doc(**over: Any) -> dict[str, Any]:
     doc: dict[str, Any] = {
         "schema": "fsm-llm/executable",
-        "kind": "pattern",
+        "schema_version": "2.0",
         "id": "demo/pattern",
         "variables": ["tone"],
         "body": _body(),
@@ -133,14 +134,14 @@ def _doc(**over: Any) -> dict[str, Any]:
 
 
 def _envelope(**over: Any) -> ex.ExecutableEnvelope:
-    envelope = read_envelope(_doc(**over))
+    envelope = parse_executable(_doc(**over))
     assert ex.adapter_label(envelope) == "pattern"
     return envelope
 
 
 def _refused(doc: object) -> ex.ExecutableDocumentError:
     with pytest.raises(ex.ExecutableDocumentError) as caught:
-        read_envelope(doc)
+        parse_executable(doc)
     return caught.value
 
 
@@ -182,25 +183,25 @@ class TestAPatternDocumentParses:
     def test_an_unknown_key_is_refused_at_every_level(self):
         for over in (
             {"body": _body(surprise=1)},
-            {"body": _body(run={"surprise": 1})},
-            {"body": _body(run={"hooks": [{"hook": "h", "at": "after_run", "x": 1}]})},
+            {"body": _body(agent={"surprise": 1})},
+            {"body": _body(agent={"hooks": [{"hook": "h", "at": "after_run"}]})},
             {"body": _body(options_schema={"properties": {}, "surprise": 1})},
         ):
             _refused(_doc(**over))
 
-    def test_a_pattern_body_is_refused_under_the_workflow_kind(self):
-        # was: `workflow` was refused by name (plan 7d9c0955 step 2). Invariant kept: the body
-        # shape follows the kind, so a pattern template never loads as a workflow body.
-        problems = _refused({**_doc(), "kind": "workflow"}).problems
+    def test_a_pattern_body_with_steps_is_refused_as_a_workflow_body(self):
+        # the steps choose the body shape, so a pattern template never loads beside them
+        steps = {"a": {"type": "AutoStep", "step_id": "a", "next_step_id": ""}}
+        both = _body(initial_step_id="a", steps=steps)
+        problems = _refused(_doc(body=both)).problems
 
         assert problems
         assert all(line.startswith("body") for line in problems), problems
 
 
 def _body_lines(doc: dict[str, Any], **kw: Any) -> list[str]:
-    """The ``[body]`` error lines of the 2.0 form of a document the loader refuses (the 1.x
-    converter has its own refusal lines, tested in ``test_convert_envelope``)."""
-    doc = {k: v for k, v in doc.items() if k != "kind"}
+    """The ``[body]`` error lines of a document the loader refuses (the 1.x converter has its
+    own refusal lines, tested in ``test_convert_envelope``)."""
     envelope, report = load_executable(doc, variables=TONE, **kw)
     assert envelope is None and not report.is_valid, report.errors
     return [line for line in report.errors if line.startswith("[body]")]
@@ -824,8 +825,8 @@ class TestTheTwoIdentities:
         flipped = {k: doc[k] for k in reversed(list(doc))}
         flipped["body"] = {k: doc["body"][k] for k in reversed(list(doc["body"]))}
 
-        assert ei.identity_of(read_envelope(doc)).template_identity == (
-            ei.identity_of(read_envelope(flipped)).template_identity
+        assert ei.identity_of(parse_executable(doc)).template_identity == (
+            ei.identity_of(parse_executable(flipped)).template_identity
         )
         assert ei.identity_of(_envelope(id="other/id")).template_identity != (
             ei.identity_of(_envelope()).template_identity
@@ -952,13 +953,13 @@ class TestTheRecordReplays:
     def test_an_fsm_record_keeps_its_shape_and_refuses_variants(self):
         doc = {
             "schema": "fsm-llm/executable",
-            "kind": "fsm",
+            "schema_version": "2.0",
             "id": "plain",
             "body": {"fsm": ei.substitute_variables(_fsm(), {})},
         }
         doc["body"]["fsm"]["states"]["start"].pop("required_context_keys")
         doc["body"]["fsm"]["states"]["start"]["transitions"][0]["priority"] = 1
-        envelope = read_envelope(doc)
+        envelope = parse_executable(doc)
 
         _, record = ei.instantiate_envelope(envelope)
 
@@ -970,7 +971,7 @@ class TestTheRecordReplays:
 
 
 class TestTheRunBlock:
-    def test_a_run_block_parses(self):
+    def test_an_agent_block_parses(self):
         run = {
             "answer_keys": ["final_answer"],
             "success_keys": ["final_answer"],
@@ -979,16 +980,16 @@ class TestTheRunBlock:
             "context_seed": {"observations": [], "mode": "x", "n": 3},
             "step_budget": 40,
         }
-        envelope = _envelope(body=_body(run=run))
+        envelope = _envelope(body=_body(agent=run))
 
         assert envelope.graph.agent_block.step_budget == 40
 
-    def test_a_run_block_has_no_hooks_field(self):
+    def test_an_agent_block_has_no_hooks_field(self):
         problem = _only_problem(
-            _doc(body=_body(run={"hooks": [{"hook": "h", "at": "after_run"}]}))
+            _doc(body=_body(agent={"hooks": [{"hook": "h", "at": "after_run"}]}))
         )
 
-        assert "body.run.hooks" in problem
+        assert "body.agent.hooks" in problem
 
     @pytest.mark.parametrize(
         "seed",
@@ -1000,13 +1001,14 @@ class TestTheRunBlock:
         ],
     )
     def test_a_file_can_never_seed_a_driver_key_or_a_secret(self, seed):
-        line = _only_problem(_doc(body=_body(run={"context_seed": seed})))
+        line = _only_problem(_doc(body=_body(agent={"context_seed": seed})))
 
         assert "context_seed key" in line
 
     def test_a_handler_binding_or_a_zero_step_budget_is_refused(self):
         _refused(_doc(body=_body(handlers=[{"handler": "h", "on": "entry"}])))
-        _refused(_doc(body=_body(run={"step_budget": 0})))
+        problem = _only_problem(_doc(body=_body(agent={"step_budget": 0})))
+        assert "body.agent.step_budget" in problem
 
 
 class TestTheShippedSchemaNamesThePattern:

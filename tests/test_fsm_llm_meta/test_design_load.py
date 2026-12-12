@@ -925,7 +925,7 @@ class TestAdoptDocument:
         session, _ = _open(_library(tmp_path))
         session.load("wf")
         doc = _doc("wf")
-        doc["kind"] = "strategy"
+        doc["body"] = {"fsm": _doc("pizza"), "strategy": {"solution_key": "s"}}
         reply = session.adopt_document(doc)
         assert reply.kind is ReplyKind.REFUSED and "does not edit" in reply.text
 

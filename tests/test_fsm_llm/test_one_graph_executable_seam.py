@@ -25,9 +25,9 @@ import pytest
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import (
     ExecutableDocumentError,
+    parse_executable,
 )
 from fsm_llm.core.names import NameCollisionError
-from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables.adapters import GraphExecutable
 from fsm_llm.engine.executables.registry import ExecutableRegistry
@@ -41,7 +41,7 @@ from tests.test_fsm_llm import test_one_graph_hitl as hitl
 def _envelope(fsm: dict[str, Any], *, tools: bool = False) -> dict[str, Any]:
     document: dict[str, Any] = {
         "schema": "fsm-llm/executable",
-        "kind": "fsm",
+        "schema_version": "2.0",
         "id": "seam",
         "contract": {"inputs": ["topic"], "outputs": []},
         "body": {"fsm": fsm},

@@ -1,6 +1,6 @@
 {
  "schema": "fsm-llm/executable",
- "kind": "workflow",
+ "schema_version": "2.0",
  "id": "complaint_handler",
  "name": "Complaint Handler",
  "description": "Summarize complaint, classify urgency, and draft reply.",

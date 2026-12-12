@@ -831,7 +831,7 @@ class TestModelOriginRefusal:
     def _envelope(self, fsm: dict[str, Any]) -> dict[str, Any]:
         return {
             "schema": "fsm-llm/executable",
-            "kind": "fsm",
+            "schema_version": "2.0",
             "id": "o",
             "body": {"fsm": fsm},
         }
@@ -868,9 +868,9 @@ class TestModelOriginRefusal:
         envelope, result = load_executable(
             {
                 "schema": "fsm-llm/executable",
-                "kind": "pattern",
+                "schema_version": "2.0",
                 "id": "demo/model",
-                "body": {"fsm": fsm},
+                "body": {"fsm": fsm, "agent": {}},
             },
             origin="model",
             allow={},

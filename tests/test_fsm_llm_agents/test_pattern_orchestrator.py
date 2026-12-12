@@ -31,10 +31,10 @@ from fsm_llm.core.definitions import FieldExtractionResponse
 from fsm_llm.core.definitions.executable import (
     ExecutableDocumentError,
     ExecutableEnvelope,
+    parse_executable,
 )
 from fsm_llm.core.results import RunResult
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.namespaces import namespace_resolver

@@ -540,7 +540,7 @@ class TestGatesAreUntouchedAndTheBuilderIsOperatorOrigin:
     def test_v7_still_refuses_it_at_origin_model_and_the_operator_loads_it(self):
         doc = {
             "schema": "fsm-llm/executable",
-            "kind": "fsm",
+            "schema_version": "2.0",
             "id": "built",
             "body": {"fsm": self._document()},
         }

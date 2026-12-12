@@ -84,7 +84,7 @@ class TestTheVerdictIsTheLoadSequences:
     def test_an_fsm_envelope_is_checked_by_the_same_function(self) -> None:
         doc = {
             "schema": "fsm-llm/executable",
-            "kind": "fsm",
+            "schema_version": "2.0",
             "id": "bot",
             "contract": {"inputs": [], "outputs": []},
             "body": {"fsm": _clean()},
@@ -149,7 +149,7 @@ class TestAPresetNeedsItsBases:
     def _preset() -> dict[str, Any]:
         return {
             "schema": "fsm-llm/executable",
-            "kind": "pattern",
+            "schema_version": "2.0",
             "id": "helper",
             "name": "Helper",
             "description": "A named task over summarize",

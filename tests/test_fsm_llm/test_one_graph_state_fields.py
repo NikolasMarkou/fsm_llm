@@ -390,7 +390,7 @@ class TestAForgedGrantCannotBeSet:
     def test_an_operator_origin_executable_body_does_not_load_either(self):
         document = {
             "schema": "fsm-llm/executable",
-            "kind": "fsm",
+            "schema_version": "2.0",
             "id": "forged",
             "body": {"fsm": _definition(start=self.FORGED)},
         }
@@ -616,7 +616,7 @@ class TestModelOriginGates:
         assert [f.code for f in check_policy(data, SynthesisPolicy())] == ["origin-set"]
         document = {
             "schema": "fsm-llm/executable",
-            "kind": "fsm",
+            "schema_version": "2.0",
             "id": "o",
             "body": {"fsm": data},
         }
@@ -642,7 +642,7 @@ class TestModelOriginGates:
         assert code in [f.code for f in check_policy(data, SynthesisPolicy())]
         document = {
             "schema": "fsm-llm/executable",
-            "kind": "fsm",
+            "schema_version": "2.0",
             "id": "k",
             "body": {"fsm": data},
         }
@@ -663,7 +663,7 @@ class TestModelOriginGates:
             ]
             document = {
                 "schema": "fsm-llm/executable",
-                "kind": "fsm",
+                "schema_version": "2.0",
                 "id": "h",
                 "body": {"fsm": data},
             }
@@ -678,7 +678,7 @@ class TestModelOriginGates:
         assert check_policy(data, SynthesisPolicy()) == []
         document = {
             "schema": "fsm-llm/executable",
-            "kind": "fsm",
+            "schema_version": "2.0",
             "id": "clean",
             "body": {"fsm": data},
         }

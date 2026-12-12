@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from fsm_llm.core.definitions.executable import (
     parse_executable,
 )
 from fsm_llm.core.definitions.executable_instance import identity_of
+from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.core.verify.upgrade import convert_envelope, is_envelope_1x
 from tests import executables_corpus as corpus
 
@@ -391,7 +393,88 @@ _REFUSALS: dict[str, tuple[object, list[str]]] = {
         _doc("procedure", {"fsm": {}, "provenance": []}),
         ["body.provenance: must be"],
     ),
+    "provenance_number": (
+        _doc("procedure", {"fsm": {}, "provenance": {"n": 1}}),
+        ["body.provenance: must be"],
+    ),
+    "provenance_mixed_list": (
+        _doc("procedure", {"fsm": {}, "provenance": {"n": ["a", 2]}}),
+        ["body.provenance: must be"],
+    ),
+    "provenance_nested_object": (
+        _doc("procedure", {"fsm": {}, "provenance": {"n": {}}}),
+        ["body.provenance: must be"],
+    ),
 }
+
+
+_PLAIN = {
+    "name": "mini",
+    "description": "two states",
+    "initial_state": "a",
+    "states": {
+        "a": {
+            "id": "a",
+            "description": "d",
+            "purpose": "p",
+            "response_instructions": "say hello",
+            "transitions": [{"target_state": "b", "description": "go"}],
+        },
+        "b": {
+            "id": "b",
+            "description": "d",
+            "purpose": "p",
+            "response_instructions": "say bye",
+        },
+    },
+}
+_STEPS = {"one": {"type": "AutoStep", "name": "One", "next_step_id": ""}}
+
+
+class TestTheConvertedDocumentLoads:
+    @pytest.mark.parametrize(
+        ("kind", "body", "label"),
+        [
+            ("fsm", {"fsm": _PLAIN}, "fsm"),
+            (
+                "strategy",
+                {
+                    "fsm": _PLAIN,
+                    "strategy": {"aliases": ["m"], "solution_key": "answer"},
+                },
+                "strategy",
+            ),
+            (
+                "procedure",
+                {"fsm": _PLAIN, "provenance": {"by": "x"}},
+                "procedure",
+            ),
+            ("pattern", {"fsm": _PLAIN}, "pattern"),
+            (
+                "pattern",
+                {"fsm": _PLAIN, "options_schema": {"type": "object"}},
+                "pattern",
+            ),
+            ("pattern", {"fsm": _PLAIN, "variants": {}}, "pattern"),
+            ("workflow", {"initial_step_id": "one", "steps": _STEPS}, "workflow"),
+        ],
+    )
+    def test_it_loads_and_keeps_its_label(self, kind, body, label):
+        envelope, report = load_executable(convert_envelope(_doc(kind, body)))
+
+        assert envelope is not None, report.errors
+        assert adapter_label(envelope) == label
+        dumped = envelope.model_dump(mode="json", by_alias=True)
+        assert identity_of(parse_executable(dumped)) == identity_of(envelope)
+
+    def test_a_read_only_mapping_converts_and_loads(self):
+        # not JSON, but a caller may hand over any mapping: it must never raise
+        document = _doc(body={"fsm": _PLAIN}, metadata=MappingProxyType({"a": 1}))
+
+        envelope, report = load_executable(convert_envelope(MappingProxyType(document)))
+
+        assert envelope is not None, report.errors
+        assert envelope.metadata == {"a": 1}
 
 
 class TestTheRefusals:

@@ -21,6 +21,7 @@ from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.core.definitions import FSMDefinition, definition_digest
 from fsm_llm.core.definitions.executable import (
     InstantiationError,
+    parse_executable,
 )
 from fsm_llm.core.definitions.executable_instance import (
     InstanceIdentityMismatchError,
@@ -37,7 +38,6 @@ from fsm_llm.core.definitions.expand import (
 )
 from fsm_llm.core.verify.check import check_executable
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.core.verify.executable import read_envelope as parse_executable
 from fsm_llm.core.verify.executable_pattern import (
     hole_text_problems,
     template_problems,
@@ -158,7 +158,7 @@ def _doc(fsm: dict[str, Any] | None = None, **body: Any) -> dict[str, Any]:
     out.update(body)
     return {
         "schema": "fsm-llm/executable",
-        "kind": "pattern",
+        "schema_version": "2.0",
         "id": "demo/tools",
         "variables": ["tone"],
         "body": out,
@@ -748,7 +748,6 @@ class TestVerifierSequence:
         doc = _doc(fsm)
         doc["body"]["options_schema"] = {}
         doc["body"]["options"] = {}
-        del doc["kind"]  # as 2.0: the 1.x converter refuses a stray `$` key before V7
         envelope, result = load_executable(doc, origin="model")
         assert envelope is None
         assert any("template syntax" in m for m in _lines(result, "model")), (
