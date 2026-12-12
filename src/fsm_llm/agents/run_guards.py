@@ -2,7 +2,7 @@
 holder that carries a budget or timeout error out of a handler or a private primitive.
 
 ``run_holder(scope)`` is the one holder of a run, kept in the run's ``scope`` (``HookContext.scope``);
-the hook ``agents.raise_run_ending_error`` (``run_hooks/hooks.py``) re-raises it."""
+``Agent._held_stop`` ends the run with it as a value (``stopped_result``)."""
 
 from __future__ import annotations
 
@@ -92,7 +92,7 @@ class RunEndingErrorHolder:
 
     Core's default handler error mode (``continue``) swallows a handler's raise and a tool never
     raises, so a sub-agent's error cannot propagate from inside the code that ran it. That code
-    stores it here and stops starting new work; the driver re-raises it after the run loop.
+    stores it here and stops starting new work; the driver reads it after the run loop.
 
     Interface contract (ADaPT subtasks; Orchestrator workers through ``run_holder``):
         - One per ``run()`` call. Never store it on ``self``: agents are shared across threads and
@@ -101,7 +101,7 @@ class RunEndingErrorHolder:
           kept, later ones only logged), False otherwise, so the caller records any other exception
           as an ordinary failure.
         - ``is_set``: True once an error is held; stop starting new work.
-        - ``raise_if_set()``: re-raise the held error; no-op when empty.
+        - ``error``: the held error, ``None`` when empty.
     """
 
     def __init__(self) -> None:
@@ -119,10 +119,6 @@ class RunEndingErrorHolder:
         else:
             logger.warning(f"Run already ending; dropping a later error: {exc}")
         return True
-
-    def raise_if_set(self) -> None:
-        if self.error is not None:
-            raise self.error
 
 
 def run_holder(scope: dict[str, Any]) -> RunEndingErrorHolder:

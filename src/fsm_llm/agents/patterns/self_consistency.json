@@ -12,9 +12,6 @@
   },
   "requires": {
     "tools": "none",
-    "handlers": [
-      "agents.raise_run_ending_error"
-    ],
     "callables": []
   },
   "capabilities": [],
@@ -56,12 +53,6 @@
       "agent_type": "self_consistency",
       "answer_keys": [
         "aggregated_answer"
-      ],
-      "hooks": [
-        {
-          "hook": "agents.raise_run_ending_error",
-          "at": "after_run"
-        }
       ]
     },
     "fsm": {

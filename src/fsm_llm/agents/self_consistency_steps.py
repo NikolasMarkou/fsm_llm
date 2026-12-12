@@ -148,7 +148,7 @@ def take_sample(
         )
         api.end_conversation(conversation_id)
     except Exception as error:
-        # a budget, timeout or cancel ends the whole run: the hook raises it after the run (a tool
+        # a budget, timeout or cancel ends the whole run: `Agent._held_stop` reads it after the run (a tool
         # never raises into the engine); any other error is a failed sample, dropped from the vote
         holder.capture(error)
         raise

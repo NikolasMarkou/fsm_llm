@@ -3,10 +3,10 @@ since plan 86494fb1, step 4).
 
 ``orchestrator agent`` is thin on ``Agent``: the machine is the template ``patterns/orchestrator.json``,
 the ``delegate`` state applies the private tool ``orchestrator_delegate`` (``orchestrator_workers``, the whole
-delegation of a round) and the error a worker ends the run with is re-raised by the hook
-``agents.raise_run_ending_error``. The outcomes here are the ones the HANDLER agent of commit 13525008 gave on
+delegation of a round) and the error a worker ends the run with is read from the holder by
+``Agent._held_stop``, with no hook bound. The outcomes here are the ones the HANDLER agent of commit 13525008 gave on
 the same scripted runs (compared live when the port was made). Census rows: D1 (the private tool is in no
-registry a model reads; a model-origin document can neither bind the hook nor name the tool), D4 (the holder
+registry a model reads; a model-origin document can neither bind a hook nor name the tool), D4 (the holder
 and the seed are per run).
 """
 
@@ -28,7 +28,6 @@ from fsm_llm.agents.pattern_primitives import (
     primitive_writes,
 )
 from fsm_llm.agents.run_hooks import HookContext
-from fsm_llm.agents.run_hooks import hooks as run_hooks
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError, FieldExtractionResponse
 from fsm_llm.core.definitions.executable import (
@@ -185,13 +184,14 @@ class TestOrchestratorIsAPatternAgent:
 
 
 class TestTheSeedAndTheRunAreCallLocal:
-    def test_a_hook_reads_the_holder_the_scope_of_its_run_holds(self):
+    def test_the_holder_is_the_one_of_the_scope_of_its_run(self):
         ctx = HookContext()
-        hook = run_hooks.raise_run_ending_error(ctx)
 
-        assert hook.__self__ is run_guards.run_holder(ctx.scope)
-        assert run_guards.run_holder(HookContext().scope) is not hook.__self__
-        assert hook() is None
+        assert run_guards.run_holder(ctx.scope) is run_guards.run_holder(ctx.scope)
+        assert run_guards.run_holder(HookContext().scope) is not run_guards.run_holder(
+            ctx.scope
+        )
+        assert run_guards.run_holder(ctx.scope).error is None
 
 
 class TestTheDelegation:
@@ -454,24 +454,28 @@ class TestAfterRunHooks:
 
 
 class TestAModelDocumentCannotBindAHook:
-    def test_the_after_run_hook_of_the_shipped_file_is_refused_for_a_model_origin(self):
+    def test_the_shipped_file_binds_no_hook_and_a_model_origin_hook_is_refused(self):
         doc = pf.load_document("orchestrator")
+        assert doc["body"]["run"].get("hooks", []) == []
+        assert "handlers" not in doc["requires"]
+        hooked = _user_doc([{"hook": "agents.verify_retry", "at": "after_run"}])
+        hooked["requires"]["handlers"] = ["agents.verify_retry"]
 
         envelope, result = load_executable(
-            doc, origin="model", resolver=namespace_resolver()
+            hooked, origin="model", resolver=namespace_resolver()
         )
         lines = [e for e in result.errors if "body.run.hooks" in e]
         operator, report = load_executable(
-            doc, origin="operator", resolver=namespace_resolver()
+            hooked, origin="operator", resolver=namespace_resolver()
         )
 
         assert envelope is None and len(lines) == 1, result.errors
-        assert "agents.raise_run_ending_error" in lines[0]
+        assert "agents.verify_retry" in lines[0]
         assert operator is not None and report.is_valid, report.errors
 
     def test_the_hook_name_is_resolved_like_a_handler_name_at_load(self):
         doc = _user_doc([{"hook": "agents.nothing", "at": "after_run"}])
-        doc["requires"]["handlers"] = list(doc["requires"]["handlers"])
+        doc["requires"]["handlers"] = ["agents.nothing"]
 
         envelope, result = load_executable(
             doc, origin="operator", resolver=namespace_resolver()

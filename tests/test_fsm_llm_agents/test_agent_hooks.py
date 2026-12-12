@@ -409,24 +409,6 @@ class TestTheSeamShapesOnAgent:
         assert built == ["one"]  # built and applied once, not once per attempt
         assert tasks == ["t12", "t12\n\nn"]  # retried on the rewritten base
 
-    def test_the_two_hooks_the_agent_serves_itself_never_run_through_the_seam(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # a file that binds the cut-off hook runs it natively (agent_verdict); the seam would hand it an
-        # RunResult-shaped read of a RunResult
-        built: list[str] = []
-        _loop(monkeypatch, ["a"])
-        for name in hook_lib.NATIVE_HOOKS:
-            monkeypatch.setitem(
-                HANDLERS._objects,
-                name,
-                lambda ctx, b, n=name: built.append(n) or (lambda: None),
-            )
-        _hooked([(name, "after_run") for name in sorted(hook_lib.NATIVE_HOOKS)]).run(
-            "go"
-        )
-        assert built == []
-
 
 class TestOnIterationOnAgent:
     def test_a_hook_gets_the_step_a_reader_and_a_writer_at_every_step(

@@ -87,7 +87,7 @@ def adapt_subtasks(
         except Exception as error:
             # DECISION plan-2026-09-29T103145-06a5ec0a/D-014
             # A sub-run's AgentTimeoutError/BudgetExhaustedError goes into the attempt's holder and
-            # is re-raised AFTER the run by the `after_run` hook (`agents.raise_run_ending_error`).
+            # is read AFTER the run by `Agent._held_stop`, which ends the run with its value.
             # Do NOT raise it from here: core's handler error mode "continue" swallowed it when this
             # was a handler, and a tool never raises. Do NOT keep the holder on the agent: recursive
             # and concurrent runs share it.

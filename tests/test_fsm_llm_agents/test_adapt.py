@@ -106,13 +106,12 @@ class TestADaPTFSM:
         fsm = build_adapt_fsm()
         assert fsm["states"]["combine"]["transitions"] == []
 
-    def test_the_file_binds_one_hook_and_no_handler(self):
+    def test_the_file_binds_no_hook_and_no_handler(self):
         from fsm_llm.agents.pattern_files import load_envelope
 
         envelope = load_envelope("adapt")
-        assert [(h.hook, h.at) for h in envelope.body.run.hooks] == [
-            ("agents.raise_run_ending_error", "after_run")
-        ]
+        assert list(envelope.body.run.hooks) == []
+        assert list(envelope.requires.handlers) == []
         assert envelope.requires.tools == "none"
 
     def test_default_task_description(self):
@@ -331,15 +330,13 @@ class TestADaPTBudgetErrorsPropagate:
         from fsm_llm.agents.run_guards import RunEndingErrorHolder
 
         holder = RunEndingErrorHolder()
-        holder.raise_if_set()  # empty: no-op
+        assert holder.error is None
         assert holder.capture(AgentError("ordinary")) is False
         assert not holder.is_set
         first = BudgetExhaustedError("iterations", 3)
         assert holder.capture(first) is True
         assert holder.capture(BudgetExhaustedError("time", 1)) is True
-        with pytest.raises(BudgetExhaustedError) as info:
-            holder.raise_if_set()
-        assert info.value is first
+        assert holder.error is first
 
 
 class TestADaPTFanOutCap:

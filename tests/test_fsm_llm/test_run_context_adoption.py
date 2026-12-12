@@ -459,8 +459,7 @@ class TestAgentUnderContext:
         assert RunCancelledError in RUN_ENDING_ERRORS
         holder = RunEndingErrorHolder()
         assert holder.capture(RunCancelledError()) and holder.is_set
-        with pytest.raises(RunCancelledError):
-            holder.raise_if_set()
+        assert isinstance(holder.error, RunCancelledError)
 
     def test_the_reasoning_react_inner_solve_gets_the_adopted_interface_and_log(
         self, tmp_path: Path

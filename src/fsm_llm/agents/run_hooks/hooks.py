@@ -4,8 +4,7 @@ verify-and-retry, periodic reflection, memory recall and remember.
 A hook is a FACTORY registered here, at import, in the ``HANDLERS`` namespace of
 ``fsm_llm.engine.executables.namespaces`` under ``agents.<name>`` and bound under ``run.hooks`` of a
 pattern file; ``agents.agent.Agent`` calls it at its position (``drive``). ``HOOKS`` is the
-table, ``RETRY_HOOKS`` the names that can return a ``Retry``, ``NATIVE_HOOKS`` the one that ``Agent`` serves itself and
-``register_hooks()`` the (idempotent) registration. Interface
+table, ``RETRY_HOOKS`` the names that can return a ``Retry`` and ``register_hooks()`` the (idempotent) registration. Interface
 contract (the shape by ``at``):
 
 - ``before_run``: ``factory(ctx, binding) -> Callable[[str], str]``, built once per ``run`` from a
@@ -28,7 +27,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys, StopReason
-from fsm_llm.agents.run_guards import run_holder, run_stopped
+from fsm_llm.agents.run_guards import run_stopped
 from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables.namespaces import HANDLERS
@@ -39,11 +38,6 @@ from .seam import RUN_ATTEMPT, RUN_RESULT, RUN_TASK, HookContext, Retry
 
 if TYPE_CHECKING:
     from fsm_llm.core.definitions.executable_pattern import HookBinding
-
-#: The hook ``agents.agent.Agent`` serves natively (``Agent._held_stop``); every other hook
-#: runs through the seam of ``run_hooks.drive``.
-RAISE_HOOK = "agents.raise_run_ending_error"
-NATIVE_HOOKS = frozenset({RAISE_HOOK})
 
 #: Option defaults of the hooks: the defaults of the constructors the presets replaced.
 DEFAULT_MAX_VERIFY_RETRIES = 1
@@ -64,17 +58,6 @@ HOOK_CALLABLES: Mapping[str, frozenset[str]] = {
 def hook_callables(hooks: Iterable[HookBinding]) -> frozenset[str]:
     """The host object names the bound *hooks* read (see ``HOOK_CALLABLES``)."""
     return frozenset().union(*(HOOK_CALLABLES.get(h.hook, ()) for h in hooks))
-
-
-def raise_run_ending_error(
-    ctx: HookContext, binding: HookBinding | None = None
-) -> Callable[[], None]:
-    """``agents.raise_run_ending_error`` (``at: after_run``): re-raise what a worker left in the holder."""
-    # DECISION plan-2026-09-29T103145-06a5ec0a/D-042: re-raise a worker's
-    # AgentTimeoutError/BudgetExhaustedError HERE, after the run. Do NOT
-    # re-raise inside the delegation (the tool seam swallows it)
-    # and do NOT keep the holder on self (shared across runs, D-014).
-    return run_holder(ctx.scope).raise_if_set
 
 
 _REFLECTION_NOTE = (
@@ -246,7 +229,6 @@ def memory_remember(
 #: ``(registered name, factory)`` of every hook, each function once (a ``NameRegistry``
 #: refuses one function under two names).
 HOOKS: tuple[tuple[str, Callable[..., Callable[..., Any]]], ...] = (
-    (RAISE_HOOK, raise_run_ending_error),
     ("agents.verify_retry", verify_retry),
     ("agents.periodic_reflection", periodic_reflection),
     ("agents.memory_recall", memory_recall),

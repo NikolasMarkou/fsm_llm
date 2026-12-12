@@ -12,9 +12,6 @@
   },
   "requires": {
     "tools": "none",
-    "handlers": [
-      "agents.raise_run_ending_error"
-    ],
     "callables": []
   },
   "capabilities": [],
@@ -61,13 +58,7 @@
       "context_seed": {
         "current_depth": 0,
         "subtask_results": []
-      },
-      "hooks": [
-        {
-          "hook": "agents.raise_run_ending_error",
-          "at": "after_run"
-        }
-      ]
+      }
     },
     "fsm": {
       "template": {

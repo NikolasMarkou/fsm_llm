@@ -15,7 +15,7 @@ The patterns it runs: the GRAPH patterns of the files
 message, the transcript seed), ``reasoning_react`` (the react file with a ``reason`` tool, the keywords
 ``reasoning_model`` and ``reasoning_registry``) and the react presets ``verified_react``, ``auto_memory``, ``code-review``, ``summarize``
 and ``data-extraction`` (and a user file that needs no more than they do): the run hooks of a file through the
-seam of ``run_hooks.drive`` (D-026) and, natively, ``agents.raise_run_ending_error``, the private primitives
+seam of ``run_hooks.drive`` (D-026), the private primitives
 of those files and the wrapped host callables
 ``evaluation_fn`` and the chain's gates; any other file is an ``AgentError`` naming it. ``create_agent``
 returns an ``Agent`` for every file id (``swarm`` and ``meta_builder`` are the two code-backed ids).
@@ -52,8 +52,7 @@ Interface contract:
   ``detail`` holds ``stop_reason``, ``iterations_used``, ``tools_used`` and ``trace`` (the dumped
   ``RunTrace``); ``outputs`` is the public context. A spent step budget or ``timeout_seconds`` is the
   value ``aborted/budget_spent`` and a set cancel token ``aborted/cancelled`` (the engine's values), and
-  so is a run-ending error a worker or sub-run left in the run's holder for a file that binds
-  ``agents.raise_run_ending_error`` (``run_guards.stopped_result``, D-024); any other error of a run is an
+  so is a run-ending error a worker or sub-run left in the run's holder (``run_guards.stopped_result``, D-024); any other error of a run is an
   ``AgentError`` chained from it.
 - ``parsed(result)``: the instance of ``output_schema`` read from the answer and the public context of
   *result*, or ``None``.
@@ -128,7 +127,6 @@ from fsm_llm.agents.run_hooks.drive import (
 )
 from fsm_llm.agents.run_hooks.hooks import (
     MEMORY_CALLABLE,
-    RAISE_HOOK,
     hook_callables,
 )
 from fsm_llm.agents.run_hooks.memory import RESPOND_TOOL
@@ -440,11 +438,14 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         return task
 
     def _held_stop(self, run: RunResult | None) -> RunResult | None:
-        """The value of the run-ending error a worker left in the holder, for a file that binds
-        ``agents.raise_run_ending_error``; else ``None``."""
-        if self._scope is None or not any(
-            hook.hook == RAISE_HOOK for hook in self.envelope.body.run.hooks
-        ):
+        """The value of the run-ending error a private primitive left in the attempt's holder, else ``None``
+        (the holder lives in the scope, which only a file that applies a private primitive has)."""
+        # DECISION plan-2026-09-29T103145-06a5ec0a/D-042: a worker's AgentTimeoutError/BudgetExhaustedError is
+        # read HERE, after the run, from the holder of the attempt's scope, whatever the file binds. Do NOT
+        # look for it inside the delegation (the tool seam swallows it), do NOT gate it on a hook name (a file
+        # with no binding must still end with the stop) and do NOT keep the holder on self (shared across
+        # runs, D-014).
+        if self._scope is None:
             return None
         error = run_holder(self._scope).error
         return None if error is None else stopped_result(error, run)

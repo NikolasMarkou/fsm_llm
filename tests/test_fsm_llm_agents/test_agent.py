@@ -673,8 +673,7 @@ class TestPlanChainOrchestratorConstruction:
 
 class TestPlanChainOrchestratorRuns:
     def test_a_worker_timeout_is_the_value_budget_spent_not_a_raise(self) -> None:
-        # D-024: the error a worker leaves in the run's holder came back as a raise on the class
-        # (`agents.raise_run_ending_error`); on `Agent` it is the engine's value for the same stop
+        # D-024: the error a worker leaves in the run's holder is the engine's value for the same stop
         from fsm_llm.agents.exceptions import AgentTimeoutError
         from tests.pattern_runs import _TASK
 

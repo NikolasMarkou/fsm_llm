@@ -328,15 +328,17 @@ class TestIdentity:
 # no longer written into the inputs of its private tool calls.
 # Plan e2f26d0e step 4 re-took the TEMPLATE identity of `react` and `reflexion`: their shared loop
 # edges are written once through `$each`. Both instance identities did not move.
+# Plan 8c77cf9e step 5 re-took the TEMPLATE identity of `adapt`, `orchestrator` and `self_consistency`: the files
+# bind no run hook any more. Their instance identities did not move.
 _BUILTIN_DIGESTS = {
     # plan e2f26d0e step 7: a graph template (new identities)
     "adapt": (
-        "9a0e2b21f0216c6113a2503fb8203c281db91550c8b61cf6fbaa7049df230eee",
+        "87f0d26516a5e7232c25c8048261368742aa83d9c1246e0eec3e87caf929c1a8",
         "a449e117668cb55f9ee5dd2275701b6b1b0f4c9b5b41d389b783a42ad3bdb488",
     ),
     # plan e2f26d0e step 10.1: the sample fan-out and the vote are a graph template (new identities)
     "self_consistency": (
-        "768486aee4d7e793cbbf46d9c96383d3bf4bc0d48e4a6436a3ab4c2191bfaec9",
+        "3f7c81d1a596513c20ec23d1a803289defd60cdd742e5c4bc64fd1dd9645c153",
         "bf79c928da0ef203e897a80eb168c7c1e61d27e2a77eb90a73e2f78d769ad68d",
     ),
     # plan e2f26d0e step 10.2: the parallel tool batch is a graph template (new identities)
@@ -373,7 +375,7 @@ _BUILTIN_DIGESTS = {
         "b0fe818ef6d1b14b1eec7b582af36bd31d601a4b183d6e784fdc2867856a085d",
     ),
     "orchestrator": (
-        "507e35830841c33398036e805ad67f7c21e3ccda4c7883625eb313a5f3b8d726",
+        "32803dc74300822916743ef3c7e83fe7b5235b481452c0243109d5a92f652ade",
         "820af1466893bddf37fa9083b9ff115ebf94b8c73c7b10ad64dc0dbe8f61b351",
     ),
     "plan_execute": (

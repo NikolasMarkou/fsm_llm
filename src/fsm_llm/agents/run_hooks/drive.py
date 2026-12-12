@@ -7,8 +7,8 @@ not copy it).
 
 Interface contract:
 
-- ``hook_calls(hooks, at, context)``: a lazy iterator over the hooks of ``hooks`` bound at position ``at``
-  (not the ``NATIVE_HOOKS`` that ``Agent`` serves itself), each built from its registered factory when reached.
+- ``hook_calls(hooks, at, context)``: a lazy iterator over the hooks of ``hooks`` bound at position ``at``,
+  each built from its registered factory when reached.
   *context* is a zero-argument callable that makes the ``HookContext``; it is called once, and only when some hook
   is bound there.
   ``AgentError`` for a factory result that is not callable.
@@ -41,7 +41,6 @@ from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.engine.executables.namespaces import HANDLERS
 
-from .hooks import NATIVE_HOOKS
 from .seam import (
     RUN_ATTEMPT,
     RUN_DEADLINE,
@@ -72,7 +71,7 @@ def hook_calls(
     context: Callable[[], HookContext],
 ) -> Iterator[Callable[..., Any]]:
     """The hooks bound at *at*, each built when reached from its registered factory (see the module text)."""
-    bound = [hook for hook in hooks if hook.at == at and hook.hook not in NATIVE_HOOKS]
+    bound = [hook for hook in hooks if hook.at == at]
     built = context() if bound else None
     for hook in bound:
         call = HANDLERS.resolve(hook.hook)(built, hook)
@@ -136,7 +135,7 @@ def iteration_hook(
     context: Callable[[], HookContext],
 ) -> Callable[[str, int], None] | None:
     """``hook(conversation_id, step)`` over the ``on_iteration`` hooks, or ``None`` with none bound."""
-    bound = [h for h in hooks if h.at == ON_ITERATION and h.hook not in NATIVE_HOOKS]
+    bound = [h for h in hooks if h.at == ON_ITERATION]
     if not bound:
         return None
 
