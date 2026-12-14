@@ -21,6 +21,7 @@ from unittest import mock
 import pytest
 from fastapi.testclient import TestClient
 
+from fsm_llm.agents.executables import PatternExecutable
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.monitor.instance_manager import InstanceManager
 from fsm_llm.monitor.server import app, configure, routes_visualize
@@ -55,7 +56,7 @@ def _graph(body: dict[str, Any]) -> dict[str, Any]:
 class TestEveryDrawableIdDrawsTheParentGolden:
     def test_the_golden_has_twenty_drawable_ids(self):
         assert len(DRAWABLE) == 20
-        assert "swarm" not in DRAWABLE and "reasoning.solve" not in DRAWABLE
+        assert "reasoning.solve" not in DRAWABLE
 
     @pytest.mark.parametrize("agent_id", DRAWABLE)
     def test_the_route_draws_the_g1_graph(self, agent_id):
@@ -92,9 +93,10 @@ class TestEveryDrawableIdDrawsTheParentGolden:
 
 
 class TestNothingToDrawIsAFixed404:
-    @pytest.mark.parametrize("agent_id", ["swarm"])
-    def test_a_listed_id_with_no_preview_is_404_not_an_empty_graph(self, agent_id):
-        resp = _client().get(URL, params={"agent_type": agent_id})
+    def test_a_listed_id_with_no_preview_is_404_not_an_empty_graph(self, monkeypatch):
+        # every shipped pattern draws, so the preview of one is taken away
+        monkeypatch.setattr(PatternExecutable, "preview_definition", lambda self: None)
+        resp = _client().get(URL, params={"agent_type": "debate"})
         assert resp.status_code == 404
         assert resp.json() == {"detail": "no preview for this agent type"}
 

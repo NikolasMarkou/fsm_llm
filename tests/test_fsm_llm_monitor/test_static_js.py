@@ -599,7 +599,7 @@ class TestAgentSelectsAreFilledFromTheTypesRoute:
             "adapt",
             _HOSTILE,
             "evaluator_optimizer",
-        ]  # swarm is listed with drawable false: absent
+        ]  # no_graph is listed with drawable false: absent
         assert viz["value"] == "react"
         assert viz["drawn"] == ["/api/agent/visualize?agent_type=react"]
 

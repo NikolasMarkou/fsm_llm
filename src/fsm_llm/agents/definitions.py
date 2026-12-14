@@ -50,9 +50,8 @@ def resolve_agent_model(model: str | None = None) -> str:
 def model_or_placeholder(model: str | None = None) -> str:
     """*model*, else env ``LLM_MODEL``, else ``PLACEHOLDER_MODEL``; never raises.
 
-    Interface contract (callers: ``config_for_interface``, ``SwarmAgent`` and
-    its executable): for a config that must hold a model string although the
-    model is owned elsewhere (an injected interface, member agents) or is not
+    Interface contract (callers: ``config_for_interface``): for a config that must hold a model string although the
+    model is owned elsewhere (an injected interface) or is not
     used at all (validating a template). Where an agent is really built from a
     config, ``AgentSettings()`` and ``resolve_agent_model`` keep raising
     ``ModelNotConfiguredError``. The placeholder names nothing and is never

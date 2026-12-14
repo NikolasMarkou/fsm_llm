@@ -119,13 +119,12 @@ from .semantic_memory import (
 )
 from .semantic_tools import SemanticToolRegistry
 from .summarization import make_observation_summarizer
-from .swarm import SwarmAgent
 from .tool_registries import CachingToolRegistry, RetryingToolRegistry
 
 # Pattern name -> what `create_agent` calls with its keywords: the one table is the `pattern_agents`
 # namespace (plan a555dcfe D-030), filled here in this order. A file pattern is `Agent` with the
-# id bound (one object per id: a name registry refuses one object under two names); `swarm` and
-# `meta_builder` are code, the two ids no file stands behind (plan f2de25c6 step 5.1).
+# id bound (one object per id: a name registry refuses one object under two names);
+# `meta_builder` is code, the one id no file stands behind (plan f2de25c6 step 5.1).
 _FILES_BEFORE_CODE = (
     "react rewoo debate plan_execute prompt_chain self_consistency orchestrator adapt "
     "evaluator_optimizer maker_checker reflexion"
@@ -136,7 +135,6 @@ _FILES_AFTER_CODE = (
 _PATTERN_ROWS: list[tuple[str, Any]] = [
     *((_id, partial(Agent, _id)) for _id in _FILES_BEFORE_CODE),
     ("meta_builder", MetaBuilderAgent),
-    ("swarm", SwarmAgent),
     *((_id, partial(Agent, _id)) for _id in _FILES_AFTER_CODE),
 ]
 for _name, _class in _PATTERN_ROWS:
@@ -166,7 +164,7 @@ def create_agent(
             unapprovable flagged tool at creation like ``react`` does.
         **settings: The keywords of ``Agent`` (``hitl``, ``llm_interface``, ``model``,
             ``max_iterations``, ``instructions``, the options of the file, ...), or those of
-            ``SwarmAgent`` or ``MetaBuilderAgent`` for the two ids that are code. There is no
+            ``MetaBuilderAgent`` for the id that is code. There is no
             ``config=`` and no ``system_prompt=``: a keyword the pattern does not take is a
             ``TypeError`` naming it.
 
@@ -177,8 +175,8 @@ def create_agent(
         TypeError: ``tools`` given to a pattern that takes none, or a keyword it does not take.
 
     Returns:
-        An ``Agent`` for every file pattern (``run`` returns a core ``RunResult``), a
-        ``SwarmAgent`` for ``swarm`` and a ``MetaBuilderAgent`` for ``meta_builder``.
+        An ``Agent`` for every file pattern (``run`` returns a core ``RunResult``) and a
+        ``MetaBuilderAgent`` for ``meta_builder``.
 
     Example::
 
@@ -251,7 +249,7 @@ def _takes_tools(
 ) -> bool:
     """Whether ``create_agent`` hands *pattern* the tools it was given: an ``Agent`` whose file
     claims tools (``requires.tools`` other than ``none``) or reads them in a private step
-    (``pattern_inputs.OPTIONAL_TOOLS``); ``reasoning_react`` always; never ``swarm`` or
+    (``pattern_inputs.OPTIONAL_TOOLS``); ``reasoning_react`` always; never
     ``meta_builder``."""
     if not isinstance(build, partial):
         return False
@@ -318,7 +316,6 @@ __all__ = [
     # Main classes
     "Agent",
     "MetaBuilderAgent",
-    "SwarmAgent",
     "make_observation_summarizer",
     "ToolRegistry",
     "SemanticToolRegistry",

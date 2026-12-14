@@ -262,7 +262,7 @@ class TestOneClassTable:
         assert [name for name, _ in PATTERN_AGENTS.items()] == [
             "react", "rewoo", "debate", "plan_execute", "prompt_chain",
             "self_consistency", "orchestrator", "adapt", "evaluator_optimizer",
-            "maker_checker", "reflexion", "meta_builder", "swarm", "parallel_react",
+            "maker_checker", "reflexion", "meta_builder", "parallel_react",
             "native_fc", "verified_react", "auto_memory", "reasoning_react",
         ]  # fmt: skip
 

@@ -6,7 +6,9 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.agents import Agent
 from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.definitions import ResponseGenerationResponse
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.workflows.builder import END, FAILED, Workflow
 from fsm_llm.workflows.exceptions import WorkflowDefinitionError
@@ -162,6 +164,50 @@ def test_a_built_in_pattern_is_called_by_its_id() -> None:
         .run({"question": "q?"}, llm_interface=runs.ScriptedModel(), targets=registry)
     )  # fmt: skip
     assert (result.status, result.outputs["verdict"]) == (Status.OK, "Answer: ok")
+
+
+class _Desk(runs.ScriptedModel):
+    """One model for two agents: it answers by the instructions of the one that asks."""
+
+    def __init__(self, routes: list[str]) -> None:
+        super().__init__()
+        self.routes, self.asked = list(routes), []
+
+    def generate_response(self, request: Any) -> ResponseGenerationResponse:
+        member = "billing" if "You do billing" in request.system_prompt else "triage"
+        self.asked.append(member)
+        message = "refunded" if member == "billing" else self.routes.pop(0)
+        return ResponseGenerationResponse(
+            message=message, message_type="response", reasoning="m"
+        )
+
+
+@pytest.mark.parametrize(
+    "routes, status, hand_offs",
+    [(["billing", "done"], Status.OK, 1), (["billing"] * 2, Status.FAILED, 2)],
+)
+def test_two_agents_hand_a_task_over_in_a_bounded_loop(
+    routes: list[str], status: Status, hand_offs: int
+) -> None:
+    registry = ExecutableRegistry()
+    for name, role in (("triage", "You route."), ("billing", "You do billing.")):
+        agent = Agent("react", runs._tools(), instructions=role)
+        registry.register(agent.as_executable(name))
+    task = {"task": {"var": "question"}}
+    desk = (
+        Workflow("desk")
+        .call("triage", "triage", takes=task, gives={"route": "answer"})
+        .switch("route_it", "route", {"billing": "billing"}, default=END)
+        .call("billing", "billing", takes=task, gives={"reply": "answer"})
+        # at most two hand-offs
+        .branch("again", [({"<": [{"var": "visits.triage"}, 2]}, "triage")], FAILED)
+    )
+    model = _Desk(routes)
+    result = desk.run({"question": "my bill?"}, llm_interface=model, targets=registry)
+
+    assert (result.status, result.outputs["reply"]) == (status, "refunded")
+    assert model.asked.count("billing") == hand_offs
+    assert model.asked.count("triage") == len(routes)
 
 
 def test_a_state_written_by_hand_is_taken_as_it_is() -> None:

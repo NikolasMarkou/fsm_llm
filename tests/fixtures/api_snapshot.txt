@@ -1304,13 +1304,6 @@ fsm_llm.agents.StopReason class(str, Enum)
   StopReason.GATE_FAILED = 'gate_failed'
   StopReason.ENDED = 'ended'
   StopReason.TRUNCATED = 'truncated'
-fsm_llm.agents.SwarmAgent class
-  def __init__(self, agents: dict[str, Any], entry_agent: str, max_handoffs: int = 10, memory: WorkingMemory | None = None, *, timeout_seconds: float = 300.0) -> None
-  def add_agent(self, name: str, agent: Any) -> SwarmAgent
-  property agents
-  def arun(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult
-  property entry_agent
-  def run(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult
 fsm_llm.agents.ToolAnnotations class(BaseModel)
   field read_only: bool | None = None
   field destructive: bool | None = None

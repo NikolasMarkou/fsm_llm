@@ -459,7 +459,6 @@ forbidden_modules =
     fsm_llm.agents.remote
     fsm_llm.agents.semantic_memory
     fsm_llm.agents.semantic_tools
-    fsm_llm.agents.swarm
     fsm_llm.agents.tool_registries
 
 # Step 89 (agents/meta_builders.py became the package agents/meta_builders/, D-041). The artifact
@@ -488,7 +487,6 @@ forbidden_modules =
     fsm_llm.agents.remote
     fsm_llm.agents.semantic_memory
     fsm_llm.agents.semantic_tools
-    fsm_llm.agents.swarm
     fsm_llm.agents.tool_registries
 
 # The three builders sit side by side on the abstract `ArtifactBuilder` (`base.py`): none imports
@@ -532,7 +530,6 @@ forbidden_modules =
     fsm_llm.agents.remote
     fsm_llm.agents.semantic_memory
     fsm_llm.agents.semantic_tools
-    fsm_llm.agents.swarm
     fsm_llm.agents.tool_registries
 
 [importlinter:contract:agents-meta-builder-mixins-do-not-import-the-shell]
@@ -575,7 +572,6 @@ forbidden_modules =
     fsm_llm.agents.remote
     fsm_llm.agents.semantic_memory
     fsm_llm.agents.semantic_tools
-    fsm_llm.agents.swarm
     fsm_llm.agents.tool_registries
 
 # Step 93 (monitor/instance_manager.py became the package monitor/instance_manager/, InstanceManager as

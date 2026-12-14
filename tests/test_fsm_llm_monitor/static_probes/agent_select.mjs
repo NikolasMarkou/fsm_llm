@@ -12,7 +12,7 @@ const rows = [
     row('react', { needs_tools: true, takes_tools: true }),
     row('adapt', { takes_tools: true }),
     row(HOSTILE),
-    row('swarm', { launchable: false, drawable: false }),
+    row('no_graph', { launchable: false, drawable: false }),
     row('evaluator_optimizer', { launchable: false }),
 ];
 const urls = [];

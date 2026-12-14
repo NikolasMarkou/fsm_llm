@@ -285,36 +285,3 @@ class TestSelfConsistencyWithNoBindingStillEndsWithTheSamplesStop:
 
         assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
         assert result.detail["budget"] == "seconds" and result.detail["limit"] == 0.001
-
-
-class TestTheConsumersOfAHeldStopTakeItForAStop:
-    """The value a held stop gives is read by a swarm: it never takes it for an answer."""
-
-    @staticmethod
-    def _stopping_worker(subtask: str) -> Any:
-        raise AgentTimeoutError(7.0)
-
-    def test_a_swarm_member_with_no_binding_ends_the_swarm_with_the_held_stop(
-        self,
-    ) -> None:
-        from fsm_llm.agents.swarm import SwarmAgent
-
-        member = Agent(
-            _unbound("orchestrator"),
-            worker_factory=self._stopping_worker,
-            llm_interface=_Three(),
-            max_iterations=3,
-        )
-
-        class _Next:
-            calls = 0
-
-            def run(self, task: str, initial_context: Any = None) -> RunResult:
-                self.calls += 1
-                return RunResult(status=Status.OK, answer="b")
-
-        b = _Next()
-        result = SwarmAgent({"a": member, "b": b}, entry_agent="a").run(runs._TASK)
-
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert result.detail["budget"] == "seconds" and b.calls == 0

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from fsm_llm.agents import ToolRegistry, tool
 from fsm_llm.agents.python_tools import PythonToolLoader, PythonToolLoadReport
 
 _MODULE_BOTH_SOURCES = textwrap.dedent(
@@ -438,3 +439,16 @@ class TestPythonToolCarriesToolFields:
         assert built.timeout_seconds is reference.timeout_seconds is None
         assert built.args_model is None
         assert built.annotations == reference.annotations
+
+
+def test_to_tool_registry_fills_an_empty_caller_registry() -> None:
+    """F-AI-01: ``registry or ToolRegistry()`` replaced an empty (falsy) caller-owned one."""
+
+    def echo(text: str) -> str:
+        """Echo."""
+        return text
+
+    tools = PythonToolLoader.from_functions(tool(echo))
+    registry = ToolRegistry()
+    assert PythonToolLoader.to_tool_registry(tools, registry=registry) is registry
+    assert len(registry) == 1

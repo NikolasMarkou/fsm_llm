@@ -52,12 +52,11 @@ def _graph(definition: dict[str, Any]) -> dict[str, Any]:
 
 class TestEveryIdDraws:
     def test_the_set_is_the_18_ids_and_the_3_presets(self):
-        assert len(_all()) == 21
+        assert len(_all()) == 20
 
-    def test_every_id_but_swarm_returns_a_dict_and_swarm_none(self):
+    def test_every_id_returns_a_dict(self):
         previews = {name: exe.preview_definition() for name, exe in _all().items()}
 
-        assert previews.pop("swarm") is None
         assert len(previews) == 20
         assert all(isinstance(p, dict) for p in previews.values())
 
@@ -84,8 +83,6 @@ class TestEveryIdDraws:
     def test_the_route_of_each_id_is_the_golden_route(self, golden):
         for name, exe in _all().items():
             expected = "file" if exe.envelope is not None else "builder"
-            if name == "swarm":
-                expected = "none"
             assert golden[name]["route"] == expected, name
 
     def test_the_placeholders_are_the_variables_in_angle_brackets(self, golden):

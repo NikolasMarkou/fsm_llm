@@ -117,7 +117,7 @@ Instance manager:
 - `end_instance`: agent -> `cancelled` with `cancel_event` set, bounded join (under 5 s) and one `logger.warning` naming the id if the thread is still alive; unknown id -> `KeyError`.
 - `_get_fsm`/`_get_agent`: `KeyError` if missing, `TypeError` on wrong type. `launch_fsm()` without data: `ValueError` "Must provide".
 - `get_agent_status`: dead thread in `cancelling` -> `cancelled`; dead `running` without result -> `failed`. `cancel_agent` returns False on finished agents and emits `agent_cancelled` once.
-- The launchable rows exclude `evaluator_optimizer`, `maker_checker`, `orchestrator`, `prompt_chain`, `swarm`, `meta_builder` and `reasoning.solve`, and include `react` and `debate` (`test_agent_types.py`).
+- The launchable rows exclude `evaluator_optimizer`, `maker_checker`, `orchestrator`, `prompt_chain`, `meta_builder` and `reasoning.solve`, and include `react` and `debate` (`test_agent_types.py`).
 - FSM lifecycle: terminal reply ends the conversation and marks `completed`; `start_conversation` reopens to `running`; unknown conversation end is `KeyError`. `_make_room()` evicts oldest finished instance or raises `MonitorCapacityError` when `max_instances` are all active.
 - Setting `mgr.config` resizes global buffers. `dashboard_config` assignment increments `dashboard_config_version`.
 - `find_examples_dir()` must equal the repo `examples/` directory.

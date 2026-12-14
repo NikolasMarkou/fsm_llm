@@ -472,7 +472,7 @@ class TestTheWire:
             frame = ws.receive_json()
         assert [i["agent_type"] for i in frame["instances"]] == ["react"]
 
-    @pytest.mark.parametrize("bad", ["ReactAgent", "React", " react", "swarm", "nope"])
+    @pytest.mark.parametrize("bad", ["ReactAgent", "React", " react", "nope"])
     def test_an_id_that_is_not_launchable_is_http_400_with_the_ids(
         self, bad, monkeypatch
     ):

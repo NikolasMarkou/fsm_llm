@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from fsm_llm.agents.executables import PatternExecutable
 from fsm_llm.agents.meta_builders.executables import agent_bases, default_registry
 from fsm_llm.monitor.server import app, configure
 from tests.test_fsm_llm_monitor.support import _manager
@@ -109,10 +110,19 @@ class TestEveryOfferedIdAnswers:
             assert body["nodes"] and isinstance(body["edges"], list), agent_id
             assert body["fsm"]["name"], agent_id
 
-    def test_an_id_that_is_not_drawable_is_not_offered_and_answers_404(self):
+    def test_an_id_that_is_not_drawable_is_not_offered_and_answers_404(
+        self, monkeypatch
+    ):
+        # every shipped pattern draws, so the preview of one is taken away
+        drawn = PatternExecutable.preview_definition
+        monkeypatch.setattr(
+            PatternExecutable,
+            "preview_definition",
+            lambda self: None if self.id == "debate" else drawn(self),
+        )
         client, rows = self._rows()
         silent = [r["id"] for r in rows if not r["drawable"]]
-        assert "swarm" in silent
+        assert "debate" in silent
         for agent_id in silent:
             got = client.get("/api/agent/visualize", params={"agent_type": agent_id})
             assert got.status_code == 404, agent_id

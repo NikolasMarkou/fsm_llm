@@ -1,7 +1,7 @@
 """One engine: every agent pattern's model calls go through its LLMInterface.
 
 Plan 944e2692 step 16 (success criterion W2): every ``create_agent`` pattern
-except ``swarm`` (it only runs member agents) is built with an injected
+is built with an injected
 scripted ``LLMInterface`` while the provider bindings raise. The interface
 must receive every model call of the run, and no binding may be reached: no
 pattern keeps a private provider path (native_fc's own litellm loop was the
@@ -168,10 +168,10 @@ _PATTERNS = [
 
 
 class TestEveryPatternUsesItsInterface:
-    def test_the_pattern_list_is_every_pattern_but_swarm(self):
+    def test_the_pattern_list_is_every_pattern(self):
         from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS as registered
 
-        assert sorted(_PATTERNS) == sorted(set(registered.list()) - {"swarm"})
+        assert sorted(_PATTERNS) == sorted(registered.list())
 
     @pytest.mark.parametrize("pattern", _PATTERNS)
     def test_every_model_call_reaches_the_injected_interface(

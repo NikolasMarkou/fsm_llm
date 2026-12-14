@@ -12,7 +12,7 @@ no per-run state is kept on the executable.
 
 Interface contract:
 
-- ``PatternExecutable(pattern)``, a code-backed pattern (``swarm``, ``meta_builder``,
+- ``PatternExecutable(pattern)``, a code-backed pattern (``meta_builder``,
   ``reasoning_react``: ``_ROWS``): lifecycle ``builtin``, contract input ``task`` (a ``str``) and,
   except for the meta-builder, the optional input ``initial_context`` (also taken by every pattern
   file; a mapping; the agent strips caller grant and run-output keys itself). ``requires.callables``
@@ -38,7 +38,7 @@ Interface contract:
   raised is still a cancel. Any other error propagates.
 - What reaches the agent: an ``Agent`` is given the context itself (interface, event log, token,
   shared ledger) and ``RunContext.instructions`` as its ``instructions``; ``meta_builder`` only
-  the interface and the event log; a swarm nothing (its members own theirs). ``tools`` and
+  the interface and the event log. ``tools`` and
   ``hitl`` come from ``RunContext.callables``.
 - ``RunContext.instructions`` (operator text) becomes the agent's ``instructions``. Over 2000 characters
   raises ``ValidationError`` before any model call.
@@ -112,7 +112,6 @@ _ROWS: dict[str, _Row] = {
         capabilities=(Capability.CONVERSATIONAL,),
         initial_context=False,
     ),
-    "swarm": _Row(("agents", "entry_agent"), ("memory",)),
     "reasoning_react": _Row(("tools",), ("hitl",), "some", (_TOOLS, _HITL)),
 }
 
@@ -225,7 +224,7 @@ class PatternExecutable(CodeBackedExecutable):
         return frame_program(Agent(envelope, model=PLACEHOLDER_MODEL))
 
     def preview_definition(self) -> dict[str, Any] | None:
-        """The FSM an agent of this pattern runs, as a fresh dict; ``None`` for swarm (no FSM)."""
+        """The FSM an agent of this pattern runs, as a fresh dict; ``None`` for a pattern with no FSM."""
         if self.envelope is not None:
             variables = {name: f"<{name}>" for name in self.envelope.variables}
             # a chain's states follow its `steps` through what the agent derives, also in a preset
@@ -309,11 +308,6 @@ class PatternExecutable(CodeBackedExecutable):
         kwargs = dict(objects)
         tools = kwargs.pop("tools", None)
         pattern = self.pattern
-        if pattern == "swarm":
-            # its members own their models: only the clock of the run is the swarm's own
-            if context.max_seconds is not None:
-                kwargs["timeout_seconds"] = context.max_seconds
-            return create_agent(pattern, tools, **kwargs)
         if pattern == "meta_builder":
             llm = context.resolve_llm()
             if llm is not None:

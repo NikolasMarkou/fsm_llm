@@ -112,7 +112,7 @@ class TestTheAllowLists:
         assert "reasoning.solve" not in targets
         assert "reasoning.simple_calculator" not in targets
         # needs the callable `tools`, a worker factory or a conversation of its own
-        for refused in ("react", "summarize", "orchestrator", "meta_builder", "swarm"):
+        for refused in ("react", "summarize", "orchestrator", "meta_builder"):
             assert refused not in targets
 
     def test_the_agent_bases_are_the_pattern_files_a_preset_can_run_over(self):
@@ -161,7 +161,7 @@ class TestTheAllowLists:
     def test_the_lookup_gives_the_envelope_of_a_pattern_file_and_nothing_else(self):
         lookup = bases_lookup(meta_registry())
         assert lookup("plan_execute").id == "plan_execute"
-        assert lookup("swarm") is None  # code-backed: no envelope
+        assert lookup("meta_builder") is None  # code-backed: no envelope
         assert lookup("reasoning.analytical") is None
         assert lookup("nope") is None
 
@@ -210,7 +210,6 @@ class TestWhatQualifiesAsATarget:
         "changes",
         [
             {"id": "orchestrator"},
-            {"id": "swarm"},
             {"contract": __import__("types").SimpleNamespace(inputs=["other"])},
             {"contract": __import__("types").SimpleNamespace(inputs=["task", "b"])},
             {"requires": __import__("types").SimpleNamespace(callables=["tools"])},
@@ -222,7 +221,6 @@ class TestWhatQualifiesAsATarget:
         ],
         ids=[
             "denied",
-            "denied-swarm",
             "wrong-input",
             "two-inputs",
             "callables",

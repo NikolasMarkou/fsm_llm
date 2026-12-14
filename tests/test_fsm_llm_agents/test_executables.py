@@ -1,7 +1,7 @@
 """The built-in agent patterns as executables (plan ace7a8c8 step 23.1, roadmap E2.4, D-061).
 
 ``fsm_llm.agents`` registers one lazy source named ``agents`` in the ``executable_sources``
-namespace; ``ExecutableRegistry().load_sources()`` then serves the 18 patterns by id. Rows run the
+namespace; ``ExecutableRegistry().load_sources()`` then serves the 17 patterns by id. Rows run the
 REAL agent classes with scripted doubles (no network), plus a spy on ``create_agent`` for the
 per-pattern mapping of host objects. Census D1 rows: an executable never supplies an approval
 grant (named mutant: an executable that builds an auto-approving ``hitl``). Census D4: importing
@@ -81,7 +81,6 @@ NEEDS_OBJECTS = {
     "prompt_chain": ["chain"],
     "evaluator_optimizer": ["evaluation_fn"],
     "maker_checker": ["maker_instructions", "checker_instructions"],
-    "swarm": ["agents", "entry_agent"],
 }
 
 
@@ -207,11 +206,6 @@ def _full_objects() -> dict[str, dict[str, Any]]:
             "hitl": HumanInTheLoop(),
         },
         "meta_builder": {},
-        "swarm": {
-            "agents": {"a": object()},
-            "entry_agent": "a",
-            "memory": object(),
-        },
         "parallel_react": {"tools": _tools()},
         "native_fc": {"tools": _tools()},
         "verified_react": {
@@ -266,7 +260,7 @@ class TestTheSource:
     def test_the_agents_package_registers_one_source_named_agents(self) -> None:
         factory = EXECUTABLE_SOURCES.resolve("agents")
         assert factory is fsm_llm.agents._builtin_executables
-        assert [type(e) for e in factory()] == [PatternExecutable] * 18
+        assert [type(e) for e in factory()] == [PatternExecutable] * 17
 
     def test_the_registry_lists_the_eighteen_pattern_ids(self) -> None:
         registry = _registry()
@@ -339,14 +333,13 @@ class TestTheSource:
         self,
     ) -> None:
         code = {
-            "swarm": "fsm_llm.agents.swarm.SwarmAgent",
             "meta_builder": "fsm_llm.agents.meta_builder.agent.MetaBuilderAgent",
         }
         for pattern, build in PATTERN_AGENTS.items():
             exe = _exe(pattern)
             assert exe.kind == "pattern"
             assert exe.lifecycle is Lifecycle.BUILTIN
-            # a file pattern is `Agent` (the id bound by a partial), `swarm` and `meta_builder` are code
+            # a file pattern is `Agent` (the id bound by a partial), `meta_builder` is code
             assert exe.impl == code.get(pattern, "fsm_llm.agents.agent.Agent")
             assert exe.impl == module._impl_of(build)
             assert exe.contract.inputs == ["task"]
@@ -356,7 +349,7 @@ class TestTheSource:
         first = {e.id: e.template_identity for e in builtin_executables()}
         again = {e.id: e.template_identity for e in builtin_executables()}
         assert first == again
-        assert len(set(first.values())) == 18
+        assert len(set(first.values())) == 17
 
     def test_importing_the_package_loads_no_executable_module(self) -> None:
         code = (
@@ -570,15 +563,6 @@ class TestRunsWithCallables:
         assert result.detail["pattern"] == "maker_checker"
         assert isinstance(result.status, Status)
 
-    def test_swarm_runs_its_members_and_takes_no_interface_of_its_own(self) -> None:
-        member = create_agent("debate", llm_interface=_Filler(_FILL))
-        context = RunContext(
-            callables=_callables(agents={"lead": member}, entry_agent="lead")
-        )
-        result = _exe("swarm").run({"task": TASK}, context=context)
-        assert result.detail["pattern"] == "swarm"
-        assert isinstance(result.status, Status)
-
     @pytest.mark.parametrize("pattern", PATTERN_AGENTS.list())
     def test_each_pattern_gets_exactly_its_objects(
         self, pattern: str, spy: list[_SpyAgent]
@@ -592,9 +576,7 @@ class TestRunsWithCallables:
         assert agent.tools is objects.get("tools")
         expected = {k: v for k, v in objects.items() if k != "tools"}
         got = dict(agent.kwargs)
-        if pattern == "swarm":
-            assert "llm_interface" not in got and "context" not in got
-        elif pattern == "meta_builder":
+        if pattern == "meta_builder":
             assert got.pop("llm_interface") is llm and "context" not in got
         else:
             # plan 7efd5cb4 D-008: an `Agent` gets the context itself (its log, interface,
@@ -707,16 +689,6 @@ class TestBudgetsAndErrors:
         assert spy[0].kwargs["instructions"] == "Be brief."
         assert "instructions" not in spy[1].kwargs
 
-    def test_a_swarm_with_max_seconds_gets_its_timeout_and_no_model(
-        self, spy: list[_SpyAgent], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.delenv("LLM_MODEL", raising=False)
-        context = RunContext(
-            max_seconds=3.0, callables=_callables(agents={"a": 1}, entry_agent="a")
-        )
-        _exe("swarm").run({"task": TASK}, context=context)
-        assert spy[0].kwargs["timeout_seconds"] == 3.0
-
     def test_a_spent_run_clock_ends_aborted_budget_spent_as_a_value(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -783,17 +755,9 @@ class TestBudgetsAndErrors:
     ) -> None:
         context = RunContext(llm_interface=_Filler(), event_log=str(tmp_path / "logs"))
         _exe("meta_builder").run({"task": TASK}, context=context)
-        _exe("swarm").run(
-            {"task": TASK},
-            context=RunContext(
-                llm_interface=_Filler(),
-                callables=_callables(agents={"a": object()}, entry_agent="a"),
-            ),
-        )
-        kept, swarm = spy[0].kwargs, spy[1].kwargs
+        kept = spy[0].kwargs
         assert kept["llm_interface"] is context.llm_interface
         assert kept["event_log"] == str(tmp_path / "logs") and "context" not in kept
-        assert not {"llm_interface", "event_log", "context"} & set(swarm)
 
     def test_the_model_is_resolved_by_the_agent_when_the_context_has_none(
         self, spy: list[_SpyAgent]
@@ -1122,8 +1086,8 @@ class TestHitlIsNeverSuppliedByAnExecutable:
 
 # ---- plan f2de25c6 step 5.1: the executable runs an `Agent` ----------------------------------------
 
-#: the file ids `create_agent` builds as an `Agent` (every id but the two that are code)
-_FILE_IDS = [p for p in PATTERN_AGENTS.list() if p not in ("swarm", "meta_builder")]
+#: the file ids `create_agent` builds as an `Agent` (every id but the one that is code)
+_FILE_IDS = [p for p in PATTERN_AGENTS.list() if p != "meta_builder"]
 
 
 def _real_agent(pattern: str) -> Any:
@@ -1144,10 +1108,7 @@ class TestCreateAgentBuildsAnAgent:
                 expected = "react" if pattern == "reasoning_react" else pattern
                 assert agent.envelope.id == expected
 
-    def test_the_two_code_ids_are_not(self) -> None:
-        assert type(
-            create_agent("swarm", agents={"a": object()}, entry_agent="a")
-        ).__name__ == ("SwarmAgent")
+    def test_the_code_id_is_not(self) -> None:
         assert type(create_agent("meta_builder", llm_interface=_Filler())).__name__ == (
             "MetaBuilderAgent"
         )

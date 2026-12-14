@@ -17,7 +17,7 @@ message, the transcript seed), ``reasoning_react`` (the react file with a ``reas
 and ``data-extraction`` (and a user file that needs no more than they do): the private primitives
 of those files and the wrapped host callables
 ``evaluation_fn`` and the chain's gates; any other file is an ``AgentError`` naming it. ``create_agent``
-returns an ``Agent`` for every file id (``swarm`` and ``meta_builder`` are the two code-backed ids).
+returns an ``Agent`` for every file id (``meta_builder`` is the one code-backed id).
 
 Interface contract:
 
@@ -183,7 +183,6 @@ class PreparedRun:
 class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     """Run a graph pattern file on ``FsmInstance.arun``; see the module docstring."""
 
-    takes_context = True
     #: The scope of the attempt a private primitive keeps its error and its seed in (``_for_attempt``).
     _scope: dict[str, Any] | None = None
     #: The label of a run in logs and errors when it is not the id of the file (``reasoning_react``).

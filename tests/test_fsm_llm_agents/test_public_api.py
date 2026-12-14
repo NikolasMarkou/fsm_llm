@@ -97,13 +97,6 @@ class TestCreateAgentPatternFirst:
         """``model`` is a setting of ``Agent``: it builds the interface when none is given."""
         assert create_agent("debate", model="mock/m").config.model == "mock/m"
 
-    def test_instructions_on_the_swarm_is_refused(self):
-        """A swarm has no prompts of its own: its members hold their instructions."""
-        with pytest.raises(TypeError, match="instructions"):
-            create_agent(
-                "swarm", agents={"a": object()}, entry_agent="a", instructions="x"
-            )
-
     def test_native_fc_takes_instructions_as_system_policy(self):
         agent = create_agent("native_fc", [_search], instructions="Rule 1.")
 
@@ -350,40 +343,6 @@ class TestCoreOwnsTypedFieldsAndKeyClearing:
             assert "clear_keys_delta(" in (src / path).read_text(encoding="utf-8"), path
 
 
-class TestInertParametersRemoved:
-    """F-XC-01 / F-AI-06 (D-012): ``SwarmAgent(**api_kwargs)`` was accepted and ignored."""
-
-    @staticmethod
-    def _agent():
-        from types import SimpleNamespace
-
-        return SimpleNamespace(name="a")
-
-    def test_swarm_agent_refuses_unknown_and_api_kwargs(self, subtests):
-        for kwargs in [{"bogus": 1}, {"llm_interface": object()}, {"seed": 3}]:
-            with subtests.test(kwargs=kwargs):
-                from fsm_llm.agents.swarm import SwarmAgent
-
-                with pytest.raises(TypeError, match=next(iter(kwargs))):
-                    SwarmAgent({"a": self._agent()}, "a", **kwargs)
-
-    def test_swarm_agent_documented_parameters_still_work(self):
-        from fsm_llm.agents.swarm import SwarmAgent
-
-        swarm = SwarmAgent({"a": self._agent()}, "a", 3, None, timeout_seconds=2.0)
-
-        assert swarm.entry_agent == "a"
-
-    def test_create_agent_swarm_with_api_kwargs_raises(self):
-        with pytest.raises(TypeError, match="llm_interface"):
-            create_agent(
-                "swarm",
-                agents={"a": self._agent()},
-                entry_agent="a",
-                llm_interface=object(),
-            )
-
-
 class TestPhase2Exports:
     """Test that all Phase 2 classes are exported correctly."""
 
@@ -391,7 +350,7 @@ class TestPhase2Exports:
         """All Phase 2 agent classes are importable from fsm_llm.agents."""
         import fsm_llm.agents as m
 
-        assert hasattr(m, "SwarmAgent")
+        assert not hasattr(m, "SwarmAgent")
         assert not hasattr(m, "AgentGraph")
         assert not hasattr(m, "AgentGraphBuilder")
         assert hasattr(m, "MCPToolProvider")
@@ -414,15 +373,6 @@ class TestPhase2Exports:
         from fsm_llm.monitor import OTELExporter
 
         assert OTELExporter is not None
-
-    def test_swarm_in_create_agent_patterns(self):
-        """SwarmAgent is available via create_agent pattern list."""
-        from fsm_llm.agents import create_agent
-
-        with pytest.raises(TypeError):
-            # SwarmAgent needs 'agents' kwarg, so this will fail,
-            # but it proves the pattern is recognized
-            create_agent(pattern="swarm")
 
 
 class TestTheOldAgentStackIsGone:

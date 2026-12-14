@@ -470,16 +470,6 @@ class TestOutputsOfAnAgentRunKeepNoSecret:
         for secret in ("SECRET123456789", "hunter2", "api_key", "db_password"):
             assert secret not in text
 
-    def test_a_swarm_hands_none_back_either(self):
-        from fsm_llm.agents.swarm import SwarmAgent
-
-        member = Agent("react", _search_tools(), llm_interface=ScriptedModel())
-        result = SwarmAgent({"a": member}, entry_agent="a").run(
-            "find it", initial_context=dict(_SEED)
-        )
-        assert "api_key" not in result.outputs and "db_password" not in result.outputs
-        assert result.outputs["city"] == "Paris"
-
 
 def _search_tools() -> ToolRegistry:
     from tests import pattern_runs as runs

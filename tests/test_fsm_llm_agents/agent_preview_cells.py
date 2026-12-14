@@ -55,7 +55,7 @@ OLD_TOOL_BASED = frozenset(
 CREATE_AGENT_IDS = (
     "adapt auto_memory debate evaluator_optimizer maker_checker meta_builder native_fc "
     "orchestrator parallel_react plan_execute prompt_chain react reasoning_react reflexion "
-    "rewoo self_consistency swarm verified_react"
+    "rewoo self_consistency verified_react"
 ).split()
 PRESET_IDS = ["code-review", "data-extraction", "summarize"]
 TASK = "Summarize the quarterly report."
@@ -142,7 +142,7 @@ def builder_definition(pattern: str) -> dict[str, Any] | None:
             tools=tools,
             variables={"tool_names": "<tool_names>"},
         )
-    return None  # swarm: its members own their FSMs
+    return None
 
 
 def _has_file(pattern: str) -> bool:
@@ -153,13 +153,13 @@ def _has_file(pattern: str) -> bool:
 
 def takes_tools(pattern: str) -> bool:
     """Whether ``create_agent(pattern, tools)`` hands the tools on: the file claims some or reads them in
-    a private step (``OPTIONAL_TOOLS``); ``reasoning_react`` always; never ``swarm`` and ``meta_builder``."""
+    a private step (``OPTIONAL_TOOLS``); ``reasoning_react`` always; never ``meta_builder``."""
     from fsm_llm.agents.pattern_files import load_envelope
     from fsm_llm.agents.pattern_inputs import OPTIONAL_TOOLS
 
     if pattern == "reasoning_react":
         return True
-    if pattern in ("swarm", "meta_builder"):
+    if pattern == "meta_builder":
         return False
     return load_envelope(pattern).requires.tools != "none" or pattern in OPTIONAL_TOOLS
 
@@ -244,11 +244,7 @@ def compute_g1(placeholder: str = PLACEHOLDER) -> dict[str, Any]:
             )
         elif (definition := builder_definition(pattern)) is not None:
             cell.update(route="builder", graph=graph_of(definition))
-        if (
-            pattern in CREATE_AGENT_IDS
-            and pattern != "swarm"
-            and pattern != "meta_builder"
-        ):
+        if pattern in CREATE_AGENT_IDS and pattern != "meta_builder":
             fsm = captured_fsm(real_agent(pattern, _llm()))
             if fsm is not None:
                 cell["real"] = {"states": len(fsm["states"]), "graph": graph_of(fsm)}
@@ -498,7 +494,6 @@ def main(argv: list[str]) -> int:
                 "stub_tool": STUB_TOOL,
                 "placeholder": PLACEHOLDER,
                 "no_real_fsm": {
-                    "swarm": "no FSM: its members own theirs",
                     "meta_builder": "builds its API in its own session, not through a run",
                     "code-review, data-extraction, summarize": "presets: no agent class",
                 },

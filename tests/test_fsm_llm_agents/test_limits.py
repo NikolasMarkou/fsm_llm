@@ -13,7 +13,6 @@ import pytest
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import Defaults
 from fsm_llm.agents.semantic_memory import SemanticMemoryStore
-from fsm_llm.agents.swarm import SwarmAgent
 from fsm_llm.agents.tool_registries import CachingToolRegistry, RetryingToolRegistry
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.testing import MockLLM2Interface
@@ -41,11 +40,6 @@ def _registry() -> ToolRegistry:
     reg = ToolRegistry()
     reg.register_function(lambda q: q, name="echo", description="echo")
     return reg
-
-
-class _Member:
-    def run(self, *args, **kwargs):  # pragma: no cover - never run
-        raise AssertionError
 
 
 def _llm() -> MockLLM2Interface:
@@ -144,13 +138,6 @@ _SIBLINGS = [
         lambda **kw: Agent("self_consistency", llm_interface=_llm(), **kw),
         "max_workers",
         1,
-        AgentError,
-    ),
-    (
-        "swarm",
-        lambda **kw: SwarmAgent(agents={"a": _Member()}, entry_agent="a", **kw),
-        "max_handoffs",
-        0,
         AgentError,
     ),
     (
@@ -259,12 +246,6 @@ class TestStoredValues:
         )
 
     def test_zero_is_a_real_setting_where_it_means_none(self):
-        assert (
-            SwarmAgent(
-                agents={"a": _Member()}, entry_agent="a", max_handoffs=0
-            )._max_handoffs
-            == 0
-        )
         assert (
             Agent("adapt", llm_interface=_llm(), max_depth=0)._options["max_depth"] == 0
         )

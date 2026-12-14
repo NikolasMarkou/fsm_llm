@@ -619,11 +619,11 @@ class TestWorkflowRefusals:
 
     def test_a_step_that_runs_an_executable_the_builder_does_not_offer(self):
         doc = _build("workflow", _wf_spec())
-        _call(doc, "summarize")["target"] = "swarm"
+        _call(doc, "summarize")["target"] = "meta_builder"
         _refused(
             "workflow",
             doc,
-            "step 'summarize' runs 'swarm'",
+            "step 'summarize' runs 'meta_builder'",
             "not an executable the builder offers",
         )
 

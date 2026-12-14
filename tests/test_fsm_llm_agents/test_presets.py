@@ -438,8 +438,8 @@ class TestExtends:
         assert envelope is None and any("'nowhere'" in e for e in report.errors)
 
     def test_a_base_that_is_code_backed_has_no_template_and_is_refused_by_name(self):
-        with pytest.raises(Exception, match="swarm"):
-            _registry().add_document(_preset("p", "swarm"))
+        with pytest.raises(Exception, match="meta_builder"):
+            _registry().add_document(_preset("p", "meta_builder"))
 
     def test_a_base_that_is_not_a_pattern_is_refused_by_name(self):
         registry = ExecutableRegistry()

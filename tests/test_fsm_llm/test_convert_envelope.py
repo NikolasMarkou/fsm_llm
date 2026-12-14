@@ -198,7 +198,7 @@ class TestTheMoves:
         assert converted["body"] == {"fsm": {"name": "m"}}
         assert converted["metadata"] == {"k": 1, "provenance": provenance or {}}
 
-    @pytest.mark.parametrize("label", ["swarm", "mini"])
+    @pytest.mark.parametrize("label", ["react", "mini"])
     def test_a_pattern_drops_its_agent_type(self, label):
         """It only named the agent in logs and errors; ``--upgrade`` notes a differing one."""
         converted = _checked(_pattern({"agent_type": label}))

@@ -354,7 +354,6 @@ class TestAgentUnderContext:
     def test_the_context_is_refused_where_it_cannot_be_honoured(
         self, tmp_path: Path
     ) -> None:
-        from fsm_llm import agents as A
         from fsm_llm.engine.context import RunBudget, RunContext
 
         r = _Rig(tmp_path)
@@ -367,24 +366,6 @@ class TestAgentUnderContext:
             )
         with pytest.raises(TypeError, match="RunContext, got dict"):
             Agent("react", _agent_tools(), **r.pr._config(), context={"a": 1})
-        for cls, args in (
-            (
-                A.SwarmAgent,
-                (
-                    {
-                        "a": Agent(
-                            "react",
-                            _agent_tools(),
-                            **r.pr._config(),
-                            llm_interface=r.model,
-                        )
-                    },
-                    "a",
-                ),
-            ),
-        ):
-            with pytest.raises(TypeError, match="context"):
-                cls(*args, context=r.ctx)
         # a ledger alone is fine: it carries no step limit of the agent
         assert r.agent() is not None and RunBudget(max_steps=1)
 

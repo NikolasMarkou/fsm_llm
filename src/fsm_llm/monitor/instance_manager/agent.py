@@ -84,7 +84,7 @@ def _launchable(executable: Any) -> bool:
 
 
 def _preview(executable: Any) -> dict[str, Any] | None:
-    """The FSM to draw, or ``None`` (no ``preview_definition``, swarm, a file that needs options)."""
+    """The FSM to draw, or ``None`` (no ``preview_definition``, a file that needs options)."""
     try:
         return getattr(executable, "preview_definition", lambda: None)()
     except Exception as error:

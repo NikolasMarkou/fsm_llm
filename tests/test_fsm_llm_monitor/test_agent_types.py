@@ -55,7 +55,6 @@ NOT_LAUNCHABLE = [
     "meta_builder",
     "orchestrator",
     "prompt_chain",
-    "swarm",
 ]
 ROW_FIELDS = {
     "id",
@@ -136,9 +135,8 @@ class TestTheLaunchableRule:
         assert rows["plan_execute"]["takes_tools"]
         assert not rows["plan_execute"]["needs_tools"]
 
-    def test_swarm_is_listed_and_not_drawable_the_rest_of_the_launchable_draw(self):
+    def test_every_launchable_id_draws(self):
         rows = {r["id"]: r for r in _manager().agent_types()}
-        assert rows["swarm"]["drawable"] is False
         assert all(rows[i]["drawable"] for i in LAUNCHABLE)
 
     @pytest.mark.parametrize(

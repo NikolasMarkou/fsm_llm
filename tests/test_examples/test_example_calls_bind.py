@@ -59,7 +59,7 @@ _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 def _built_class(pattern: str | None) -> type | None:
     """The class ``create_agent(pattern)`` builds: ``Agent`` for a file pattern (the table holds
-    ``functools.partial(Agent, id)``), its own class for ``swarm`` and ``meta_builder``, else None."""
+    ``functools.partial(Agent, id)``), its own class for ``meta_builder``, else None."""
     build = PATTERN_AGENTS.get(pattern or "")
     if isinstance(build, functools.partial):
         return Agent

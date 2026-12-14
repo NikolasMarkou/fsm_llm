@@ -56,7 +56,7 @@ AGENT_CLOSING = "Reply with the finished result itself, not with a report that s
 MAX_TEMPLATE_CHARS = 2000
 # A model never gets these as a step target or a base: each needs host code (a worker factory, a
 # builder's own conversation).
-_DENIED = frozenset({"orchestrator", "meta_builder", "swarm"})
+_DENIED = frozenset({"orchestrator", "meta_builder"})
 # A workflow step may run these, an agent preset may not extend them: `adapt` runs its subtasks,
 # `self_consistency` its samples and its vote and `parallel_react` the record of its batch through
 # private tools bound by code (and `parallel_react` takes the agent's own tools), and a model-built

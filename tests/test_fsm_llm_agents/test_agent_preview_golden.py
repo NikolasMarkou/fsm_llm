@@ -3,8 +3,8 @@
 ``tests/fixtures/agent_preview_golden.json`` was written ONCE from a ``git archive`` of the parent
 commit ab2b4499 by ``agent_preview_cells.py`` (never regenerated to silence a failure). These rows
 
-- load it: the id set is the 18 ``create_agent`` ids and the 3 shipped presets, every graph has one
-  initial node, swarm has no graph, native_fc previews 7 states against 3 in a default run;
+- load it: the id set is the 17 ``create_agent`` ids and the 3 shipped presets, every graph has one
+  initial node, native_fc previews 7 states against 3 in a default run;
 - hold the tree to it (G1 the drawing route and the real agents' FSMs, G2 ``create_agent(<id>)``
   builds what the old ``_AGENT_CLASSES`` table built, G3 the ``/api/fsm/visualize`` bytes);
 - prove the comparer can FAIL: each planted mutant of the actual document must print a difference.
@@ -28,7 +28,7 @@ from tests.test_fsm_llm_agents import agent_preview_cells as cells
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN_PATH = ROOT / "tests" / "fixtures" / "agent_preview_golden.json"
 
-#: the 18 ``create_agent`` ids and the 3 shipped presets: a literal, so a new id is a visible diff
+#: the 17 ``create_agent`` ids and the 3 shipped presets: a literal, so a new id is a visible diff
 CREATE_AGENT_IDS = [
     "adapt",
     "auto_memory",
@@ -46,7 +46,6 @@ CREATE_AGENT_IDS = [
     "reflexion",
     "rewoo",
     "self_consistency",
-    "swarm",
     "verified_react",
 ]
 PRESET_IDS = ["code-review", "data-extraction", "summarize"]
@@ -93,15 +92,12 @@ def document(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
 
 
 class TestTheGoldenFile:
-    def test_the_id_set_is_the_18_ids_and_the_3_presets(self, golden):
+    def test_the_id_set_is_the_17_ids_and_the_3_presets(self, golden):
         assert sorted(golden["g1"]) == sorted([*CREATE_AGENT_IDS, *PRESET_IDS])
-        assert len(golden["g1"]) == 21
+        assert len(golden["g1"]) == 20
 
     def test_every_graph_has_exactly_one_initial_node(self, golden):
         for pattern, cell in golden["g1"].items():
-            if cell["graph"] is None:
-                assert pattern == "swarm", pattern
-                continue
             initial = [n for n in cell["graph"]["nodes"] if n[1]]
             assert len(initial) == 1, pattern
             ids = [n[0] for n in cell["graph"]["nodes"]]
@@ -112,7 +108,7 @@ class TestTheGoldenFile:
         routes = {p: c["route"] for p, c in golden["g1"].items()}
         assert {p for p, r in routes.items() if r == "file"} == FILE_IDS
         assert {p for p, r in routes.items() if r == "builder"} == BUILDER_IDS
-        assert [p for p, r in routes.items() if r == "none"] == ["swarm"]
+        assert set(routes) == FILE_IDS | BUILDER_IDS
 
     def test_a_file_fills_its_variables_with_placeholders(self, golden):
         # evaluator_optimizer, prompt_chain and self_consistency name no caller key in their text
@@ -142,7 +138,7 @@ class TestTheGoldenFile:
             )
         assert (
             compared == 16
-        )  # 13 file ids and 3 builder ids; swarm, meta_builder, presets have none
+        )  # 13 file ids and 3 builder ids; meta_builder, presets have none
 
     def test_the_seven_old_types_are_recorded(self, golden):
         assert sorted(golden["g2"]) == sorted(cells.OLD_TYPES)

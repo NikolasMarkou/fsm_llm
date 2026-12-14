@@ -9,7 +9,7 @@ run's result after it never ran on a stop. Four consumers of the value took it f
   so a stop ends the run before it and the rows below hold that a stop is neither judged nor rewritten;
 - ``agents.memory_remember`` (``auto_memory``) stored nothing when the run stopped (it stored the raw task only
   when the run raised); it is now a ``call`` state of the graph (``TestMemoryStoresNothingWhenARunStopsBeforeItConcludes``);
-- ``SwarmAgent`` and ``adapt_subtasks`` (through ``run_guards.ending_error_of``) read a ``max_iterations`` FORCED
+- ``adapt_subtasks`` (through ``run_guards.ending_error_of``) read a ``max_iterations`` FORCED
   stop, which ships an answer and maps to the same ``aborted/budget_spent``, as a spent budget and stopped;
 - ``orchestrator`` kept delegating after a worker stopped.
 
@@ -20,8 +20,8 @@ Plan 9ee64bbc step 5 (D-013, D-020) added a fourth kind of engine stop: a SUSPEN
 (it waits for a user message no run will send) is stopped by the run loop's dwell rule and returned as
 ``aborted/needs_user_input`` with ``detail["suspended"]`` (where it spent its whole budget). It is a stop (no
 verdict, no retry, no rewrite, the raw task remembered), and ``ending_error_of`` gives ``None``: it
-ends only its own sub-run, so a swarm, an orchestrator round and ``adapt`` go on as for a failed sub-run. The rows
-of the three parents run a REAL stalled FSM-body executable (``_stalled_run``), so they fail on a tree that still
+ends only its own sub-run, so an orchestrator round and ``adapt`` go on as for a failed sub-run. The rows
+of the two parents run a REAL stalled FSM-body executable (``_stalled_run``), so they fail on a tree that still
 spends the budget.
 """
 
@@ -35,7 +35,6 @@ import pytest
 from fsm_llm.agents import Agent, run_guards
 from fsm_llm.agents.adapt_subtasks import adapt_subtasks
 from fsm_llm.agents.run_guards import RunEndingErrorHolder, ending_error_of
-from fsm_llm.agents.swarm import SwarmAgent
 from fsm_llm.core.codes import SUSPENSION_REASONS, Reason, Status
 from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.core.results import RunResult
@@ -364,72 +363,6 @@ class TestMemoryStoresNothingWhenARunStopsBeforeItConcludes:
         assert memory.items == [f"Q: {_FACT}\nA: {result.answer}"]
 
 
-class _Member:
-    """A swarm member: a fixed result, counted."""
-
-    def __init__(self, result: RunResult) -> None:
-        self.result = result
-        self.calls = 0
-
-    def run(self, task: str, initial_context: Any = None) -> RunResult:
-        self.calls += 1
-        return self.result
-
-
-class TestSwarmTellsAForcedStopFromASpentBudget:
-    """Concern 4, swarm: a forced stop hands off as the parent's member did; a real stop ends the swarm."""
-
-    def test_a_member_that_hit_max_iterations_still_hands_off(self) -> None:
-        a = _Member(_forced(next_agent="b"))
-        b = _Member(RunResult(status=Status.OK, answer="b done"))
-        result = SwarmAgent({"a": a, "b": b}, entry_agent="a").run("task")
-        assert (a.calls, b.calls) == (1, 1)
-        assert result.status is Status.OK and result.answer == "b done"
-        assert result.outputs["_swarm_handoff_count"] == 1
-
-    @pytest.mark.parametrize("stop", [_spent(), _spent("seconds"), _cancel_value()])
-    def test_a_member_that_stopped_ends_the_swarm_with_its_own_value(
-        self, stop: RunResult
-    ) -> None:
-        a = _Member(stop.model_copy(update={"outputs": {"next_agent": "b"}}))
-        b = _Member(RunResult(status=Status.OK, answer="b done"))
-        result = SwarmAgent({"a": a, "b": b}, entry_agent="a").run("task")
-        assert b.calls == 0
-        assert (result.status, result.reason) == (stop.status, stop.reason)
-
-    def test_a_member_that_stood_still_ends_the_swarm_with_its_suspension(self) -> None:
-        """Plan 9ee64bbc step 5: the member's REAL run stops for input; it is no run-ending error, so the swarm
-        reads it as any member outcome (no handoff: the swarm completes at that member and forwards its status
-        and reason). Red on the parent, where the stall spent the member's budget and ended the swarm at once
-        with that member's own value. Kills: a suspension taken for a run-ending error."""
-
-        class _Stalls:
-            calls = 0
-
-            def run(self, task: str, initial_context: Any = None) -> RunResult:
-                self.calls += 1
-                return _stalled_run()
-
-        a, b = _Stalls(), _Member(RunResult(status=Status.OK, answer="b done"))
-        result = SwarmAgent({"a": a, "b": b}, entry_agent="a").run("task")
-        assert (a.calls, b.calls) == (1, 0)
-        assert (result.status, result.reason) == (
-            Status.ABORTED,
-            Reason.NEEDS_USER_INPUT,
-        )
-        assert result.outputs["_swarm_handoff_chain"] == ["a"]  # completed, not cut off
-        assert result.answer == ""
-
-    def test_a_real_member_that_is_cancelled_ends_the_swarm_as_cancelled(self) -> None:
-        member = Agent(
-            "react", runs._tools(), llm_interface=ScriptedModel(), context=_cancelled()
-        )
-        b = _Member(RunResult(status=Status.OK, answer="b"))
-        result = SwarmAgent({"a": member, "b": b}, entry_agent="a").run(runs._TASK)
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.CANCELLED)
-        assert b.calls == 0
-
-
 class TestAdaptTellsAForcedStopFromASpentBudget:
     def _run(self, first: RunResult) -> tuple[list[str], RunEndingErrorHolder]:
         ran: list[str] = []
@@ -596,20 +529,3 @@ class TestOrchestratorStopsDelegatingWhenAWorkerStops:
         ).run(runs._TASK)
         assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
         assert result.detail["budget"] == "seconds"
-
-
-class TestSwarmMemberTimeout:
-    def test_a_member_whose_clock_is_spent_ends_the_swarm_with_its_value(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        member = Agent(
-            "react",
-            runs._tools(),
-            llm_interface=_slow(monkeypatch),
-            timeout_seconds=2.0,
-            max_iterations=50,
-        )
-        b = _Member(RunResult(status=Status.OK, answer="b"))
-        result = SwarmAgent({"a": member, "b": b}, entry_agent="a").run(runs._TASK)
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert result.detail["budget"] == "seconds" and b.calls == 0

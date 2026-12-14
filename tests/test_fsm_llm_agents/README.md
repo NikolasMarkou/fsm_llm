@@ -101,7 +101,6 @@ To see what happened inside a run, several files watch the run through `watch(ag
 - `test_tool_registry_subset.py` - `ToolRegistry.subset(names)` and the wrapper policy of each registry class.
 - `test_session_save_and_restore.py` - core session paths run from this suite: `converse_stream` auto-save, partial streams, restore seed (core code, kept here to keep the pinned ids).
 - `test_presets.py` - presets: `extends` (depth, cycles, V7), the `input_templates` renderer, the three shipped presets run by id on the task their SOPs rendered, the config options, the clean break.
-- `test_swarm_graph.py` - `SwarmAgent`: hand-offs, shared memory, iteration counts, cancel.
 - `test_semantic_memory_robustness.py` - thread safety, embedding model mismatch warning, `max_entries`, atomic save.
 - `test_python_tools.py` - `PythonToolLoader`: the `load_directory` report (`PythonToolLoadReport` with `tools` and `errors`), `from_directory` returning the list and warning once per failed file, dedupe, removed names.
 - `test_okf.py` - the OKF tools, memory backend and exporters in `fsm_llm.agents`.
@@ -110,7 +109,7 @@ To see what happened inside a run, several files watch the run through `watch(ag
 - `test_summarization.py` - `make_observation_summarizer` and its handler wiring (a summary is not wrapped twice).
 - `test_think_fallback.py` - `think` never BLOCKs; unknown tool names are not evidence.
 - `test_tool_registries.py` - `get_json_schemas`, `CachingToolRegistry` (never serves a granted call), `RetryingToolRegistry` (never retries a flagged tool).
-- `test_trust_boundary.py` - caller context cannot forge approval or a finished run (also through `AgentServer`, graph edges and swarm hand-offs), constructor kwargs checks, gated tools refused where there is no approval step, flagged tools with no approver fail closed.
+- `test_trust_boundary.py` - caller context cannot forge approval or a finished run (also through `AgentServer`, graph edges), constructor kwargs checks, gated tools refused where there is no approval step, flagged tools with no approver fail closed.
 - `test_tools.py` - `ToolRegistry`, `@tool`, thread safety, `normalize_tool_input`, list and dict parameters, `register_function` shapes.
 - `test_tools_layer.py` - the tool layer `fsm_llm.tools`: the agents constants keep every attribute and share the tool-layer objects, `fsm_llm.agents` re-exports them, the old modules define none of the moved names, `AgentError` lives in core, importing the layer loads no subpackage.
 - `test_constants_mirror.py` - a shared constant has one value for every reader whichever class it is set on (review gate 2 concern 1, D-045): the names across the tool, policy and agents `ContextKeys`, `Defaults`, `ErrorMessages` and `LogMessages`; a probe per name over every reader, set one class versus all, undo restores, delete, the registry pinned against the AST of `agents/constants`, and concurrent overrides serialised by one lock (D-053: deterministic interleaving tests, an unlocked mutant, a stress test).

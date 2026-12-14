@@ -630,9 +630,8 @@ def run_owned_keys(*key_sets: Set[str]) -> frozenset[str]:
 def pattern_run_output_keys(agent: Any) -> frozenset[str]:
     """The run outputs *agent*'s pattern writes for itself, beyond ``RUN_OUTPUT_KEYS``.
 
-    Interface contract (callers: ``SwarmAgent.run`` and the
-    private primitives of ``pattern_primitives``
-    for the member or agent they hand context to):
+    Interface contract (callers: the private primitives of
+    ``pattern_primitives``, for the agent they hand context to):
 
     Args:
         agent: An agent instance or class; anything without a
@@ -727,16 +726,13 @@ def adopt_context(
     """Put the interface and the log of a ``RunContext`` into *api_kwargs*; return the context.
 
     Interface contract (caller: ``Agent.__init__``; idempotent):
-    ``None`` returns ``None``. ``TypeError`` for an *owner* whose class does not ``takes_context``
-    or a value that is no ``RunContext``; ``ValueError`` for a context ``max_steps``. The interface
+    ``None`` returns ``None``. ``TypeError`` for a value that is no ``RunContext``; ``ValueError`` for a context ``max_steps``. The interface
     (one ``resolve_llm()`` call) and the log fill ``llm_interface`` and ``event_log`` ONLY where
     the agent's own keyword is unset. The context's ``callables`` are never read (no grant).
     """
     if context is None:
         return None
     name = type(owner).__name__
-    if not type(owner).takes_context:
-        raise TypeError(f"{name} does not accept context=: it has no between-step seam")
     if not isinstance(context, RunContext):
         raise TypeError(
             f"{name}(context=) takes a RunContext, got {type(context).__name__}"

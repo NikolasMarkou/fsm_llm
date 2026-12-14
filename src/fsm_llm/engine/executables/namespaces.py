@@ -9,7 +9,7 @@ to a zero-argument factory returning an iterable of ``Executable`` objects or en
 how a package such as ``fsm_llm.agents`` declares its built-ins without the engine importing it.
 ``PATTERN_AGENTS``
 (``pattern_agents``) maps a built-in pattern id to what ``create_agent`` calls with the caller's keywords
-(``Agent`` with the id bound for a file pattern, the class itself for ``swarm`` and ``meta_builder``):
+(``Agent`` with the id bound for a file pattern, the class itself for ``meta_builder``):
 the one table of the ids, filled by ``fsm_llm.agents`` at import.
 
 Interface contract:

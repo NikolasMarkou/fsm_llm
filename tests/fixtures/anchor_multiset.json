@@ -2929,6 +2929,31 @@
       "delta": -1,
       "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
       "token": "plan_2026-05-29_d9092060/D-005"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f5f132be step 4a (D-005): SwarmAgent deleted; the anchor tokens of agents/swarm.py leave src with the file",
+      "token": "plan-2026-09-29T103145-06a5ec0a/D-045"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f5f132be step 4a (D-005): SwarmAgent deleted; the anchor tokens of agents/swarm.py leave src with the file",
+      "token": "plan-2026-11-06T093029-0068b055/D-012"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f5f132be step 4a (D-005): SwarmAgent deleted; the anchor tokens of agents/swarm.py leave src with the file",
+      "token": "plan-2026-11-12T073150-d454fd62/D-025"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f5f132be step 4a (D-005): SwarmAgent deleted; the anchor tokens of agents/swarm.py leave src with the file",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-029"
+    },
+    {
+      "delta": -1,
+      "reason": "plan f5f132be step 4a (D-005): SwarmAgent deleted; the anchor tokens of agents/swarm.py leave src with the file",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-051"
     }
   ]
 }

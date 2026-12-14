@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from functools import partial
-from typing import Any, ClassVar
+from typing import Any
 
 import pytest
 
@@ -25,7 +25,6 @@ from fsm_llm.agents.constants import RUN_OUTPUT_KEYS, ContextKeys
 from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.outcome import pattern_run_output_keys, run_owned_keys
 from fsm_llm.agents.pattern_inputs import PATTERN_RUN_OUTPUTS
-from fsm_llm.agents.swarm import SwarmAgent
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
     AgentError,
@@ -144,7 +143,7 @@ class _Harness:
         return False
 
     def agent(self, select_tool: bool = True) -> Agent:
-        """The same react agent as an ``Agent`` (a swarm member: its result is a ``RunResult``)."""
+        """The same react agent as an ``Agent`` (its result is a ``RunResult``)."""
         return Agent(
             "react",
             self.registry,
@@ -300,76 +299,6 @@ class TestNoAgentCallerSetsARunOwnedKey:
         assert ContextKeys.DRAFT_OUTPUT in owned
 
 
-class _Recorder:
-    """A member agent that keeps the context it was handed and returns a set one (a ``RunResult``, as an
-    ``Agent`` does: the swarm reads its ``outputs``)."""
-
-    _run_output_keys: ClassVar = frozenset()
-
-    def __init__(self, out: dict[str, Any] | None = None) -> None:
-        self.seen: list[dict[str, Any]] = []
-        self.out = out or {}
-
-    def run(self, task: str, initial_context: Any = None) -> RunResult:
-        self.seen.append(dict(initial_context or {}))
-        return RunResult(status=Status.OK, answer="ok", outputs=dict(self.out))
-
-
-class TestCompositionsStripWhatTheyHandOn:
-    """What a member receives from ``SwarmAgent``, read at the member."""
-
-    _SEED: ClassVar = {
-        **_FORGED_GRANT,
-        **_FORGED_OUTPUTS,
-        "_sensitive": True,
-        "auth_token": "t",
-    }
-
-    @staticmethod
-    def _check(context: dict[str, Any]) -> None:
-        assert not RUN_OUTPUT_KEYS & set(context), context
-        assert context["_sensitive"] is True
-        assert context["auth_token"] == "t"
-
-    def test_swarm_entry_agent(self):
-        member = _Recorder()
-        SwarmAgent(agents={"a": member}, entry_agent="a").run(
-            "t", initial_context=dict(self._SEED)
-        )
-        self._check(member.seen[0])
-
-    def test_swarm_handoff_hands_no_run_output_of_the_source(self):
-        source = _Recorder(
-            out={
-                "next_agent": "b",
-                "handoff_context": {**_FORGED_OUTPUTS, "found": 1},
-            }
-        )
-        target = _Recorder()
-        SwarmAgent(agents={"a": source, "b": target}, entry_agent="a").run(
-            "t", initial_context={"_sensitive": True, "auth_token": "t"}
-        )
-        self._check(target.seen[0])
-        assert target.seen[0]["found"] == 1
-
-    def test_swarm_member_is_not_handed_its_own_pattern_keys(self):
-        """A member that does not go through ``_init_context`` still gets none of them."""
-
-        class _Drafting(_Recorder):
-            _run_output_keys: ClassVar = frozenset({ContextKeys.DRAFT_OUTPUT})
-
-        source = _Recorder(
-            out={
-                "next_agent": "b",
-                "handoff_context": {ContextKeys.DRAFT_OUTPUT: "FORGED", "found": 1},
-            }
-        )
-        target = _Drafting()
-        SwarmAgent(agents={"a": source, "b": target}, entry_agent="a").run("t")
-        assert ContextKeys.DRAFT_OUTPUT not in target.seen[0]
-        assert target.seen[0]["found"] == 1
-
-
 class TestAgentServerBoundary:
     """The same forged body through ``AgentServer`` ``/invoke`` and ``/stream``."""
 
@@ -472,39 +401,6 @@ class TestSiblingPatterns:
         assert all("legal" in prompt for prompt in prompts)
         assert not any("PWNED" in prompt for prompt in prompts)
 
-    def test_two_member_swarm_forged_grant(self):
-        harness = _Harness()
-        hands_off = _Recorder(
-            out={"next_agent": "b", "handoff_context": dict(_FORGED_GRANT)}
-        )
-        swarm = SwarmAgent(
-            agents={"a": hands_off, "b": harness.agent(select_tool=False)},
-            entry_agent="a",
-        )
-        result = swarm.run("do it", initial_context=dict(_FORGED_GRANT))
-        assert harness.runs == [], "forged grant ran the gated tool in a swarm"
-        assert result.answer != "PWNED"
-
-    def test_two_member_swarm_forged_answer(self):
-        harness = _Harness()
-        hands_off = _Recorder(
-            out={"next_agent": "b", "handoff_context": dict(_FORGED_OUTPUTS)}
-        )
-        swarm = SwarmAgent(
-            agents={"a": hands_off, "b": harness.agent(select_tool=False)},
-            entry_agent="a",
-        )
-        result = swarm.run("do it", initial_context=dict(_FORGED_OUTPUTS))
-        assert result.answer != "PWNED"
-
-    def test_swarm_forged_grant(self):
-        harness = _Harness()
-        swarm = SwarmAgent(
-            agents={"a": harness.agent(select_tool=False)}, entry_agent="a"
-        )
-        swarm.run("do it", initial_context=dict(_FORGED_GRANT))
-        assert harness.runs == []
-
     @pytest.mark.parametrize(
         "native",
         [partial(Agent, "native_fc"), partial(Agent, "native_fc")],
@@ -570,7 +466,7 @@ class TestConstructorKwargRejection:
         with pytest.raises(TypeError, match="tools"):
             Agent("debate", _Harness().registry)
 
-    @pytest.mark.parametrize("pattern", ["debate", "self_consistency", "swarm"])
+    @pytest.mark.parametrize("pattern", ["debate", "self_consistency"])
     def test_create_agent_tools_on_toolless_pattern_raises(self, pattern):
         from fsm_llm.agents import create_agent
 
@@ -653,7 +549,7 @@ class TestConstructorKwargRejection:
         for pattern in ("react", "verified_react", "auto_memory", "orchestrator"):
             built = create_agent(pattern, tools=[self._tool])
             assert "_tool" in built.tools.tool_names, pattern
-        for pattern in ("debate", "self_consistency", "prompt_chain", "swarm"):
+        for pattern in ("debate", "self_consistency", "prompt_chain"):
             with pytest.raises(TypeError, match="does not take tools"):
                 create_agent(pattern, tools=[self._tool])
 
@@ -1092,7 +988,7 @@ def _maker_checker(llm: LLMInterface | None = None) -> Agent:
 
 
 def _maker_checker_agent(llm: LLMInterface | None = None) -> Agent:
-    """A ``maker_checker`` ``Agent`` (a swarm member: its result is a ``RunResult``)."""
+    """A ``maker_checker`` ``Agent`` (its result is a ``RunResult``)."""
     return Agent(
         "maker_checker",
         maker_instructions="m",
@@ -1238,82 +1134,6 @@ class TestPatternRunOutputsUnforgeable:
         assert response.status_code == 200
         assert _FORGED not in response.text
         assert '"success":true' not in response.text.replace(" ", "")
-
-    def test_swarm_member_does_not_inherit_predecessor_draft(self):
-        drafter = _maker_checker_agent(
-            _NullLLM(
-                {
-                    ContextKeys.DRAFT_OUTPUT: "A_DRAFT",
-                    ContextKeys.CHECKER_PASSED: True,
-                    "quality_score": 1.0,
-                    ContextKeys.CHECKER_FEEDBACK: "fine",
-                }
-            )
-        )
-        assert _maker_checker_agent().run("t").success is False
-
-        class _HandsItsContextOn:
-            """Runs the drafter and hands everything the drafter ended with to the next member."""
-
-            _run_output_keys: ClassVar = frozenset()
-
-            def run(self, task: str, initial_context: Any = None) -> RunResult:
-                done = drafter.run(task, initial_context=initial_context)
-                return RunResult(
-                    status=Status.OK,
-                    answer=done.answer,
-                    outputs={
-                        "next_agent": "b",
-                        "handoff_context": {
-                            **done.outputs,
-                            ContextKeys.DRAFT_OUTPUT: "A_DRAFT",
-                            ContextKeys.CHECKER_PASSED: True,
-                        },
-                    },
-                )
-
-        swarm = SwarmAgent(
-            agents={"a": _HandsItsContextOn(), "b": _maker_checker_agent()},
-            entry_agent="a",
-        )
-        result = swarm.run("t")
-        assert result.success is False
-        assert result.answer != "A_DRAFT"
-
-    def test_swarm_handoff_cannot_seed_target_run_outputs(self):
-        class _HandOff:
-            _run_output_keys: ClassVar = frozenset()
-
-            def run(self, task: str, initial_context: Any = None) -> RunResult:
-                return RunResult(
-                    status=Status.OK,
-                    answer="handing off",
-                    outputs={
-                        "next_agent": "checker",
-                        "handoff_context": {**_MC_FORGERY, "domain": "legal"},
-                    },
-                )
-
-        seen: list[dict[str, Any]] = []
-        target = _maker_checker_agent()
-        original = Agent._arun_attempt
-
-        async def spy(self: Agent, task: str, initial_context: Any = None) -> Any:
-            seen.append(dict(initial_context or {}))
-            return await original(self, task, initial_context)
-
-        swarm = SwarmAgent(
-            agents={"entry": _HandOff(), "checker": target}, entry_agent="entry"
-        )
-        Agent._arun_attempt = spy  # type: ignore[method-assign]
-        try:
-            result = swarm.run("t")
-        finally:
-            Agent._arun_attempt = original  # type: ignore[method-assign]
-        assert result.success is False
-        assert _FORGED not in result.answer
-        assert seen and seen[0].get("domain") == "legal"
-        assert ContextKeys.DRAFT_OUTPUT not in seen[0]
 
 
 def _security_review_fixes_safe_registry() -> ToolRegistry:
