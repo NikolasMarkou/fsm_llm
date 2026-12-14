@@ -17,7 +17,8 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import Agent, pattern_primitives
+from fsm_llm.agents import Agent, pattern_primitives, self_consistency_steps
+from fsm_llm.agents import agent as agent_module
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.exceptions import AgentTimeoutError
 from fsm_llm.core.codes import Reason, Status
@@ -28,7 +29,7 @@ from fsm_llm.core.definitions.executable import (
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunCancelledError
 from tests import pattern_runs as runs
-from tests.conftest import bind_api_clock
+from tests.conftest import EveryReadLater, bind_api_clock
 from tests.pattern_runs import FieldExtractionResponse, ScriptedModel
 
 from .test_adapt import _AdaptLLM
@@ -265,9 +266,13 @@ class TestSelfConsistencyWithNoBindingStillEndsWithTheSamplesStop:
     def test_a_spent_deadline_before_a_sample_ends_the_run_with_its_clock(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _bound_clock(
-            monkeypatch
-        )  # the engine's clock is frozen: only the sample's deadline can expire
+        # The engine's clock is frozen: only the sample's deadline can expire.
+        _bound_clock(monkeypatch)
+        # The deadline and its reader take a clock that moves on every read, so a
+        # coarse platform tick (15.6 ms on Windows) cannot leave it unspent.
+        later = EveryReadLater()
+        monkeypatch.setattr(agent_module, "time", later)
+        monkeypatch.setattr(self_consistency_steps, "time", later)
 
         result = Agent(
             _unbound("self_consistency"),

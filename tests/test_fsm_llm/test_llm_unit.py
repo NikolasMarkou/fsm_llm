@@ -360,6 +360,10 @@ class TestRetryWiring:
             # socket open and deadlock the suite.
             def do_POST(self):
                 state["n"] += 1
+                # Read the request before answering: a socket closed with unread
+                # data is reset on Windows, the SDK retries the lost reply and the
+                # count of a 401 reads 2 (CI run 49023596884, Windows 3.15).
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 body = json.dumps(
                     {"error": {"message": "simulated failure", "type": "test"}}
                 ).encode()
