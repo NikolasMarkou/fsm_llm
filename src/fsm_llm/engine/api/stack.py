@@ -166,28 +166,6 @@ class StackMixin(PushSupportMixin):
             max_seconds=max_seconds,
         )
 
-    async def _apush_child(
-        self,
-        conversation_id: str,
-        definition: FSMDefinition,
-        context_to_pass: dict[str, Any],
-        *,
-        max_steps: int | None,
-        max_seconds: float | None,
-        child_id: str | None,
-    ) -> str:
-        """The push of ``settle``: no inherited context, and a child id the caller chose
-        (``None``: a new one), so what it binds to the id is there when the child starts."""
-        return await self._apush(
-            conversation_id,
-            definition,
-            context_to_pass,
-            inherit_context=False,
-            max_steps=max_steps,
-            max_seconds=max_seconds,
-            child_id=child_id,
-        )
-
     async def _apush(
         self,
         conversation_id: str,
@@ -202,7 +180,8 @@ class StackMixin(PushSupportMixin):
         max_seconds: float | None = None,
         child_id: str | None = None,
     ) -> str:
-        """The one push body (``apush_fsm`` and ``_apush_child``)."""
+        """The one push body. ``child_id`` is an id ``settle`` chose for a program frame, so
+        what it bound to the id is there when the child starts (``None``: a new one)."""
         budget = budget_kwargs(self, max_steps, max_seconds)
         with self._stack_lock:
             if conversation_id not in self.conversation_stacks:

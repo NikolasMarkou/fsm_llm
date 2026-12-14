@@ -9,7 +9,7 @@ package that wrote it.
 Interface contract (two call sites: ``engine/api/frames.py`` and the engine tests; one
 implementation outside tests, ``fsm_llm.agents.frames``):
 
-- ``FrameProgram.open(inputs, *, llm_interface, approver) -> OpenFrame``: called by ``settle``
+- ``FrameProgram.build(inputs, *, llm_interface, approver) -> OpenFrame``: called by ``settle``
   once per push, with the filtered inputs of the call, the root ``API``'s interface and its
   approver. No model call and no tool run. It raises ``FrameRefusedError`` for a host it
   cannot run under (the call then ends with that reason, before any child exists).
@@ -119,7 +119,7 @@ class OpenFrame(Protocol):
     max_seconds: float | None
     seconds_exempt: frozenset[str]
     transient_keys: tuple[str, ...]
-    #: ``None`` from ``open``; the engine sets it to the result of a frame whose upkeep raised
+    #: ``None`` from ``build``; the engine sets it to the result of a frame whose upkeep raised
     failed: FrameResult | None
 
     def before_step(self, view: FrameView, step: int) -> None: ...
@@ -132,6 +132,6 @@ class OpenFrame(Protocol):
 class FrameProgram(Protocol):
     """What a resolved target carries to run as a frame with its own tools and verdict."""
 
-    def open(
+    def build(
         self, inputs: Mapping[str, Any], *, llm_interface: Any, approver: Any
     ) -> OpenFrame: ...

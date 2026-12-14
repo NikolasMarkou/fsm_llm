@@ -280,10 +280,11 @@ def _is_unknown_mode(record: Any, state_id: str, *, primitive_ok: bool = True) -
     )
 
 
-async def settle_before_turn(api: _ApiSurface, root_id: str) -> Settled:
-    """The settle of a turn entry and then the upkeep of a program frame: an upkeep that
-    raised pops its frame before the turn runs (``frames.before_turn``)."""
-    settled = await settle(api, root_id)
+async def upkeep_before_turn(
+    api: _ApiSurface, root_id: str, settled: Settled
+) -> Settled:
+    """The upkeep of a program frame after the settle of a turn entry: an upkeep that raised
+    pops its frame before the turn runs (``frames.before_turn``)."""
     if before_turn(api, root_id):
         more = await settle(api, root_id)
         settled.extend(more)
@@ -642,14 +643,25 @@ async def _push_plan(
     child, handed = bind_frame(api, plan.frame, handed)
     pushed = False
     try:
-        greeting = await api._apush_child(
-            root_id,
-            plan.definition,
-            handed,
-            max_steps=plan.max_steps,
-            max_seconds=plan.max_seconds,
-            child_id=child,
-        )
+        if child is None:
+            greeting = await api.apush_fsm(
+                root_id,
+                plan.definition,
+                context_to_pass=handed,
+                inherit_context=False,
+                max_steps=plan.max_steps,
+                max_seconds=plan.max_seconds,
+            )
+        else:  # a program frame: the id its tools are already bound to
+            greeting = await api._apush(
+                root_id,
+                plan.definition,
+                handed,
+                inherit_context=False,
+                max_steps=plan.max_steps,
+                max_seconds=plan.max_seconds,
+                child_id=child,
+            )
         pushed = True
     except LLMResponseError as error:
         # the push rolled itself back (D-020): an outage of the greeting is a final `failed`

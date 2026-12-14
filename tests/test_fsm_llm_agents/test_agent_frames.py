@@ -452,8 +452,8 @@ def test_two_frames_of_one_agent_share_nothing() -> None:
     registry = ExecutableRegistry()
     registry.register(executable)
     program = executable.frame_program
-    first = program.open({"task": "a"}, llm_interface=model, approver=None)
-    second = program.open({"task": "b"}, llm_interface=model, approver=None)
+    first = program.build({"task": "a"}, llm_interface=model, approver=None)
+    second = program.build({"task": "b"}, llm_interface=model, approver=None)
     assert first.tools is not second.tools
     assert first._attempt is not second._attempt
     assert first._attempt._scope is not second._attempt._scope

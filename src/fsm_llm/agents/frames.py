@@ -135,7 +135,7 @@ class _AgentProgram:
         ).plan.definition
         return definition
 
-    def open(
+    def build(
         self, inputs: Mapping[str, Any], *, llm_interface: Any, approver: Any
     ) -> _AgentFrame:
         agent = self.agent

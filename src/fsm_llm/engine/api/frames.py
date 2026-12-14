@@ -12,7 +12,7 @@ manager (``_frames``), dropped with their conversations.
 - ``approver_of(api, conversation_id)``: whom ``settle`` asks for a frame: the program's
   approver for a program frame, else the ``API``'s.
 - ``open_frame(api, resolved, inputs, state_id) -> OpenFrame | Reason``: the inputs filtered
-  as any frame input is, then ``program.open``. A ``Reason`` refuses the call with no child.
+  as any frame input is, then ``program.build``. A ``Reason`` refuses the call with no child.
 - ``plan_frame(api, resolved, inputs, config, state_id) -> (resolved, PushPlan) | Reason``:
   the push of a program target: the target as it will be recorded and the plan, whose budgets
   are the tighter of the call state's and the program's.
@@ -135,7 +135,7 @@ def open_frame(
         declared_inputs=resolved.inputs,
     )
     try:
-        return resolved.program.open(
+        return resolved.program.build(
             handed, llm_interface=api.llm_interface, approver=api._approver
         )
     except FrameRefusedError as error:
