@@ -80,7 +80,6 @@ from fsm_llm.logging import logger
 from fsm_llm.runtime import to_jsonable
 
 from .events import event_scope
-from .frames import scope_of
 from .primitive_approval import review
 
 if TYPE_CHECKING:
@@ -168,7 +167,7 @@ async def settle_primitive(
     key = config.result_key
     record = data[key]
     target = chosen_target(config, data)
-    resolver, tools = scope_of(api, top.conversation_id)
+    resolver, tools = api.fsm_manager._scope_for(top.conversation_id)
     primitive: ResolvedPrimitive | None = (
         None
         if target is None

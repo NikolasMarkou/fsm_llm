@@ -166,7 +166,8 @@ The FSM build is checked by the real checks (`fsm_llm.core.verify.check.check_fs
 `agent.as_executable(id)` registers a configured agent as a `call` target: its pattern runs as
 a frame of the calling FSM and gives the status, reason and answer of `agent.run`. See
 `docs/agents_in_fsm.md`, "A pattern as a `call` target", for what a frame takes from its host
-and what it refuses.
+and what it refuses. The executable is a target of a `call` state only: run the agent itself with
+`agent.run`.
 
 ## Where to go next
 

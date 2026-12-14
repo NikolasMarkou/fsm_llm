@@ -87,7 +87,6 @@ from fsm_llm.engine.kinds.call_records import (
     is_running_in_mode,
     record_belongs,
 )
-from fsm_llm.engine.kinds.frames import FrameResult, OpenFrame
 from fsm_llm.engine.kinds.requests import (
     PopContext,
     PushContext,
@@ -107,8 +106,6 @@ from fsm_llm.runtime.usage import watch_frame_signals, watch_provider_errors
 from .frames import (
     before_turn,
     bind_frame,
-    bound_frame,
-    forget,
     frame_status,
     plan_frame,
     popped_context,
@@ -154,8 +151,6 @@ class CallMarks:
     frame id to the reader of the provider errors made since its push, taken only for an
     executor with ``watches_outage``. ``signals``: child frame id to the reader of its event-log
     signals since its push, taken beside ``errors`` and only with a log; read once, at its end.
-    ``frames``: child frame id to the ``OpenFrame`` of a program target, and ``failures`` the
-    result of one whose upkeep raised (``frames.py``).
     ``wake``: root ids whose mark holder must look again before it lets go (a ``settle(wake=True)``
     found the root busy: a notice or a committed turn came while the mark was held).
     """
@@ -166,8 +161,6 @@ class CallMarks:
     errors: dict[str, Callable[[], int]] = field(default_factory=dict)
     signals: dict[str, Callable[[], FrameSignals]] = field(default_factory=dict)
     wake: set[str] = field(default_factory=set)
-    frames: dict[str, OpenFrame] = field(default_factory=dict)
-    failures: dict[str, FrameResult] = field(default_factory=dict)
 
     def forget(self, frame_ids: Iterable[str]) -> None:
         """Drop what is kept for these frames (the caller holds ``_stack_lock``)."""
@@ -177,8 +170,6 @@ class CallMarks:
             self.pushed.pop(frame_id, None)
             self.errors.pop(frame_id, None)
             self.signals.pop(frame_id, None)
-            self.frames.pop(frame_id, None)
-            self.failures.pop(frame_id, None)
 
 
 # DECISION plan-2026-11-23T122249-baa37f40/D-023
@@ -382,12 +373,8 @@ async def _try_pop(
     # restarted with each resumed run), do NOT write an abort key or wait for an abort edge (only
     # a compiled FSM had one) and do NOT merge anything of an aborted child.
     spent = api.fsm_manager.turn_budget_spent(top.conversation_id)
-    lost_target = (
-        chosen_target(config, parent_data)
-        if config is not None and is_call and not retry
-        else None
-    )
-    program, failed, lost = frame_status(api, top, parent, lost_target)
+    program, failed, lost = frame_status(api, top, record)
+    lost = lost and is_call and not retry
     view: PopContext | None = None
     if not is_call and not retry:
         view = PopContext(
@@ -671,8 +658,9 @@ async def _push_plan(
         return True
     finally:
         if child is not None and not pushed:
-            forget(api, [child])
-    bound_frame(api, plan.frame, child)
+            api.fsm_manager._frames.pop(child, None)
+    if plan.frame is not None and child is not None:
+        api.fsm_manager._exempt_turn_seconds(child, plan.frame.seconds_exempt)
     if greeting:
         greetings.append(greeting)
     executor = executor_for(state, api._executors)

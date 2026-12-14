@@ -2734,6 +2734,16 @@
       "delta": 1,
       "reason": "plan 8c77cf9e step 19.1: add the D-072 anchor (approval exemption) and the D-191 anchor (cancel check of the private host steps)",
       "token": "plan-2026-12-12T001207-8c77cf9e/D-191"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 2a69a4ad: two new anchors, D-003 (frame approver) and D-004 (lost frame)",
+      "token": "plan-2026-12-14T132332-2a69a4ad/D-003"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 2a69a4ad: two new anchors, D-003 (frame approver) and D-004 (lost frame)",
+      "token": "plan-2026-12-14T132332-2a69a4ad/D-004"
     }
   ]
 }

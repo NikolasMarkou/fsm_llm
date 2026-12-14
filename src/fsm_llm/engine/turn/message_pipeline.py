@@ -39,6 +39,7 @@ from fsm_llm.core.state_kinds import StateKindName, kind_of
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds import ExecutorsArg, check_executors
+from fsm_llm.engine.kinds.frames import OpenFrame
 from fsm_llm.engine.kinds.primitives import (
     ToolSource,
     check_tools,
@@ -118,21 +119,17 @@ class MessagePipeline(
         # The one tool source (primitives, D-003): `tools=`, else the catalog's own registry; two
         # different registries are refused (`ValueError`). Read by the call kind from step 7 on.
         self.tools = tools_for(explicit_tools, self.role_catalog)
-        # A program frame applies its own tools and names no other target (plan
-        # 2026-12-14-2a69a4ad): conversation id to that scope, set before the frame starts.
-        self._frame_scopes: dict[str, tuple[Any, ToolSource | None]] = {}
-
-    def set_frame_scope(self, conversation_id: str, tools: ToolSource | None) -> None:
-        """Bind the only tools the states of *conversation_id* may apply."""
-        self._frame_scopes[conversation_id] = (frame_targets(tools), tools)
-
-    def drop_frame_scope(self, conversation_id: str) -> None:
-        self._frame_scopes.pop(conversation_id, None)
+        # The program frames by conversation id (plan 2026-12-14-2a69a4ad): the ONE table of
+        # what a frame carries. `FSMManager` drops an entry with its conversation.
+        self.frames: dict[str, OpenFrame] = {}
 
     def scope_for(self, conversation_id: str) -> tuple[Any, ToolSource | None]:
-        """The resolver and the tool source of the states of *conversation_id*."""
-        scope = self._frame_scopes.get(conversation_id)
-        return (self.target_resolver, self.tools) if scope is None else scope
+        """The resolver and the tool source of the states of *conversation_id*: a program
+        frame's own tools and no other target, else the pipeline's."""
+        frame = self.frames.get(conversation_id)
+        if frame is None:
+            return self.target_resolver, self.tools
+        return frame_targets(frame.tools), frame.tools
 
     def get_state(
         self, instance: FSMInstance, conversation_id: str | None = None

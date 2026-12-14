@@ -170,6 +170,10 @@ def write_call_request(
         mode=TARGET_MODE_FRAME,
         request=_request_body(target, inputs, max_steps, max_seconds),
     )
+    # a frame whose program is lost with the process is told apart by this, not by
+    # resolving its target again (`engine/api/frames.py`)
+    if resolved.program is not None:
+        record["program"] = True
     return record_response(result_key, record)
 
 

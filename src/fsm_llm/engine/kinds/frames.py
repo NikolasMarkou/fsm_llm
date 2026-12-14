@@ -69,7 +69,6 @@ class FrameEnd:
     ended: bool
     spent: str | None
     steps: int
-    data: Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -120,6 +119,8 @@ class OpenFrame(Protocol):
     max_seconds: float | None
     seconds_exempt: frozenset[str]
     transient_keys: tuple[str, ...]
+    #: the result of a frame whose upkeep raised; set by the engine
+    failed: FrameResult | None
 
     def before_step(self, view: FrameView, step: int) -> None: ...
 

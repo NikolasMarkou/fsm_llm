@@ -749,3 +749,5 @@ plan-2026-12-12T001207-8c77cf9e/D-130 | 2026-12-12 | core/definitions/executable
 plan-2026-12-12T001207-8c77cf9e/D-015 | 2026-12-12 | core/verify/executable.py (`load_executable`): a 1.x document is refused with one line naming the upgrade command; do NOT convert it in the loader or add a second reader of 1.x
 plan-2026-12-12T001207-8c77cf9e/D-072 | 2026-12-12 | agents/pattern_primitives.py (`with_private_steps_unasked`): only a private step that runs no host tool is exempt from the host approver; do NOT exempt a step with `runs_tools` or widen the set
 plan-2026-12-12T001207-8c77cf9e/D-191 | 2026-12-12 | agents/run_guards.py (`run_cancelled`): the bodies of `verify_answer` and `memory_remember` check the run's cancel token before the host call; do NOT drop the check, the engine runs an ungated tool whatever the token says
+plan-2026-12-14T132332-2a69a4ad/D-003 | 2026-12-14 | a program frame asks only its agent's approver; a different host approver refuses the push
+plan-2026-12-14T132332-2a69a4ad/D-004 | 2026-12-14 | a frame whose program is gone is popped run_lost from the mark on the caller's record, never by resolving again or rebuilding

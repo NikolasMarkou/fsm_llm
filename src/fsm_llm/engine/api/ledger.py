@@ -39,8 +39,6 @@ def release_dropped_frames(api: _ApiSurface, frame_ids: Iterable[str]) -> None:
         return
     with api._stack_lock:
         api._call_marks.forget(ids)
-    for frame_id in ids:
-        api.fsm_manager._drop_frame_scope(frame_id)
     api._release_unreferenced_temp_definitions()
 
 

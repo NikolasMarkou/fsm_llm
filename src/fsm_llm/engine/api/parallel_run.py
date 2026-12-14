@@ -80,7 +80,7 @@ from fsm_llm.engine.kinds.primitives import needs_approval
 from fsm_llm.logging import logger
 
 from .events import event_scope
-from .frames import approver_of, scope_of
+from .frames import approver_of
 from .primitive_approval import cancelled, holds_run
 from .primitive_run import STARTED, failure_reason, frame_is_top, returned
 
@@ -169,7 +169,7 @@ async def settle_parallel(
     plan = branch_plan(
         config,
         data,
-        *scope_of(api, top.conversation_id),
+        *api.fsm_manager._scope_for(top.conversation_id),
         conversation_id=top.conversation_id,
     )
     if isinstance(plan, Reason):

@@ -130,12 +130,9 @@ class ResolutionMixin:
         nothing runs them from a call state. Never raises; an unknown id and a body kind answer
         ``None``."""
         try:
-            executable = self.get(target_id)
+            kind = getattr(self.get(target_id), "kind", None)
         except ExecutableNotFoundError:
             return None
-        if getattr(executable, "frame_program", None) is not None:
-            return None
-        kind = getattr(executable, "kind", None)
         return kind if kind in _REFUSED_CALL_KINDS else None
 
     def resolve_primitive(

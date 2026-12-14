@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 from pydantic import ValidationError
@@ -45,6 +46,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.loaders import load_fsm_definition
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.kinds import ExecutorsArg
+from fsm_llm.engine.kinds.frames import OpenFrame
 from fsm_llm.engine.kinds.primitives import ToolSource
 from fsm_llm.engine.kinds.targets import TargetResolver
 from fsm_llm.engine.roles import RoleCatalog
@@ -332,12 +334,14 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         """
         return self._pipeline.get_state(instance, conversation_id)
 
-    def _drop_context_keys(self, conversation_id: str, keys: Iterable[str]) -> None:
-        """Delete *keys* and their provenance digests between two turns (no handler).
+    @contextmanager
+    def _upkeep_hold(self, conversation_id: str, drop: Iterable[str]) -> Iterator[None]:
+        """Hold a conversation between two turns for the upkeep of a program frame, after
+        deleting the keys of *drop* and their provenance digests (reserved keys stay).
 
-        Contract: for the upkeep of a program frame; a reserved key is left, a key the
-        conversation lacks is nothing, and a conversation with a turn in flight is refused
-        (``FSMError``) as ``update_conversation_context`` refuses it.
+        Contract: taken without waiting, as a turn takes it, so a conversation another thread
+        holds is refused (``FSMError``) before anything is touched; what runs inside may read
+        and update it again.
         """
         with self._lock:
             instance, conv_lock = _conversation_entry(
@@ -350,11 +354,11 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
                 )
         try:
             provenance = instance.context.metadata.get(PROVENANCE_METADATA_KEY) or {}
-            for key in keys:
-                if key in RESERVED_CONTEXT_KEYS:
-                    continue
-                instance.context.data.pop(key, None)
-                provenance.pop(key, None)
+            for key in drop:
+                if key not in RESERVED_CONTEXT_KEYS:
+                    instance.context.data.pop(key, None)
+                    provenance.pop(key, None)
+            yield
         finally:
             conv_lock.release()
 
@@ -447,6 +451,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             self.instances.pop(conversation_id, None)
             self._conversation_locks.pop(conversation_id, None)
             self._turn_budgets.pop(conversation_id, None)
+            self._frames.pop(conversation_id, None)
 
     def detach_conversations(self, conversation_ids: Sequence[str]) -> None:
         """Drop the records of the frames of one stack at once, running no handler.
@@ -479,6 +484,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
                     self.instances.pop(conversation_id, None)
                     self._conversation_locks.pop(conversation_id, None)
                     self._turn_budgets.pop(conversation_id, None)
+                    self._frames.pop(conversation_id, None)
         finally:
             for gate in taken:
                 gate.release()
@@ -498,14 +504,13 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         instance = self.instances.get(conversation_id)
         return budget.spent(None if instance is None else instance.current_state)
 
-    def _set_frame_scope(self, conversation_id: str, tools: ToolSource | None) -> None:
-        """Give the states of the frame *conversation_id* the tools *tools* alone, with no
-        target of the pipeline's resolver (a program frame; set before it starts)."""
-        self._pipeline.set_frame_scope(conversation_id, tools)
+    @property
+    def _frames(self) -> dict[str, OpenFrame]:
+        """The program frames by conversation id (the pipeline's one table)."""
+        return self._pipeline.frames
 
-    def _drop_frame_scope(self, conversation_id: str) -> None:
-        """Forget the scope of a frame that is gone."""
-        self._pipeline.drop_frame_scope(conversation_id)
+    def _scope_for(self, conversation_id: str) -> tuple[Any, ToolSource | None]:
+        return self._pipeline.scope_for(conversation_id)
 
     def _exempt_turn_seconds(
         self, conversation_id: str, states: frozenset[str]

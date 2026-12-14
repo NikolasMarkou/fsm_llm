@@ -263,8 +263,15 @@ What the frame takes from the parent, and what is refused:
   `max_seconds` may only narrow them.
 - The dwell rule of `Agent.run` (`needs_user_input` after steps that change nothing) is not
   applied to a frame: such a run ends at its step ceiling (`budget_spent`).
-- A program lives in memory. A frame left open across a restart, a `resume` or a `fork` ends
-  `failed/run_lost` and is not run on.
+- A program lives in memory. A frame left open across a restart, a `resume`, a `fork` or a
+  `detach` ends `failed/run_lost` and is not run on, whatever the new host serves under the id.
+- A call passes the pattern's declared inputs and nothing else: `initial_context` is refused
+  (`push_failed`). The executable is a call target only; its `run` is refused.
+- The parent's handlers run on the frame's turns, as on any child. A handler that writes a key
+  the pattern reads changes its result.
+- A model outage in a turn of the frame is the call kind's rule, not `Agent.run`'s: the turn is
+  rolled back and the error reaches the parent's caller, who may retry it. `Agent.run` returns
+  `failed/provider_error`.
 
 ## Where roles are refused: model-written definitions
 

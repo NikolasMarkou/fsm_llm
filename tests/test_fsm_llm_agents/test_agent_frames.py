@@ -7,7 +7,9 @@ send the same model requests.
 
 from __future__ import annotations
 
+import asyncio
 import itertools
+import threading
 from collections.abc import Callable
 from functools import partial
 from typing import Any
@@ -18,9 +20,10 @@ from pydantic import BaseModel
 from fsm_llm import API, CompletionResponse, ModelToolCall
 from fsm_llm.agents import Agent, SemanticMemoryStore
 from fsm_llm.core.codes import Status
-from fsm_llm.core.definitions import AgentError
+from fsm_llm.core.definitions import AgentError, FSMError
+from fsm_llm.core.definitions.executable_instance import render_inputs
 from fsm_llm.core.results import RunResult
-from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.engine.executables import ExecutableError, ExecutableRegistry
 from fsm_llm.engine.turn.transitions import TransitionsMixin
 from fsm_llm.testing import hash_embed
 from fsm_llm.tools import ToolRegistry
@@ -137,16 +140,12 @@ def _assert_same(build: Callable[[Any], Agent], case: runs.Case) -> None:
     result, direct_requests, direct_edges = _direct(build, case)
     data, frame_requests, frame_edges = _framed(build, case)
     record = data["call_result"]
-    if isinstance(result, AgentError):
-        assert record["status"] != "ok"
-    else:
-        assert isinstance(result, RunResult)
-        assert record["status"] == result.status.value
-        assert record["reason"] == (result.reason and result.reason.value)
-        if result.answer is not None:
-            assert record.get("value") == result.answer
-        if result.status is Status.OK:
-            assert data["reply"] == result.answer
+    assert isinstance(result, RunResult)
+    assert record["status"] == result.status.value
+    assert record["reason"] == (result.reason and result.reason.value)
+    assert record.get("value") == result.answer
+    if result.status is Status.OK:
+        assert data["reply"] == result.answer
     assert direct_edges and frame_edges == direct_edges
     assert frame_requests == direct_requests
 
@@ -458,3 +457,150 @@ def test_two_frames_of_one_agent_share_nothing() -> None:
     assert first._attempt is not second._attempt
     assert first._attempt._scope is not second._attempt._scope
     assert agent._scope is None
+
+
+class _Elsewhere:
+    """A resolver of a restarted host that serves the target no more: it answers ids it does
+    not know with nothing."""
+
+    def resolve_target(
+        self, target_id: str, *, conversation_id: str | None = None
+    ) -> None:
+        return None
+
+
+def test_a_lost_frame_is_not_run_on_even_when_its_target_is_gone(tmp_path: Any) -> None:
+    model = runs.ScriptedModel(terminate_at=None)
+    registry = ExecutableRegistry()
+    registry.register(_react(model).as_executable(_TARGET))
+    api = API.from_definition(
+        _parent(), llm_interface=model, targets=registry, event_log=tmp_path
+    )
+    conversation_id, _ = api.start_conversation({"task": "w"})
+    api.advance(conversation_id)
+    api.detach(conversation_id)
+
+    ran: list[Any] = []
+    tools = ToolRegistry()
+    tools.register_function(
+        lambda **kw: ran.append(kw) or "host", name="search", description="Host search"
+    )
+    again = API.from_definition(
+        _parent(),
+        llm_interface=model,
+        targets=_Elsewhere(),
+        tools=tools,
+        event_log=tmp_path,
+    )
+    again.resume(conversation_id)
+    before = len(model.log)
+    again.run_until_terminal(conversation_id, max_steps=5)
+    assert _record(again.get_data(conversation_id)) == ("failed", "run_lost")
+    assert len(model.log) == before and ran == []
+
+
+def _started(model: Any, agent: Agent, **api_kwargs: Any) -> tuple[API, str]:
+    registry = ExecutableRegistry()
+    registry.register(agent.as_executable(_TARGET))
+    api = API.from_definition(
+        _parent(), llm_interface=model, targets=registry, **api_kwargs
+    )
+    conversation_id, _ = api.start_conversation({"task": "w"})
+    api.advance(conversation_id)
+    assert api.get_stack_depth(conversation_id) == 2
+    return api, conversation_id
+
+
+def test_a_frame_another_thread_holds_refuses_the_turn_and_goes_on() -> None:
+    model = runs.ScriptedModel()
+    api, conversation_id = _started(model, _react(model))
+    child = api.get_sub_conversation_id(conversation_id)
+    gate = api.fsm_manager._conversation_locks[child]
+    held, let_go = threading.Event(), threading.Event()
+
+    def read() -> None:
+        with gate:
+            held.set()
+            let_go.wait(5)
+
+    reader = threading.Thread(target=read)
+    reader.start()
+    try:
+        assert held.wait(5)
+        with pytest.raises(FSMError, match="already being processed"):
+            api.advance(conversation_id)
+    finally:
+        let_go.set()
+        reader.join()
+    api.run_until_terminal(conversation_id, max_steps=50, dwell_steps=None)
+    assert _record(api.get_data(conversation_id)) == ("ok", None)
+
+
+@pytest.mark.parametrize("leave", ["end", "detach"])
+def test_no_program_outlives_its_conversation(leave: str, tmp_path: Any) -> None:
+    model = runs.ScriptedModel()
+    api, conversation_id = _started(model, _react(model), event_log=tmp_path)
+    assert len(api.fsm_manager._frames) == 1
+    if leave == "end":
+        api.end_conversation(conversation_id)
+    else:
+        api.detach(conversation_id)
+    assert api.fsm_manager._frames == {}
+
+
+def test_a_call_that_passes_more_than_the_declared_inputs_is_refused() -> None:
+    model = runs.ScriptedModel()
+    registry = ExecutableRegistry()
+    registry.register(_react(model).as_executable(_TARGET))
+    parent = _parent()
+    parent["states"]["ask"]["call"]["inputs"] = ["task", "initial_context"]
+    api = API.from_definition(parent, llm_interface=model, targets=registry)
+    conversation_id, _ = api.start_conversation(
+        {"task": "w", "initial_context": {"hint": "h"}}
+    )
+    api.run_until_terminal(conversation_id, max_steps=5)
+    assert _record(api.get_data(conversation_id)) == ("failed", "push_failed")
+    assert model.log == []
+
+
+def test_the_executable_of_an_agent_is_not_run_by_itself() -> None:
+    executable = _react(runs.ScriptedModel()).as_executable(_TARGET)
+    with pytest.raises(ExecutableError, match="run the agent itself"):
+        executable.run({"task": "w"})
+
+
+def test_an_async_host_gets_the_same_result() -> None:
+    model = runs.ScriptedModel()
+    registry = ExecutableRegistry()
+    registry.register(_react(model).as_executable(_TARGET))
+    api = API.from_definition(_parent(), llm_interface=model, targets=registry)
+
+    async def drive() -> dict[str, Any]:
+        conversation_id, _ = await api.astart_conversation({"task": "w"})
+        await api.arun_until_terminal(conversation_id, max_steps=50)
+        return api.get_data(conversation_id)
+
+    assert _record(asyncio.run(drive())) == ("ok", None)
+
+
+def test_a_preset_takes_its_template_inputs() -> None:
+    inputs = {"code": "x = 1", "language": "python"}
+    direct = runs.ScriptedModel()
+    envelope = Agent("code-review", runs._tools(), llm_interface=direct).envelope
+    with runs._frozen_today():
+        expected = Agent("code-review", runs._tools(), llm_interface=direct).run(
+            render_inputs(envelope.contract, inputs)["task"]
+        )
+    model = runs.ScriptedModel()
+    registry = ExecutableRegistry()
+    registry.register(
+        Agent("code-review", runs._tools(), llm_interface=model).as_executable(_TARGET)
+    )
+    parent = _parent()
+    parent["states"]["ask"]["call"]["inputs"] = ["code", "language"]
+    api = API.from_definition(parent, llm_interface=model, targets=registry)
+    with runs._frozen_today():
+        conversation_id, _ = api.start_conversation(dict(inputs))
+        api.run_until_terminal(conversation_id, max_steps=50, dwell_steps=None)
+    assert api.get_data(conversation_id)["reply"] == expected.answer
+    assert _requests(model) == _requests(direct)
