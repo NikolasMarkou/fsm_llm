@@ -1072,6 +1072,7 @@ fsm_llm.core.definitions.schema.parse_version def(text: object) -> tuple[int, in
 fsm_llm.agents.Agent class(AgentVerdict, AgentRunContext)
   def __init__(self, pattern: str | ExecutableEnvelope, tools: ToolRegistry | None = None, *, hitl: HumanInTheLoop | None = None, llm_interface: Any = None, context: RunContext | None = None, event_log: Any = None, model: str | None = None, temperature: float | None = None, max_tokens: int | None = None, max_iterations: int | None = None, timeout_seconds: float | None = None, max_history_size: int | None = None, enable_prompt_cache: bool = False, transition_config: Any = None, instructions: str | None = None, output_schema: type | None = None, verification_fn: Callable[..., Any] | None = None, force_final_tool: str | None = None, reflect_every_n: int | None = None, seed: int | None = None, auto_summarize_after: int | None = None, handler_timeout: float | None = None, handlers: Sequence[Any] | None = None, roles: Any = None, options: Mapping[str, Any] | None = None, **pattern_kwargs: Any) -> None
   def arun(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult
+  def as_executable(self, id: str) -> Any
   def parsed(self, result: RunResult) -> BaseModel | None
   def run(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult
 fsm_llm.agents.AgentArtifactBuilder class(DocumentBuilder)

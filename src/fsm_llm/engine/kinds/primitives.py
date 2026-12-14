@@ -44,6 +44,8 @@ Interface contract:
   (namespace ``executables``) when a private name is already a shared tool, a mounted tool or a
   frame target of *resolver*. A tool registered LATER under a private name never takes its
   place.
+- ``frame_targets(tools)``: the resolver of a program frame (``kinds/frames.py``): its own
+  tools are its only targets.
 - ``targets_with_tools(targets, tools)``: ``targets`` when set, else ``ToolTargets(tools)``
   when *tools* is set, else ``None``.
 - ``resolve_primitive(resolver, tools, name, *, conversation_id=None)``: the answer of the
@@ -97,6 +99,7 @@ __all__ = [
     "check_approver",
     "check_tools",
     "describe_tool",
+    "frame_targets",
     "mount_problems",
     "needs_approval",
     "primitive_input_problem",
@@ -307,6 +310,26 @@ class ToolTargets:
     def subset(self, names: Iterable[str]) -> ToolTargets:
         """A narrowed resolver over ``tools.subset(names)``; an unknown name raises."""
         return ToolTargets(self.tools.subset(names))
+
+
+class _NoTargets:
+    """A resolver that resolves nothing."""
+
+    def resolve_target(
+        self, target_id: str, *, conversation_id: str | None = None
+    ) -> ResolvedTarget | None:
+        return None
+
+    def resolve_primitive(
+        self, target_id: str, *, conversation_id: str | None = None
+    ) -> ResolvedPrimitive | None:
+        return None
+
+
+def frame_targets(tools: ToolSource | None) -> TargetResolver:
+    """The resolver of a frame that names its own *tools* and nothing else."""
+    resolver: TargetResolver = _NoTargets() if tools is None else ToolTargets(tools)
+    return resolver
 
 
 def targets_with_tools(

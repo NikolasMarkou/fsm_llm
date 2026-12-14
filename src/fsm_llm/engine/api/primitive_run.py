@@ -80,6 +80,7 @@ from fsm_llm.logging import logger
 from fsm_llm.runtime import to_jsonable
 
 from .events import event_scope
+from .frames import scope_of
 from .primitive_approval import review
 
 if TYPE_CHECKING:
@@ -167,11 +168,12 @@ async def settle_primitive(
     key = config.result_key
     record = data[key]
     target = chosen_target(config, data)
+    resolver, tools = scope_of(api, top.conversation_id)
     primitive: ResolvedPrimitive | None = (
         None
         if target is None
         else primitive_or_none(
-            api._targets, api._tools, target, conversation_id=top.conversation_id
+            resolver, tools, target, conversation_id=top.conversation_id
         )
     )
 
@@ -187,7 +189,7 @@ async def settle_primitive(
         )  # a role is served by no call target (no role frames yet)
     if target is None or primitive is None:
         return await end(Reason.UNKNOWN_TARGET)
-    source = tool_source(api._targets, api._tools)
+    source = tool_source(resolver, tools)
     if source is None:
         return await end(Reason.UNKNOWN_TARGET)
     inputs = call_inputs(config, data, copy_values=True)

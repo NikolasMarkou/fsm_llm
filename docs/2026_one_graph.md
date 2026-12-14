@@ -480,6 +480,8 @@ Exit: both patterns pass their corpus rows handler-free; HITL suites pass on the
 
 Exit: no shipped document binds a handler; no module under `src` names `PatternAgent`, `HandlerContext`, `ReasoningEngine` or the `HANDLERS` namespace, and `BaseAgent` is imported only by `self_consistency.py` and `parallel_react.py`; a role phase on a graph target with an approved tool survives a restart and honours a cancel that lands during the ask; the swarm suite (`tests/test_fsm_llm_agents/test_swarm_graph.py`) and the reasoning rows pass on the new path; corpus and eval hold.
 
+Built 2026-12-14 (plan 2a69a4ad): a shipped pattern is a `call` target through a configured `Agent` that host code registers (`Agent.as_executable`, `docs/agents_in_fsm.md`). A document cannot yet name a built-in id with its tools: that needs 2.5 role frames or a host binding.
+
 ### Phase 3: continuations, `wait`, `parallel`, workflows
 
 - 3.1 Suspension alone (2.7): `AdvanceResult.suspended`, the three reasons, the run loop, `RunResult(status=running)`, `Executable.resume`, `API.notify` and the two notice events.

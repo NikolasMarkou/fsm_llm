@@ -490,7 +490,7 @@ def _with_instructions(
     think path), core's AMBIGUOUS transition classifier, ReasoningReact's
     reasoning-engine call, and any empty slot (see below).
 
-    Interface contract (two call sites, ``Agent._arun_attempt`` and
+    Interface contract (two call sites, ``Agent._prepare_run`` and
     ``AgentRunContext._create_api``, which every ``API`` of an agent goes through):
         - ``None`` or blank *instructions* return *fsm_def* itself, unchanged.
         - Otherwise returns a copy (the caller's dict and its states are not
@@ -538,7 +538,7 @@ def _prompt_overflow_error(
 ) -> AgentError | None:
     """Translate core's FSM-load length error into an actionable ``AgentError``.
 
-    Interface contract (two call sites, ``Agent._arun_attempt`` and
+    Interface contract (two call sites, ``Agent._prepare_run`` and
     ``AgentRunContext._create_api``, the places that load an agent FSM):
         - *exc* is the ``ValueError`` ``API.from_definition`` raised for a
           dict definition; its ``__cause__`` is core's pydantic

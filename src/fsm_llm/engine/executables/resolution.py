@@ -33,6 +33,28 @@ _REFUSED_CALL_KINDS = ("pattern", "workflow")
 _NEVER_A_FRAME_KINDS = ("pattern", "workflow", "primitive")
 
 
+def _program_target(
+    target_id: str, executable: Any, program: Any
+) -> ResolvedTarget | None:
+    """A code-bound frame target (a configured agent): its program builds what is pushed."""
+    try:
+        preview = program.preview()
+    except Exception as error:
+        logger.warning(
+            f"call target {target_id!r} cannot build a frame: "
+            f"{type(error).__name__}: {error}"
+        )
+        return None
+    return ResolvedTarget(
+        preview,
+        executable.template_identity,
+        None,
+        inputs=tuple(executable.contract.inputs),
+        outputs=tuple(executable.contract.outputs),
+        program=program,
+    )
+
+
 class Resolution(NamedTuple):
     """What ``resolve`` served: the executable, its template identity and the route taken."""
 
@@ -72,6 +94,9 @@ class ResolutionMixin:
             return None
         if getattr(executable, "lifecycle", None) is Lifecycle.DEPRECATED:
             return None  # selection refuses a deprecated strategy: so does a call (D-044 (2))
+        program = getattr(executable, "frame_program", None)
+        if program is not None:
+            return _program_target(target_id, executable, program)
         if getattr(executable, "kind", None) in _NEVER_A_FRAME_KINDS:
             return None
         try:
@@ -105,9 +130,12 @@ class ResolutionMixin:
         nothing runs them from a call state. Never raises; an unknown id and a body kind answer
         ``None``."""
         try:
-            kind = getattr(self.get(target_id), "kind", None)
+            executable = self.get(target_id)
         except ExecutableNotFoundError:
             return None
+        if getattr(executable, "frame_program", None) is not None:
+            return None
+        kind = getattr(executable, "kind", None)
         return kind if kind in _REFUSED_CALL_KINDS else None
 
     def resolve_primitive(

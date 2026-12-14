@@ -87,6 +87,7 @@ from fsm_llm.engine.kinds.call_records import (
     is_running_in_mode,
     record_belongs,
 )
+from fsm_llm.engine.kinds.frames import FrameResult, OpenFrame
 from fsm_llm.engine.kinds.requests import (
     PopContext,
     PushContext,
@@ -103,6 +104,15 @@ from fsm_llm.logging import logger
 from fsm_llm.runtime.signals import FrameSignals
 from fsm_llm.runtime.usage import watch_frame_signals, watch_provider_errors
 
+from .frames import (
+    before_turn,
+    bind_frame,
+    bound_frame,
+    forget,
+    frame_status,
+    plan_frame,
+    popped_context,
+)
 from .notices import settle_wait
 from .parallel_run import settle_parallel
 from .pop_outcome import _child_view, _outcome, _pushed_target
@@ -144,6 +154,8 @@ class CallMarks:
     frame id to the reader of the provider errors made since its push, taken only for an
     executor with ``watches_outage``. ``signals``: child frame id to the reader of its event-log
     signals since its push, taken beside ``errors`` and only with a log; read once, at its end.
+    ``frames``: child frame id to the ``OpenFrame`` of a program target, and ``failures`` the
+    result of one whose upkeep raised (``frames.py``).
     ``wake``: root ids whose mark holder must look again before it lets go (a ``settle(wake=True)``
     found the root busy: a notice or a committed turn came while the mark was held).
     """
@@ -154,6 +166,8 @@ class CallMarks:
     errors: dict[str, Callable[[], int]] = field(default_factory=dict)
     signals: dict[str, Callable[[], FrameSignals]] = field(default_factory=dict)
     wake: set[str] = field(default_factory=set)
+    frames: dict[str, OpenFrame] = field(default_factory=dict)
+    failures: dict[str, FrameResult] = field(default_factory=dict)
 
     def forget(self, frame_ids: Iterable[str]) -> None:
         """Drop what is kept for these frames (the caller holds ``_stack_lock``)."""
@@ -163,6 +177,8 @@ class CallMarks:
             self.pushed.pop(frame_id, None)
             self.errors.pop(frame_id, None)
             self.signals.pop(frame_id, None)
+            self.frames.pop(frame_id, None)
+            self.failures.pop(frame_id, None)
 
 
 # DECISION plan-2026-11-23T122249-baa37f40/D-023
@@ -273,6 +289,17 @@ def _is_unknown_mode(record: Any, state_id: str, *, primitive_ok: bool = True) -
     )
 
 
+async def settle_before_turn(api: _ApiSurface, root_id: str) -> Settled:
+    """The settle of a turn entry and then the upkeep of a program frame: an upkeep that
+    raised pops its frame before the turn runs (``frames.before_turn``)."""
+    settled = await settle(api, root_id)
+    if before_turn(api, root_id):
+        more = await settle(api, root_id)
+        settled.extend(more)
+        settled.changed = settled.changed or more.changed
+    return settled
+
+
 async def _round(
     api: _ApiSurface, root_id: str, greetings: list[str], waiting_only: bool = False
 ) -> bool:
@@ -355,6 +382,12 @@ async def _try_pop(
     # restarted with each resumed run), do NOT write an abort key or wait for an abort edge (only
     # a compiled FSM had one) and do NOT merge anything of an aborted child.
     spent = api.fsm_manager.turn_budget_spent(top.conversation_id)
+    lost_target = (
+        chosen_target(config, parent_data)
+        if config is not None and is_call and not retry
+        else None
+    )
+    program, failed, lost = frame_status(api, top, parent, lost_target)
     view: PopContext | None = None
     if not is_call and not retry:
         view = PopContext(
@@ -368,7 +401,7 @@ async def _try_pop(
         if not (ended or spent is not None):
             await executor.on_child_turn(view)  # alive and inside its budget: the trace
             return False
-    if not (retry or ended or spent is not None):
+    if not (retry or ended or spent is not None or failed or lost):
         return False  # the child is alive and inside its budget
     final: dict[str, Any] | None = None
     context_to_return: dict[str, Any] | None
@@ -380,6 +413,20 @@ async def _try_pop(
             return False  # not this executor's request: the frame is left as it is
         context_to_return = dict(planned)
         final = context_to_return.get(result_key)
+    elif program or lost:
+        assert config is not None  # is_call
+        context_to_return = popped_context(
+            api,
+            root_id,
+            top,
+            state.id,
+            config,
+            _pushed_target(api, top, parent, None),
+            chosen_target(config, parent_data),
+            ended=ended,
+            spent=spent,
+        )
+        final = context_to_return[config.result_key]
     else:
         assert config is not None  # is_call
         context_to_return = _outcome(
@@ -509,14 +556,21 @@ async def _try_push(
     async def refuse(reason: Reason) -> None:
         await _refuse(api, root_id, state_id, config, reason, target, resolved)
 
-    plan = PushPlan(
-        resolved.definition,
-        inputs,
-        config.max_steps,
-        config.max_seconds,
-        outputs=(*resolved.outputs, *(resolved.returns or {}).values()),
-        declared_inputs=resolved.inputs,
-    )
+    if resolved.program is None:
+        plan = PushPlan(
+            resolved.definition,
+            inputs,
+            config.max_steps,
+            config.max_seconds,
+            outputs=(*resolved.outputs, *(resolved.returns or {}).values()),
+            declared_inputs=resolved.inputs,
+        )
+    else:
+        planned = plan_frame(api, resolved, inputs, config, state_id)
+        if isinstance(planned, Reason):
+            await refuse(planned)
+            return True
+        resolved, plan = planned
     return await _push_plan(
         api, root_id, frames, state, record, plan, resolved, refuse, greetings
     )
@@ -576,29 +630,33 @@ async def _push_plan(
     greetings: list[str],
 ) -> bool:
     """The push both kinds share: the stack bound, ``apush_fsm`` with ONLY the data of
-    ``plan.inputs`` (``filter_caller_inputs``) and ``inherit_context=False``, the marks,
-    ``on_pushed``. Always ``True`` (the stack or the
+    ``plan.inputs`` (``filter_caller_inputs``) over the seed of a program frame and
+    ``inherit_context=False``, the marks, ``on_pushed``. Always ``True`` (the stack or the
     record changed); a refusal is written by ``refuse``."""
     top = frames[-1]
     if len(frames) >= DEFAULT_MAX_STACK_DEPTH:
         await refuse(Reason.DEPTH_REFUSED)
         return True
+    handed = filter_caller_inputs(
+        plan.inputs,
+        side=InputSide.FRAME,
+        source=f"FSM '{plan.definition.name}'",
+        definition=plan.definition,
+        outputs=plan.outputs,
+        declared_inputs=plan.declared_inputs,
+    )
+    child, handed = bind_frame(api, plan.frame, handed)
+    pushed = False
     try:
-        greeting = await api.apush_fsm(
+        greeting = await api._apush_child(
             root_id,
             plan.definition,
-            context_to_pass=filter_caller_inputs(
-                plan.inputs,
-                side=InputSide.FRAME,
-                source=f"FSM '{plan.definition.name}'",
-                definition=plan.definition,
-                outputs=plan.outputs,
-                declared_inputs=plan.declared_inputs,
-            ),
-            inherit_context=False,
+            handed,
             max_steps=plan.max_steps,
             max_seconds=plan.max_seconds,
+            child_id=child,
         )
+        pushed = True
     except LLMResponseError as error:
         # the push rolled itself back (D-020): an outage of the greeting is a final `failed`
         # record, so the failure edge fires on the next turn (D-026 (6)); it is not asked again
@@ -611,6 +669,10 @@ async def _push_plan(
         )
         await refuse(Reason.PUSH_FAILED)
         return True
+    finally:
+        if child is not None and not pushed:
+            forget(api, [child])
+    bound_frame(api, plan.frame, child)
     if greeting:
         greetings.append(greeting)
     executor = executor_for(state, api._executors)

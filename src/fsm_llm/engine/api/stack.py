@@ -154,6 +154,55 @@ class StackMixin(PushSupportMixin):
         model call, so the loop runs other tasks meanwhile. Same arguments, same return and
         the same errors; a cancel in the greeting leaves no child, no in-flight id and the
         parent as it was, and is never swallowed."""
+        return await self._apush(
+            conversation_id,
+            new_fsm_definition,
+            context_to_pass,
+            return_context,
+            shared_context_keys,
+            preserve_history,
+            inherit_context,
+            max_steps=max_steps,
+            max_seconds=max_seconds,
+        )
+
+    async def _apush_child(
+        self,
+        conversation_id: str,
+        definition: FSMDefinition,
+        context_to_pass: dict[str, Any],
+        *,
+        max_steps: int | None,
+        max_seconds: float | None,
+        child_id: str | None,
+    ) -> str:
+        """The push of ``settle``: no inherited context, and a child id the caller chose
+        (``None``: a new one), so what it binds to the id is there when the child starts."""
+        return await self._apush(
+            conversation_id,
+            definition,
+            context_to_pass,
+            inherit_context=False,
+            max_steps=max_steps,
+            max_seconds=max_seconds,
+            child_id=child_id,
+        )
+
+    async def _apush(
+        self,
+        conversation_id: str,
+        new_fsm_definition: FSMDefinition | dict[str, Any] | str | os.PathLike[str],
+        context_to_pass: dict[str, Any] | None = None,
+        return_context: dict[str, Any] | None = None,
+        shared_context_keys: list[str] | None = None,
+        preserve_history: bool = False,
+        inherit_context: bool = True,
+        *,
+        max_steps: int | None = None,
+        max_seconds: float | None = None,
+        child_id: str | None = None,
+    ) -> str:
+        """The one push body (``apush_fsm`` and ``_apush_child``)."""
         budget = budget_kwargs(self, max_steps, max_seconds)
         with self._stack_lock:
             if conversation_id not in self.conversation_stacks:
@@ -197,6 +246,7 @@ class StackMixin(PushSupportMixin):
                     processed_fsm_id,
                     initial_context=initial_context,
                     nested=True,
+                    **({} if child_id is None else {"conversation_id": child_id}),
                     **budget,
                 )
             with self._stack_lock:

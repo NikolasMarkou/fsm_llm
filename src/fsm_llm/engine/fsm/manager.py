@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from pydantic import ValidationError
@@ -22,6 +22,8 @@ from fsm_llm.constants import (
     DEFAULT_MAX_FSM_CACHE_SIZE,
     DEFAULT_MAX_HISTORY_SIZE,
     DEFAULT_MAX_MESSAGE_LENGTH,
+    PROVENANCE_METADATA_KEY,
+    RESERVED_CONTEXT_KEYS,
 )
 from fsm_llm.context import commit_with_key_rollback
 from fsm_llm.context.layout import (
@@ -330,6 +332,32 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         """
         return self._pipeline.get_state(instance, conversation_id)
 
+    def _drop_context_keys(self, conversation_id: str, keys: Iterable[str]) -> None:
+        """Delete *keys* and their provenance digests between two turns (no handler).
+
+        Contract: for the upkeep of a program frame; a reserved key is left, a key the
+        conversation lacks is nothing, and a conversation with a turn in flight is refused
+        (``FSMError``) as ``update_conversation_context`` refuses it.
+        """
+        with self._lock:
+            instance, conv_lock = _conversation_entry(
+                self, conversation_id, missing_lock="raise"
+            )
+            if not conv_lock.acquire(blocking=False):
+                raise FSMError(
+                    f"Conversation {conversation_id} is already being processed "
+                    "by another thread"
+                )
+        try:
+            provenance = instance.context.metadata.get(PROVENANCE_METADATA_KEY) or {}
+            for key in keys:
+                if key in RESERVED_CONTEXT_KEYS:
+                    continue
+                instance.context.data.pop(key, None)
+                provenance.pop(key, None)
+        finally:
+            conv_lock.release()
+
     @with_conversation_context
     def update_conversation_context(
         self, conversation_id: str, context_update: dict[str, Any], log: Any = None
@@ -465,7 +493,27 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         another one's.
         """
         budget = self._turn_budgets.get(conversation_id)
-        return None if budget is None else budget.spent()
+        if budget is None:
+            return None
+        instance = self.instances.get(conversation_id)
+        return budget.spent(None if instance is None else instance.current_state)
+
+    def _set_frame_scope(self, conversation_id: str, tools: ToolSource | None) -> None:
+        """Give the states of the frame *conversation_id* the tools *tools* alone, with no
+        target of the pipeline's resolver (a program frame; set before it starts)."""
+        self._pipeline.set_frame_scope(conversation_id, tools)
+
+    def _drop_frame_scope(self, conversation_id: str) -> None:
+        """Forget the scope of a frame that is gone."""
+        self._pipeline.drop_frame_scope(conversation_id)
+
+    def _exempt_turn_seconds(
+        self, conversation_id: str, states: frozenset[str]
+    ) -> None:
+        """In the states *states* a spent clock does not forbid a turn of *conversation_id*."""
+        budget = self._turn_budgets.get(conversation_id)
+        if budget is not None:
+            budget.exempt = states
 
     def turn_budget_steps(self, conversation_id: str) -> int | None:
         """Count the turns charged to ``conversation_id`` so far (its lifetime count).

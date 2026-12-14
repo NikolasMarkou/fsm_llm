@@ -80,6 +80,7 @@ from fsm_llm.engine.kinds.primitives import needs_approval
 from fsm_llm.logging import logger
 
 from .events import event_scope
+from .frames import approver_of, scope_of
 from .primitive_approval import cancelled, holds_run
 from .primitive_run import STARTED, failure_reason, frame_is_top, returned
 
@@ -168,13 +169,12 @@ async def settle_parallel(
     plan = branch_plan(
         config,
         data,
-        api._targets,
-        api._tools,
+        *scope_of(api, top.conversation_id),
         conversation_id=top.conversation_id,
     )
     if isinstance(plan, Reason):
         return end(plan)
-    if _needs_approval(api, plan):
+    if _needs_approval(approver_of(api, top.conversation_id), plan):
         return end(Reason.APPROVAL_REQUIRED)  # the form never asks
     # no marker: nothing started; a held leg leaves the state as it is (D-049)
     if cancelled(api):
@@ -221,10 +221,9 @@ async def settle_parallel(
     return True
 
 
-def _needs_approval(api: _ApiSurface, plan: Plan) -> bool:
+def _needs_approval(approver: Any, plan: Plan) -> bool:
     """Whether any call of the fan-out may need an approval: a flagged tool, or an approver
     whose policy may gate any call (the form never asks, so it refuses)."""
-    approver = getattr(api, "_approver", None)
     if approver is not None and approver.has_approval_policy:
         return True
     return any(

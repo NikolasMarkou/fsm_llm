@@ -63,6 +63,7 @@ from __future__ import annotations
 import copy
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
@@ -164,6 +165,19 @@ _SETTINGS = (
     "enable_prompt_cache",
     "auto_summarize_after",
 )
+
+
+@dataclass(frozen=True)
+class PreparedRun:
+    """One run of a pattern, built and not started (``Agent._prepare_run``)."""
+
+    definition: Any
+    record: dict[str, Any]
+    graph_kwargs: dict[str, Any]
+    ceiling: int
+    agent_type: str
+    seed: dict[str, Any]
+    seconds_exempt: frozenset[str]
 
 
 class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
@@ -282,6 +296,11 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             )
         self._interface = adopted["llm_interface"]
         self._event_log = adopted["event_log"]
+        # the host named a model or a sampling setting of its own (a frame cannot honour one
+        # without an interface: ``agents.frames``)
+        self._own_model_settings = any(
+            value is not None for value in (model, temperature, max_tokens)
+        )
         owned_elsewhere = (
             self._interface is None
             and self._context is not None
@@ -474,10 +493,11 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             raise
         return attempt._held_stop(result) or result
 
-    async def _arun_attempt(
+    def _prepare_run(
         self, task: str, initial_context: dict[str, Any] | None
-    ) -> RunResult:
-        """One run of the pattern on *task*, on the copy that holds its scope (``_for_attempt``)."""
+    ) -> PreparedRun:
+        """What one run of the pattern on *task* is made of, on the copy that holds its scope: the one
+        builder of ``arun`` and of the run's frame twin (``agents.frames``). No model call, no I/O."""
         envelope = self.envelope
         primitives = applied_primitives(envelope)
         caller = filter_caller_inputs(
@@ -533,37 +553,6 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         record = {"options": dict(self._options), "variables": {}}
         # once: the registry and the catalog the run's `API` is given are one pair
         graph_kwargs = graph_api_kwargs(self)
-        instance = FsmInstance(
-            GraphExecutable(
-                envelope,
-                approver=graph_kwargs.get("approver"),
-                roles=graph_kwargs.get("roles", self._api_kwargs.get("roles")),
-            ),
-            definition,
-            record,
-            definition_digest(definition),
-        )
-        ceiling = self._step_ceiling(
-            pattern_iterations(envelope, self._options, self.config.max_iterations)
-        )
-        agent_type = self._agent_type or envelope.id
-        holder: dict[str, API] = {}
-
-        def setup(api: API) -> Callable[[str, int], None]:
-            holder["api"] = api
-            if self._scope is not None and step_primitives(envelope):
-                # `memory_remember` and `verify_answer` read the last reply of the run, and the verifier the public
-                # context so far: readers, never the conversation itself
-                self._scope[RUN_REPLY] = partial(last_reply, api)
-                self._scope[RUN_OUTPUTS] = partial(self._outputs_so_far, api)
-            for handler in self._api_kwargs.get("handlers", ()):
-                api.register_handler(handler)
-            self._register_lifecycle_handlers(api, agent_type)
-            return graph_upkeep(api, envelope, hitl=self.hitl, scope=self._scope)
-
-        def finish(result: RunResult, data: Mapping[str, Any]) -> RunResult:
-            return self._verdict(holder["api"], result, data, agent_type)
-
         # the keys the pattern writes for itself are dropped again at the seed, as the seed of the one body does (`Agent._seed`)
         seeded = (
             filter_caller_inputs(
@@ -575,22 +564,83 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             if own_outputs
             else caller
         )
+        return PreparedRun(
+            definition=definition,
+            record=record,
+            graph_kwargs=graph_kwargs,
+            ceiling=self._step_ceiling(
+                pattern_iterations(envelope, self._options, self.config.max_iterations)
+            ),
+            agent_type=self._agent_type or envelope.id,
+            seed=self._seed(task, seeded),
+            seconds_exempt=self._seconds_exempt(definition.states),
+        )
+
+    def _setup_run(
+        self, api: Any, agent_type: str, *, register: bool = True
+    ) -> Callable[[str, int], None]:
+        """Ready *api* for a run of this pattern: the readers of the private steps, the handlers
+        (*register*: a frame view takes none), and the upkeep hook to call before each step
+        (returned)."""
+        if self._scope is not None and step_primitives(self.envelope):
+            # `memory_remember` and `verify_answer` read the last reply of the run, and the verifier the public
+            # context so far: readers, never the conversation itself
+            self._scope[RUN_REPLY] = partial(last_reply, api)
+            self._scope[RUN_OUTPUTS] = partial(self._outputs_so_far, api)
+        if register:
+            for handler in self._api_kwargs.get("handlers", ()):
+                api.register_handler(handler)
+            self._register_lifecycle_handlers(api, agent_type)
+        return graph_upkeep(api, self.envelope, hitl=self.hitl, scope=self._scope)
+
+    async def _arun_attempt(
+        self, task: str, initial_context: dict[str, Any] | None
+    ) -> RunResult:
+        """One run of the pattern on *task*, on the copy that holds its scope (``_for_attempt``)."""
+        plan = self._prepare_run(task, initial_context)
+        instance = FsmInstance(
+            GraphExecutable(
+                self.envelope,
+                approver=plan.graph_kwargs.get("approver"),
+                roles=plan.graph_kwargs.get("roles", self._api_kwargs.get("roles")),
+            ),
+            plan.definition,
+            plan.record,
+            definition_digest(plan.definition),
+        )
+        holder: dict[str, API] = {}
+
+        def setup(api: API) -> Callable[[str, int], None]:
+            holder["api"] = api
+            return self._setup_run(api, plan.agent_type)
+
+        def finish(result: RunResult, data: Mapping[str, Any]) -> RunResult:
+            return self._verdict(holder["api"], result, data, plan.agent_type)
+
         try:
             return await instance.arun(
                 {"task": task},
-                context=self._run_context(ceiling, graph_kwargs),
-                seed=self._seed(task, seeded),
+                context=self._run_context(plan.ceiling, plan.graph_kwargs),
+                seed=plan.seed,
                 setup=setup,
                 finish=finish,
-                seconds_exempt_states=self._seconds_exempt(definition.states),
+                seconds_exempt_states=plan.seconds_exempt,
             )
         except AgentError:
             raise
         except Exception as error:
             raise AgentError(
-                f"{agent_type.title()} execution failed: {error}",
+                f"{plan.agent_type.title()} execution failed: {error}",
                 details={"task": task},
             ) from error
+
+    def as_executable(self, id: str) -> Any:
+        """This agent as a ``call`` target under *id*: register it in the registry of an
+        ``API(targets=)`` and its pattern runs as a frame there (see ``agents.frames``).
+        ``AgentError`` for a setting only a run of its own can honour."""
+        from fsm_llm.agents.frames import AgentExecutable
+
+        return AgentExecutable(self, id)
 
     def parsed(self, result: RunResult) -> BaseModel | None:
         """The ``output_schema`` instance read from the answer and the public context of *result*.

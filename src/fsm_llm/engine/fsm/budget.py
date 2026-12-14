@@ -7,7 +7,8 @@ the root conversation and every pushed frame each have their own. Only
 
 Interface contract:
     - ``TurnBudget(max_steps, max_seconds)``: the private record. ``started`` is the
-      ``_monotonic()`` reading at creation, ``steps_taken`` the turns charged so far.
+      ``_monotonic()`` reading at creation, ``steps_taken`` the turns charged so far,
+      ``exempt`` the state ids in which a spent clock does not forbid a turn.
       ``spent() -> "seconds" | "steps" | None`` names the budget that forbids the NEXT turn
       (seconds first when both are spent, as ``run_until_terminal`` reports them); ``charge()``
       raises ``RunBudgetExceededError(budget, limit, steps_taken)`` when ``spent()`` names one,
@@ -109,11 +110,14 @@ class TurnBudget:
     max_seconds: float | None
     started: float = field(default_factory=lambda: _monotonic())
     steps_taken: int = 0
+    exempt: frozenset[str] = frozenset()
 
-    def spent(self) -> Literal["steps", "seconds"] | None:
-        """Name the budget that forbids the next turn, or ``None`` (seconds first)."""
+    def spent(self, state_id: str | None = None) -> Literal["steps", "seconds"] | None:
+        """Name the budget that forbids the next turn, or ``None`` (seconds first). A spent
+        clock does not count in a state of ``exempt``."""
         if (
             self.max_seconds is not None
+            and state_id not in self.exempt
             and _monotonic() - self.started >= self.max_seconds
         ):
             return "seconds"
@@ -121,9 +125,9 @@ class TurnBudget:
             return "steps"
         return None
 
-    def charge(self) -> None:
+    def charge(self, state_id: str | None = None) -> None:
         """Count one turn, or raise ``RunBudgetExceededError`` when a budget forbids it."""
-        spent = self.spent()
+        spent = self.spent(state_id)
         if spent == "seconds":
             raise RunBudgetExceededError(
                 "seconds", self.max_seconds or 0.0, self.steps_taken

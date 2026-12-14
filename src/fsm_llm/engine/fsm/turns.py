@@ -172,7 +172,7 @@ class TurnsMixin:
         budget = self._turn_budgets.get(conversation_id)
         if budget is not None:
             try:
-                budget.charge()
+                budget.charge(self.instances[conversation_id].current_state)
             except BaseException:
                 _release_turn(self, conversation_id, conv_lock, ticket)
                 raise

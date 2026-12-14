@@ -223,6 +223,49 @@ Tier A re-resolves names against the live catalog on every turn. A catalog edite
 
 Tier B ran a `pattern` target of a `call` state as the role, on a worker thread of a run host, with the role's connection, tool subset, approval and narrowed budget. It was part of delegated mode and was removed with it (plan 984b4c50, D-003): the launcher, the poll and the run events of a call are gone, and a `call` state that wears a role is refused (at construction when a declared target resolves, in Pass 1 otherwise, `failed/push_failed`). `ToolRegistry.subset(names)` stays on the tool layer: it returns a registry of the same wrapper class holding only the named tools (an unknown name is `ToolNotFoundError`), built through a protected `_empty_like()` that each wrapper overrides to carry its settings. A role served by a frame (Tier C) is the way back, and its entry criteria are below.
 
+## A pattern as a `call` target
+
+A configured `Agent` is a target of a `call` state. Host code registers it in the registry it
+gives the `API`, and the pattern's own FSM runs as a frame of the parent's stack:
+
+```python
+from fsm_llm import API
+from fsm_llm.agents import Agent
+from fsm_llm.engine.executables import ExecutableRegistry
+
+researcher = Agent("react", tools, llm_interface=llm)
+registry = ExecutableRegistry()
+registry.register(researcher.as_executable("researcher"))
+api = API.from_definition(host, llm_interface=llm, targets=registry)
+```
+
+The state names it like any other target, `{"target": "researcher", "inputs": ["task"],
+"returns": {"findings": "answer"}, "on_failure": "gave_up"}`. The frame gives the status,
+reason and answer of `researcher.run(task)`, because one builder makes both: the same
+definition, private steps, host callables, approver, upkeep before each step and verdict.
+`returns` may read `answer` and any public output of the run; it is merged only on `ok`. The
+final record also holds the answer as `value`, cut like a tool's value.
+
+Every shipped pattern file works this way. A preset takes its template inputs (`code` and
+`language` for `code-review`). A bare built-in id stays refused (`push_failed`): nothing has
+bound its tools or callables.
+
+What the frame takes from the parent, and what is refused:
+
+- The frame speaks on the parent's interface. An agent built with a different
+  `llm_interface` is refused at the push; one built with `model`, `temperature` or
+  `max_tokens` and no interface is refused at `as_executable`.
+- A flagged tool is asked of the agent's own `hitl`. A parent `API(approver=)` that is not
+  that object refuses the call (`approval_required`), so a frame never weakens a host's policy.
+- History size, handlers, event log, context and the other settings of a run's own `API` are
+  the parent's: an agent that sets one is refused at `as_executable`.
+- The step ceiling and `timeout_seconds` bound the frame; the call's `max_steps` and
+  `max_seconds` may only narrow them.
+- The dwell rule of `Agent.run` (`needs_user_input` after steps that change nothing) is not
+  applied to a frame: such a run ends at its step ceiling (`budget_spent`).
+- A program lives in memory. A frame left open across a restart, a `resume` or a `fork` ends
+  `failed/run_lost` and is not run on.
+
 ## Where roles are refused: model-written definitions
 
 A model-written definition may never carry a role. Synthesis gate G5 refuses a `roles` table (code `roles-set`) and a state role (code `role-set`), and the executable verifier refuses both at `origin="model"`. This is explicit on purpose: the gates compute their unknown keys from the model fields, so a new field would otherwise be accepted by name. A test lists every field of the definition, the state and the role as allowed or refused for model origin and fails on any field it does not list, so the next added field cannot slip past.

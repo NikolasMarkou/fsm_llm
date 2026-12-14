@@ -161,6 +161,13 @@ The commands, how a saved artifact opens read-only, and the measured limits (one
 
 The FSM build is checked by the real checks (`fsm_llm.core.verify.check.check_fsm`) and repaired by the model for up to `--repair-rounds` rounds (default 2). A workflow or agent build is an executable document written by the program from a compact spec the model gives (a workflow is steps that each run one allowed executable, an agent is a preset over `plan_execute` with a task text), checked by `check_executable` and repaired the same way. It says what it is: a checked document that is not proven to give a good answer, and an agent is a prompt over a fixed pattern, not a tool-using one.
 
+## An agent as a step of an FSM
+
+`agent.as_executable(id)` registers a configured agent as a `call` target: its pattern runs as
+a frame of the calling FSM and gives the status, reason and answer of `agent.run`. See
+`docs/agents_in_fsm.md`, "A pattern as a `call` target", for what a frame takes from its host
+and what it refuses.
+
 ## Where to go next
 
 - `examples/agents/` and `examples/meta/`: runnable programs for the patterns and the meta-builder.

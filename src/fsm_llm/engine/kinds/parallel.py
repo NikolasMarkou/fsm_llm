@@ -173,7 +173,7 @@ class ParallelExecutor(AsyncExecutor):
         if record_belongs(data.get(config.result_key), state.id):
             response = DataExtractionResponse(extracted_data={}, confidence=1.0)
         else:
-            response = _decide(pipeline, data, state, config)
+            response = _decide(pipeline, data, state, config, conversation_id)
         instance.last_extraction_response = response
         return response
 
@@ -193,7 +193,7 @@ class ParallelExecutor(AsyncExecutor):
         data = instance.context.data
         if record_belongs(data.get(config.result_key), new_state.id):
             return
-        decided = _decide(pipeline, data, new_state, config)
+        decided = _decide(pipeline, data, new_state, config, conversation_id)
         commit_arrival(pipeline, instance, decided.extracted_data, new_state.id)
 
 
@@ -211,8 +211,9 @@ def _decide(
     data: Mapping[str, Any],
     state: State,
     config: ParallelStateConfig,
+    conversation_id: str,
 ) -> DataExtractionResponse:
-    source = tool_source(pipeline.target_resolver, pipeline.tools)
+    source = tool_source(*pipeline.scope_for(conversation_id))
     problem = parallel_problem(config, data, source)
     status, reason = (
         (Status.RUNNING, None) if problem is None else (Status.FAILED, problem)

@@ -90,7 +90,12 @@ from .call_records import (
     record_response,
     refuse,
 )
-from .primitives import primitive_input_problem, resolve_primitive, tool_source
+from .primitives import (
+    ToolSource,
+    primitive_input_problem,
+    resolve_primitive,
+    tool_source,
+)
 from .services import _PipelineServices
 from .targets import (
     TARGET_MODE_FRAME,
@@ -298,7 +303,7 @@ class CallExecutor(AsyncExecutor):
         config: CallStateConfig,
         binding: RoleBinding | None = None,
     ) -> DataExtractionResponse:
-        resolver = pipeline.target_resolver
+        resolver, tools = pipeline.scope_for(conversation_id)
         if resolver is None:
             raise MissingExecutorError(
                 f"State '{state.id}' is of kind 'call', which resolves its target through a "
@@ -319,7 +324,7 @@ class CallExecutor(AsyncExecutor):
                 # one namespace (plan 31d45e86 D-003): a name no frame answers may be a tool
                 primitive = resolve_primitive(
                     resolver,
-                    getattr(pipeline, "tools", None),
+                    tools,
                     target,
                     conversation_id=conversation_id,
                 )
@@ -328,7 +333,13 @@ class CallExecutor(AsyncExecutor):
             return refuse(key, Reason.UNKNOWN_TARGET, state_id=state.id, target=target)
         if primitive is not None:
             return CallExecutor._decide_primitive(
-                pipeline, data, state, config, binding, target, primitive
+                tool_source(resolver, tools),
+                data,
+                state,
+                config,
+                binding,
+                target,
+                primitive,
             )
         if resolved is None:
             kind = non_frame_kind(resolver, target)
@@ -383,7 +394,7 @@ class CallExecutor(AsyncExecutor):
 
     @staticmethod
     def _decide_primitive(
-        pipeline: _PipelineServices,
+        source: ToolSource | None,
         data: Mapping[str, Any],
         state: State,
         config: CallStateConfig,
@@ -410,7 +421,6 @@ class CallExecutor(AsyncExecutor):
         _record_resolve(target, primitive, binding)
         if binding is not None:
             return refused(Reason.PUSH_FAILED)
-        source = tool_source(pipeline.target_resolver, getattr(pipeline, "tools", None))
         if source is None:
             return refused(Reason.UNKNOWN_TARGET)
         inputs = call_inputs(config, data)

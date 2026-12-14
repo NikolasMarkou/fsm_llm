@@ -96,6 +96,23 @@ class _ApiSurface:
 
         def get_current_state(self, conversation_id: str) -> str: ...
 
+        def get_data(self, conversation_id: str) -> dict[str, Any]: ...
+
+        def get_conversation_history(
+            self, conversation_id: str
+        ) -> list[dict[str, str]]: ...
+
+        async def _apush_child(
+            self,
+            conversation_id: str,
+            definition: FSMDefinition,
+            context_to_pass: dict[str, Any],
+            *,
+            max_steps: int | None,
+            max_seconds: float | None,
+            child_id: str | None,
+        ) -> str: ...
+
         def end_conversation(self, conversation_id: str) -> None: ...
 
         def list_active_conversations(self) -> list[str]: ...

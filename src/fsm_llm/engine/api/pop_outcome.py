@@ -11,7 +11,8 @@ Interface contract (every function is private to the package, called only by ``c
 - ``_child_view(api, child, state_id, *, ended, spent) -> ChildView``: the child frame as an
   executor may see it (copies and plain values only).
 - ``_outcome(...) -> dict[str, Any]``: the context the pop merges into the parent (the returns
-  only on ``ok``, and the final record under the result key).
+  only on ``ok``, and the final record under the result key). The status is that of the
+  child's terminal ``result`` when it declares ``failed`` or ``aborted``.
 - ``_handler_written(definition)`` and ``_mapped_returns(...)``: the tolerant merge of a
   target's own output map.
 
@@ -130,6 +131,13 @@ def _outcome(
 
     if not ended:  # the budget of the frame is spent: partial results are dropped
         return settled(Status.ABORTED, Reason.BUDGET_SPENT)
+    # a child that ended in a state whose declared result is a failure is no success: its
+    # status is the call's and nothing is merged
+    peek = api.fsm_manager.peek_turn(child.conversation_id)
+    state = None if peek is None else child.fsm_definition.states.get(peek[0])
+    terminal = None if state is None else state.result
+    if terminal is not None and terminal.status in (Status.FAILED, Status.ABORTED):
+        return settled(terminal.status, terminal.reason)
     child_data = api.fsm_manager.copy_raw_context_data(child.conversation_id) or {}
     merged: dict[str, Any] = {}
     if config.returns:

@@ -17,7 +17,7 @@ from fsm_llm.core.definitions import AdvanceResult, FSMError
 from fsm_llm.logging import logger
 
 from .budget import budget_kwargs
-from .calls import Settled, settle
+from .calls import Settled, settle, settle_before_turn
 from .events import (
     arecord_started,
     event_scope,
@@ -161,7 +161,7 @@ def _open_stream(
                 # A pending request (an abandoned stream, a restore, a resume, a failed
                 # greeting) is applied BEFORE the frame is read, so the message goes to the
                 # child it pushes (D-026 (3)); its greetings come first.
-                started = await settle(api, conversation_id)
+                started = await settle_before_turn(api, conversation_id)
                 for greeting in started:
                     yield greeting
                     sent = True
@@ -327,7 +327,7 @@ class TurnEntriesMixin(_ApiSurface):
         with _turn_errors("processing", "process"):
             # A call state's request (a cancelled settle, a restore) is applied BEFORE the turn
             # resolves its frame, so the message goes to the child it pushes.
-            before = await settle(self, conversation_id)
+            before = await settle_before_turn(self, conversation_id)
             # D-014: _get_current_fsm_conversation_id already refreshed _last_accessed.
             current_fsm_id = self._get_current_fsm_conversation_id(conversation_id)
             with event_scope(self, conversation_id):
@@ -379,7 +379,7 @@ class TurnEntriesMixin(_ApiSurface):
     async def aadvance(self, conversation_id: str) -> AdvanceResult:
         """The async twin of ``advance`` (see ``aconverse``)."""
         with _turn_errors("advancing without a", "advance without a"):
-            before = await settle(self, conversation_id)
+            before = await settle_before_turn(self, conversation_id)
             current_fsm_id = self._get_current_fsm_conversation_id(conversation_id)
             with event_scope(self, conversation_id):
                 result: AdvanceResult = await acall(

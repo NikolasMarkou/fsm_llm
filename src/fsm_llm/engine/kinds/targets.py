@@ -24,6 +24,8 @@ Frame targets:
   non-None child value of this map, and a declared ``returns`` is the whole rule. ``inputs``
   and ``outputs`` are the names the target's contract declares; one of ``outputs``, or of the
   child keys of ``returns``, that is not in ``inputs`` is not handed to the child.
+  ``program`` is what a code-bound target adds to its frame (``engine/kinds/frames.py``);
+  with one, ``definition`` only names the target and the program builds what is pushed.
 - ``check_targets(value)``: ``None`` or an object with a callable ``resolve_target``, returned
   as is, else ``TypeError``; the one check of ``targets=`` on ``API``, ``FSMManager`` and
   ``MessagePipeline`` and of ``RunContext(registry=)``.
@@ -56,9 +58,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Protocol, TypeGuard, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, TypeGuard, runtime_checkable
 
 from fsm_llm.core.definitions import FSMDefinition, FSMError, Role, State
+
+if TYPE_CHECKING:  # `frames` imports this module through `primitives`
+    from .frames import FrameProgram
 
 __all__ = [
     "TARGET_MODE_FRAME",
@@ -91,6 +96,7 @@ class ResolvedTarget:
     returns: Mapping[str, str] | None = None
     inputs: tuple[str, ...] = ()
     outputs: tuple[str, ...] = ()
+    program: FrameProgram | None = None
 
     def __post_init__(self) -> None:
         if self.mode != TARGET_MODE_FRAME:

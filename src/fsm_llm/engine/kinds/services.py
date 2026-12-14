@@ -52,6 +52,12 @@ class _PipelineServices(Protocol):
     # primitives a `call` state may name (plan 31d45e86, step 6); None when there is none.
     tools: ToolSource | None
 
+    # The resolver and tool source of one conversation: the two above, or a program frame's
+    # own (`MessagePipeline.scope_for`). The call and parallel executors read this.
+    def scope_for(
+        self, conversation_id: str
+    ) -> tuple[TargetResolver | None, ToolSource | None]: ...
+
     # The interface of the extraction calls of a state: the conversation's own, or the one its
     # role names (plan 32019baf, step 10). The conversation executor reads this, never
     # `llm_interface`.

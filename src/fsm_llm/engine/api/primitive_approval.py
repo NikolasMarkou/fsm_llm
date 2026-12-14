@@ -69,6 +69,7 @@ from fsm_llm.engine.kinds.call_records import chosen_target
 from fsm_llm.logging import logger
 
 from .events import event_scope
+from .frames import approver_of
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -307,7 +308,7 @@ async def review(
     inputs: dict[str, Any],
 ) -> Review:
     """Judge one primitive call before it starts (see the module docstring)."""
-    approver = getattr(api, "_approver", None)
+    approver = approver_of(api, top.conversation_id)
     if approver is None:
         if flagged:
             return Review.refuse(Reason.APPROVAL_REQUIRED)  # nobody to ask: fail closed

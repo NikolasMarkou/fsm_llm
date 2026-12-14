@@ -40,6 +40,7 @@ from fsm_llm.constants import is_forbidden_context_entry
 from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF
 from fsm_llm.core.results import RunResult
+from fsm_llm.engine.kinds.frames import FrameView
 from fsm_llm.logging import logger
 
 __all__ = ["AgentVerdict"]
@@ -49,7 +50,11 @@ class AgentVerdict(OutcomeMixin):
     """The verdict methods of ``Agent`` (see the module docstring)."""
 
     def _verdict(
-        self, api: API, result: RunResult, data: Mapping[str, Any], agent_type: str
+        self,
+        api: API | FrameView,
+        result: RunResult,
+        data: Mapping[str, Any],
+        agent_type: str,
     ) -> RunResult:
         """The agent verdict on a run that reached its end: the one outcome rule of ``agents.outcome``."""
         conversation_id = result.handle or ""
@@ -125,7 +130,9 @@ class AgentVerdict(OutcomeMixin):
             and not is_forbidden_context_entry(k, v)
         }
 
-    def _run_cut_off(self, api: API, conversation_id: str) -> dict[str, Any]:
+    def _run_cut_off(
+        self, api: API | FrameView, conversation_id: str
+    ) -> dict[str, Any]:
         """The cut-off record the run is judged on: the last turn's, else the carried one of a
         graph (``pattern_graph.carry_cut_off``), else the marked cut of a vote (``answer_truncated``);
         a chain with gates adds the turn that entered a gate (``pattern_chain.chain_cut_off``)."""

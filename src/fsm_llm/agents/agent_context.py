@@ -55,7 +55,14 @@ from fsm_llm.tools import ToolRegistry
 
 _NATIVE_FC = "native_fc"
 
-__all__ = ["AgentRunContext"]
+#: The keys of one step that are dropped before the next (a run's compactor, and a frame's upkeep).
+TRANSIENT_KEYS = (
+    ContextKeys.TOOL_RESULT,
+    ContextKeys.TOOL_STATUS,
+    ContextKeys.TOOL_ERROR,
+)
+
+__all__ = ["TRANSIENT_KEYS", "AgentRunContext"]
 
 
 def _handler_seconds(value: Any) -> Any:
@@ -231,13 +238,7 @@ class AgentRunContext:
             .do(_error_handler)
         )
 
-        compactor = ContextCompactor(
-            transient_keys={
-                ContextKeys.TOOL_RESULT,
-                ContextKeys.TOOL_STATUS,
-                ContextKeys.TOOL_ERROR,
-            },
-        )
+        compactor = ContextCompactor(transient_keys=set(TRANSIENT_KEYS))
         api.register_handler(
             api.create_handler(HandlerNames.CONTEXT_COMPACTOR)
             .with_priority(HandlerPriorities.END_CONVERSATION)
