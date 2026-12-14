@@ -226,7 +226,8 @@ def upgrade_fsm_file(path: str) -> UpgradeResult:
 
 
 def upgrade_executable_file(path: str) -> UpgradeResult:
-    """Convert a 1.x executable file to envelope 2.0, in place.
+    """Convert a 1.x executable file, or one with the removed ``workflow`` body, to the
+    current envelope, in place.
 
     Contract:
         path: an executable document file (a symlink is followed; the link is kept and its
@@ -260,11 +261,13 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
         name = {"id": os.path.basename(path)}
         return _refuse(path, reason, _refused_report(name, lines))
     try:
-        if not is_envelope_1x(data):
-            logger.info(f"Nothing to do for '{path}': not a 1.x executable document")
+        if not (is_envelope_1x(data) or _is_workflow(data)):
+            logger.info(f"Nothing to do for '{path}': the document is current")
             return UpgradeResult(rewritten=False)
         try:
-            converted = convert_envelope(data)
+            converted = convert_envelope(data) if is_envelope_1x(data) else dict(data)
+            if _is_workflow(converted):
+                converted["body"] = _workflow_graph(converted)
         except ExecutableDocumentError as e:
             report = _refused_report(data, e.problems)
             return _refuse(path, str(e), report)
@@ -282,6 +285,59 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
         return _refuse(path, str(e) or type(e).__name__, report)
     logger.info(f"Upgraded '{path}' to executable envelope 2.0")
     return UpgradeResult(rewritten=True, report=report)
+
+
+def _is_workflow(document: Mapping[str, Any]) -> bool:
+    """Whether *document* has the removed ``workflow`` body."""
+    body = document.get("body")
+    return isinstance(body, Mapping) and "initial_step_id" in body
+
+
+def _workflow_graph(document: Mapping[str, Any]) -> dict[str, Any]:
+    """The graph body of a ``workflow`` document whose steps each run one executable (what the
+    meta-builder wrote): a chain of ``call`` states with the same inputs and returns.
+
+    Raises ``ExecutableDocumentError`` with one line per step this cannot say: any other step
+    type names host functions, which have to be registered as primitives by hand.
+    """
+    from fsm_llm.core.definitions.call_chain import DONE, FAILED, ChainStep, call_chain
+    from fsm_llm.core.definitions.executable import ExecutableDocumentError
+
+    body = document["body"]
+    steps = body.get("steps")
+    chain: list[ChainStep] = []
+    problems: list[str] = []
+    names: dict[str, str] = {}
+    current = body.get("initial_step_id")
+    seen: set[str] = set()
+    while isinstance(steps, Mapping) and current in steps and current not in seen:
+        seen.add(current)
+        step = steps[current]
+        kind = step.get("type") if isinstance(step, Mapping) else None
+        if kind == "AutoStep" and not step.get("action") and not step.get("next_step_id"):
+            current = None  # the closing step the builder added
+            break
+        if kind != "ExecutableStep" or step.get("error_step_id"):
+            problems.append(f"step {_shown(current)}: only a chain of executable steps converts")
+            break
+        name = "".join(c if c.isascii() and c.isalnum() else "_" for c in current)
+        if not name.isidentifier() or name in (DONE, FAILED, *names.values()):
+            problems.append(f"step {_shown(current)}: rename it to a unique identifier")
+            break
+        names[current] = name
+        inputs: dict[str, Any] = dict(step.get("inputs") or {})
+        for parameter, parts in (step.get("input_parts") or {}).items():
+            inputs[parameter] = [(part["label"], part["key"]) for part in parts]
+        returns = {f"executable_{current}_answer": "answer", **(step.get("returns") or {})}
+        chain.append(ChainStep(name, step["target"], inputs, returns))
+        current = step.get("success_step_id")
+    if not problems and (current is not None or len(seen) != len(steps or ())):
+        problems.append("body: only one chain from the first step to the closing step converts")
+    if problems or not chain:
+        lines = tuple(problems or ["body: there is no executable step to convert"])
+        raise ExecutableDocumentError(f"not converted: {lines[0]}", problems=lines)
+    identity = {key: document[key] for key in ("name", "description") if document.get(key)}
+    return {"fsm": {**identity, "version": SCHEMA_VERSION_DEFAULT, **call_chain(chain)}}
 
 
 def _refused_report(

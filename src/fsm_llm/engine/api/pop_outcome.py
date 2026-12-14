@@ -34,6 +34,7 @@ from fsm_llm.core.definitions import (
     handler_only_names,
 )
 from fsm_llm.engine.kinds.call_records import chosen_target, final_record
+from fsm_llm.engine.kinds.frames import ANSWER_OUTPUT
 from fsm_llm.engine.kinds.requests import ChildView
 from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.logging import logger
@@ -143,6 +144,9 @@ def _outcome(
     if config.returns:
         for parent_key, child_key in config.returns.items():
             value = child_data.get(child_key)
+            # every target has one output `answer`, whatever key its document keeps it in
+            if value is None and child_key == ANSWER_OUTPUT and pushed is not None:
+                value = child_data.get(pushed.answer_key or ANSWER_OUTPUT)
             # a transcript (the one internal return) is written by a tool, never by a child frame
             if value is None or has_internal_prefix(parent_key):
                 return settled(Status.FAILED, Reason.RETURN_KEYS_MISSING)

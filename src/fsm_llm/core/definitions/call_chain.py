@@ -1,0 +1,90 @@
+"""A chain of ``call`` states: the graph of steps that run one executable each, in order.
+
+Interface contract (two call sites: the meta-builder, which compiles a built workflow, and
+``fsm-llm-validate --upgrade``, which converts a saved ``workflow`` document):
+
+- ``ChainStep(id, target, inputs, returns)``: one step. ``inputs`` maps a parameter of the
+  target to the context key it reads, or to ``(label, key)`` pairs joined into one text (each
+  as ``<label>:`` and the value, a blank line between); ``returns`` maps a context key to an
+  output of the target.
+- ``call_chain(steps) -> dict``: the FSM body (``initial_state``, ``states``): a step that
+  succeeds goes to the next one and the last to ``DONE``, a step that does not goes to
+  ``FAILED``; both are terminal and no state speaks or asks a model. Step ids are the state
+  ids; the caller keeps them off ``DONE`` and ``FAILED``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any, NamedTuple
+
+__all__ = ["DONE", "FAILED", "ChainStep", "call_chain"]
+
+DONE = "done"
+FAILED = "failed"
+
+
+class ChainStep(NamedTuple):
+    """One step of a chain (see the module docstring)."""
+
+    id: str
+    target: str
+    inputs: Mapping[str, str | Sequence[tuple[str, str]]]
+    returns: Mapping[str, str]
+
+
+def _expression(source: str | Sequence[tuple[str, str]]) -> dict[str, Any]:
+    if isinstance(source, str):
+        return {"var": source}
+    text: list[Any] = []
+    for position, (label, key) in enumerate(source):
+        text += ["\n\n" if position else "", f"{label}:\n", {"var": key}]
+    return {"cat": text}
+
+
+def _edge(target: str, priority: int, statuses: Sequence[str], key: str) -> dict[str, Any]:
+    logic = {"in": [{"var": f"{key}.status"}, list(statuses)]}
+    return {
+        "target_state": target,
+        "description": f"to {target}",
+        "priority": priority,
+        "conditions": [{"description": f"to {target}", "logic": logic}],
+    }
+
+
+def _silent(state_id: str, **more: Any) -> dict[str, Any]:
+    return {
+        "id": state_id,
+        "description": state_id,
+        "purpose": state_id,
+        "response_instructions": "",
+        **more,
+    }
+
+
+def call_chain(steps: Sequence[ChainStep]) -> dict[str, Any]:
+    """The FSM body of *steps* (see the module docstring)."""
+    states: dict[str, Any] = {}
+    for position, step in enumerate(steps):
+        onward = steps[position + 1].id if position + 1 < len(steps) else DONE
+        result = f"step_{position}_result"
+        call: dict[str, Any] = {
+            "target": step.target,
+            "inputs": {name: _expression(src) for name, src in step.inputs.items()},
+            "on_failure": FAILED,
+            "result_key": result,
+        }
+        if step.returns:
+            call["returns"] = dict(step.returns)
+        states[step.id] = _silent(
+            step.id,
+            call=call,
+            transitions=[
+                _edge(onward, 100, ("ok",), result),
+                _edge(FAILED, 200, ("failed", "aborted"), result),
+            ],
+        )
+    states[DONE] = _silent(DONE, result={"status": "ok"})
+    if steps:
+        states[FAILED] = _silent(FAILED, result={"status": "failed"})
+    return {"initial_state": steps[0].id if steps else DONE, "states": states}
