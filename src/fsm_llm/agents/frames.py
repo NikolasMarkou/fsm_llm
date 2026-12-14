@@ -79,6 +79,12 @@ def refuse_unframeable(agent: Agent) -> None:
         )
 
 
+def frame_program(agent: Agent) -> _AgentProgram:
+    """The ``FrameProgram`` of *agent* (``agent.as_executable`` and the built-in patterns that
+    need nothing)."""
+    return _AgentProgram(agent)
+
+
 class AgentExecutable(CodeBackedExecutable):
     """One configured agent, served under *id*. See the module docstring."""
 
@@ -99,7 +105,7 @@ class AgentExecutable(CodeBackedExecutable):
                 c for c in envelope.capabilities if c is Capability.HITL
             ),
         )
-        self.frame_program = _AgentProgram(agent)
+        self.frame_program = frame_program(agent)
 
     async def execute(
         self,

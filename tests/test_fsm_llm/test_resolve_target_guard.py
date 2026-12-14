@@ -113,9 +113,9 @@ class TestNonFrameKindNamesWhatACallIsRefusedFor:
 
         registry = ExecutableRegistry()
         registry.load_sources()
-        assert registry.get("debate").kind == "pattern"
-        assert registry.resolve_target("debate") is None
-        assert registry.non_frame_kind("debate") == "pattern"
+        assert registry.get("react").kind == "pattern"
+        assert registry.resolve_target("react") is None
+        assert registry.non_frame_kind("react") == "pattern"
 
     def test_a_body_kind_and_an_unknown_id_are_not_named(self) -> None:
         registry = ExecutableRegistry()

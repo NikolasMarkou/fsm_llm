@@ -56,7 +56,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from functools import partial
+from functools import cached_property, partial
 from typing import Any, Literal
 
 from fsm_llm.agents import Agent, create_agent, fsm_definitions
@@ -80,6 +80,7 @@ from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.context import RunCancelledError, RunContext
 from fsm_llm.engine.executables.code_backed import CodeBackedExecutable, cause_chain
 from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS
+from fsm_llm.llm import PLACEHOLDER_MODEL
 from fsm_llm.tools import ToolRegistry, registry_from
 
 __all__ = [
@@ -211,6 +212,22 @@ class PatternExecutable(CodeBackedExecutable):
     # event log or caller text (no argument; a variable is the fixed string `<name>`). A stub
     # tool is never flagged and never run. Do NOT build the real agent to draw it, take a task, or
     # return a half graph (a file that cannot instantiate raises its typed error).
+    @cached_property
+    def frame_program(self) -> Any:
+        """A pattern that needs no tool and no host object runs as a frame of a ``call`` as it
+        is, on the caller's interface; ``None`` for any other (register a configured agent)."""
+        envelope = self.envelope
+        if (
+            envelope is None
+            or envelope.requires.callables
+            or envelope.requires.tools not in ("none", [])
+        ):
+            return None
+        from fsm_llm.agents.frames import frame_program
+
+        # the model name is never used: the frame speaks on the caller's interface
+        return frame_program(Agent(envelope, model=PLACEHOLDER_MODEL))
+
     def preview_definition(self) -> dict[str, Any] | None:
         """The FSM an agent of this pattern runs, as a fresh dict; ``None`` for swarm (no FSM)."""
         if self.envelope is not None:

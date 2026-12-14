@@ -46,7 +46,7 @@ from tests.test_fsm_llm.test_call_settle import _initial_call
 from tests.test_fsm_llm.test_call_state import _call, _choose, _parent
 from tests.test_fsm_llm.test_executable_adapters import _doc
 
-_PATTERN = "debate"
+_PATTERN = "react"
 _WORKFLOW = "wf.stub"
 _FRAME = "frame.stub"
 
@@ -71,7 +71,7 @@ class _Stub(CodeBackedExecutable):
 
 def _registry() -> ExecutableRegistry:
     registry = ExecutableRegistry()
-    registry.load_sources()  # the built-in patterns, `debate` among them
+    registry.load_sources()  # the built-in patterns, `react` (it needs tools) among them
     registry.register(_Stub(_WORKFLOW, "workflow"))
     return registry
 

@@ -352,13 +352,11 @@ def test_model_settings_without_an_interface_are_refused() -> None:
         Agent("react", runs._tools(), model="mock-model").as_executable(_TARGET)
 
 
-def test_a_bare_built_in_pattern_is_still_refused_at_resolution() -> None:
+def test_a_bare_pattern_that_needs_tools_is_refused_at_resolution() -> None:
     registry = ExecutableRegistry()
     registry.load_sources()
     model = runs.ScriptedModel()
-    api = API.from_definition(
-        _parent("self_consistency"), llm_interface=model, targets=registry
-    )
+    api = API.from_definition(_parent("react"), llm_interface=model, targets=registry)
     conversation_id, _ = api.start_conversation({"task": "w"})
     api.run_until_terminal(conversation_id, max_steps=5)
     assert _record(api.get_data(conversation_id)) == ("failed", "push_failed")
