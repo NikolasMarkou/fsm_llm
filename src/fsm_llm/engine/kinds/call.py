@@ -359,7 +359,7 @@ class CallExecutor(AsyncExecutor):
             # `Executable.run`, `fsm-llm-run` or the agents.
             logger.warning(
                 f"Call state {state.id!r}: {target!r} is a {kind}, which a call cannot run "
-                "(delegated mode was removed); run it through Executable.run or an agent"
+                "(delegated mode was removed); run it outside the FSM (an agent, or fsm-llm-run)"
             )
             return refuse(key, Reason.PUSH_FAILED, state_id=state.id, target=target)
         if binding is not None:

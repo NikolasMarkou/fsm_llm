@@ -533,6 +533,13 @@ async def _try_push(
             api, root_id, state_id, config, Reason.UNKNOWN_TARGET, target, None
         )
         return True
+    # the request was marked from the lookup of the turn: a frame the mark does not describe
+    # (the registry changed in between) would be taken for another kind after a restart
+    if (record.get("program") is True) != (resolved.program is not None):
+        await _refuse(
+            api, root_id, state_id, config, Reason.PUSH_FAILED, target, resolved
+        )
+        return True
     inputs = call_inputs(config, data, copy_values=True)
     if inputs is None:
         await _refuse(

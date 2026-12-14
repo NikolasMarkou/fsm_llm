@@ -119,7 +119,7 @@ class OpenFrame(Protocol):
     max_seconds: float | None
     seconds_exempt: frozenset[str]
     transient_keys: tuple[str, ...]
-    #: the result of a frame whose upkeep raised; set by the engine
+    #: ``None`` from ``open``; the engine sets it to the result of a frame whose upkeep raised
     failed: FrameResult | None
 
     def before_step(self, view: FrameView, step: int) -> None: ...

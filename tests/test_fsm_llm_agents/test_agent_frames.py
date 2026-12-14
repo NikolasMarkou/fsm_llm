@@ -20,10 +20,11 @@ from pydantic import BaseModel
 from fsm_llm import API, CompletionResponse, ModelToolCall
 from fsm_llm.agents import Agent, SemanticMemoryStore
 from fsm_llm.core.codes import Status
-from fsm_llm.core.definitions import AgentError, FSMError
+from fsm_llm.core.definitions import AgentError, FSMDefinition, FSMError
 from fsm_llm.core.definitions.executable_instance import render_inputs
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables import ExecutableError, ExecutableRegistry
+from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.engine.turn.transitions import TransitionsMixin
 from fsm_llm.testing import hash_embed
 from fsm_llm.tools import ToolRegistry
@@ -604,3 +605,39 @@ def test_a_preset_takes_its_template_inputs() -> None:
         api.run_until_terminal(conversation_id, max_steps=50, dwell_steps=None)
     assert api.get_data(conversation_id)["reply"] == expected.answer
     assert _requests(model) == _requests(direct)
+
+
+class _Changing:
+    """A registry that is reloaded between the turn and the push: the first answer is a
+    plain document target, every later one the agent."""
+
+    def __init__(self, registry: ExecutableRegistry, document: Any) -> None:
+        self.registry = registry
+        self.document: Any = document
+
+    def resolve_target(
+        self, target_id: str, *, conversation_id: str | None = None
+    ) -> Any:
+        first, self.document = self.document, None
+        return first or self.registry.resolve_target(target_id)
+
+
+def test_a_target_that_changes_between_the_turn_and_the_push_is_not_pushed() -> None:
+    model = runs.ScriptedModel()
+    registry = ExecutableRegistry()
+    registry.register(_react(model).as_executable(_TARGET))
+    document = FSMDefinition(
+        name="other",
+        description="A document target",
+        initial_state="end",
+        states={"end": {"id": "end", "description": "end", "purpose": "end"}},
+    )
+    api = API.from_definition(
+        _parent(),
+        llm_interface=model,
+        targets=_Changing(registry, ResolvedTarget(document, None, None)),
+    )
+    conversation_id, _ = api.start_conversation({"task": "w"})
+    api.run_until_terminal(conversation_id, max_steps=5)
+    assert _record(api.get_data(conversation_id)) == ("failed", "push_failed")
+    assert model.log == []
