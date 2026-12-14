@@ -23,6 +23,7 @@ from fsm_llm.agents import pattern_files as pf
 from fsm_llm.core.expressions import evaluate_logic
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run
+from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 NOTE = (
     "[Reflection] Pause and assess: are recent actions making progress toward "
@@ -205,6 +206,7 @@ class TestInARun:
 
 #: sha256 of the normalised request (``runs.normalise``) the hook wrote the note into, taken from the tree
 #: before it was removed: the same turn of the same scripted run carries the note in both
+_PINNED_DAY = (2026, 12, 12)  # a prompt names the day: the one the pins were taken on
 _PARENT_SHAS = {
     ("3", 9): "4dcf13f846e7375238da8b06afb35c212292bd86e5decfbecacc99485df61506",
     ("3", 10): "f4826219690053e88ad29ae8aea103a034eb5da8d50d482b362fa45d588484be",
@@ -220,13 +222,14 @@ class TestTheRequestEqualsWhatTheHookWrote:
         self, n: str, index: int
     ) -> None:
         model = runs.ScriptedModel(terminate_at=None, pass_at=None)
-        Agent(
-            "verified_react",
-            runs._tools(),
-            llm_interface=model,
-            max_iterations=5,
-            reflect_every_n=int(n),
-        ).run(runs._TASK)
+        with _frozen_today(_PINNED_DAY):
+            Agent(
+                "verified_react",
+                runs._tools(),
+                llm_interface=model,
+                max_iterations=5,
+                reflect_every_n=int(n),
+            ).run(runs._TASK)
 
         text = runs.normalise(json.dumps(model.log[index][1], sort_keys=True))
 

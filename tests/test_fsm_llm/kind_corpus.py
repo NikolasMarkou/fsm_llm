@@ -1125,14 +1125,14 @@ RECORDED_DAY = (2026, 11, 13)
 
 
 @contextlib.contextmanager
-def _frozen_today() -> Iterator[None]:
-    """``datetime.date.today()`` answers ``RECORDED_DAY`` inside the block."""
+def _frozen_today(day: tuple[int, int, int] = RECORDED_DAY) -> Iterator[None]:
+    """``datetime.date.today()`` answers *day* (``RECORDED_DAY``) inside the block."""
     real = datetime.date
 
     class _RecordedDay(real):  # type: ignore[misc, valid-type]
         @classmethod
         def today(cls) -> datetime.date:
-            return real(*RECORDED_DAY)
+            return real(*day)
 
     with mock.patch("datetime.date", _RecordedDay):
         yield

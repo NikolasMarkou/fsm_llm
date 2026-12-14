@@ -41,6 +41,7 @@ from fsm_llm.core.names import NameCollisionError
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
+from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 #: The sha256 of every request of the SECOND run of two runs on one store (``test_the_second_run_...``), recorded
 #: on the commit that still bound the memory hooks of the run: the recalled block sits in the task of the context.
@@ -110,7 +111,9 @@ class TestTheBytes:
         logs: list[list[str]] = []
         for _ in range(2):
             model = runs.ScriptedModel()
-            result = _agent(store, model, recall_min_score=0.0).run(runs._TASK)
+            # a prompt names the day: the one ``_SECOND_RUN`` was recorded on
+            with _frozen_today((2026, 12, 12)):
+                result = _agent(store, model, recall_min_score=0.0).run(runs._TASK)
             logs.append([runs._request_row(c, r)["sha256"] for c, r in model.log])
 
         stored = sorted(t for t, _, _ in store.search("alpha", k=50))
