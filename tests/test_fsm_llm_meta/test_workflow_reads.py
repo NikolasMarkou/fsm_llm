@@ -2,15 +2,12 @@
 
 Before: a step read ONE earlier answer, so a draft step saw a one-word urgency and no complaint (27b), a
 verdict saw one view (9b), and a complaint workflow answered "Friday". Now ``reads`` is a list; one
-source is the plain ``inputs`` entry (a saved document stays equal), two or more become ONE input of
-labelled parts that code writes (``ExecutableStep.input_parts``). Rows run the real compiler, the real
-check and a real run through the registry against recording executables.
+source is read as it stands, two or more are joined into ONE text of labelled parts that code writes.
+Rows run the real compiler, the real check and a real run through the registry.
 """
 
 from __future__ import annotations
 
-import asyncio
-import copy
 from typing import Any
 
 import pytest
@@ -27,8 +24,7 @@ from fsm_llm.agents.meta_builders.workflow import WorkflowArtifactBuilder
 from fsm_llm.agents.meta_prompts import _ARTIFACT_SCHEMAS, _type_example
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.workflows import executable as _register_workflow_kind  # noqa: F401
-from tests.test_fsm_llm_workflows.test_executable_step import _Code
+from fsm_llm.testing import ScriptedLLM
 
 TAKES = {"summarize_text": "text", "classify_urgency": "text", "draft_reply": "text"}
 IDS = list(TAKES)
@@ -41,27 +37,56 @@ def _steps(*reads: list[str] | str) -> list[dict[str, Any]]:
 
 
 def _step(doc: dict[str, Any], step_id: str) -> dict[str, Any]:
-    return doc["body"]["steps"][step_id]
+    return doc["body"]["fsm"]["states"][step_id]["call"]
 
 
 def _parts(step: dict[str, Any]) -> list[tuple[str, str]]:
-    (parts,) = step["input_parts"].values()
-    return [(p["label"], p["key"]) for p in parts]
+    (expression,) = step["inputs"].values()
+    pieces = expression["cat"]
+    return [
+        (pieces[i].removesuffix(":\n"), pieces[i + 1]["var"])
+        for i in range(1, len(pieces), 3)
+    ]
+
+
+def _echo(name: str) -> dict[str, Any]:
+    """A target that answers ``name(<its input>)`` with no model call."""
+    return {
+        "schema": "fsm-llm/executable",
+        "schema_version": "2.0",
+        "id": name,
+        "name": name,
+        "description": "d",
+        "contract": {"inputs": ["text"], "outputs": ["out"]},
+        "body": {
+            "fsm": {
+                "name": name,
+                "description": "d",
+                "initial_state": "only",
+                "states": {
+                    "only": {
+                        "id": "only",
+                        "description": "d",
+                        "purpose": "p",
+                        "response_instructions": "",
+                        "set": {"out": {"cat": [f"{name}(", {"var": "text"}, ")"]}},
+                    }
+                },
+            }
+        },
+    }
 
 
 class TestTheCompiledInput:
-    def test_one_source_is_the_plain_inputs_entry_as_before(self) -> None:
+    def test_one_source_is_read_as_it_stands(self) -> None:
         doc = compile_workflow("W", "d", _steps(["input"], ["a"]), TAKES)
-        assert _step(doc, "a")["inputs"] == {"text": "text"}
-        assert _step(doc, "b")["inputs"] == {"text": "executable_a_answer"}
-        assert "input_parts" not in _step(doc, "a")
-        assert "input_parts" not in _step(doc, "b")
+        assert _step(doc, "a")["inputs"] == {"text": {"var": "text"}}
+        assert _step(doc, "b")["inputs"] == {"text": {"var": "executable_a_answer"}}
 
     def test_two_sources_are_one_input_of_two_labelled_parts(self) -> None:
         doc = compile_workflow("W", "d", _steps(["input"], ["input", "a"]), TAKES)
         step = _step(doc, "b")
-        assert step["inputs"] == {}
-        assert list(step["input_parts"]) == ["text"]
+        assert list(step["inputs"]) == ["text"]
         assert _parts(step) == [
             (REQUEST_LABEL, "text"),
             ("Result of step a", "executable_a_answer"),
@@ -84,11 +109,11 @@ class TestTheCompiledInput:
             _steps(["input"], ["input", "a"]),
             {**TAKES, "classify_urgency": "problem"},
         )
-        assert list(_step(doc, "b")["input_parts"]) == ["problem"]
+        assert list(_step(doc, "b")["inputs"]) == ["problem"]
 
     def test_a_string_is_one_source_for_a_caller_that_still_writes_one(self) -> None:
         doc = compile_workflow("W", "d", _steps("input", "a"), TAKES)
-        assert _step(doc, "b")["inputs"] == {"text": "executable_a_answer"}
+        assert _step(doc, "b")["inputs"] == {"text": {"var": "executable_a_answer"}}
 
     def test_the_document_header_is_not_the_input_name(self) -> None:
         doc = compile_workflow("My Flow", "d", _steps(["input"], ["input", "a"]), TAKES)
@@ -118,64 +143,44 @@ class TestTheRealCheck:
         report = check_document(doc, IDS)
         assert report.errors == [], report.errors
 
-    def test_a_part_that_names_a_key_nothing_writes_is_refused(self) -> None:
-        doc = compile_workflow("W", "d", _steps(["input"], ["input", "a"]), TAKES)
-        _step(doc, "b")["input_parts"]["text"][1]["key"] = (
-            "executable_draft_reply_answer"
-        )
-        errors = check_document(doc, IDS).errors
-        assert any("reads 'executable_draft_reply_answer'" in e for e in errors), errors
-
-    def test_a_part_that_names_a_later_step_is_refused(self) -> None:
+    @pytest.mark.parametrize(
+        "key", ["executable_draft_reply_answer", "executable_c_answer"]
+    )
+    def test_a_part_that_names_a_key_no_earlier_step_writes_is_reported(
+        self, key: str
+    ) -> None:
         doc = compile_workflow(
             "W", "d", _steps(["input"], ["input", "a"], ["input"]), TAKES
         )
-        _step(doc, "b")["input_parts"]["text"][1]["key"] = "executable_c_answer"
-        assert check_document(doc, IDS).errors
-
-    def test_a_document_written_before_the_change_still_passes(self) -> None:
-        """The shape step 14 wrote: a later step reads ONE earlier answer by a plain `inputs` entry."""
-        old = compile_workflow("W", "d", _steps(["input"], ["a"], ["b"]), TAKES)
-        for sid in "abc":
-            assert "input_parts" not in _step(old, sid)
-        assert check_document(copy.deepcopy(old), IDS).errors == []
+        _step(doc, "b")["inputs"]["text"]["cat"][5] = {"var": key}
+        report = check_document(doc, IDS)
+        assert any(key in f.message for f in report.findings), report.findings
 
 
 class TestARunSeesTheJoinedInput:
     def test_the_last_step_gets_the_request_and_both_earlier_answers(self) -> None:
-        def run(text: str) -> tuple[list[_Code], Any]:
-            codes = [_Code(i, inputs=("text",), answer=f"<{i}>") for i in IDS]
-            registry = ExecutableRegistry()
-            for code in codes:
-                registry.register(code)
-            doc = compile_workflow(
-                "Flow",
-                "d",
-                _steps(["input"], ["input", "a"], ["input", "a", "b"]),
-                TAKES,
-            )
-            registry.add_document(doc)
-            result = asyncio.run(
-                registry.get("flow").arun(
-                    {"text": text}, context=RunContext(registry=registry)
-                )
-            )
-            return codes, result
+        registry = ExecutableRegistry()
+        for name in IDS:
+            registry.add_document(_echo(name))
+        doc = compile_workflow(
+            "Flow",
+            "d",
+            _steps(["input"], ["input", "a"], ["input", "a", "b"]),
+            TAKES,
+        )
+        registry.add_document(doc)
+        result = registry.get("flow").run(
+            {"text": "late"},
+            context=RunContext(registry=registry, llm_interface=ScriptedLLM()),
+        )
 
-        codes, result = run("my parcel is late")
-        by_id = {c.id: c for c in codes}
-        assert by_id["summarize_text"].runs[0]["inputs"] == {
-            "text": "my parcel is late"
-        }
-        assert by_id["classify_urgency"].runs[0]["inputs"] == {
-            "text": "Original request:\nmy parcel is late\n\nResult of step a:\n<summarize_text>"
-        }
-        assert by_id["draft_reply"].runs[0]["inputs"] == {
-            "text": "Original request:\nmy parcel is late\n\n"
-            "Result of step a:\n<summarize_text>\n\n"
-            "Result of step b:\n<classify_urgency>"
-        }
+        a = "summarize_text(late)"
+        b = f"classify_urgency(Original request:\nlate\n\nResult of step a:\n{a})"
         assert result.status.value == "ok"
+        assert result.outputs["executable_c_answer"] == (
+            f"draft_reply(Original request:\nlate\n\nResult of step a:\n{a}"
+            f"\n\nResult of step b:\n{b})"
+        )
 
 
 class TestTheBuilder:

@@ -37,11 +37,10 @@ serve(async (url, opts) => {
     if (route.fail[url] !== undefined) return { fail: route.fail[url] };
     if (url === '/api/agent/types') return { agent_types: [{ id: 'debate', name: 'debate', launchable: true, needs_tools: false, takes_tools: false, tool_names: [], drawable: true }] };
     if (url === '/api/presets') return { fsm: [] };
-    if (url === '/api/workflow/presets') return { workflows: [] };
-    if (url === '/api/capabilities') return { fsm: true, workflows: true, agents: true };
+    if (url === '/api/capabilities') return { fsm: true, agents: true };
     if (url === '/api/fsm/launch') return { instance_id: 'i1', label: 'L1' };
     if (url === '/api/fsm/i1/start') return { conversation_id: 'c1' };
-    if (url === '/api/workflow/launch' || url === '/api/agent/launch') return { instance_id: 'x1', label: 'X1' };
+    if (url === '/api/agent/launch') return { instance_id: 'x1', label: 'X1' };
     if (url.startsWith('/api/fsm/visualize')) return { nodes: [], edges: [] };
     return { session_id: 's', response: 'done', internal_state: {}, is_complete: true, artifact: FSM, artifact_json: JSON.stringify(FSM), artifact_type: 'fsm', is_valid: true };
 });
@@ -71,17 +70,16 @@ result.tool_templates = {
     search: (tmpl.children || [])[1] ? [tmpl.children[1].value, tmpl.children[1].textContent] : null,
     innerHTML: tmpl.innerHTML,
 };
-Object.assign(el('launch-wf-preset'), { value: 'linear' });
 Object.assign(el('launch-fsm-source'), { value: 'preset' });
 Object.assign(el('launch-fsm-preset-id'), { value: 'demo' });
 Object.assign(el('launch-agent-type'), { value: 'debate' });
 el('launch-agent-task').value = 'do it';
 reset();
 {
-    const btn = { disabled: false, textContent: 'Launch Workflow' };
-    await launch.doLaunchWorkflow(btn);
-    result.capabilities.workflow_posts = count('/api/workflow/launch');
-    result.capabilities.workflow_status = el('launch-wf-status').innerHTML;
+    const btn = { disabled: false, textContent: 'Launch Agent' };
+    await launch.doLaunchAgent(btn);
+    result.capabilities.agent_posts = count('/api/agent/launch');
+    result.capabilities.agent_status = el('launch-agent-status').innerHTML;
     fire();
 }
 
@@ -109,7 +107,6 @@ route.fail['/api/fsm/launch'] = 'bad preset';
 // --- the modal closed inside the window (or while the start was in flight): no navigation ---
 const launchers = {
     fsm: [launch.doLaunchFSM, 'Launch FSM'],
-    workflow: [launch.doLaunchWorkflow, 'Launch Workflow'],
     agent: [launch.doLaunchAgent, 'Launch Agent'],
 };
 for (const [name, [run, label]] of Object.entries(launchers)) {
@@ -143,19 +140,19 @@ route.gates['/api/fsm/i1/start'] = gate();
 reset(); pages.length = 0; drawer.length = 0;
 el('launch-modal').style.display = 'flex';
 {
-    const btn = { disabled: false, textContent: 'Launch Workflow' };
-    await launch.doLaunchWorkflow(btn);                    // A lands, its window is pending
+    const btn = { disabled: false, textContent: 'Launch Agent' };
+    await launch.doLaunchAgent(btn);                       // A lands, its window is pending
     launch.closeLaunchModal();
     launch.showLaunchModal(); await flush();
-    route.gates['/api/workflow/launch'] = gate();
-    const second = launch.doLaunchWorkflow(btn);           // B is in flight on the same button
+    route.gates['/api/agent/launch'] = gate();
+    const second = launch.doLaunchAgent(btn);              // B is in flight on the same button
     await flush();
     const before = btn.disabled;
     fire();                                                // A's window ends
     const afterA = { disabled: btn.disabled, text: btn.textContent };
-    route.gates['/api/workflow/launch'].open(); await second;
+    route.gates['/api/agent/launch'].open(); await second;
     fire();                                                // B's own window frees the button
-    result.launch_newer_owns_button = { before, afterA, afterB: { disabled: btn.disabled, text: btn.textContent }, posts: count('/api/workflow/launch') };
+    result.launch_newer_owns_button = { before, afterA, afterB: { disabled: btn.disabled, text: btn.textContent }, posts: count('/api/agent/launch') };
 }
 
 // --- the builder FSM launch ---
@@ -415,68 +412,6 @@ const asks = () => calls.filter(c => c.startsWith('GET /api/eventlog'));
     result.eventlog_failed_open = { error: failedView.includes('no such log'), more: failedView.includes('eventlog-more'), asked_more: asks().length - before };
 }
 
-// --- the workflow step data in the control drawer, and the <details> open state across the 2 s repaint ---
-{
-    // The stub has no DOM: the drawer content gets the two behaviours the paint relies on. Assigning innerHTML re-creates
-    // every <details> CLOSED (as a real DOM does) and querySelectorAll('details') returns the current ones.
-    const box = el('ctrl-drawer-content');
-    let markup = '';
-    let details = [];
-    Object.defineProperty(box, 'innerHTML', { get: () => markup, set: v => { markup = v; details = [...v.matchAll(/<details/g)].map(() => ({ open: false })); } });
-    box.querySelectorAll = sel => (sel === 'details' ? details : []);
-    state.instances = [{ instance_id: 'W', instance_type: 'workflow', label: 'W', status: 'running' }];
-    state.selectedDetailId = 'W'; state.selectedDetailType = 'workflow';
-    state.selectedConvId = null;
-    let wf = {};
-    route.custom = url => (url === '/api/workflow/W/instances' ? [wf] : url.includes('/events') ? [] : undefined);
-    const paint = async w => { wf = w; await control.refreshDetailPanel('W', 'workflow'); await flush(); return markup; };
-    const decode = t => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
-    const viewTexts = h => [...h.matchAll(/<span class="json-view">([\s\S]*?)<\/span>/g)].map(m => decode(m[1]));
-    const stepWith = data => ({ workflow_instance_id: 'w1', status: 'running', history: [{ step_id: 's', data }] });
-    const parses = t => { try { JSON.parse(t); return true; } catch { return false; } };
-
-    // a small payload (822 characters) is shown whole: it parses and equals the pretty text
-    const small = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`key${i}`, `value${i}`]));
-    const smallText = JSON.stringify(small, null, 1);
-    const hs = await paint(stepWith(small));
-    const shown = viewTexts(hs);
-    result.step_data_small = { length: smallText.length, whole: shown.length === 1 && shown[0] === smallText, parses: parses(shown[0] ?? ''), note: /Truncated|more characters/.test(hs) };
-
-    // exactly the cap is whole, one more character is the labelled cut
-    const padTo = n => { const base = JSON.stringify({ k: '' }, null, 1).length; return { k: 'x'.repeat(n - base) }; };
-    const edge = JSON.stringify(padTo(20000), null, 1).length;
-    const hEdge = await paint(stepWith(padTo(20000)));
-    const hOver = await paint(stepWith(padTo(20001)));
-    result.step_data_edge = { edge, at_cap_whole: viewTexts(hEdge).length === 1 && !/Truncated/.test(hEdge), over_cut: /Truncated/.test(hOver) && /1 more characters not shown/.test(hOver) };
-
-    // a 50000 character payload with hostile text: labelled raw cut, outside any json-view, escaped, the count right
-    const huge = { a: '<i>x</i>', blob: 'y'.repeat(50000) };
-    const hugeText = JSON.stringify(huge, null, 1);
-    const hh = await paint(stepWith(huge));
-    const rawM = hh.match(/<pre class="step-data-raw">([\s\S]*?)<\/pre>/);
-    const rawText = rawM ? decode(rawM[1]) : null;
-    result.step_data_huge = {
-        label: hh.includes('Truncated raw text, not valid JSON'),
-        count: hh.includes(`${hugeText.length - 20000} more characters not shown`),
-        shown: rawText === hugeText.slice(0, 20000),
-        in_json_view: viewTexts(hh).some(t => t.includes('blob')),
-        raw_tags: hh.includes('<i>x'),
-        escaped: hh.includes('&lt;i&gt;x'),
-    };
-
-    // the open state of the Context Data <details> survives a repaint that changes the markup; a closed one stays closed
-    const withCtx = (stamp) => ({ workflow_instance_id: 'w1', status: 'running', updated_at: stamp, context: { a: 1 } });
-    await paint(withCtx('2026-01-01T00:00:00Z'));
-    const closedBefore = details.map(d => d.open);
-    await paint(withCtx('2026-01-01T00:00:02Z'));
-    const closedAfter = details.map(d => d.open);
-    details[0].open = true;                                  // the user opens it
-    const h2 = await paint(withCtx('2026-01-01T00:00:04Z'));
-    const openedAfter = details.map(d => d.open);
-    const h3 = await paint(withCtx('2026-01-01T00:00:04Z'));  // identical markup: no repaint, no change
-    result.details_state = { count: details.length, closed_before: closedBefore, closed_after: closedAfter, opened_after: openedAfter, repainted: h2 !== '', unchanged: details.map(d => d.open), same: h2 === h3 };
-}
-
 // --- the builder input area waits for the start reply; an edit with no states hides the old graph; the first status paint ---
 {
     const input = () => el('builder-input-area').style.display;
@@ -627,63 +562,57 @@ const asks = () => calls.filter(c => c.startsWith('GET /api/eventlog'));
 // --- the empty dropdown option clears the view, and a late reply cannot paint over the clear ---
 {
     const view = (svgId, infoId, rowsId, detailsId) => ({ svg: el(svgId).innerHTML, info: el(infoId).innerHTML, rows: el(rowsId).innerHTML, details: detailsId ? el(detailsId).style.display : undefined });
-    const wfGates = {};
-    const graphFor = id => ({ nodes: [{ id: 'a', is_initial: true }, { id: 'b' }], edges: [{ from: 'a', to: 'b', label: 'go' }], info: { name: 'WF ' + id } });
+    const gates = {};
+    const graphFor = id => ({ nodes: [{ id: 'a', is_initial: true }, { id: 'b' }], edges: [{ from: 'a', to: 'b', label: 'go' }], info: { name: 'AG<' + id } });
     reset();
     route.custom = async url => {
-        const m = /workflow_id=(.+)$/.exec(url);
-        if (m) { await wfGates[m[1]]?.p; return graphFor(m[1]); }
-        if (url.startsWith('/api/agent/visualize')) return { ...graphFor('agent'), info: { name: 'AG<' } };
+        const m = /agent_type=(.+)$/.exec(url);
+        if (m) { await gates[m[1]]?.p; return graphFor(m[1]); }
         return undefined;
     };
-    const wf = () => view('viz-wf-svg', 'viz-wf-info', 'viz-wf-trans-body', 'viz-wf-details');
-    const drawn = await visualizer.visualizeGraph('workflow', 'order_processing');
-    const afterDraw = wf();
-    const cleared = await visualizer.visualizeGraph('workflow', '');
-    const afterClear = wf();
-    result.viz_empty_workflow = {
+    const ag = () => view('viz-agent-svg', 'viz-agent-info', 'viz-agent-trans-body', 'viz-agent-details');
+    const drawn = await visualizer.visualizeGraph('agent', 'react');
+    const afterDraw = ag();
+    const cleared = await visualizer.visualizeGraph('agent', '');
+    const afterClear = ag();
+    result.viz_empty_agent = {
         drawn, cleared,
-        drew: afterDraw.svg.includes('<rect') && afterDraw.info.includes('WF order_processing') && afterDraw.rows.includes('<tr>'),
+        drew: afterDraw.svg.includes('<rect') && afterDraw.info.includes('AG&lt;react') && afterDraw.rows.includes('<tr>'),
         svg: afterClear.svg, rows: afterClear.rows,
         info: afterClear.info,
         // the empty view of the shared layout: the hint is back and the details panel is hidden
-        hint: el('viz-wf-empty-hint').textContent, hint_display: el('viz-wf-empty-hint').style.display,
-        details_after_draw: afterDraw.details, details_after_clear: el('viz-wf-details').style.display,
-        source_after_clear: el('viz-wf-json').value,
+        hint: el('viz-agent-empty-hint').textContent, hint_display: el('viz-agent-empty-hint').style.display,
+        details_after_draw: afterDraw.details, details_after_clear: el('viz-agent-details').style.display,
+        source_after_clear: el('viz-agent-json').value,
     };
-    const ag = () => view('viz-agent-svg', 'viz-agent-info', 'viz-agent-trans-body');
-    await visualizer.visualizeGraph('agent', 'react');
-    const agDrawn = ag().info.includes('AG&lt;');
-    await visualizer.visualizeGraph('agent', '');
-    result.viz_empty_agent = { drew: agDrawn, svg: ag().svg, rows: ag().rows, info: ag().info, hint: el('viz-agent-empty-hint').textContent, details: el('viz-agent-details').style.display };
 
     // a reply that lands after the empty option was chosen does not bring the old graph back
-    wfGates.slow = gate();
-    const late = visualizer.visualizeGraph('workflow', 'slow');
-    await visualizer.visualizeGraph('workflow', '');
-    wfGates.slow.open();
+    gates.slow = gate();
+    const late = visualizer.visualizeGraph('agent', 'slow');
+    await visualizer.visualizeGraph('agent', '');
+    gates.slow.open();
     const lateRet = await late;
-    result.viz_late_after_clear = { svg: wf().svg, rows: wf().rows, info: wf().info.includes('WF slow'), returned: lateRet };
+    result.viz_late_after_clear = { svg: ag().svg, rows: ag().rows, info: ag().info.includes('AG&lt;slow'), returned: lateRet };
     // A (slow) then B (fast): the final view is B
-    wfGates.A = gate();
-    const slowA = visualizer.visualizeGraph('workflow', 'A');
-    await visualizer.visualizeGraph('workflow', 'B');
-    wfGates.A.open(); await slowA;
-    result.viz_late_after_newer = { info_is_b: wf().info.includes('WF B'), info_is_a: wf().info.includes('WF A') };
+    gates.A = gate();
+    const slowA = visualizer.visualizeGraph('agent', 'A');
+    await visualizer.visualizeGraph('agent', 'B');
+    gates.A.open(); await slowA;
+    result.viz_late_after_newer = { info_is_b: ag().info.includes('AG&lt;B'), info_is_a: ag().info.includes('AG&lt;A') };
     // a superseded request that FAILS shows no toast (the view is another one now); the current one still does
     const graphRoute = route.custom;
-    wfGates.bad = gate();
+    gates.bad = gate();
     route.custom = async url => {
-        if (url.endsWith('workflow_id=bad')) { await wfGates.bad.p; return { fail: 'late failure' }; }
-        if (url.endsWith('workflow_id=now')) return { fail: 'current failure' };
+        if (url.endsWith('agent_type=bad')) { await gates.bad.p; return { fail: 'late failure' }; }
+        if (url.endsWith('agent_type=now')) return { fail: 'current failure' };
         return graphRoute(url);
     };
     const failToasts = text => toasts().filter(t => t.includes(text)).length;
-    const slowBad = visualizer.visualizeGraph('workflow', 'bad');
-    await visualizer.visualizeGraph('workflow', '');
-    wfGates.bad.open();
+    const slowBad = visualizer.visualizeGraph('agent', 'bad');
+    await visualizer.visualizeGraph('agent', '');
+    gates.bad.open();
     const lateFailed = await slowBad;
-    const current = await visualizer.visualizeGraph('workflow', 'now');
+    const current = await visualizer.visualizeGraph('agent', 'now');
     result.viz_late_failure = { returned: lateFailed, late_toasts: failToasts('late failure'), current_returned: current, current_toasts: failToasts('current failure') };
 }
 // --- Clear survives a pill toggle, a search and a page show; a record that arrives later shows ---

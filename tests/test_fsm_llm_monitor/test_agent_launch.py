@@ -572,9 +572,3 @@ class TestTheRetiredTablesAreGoneFromSource:
                     names = [node.name]
                 bound += [f"{path.name}: {n}" for n in names if n in _RETIRED]
         assert bound == []
-
-    def test_the_agent_half_of_flows_json_is_gone(self):
-        flows = json.loads(
-            (self._SRC / "monitor" / "static" / "flows.json").read_text("utf-8")
-        )
-        assert list(flows) == ["workflows"]

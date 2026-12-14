@@ -15,7 +15,6 @@ from fsm_llm.monitor.constants import (
     EVENT_CONVERSATION_START,
     EVENT_ERROR,
     EVENT_STATE_TRANSITION,
-    EVENT_WORKFLOW_ADVANCED,
 )
 from fsm_llm.monitor.definitions import LogRecord, MonitorEvent
 from fsm_llm.monitor.instance_manager import (
@@ -417,7 +416,7 @@ class TestThreadSafety:
 
 
 class TestCollectorExtendedMetrics:
-    """Tests for agent/workflow metric counters."""
+    """Tests for agent metric counters."""
 
     def test_agent_iteration_counter(self):
         collector = EventCollector()
@@ -437,15 +436,6 @@ class TestCollectorExtendedMetrics:
         metrics = collector.get_metrics()
         assert metrics.total_tool_calls == 3
 
-    def test_workflow_step_counter(self):
-        collector = EventCollector()
-        for _ in range(4):
-            collector.record_event(
-                MonitorEvent(event_type=EVENT_WORKFLOW_ADVANCED, message="step")
-            )
-        metrics = collector.get_metrics()
-        assert metrics.total_workflow_steps == 4
-
     def test_clear_resets_extended_counters(self):
         collector = EventCollector()
         collector.record_event(
@@ -454,14 +444,10 @@ class TestCollectorExtendedMetrics:
         collector.record_event(
             MonitorEvent(event_type=EVENT_AGENT_TOOL_CALL, message="tool")
         )
-        collector.record_event(
-            MonitorEvent(event_type=EVENT_WORKFLOW_ADVANCED, message="step")
-        )
         collector.clear()
         metrics = collector.get_metrics()
         assert metrics.total_agent_iterations == 0
         assert metrics.total_tool_calls == 0
-        assert metrics.total_workflow_steps == 0
 
 
 class _FakeHandlerSystem:

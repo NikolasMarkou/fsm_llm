@@ -9,7 +9,6 @@ loop and the labels. Every non-obvious row is the one a mutant of step 14 dies o
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 
@@ -26,10 +25,10 @@ from fsm_llm.agents.exceptions import BuilderError, MetaBuilderError
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.agents.meta_builders.executables import (
     AGENT_CLOSING,
-    CLOSING_STEP,
     MAX_TEMPLATE_CHARS,
     Target,
     agent_bases,
+    answer_key,
     bases_lookup,
     check_document,
     compile_agent,
@@ -39,9 +38,8 @@ from fsm_llm.agents.meta_builders.executables import (
 )
 from fsm_llm.agents.meta_output import build_report, format_summary
 from fsm_llm.agents.meta_prompts import build_artifact_prompt
-from fsm_llm.core.definitions.executable_workflow import executable_step_keys
+from fsm_llm.core.definitions.call_chain import DONE, FAILED
 from fsm_llm.engine.executables.directory import load_directory_registry
-from tests.conftest import run_unless_fifo_blocks, symlink_or_skip
 from tests.test_fsm_llm_meta.conftest import (
     ScriptedMetaLLM,
     agent_reply,
@@ -72,7 +70,7 @@ def _text_fsm_doc(doc_id: str) -> dict[str, Any]:
         "id": doc_id,
         "name": doc_id,
         "description": "Shout the text back",
-        "contract": {"inputs": ["text"], "outputs": []},
+        "contract": {"inputs": ["text"], "outputs": ["said"]},
         "body": {
             "fsm": {
                 "name": doc_id,
@@ -85,6 +83,7 @@ def _text_fsm_doc(doc_id: str) -> dict[str, Any]:
                         "description": "d",
                         "purpose": "p",
                         "response_instructions": "Repeat the text in capitals.",
+                        "set": {"said": {"var": "text"}},
                     }
                 },
             }
@@ -109,6 +108,9 @@ class TestTheAllowLists:
         assert targets["reasoning.analytical"].takes == "problem_statement"
         assert targets["debate"].takes == "task"
         assert "Breaking down" in targets["reasoning.analytical"].description
+        # needs tools of its own, which a `call` from a built graph does not bind
+        assert "reasoning.solve" not in targets
+        assert "reasoning.simple_calculator" not in targets
         # needs the callable `tools`, a worker factory or a conversation of its own
         for refused in ("react", "summarize", "orchestrator", "meta_builder", "swarm"):
             assert refused not in targets
@@ -194,7 +196,7 @@ class TestWhatQualifiesAsATarget:
         base: dict[str, Any] = {
             "id": "x",
             "contract": SimpleNamespace(inputs=["task"]),
-            "requires": SimpleNamespace(callables=[]),
+            "requires": SimpleNamespace(callables=[], tools="none"),
             "capabilities": [],
         }
         return SimpleNamespace(**{**base, **changes})
@@ -232,23 +234,16 @@ class TestWhatQualifiesAsATarget:
 
         assert _qualifies(self._stand_in(**changes), "task") is False
 
-    def test_a_workflow_document_is_never_a_step_target(self, tmp_path: Path):
-        import fsm_llm.workflows.executable  # noqa: F401  (registers the workflow kind)
-
-        steps = [{"id": "a", "run": "debate", "reads": "input"}]
-        doc = compile_workflow("Inner flow", "d", steps, {"debate": "task"})
-        (tmp_path / "inner.json").write_text(json.dumps(doc), encoding="utf-8")
-        registry = load_directory_registry(
-            tmp_path, default_registry().list(), prog="t"
-        )
-        assert registry.get("inner_flow").kind == "workflow"
-        assert "inner_flow" not in {t.id for t in workflow_targets(registry)}
+    def test_every_built_in_target_is_one_a_call_state_can_push(self):
+        registry = meta_registry()
+        for target in workflow_targets(registry):
+            resolved = registry.resolve_target(target.id)
+            assert resolved is not None, target.id
+            assert resolved.program or resolved.answer_key, target.id
 
 
 class TestTheCompiledDocuments:
-    def test_a_workflow_step_reads_the_input_or_the_engines_key_of_an_earlier_step(
-        self,
-    ):
+    def test_a_workflow_step_reads_the_input_or_the_key_of_an_earlier_step(self):
         takes = {"reasoning.analytical": "problem_statement", "debate": "task"}
         steps = [
             {"id": "a", "run": "reasoning.analytical", "reads": "input"},
@@ -256,13 +251,25 @@ class TestTheCompiledDocuments:
             {"id": "c", "run": "debate", "reads": "input"},
         ]
         doc = compile_workflow("Chain", "d", steps, takes)
-        body = doc["body"]["steps"]
-        assert body["a"]["inputs"] == {"problem_statement": "text"}
+        fsm = doc["body"]["fsm"]
+        states = fsm["states"]
+        assert fsm["initial_state"] == "a" and list(states) == [
+            "a",
+            "b",
+            "c",
+            DONE,
+            FAILED,
+        ]
+        assert states["a"]["call"]["inputs"] == {"problem_statement": {"var": "text"}}
         # the key is named after the STEP (a 9b named it after the target in 3 of 3 documents)
-        assert body["b"]["inputs"] == {"task": "executable_a_answer"}
-        assert "executable_a_answer" in executable_step_keys("a")
-        assert body["c"]["inputs"] == {"task": "text"}  # reads is honoured, not ignored
-        assert [body[s]["success_step_id"] for s in "abc"] == ["b", "c", CLOSING_STEP]
+        assert states["b"]["call"]["inputs"] == {"task": {"var": answer_key("a")}}
+        assert states["c"]["call"]["inputs"] == {"task": {"var": "text"}}
+        assert states["a"]["call"]["returns"] == {answer_key("a"): "answer"}
+        assert [states[s]["transitions"][0]["target_state"] for s in "abc"] == [
+            "b",
+            "c",
+            DONE,
+        ]
         assert doc["contract"] == {
             "inputs": ["text"],
             "outputs": ["executable_c_answer"],
@@ -291,7 +298,7 @@ class TestTheCompiledDocuments:
 
         steps = [{"id": "a", "run": "debate", "reads": ["input"]}]
         for doc, label in (
-            (compile_workflow("W", "d", steps, {"debate": "task"}), "workflow"),
+            (compile_workflow("W", "d", steps, {"debate": "task"}), "fsm"),
             (compile_agent("A", "d", "plan_execute", "t", {}), "pattern"),
         ):
             assert list(doc)[:2] == ["schema", "schema_version"]
@@ -517,7 +524,7 @@ class TestTheRealCheckIsTheJudge:
         result = _agent(llm).run("a flow")
         assert result.is_valid is False
         assert any("reads 'b'" in e for e in result.validation_errors)
-        assert [s for s in result.artifact["body"]["steps"]] == ["b", CLOSING_STEP]
+        assert list(result.artifact["body"]["fsm"]["states"]) == ["b", DONE, FAILED]
 
     def test_an_empty_workflow_is_refused(self):
         llm = ScriptedMetaLLM(
@@ -703,35 +710,16 @@ class TestTheCliFlags:
         ids = {t.id for t in workflow_targets(_FakeAgent.seen[0]["registry"])}
         assert "ok" in ids
 
-    def test_a_saved_workflow_in_the_directory_is_skipped_without_a_warning(
-        self, tmp_path: Path
+    def test_a_saved_workflow_in_the_directory_is_a_step_target(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ):
-        """Review of iteration 2, concern 7: the documented chain builds with `--executables
-        DIR/executables` after the first saved workflow, and this process (a fresh one) has no
-        workflow adapter. A workflow is never a step target: no warning for it, one for a real
-        fault. Run in a child process, because the test process has the adapter registered."""
-        import subprocess
-        import sys
-
+        """The documented chain builds with `--executables DIR/executables` after the first saved
+        workflow: the graph loads with no warning and is one more target."""
         self._put(tmp_path, "flow.json", _workflow_doc())
-        self._put(tmp_path, "broken.json", {"schema": "fsm-llm/executable"})
-        code = (
-            "import sys; from pathlib import Path; from fsm_llm.agents import meta_cli;"
-            "r = meta_cli._user_registry(Path(sys.argv[1]), meta_cli.default_registry());"
-            "print('workflows loaded:', 'fsm_llm.workflows' in sys.modules);"
-            "print(sorted(e.id for e in r.list(kind='workflow')))"
-        )
-        done = subprocess.run(
-            [sys.executable, "-c", code, str(tmp_path)],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        assert done.returncode == 0, done.stderr
-        assert "workflows loaded: False" in done.stdout  # the premise: no adapter here
-        warned = [x for x in done.stderr.splitlines() if "warning" in x]
-        assert len(warned) == 1 and "broken.json" in warned[0]
-        assert "flow.json" not in done.stderr
+        assert meta_cli.main(["--executables", str(tmp_path)]) == 0
+        assert "warning" not in capsys.readouterr().err
+        ids = {t.id for t in workflow_targets(_FakeAgent.seen[0]["registry"])}
+        assert "flow" in ids
 
     def test_a_missing_directory_is_one_stderr_line_and_exit_1(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -761,9 +749,8 @@ class TestTheCliWithTheRealAgent:
 
 
 class TestACompiledWorkflowPassesTheRegistrysOwnStructureCheck:
-    """Step 20.1 (D-078): `fsm-llm-meta` cannot import the workflows adapter (layer rule), so its
-    save does not run `adapter_problems`; the compile writes every step by code, and this pins that
-    each shape it writes is one the registry loads (the real adapter, never a stub)."""
+    """Step 20.1 (D-078): a save checks the document with the registry's own structure check; this
+    pins that each shape the compile writes passes it."""
 
     @pytest.mark.parametrize(
         "steps",
@@ -780,7 +767,6 @@ class TestACompiledWorkflowPassesTheRegistrysOwnStructureCheck:
     def test_every_compiled_shape_is_loadable(
         self, steps: list[dict[str, Any]]
     ) -> None:
-        import fsm_llm.workflows.executable  # noqa: F401  registers the kind
         from fsm_llm.core.verify.executable import load_executable
         from fsm_llm.engine.executables.namespaces import adapter_problems
 
@@ -820,7 +806,9 @@ class TestAStepIdIsAnIdentifierNotModelText:
             builder.add_step(self.HOSTILE + "z" * 200, "reasoning.analytical")
         assert "]]" not in str(caught.value) and len(str(caught.value)) < 300
 
-    @pytest.mark.parametrize("bad", ["a/b", "../x", "-x", ".x", "a" * 65, "é"])
+    @pytest.mark.parametrize(
+        "bad", ["a/b", "../x", "-x", ".x", "a" * 65, "é", "1", "failed", "done"]
+    )
     def test_other_ungrammatical_ids_are_refused(self, bad):
         with pytest.raises(BuilderError):
             self._builder().add_step(bad, "reasoning.analytical")
@@ -829,14 +817,11 @@ class TestAStepIdIsAnIdentifierNotModelText:
         builder = self._builder()
         builder.add_step("Think Hard", "reasoning.analytical", "input")
         builder.add_step("Critique", "reasoning.critical", ["Think Hard", "input"])
-        assert [s["id"] for s in builder.steps] == ["think-hard", "critique"]
-        assert builder.steps[1]["reads"] == ["think-hard", "input"]
-        doc = builder.to_dict()
-        parts = doc["body"]["steps"]["critique"]["input_parts"]["problem_statement"]
-        assert [p["label"] for p in parts] == [
-            "Result of step think-hard",
-            "Original request",
-        ]
+        assert [s["id"] for s in builder.steps] == ["think_hard", "critique"]
+        assert builder.steps[1]["reads"] == ["think_hard", "input"]
+        call = builder.to_dict()["body"]["fsm"]["states"]["critique"]["call"]
+        parts = call["inputs"]["problem_statement"]["cat"]
+        assert parts[1::3] == ["Result of step think_hard:\n", "Original request:\n"]
 
     def test_the_closing_id_is_still_reserved_in_any_case(self):
         with pytest.raises(BuilderError, match="closing"):
@@ -849,85 +834,3 @@ class TestAStepIdIsAnIdentifierNotModelText:
         result = _agent(llm, max_repair_rounds=2).run("a pipeline")
         assert result.is_valid and "PWNED" not in json.dumps(result.artifact)
         assert "not an identifier" in llm.build_requests()[1].messages[-1]["content"]
-
-
-_WORKFLOW_DOC = {
-    "schema": "fsm-llm/executable",
-    "schema_version": "2.0",
-    "id": "wf1",
-    "name": "wf",
-    "description": "d",
-    "body": {"initial_step_id": "", "steps": {}},  # the steps mark it; it does not load
-}
-
-
-class TestSkipKindsNeverReadsALinkOrAFifo:
-    """``skip_kinds`` drops the warning of a failed file of a kind the command cannot serve; it
-    must not hide the registry's own 'a symbolic link is skipped' line, and it must never open a
-    FIFO. Kills: ``_kind_of`` reading through a link (a link to a workflow document lost its
-    warning, a link to a FIFO blocked the whole load)."""
-
-    def test_a_link_to_a_skipped_kind_still_gets_the_symbolic_link_warning(
-        self, tmp_path, capsys
-    ):
-        outside = tmp_path / "outside"
-        outside.mkdir()
-        (outside / "real.json").write_text(json.dumps(_WORKFLOW_DOC), encoding="utf-8")
-        directory = tmp_path / "docs"
-        directory.mkdir()
-        symlink_or_skip(directory / "link.json", outside / "real.json")
-        load_directory_registry(directory, [], prog="probe", skip_kinds=("workflow",))
-        err = capsys.readouterr().err
-        assert "link.json: a symbolic link is skipped" in err
-
-    def test_a_regular_file_of_a_skipped_kind_still_has_its_warning_dropped(
-        self, tmp_path, capsys
-    ):
-        (tmp_path / "plain.json").write_text(
-            json.dumps(_WORKFLOW_DOC), encoding="utf-8"
-        )
-        load_directory_registry(tmp_path, [], prog="probe")
-        assert "plain.json" in capsys.readouterr().err  # without skip_kinds: reported
-        load_directory_registry(tmp_path, [], prog="probe", skip_kinds=("workflow",))
-        assert "plain.json" not in capsys.readouterr().err
-
-    def test_a_file_grown_after_the_stat_is_not_read_whole(self, tmp_path, monkeypatch):
-        """B2.1 sibling: ``_kind_of`` reads at most the document bound, so a file grown past
-        it after the listing yields no kind instead of being read whole."""
-        from fsm_llm.engine.executables import directory as directory_module
-        from fsm_llm.engine.executables.registry import MAX_DOCUMENT_BYTES
-
-        grown = tmp_path / "grown.json"
-        grown.write_bytes(
-            json.dumps(_WORKFLOW_DOC).encode() + b" " * (MAX_DOCUMENT_BYTES + 5000)
-        )
-        real = Path.stat
-
-        def stat(self, *args, **kwargs):
-            result = real(self, *args, **kwargs)
-            if self == grown:
-                return os.stat_result((*result[:6], 10, *result[7:10]))
-            return result
-
-        monkeypatch.setattr(Path, "stat", stat)
-        assert directory_module._kind_of(str(grown)) is None
-        small = tmp_path / "small.json"
-        small.write_text(json.dumps(_WORKFLOW_DOC), encoding="utf-8")
-        assert directory_module._kind_of(str(small)) == "workflow"
-
-    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs os.mkfifo")
-    def test_a_link_to_a_fifo_does_not_block_the_load(self, tmp_path):
-        fifo = tmp_path / "outside.fifo"
-        os.mkfifo(fifo)
-        directory = tmp_path / "docs"
-        directory.mkdir()
-        symlink_or_skip(directory / "fifo_link.json", fifo)
-
-        finished = run_unless_fifo_blocks(
-            lambda: load_directory_registry(
-                directory, [], prog="probe", skip_kinds=("workflow",)
-            ),
-            fifo,
-        )
-
-        assert finished, "the load blocked on a FIFO behind a symbolic link"

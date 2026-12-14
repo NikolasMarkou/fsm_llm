@@ -29,12 +29,8 @@ from fsm_llm.monitor.definitions import (
     BuilderStartRequest,
     LaunchAgentRequest,
     LaunchFSMRequest,
-    LaunchWorkflowRequest,
     MonitorEvent,
     StubToolConfig,
-    WorkflowAdvanceRequest,
-    WorkflowCancelRequest,
-    WorkflowEventRequest,
 )
 from fsm_llm.monitor.instance_manager.managed import ManagedAgent
 from fsm_llm.monitor.server import app, configure
@@ -55,13 +51,9 @@ _MODEL_CASES = [
     # (builder of the request model from one field value, limit)
     (lambda v: LaunchFSMRequest(label=v), 200),
     (lambda v: _agent(label=v), 200),
-    (lambda v: LaunchWorkflowRequest(label=v), 200),
     (lambda v: StubToolConfig(name=v, description="d"), 100),
     (lambda v: StubToolConfig(name="n", description=v), 1000),
     (lambda v: StubToolConfig(name="n", description="d", stub_response=v), 10_000),
-    (lambda v: WorkflowAdvanceRequest(workflow_instance_id="w", user_input=v), 10_000),
-    (lambda v: WorkflowCancelRequest(workflow_instance_id="w", reason=v), 1000),
-    (lambda v: WorkflowEventRequest(event_type=v), 200),
     (lambda v: BuilderStartRequest(artifact_type=v), 40),
 ]
 
@@ -79,7 +71,6 @@ class TestRequestStringBounds:
         [
             ("/api/fsm/launch", {"preset_id": "p", "label": "{v}"}, 200),
             ("/api/agent/launch", {"task": "t", "label": "{v}"}, 200),
-            ("/api/workflow/launch", {"preset_id": "p", "label": "{v}"}, 200),
             (
                 "/api/agent/launch",
                 {"task": "t", "tools": [{"name": "{v}", "description": "d"}]},
@@ -100,17 +91,6 @@ class TestRequestStringBounds:
                 },
                 10_000,
             ),
-            (
-                "/api/workflow/i1/advance",
-                {"workflow_instance_id": "w", "user_input": "{v}"},
-                10_000,
-            ),
-            (
-                "/api/workflow/i1/cancel",
-                {"workflow_instance_id": "w", "reason": "{v}"},
-                1000,
-            ),
-            ("/api/workflow/i1/event", {"event_type": "{v}"}, 200),
             ("/api/builder/start", {"artifact_type": "{v}"}, 40),
         ],
     )
@@ -126,7 +106,6 @@ class TestRequestStringBounds:
         ).read_text(encoding="utf-8")
         for input_id in (
             "launch-fsm-label",
-            "launch-wf-label",
             "launch-agent-label",
             "builder-agent-label",
         ):
@@ -140,8 +119,6 @@ class TestRequestStringBounds:
             "MAX_STUB_NAME_LENGTH",
             "MAX_STUB_DESCRIPTION_LENGTH",
             "MAX_STUB_RESPONSE_LENGTH",
-            "MAX_REASON_LENGTH",
-            "MAX_EVENT_TYPE_LENGTH",
             "MAX_ARTIFACT_TYPE_LENGTH",
         ):
             assert isinstance(getattr(monitor_constants, name), int), name

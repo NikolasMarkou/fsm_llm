@@ -273,7 +273,7 @@ class TestWorkflowBuilder:
     def test_the_closing_step_id_is_reserved(
         self, workflow_builder: WorkflowArtifactBuilder
     ):
-        with pytest.raises(BuilderError, match="reserved for the closing step"):
+        with pytest.raises(BuilderError, match="reserved for a closing state"):
             workflow_builder.add_step("done", "reasoning.analytical")
 
     def test_the_step_id_input_is_reserved_for_the_request(
@@ -321,9 +321,9 @@ class TestWorkflowBuilder:
         workflow_builder.set_overview("My Workflow", "Does stuff")
         workflow_builder.add_step("s1", "reasoning.analytical")
         d = workflow_builder.to_dict()
-        assert adapter_label(d) == "workflow" and d["schema"] == "fsm-llm/executable"
+        assert adapter_label(d) == "fsm" and d["schema"] == "fsm-llm/executable"
         assert d["id"] == "my_workflow"
-        assert "s1" in d["body"]["steps"]
+        assert "s1" in d["body"]["fsm"]["states"]
 
     def test_validate_complete_empty(self, workflow_builder: WorkflowArtifactBuilder):
         assert workflow_builder.validate_complete() == [
@@ -637,7 +637,7 @@ class TestStrictBuild:
         builder = _complete_workflow()
         product = builder.build()
         builder.add_step("s3", "reasoning.creative", "s2")
-        assert "s3" not in product["body"]["steps"]
+        assert "s3" not in product["body"]["fsm"]["states"]
 
 
 class TestBuilderErrorHierarchy:
@@ -783,7 +783,7 @@ class TestSerializationAndProgressEdges:
         agent.set_option("max_replans", 2)
 
         fsm.to_dict()["states"]["zzz"] = {}
-        wf.to_dict()["body"]["steps"]["zzz"] = {}
+        wf.to_dict()["body"]["fsm"]["states"]["zzz"] = {}
         agent.to_dict()["body"]["options"]["max_replans"] = 12345
 
         assert list(fsm.states) == ["a"]

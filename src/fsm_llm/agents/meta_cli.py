@@ -236,18 +236,14 @@ def _user_registry(
     """``builtins`` plus the documents of ``--executables DIR`` (none for no directory).
 
     Contract: ``FileNotFoundError`` for a directory that does not exist (one stderr line, exit 1);
-    each refused file is one stderr warning (``load_directory_registry``), but a saved ``workflow``
-    document is skipped silently (this process has no workflow adapter and a workflow is never a
-    step target, so the documented ``--executables DIR/executables`` chain stays quiet); a built-in
-    id is never replaced. The files are workflow step targets and agent bases like the built-ins.
+    each refused file is one stderr warning (``load_directory_registry``); a built-in id is never
+    replaced. The files are workflow step targets and agent bases like the built-ins.
     """
     if directory is None:
         return None
     from fsm_llm.engine.executables.directory import load_directory_registry
 
-    return load_directory_registry(
-        directory, builtins.list(), prog=_PROG, skip_kinds=("workflow",)
-    )
+    return load_directory_registry(directory, builtins.list(), prog=_PROG)
 
 
 def _check_flags(args: argparse.Namespace) -> None:
@@ -355,15 +351,10 @@ def _build(args: argparse.Namespace, agent: MetaBuilderAgent) -> MetaBuilderResu
 
 # DECISION plan-2026-11-28T175224-276ef57a/D-054
 # A workflow or agent is saved against the registry the BUILD used (the built-ins, plus `--executables
-# DIR` when given), never against `DIR/executables`: `fsm-llm-run` loads that directory and this module
-# cannot (`agents` may not import `workflows`, so a saved `workflow` document has no adapter here).
-# A workflow names your own documents only when `--executables DIR/executables` is given too, which
-# is documented. Do NOT attach the library directory to the build registry, do NOT import
-# `fsm_llm.workflows` here (not even through importlib), and do NOT narrow `reserved` to the user
-# directory: a name equal to a built-in id is refused in any case. `adapter_problems` is the registry's
-# own structure check of a kind whose adapter is loaded (D-078): this process does not load the
-# `workflow` adapter, so a built workflow is covered by the compile (its steps are written by code
-# and a test builds each compiled shape through the real adapter), and `fsm-llm-run --list` judges it.
+# DIR` when given), never against `DIR/executables`: a workflow names your own documents only when
+# `--executables DIR/executables` is given too, which is documented. Do NOT attach the library
+# directory to the build registry and do NOT narrow `reserved` to the user directory: a name equal
+# to a built-in id is refused in any case.
 def _save(
     args: argparse.Namespace,
     result: MetaBuilderResult,

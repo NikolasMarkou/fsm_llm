@@ -81,6 +81,10 @@ def _fsm() -> dict:
 
 
 def _wf() -> dict:
+    def state(sid: str, **extra: object) -> dict:
+        return {"id": sid, "description": sid, "purpose": sid, **extra}
+
+    call = {"target": "adapt", "inputs": {"task": {"var": "text"}}}
     return {
         "schema": "fsm-llm/executable",
         "schema_version": "2.0",
@@ -89,17 +93,19 @@ def _wf() -> dict:
         "description": "Handles complaints",
         "contract": {"inputs": ["text"], "outputs": ["draft"]},
         "body": {
-            "initial_step_id": "summarize",
-            "steps": {
-                "summarize": {
-                    "type": "ExecutableStep",
-                    "step_id": "summarize",
-                    "target": "adapt",
-                    "inputs": {"task": "text"},
-                    "success_step_id": "done",
+            "fsm": {
+                "name": "Wf",
+                "description": "Handles complaints",
+                "initial_state": "summarize",
+                "states": {
+                    "summarize": state(
+                        "summarize",
+                        call=call,
+                        transitions=[{"target_state": "done", "priority": 100}],
+                    ),
+                    "done": state("done"),
                 },
-                "done": {"type": "AutoStep", "step_id": "done", "next_step_id": ""},
-            },
+            }
         },
     }
 
@@ -484,7 +490,7 @@ class TestHostileText:
 
     def test_workflow_and_agent_text_are_defanged(self):
         a, b = _wf(), _wf()
-        b["body"]["steps"]["summarize"]["target"] = self.HOSTILE
+        b["body"]["fsm"]["states"]["summarize"]["call"]["target"] = self.HOSTILE
         text = diff_artifacts("workflow", a, b).render()
         assert "```" not in text and "\x1b" not in text and "<" not in text
         a, b = _agent(), _agent()
@@ -494,51 +500,48 @@ class TestHostileText:
 
 
 class TestWorkflow:
+    """A workflow is diffed as its header and the FSM of its body: a step is a state."""
+
     def test_added_step(self):
         a, b = _wf(), _wf()
-        b["body"]["steps"]["extra"] = {"type": "AutoStep", "step_id": "extra"}
+        b["body"]["fsm"]["states"]["extra"] = {"id": "extra"}
         d = diff_artifacts("workflow", a, b)
-        _one(d, "step", "added", "extra")
+        _one(d, "state", "added", "extra")
         assert len(d.changes) == 1
 
     def test_removed_step(self):
         a, b = _wf(), _wf()
-        del b["body"]["steps"]["done"]
+        del b["body"]["fsm"]["states"]["done"]
         d = diff_artifacts("workflow", a, b)
-        _one(d, "step", "removed", "done")
+        _one(d, "state", "removed", "done")
         assert len(d.changes) == 1
 
-    def test_changed_target(self):
+    @pytest.mark.parametrize(
+        ("field", "value", "shown"),
+        [
+            ("target", "reasoning.analytical", "reasoning.analytical"),
+            ("inputs", {"task": {"var": "other_key"}}, "task"),
+        ],
+    )
+    def test_changed_target_and_reads(self, field, value, shown):
         a, b = _wf(), _wf()
-        b["body"]["steps"]["summarize"]["target"] = "reasoning.analytical"
-        change = _one(diff_artifacts("workflow", a, b), "step", "changed", "summarize")
-        assert _fields(change) == {"target": "'adapt' -> 'reasoning.analytical'"}
-
-    def test_changed_reads(self):
-        a, b = _wf(), _wf()
-        b["body"]["steps"]["summarize"]["inputs"] = {"task": "other_key"}
-        change = _one(diff_artifacts("workflow", a, b), "step", "changed", "summarize")
-        assert set(_fields(change)) == {"inputs"}
-        assert "task" in _fields(change)["inputs"]
-
-    def test_changed_run_kind(self):
-        a, b = _wf(), _wf()
-        b["body"]["steps"]["done"]["type"] = "ConditionStep"
-        change = _one(diff_artifacts("workflow", a, b), "step", "changed", "done")
-        assert _fields(change) == {"type": "'AutoStep' -> 'ConditionStep'"}
+        b["body"]["fsm"]["states"]["summarize"]["call"][field] = value
+        change = _one(diff_artifacts("workflow", a, b), "state", "changed", "summarize")
+        assert shown in _fields(change)[field]
 
     def test_changed_routing(self):
         a, b = _wf(), _wf()
-        b["body"]["steps"]["summarize"]["success_step_id"] = "summarize"
-        change = _one(diff_artifacts("workflow", a, b), "step", "changed", "summarize")
-        assert set(_fields(change)) == {"success_step_id"}
+        edge = b["body"]["fsm"]["states"]["summarize"]["transitions"][0]
+        edge["target_state"] = "summarize"
+        d = diff_artifacts("workflow", a, b)
+        _one(d, "edge", "added", "summarize -> summarize")
+        _one(d, "edge", "removed", "summarize -> done")
 
     def test_changed_initial_step(self):
         a, b = _wf(), _wf()
-        b["body"]["initial_step_id"] = "done"
+        b["body"]["fsm"]["initial_state"] = "done"
         d = diff_artifacts("workflow", a, b)
-        change = _one(d, "initial", "changed", "initial_step_id")
-        assert _fields(change) == {"initial_step_id": "'summarize' -> 'done'"}
+        _one(d, "initial", "changed", "initial_state")
         assert len(d.changes) == 1
 
     def test_changed_header(self):
@@ -546,6 +549,13 @@ class TestWorkflow:
         b["contract"]["outputs"] = ["summary"]
         change = _one(diff_artifacts("workflow", a, b), "header", "changed", "document")
         assert "contract" in _fields(change)
+
+    def test_a_rename_is_reported_once(self):
+        a, b = _wf(), _wf()
+        b["name"] = b["body"]["fsm"]["name"] = "Other"
+        d = diff_artifacts("workflow", a, b)
+        _one(d, "header", "changed", "document")
+        assert len(d.changes) == 1
 
 
 class TestAgent:

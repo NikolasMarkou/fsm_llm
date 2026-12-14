@@ -2,7 +2,6 @@ from __future__ import annotations
 
 """Tests for fsm_llm.monitor.instance_manager."""
 
-import asyncio
 import threading
 from types import SimpleNamespace
 from typing import Any, ClassVar
@@ -17,9 +16,6 @@ from fsm_llm.monitor.collector import EventCollector, redact_context
 from fsm_llm.monitor.constants import (
     EVENT_AGENT_STARTED,
     EVENT_INSTANCE_LAUNCHED,
-    EVENT_WORKFLOW_ADVANCED,
-    EVENT_WORKFLOW_COMPLETED,
-    EVENT_WORKFLOW_EVENT_DELIVERED,
 )
 from fsm_llm.monitor.definitions import MonitorConfig, MonitorEvent, StubToolConfig
 from fsm_llm.monitor.exceptions import MonitorCapacityError
@@ -27,7 +23,6 @@ from fsm_llm.monitor.instance_manager import (
     InstanceManager,
     ManagedAgent,
     ManagedFSM,
-    ManagedWorkflow,
     register_monitor_handlers,
     snapshot_from_api,
 )
@@ -54,17 +49,6 @@ class TestManagedClasses:
         assert info.label == "My FSM"
         assert info.conversation_count == 2
         assert info.source == "preset/a"
-
-    def test_managed_workflow_created_at_utc(self):
-        inst = ManagedWorkflow(instance_id="test")
-        assert inst.created_at.tzinfo is not None
-        assert inst.instance_type == "workflow"
-
-    def test_managed_workflow_to_info(self):
-        inst = ManagedWorkflow(instance_id="wf1", label="WF")
-        inst.active_instance_ids = ["wi1"]
-        info = inst.to_info()
-        assert info.active_workflows == 1
 
     def test_managed_agent_created_at_utc(self):
         inst = ManagedAgent(instance_id="test")
@@ -128,13 +112,6 @@ class TestInstanceManager:
         with pytest.raises(KeyError):
             mgr._get_fsm("nonexistent")
 
-    def test_get_workflow_raises_for_missing(self):
-        mgr = self._make_manager()
-        import pytest
-
-        with pytest.raises(KeyError):
-            mgr._get_workflow("nonexistent")
-
     def test_get_agent_raises_for_missing(self):
         mgr = self._make_manager()
         import pytest
@@ -191,8 +168,6 @@ class TestInstanceManager:
 
         with pytest.raises(TypeError):
             mgr._get_fsm("ag1")
-        with pytest.raises(TypeError):
-            mgr._get_workflow("ag1")
 
 
 class TestRegisterMonitorHandlers:
@@ -508,22 +483,6 @@ class TestDestroyInstance:
         # Instance should be removed
         assert mgr.get_instance("ag1") is None
 
-    def test_end_instance_workflow_completes(self):
-        mgr = InstanceManager(config=MonitorConfig())
-        mgr.global_collector.cleanup()
-
-        wf = ManagedWorkflow(instance_id="wf1")
-        from fsm_llm.monitor.collector import EventCollector
-
-        collector = EventCollector()
-        with mgr._lock:
-            mgr._instances["wf1"] = wf
-            mgr._collectors["wf1"] = collector
-
-        mgr.end_instance("wf1")
-        assert wf.status == "completed"
-        assert mgr.get_instance("wf1") is None
-
     def test_end_instance_agent_joins_bounded_and_warns_if_still_alive(
         self, timing_factor
     ):
@@ -656,25 +615,6 @@ class TestActivitySnapshots:
 
         metrics = mgr.get_metrics()
         assert metrics.active_agents == 1
-        assert metrics.active_workflows == 0
-
-    def test_metrics_include_active_workflows(self):
-        mgr = InstanceManager()
-        mgr.global_collector.cleanup()
-
-        wf = ManagedWorkflow(instance_id="wf1")
-        wf.status = "running"
-
-        from fsm_llm.monitor.collector import EventCollector
-
-        collector = EventCollector()
-        with mgr._lock:
-            mgr._instances["wf1"] = wf
-            mgr._collectors["wf1"] = collector
-
-        metrics = mgr.get_metrics()
-        assert metrics.active_agents == 0
-        assert metrics.active_workflows == 1
 
 
 class TestFindExamplesDir:
@@ -775,143 +715,6 @@ class TestFindExamplesDir:
         monkeypatch.setattr(examples, "find_examples_dir", lambda: None)
         with pytest.raises(FileNotFoundError, match="Examples directory not found"):
             examples.load_preset_json("basic/form_filling/fsm.json")
-
-
-class TestWorkflowPresets:
-    """Workflow presets wiring (plan_2026-05-29_0c00a594 Step 1)."""
-
-    def _make_manager(self) -> InstanceManager:
-        mgr = InstanceManager(config=MonitorConfig())
-        mgr.global_collector.cleanup()
-        return mgr
-
-    def test_presets_listed(self):
-        mgr = self._make_manager()
-        presets = mgr.get_workflow_presets()
-        ids = {p["id"] for p in presets}
-        assert {"demo_linear", "demo_branching"} <= ids
-        for p in presets:
-            assert p["name"] and "description" in p
-
-    async def test_launch_registers_and_completes_on_start(self):
-        mgr = self._make_manager()
-        managed = mgr.launch_workflow(preset_id="demo_linear")
-        assert managed.workflow_id == "demo_linear"
-
-        wf_id = await mgr.start_workflow_instance(
-            managed.instance_id, managed.workflow_id, {}
-        )
-        status = mgr.get_workflow_status(managed.instance_id, wf_id)
-        assert status["status"] == "completed"
-        assert status["history"]  # steps were recorded
-        # auto-completed instance is not left dangling in the active list
-        assert wf_id not in managed.active_instance_ids
-
-    async def test_branching_routes_on_context(self):
-        mgr = self._make_manager()
-        managed = mgr.launch_workflow(preset_id="demo_branching")
-        wf_id = await mgr.start_workflow_instance(
-            managed.instance_id, managed.workflow_id, {"amount": 5000}
-        )
-        status = mgr.get_workflow_status(managed.instance_id, wf_id)
-        assert status["status"] == "completed"
-        assert status["context"].get("tier") == "high"
-
-    async def test_advance_completed_instance_rejected(self):
-        import pytest
-
-        mgr = self._make_manager()
-        managed = mgr.launch_workflow(preset_id="demo_linear")
-        wf_id = await mgr.start_workflow_instance(
-            managed.instance_id, managed.workflow_id, {}
-        )
-        # auto-completed instance was removed from the active list...
-        assert managed.active_instance_ids == []
-        # ...so advancing it is rejected as no-longer-active (status stays queryable).
-        with pytest.raises(KeyError):
-            await mgr.advance_workflow(managed.instance_id, wf_id)
-        assert (
-            mgr.get_workflow_status(managed.instance_id, wf_id)["status"] == "completed"
-        )
-
-    async def test_finished_runs_stay_listed_in_run_order(self):
-        """F4 (monitor audit 1.1): the instances list names every run of the
-        engine, finished ones included, not only the active ones (it listed
-        nothing for a preset that completes inside ``start``)."""
-        mgr = self._make_manager()
-        managed = mgr.launch_workflow(preset_id="demo_linear")
-        first = await mgr.start_workflow_instance(
-            managed.instance_id, managed.workflow_id, {}
-        )
-        second = await mgr.start_workflow_instance(
-            managed.instance_id, managed.workflow_id, {}
-        )
-        assert managed.active_instance_ids == []
-
-        listed = mgr.get_workflow_instances(managed.instance_id)
-
-        assert [r["workflow_instance_id"] for r in listed] == [first, second]
-        assert [r["status"] for r in listed] == ["completed", "completed"]
-        assert all(r["history"] for r in listed)
-
-    def test_no_runs_lists_nothing(self):
-        mgr = self._make_manager()
-        managed = mgr.launch_workflow(preset_id="demo_linear")
-
-        assert mgr.get_workflow_instances(managed.instance_id) == []
-
-    def test_definition_json_rejected(self):
-        import pytest
-
-        mgr = self._make_manager()
-        with pytest.raises(ValueError, match="not supported"):
-            mgr.launch_workflow(definition_json={"foo": "bar"})
-
-    def test_unknown_preset_rejected(self):
-        import pytest
-
-        mgr = self._make_manager()
-        with pytest.raises(ValueError, match="Unknown workflow preset"):
-            mgr.launch_workflow(preset_id="does_not_exist")
-
-    def test_missing_preset_id_rejected(self):
-        import pytest
-
-        mgr = self._make_manager()
-        with pytest.raises(ValueError, match="preset_id is required"):
-            mgr.launch_workflow()
-
-    async def test_status_redacts_secret_shaped_context(self):
-        mgr = self._make_manager()
-        managed = mgr.launch_workflow(preset_id="demo_branching")
-        wf_id = await mgr.start_workflow_instance(
-            managed.instance_id,
-            managed.workflow_id,
-            {
-                "amount": 5000,
-                "password": "hunter2",
-                "nested": {"password": "x", "ok": 1},
-            },
-        )
-        context = mgr.get_workflow_status(managed.instance_id, wf_id)["context"]
-        assert context.get("tier") == "high"
-        assert "password" not in context
-        assert context["nested"] == {"ok": 1}
-
-    async def test_send_workflow_event(self):
-        import pytest
-
-        mgr = self._make_manager()
-        managed = mgr.launch_workflow(preset_id="demo_linear")
-        # Nothing waits in the demo presets: a broadcast wakes nobody.
-        assert (
-            await mgr.send_workflow_event(managed.instance_id, "ping", {"a": 1}) == []
-        )
-        # A target that is not a known workflow instance is rejected.
-        with pytest.raises(KeyError):
-            await mgr.send_workflow_event(
-                managed.instance_id, "ping", {}, wf_instance_id="nope"
-            )
 
 
 class TestDisabledAgentTypes:
@@ -1654,65 +1457,6 @@ class TestFSMLifecycle:
         assert agent.to_info().task == "Find the capital of Norway"
 
 
-class TestWorkflowTracking:
-    @pytest.fixture(autouse=True)
-    def _needs_workflows(self):
-        pytest.importorskip("fsm_llm.workflows")
-
-    def test_run_completion_and_steps_come_from_engine(self):
-        async def go():
-            mgr = _manager()
-            managed = mgr.launch_workflow(preset_id="demo_linear")
-            wf_id = await mgr.start_workflow_instance(
-                managed.instance_id, managed.workflow_id, {}
-            )
-            return mgr, managed, wf_id
-
-        mgr, managed, _wf_id = asyncio.run(go())
-        assert managed.active_instance_ids == []
-        assert managed.status == "completed"
-        metrics = mgr.get_metrics()
-        # demo_linear runs 3 steps: ingest, process, finish.
-        assert metrics.total_workflow_steps == 3
-        assert metrics.events_per_type.get(EVENT_WORKFLOW_COMPLETED) == 1
-        instance_events = mgr.get_instance_collector(managed.instance_id).get_events()
-        assert any(e.event_type == EVENT_WORKFLOW_ADVANCED for e in instance_events)
-        assert mgr.get_metrics().active_workflows == 0
-        mgr.global_collector.cleanup()
-
-    def test_event_delivery_is_not_counted_as_a_step(self):
-        async def go():
-            mgr = _manager()
-            managed = mgr.launch_workflow(preset_id="demo_linear")
-            await mgr.send_workflow_event(managed.instance_id, "ping", {})
-            return mgr
-
-        mgr = asyncio.run(go())
-        per_type = mgr.get_metrics().events_per_type
-        assert per_type.get(EVENT_WORKFLOW_EVENT_DELIVERED) == 1
-        assert mgr.get_metrics().total_workflow_steps == 0
-        mgr.global_collector.cleanup()
-
-    def test_workflow_status_hides_internal_and_secret_keys(self):
-        async def go():
-            mgr = _manager()
-            managed = mgr.launch_workflow(preset_id="demo_linear")
-            wf_id = await mgr.start_workflow_instance(
-                managed.instance_id,
-                managed.workflow_id,
-                {"password": "p", "system_flag": 1, "city": "Oslo"},
-            )
-            return mgr, managed, wf_id
-
-        mgr, managed, wf_id = asyncio.run(go())
-        ctx = mgr.get_workflow_status(managed.instance_id, wf_id)["context"]
-        assert ctx["city"] == "Oslo"
-        assert "password" not in ctx
-        assert "system_flag" not in ctx
-        assert "_workflow_info" not in ctx
-        mgr.global_collector.cleanup()
-
-
 _STUB = StubToolConfig(name="lookup", description="d", stub_response="R")
 
 
@@ -1877,27 +1621,10 @@ class TestInstanceEventFeed:
         assert "agent_started" in types
         assert "agent_completed" in types
 
-    def test_workflow_started_reaches_the_instance_collector(self):
-        mgr = _manager()
-
-        async def go() -> str:
-            managed = mgr.launch_workflow(preset_id="demo_linear")
-            await mgr.start_workflow_instance(
-                managed.instance_id, managed.workflow_id, {}
-            )
-            return managed.instance_id
-
-        instance_id = asyncio.run(go())
-        types = [
-            e.event_type for e in mgr.get_instance_collector(instance_id).get_events()
-        ]
-        assert "workflow_started" in types
-        assert "workflow_completed" in types
-
 
 class TestCloseTearsDownEveryInstanceType:
-    """F-MI-13: close() does what end_instance() does for agents and
-    workflow engines, not only for FSMs."""
+    """F-MI-13: close() does what end_instance() does for agents, not only
+    for FSMs."""
 
     def test_close_sets_the_agent_cancel_flag(self, monkeypatch):
         _BlockingAgent.release.clear()
@@ -1911,26 +1638,6 @@ class TestCloseTearsDownEveryInstanceType:
             _BlockingAgent.release.set()
             managed.thread.join(5)
 
-    def test_close_stops_the_workflow_engine(self):
-        mgr = _manager()
-        stopped: list[int] = []
-
-        async def go() -> None:
-            managed = mgr.launch_workflow(preset_id="demo_linear")
-
-            async def _close() -> None:
-                stopped.append(1)
-
-            # The mock replaces a real engine method: a stale name would
-            # create a new attribute and the assertion below would fail.
-            assert callable(getattr(type(managed.engine), "close", None))
-            managed.engine.close = _close
-            mgr.close()
-            await asyncio.sleep(0.05)
-
-        asyncio.run(go())
-        assert stopped == [1]
-
 
 _PACKAGE = "fsm_llm.monitor.instance_manager"
 
@@ -1939,7 +1646,6 @@ _MODULE_OF = {
     "InstanceManager": "manager",
     "ManagedAgent": "managed",
     "ManagedFSM": "managed",
-    "ManagedWorkflow": "managed",
     "find_examples_dir": "examples",
     "load_preset_json": "examples",
     "monitor_handlers_on": "handlers",
@@ -1970,13 +1676,11 @@ _OLD_MEMBERS = frozenset(
         "_get_agent",
         "_get_fsm",
         "_get_typed",
-        "_get_workflow",
         "_held_by_instance",
         "_make_room",
         "_mark_conversation_ended",
         "_new_collector",
         "_owner_snapshot",
-        "_preset_registry",
         "_reconcile_agent",
         "_record_event",
         "_register_instance",
@@ -1987,9 +1691,6 @@ _OLD_MEMBERS = frozenset(
         "_teardown",
         "_usage_found",
         "_usage_total",
-        "_validate_workflow_instance_id",
-        "_workflow_hook",
-        "advance_workflow",
         "agent_preview",
         "agent_progress",
         "agent_types",
@@ -2001,7 +1702,6 @@ _OLD_MEMBERS = frozenset(
         "attach_roles",
         "attach_skills",
         "cancel_agent",
-        "cancel_workflow",
         "close",
         "closed",
         "config",
@@ -2024,25 +1724,18 @@ _OLD_MEMBERS = frozenset(
         "get_instance",
         "get_instance_collector",
         "get_metrics",
-        "get_workflow_instances",
-        "get_workflow_presets",
-        "get_workflow_status",
         "global_collector",
         "launch_agent",
         "launch_fsm",
-        "launch_workflow",
         "library",
-        "library_executable",
         "library_reserved_ids",
         "list_instances",
         "okf_root",
         "reload_executables",
         "roles",
         "send_message",
-        "send_workflow_event",
         "skills_root",
         "start_conversation",
-        "start_workflow_instance",
     }
 )
 
@@ -2057,7 +1750,7 @@ def _package_dir():
 
 class TestInstanceManagerPackageLayout:
     """``monitor/instance_manager.py`` is a package at the same dotted path:
-    ``InstanceManager`` is a shell over five mixins, the ``Managed*`` classes
+    ``InstanceManager`` is a shell over four mixins, the ``Managed*`` classes
     sit in one module, a private name lives in its defining module."""
 
     def test_the_facade_exports_exactly_the_public_names(self):
@@ -2069,13 +1762,8 @@ class TestInstanceManagerPackageLayout:
         assert set(_MODULE_OF) | {"ManagedInstance"} <= set(namespace)
         for private in (
             "_MonitorHandler",
-            "build_preset",
-            "load_preset_registry",
-            "preset_callables",
             "_build_context_capture_handlers",
             "_new_instance_id",
-            "_pending_tasks",
-            "_status_str",
         ):
             assert private not in namespace
             assert not hasattr(facade, private), private
@@ -2093,14 +1781,13 @@ class TestInstanceManagerPackageLayout:
             assert obj.__module__ == f"{_PACKAGE}.{module}", name
             assert vars(importlib.import_module(f"{_PACKAGE}.{module}"))[name] is obj
 
-    def test_instance_manager_is_a_shell_over_five_mixins(self):
+    def test_instance_manager_is_a_shell_over_four_mixins(self):
         from fsm_llm.monitor.instance_manager import InstanceManager
 
         assert [c.__name__ for c in InstanceManager.__mro__] == [
             "InstanceManager",
             "SnapshotsMixin",
             "FsmMixin",
-            "WorkflowsMixin",
             "AgentsMixin",
             "LifecycleMixin",
             "_InstanceSurface",
@@ -2125,7 +1812,6 @@ class TestInstanceManagerPackageLayout:
 
         for cls, kind in (
             (managed.ManagedFSM, "fsm"),
-            (managed.ManagedWorkflow, "workflow"),
             (managed.ManagedAgent, "agent"),
         ):
             assert cls.__mro__[1] is managed._ManagedBase
@@ -2135,13 +1821,6 @@ class TestInstanceManagerPackageLayout:
         inst = managed.ManagedAgent("i1", label="L")
         assert (inst.instance_id, inst.label, inst.status) == ("i1", "L", "running")
         assert inst.to_info().instance_type == "agent"
-
-    def test_the_functions_the_mixins_read_are_the_ones_of_their_modules(self):
-        from fsm_llm.monitor.instance_manager import workflow, workflow_presets
-
-        reads = workflow.WorkflowsMixin.launch_workflow.__globals__
-        assert reads["build_preset"] is workflow_presets.build_preset
-        assert reads["load_preset_registry"] is (workflow_presets.load_preset_registry)
 
     def test_a_patch_of_the_logger_aims_at_the_module_that_logs(self):
         with pytest.raises(AttributeError):
@@ -2154,21 +1833,15 @@ class TestInstanceManagerPackageLayout:
         )
 
     def test_every_decision_anchor_sits_with_the_code_it_constrains(self):
-        # token -> module -> count (the preset registry loader and the manager read
-        # that loads it carry one anchor each, plan 7d9c0955 D-011)
+        # token -> module -> count
         expected = {
             "plan-2026-11-25T145435-659c07c3/D-009": {"agent": 1},
-            "plan-2026-11-25T195353-7d9c0955/D-011": {
-                "workflow_presets": 1,
-                "workflow": 1,
-            },
             "plan_2026-05-29_0c00a594/D-003": {"agent": 2, "manager": 1},
             "plan-2026-07-20T040150-876e7164/D-003": {"snapshots": 1},
             "plan-2026-09-12T065608-089d0ec7/D-007": {"lifecycle": 1},
             "plan-2026-09-12T135914-45a654de/D-017": {"snapshots": 1},
             "plan-2026-09-28T090000-3c9e41d2/D-002": {"snapshots": 1},
             "plan-2026-09-28T090000-3c9e41d2/D-003": {"handlers": 1},
-            "plan-2026-09-28T090000-3c9e41d2/D-006": {"workflow": 1},
             "plan-2026-11-05T134105-5ed71cf2/D-015": {"lifecycle": 1},
             "plan-2026-11-05T185903-5980fbb7/D-005": {"lifecycle": 1},
         }
@@ -2205,11 +1878,7 @@ class TestInstanceManagerPackageLayout:
         assert {n: m for n, m in defined.items() if len(m) > 1} == {}
         for name, module in {
             "_HANDLER_STATES": "handlers",
-            "preset_callables": "workflow_presets",
-            "load_preset_registry": "workflow_presets",
             "_new_instance_id": "managed",
-            "_pending_tasks": "lifecycle",
-            "_status_str": "workflow",
         }.items():
             assert defined[name] == [module], name
 
@@ -2252,15 +1921,6 @@ class TestInstanceManagerPackageLayout:
             attached.list_active_conversations.side_effect = RuntimeError("gone")
             mgr._attached_api = attached
             mgr.get_active_conversations()
-            # workflow: a run the engine does not know
-            mgr = _manager()
-            wf = ManagedWorkflow(instance_id="w1")
-            wf.engine = MagicMock()
-            wf.engine.get_instance.return_value = None
-            wf.active_instance_ids = ["run1"]
-            wf.run_ids = ["run1"]  # F4: the list walks every run, not the active ones
-            mgr._instances["w1"] = wf
-            mgr.get_workflow_instances("w1")
             # fsm: the conversation ends but its end is refused
             mgr = _manager()
             inst = ManagedFSM(instance_id="f2", api=MagicMock())
@@ -2284,10 +1944,6 @@ class TestInstanceManagerPackageLayout:
             f"{_PACKAGE}.snapshots",
             "snapshots",
         )
-        assert logged_by("Failed to get workflow status for") == (
-            f"{_PACKAGE}.workflow",
-            "workflow",
-        )
         assert logged_by("Failed to end terminal conversation") == (
             f"{_PACKAGE}.fsm",
             "fsm",
@@ -2301,7 +1957,6 @@ class TestInstanceManagerEdgesOfTheSplit:
     def test_the_capabilities_report_is_the_flags_and_the_launchable_agent_ids(self):
         assert _manager().get_capabilities() == {
             "fsm": True,
-            "workflows": True,
             "agents": True,
             "agent_types": [
                 r["id"] for r in _manager().agent_types() if r["launchable"]
@@ -2336,7 +1991,7 @@ class TestInstanceManagerEdgesOfTheSplit:
             inst.status = "completed"
             inst.created_at = base + timedelta(hours=n)
             mgr._instances[name] = inst
-        mgr.launch_workflow(preset_id="demo_linear")
+        mgr.launch_fsm(fsm_json=_CHAT_FSM, model="ollama_chat/given")
         remaining = {i.instance_id for i in mgr.list_instances()}
         assert "f_old" not in remaining
         assert {"f_mid", "f_new"} <= remaining
@@ -2347,7 +2002,7 @@ class TestInstanceManagerEdgesOfTheSplit:
         done = ManagedFSM("f_done", MagicMock())
         done.status = "completed"
         mgr._instances.update({"f_run": running, "f_done": done})
-        mgr.launch_workflow(preset_id="demo_linear")
+        mgr.launch_fsm(fsm_json=_CHAT_FSM, model="ollama_chat/given")
         remaining = {i.instance_id for i in mgr.list_instances()}
         assert "f_run" in remaining and "f_done" not in remaining
 
@@ -2432,44 +2087,6 @@ class TestInstanceManagerEdgesOfTheSplit:
         assert managed.status == "completed"
 
 
-class TestWorkflowCancelEvents:
-    @pytest.fixture(autouse=True)
-    def _needs_workflows(self):
-        pytest.importorskip("fsm_llm.workflows")
-
-    def test_a_cancelled_run_emits_workflow_cancelled_with_its_reason(self):
-        from fsm_llm.monitor.constants import EVENT_WORKFLOW_CANCELLED
-        from fsm_llm.workflows import auto_step, create_workflow, wait_event_step
-
-        async def go():
-            mgr = _manager()
-            managed = mgr.launch_workflow(preset_id="demo_linear")
-            waiting = create_workflow("wait_wf", "Wait")
-            waiting.with_initial_step(
-                wait_event_step("w", "W", event_type="go", success_step_id="d")
-            )
-            waiting.with_step(auto_step("d", "D", next_step_id="", action=lambda c: {}))
-            managed.engine.register_workflow(waiting)
-            run = await mgr.start_workflow_instance(managed.instance_id, "wait_wf", {})
-            assert run in managed.active_instance_ids
-            assert await mgr.cancel_workflow(managed.instance_id, run, "because")
-            return mgr, managed, run
-
-        mgr, managed, run = asyncio.run(go())
-        cancelled = [
-            e
-            for e in mgr.get_events(limit=0)
-            if e.event_type == EVENT_WORKFLOW_CANCELLED
-        ]
-        assert len(cancelled) == 1
-        assert cancelled[0].data["reason"] == "because"
-        assert cancelled[0].data["workflow_instance_id"] == run
-        assert managed.run_statuses[run] == "cancelled"
-        assert managed.status == "cancelled"
-        assert managed.active_instance_ids == []
-        mgr.global_collector.cleanup()
-
-
 class TestSnapshotAndActivityEdges:
     def test_the_snapshot_default_hides_internal_keys_and_secrets(self):
         # D-017: the default is fail-closed; a caller that forgets the
@@ -2484,24 +2101,6 @@ class TestSnapshotAndActivityEdges:
         assert shown is not None
         assert shown.context_data == {"city": "Oslo", "_internal": 1, "system_x": 2}
 
-    def test_activity_without_ended_runs_lists_only_the_active_runs(self):
-        mgr = _manager()
-        wf = ManagedWorkflow("w1", label="W")
-        wf.run_ids = ["r1", "r2"]
-        wf.active_instance_ids = ["r1"]
-        mgr._instances["w1"] = wf
-        mgr.get_workflow_status = lambda instance_id, run_id: {
-            "status": "Running" if run_id == "r1" else "Completed",
-            "current_step": "s",
-        }
-        only_active = mgr.get_all_activity_snapshots(include_ended=False)
-        everything = mgr.get_all_activity_snapshots(include_ended=True)
-        assert [i.item_id for i in only_active] == ["r1"]
-        assert [(i.item_id, i.status, i.is_terminal) for i in everything] == [
-            ("r1", "running", False),
-            ("r2", "completed", True),
-        ]
-
 
 class TestInstanceManagerLoggingModules:
     def test_every_module_that_logs_uses_the_library_logger_itself(self):
@@ -2511,7 +2110,7 @@ class TestInstanceManagerLoggingModules:
 
         import fsm_llm.logging as library_logging
 
-        for module in ("fsm", "lifecycle", "snapshots", "workflow"):
+        for module in ("fsm", "lifecycle", "snapshots"):
             loaded = importlib.import_module(f"{_PACKAGE}.{module}")
             assert loaded.logger is library_logging.logger, module
 

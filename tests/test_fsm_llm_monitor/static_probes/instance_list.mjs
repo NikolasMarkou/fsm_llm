@@ -93,26 +93,22 @@ const whileLatestOut = grid().innerHTML.includes(SPINNER);
 g2.open(); await q2;
 r.superseded_keeps_spinner = { whileLatestOut, afterLatest: grid().innerHTML };
 
-// 4. a change of conversation_count or active_workflows alone refreshes the grid and the table
+// 4. a change of conversation_count alone refreshes the grid and the table
 const shown = () => ({
-    grid: grid().innerHTML.match(/\d+ (?:conversations?|active)/g),
-    table: el('ctrl-unified-body').innerHTML.match(/\d+ (?:convs?|active)/g),
+    grid: grid().innerHTML.match(/\d+ conversations?/g),
+    table: el('ctrl-unified-body').innerHTML.match(/\d+ convs?/g),
 });
 state.instances = [];
 firstLoad();
 route.gates = [];
-route.body = () => [inst('f1', { conversation_count: 0 }), inst('w1', { instance_type: 'workflow', active_workflows: 0 })];
+route.body = () => [inst('f1', { conversation_count: 0 })];
 await dash.refreshInstances();
 control.renderUnifiedTable();
 r.counts_before = shown();
-route.body = () => [inst('f1', { conversation_count: 3 }), inst('w1', { instance_type: 'workflow', active_workflows: 0 })];
+route.body = () => [inst('f1', { conversation_count: 3 })];
 await dash.refreshInstances();
 control.renderUnifiedTable();
 r.conversation_count_change = shown();
-route.body = () => [inst('f1', { conversation_count: 3 }), inst('w1', { instance_type: 'workflow', active_workflows: 2 })];
-await dash.refreshInstances();
-control.renderUnifiedTable();
-r.active_workflows_change = shown();
 
 // 5. the WebSocket gate lets a count-only change through
 const socks = [];
@@ -127,9 +123,7 @@ push([inst('f1', { conversation_count: 0 })]);
 const afterSame = paints;
 push([inst('f1', { conversation_count: 3 })]);
 const afterCount = paints;
-push([inst('w1', { instance_type: 'workflow', active_workflows: 0 })]);
-push([inst('w1', { instance_type: 'workflow', active_workflows: 2 })]);
-r.ws_gate = { paints: [afterFirst, afterSame, afterCount, paints], count: state.instances[0].active_workflows };
+r.ws_gate = { paints: [afterFirst, afterSame, afterCount], count: state.instances[0].conversation_count };
 
 // 6. the agent drawer of a finished run: the tool-call fallback, and no Execution Trace block
 const agentRun = { result: { status: 'completed', success: true, answer: 'done' } };
@@ -166,7 +160,7 @@ serve(async url => (url === '/api/activity' ? [
     act('att1', 'fsm_conversation', ''),
     act('c1', 'fsm_conversation', 'F1'),
     act('<b>x</b>', 'fsm_conversation', ''),
-    act('w9', 'workflow_instance', ''),
+    act('a9', 'agent_task', ''),
 ] : []));
 await dash.refreshActivityTable();
 r.activity_rows = el('activity-table-body').innerHTML.split('<tr').slice(1).map(h => ({

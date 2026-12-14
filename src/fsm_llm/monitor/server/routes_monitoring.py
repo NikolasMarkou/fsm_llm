@@ -66,7 +66,7 @@ async def api_conversation(conversation_id: str) -> dict[str, Any]:
 async def api_activity(
     include_ended: bool = True,
 ) -> list[dict[str, Any]]:
-    """Get unified activity list: FSM conversations, agent tasks, workflow instances."""
+    """Get unified activity list: FSM conversations and agent tasks."""
     mgr = get_manager()
     try:
         items = await asyncio.to_thread(

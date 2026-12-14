@@ -1,8 +1,8 @@
 """The reading half of ``decompile``: a saved document to the builder's compact spec dict.
 
 Each reader checks that the builder COULD have written the document (the structural refusals: a
-``call`` state, gate logic outside the closed ``when`` grammar, a host-bound workflow field, a base
-pattern the builder does not offer) and returns the spec as a dict the spec models validate. It
+``call`` state in an FSM, gate logic outside the closed ``when`` grammar, a workflow step the
+builder does not offer, a base pattern it does not offer) and returns the spec as a dict the spec models validate. It
 never judges whether the spec compiles back to the document: that is ``decompile.py``.
 
 Interface contract
@@ -33,14 +33,13 @@ from fsm_llm.agents.constants import META_WHEN_OPS
 from fsm_llm.agents.meta_builder.roles import compile_role
 from fsm_llm.agents.meta_builders.executables import (
     AGENT_CLOSING,
-    CLOSING_STEP,
     INPUT_KEY,
+    answer_key,
 )
 from fsm_llm.agents.meta_builders.fsm import (
     FIELD_EXTRACTION_CLAUSE,
     FIELD_NULL_SENTENCE,
 )
-from fsm_llm.core.definitions.executable_workflow import executable_result_prefixes
 from fsm_llm.core.verify.roles import RoleFacts
 
 from .checks import plain
@@ -70,8 +69,6 @@ _KIND_FIELDS = ("call", "synthesize", "llm")
 _ENTRY_KEYS = frozenset({"field_name", "field_type", "extraction_instructions"})
 _EDGE_KEYS = frozenset({"target_state", "description", "priority", "conditions"})
 _COND_KEYS = frozenset({"description", "requires_context_keys", "logic"})
-_HOST_BOUND = ("registry", "callables")
-_WORKFLOW_STEP_TYPES = ("ExecutableStep", "AutoStep")
 
 
 def quote(value: object) -> str:
@@ -325,36 +322,20 @@ def read_fsm(
 # --------------------------------------------------------------------------- workflow and agent
 
 
-def _source_map(chain: list[str], upto: int) -> dict[str, str]:
-    """Context key to source (``input`` or an earlier step id) for the step at ``upto``."""
-    sources = {INPUT_KEY: "input"}
-    for sid in chain[:upto]:
-        sources[f"{executable_result_prefixes(sid)[1]}_answer"] = sid
-    return sources
-
-
 def _step_sources(
-    sid: str, step: Mapping[str, Any], sources: Mapping[str, str], why: list[str]
+    sid: str, inputs: Any, sources: Mapping[str, str], why: list[str]
 ) -> list[str]:
-    """The ``reads`` of one step, from its one input (``inputs`` or ``input_parts``)."""
-    inputs, parts = step.get("inputs") or {}, step.get("input_parts") or {}
-    if not isinstance(inputs, dict) or not isinstance(parts, dict):
+    """The ``reads`` of one step, from its one input: a key, or a text joined from several."""
+    if not isinstance(inputs, dict) or len(inputs) != 1:
         why.append(f"step {quote(sid)} has an input the builder does not write")
         return []
-    if len(inputs) == 1 and not parts:
-        keys = list(inputs.values())
-    elif not inputs and len(parts) == 1:
-        (only,) = parts.values()
-        keys = (
-            [p.get("key") for p in only if isinstance(p, dict)]
-            if isinstance(only, list)
-            else []
-        )
-    else:
-        why.append(f"step {quote(sid)} has an input the builder does not write")
-        return []
+    (expression,) = inputs.values()
+    parts = expression.get("cat") if isinstance(expression, dict) else None
     found: list[str] = []
-    for key in keys:
+    for part in parts if isinstance(parts, list) else [expression]:
+        if not isinstance(part, dict):
+            continue  # a label: the round trip judges its words
+        key = part.get("var")
         if isinstance(key, str) and key in sources:
             found.append(sources[key])
         else:
@@ -366,76 +347,35 @@ def _step_sources(
 
 
 def read_workflow(doc: Any, targets: set[str], why: list[str]) -> dict[str, Any] | None:
-    """The ``_WorkflowSpec`` dict of a workflow document, or None with reasons in ``why``."""
+    """The ``_WorkflowSpec`` dict of a workflow document, or None with reasons in ``why``. Only
+    the chain of ``call`` states is read; the round trip judges everything else."""
     body = doc.get("body") if isinstance(doc, dict) else None
-    steps = body.get("steps") if isinstance(body, dict) else None
-    if (
-        not isinstance(body, dict)
-        or not isinstance(steps, dict)
-        or not all(isinstance(s, dict) for s in steps.values())
-    ):
-        why.append("it is not a workflow document with steps")
+    fsm = body.get("fsm") if isinstance(body, dict) else None
+    states = fsm.get("states") if isinstance(fsm, dict) else None
+    if not isinstance(fsm, dict) or not isinstance(states, dict):
+        why.append("it is not a workflow document with a graph of steps")
         return None
-    requires = doc.get("requires") or {}
-    if isinstance(requires, dict) and requires.get("callables"):
-        why.append("it requires callables, which the builder cannot write")
-    chain: list[str] = []
-    cur = body.get("initial_step_id")
-    while (
-        isinstance(cur, str)
-        and cur in steps
-        and steps[cur].get("type") == "ExecutableStep"
-        and cur not in chain
-    ):
-        chain.append(cur)
-        cur = steps[cur].get("success_step_id")
-    for sid, step in steps.items():
-        kind = step.get("type")
-        if kind not in _WORKFLOW_STEP_TYPES:
-            why.append(
-                f"step {quote(sid)} is a {quote(kind)} step, which the builder cannot write"
-            )
-        elif kind == "AutoStep" and sid != CLOSING_STEP:
-            why.append(
-                f"step {quote(sid)} is an AutoStep, and the builder writes only its "
-                f"closing step {quote(CLOSING_STEP)}"
-            )
-        elif sid not in chain and kind == "ExecutableStep":
-            why.append(
-                f"step {quote(sid)} is not on the chain of steps from the first one"
-            )
-        if kind == "ExecutableStep":
-            for field in _HOST_BOUND:
-                if step.get(field):
-                    why.append(
-                        f"step {quote(sid)} sets {field}, a host-bound field the builder cannot write"
-                    )
-            if step.get("returns"):
-                why.append(
-                    f"step {quote(sid)} declares returns, which the builder cannot write"
-                )
-            if step.get("error_step_id"):
-                why.append(
-                    f"step {quote(sid)} has an error step, which the builder cannot write"
-                )
-            target = step.get("target")
-            if not isinstance(target, str) or target not in targets:
-                why.append(
-                    f"step {quote(sid)} runs {quote(step.get('target'))}, which is not an "
-                    "executable the builder offers"
-                )
-    if not chain:
-        why.append("it has no step to run")
+    sources = {INPUT_KEY: "input"}
     out: list[dict[str, Any]] = []
-    for i, sid in enumerate(chain):
-        reads = _step_sources(sid, steps[sid], _source_map(chain, i), why)
-        out.append(
-            {
-                "id": sid,
-                "run": steps[sid].get("target", ""),
-                "reads": reads or ["input"],
-            }
-        )
+    current = fsm.get("initial_state")
+    while isinstance(current, str) and current in states:
+        state = states[current]
+        call = state.get("call") if isinstance(state, dict) else None
+        if not isinstance(call, dict) or any(s["id"] == current for s in out):
+            break
+        target = call.get("target")
+        if not isinstance(target, str) or target not in targets:
+            why.append(
+                f"step {quote(current)} runs {quote(target)}, which is not an "
+                "executable the builder offers"
+            )
+        reads = _step_sources(current, call.get("inputs"), sources, why)
+        out.append({"id": current, "run": target, "reads": reads or ["input"]})
+        sources[answer_key(current)] = current
+        edges = state.get("transitions")
+        current = edges[0].get("target_state") if edges else None
+    if not out:
+        why.append("it has no step to run")
     if why:
         return None
     return {

@@ -410,7 +410,7 @@ class TestHonestLabels:
         assert (
             "the workflow is a checked executable document" in err
         )  # no "a executable"
-        assert adapter_label(report["artifact"]) == "workflow"
+        assert adapter_label(report["artifact"]) == "fsm"
 
     def test_an_agent_is_labelled_a_prompt_over_a_pattern_in_text_mode_too(self, cli):
         code, out, _ = cli(ScriptedMetaLLM(builds=[_AGENT]))(
@@ -531,11 +531,11 @@ class TestLibrarySave:
         assert code == 0 and report["saved_to"] == str(target.resolve())
         assert not (tmp_path / "fsms").exists()
         stored = load_executable_doc(tmp_path, "flow1")
-        assert adapter_label(stored) == "workflow" and stored["id"] == "flow1"
+        assert adapter_label(stored) == "fsm" and stored["id"] == "flow1"
         assert stored == {**report["artifact"], "id": "flow1"}  # the id is the NAME
         rows = list_executables(tmp_path)
         assert [(r["name"], r["kind"], r["valid"]) for r in rows] == [
-            ("flow1", "workflow", True)
+            ("flow1", "fsm", True)
         ]
 
     def test_an_agent_is_saved_as_a_preset_that_loads_back(self, cli, tmp_path):

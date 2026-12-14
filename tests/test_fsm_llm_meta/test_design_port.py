@@ -55,19 +55,21 @@ def _workflow(**extra: Any) -> dict[str, Any]:
         "contract": {"inputs": [], "outputs": []},
         "requires": {"tools": "none", "callables": [], "executables": []},
         "lifecycle": "draft",
+        "description": "d",
         "body": {
-            "initial_step_id": "s1",
-            "steps": {
-                "s1": {
-                    "step_id": "s1",
-                    "name": "S1",
-                    "description": "",
-                    "timeout_seconds": None,
-                    "next_step_id": "",
-                    "error_step_id": None,
-                    "type": "AutoStep",
-                }
-            },
+            "fsm": {
+                "name": "draft",
+                "description": "d",
+                "initial_state": "s1",
+                "states": {
+                    "s1": {
+                        "id": "s1",
+                        "description": "d",
+                        "purpose": "p",
+                        "response_instructions": "",
+                    }
+                },
+            }
         },
         **extra,
     }
@@ -632,7 +634,7 @@ class TestMutants:
 
 
 class TestRealChild:
-    """The real ``python -m fsm_llm.run_cli``: no model is called (a workflow of one pass-through step)."""
+    """The real ``python -m fsm_llm.run_cli``: no model is called (a graph of one silent state)."""
 
     def test_a_pass_through_workflow_runs_ok_end_to_end(self, tmp_path):
         lib = tmp_path / "lib"

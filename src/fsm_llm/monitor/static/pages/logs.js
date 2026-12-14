@@ -350,7 +350,7 @@ export async function refreshLogs() {
         if (logs.length === 0) {
             html = `<div class="empty-state">`
                 + `<div class="empty-title">No log entries</div>`
-                + `<div class="empty-hint">Logs appear here when FSM conversations, agents, or workflows are active.<br>`
+                + `<div class="empty-hint">Logs appear here when FSM conversations or agents are active.<br>`
                 + `Launch an instance from the <strong>Dashboard</strong> or use the <strong>Builder</strong> to generate activity.<br>`
                 + `Check that your log level filter includes the levels you expect (currently: ${esc(activeLevels.join(', '))}).</div>`
                 + `</div>`;

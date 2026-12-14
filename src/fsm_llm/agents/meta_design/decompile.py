@@ -40,8 +40,8 @@ it. Do NOT widen ``editable`` by dropping a field from the comparison or by gues
 spec cannot say (an edit would then change a saved document in a part nobody looked at), and do
 NOT hand-write a second compiler here: the way forward is always the real assembly.
 
-One refusal is not about content: a document whose text or spec text is over
-``MetaDefaults.REFINE_ARTIFACT_CHARS`` is not editable (the refine prompt would CUT it silently
+One refusal is not about content: a document (a workflow: only its spec) whose text or spec text
+is over ``MetaDefaults.REFINE_ARTIFACT_CHARS`` is not editable (the refine prompt would CUT it silently
 and the model would rewrite it with its tail missing).
 
 Text of a document is untrusted: it appears only inside the JSON ``spec_text`` (newlines escaped
@@ -209,11 +209,17 @@ def _relax_legacy(mine: dict[str, Any], rebuilt: dict[str, Any]) -> None:
 
 def _norm_executable(doc: Mapping[str, Any]) -> dict[str, Any]:
     """NORM of a workflow or agent document: the id is the library's, the format header
-    (``kind`` of 1.x, ``schema_version``) is code's, and an agent's task text is compared
-    without the closing sentence code appends."""
+    (``kind`` of 1.x, ``schema_version``) is code's, so are a workflow graph's copies of the
+    name and description, and an agent's task text is compared without the closing sentence
+    code appends."""
     out = copy.deepcopy(dict(doc))
     for field in _CODE_HEADER:
         out.pop(field, None)
+    body = out.get("body")
+    fsm = body.get("fsm") if isinstance(body, dict) else None
+    if isinstance(fsm, dict):
+        fsm.pop("name", None)
+        fsm.pop("description", None)
     contract = out.get("contract")
     templates = contract.get("input_templates") if isinstance(contract, dict) else None
     if isinstance(templates, dict) and isinstance(templates.get("task"), str):
@@ -329,7 +335,8 @@ def _decompile(
     if spec is None:
         return _refused(kind, why)
     cap = MetaDefaults.REFINE_ARTIFACT_CHARS
-    size = len(format_artifact_json(document))
+    # a workflow graph is many times its spec and a revision shows the spec, never the graph
+    size = 0 if kind == "workflow" else len(format_artifact_json(document))
     if size > cap:
         return _refused(
             kind,

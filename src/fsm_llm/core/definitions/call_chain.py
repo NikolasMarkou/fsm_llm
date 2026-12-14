@@ -42,13 +42,22 @@ def _expression(source: str | Sequence[tuple[str, str]]) -> dict[str, Any]:
     return {"cat": text}
 
 
-def _edge(target: str, priority: int, statuses: Sequence[str], key: str) -> dict[str, Any]:
+def _edge(
+    target: str,
+    priority: int,
+    statuses: Sequence[str],
+    key: str,
+    written: Sequence[str] = (),
+) -> dict[str, Any]:
     logic = {"in": [{"var": f"{key}.status"}, list(statuses)]}
+    condition: dict[str, Any] = {"description": f"to {target}", "logic": logic}
+    if written:  # tells the data-flow check that the returns exist past this edge
+        condition["requires_context_keys"] = list(written)
     return {
         "target_state": target,
         "description": f"to {target}",
         "priority": priority,
-        "conditions": [{"description": f"to {target}", "logic": logic}],
+        "conditions": [condition],
     }
 
 
@@ -80,7 +89,7 @@ def call_chain(steps: Sequence[ChainStep]) -> dict[str, Any]:
             step.id,
             call=call,
             transitions=[
-                _edge(onward, 100, ("ok",), result),
+                _edge(onward, 100, ("ok",), result, sorted(step.returns)),
                 _edge(FAILED, 200, ("failed", "aborted"), result),
             ],
         )

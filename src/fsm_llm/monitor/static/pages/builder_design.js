@@ -379,7 +379,7 @@ function _renderTabs() {
 function _renderDiagramEmpty() {
     const fsm = _pick(_design?.kind, KINDS, 'fsm') === 'fsm';
     _show('design-diagram-empty', !fsm);
-    _paint('design-diagram-empty', fsm ? '' : '<h3>No diagram for this kind</h3><p>Diagrams are drawn for FSM drafts. The Draft tab lists the steps or options in order.</p>');
+    _paint('design-diagram-empty', fsm ? '' : '<h3>No diagram for this kind</h3><p>Diagrams are drawn for FSM drafts.</p>');
 }
 
 function _renderDraftEmpty() {
@@ -412,7 +412,7 @@ function _card(title, badges, text, meta) {
 
 const _badge = (cls, text) => `<span class="dbadge dbadge-${cls}">${esc(text)}</span>`;
 
-/** The summary cards of an artifact: states of an FSM, steps of a workflow, options of an agent. Text is escaped and capped. */
+/** The summary cards of an artifact: states of an FSM, options of an agent. Text is escaped and capped. */
 export function summaryCardsHtml(artifact, kind) {
     const a = _obj(artifact);
     let title = '', cards = [], total = 0;
@@ -427,18 +427,6 @@ export function summaryCardsHtml(artifact, kind) {
             const badges = (id === a.initial_state ? _badge('initial', 'start') : '') + (trans.length ? '' : _badge('terminal', 'end')) + role;
             const targets = [...new Set(trans.map(t => _obj(t).target_state).filter(Boolean))];
             return _card(id, badges, _firstText(st, ['purpose', 'description']), targets.length ? `to ${targets.join(', ')}` : 'ends here');
-        });
-    } else if (kind === 'workflow') {
-        const body = _obj(a.body || a);
-        const steps = _obj(body.steps);
-        title = 'Steps';
-        const ids = Object.keys(steps);
-        total = ids.length;
-        cards = ids.slice(0, MAX_CARDS).map(id => {
-            const st = _obj(steps[id]);
-            const badges = (id === body.initial_step_id ? _badge('initial', 'start') : '') + (st.step_type ? _badge('type', String(st.step_type)) : '');
-            const next = _firstText(st, ['next_step_id', 'next_step']);
-            return _card(id, badges, _firstText(st, ['description', 'message', 'executable', 'callable', 'prompt', 'name']), next ? `then ${next}` : '');
         });
     } else if (kind === 'agent') {
         const body = _obj(a.body || a);
@@ -1204,8 +1192,8 @@ export async function loadStartLists() {
         sessions = _list(r?.sessions).filter(s => s && typeof s.name === 'string');
     } catch { sessions = null; }
     if (gen !== _listGen) return;
-    // an executable row names the DOCUMENT kind: a `workflow` is one, every other (`pattern`) is an agent preset
-    const rows = [...lib.fsms.map(r => ({ ...r, kind: 'fsm' })), ...lib.executables.map(r => ({ ...r, kind: r.kind === 'workflow' ? 'workflow' : 'agent' }))];
+    // an executable row carries the server's adapter label: a `pattern` is an agent preset, every other one a workflow
+    const rows = [...lib.fsms.map(r => ({ ...r, kind: 'fsm' })), ...lib.executables.map(r => ({ ...r, kind: r.kind === 'pattern' ? 'agent' : 'workflow' }))];
     _show('builder-open-btn', lib.configured || sessions !== null);
     const saved = rows.length
         ? `<h4 class="dsection">Saved in the library</h4><ul class="dopen-list">${rows.map(_openRow).join('')}</ul>`

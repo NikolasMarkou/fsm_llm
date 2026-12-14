@@ -438,7 +438,7 @@ class TestTheRoutes:
         configure(manager=_manager())
         data = TestClient(app).get("/api/capabilities").json()
         assert data["agent_types"] == LAUNCHABLE
-        assert (data["fsm"], data["workflows"], data["agents"]) == (True,) * 3
+        assert (data["fsm"], data["agents"]) == (True,) * 2
 
     def test_a_failed_load_is_a_generic_500_then_the_next_request_works(self):
         configure(manager=_manager())

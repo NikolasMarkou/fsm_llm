@@ -1,17 +1,16 @@
 """What the manager keeps for each instance it launched.
 
-``ManagedFSM``, ``ManagedWorkflow`` and ``ManagedAgent`` over one private base
+``ManagedFSM`` and ``ManagedAgent`` over one private base
 (``_ManagedBase``: the id, label, status and creation time every instance shares, and
 ``_info``), the ``ManagedInstance`` union, ``_new_instance_id`` (the id a launch gives) and
 the read-only usage reads ``api_usage`` and ``catalog_usage`` (two usages are summed with
-``fsm_llm.llm.usage.add_usage``). The three classes and their base stay in ONE module:
+``fsm_llm.llm.usage.add_usage``). The two classes and their base stay in ONE module:
 each ``__init__`` calls ``super().__init__`` and ``_info`` is the one place an
 ``InstanceInfo`` is built. Imports no other module of the package.
 """
 
 from __future__ import annotations
 
-import asyncio
 import threading
 import uuid
 from datetime import UTC, datetime
@@ -82,42 +81,6 @@ class ManagedFSM(_ManagedBase):
         )
 
 
-class ManagedWorkflow(_ManagedBase):
-    """A managed workflow engine instance."""
-
-    instance_type = "workflow"
-
-    def __init__(
-        self,
-        instance_id: str,
-        label: str = "",
-        source: str = "custom",
-    ) -> None:
-        super().__init__(instance_id, label)
-        self.source = source
-        self.engine: Any = None  # WorkflowEngine
-        self.workflow_id: str = ""
-        self.active_instance_ids: list[str] = []
-        # Every run started on this engine, in order, and its last status.
-        self.run_ids: list[str] = []
-        self.run_statuses: dict[str, str] = {}
-        # Event loop the engine's timers run on (set at launch when one is
-        # running, and by start_workflow_instance, which is where it matters).
-        self.loop: asyncio.AbstractEventLoop | None = None
-
-    def to_info(self) -> InstanceInfo:
-        return self._info(
-            source=self.source, active_workflows=len(self.active_instance_ids)
-        )
-
-    def refresh_status(self) -> None:
-        """``running`` while any run is active, else the last run's status."""
-        if self.active_instance_ids or not self.run_statuses:
-            self.status = "running"
-            return
-        self.status = self.run_statuses[self.run_ids[-1]]
-
-
 class ManagedAgent(_ManagedBase):
     """A managed agent instance running in a background thread."""
 
@@ -147,7 +110,7 @@ class ManagedAgent(_ManagedBase):
         return self._info(agent_type=self.agent_type, task=self.task[:200])
 
 
-ManagedInstance = ManagedFSM | ManagedWorkflow | ManagedAgent
+ManagedInstance = ManagedFSM | ManagedAgent
 
 
 def _new_instance_id() -> str:

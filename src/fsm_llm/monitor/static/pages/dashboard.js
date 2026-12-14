@@ -171,7 +171,6 @@ export function updateMetrics(m) {
     const set = (id, v) => { const el = $(id); if (el) el.textContent = formatNumber(v); };
     set('m-active-convs', m.active_conversations);
     set('m-active-agents', m.active_agents || 0);
-    set('m-active-workflows', m.active_workflows || 0);
     set('m-events', m.total_events);
     set('m-transitions', m.total_transitions);
     set('m-errors', m.total_errors);
@@ -265,8 +264,6 @@ export function renderInstanceGrid() {
             extra = `${inst.conversation_count} conversation${inst.conversation_count !== 1 ? 's' : ''}`;
         } else if (inst.instance_type === 'agent' && inst.agent_type) {
             extra = inst.agent_type;
-        } else if (inst.instance_type === 'workflow' && inst.active_workflows !== undefined) {
-            extra = `${inst.active_workflows} active`;
         }
         if (extra || inst.created_at) {
             html += `<div class="text-small-dim">`;
@@ -323,8 +320,8 @@ export async function refreshInstances() {
 
 // --- Activity Table ---
 
-const _TYPE_LABELS = { fsm_conversation: 'FSM', agent_task: 'Agent', workflow_instance: 'Workflow' };
-const _INSTANCE_TYPES = ['fsm', 'agent', 'workflow'];
+const _TYPE_LABELS = { fsm_conversation: 'FSM', agent_task: 'Agent' };
+const _INSTANCE_TYPES = ['fsm', 'agent'];
 
 export function toggleActivityEnded() {
     _actShowEnded = !_actShowEnded;
@@ -389,7 +386,7 @@ function _renderActivityTable() {
 
     let rows = '';
     for (const a of display) {
-        const typeKey = a.item_type === 'fsm_conversation' ? 'fsm' : a.item_type === 'agent_task' ? 'agent' : 'workflow';
+        const typeKey = a.item_type === 'agent_task' ? 'agent' : 'fsm';
         const typeDot = `<span class="type-dot type-${typeKey}"></span>`;
         const typeLabel = _TYPE_LABELS[a.item_type] || a.item_type || '';
         const badge = a.is_terminal ? 'badge-ended' : 'badge-active';

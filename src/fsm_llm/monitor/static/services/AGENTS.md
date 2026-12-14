@@ -77,7 +77,7 @@ sequenceDiagram
 
 ## Data shapes
 
-Initial `state` fields: `ws` (`null`), `currentPage` (`'dashboard'`), `presets`, `agentTypes` (`null` until loaded), `wsRetryDelay` (3000), `capabilities` (`{fsm: true, workflows: true, agents: true}`: advisory, the server refuses a launch it cannot run; `pages/launch.js` keeps the last known value when `/api/capabilities` fails), `instances` (`[]`), `selectedConvId`, `selectedConvInstanceId`, `selectedConvReadOnly` (`false`: an open conversation with no owner instance, an attached-API one, is read-only: no chat input, no End, no POST of either; set by the entry with no instance id, resolved again by every detail render, reset by `openDrawer` and `drawerBack`; plan 9283c1fd D-010), `selectedDetailId`, `selectedDetailType`, `detailPollTimer`, `refreshTimers` (`{}`), `autoScrollLogs` (`true`; `pages/settings.js` sets it from the server config's `auto_scroll_logs`), `_lastContextData`. Pages also add fields ad hoc (for example `state.workflowPresets` in `pages/launch.js`).
+Initial `state` fields: `ws` (`null`), `currentPage` (`'dashboard'`), `presets`, `agentTypes` (`null` until loaded), `wsRetryDelay` (3000), `capabilities` (`{fsm: true, agents: true}`: advisory, the server refuses a launch it cannot run; `pages/launch.js` keeps the last known value when `/api/capabilities` fails), `instances` (`[]`), `selectedConvId`, `selectedConvInstanceId`, `selectedConvReadOnly` (`false`: an open conversation with no owner instance, an attached-API one, is read-only: no chat input, no End, no POST of either; set by the entry with no instance id, resolved again by every detail render, reset by `openDrawer` and `drawerBack`; plan 9283c1fd D-010), `selectedDetailId`, `selectedDetailType`, `detailPollTimer`, `refreshTimers` (`{}`), `autoScrollLogs` (`true`; `pages/settings.js` sets it from the server config's `auto_scroll_logs`), `_lastContextData`.
 
 WebSocket auth message sent on open: `{"type": "auth", "api_key": "<stored key or empty string>"}`.
 
@@ -89,11 +89,10 @@ WebSocket message fields consumed (any subset may be present in one message):
 | `events` | `updateEvents(events)`; activity-type events schedule refreshes |
 | `instances` | if `hashInstances` changed (a count-only change included): set `state.instances`, `renderInstanceGrid()`, and `renderUnifiedTable()` on the control page |
 | `agent_updates` | `updateRunningAgents(updates)` (per agent: progress fields and `log_entries`) |
-| `workflow_updates` (ids of running workflows) | dashboard: `refreshActivityTable` (key `dash-activity-wf`, 3 s); control with a workflow selected: `refreshDetailPanel(id, 'workflow')` (key `ctrl-detail-wf`, 2 s) |
 | `logs` (non-empty) | `appendLogs(logs)` |
 | `dashboard_config_version` | `dashboardConfigChanged()` |
 
-Activity event types (`event_type`) that trigger refreshes: `conversation_start`, `conversation_end`, `state_transition`, `post_processing`, `agent_started`, `agent_completed`, `agent_failed`, `workflow_started`, `workflow_completed`, `workflow_cancelled`. On the dashboard they schedule `refreshActivityTable` (key `dash-activity`, 3 s). On the control page they schedule `showConversationDetail` (key `conv-detail`, 2 s) and `refreshDetailPanel` (key `ctrl-detail`, 2 s) when a selection exists.
+Activity event types (`event_type`) that trigger refreshes: `conversation_start`, `conversation_end`, `state_transition`, `post_processing`, `agent_started`, `agent_completed`, `agent_failed`. On the dashboard they schedule `refreshActivityTable` (key `dash-activity`, 3 s). On the control page they schedule `showConversationDetail` (key `conv-detail`, 2 s) and `refreshDetailPanel` (key `ctrl-detail`, 2 s) when a selection exists.
 
 Dispatch handler names: `updateMetrics`, `updateEvents`, `renderInstanceGrid`, `renderUnifiedTable`, `updateRunningAgents`, `refreshActivityTable`, `refreshDetailPanel`, `appendLogs`, `dashboardConfigChanged`, `showConversationDetail`. All are called with optional chaining, so a missing handler is silently skipped.
 
@@ -112,7 +111,7 @@ Dispatch handler names: `updateMetrics`, `updateEvents`, `renderInstanceGrid`, `
 
 ## Dependencies
 
-- `../utils/dom.js`: `hashInstances(items)` (hash over `instance_id:status:conversation_count:active_workflows`), `$` (lookup by element id), `openDialog`/`closeDialog` (modal show/hide with focus restore).
+- `../utils/dom.js`: `hashInstances(items)` (hash over `instance_id:status:conversation_count`), `$` (lookup by element id), `openDialog`/`closeDialog` (modal show/hide with focus restore).
 - Server endpoints: `GET /api/auth`, the `/ws` WebSocket, and whatever REST paths callers pass to `fetchJson`/`postJson`. The server accepts the key as `X-API-Key` (or `Authorization: Bearer`) and gates mutating routes.
 - Browser APIs only: `fetch`, `Headers`, `WebSocket`, `sessionStorage`.
 

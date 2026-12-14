@@ -73,26 +73,24 @@ builder.startBuilderSession(); await sleep(30);
 const requirementsState = view(stateSeen);
 const requirementsHtml = el('builder-state-content').innerHTML;
 
-// Control drawer: workflow context and step data, agent tool-call parameters and context
-const workflow = { workflow_instance_id: 'w1', status: 'running', current_step: 's', context: { cfg: { a: 1 }, s: 'x' }, history: [{ step_id: 's', data: { k: 1 } }] };
+// Control drawer: agent tool-call parameters and context
 serve(url => {
-    if (url.endsWith('/instances')) return [workflow];
     if (url.includes('/events')) return [];
     if (url.endsWith('/status')) return { status: 'running', agent_type: 'T', tools_used: [{ tool_name: 't', parameters: { q: '<script>x</script>' } }], conversation_log: [{ type: 'context', state: 'act', data: { tool_name: 'm', tool_input: { a: 1 }, note: 'plain' } }] };
-    return { instance_id: 'W', status: 'running', label: 'W' };
+    return { instance_id: 'G', status: 'running', label: 'G' };
 });
-state.instances = [{ instance_id: 'W', instance_type: 'workflow', label: 'W' }, { instance_id: 'G', instance_type: 'agent', label: 'G' }];
+state.instances = [{ instance_id: 'G', instance_type: 'agent', label: 'G' }];
 const drawer = el('ctrl-drawer-content');
 const ctrlSeen = wire(drawer);
 const control_ = {};
-for (const [id, type] of [['W', 'workflow'], ['G', 'agent']]) {
+for (const [id, type] of [['G', 'agent']]) {
     state.selectedDetailId = id; state.selectedDetailType = type;
     await control.refreshDetailPanel(id, type); await sleep(20);
     control_[type] = { views: view(ctrlSeen), raw: rawTags(drawer.innerHTML) };
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const texts = v => v.views.map(([t]) => t), coloured = v => v.views.every(([, c]) => c);
-const w = control_.workflow, a = control_.agent;
+const a = control_.agent;
 out({
     eventlog: same(texts(eventlogRow), ['{"state":"<script>s</script>","n":1}']) && coloured(eventlogRow) && !eventlogRow.raw,
     conversation: same(texts(conversationRow), ['{"a":[1,"<i>x</i>"]}', '{\n  "q": 1\n}']) && coloured(conversationRow) && !conversationRow.raw,
@@ -102,6 +100,5 @@ out({
     builderApplied: applied.every(Boolean),
     builderFailed: same(failedBuild, ['{}', ['json-punct']]),
     builderState: same(texts({ views: builderRow.state }), ['{\n  "x": 1\n}']) && coloured({ views: builderRow.state }) && !builderRow.stateRaw,
-    workflowDrawer: same(texts(w), ['{\n "k": 1\n}', '{"a":1}']) && coloured(w) && !w.raw,
     agentDrawer: same(texts(a), ['{\n  "a": 1\n}', '{\n  "a": 1\n}', '{\n "q": "<script>x</script>"\n}']) && coloured(a) && !a.raw,
 });

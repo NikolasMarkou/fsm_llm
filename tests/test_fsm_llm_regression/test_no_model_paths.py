@@ -329,11 +329,6 @@ def _workflows_agent_step(tmp_path: Path) -> None:
 def _monitor_construction(tmp_path: Path) -> None:
     manager = InstanceManager()
     manager.attach_api(API.from_definition(_FSM, llm_interface=_double()))
-    manager.launch_workflow(preset_id=sorted(_workflow_presets())[0])
-
-
-def _workflow_presets() -> list[str]:
-    return [p["id"] for p in InstanceManager().get_workflow_presets()]
 
 
 def _synthesis_synthesizer_injected(tmp_path: Path) -> None:
@@ -412,7 +407,7 @@ _NO_MODEL_NEEDED: dict[str, Any] = {
     "eval: run_dataset(llm_interface_factory=)": _eval_run_dataset_factory,
     "reasoning: solve(llm_interface=)": _reasoning_solve_injected,
     "workflows: AgentStep around an injected agent": _workflows_agent_step,
-    "monitor: InstanceManager, attach_api, launch_workflow": _monitor_construction,
+    "monitor: InstanceManager, attach_api": _monitor_construction,
     "synthesis: FSMSynthesizer(injected llm)": _synthesis_synthesizer_injected,
     "synthesis: SynthesizeExecutor, create_procedure_tools, Simulator": (
         _synthesis_executor_and_tools

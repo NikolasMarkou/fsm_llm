@@ -60,7 +60,7 @@ def validate_preset_id(preset_id: str, base: Path) -> Path:
 
 def read_json_file(path: Path) -> Any:
     """Parse a JSON file as UTF-8, whatever the locale (the one reader of the
-    monitor's presets and ``flows.json``)."""
+    monitor's presets)."""
     return json.loads(path.read_text(encoding="utf-8"))
 
 

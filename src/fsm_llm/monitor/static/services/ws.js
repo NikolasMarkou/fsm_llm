@@ -85,23 +85,6 @@ export function connectWS() {
 
             if (data.agent_updates) _dispatch.updateRunningAgents?.(data.agent_updates);
 
-            if (data.workflow_updates) {
-                // Refresh activity table when workflow status changes
-                if (state.currentPage === 'dashboard') {
-                    scheduleRefresh('dash-activity-wf', () => _dispatch.refreshActivityTable?.(), 3000);
-                }
-                // Refresh detail panel if viewing a workflow. The callback reads
-                // the selection when it fires, so a timer scheduled for instance
-                // A never paints into B's drawer.
-                if (state.currentPage === 'control' && state.selectedDetailType === 'workflow' && state.selectedDetailId) {
-                    scheduleRefresh('ctrl-detail-wf', () => {
-                        if (state.selectedDetailType === 'workflow' && state.selectedDetailId) {
-                            _dispatch.refreshDetailPanel?.(state.selectedDetailId, 'workflow');
-                        }
-                    }, 2000);
-                }
-            }
-
             if (data.logs?.length > 0) _dispatch.appendLogs?.(data.logs);
 
             if (data.dashboard_config_version !== undefined) _dispatch.dashboardConfigChanged?.();
@@ -111,8 +94,7 @@ export function connectWS() {
                     const t = e.event_type;
                     return t === 'conversation_start' || t === 'conversation_end'
                         || t === 'state_transition' || t === 'post_processing'
-                        || t === 'agent_started' || t === 'agent_completed' || t === 'agent_failed'
-                        || t === 'workflow_started' || t === 'workflow_completed' || t === 'workflow_cancelled';
+                        || t === 'agent_started' || t === 'agent_completed' || t === 'agent_failed';
                 });
                 if (hasActivityEvent) {
                     if (state.currentPage === 'dashboard') {

@@ -76,7 +76,6 @@
             <div class="metrics-row">
                 <div class="metric-card hero"><div class="metric-value color-success" id="m-active-convs">0</div><div class="metric-label">Active conversations</div></div>
                 <div class="metric-card"><div class="metric-value color-warning" id="m-active-agents">0</div><div class="metric-label">Active agents</div></div>
-                <div class="metric-card"><div class="metric-value color-info" id="m-active-workflows">0</div><div class="metric-label">Active workflows</div></div>
                 <div class="metric-card"><div class="metric-value color-neutral" id="m-events">0</div><div class="metric-label">Total events</div></div>
                 <div class="metric-card"><div class="metric-value color-primary" id="m-transitions">0</div><div class="metric-label">Transitions</div></div>
                 <div class="metric-card" id="m-errors-card"><div class="metric-value color-danger" id="m-errors">0</div><div class="metric-label">Errors</div></div>
@@ -96,7 +95,7 @@
                 </div>
                 <div id="instances-grid" class="instance-grid"></div>
                 <div id="instances-pagination" class="pagination-controls" style="display:none;"></div>
-                <div id="instances-empty" class="empty-state"><div class="empty-hint">No managed instances. Click Launch to start an FSM, workflow, or agent.</div></div>
+                <div id="instances-empty" class="empty-state"><div class="empty-hint">No managed instances. Click Launch to start an FSM or agent.</div></div>
             </div>
             <div class="grid-2">
                 <div class="panel">
@@ -111,7 +110,7 @@
                     <div id="activity-pagination" class="pagination-controls" style="display:none;"></div>
                     <div id="activity-empty" class="empty-state">
                         <div class="empty-title">No active items</div>
-                        <div class="empty-hint">Launch an FSM, agent, or workflow to see activity here.<br>
+                        <div class="empty-hint">Launch an FSM or agent to see activity here.<br>
                         Use the <span class="accent">Launch</span> button or attach one with <span class="accent">InstanceManager.attach_api(my_api)</span></div>
                     </div>
                 </div>
@@ -124,13 +123,12 @@
             </div>
         </div>
 
-        <!-- ===== VISUALIZER (tabbed: FSM / Agents / Workflows) ===== -->
+        <!-- ===== VISUALIZER (tabbed: FSM / Agents) ===== -->
         <div id="page-visualizer" class="page">
             <div class="page-header">Visualizer</div>
             <div class="tab-bar">
                 <button class="tab active" data-tab="tab-fsm" data-action="switch-tab">FSM</button>
                 <button class="tab" data-tab="tab-agents" data-action="switch-tab">Agents</button>
-                <button class="tab" data-tab="tab-workflows" data-action="switch-tab">Workflows</button>
             </div>
 
             <!-- TAB: FSM (split-pane: editor | graph) -->
@@ -206,44 +204,6 @@
                 </div>
             </div>
 
-            <!-- TAB: WORKFLOWS (split-pane like the FSM tab: definition | graph) -->
-            <div id="tab-workflows" class="tab-content">
-                <div class="viz-split">
-                    <div class="viz-editor-pane panel">
-                        <div class="viz-editor-header">
-                            <span class="panel-title" style="margin:0">Workflow</span>
-                            <select id="viz-wf-type" class="flex-1">
-                                <option value="">-- Select Workflow --</option>
-                                <option value="order_processing">Order Processing</option>
-                                <option value="data_pipeline">Data Pipeline</option>
-                                <option value="approval_flow">Approval Flow</option>
-                                <option value="parallel_processing">Parallel Processing</option>
-                                <option value="timer_wait">Timer &amp; Event Wait</option>
-                            </select>
-                        </div>
-                        <textarea id="viz-wf-json" readonly placeholder="The graph of the selection appears here" spellcheck="false"></textarea>
-                    </div>
-                    <div class="viz-divider"></div>
-                    <div class="viz-graph-pane">
-                        <div id="viz-wf-container" class="viz-container">
-                            <div id="viz-wf-empty-hint" class="viz-empty-hint">Select a workflow to visualize</div>
-                            <svg id="viz-wf-svg" width="100%" height="100%"></svg>
-                        </div>
-                        <div class="viz-details panel" id="viz-wf-details" style="display:none">
-                            <div class="viz-details-tabs">
-                                <button class="viz-dtab active" data-action="switch-viz-detail" data-detail="info">Info</button>
-                                <button class="viz-dtab" data-action="switch-viz-detail" data-detail="transitions">Transitions</button>
-                            </div>
-                            <div class="viz-details-content" data-detail-panel="info">
-                                <div class="viz-info-flow" id="viz-wf-info"></div>
-                            </div>
-                            <div class="viz-details-content" data-detail-panel="transitions" style="display:none">
-                                <table class="viz-trans-table"><caption class="sr-only">Workflow transitions</caption><thead><tr><th>From</th><th>To</th><th>Description</th></tr></thead><tbody id="viz-wf-trans-body"></tbody></table>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
         </div>
 
         <!-- ===== CONTROL CENTER (unified view) ===== -->
@@ -258,7 +218,6 @@
             <div class="filter-chips" id="ctrl-filter-chips">
                 <button class="filter-chip active" data-filter="all" data-action="filter-instances">All</button>
                 <button class="filter-chip" data-filter="fsm" data-action="filter-instances">FSMs</button>
-                <button class="filter-chip" data-filter="workflow" data-action="filter-instances">Workflows</button>
                 <button class="filter-chip" data-filter="agent" data-action="filter-instances">Agents</button>
             </div>
             <div class="panel">
@@ -317,7 +276,7 @@
                 </div>
                 <div class="log-stream-wrapper">
                     <div class="event-log log-stream-full" id="log-stream">
-                        <div id="log-empty" class="empty-state"><div class="empty-title">No log entries yet</div><div class="empty-hint">Logs stream here automatically when FSMs, agents, or workflows are active.<br>Launch an instance from the Dashboard or use the Builder to generate activity.</div></div>
+                        <div id="log-empty" class="empty-state"><div class="empty-title">No log entries yet</div><div class="empty-hint">Logs stream here automatically when FSMs or agents are active.<br>Launch an instance from the Dashboard or use the Builder to generate activity.</div></div>
                     </div>
                     <button class="log-jump-btn" id="log-jump-btn" data-action="log-jump-latest">&#8595; Jump to latest</button>
                 </div>
@@ -612,7 +571,6 @@
             </div>
             <div class="tab-bar">
                 <button class="tab active" data-tab="launch-tab-fsm" data-action="switch-tab">FSM</button>
-                <button class="tab" data-tab="launch-tab-workflow" data-action="switch-tab">Workflow</button>
                 <button class="tab" data-tab="launch-tab-agent" data-action="switch-tab">Agent</button>
             </div>
 
@@ -648,24 +606,6 @@
                 <div class="launch-actions">
                     <button class="btn btn-primary" data-action="launch-fsm">Launch FSM</button>
                     <span id="launch-fsm-status" class="form-status"></span>
-                </div>
-            </div>
-
-            <!-- Launch Workflow -->
-            <div id="launch-tab-workflow" class="tab-content">
-                <div class="launch-section">
-                    <div class="launch-section-group">
-                        <div class="form-row"><label for="launch-wf-preset">Workflow:</label>
-                            <select id="launch-wf-preset" class="flex-1"></select>
-                        </div>
-                        <div class="form-row"><label for="launch-wf-label">Label:</label><input type="text" id="launch-wf-label" maxlength="200" placeholder="My Workflow" class="flex-1"></div>
-                        <div class="form-row"><label for="launch-wf-context">Initial Context (JSON):</label><textarea id="launch-wf-context" rows="3" placeholder='{"key": "value"}' class="form-textarea" spellcheck="false"></textarea></div>
-                    </div>
-                </div>
-                <div id="launch-wf-unavailable" class="unavailable-notice" style="display:none;">Workflow extension (fsm_llm.workflows) not installed.</div>
-                <div class="launch-actions">
-                    <button class="btn btn-primary" data-action="launch-workflow">Launch Workflow</button>
-                    <span id="launch-wf-status" class="form-status"></span>
                 </div>
             </div>
 

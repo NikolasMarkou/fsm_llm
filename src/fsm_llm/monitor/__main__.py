@@ -114,7 +114,7 @@ def main_cli() -> None:
         default=None,
         help="Serve the library in DIR (fsms/<name>.json and executables/<name>.json, the one "
         "`fsm-llm --library`, `fsm-llm-meta --library` and `fsm-llm-run --library` use): list, "
-        "save, check and launch by name; library agents and workflows launch by name; created "
+        "save, check and launch by name; library agents launch by name; created "
         "on the first save",
     )
     parser.add_argument(
@@ -157,7 +157,7 @@ def main_cli() -> None:
         print()
         print("Features:")
         print("  - Real-time FSM conversation monitoring")
-        print("  - Agent and workflow execution tracking")
+        print("  - Agent execution tracking")
         print("  - Live log streaming with filters")
         print("  - FSM definition viewer with state graph")
         print("  - Settings CRUD")
@@ -188,15 +188,13 @@ def main_cli() -> None:
                 raise FileNotFoundError(f"{flag} {root}: not a directory")
         if args.library or args.executables:
             # DECISION plan-2026-11-28T175224-276ef57a/D-058
-            # One registry serves the agent rows, the library routes and the library workflow
-            # launch: the built-ins (the one default registry, as `fsm-llm-run`, with or without
-            # `--library`, so a reserved id does not depend on the flag), then
-            # `--executables DIR`, then `<library>/executables`, a directory the first save may still
-            # have to create (`lazy=`). It is built by `instance_manager.registry`, which an
-            # `InstanceManager` with a library and no attached registry calls too. Importing this
-            # package already registered the `workflow` kind (the manager imports
-            # `workflows.executable`), so a library workflow loads. Do NOT build a second registry
-            # for the library or a second list of the built-ins.
+            # One registry serves the agent rows and the library routes: the built-ins (the one
+            # default registry, as `fsm-llm-run`, with or without `--library`, so a reserved id
+            # does not depend on the flag), then `--executables DIR`, then `<library>/executables`,
+            # a directory the first save may still have to create (`lazy=`). It is built by
+            # `instance_manager.registry`, which an `InstanceManager` with a library and no
+            # attached registry calls too. Do NOT build a second registry for the library or a
+            # second list of the built-ins.
             from .instance_manager.registry import build_executable_registry
 
             registry = build_executable_registry(

@@ -209,15 +209,16 @@ class TestInteractiveBuildPerKind:
         result = agent.get_result()
         assert result.artifact_type == ArtifactType.WORKFLOW
         assert result.is_valid
-        steps = result.artifact["body"]["steps"]
-        assert list(steps) == ["think", "critique", "ideas", "done"]
-        # Steps are chained in reply order; the first is the initial step.
-        assert result.artifact["body"]["initial_step_id"] == "think"
-        assert steps["think"]["success_step_id"] == "critique"
-        assert steps["critique"]["inputs"] == {
-            "problem_statement": "executable_think_answer"
+        fsm = result.artifact["body"]["fsm"]
+        states = fsm["states"]
+        assert list(states) == ["think", "critique", "ideas", "done", "failed"]
+        # Steps are chained in reply order; the first is the initial state.
+        assert fsm["initial_state"] == "think"
+        assert states["think"]["transitions"][0]["target_state"] == "critique"
+        assert states["critique"]["call"]["inputs"] == {
+            "problem_statement": {"var": "executable_think_answer"}
         }
-        assert steps["ideas"]["success_step_id"] == "done"
+        assert states["ideas"]["transitions"][0]["target_state"] == "done"
 
     def test_agent(self):
         llm = ScriptedMetaLLM(intents=["agent"], builds=[json.dumps(_AGENT_SPEC)])

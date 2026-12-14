@@ -1,12 +1,12 @@
 """``monitor/server.py`` is a package at the same dotted path (plan d454fd62, step 94).
 
 The module became ``monitor/server/``: ``application`` (the ``app`` object, the
-state ``configure()`` rebinds, the middleware, ``configure``), ``support``, six
+state ``configure()`` rebinds, the middleware, ``configure``), ``support``, the
 route modules and ``websocket``. Three things can break silently in a split like
 this, and each has tests here:
 
 * a ``Path(__file__).parent`` read that counts directories from where its module
-  sits (the static and template directories, ``flows.json``);
+  sits (the static and template directories);
 * a piece of module-level state that ``configure()`` rebinds, read through a
   copy another module imported (``configure()`` then no longer reaches it);
 * the registration order of routes and middleware (FastAPI matches in order, and
@@ -41,7 +41,6 @@ MONITOR = Path(fsm_llm.monitor.__file__).resolve().parent
 _ROUTE_MODULES = (
     "routes_monitoring",
     "routes_fsm",
-    "routes_workflow",
     "routes_agent",
     "routes_visualize",
     "routes_builder",
@@ -49,6 +48,14 @@ _ROUTE_MODULES = (
     "websocket",
 )
 _ALL_MODULES = ("application", "support", "design_wire", *_ROUTE_MODULES)
+
+
+_FSM = {
+    "name": "T",
+    "description": "d",
+    "initial_state": "a",
+    "states": {"a": {"id": "a", "description": "d", "purpose": "p"}},
+}
 
 
 @pytest.fixture(autouse=True)
@@ -72,8 +79,8 @@ def _client(api_key: str | None = None, manager=None) -> TestClient:
 class TestStaticAndTemplateDirectories:
     """``STATIC_DIR`` and ``TEMPLATE_DIR`` count one directory up from the module
     that defines them. A wrong depth is loud for the static mount (``StaticFiles``
-    checks its directory) and SILENT for the template (a 500 on ``/``) and for
-    ``flows.json`` (empty flows). These tests resolve the directories the server
+    checks its directory) and SILENT for the template (a 500 on ``/``). These
+    tests resolve the directories the server
     really uses (the mounted app, the Jinja loader, the constants) and compare
     them with the package's own ``static/`` and ``templates/``, never with a
     constant a test module computes for itself."""
@@ -91,7 +98,7 @@ class TestStaticAndTemplateDirectories:
         assert len(mounts) == 1
         served = Path(mounts[0].app.directory).resolve()
         assert served == MONITOR / "static"
-        for name in ("app.js", "style.css", "flows.json", "services/api.js"):
+        for name in ("app.js", "style.css", "services/api.js"):
             assert (served / name).is_file(), name
 
     def test_the_template_loader_searches_the_real_directory(self):
@@ -109,29 +116,12 @@ class TestStaticAndTemplateDirectories:
         assert resp.text.strip() == shell.strip()
         assert 'id="page-dashboard"' in resp.text
 
-    @pytest.mark.parametrize(
-        "name", ["app.js", "style.css", "flows.json", "services/api.js"]
-    )
+    @pytest.mark.parametrize("name", ["app.js", "style.css", "services/api.js"])
     def test_static_assets_are_served_byte_for_byte(self, name):
         resp = _client().get(f"/static/{name}")
         assert resp.status_code == 200, name
         assert resp.content == (MONITOR / "static" / name).read_bytes()
         assert resp.headers["cache-control"] == "no-cache, no-store, must-revalidate"
-
-    def test_the_flows_come_from_the_real_file(self, monkeypatch):
-        monkeypatch.setattr(application, "_flows", {})
-        flows = facade.get_flows()
-        expected = json.loads((MONITOR / "static" / "flows.json").read_text("utf-8"))
-        assert flows == expected
-        assert list(flows) == ["workflows"] and flows["workflows"]
-        assert application._load_flows() == expected
-
-    def test_configure_loads_the_flows_from_the_real_file(self):
-        _client()
-        assert facade.get_flows()["workflows"]
-        resp = TestClient(facade.app).get("/api/agent/visualize?agent_type=react")
-        assert resp.status_code == 200
-        assert resp.json()["nodes"]
 
     def test_only_the_application_module_reads_its_own_file_location(self):
         users = {
@@ -184,13 +174,6 @@ _ROUTES = [
     ("GET", "/api/library/{name}"),
     ("POST", "/api/library"),
     ("POST", "/api/fsm/validate"),
-    ("GET", "/api/workflow/presets"),
-    ("POST", "/api/workflow/launch"),
-    ("POST", "/api/workflow/{instance_id}/advance"),
-    ("POST", "/api/workflow/{instance_id}/cancel"),
-    ("POST", "/api/workflow/{instance_id}/event"),
-    ("GET", "/api/workflow/{instance_id}/status"),
-    ("GET", "/api/workflow/{instance_id}/instances"),
     ("POST", "/api/agent/launch"),
     ("GET", "/api/agent/types"),
     ("GET", "/api/agent/{instance_id}/status"),
@@ -202,7 +185,6 @@ _ROUTES = [
     ("GET", "/api/presets"),
     ("GET", "/api/preset/fsm/{preset_id:path}"),
     ("GET", "/api/agent/visualize"),
-    ("GET", "/api/workflow/visualize"),
     ("POST", "/api/builder/start"),
     ("POST", "/api/builder/send"),
     ("POST", "/api/builder/command"),
@@ -234,9 +216,8 @@ _ROUTE_HOMES = (
     + ["application"] * 3
     + ["routes_monitoring"] * 19
     + ["routes_fsm"] * 9
-    + ["routes_workflow"] * 7
     + ["routes_agent"] * 5
-    + ["routes_visualize"] * 7
+    + ["routes_visualize"] * 6
     + ["routes_builder"] * 7
     + ["routes_knowledge"] * 14
     + ["websocket"]
@@ -316,7 +297,6 @@ _STATE_HOMES = {
     # rebound by configure() or by a route: read ONLY in the defining module
     "_manager": "application",
     "_api_key": "application",
-    "_flows": "application",
     "_CORS_ORIGIN_REGEX": "application",
     "_requests_processed": "application",
     "_tick_pool": "application",  # made on the first tick, dropped by _lifespan (D-018)
@@ -387,26 +367,20 @@ class TestSharedStateHasOneHome:
         mgr = mock.MagicMock(spec=InstanceManager)
         mgr.get_metrics.return_value.model_dump.return_value = {"m": 1}
         mgr.get_fsm_conversations.return_value = []
-        mgr.get_workflow_instances.return_value = []
         mgr.get_agent_status.return_value = {"status": "x"}
-        mgr.get_workflow_presets.return_value = []
         client = _client(manager=mgr)
         assert client.get("/api/metrics").json() == {"m": 1}
         assert client.get("/api/fsm/f1/conversations").json() == []
-        assert client.get("/api/workflow/w1/instances").json() == []
-        assert client.get("/api/workflow/presets").json() == {"workflows": []}
         assert client.get("/api/agent/a1/status").json() == {"status": "x"}
         mgr.get_metrics.assert_called_once()
         mgr.get_fsm_conversations.assert_called_once_with("f1")
-        mgr.get_workflow_instances.assert_called_once_with("w1")
-        mgr.get_workflow_presets.assert_called_once()
         mgr.get_agent_status.assert_called_once_with("a1")
         assert application._manager is mgr
         assert facade.get_manager() is mgr
 
     def test_the_websocket_reads_the_configured_manager(self):
         mgr = InstanceManager(config=MonitorConfig(refresh_interval=0.5))
-        managed = mgr.launch_workflow(preset_id="demo_linear")
+        managed = mgr.launch_fsm(fsm_json=_FSM, model="stub/double")
         client = _client(manager=mgr)
         with client.websocket_connect("/ws") as ws:
             frame = ws.receive_json()
@@ -456,7 +430,6 @@ class TestSharedStateHasOneHome:
         [
             "/api/events",  # routes_monitoring
             "/api/fsm/x/conversations",  # routes_fsm
-            "/api/workflow/x/instances",  # routes_workflow
             "/api/agent/x/status",  # routes_agent
             "/api/builder/result/x",  # routes_builder
             "/api/okf",  # routes_knowledge
@@ -533,7 +506,6 @@ _SIBLING_IMPORTS = {
     "design_wire": set(),
     "routes_monitoring": {"application", "support"},
     "routes_fsm": {"application", "support"},
-    "routes_workflow": {"application", "support"},
     "routes_agent": {"application", "support"},
     "routes_visualize": {"application", "support"},
     "routes_builder": {"application", "support", "design_wire"},
@@ -549,7 +521,6 @@ class TestServerPackageLayout:
             "TEMPLATE_DIR",
             "app",
             "configure",
-            "get_flows",
             "get_manager",
         ]
         namespace: dict = {}
@@ -559,7 +530,7 @@ class TestServerPackageLayout:
         assert facade.configure is fsm_llm.monitor.configure
 
     def test_a_private_name_lives_in_its_defining_module_only(self):
-        for private in ("_api_key", "_manager", "_flows", "_require_api_key"):
+        for private in ("_api_key", "_manager", "_require_api_key"):
             assert not hasattr(facade, private), private
             assert hasattr(application, private), private
 

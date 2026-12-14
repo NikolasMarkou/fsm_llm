@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
     from ..collector import EventCollector
     from ..definitions import ConversationSnapshot, MonitorConfig, MonitorEvent
-    from .managed import ManagedAgent, ManagedFSM, ManagedInstance, ManagedWorkflow
+    from .managed import ManagedAgent, ManagedFSM, ManagedInstance
 
 
 class _InstanceSurface:
@@ -42,7 +42,6 @@ class _InstanceSurface:
         _library: Path | None
         _roles: RoleCatalog | None
         _retired_roles: dict[int, RoleCatalog]
-        _workflow_registry: ExecutableRegistry | None
         _agent_rows: list[dict[str, Any]] | None
 
         @property
@@ -55,8 +54,6 @@ class _InstanceSurface:
         def _new_collector(self) -> EventCollector: ...
 
         def _get_fsm(self, instance_id: str) -> ManagedFSM: ...
-
-        def _get_workflow(self, instance_id: str) -> ManagedWorkflow: ...
 
         def _get_agent(self, instance_id: str) -> ManagedAgent: ...
 
@@ -85,19 +82,12 @@ class _InstanceSurface:
             self, api: API, conversation_id: str
         ) -> ConversationSnapshot | None: ...
 
-        # WorkflowsMixin (workflow.py)
-        def get_workflow_status(
-            self, instance_id: str, wf_instance_id: str
-        ) -> dict[str, Any]: ...
-
         # AgentsMixin (agent.py)
         def get_agent_status(self, instance_id: str) -> dict[str, Any]: ...
 
         def _check_agent_capacity(self) -> None: ...
 
         def executable_registry(self) -> ExecutableRegistry: ...
-
-        def library_executable(self, name: str) -> tuple[Any, ExecutableRegistry]: ...
 
         # LifecycleMixin (lifecycle.py)
         def _register_instance(

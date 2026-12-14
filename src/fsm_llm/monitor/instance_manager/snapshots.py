@@ -3,7 +3,7 @@
 ``snapshot_from_api`` (one conversation of one ``API`` as a ``ConversationSnapshot``,
 fail-closed on internal keys) and ``SnapshotsMixin``: the queries over the attached API
 and every managed FSM, the cache of ended conversations, and the unified activity list of
-FSM conversations, agents and workflow runs.
+FSM conversations and agents.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from ..definitions import (
     model_to_dict,
     normalize_message_history,
 )
-from .managed import ManagedAgent, ManagedFSM, ManagedWorkflow
+from .managed import ManagedAgent, ManagedFSM
 from .surface import _InstanceSurface
 
 
@@ -231,7 +231,7 @@ class SnapshotsMixin(_InstanceSurface):
     def get_all_activity_snapshots(
         self, include_ended: bool = True
     ) -> list[ActivityItem]:
-        """Get a unified list of all activity: FSM conversations, agent tasks, workflow instances."""
+        """Get a unified list of all activity: FSM conversations and agent tasks."""
         items: list[ActivityItem] = []
 
         # FSM conversations
@@ -283,41 +283,6 @@ class SnapshotsMixin(_InstanceSurface):
                     is_terminal=inst.status in TERMINAL_STATUSES,
                 )
             )
-
-        # Workflow instances
-        with self._lock:
-            workflows = [
-                (wf_inst_id, wf_inst)
-                for wf_inst_id, wf_inst in self._instances.items()
-                if isinstance(wf_inst, ManagedWorkflow)
-            ]
-        for wf_inst_id, wf_inst in workflows:
-            with self._lock:
-                run_ids = list(wf_inst.run_ids)
-                active = set(wf_inst.active_instance_ids)
-            for wf_id in run_ids:
-                if not include_ended and wf_id not in active:
-                    continue
-                try:
-                    wf_status = self.get_workflow_status(wf_inst_id, wf_id)
-                    raw_status = wf_status.get("status", "unknown")
-                    normalized_status = raw_status.lower()
-                    items.append(
-                        ActivityItem(
-                            item_id=wf_id,
-                            item_type="workflow_instance",
-                            instance_id=wf_inst_id,
-                            label=wf_inst.label,
-                            status=normalized_status,
-                            current_step=wf_status.get("current_step", ""),
-                            detail=f"workflow {wf_id[:8]}",
-                            message_count=0,
-                            created_at=wf_inst.created_at,
-                            is_terminal=normalized_status in TERMINAL_STATUSES,
-                        )
-                    )
-                except Exception as e:
-                    logger.debug(f"Failed to get workflow activity for {wf_id}: {e}")
 
         return items
 

@@ -84,6 +84,14 @@ def _built(
     return session, llm
 
 
+def _put_claiming_callables(root, name: str) -> None:
+    """A saved workflow that claims a callable, which a model document may not."""
+    path = _put(root, "executables", name, "wf")
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["requires"]["callables"] = ["log"]
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+
 class SpyPort:
     """A save port that records every call and answers like the library or raises."""
 
@@ -127,7 +135,7 @@ class TestSaveIntoALibrary:
         reply = session.save("My Flow")
         assert reply.kind is ReplyKind.COMMAND, reply.text
         saved = _read(tmp_path, "executables", "my-flow")
-        assert saved["id"] == "my-flow" and adapter_label(saved) == "workflow"
+        assert saved["id"] == "my-flow" and adapter_label(saved) == "fsm"
         assert not (tmp_path / "fsms").exists()
         assert "Saved the workflow as 'my-flow'" in reply.text
 
@@ -201,10 +209,7 @@ class TestSaveIntoALibrary:
         assert _files(tmp_path) == []
 
     def test_a_workflow_with_a_callable_is_refused_at_origin_model(self, tmp_path):
-        shutil.copy(
-            ROOT / "src" / "fsm_llm" / "monitor" / "workflows" / "demo_linear.json",
-            _put(tmp_path, "executables", "demo-linear", "wf"),
-        )
+        _put_claiming_callables(tmp_path, "demo-linear")
         session = DesignSession(
             CountingLLM(), config=MetaBuilderConfig(model="m"), library_dir=tmp_path
         )
@@ -877,10 +882,7 @@ class TestErrorsRule:
         assert f"{errors} error" in session.save("x").text
 
     def test_a_workflow_with_errors_is_refused_too(self, tmp_path):
-        shutil.copy(
-            ROOT / "src" / "fsm_llm" / "monitor" / "workflows" / "demo_linear.json",
-            _put(tmp_path, "executables", "demo-linear", "wf"),
-        )
+        _put_claiming_callables(tmp_path, "demo-linear")
         session = DesignSession(
             CountingLLM(), config=MetaBuilderConfig(model="m"), library_dir=tmp_path
         )

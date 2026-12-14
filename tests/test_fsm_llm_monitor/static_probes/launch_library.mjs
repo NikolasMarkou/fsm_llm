@@ -3,7 +3,7 @@ import { el, serve, sleep, out } from './stub.mjs';
 import { state } from '../static/services/state.js';
 import * as launch from '../static/pages/launch.js';
 
-state.capabilities = { fsm: true, workflows: true, agents: true };
+state.capabilities = { fsm: true, agents: true };
 launch.setDeps({ showPage() {}, refreshInstances() {} });
 const HOSTILE = '<img src=x onerror=alert(1)>';
 let library, launchAnswer, validateAnswer, execAnswer, libDelay = 0;
@@ -14,7 +14,7 @@ serve(async (url, opts) => {
         posts.push({ url, body: JSON.parse(opts.body) });
         if (url === '/api/fsm/launch') return launchAnswer;
         if (url === '/api/fsm/validate') return validateAnswer;
-        if (url === '/api/workflow/launch' || url === '/api/agent/launch') return execAnswer;
+        if (url === '/api/agent/launch') return execAnswer;
         return { conversation_id: 'c1' };
     }
     return {};
@@ -87,11 +87,12 @@ validateAnswer = { is_valid: false, errors: Array.from({ length: 25 }, (_, i) =>
 await launch.validateLibraryFSM(vbtn);
 out_.validate_many = result.innerHTML;
 
-// Step 16.4: saved workflows and agents under the FSM rows, with one input box; Launch posts to the route of the kind.
+// Step 16.4: saved workflows and agents under the FSM rows. The server labels a workflow `fsm` and an agent preset
+// `pattern`; an agent has a task box and a Launch, a workflow is only validated.
 const exec = [
-    { name: 'flow', kind: 'workflow', valid: true, mtime: 1, description: 'Runs a flow' },
-    { name: 'helper', kind: 'agent', valid: true, mtime: 2, description: '' },
-    { name: HOSTILE, kind: 'agent', valid: false, mtime: 3, description: HOSTILE },
+    { name: 'flow', kind: 'fsm', valid: true, mtime: 1, description: 'Runs a flow' },
+    { name: 'helper', kind: 'pattern', valid: true, mtime: 2, description: '' },
+    { name: HOSTILE, kind: 'pattern', valid: false, mtime: 3, description: HOSTILE },
 ];
 library = { fsms: [{ name: 'greeter', states: 3, valid: true, mtime: 1, description: '' }], executables: exec };
 await launch.loadLibrary();
@@ -99,59 +100,45 @@ out_.exec_rows = box.innerHTML;
 library = { fsms: [], executables: [exec[0]] };
 await launch.loadLibrary();
 out_.exec_only = box.innerHTML;
+library = { fsms: [], executables: [exec[1]] };
+await launch.loadLibrary();
+out_.agent_only = box.innerHTML;
 library = { fsms: [], executables: [] };
 await launch.loadLibrary();
 out_.exec_none = box.innerHTML;
 
 // A row with no text name (an older or hostile server) is dropped, in both lists; nothing left is the empty line.
-library = { fsms: [{ states: 1 }, null], executables: [{ kind: 'agent' }, { name: 7, kind: 'agent' }, null] };
+library = { fsms: [{ states: 1 }, null], executables: [{ kind: 'pattern' }, { name: 7, kind: 'pattern' }, null] };
 await launch.loadLibrary();
 out_.nameless = box.innerHTML;
 
 const input = el('launch-library-input');
-const xbtn = (name, kind) => ({ disabled: false, textContent: 'Launch', dataset: { name, kind } });
+const xbtn = name => ({ disabled: false, textContent: 'Launch', dataset: { name } });
 const sent = () => posts.map(p => [p.url, p.body]);
 el('launch-fsm-model').value = 'm1';
 execAnswer = { instance_id: 'a1', label: 'helper' };
 // An agent needs a task: nothing is sent without one.
 posts.length = 0; input.value = '   ';
-const bare = xbtn('helper', 'agent');
+const bare = xbtn('helper');
 await launch.doLaunchLibraryExecutable(bare);
 out_.agent_no_task = { posts: posts.length, disabled: bare.disabled, status: result.innerHTML };
 // An agent launches by id with the task (data, as typed), no tools, and the model of the tab.
 input.value = '  plan <b>a</b> trip ';
-const agentBtn = xbtn('helper', 'agent');
+const agentBtn = xbtn('helper');
 const agentRun = launch.doLaunchLibraryExecutable(agentBtn);
 const agentDuring = agentBtn.disabled;
 await agentRun;
 out_.agent_launch = { posts: sent(), during: agentDuring, status: result.innerHTML };
 await sleep(560);
 out_.agent_launch.end = [agentBtn.disabled, agentBtn.textContent];
-// A workflow launches by library name with its inputs as a JSON object; empty inputs are an empty object.
-posts.length = 0; input.value = '{"text": "hi"}';
-await launch.doLaunchLibraryExecutable(xbtn('flow', 'workflow'));
-await sleep(560);
-out_.workflow_launch = sent();
-posts.length = 0; input.value = '';
-await launch.doLaunchLibraryExecutable(xbtn('flow', 'workflow'));
-await sleep(560);
-out_.workflow_empty = sent();
-// Inputs that are not a JSON object send nothing.
-out_.workflow_bad = [];
-for (const text of ['not json', '[1, 2]', '"text"', 'null']) {
-    posts.length = 0; input.value = text;
-    await launch.doLaunchLibraryExecutable(xbtn('flow', 'workflow'));
-    out_.workflow_bad.push([text, posts.length, result.innerHTML]);
-}
-// A refused launch frees the button and says why; a button with no name or another kind sends nothing.
+// A refused launch frees the button and says why; a button with no name sends nothing.
 posts.length = 0; input.value = 'task';
 execAnswer = { fail: 'no library executable named <u>x</u>', status: 404 };
-const failBtn = xbtn('helper', 'agent');
+const failBtn = xbtn('helper');
 await launch.doLaunchLibraryExecutable(failBtn);
 out_.exec_refused = { posts: posts.length, disabled: failBtn.disabled, label: failBtn.textContent, status: result.innerHTML };
-posts.length = 0; input.value = '{}';                                       // a valid input for either kind
-await launch.doLaunchLibraryExecutable(xbtn('', 'agent'));
-await launch.doLaunchLibraryExecutable(xbtn('x', 'fsm'));
+posts.length = 0; input.value = 'task';
+await launch.doLaunchLibraryExecutable(xbtn(''));
 await launch.doLaunchLibraryExecutable({ disabled: false, textContent: 'Launch', dataset: {} });
 out_.exec_ignored = posts.length;
 // Validate sends the kind of a saved workflow or agent, and nothing but the name for an FSM.

@@ -6,7 +6,7 @@ A document from a file is untrusted text. The model is a scripted double (no net
 
 (a) loading each of the five corpus fixtures: version 1, source ``load``, editable, zero model calls;
 (b) an edit after a load starts from the decompiled spec, in a fence, with code's requirement line;
-(c) read-only documents (a hand-written example, the two monitor workflow presets, an oversize
+(c) read-only documents (a hand-written example, two hand-edited workflows, an oversize
     document): free-text edits are refused with the reason and NO model call, while show, check,
     versions, try and save-as-new still work;
 (d) every library failure (``bad_name``, ``not_found``, ``invalid``, ``unsafe_path``, ``io``), the kind
@@ -46,7 +46,6 @@ from .test_meta_fsm import _clean
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN = ROOT / "tests" / "fixtures" / "design"
-PRESETS = ROOT / "src" / "fsm_llm" / "monitor" / "workflows"
 EXAMPLES = ROOT / "examples" / "basic"
 CAP = MetaDefaults.REFINE_ARTIFACT_CHARS
 
@@ -184,9 +183,18 @@ def _put_1x(root: Path, name: str, kind: str) -> None:
 
 
 class TestA1xArtifact:
-    @pytest.mark.parametrize(
-        ("name", "kind"), [("wf", "workflow"), ("agent", "pattern")]
-    )
+    def test_a_workflow_of_the_removed_form_is_refused_with_the_command(self, tmp_path):
+        old = {**_doc("wf"), "body": {"initial_step_id": "a", "steps": {}}}
+        _put(tmp_path, "executables", "old", old)
+        session, llm = _open(tmp_path)
+
+        reply = session.load("old")
+
+        assert reply.kind is ReplyKind.REFUSED
+        assert "fsm-llm-validate --fsm" in reply.text and "--upgrade" in reply.text
+        assert _sent(llm) == 0
+
+    @pytest.mark.parametrize(("name", "kind"), [("agent", "pattern")])
     def test_the_command_is_said_when_it_is_loaded_and_when_it_is_resumed(
         self, tmp_path, name, kind
     ):
@@ -336,10 +344,12 @@ class TestEditAfterLoad:
 def _readonly_library(root: Path) -> Path:
     _library(root)
     shutil.copy(EXAMPLES / "story_time" / "fsm.json", root / "fsms" / "story.json")
-    shutil.copy(PRESETS / "demo_linear.json", root / "executables" / "demo-linear.json")
-    shutil.copy(
-        PRESETS / "demo_branching.json", root / "executables" / "demo-branching.json"
-    )
+    claims = _doc("wf")
+    claims["requires"]["callables"] = ["log"]
+    _put(root, "executables", "claims", claims)
+    budget = _doc("wf")
+    budget["body"]["fsm"]["states"]["classify"]["call"]["max_steps"] = 5
+    _put(root, "executables", "budget", budget)
     big = _doc("pizza")
     big["states"]["start"]["description"] = "x" * (CAP + 500)
     _put(root, "fsms", "big", big)
@@ -348,8 +358,8 @@ def _readonly_library(root: Path) -> Path:
 
 READ_ONLY = [
     ("story", "classification_extractions"),
-    ("demo-linear", "callables"),
-    ("demo-branching", "callables"),
+    ("claims", "callables"),
+    ("budget", "max_steps"),
     ("big", "cut its tail"),
 ]
 
@@ -415,7 +425,7 @@ class TestReadOnly:
         self, tmp_path
     ):
         session, _ = _open(_readonly_library(tmp_path))
-        session.load("demo-linear")
+        session.load("claims")
         reply = session.save("demo-copy", allow_invalid=True)
         assert reply.kind is ReplyKind.REFUSED
         assert "(invalid)" in reply.text
@@ -796,8 +806,8 @@ class TestLibraryEntries:
             rows["story"]["editable"] is False
             and "classification_extractions" in rows["story"]["editable_reason"]
         )
-        assert rows["demo-linear"]["editable"] is False
-        assert "callables" in rows["demo-linear"]["editable_reason"]
+        assert rows["claims"]["editable"] is False
+        assert "callables" in rows["claims"]["editable_reason"]
         assert rows["big"]["editable"] is False and rows["pizza"]["editable"] is True
 
     def test_it_skips_what_cannot_be_opened(self, tmp_path):

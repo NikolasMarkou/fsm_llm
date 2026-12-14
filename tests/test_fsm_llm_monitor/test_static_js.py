@@ -206,10 +206,6 @@ class TestChatAndTargets:
             "disabled": False,
         }
 
-    def test_send_event_targets_are_the_runs_that_can_take_one(self, probe):
-        options = probe("send_targets")["options"]
-        assert options == [["", False], ["live-1", True], ["wait-1", False]]
-
     def test_an_activity_row_opens_its_conversation_once(self):
         app = (_STATIC / "app.js").read_text(encoding="utf-8")
         block = app.split("'activity-row-click'")[1].split("// Control Center")[0]
@@ -240,14 +236,14 @@ class TestDashboard:
 class TestLaunchModal:
     def test_the_button_stays_disabled_until_the_modal_closes(self, probe):
         out = probe("launch_modal")
-        for name, posts in (("agent", 1), ("fsm", 2), ("workflow", 1)):
+        for name, posts in (("agent", 1), ("fsm", 2)):
             assert out[f"{name}_ok"]["returned"] is True
             assert out[f"{name}_ok"]["window"] == [True, posts]
             assert out[f"{name}_ok"]["end"][0] is False
 
     def test_a_refused_launch_re_enables_the_button_at_once(self, probe):
         out = probe("launch_modal")
-        for name in ("agent", "fsm", "workflow"):
+        for name in ("agent", "fsm"):
             assert out[f"{name}_failed"]["returned"] is False
 
     def test_the_launch_body_carries_the_selected_executable_id(self, probe):
@@ -1138,7 +1134,7 @@ class TestBuilderDesignWorkspace:
 
     def test_hostile_text_in_cards_and_reports_stays_text(self, probe):
         out = probe("builder_design")
-        for key in ("cards", "cardsWorkflow", "cardsAgent", "report"):
+        for key in ("cards", "cardsAgent", "report"):
             assert "<img" not in out[key] and "&lt;img" in out[key], key
         assert out["cardsEmpty"] == ""  # no states: no card section
 
@@ -1452,7 +1448,7 @@ class TestLaunchFlows:
             1,
         )
 
-    @pytest.mark.parametrize("name", ["fsm", "workflow", "agent"])
+    @pytest.mark.parametrize("name", ["fsm", "agent"])
     def test_a_close_in_the_window_cancels_the_navigation(self, probe, name):
         out = probe("stale_state")
         assert out[f"{name}_stays_open"]["pages"] == ["control"]
@@ -1469,11 +1465,11 @@ class TestLaunchFlows:
 
     def test_a_failed_capabilities_fetch_blocks_nothing_and_is_shown_once(self, probe):
         out = probe("stale_state")["capabilities"]
-        assert out["defaults"] == {"fsm": True, "workflows": True, "agents": True}
+        assert out["defaults"] == {"fsm": True, "agents": True}
         assert out["kept"] == out["defaults"]
         assert out["toasts"] == 1
-        assert out["workflow_posts"] == 1
-        assert "not installed" not in out["workflow_status"]
+        assert out["agent_posts"] == 1
+        assert "not installed" not in out["agent_status"]
 
     def test_the_tool_template_options_are_built_with_textcontent(self, probe):
         out = probe("stale_state")["tool_templates"]
@@ -1641,37 +1637,6 @@ class TestEventLogLoadMore:
         assert "innerHTML +=" not in text
 
 
-class TestControlDrawerStepDataAndDetails:
-    """Step data whole or a labelled raw cut, the details state across a repaint."""
-
-    def test_a_small_step_data_is_shown_whole_and_parses(self, probe):
-        out = probe("stale_state")["step_data_small"]
-        assert out["length"] > 300  # no 300 character cut
-        assert out["whole"] is True and out["parses"] is True and out["note"] is False
-
-    def test_the_cap_is_inclusive_and_one_more_character_is_the_labelled_cut(
-        self, probe
-    ):
-        out = probe("stale_state")["step_data_edge"]
-        assert out["edge"] == 20000
-        assert out["at_cap_whole"] is True and out["over_cut"] is True
-
-    def test_a_huge_step_data_is_a_labelled_escaped_raw_cut_never_json(self, probe):
-        out = probe("stale_state")["step_data_huge"]
-        assert out["label"] is True and out["count"] is True and out["shown"] is True
-        assert out["in_json_view"] is False  # the cut text is never presented as JSON
-        assert out["raw_tags"] is False and out["escaped"] is True
-
-    def test_an_opened_details_survives_a_repaint_and_a_closed_one_stays_closed(
-        self, probe
-    ):
-        out = probe("stale_state")["details_state"]
-        assert out["count"] == 1 and out["repainted"] is True
-        assert out["closed_before"] == [False] and out["closed_after"] == [False]
-        assert out["opened_after"] == [True] and out["unchanged"] == [True]
-        assert out["same"] is True
-
-
 class TestBuilderStartInputAndStatusTiming:
     """The input waits for the start reply, an edit with no states hides the graph."""
 
@@ -1763,8 +1728,8 @@ class TestSmallUiFixes:
                 total += int(repeat) if repeat else 1
             return total
 
-        assert cards == 6 and tracks(template) == cards
-        # the two breakpoint rules are unchanged: 3 columns hold six cards in two rows, 2 columns the hero apart
+        assert cards == 5 and tracks(template) == cards
+        # the two breakpoint rules are unchanged: 3 columns hold five cards in two rows, 2 columns the hero apart
         assert (
             "@media (max-width: 1200px) {\n    .metrics-row { grid-template-columns: repeat(3, 1fr); }"
             in css
@@ -1775,22 +1740,16 @@ class TestSmallUiFixes:
 class TestVisualizerEmptyOption:
     """The empty option clears the view and a late reply cannot undo it."""
 
-    def test_the_empty_workflow_option_clears_the_svg_info_and_table(self, probe):
-        out = probe("stale_state")["viz_empty_workflow"]
+    def test_the_empty_agent_option_clears_the_svg_info_and_table(self, probe):
+        out = probe("stale_state")["viz_empty_agent"]
         assert out["drawn"] is True and out["drew"] is True and out["cleared"] is None
         assert out["svg"] == "" and out["rows"] == ""
         # The tab has the layout of the FSM tab: an empty view shows the hint over the graph and hides the
-        # details panel (the info panel used to carry the words; the markup it pinned is gone with it).
+        # details panel.
         assert out["info"] == "" and out["source_after_clear"] == ""
-        assert out["hint"] == "Select a workflow to visualize"
+        assert out["hint"] == "Select an agent type to visualize"
         assert out["hint_display"] == ""
         assert out["details_after_draw"] == "" and out["details_after_clear"] == "none"
-
-    def test_the_agent_twin_clears_too(self, probe):
-        out = probe("stale_state")["viz_empty_agent"]
-        assert out["drew"] is True and out["svg"] == "" and out["rows"] == ""
-        assert out["info"] == "" and out["details"] == "none"
-        assert out["hint"] == "Select an agent type to visualize"
 
     def test_a_reply_that_lands_after_the_clear_paints_nothing(self, probe):
         out = probe("stale_state")["viz_late_after_clear"]
@@ -1803,11 +1762,8 @@ class TestVisualizerEmptyOption:
     def test_the_empty_info_texts_are_the_words_of_the_template(self):
         html = (_STATIC.parent / "templates" / "index.html").read_text(encoding="utf-8")
         text = (_STATIC / "pages" / "visualizer.js").read_text(encoding="utf-8")
-        for words in (
-            "Select an agent type to visualize",
-            "Select a workflow to visualize",
-        ):
-            assert words in html and words in text
+        words = "Select an agent type to visualize"
+        assert words in html and words in text
 
 
 class TestLogsClearCursor:
@@ -1850,7 +1806,7 @@ class TestLaunchAndVisualizerNotes:
         out = probe("stale_state")["launch_newer_owns_button"]
         assert out["posts"] == 2 and out["before"] is True
         assert out["afterA"] == {"disabled": True, "text": "Launching..."}
-        assert out["afterB"] == {"disabled": False, "text": "Launch Workflow"}
+        assert out["afterB"] == {"disabled": False, "text": "Launch Agent"}
 
     def test_a_superseded_visualizer_failure_shows_no_toast(self, probe):
         out = probe("stale_state")["viz_late_failure"]
@@ -2278,16 +2234,12 @@ class TestInstanceList:
     def test_a_count_change_alone_refreshes_the_grid_and_the_table(self, probe):
         out = probe("instance_list")
         assert out["counts_before"] == {
-            "grid": ["0 conversations", "0 active"],
-            "table": ["0 convs", "0 active"],
+            "grid": ["0 conversations"],
+            "table": ["0 convs"],
         }
         assert out["conversation_count_change"] == {
-            "grid": ["3 conversations", "0 active"],
-            "table": ["3 convs", "0 active"],
-        }
-        assert out["active_workflows_change"] == {
-            "grid": ["3 conversations", "2 active"],
-            "table": ["3 convs", "2 active"],
+            "grid": ["3 conversations"],
+            "table": ["3 convs"],
         }
 
     def test_an_attached_api_conversation_row_has_an_action_and_others_keep_theirs(
@@ -2316,8 +2268,8 @@ class TestInstanceList:
 
     def test_the_websocket_gate_passes_a_count_change(self, probe):
         out = probe("instance_list")["ws_gate"]
-        # first list, the same list again (gated), a count change, a new instance, its count change
-        assert out == {"paints": [1, 1, 2, 4], "count": 2}
+        # first list, the same list again (gated), a count change
+        assert out == {"paints": [1, 1, 2], "count": 3}
 
     def test_a_finished_agent_drawer_has_the_tool_call_fallback_and_no_trace_block(
         self, probe
@@ -2482,19 +2434,16 @@ _NOT_VALID_NOTE = (
 class TestBuilderSpecOnlyLabels:
     """Plan 276ef57a step 8: a workflow or agent artifact is a spec, and Launch says so (from the server's flag)."""
 
-    def test_a_workflow_is_labelled_disabled_and_says_nothing_about_python(self, probe):
+    def test_a_workflow_is_labelled_has_no_launch_and_says_nothing_about_python(
+        self, probe
+    ):
         out = probe("builder_library")["workflow"]
         assert out["specShown"] == "block"
         assert out["spec"].startswith(_NOT_VALID_NOTE)
-        assert out["launchDisabled"] is True
-        assert out["title"] == _NOT_VALID_NOTE
-        assert out["describedby"] == "builder-spec-note"
+        assert out["launchShown"] == "none"
         assert out["panel"] == "none"  # no save for a spec
         assert out["launchNote"] == ""
-        assert (
-            "not valid yet" in out["status"]
-        )  # the click on the disabled path says it too
-        for text in (out["spec"], out["title"], out["status"], out["launchNote"]):
+        for text in (out["spec"], out["launchNote"]):
             assert "Python" not in text and "DSL" not in text
 
     def test_an_agent_is_labelled_and_launch_says_what_it_starts(self, probe):
@@ -2607,11 +2556,8 @@ class TestBuilderSavesAWorkflowOrAnAgent:
         out = probe("builder_library")
         for key in ("doc_workflow", "doc_agent"):
             assert out[key]["spec"] == "none", key
-        assert 'Steps</span><span class="val">2<' in out["doc_workflow"]["summary"]
-        assert (
-            'Initial Step</span><span class="val">think<'
-            in out["doc_workflow"]["summary"]
-        )
+        # a workflow's graph is not drawn or counted; an agent names its base
+        assert "Steps" not in out["doc_workflow"]["summary"]
         assert (
             'Base</span><span class="val">plan_execute<' in out["doc_agent"]["summary"]
         )
@@ -2631,7 +2577,7 @@ class TestBuilderSavesAWorkflowOrAnAgent:
         save = out["doc_workflow_save"]
         assert save["posts"] == 1
         assert save["body"]["kind"] == "workflow" and save["body"]["overwrite"] is False
-        assert save["body"]["document"]["body"]["initial_step_id"] == "think"
+        assert save["body"]["document"]["body"]["fsm"]["initial_state"] == "think"
         assert "fsm_json" not in save["body"]
         assert "Saved as flow (executables/flow.json)." in save["status"]
         assert "Launch it from the Launch dialog (Library)." in save["status"]
@@ -2646,16 +2592,23 @@ class TestBuilderSavesAWorkflowOrAnAgent:
         note = (
             "Save it to the library, then launch it from the Launch dialog (Library)."
         )
-        for key in ("doc_workflow", "doc_agent"):
-            assert out[key]["launchDisabled"] is True, key
-            assert out[key]["title"] == out[key]["launchNote"] == note, key
-        assert note in out["doc_workflow_click"]
+        agent = out["doc_agent"]
+        assert agent["launchDisabled"] is True
+        assert agent["title"] == agent["launchNote"] == note
         click = out["doc_agent_click"]
         assert (
             note in click["status"]
             and click["form"] == "none"
             and click["launches"] == 0
         )
+
+    def test_a_runnable_workflow_has_no_launch_and_names_the_command(self, probe):
+        workflow = probe("builder_library")["doc_workflow"]
+        assert workflow["launchShown"] == "none"
+        assert workflow["launchNote"] == (
+            "Save it to the library, then run it with fsm-llm-run NAME --library DIR."
+        )
+        assert workflow["noteShown"] == "block"
 
     def test_a_spec_and_an_fsm_are_unchanged(self, probe):
         out = probe("builder_library")
@@ -2670,19 +2623,24 @@ class TestBuilderSavesAWorkflowOrAnAgent:
 class TestLaunchLibraryExecutables:
     """Plan 276ef57a step 16.4: the saved workflows and agents under the FSM rows of the Library list."""
 
-    def test_rows_carry_the_kind_an_input_box_and_both_buttons(self, probe):
+    def test_rows_carry_the_kind_and_only_an_agent_can_launch(self, probe):
         html = probe("launch_library")["exec_rows"]
         assert html.count('id="launch-library-input"') == 1
         assert "Workflows and agents" in html
-        flow = html.split('<div class="library-row"')[2]
+        flow, helper = html.split('<div class="library-row"')[2:4]
         assert ">flow</span>" in flow and ">workflow</span>" in flow
-        assert (
-            'data-action="launch-library-executable" data-name="flow" data-kind="workflow">Launch<'
-            in flow
-        )
+        assert "launch-library-executable" not in flow
         assert (
             'data-action="validate-library-fsm" data-name="flow" data-kind="workflow">Validate<'
             in flow
+        )
+        assert ">agent</span>" in helper
+        assert 'data-action="launch-library-executable" data-name="helper">Launch<' in (
+            helper
+        )
+        assert (
+            'data-action="validate-library-fsm" data-name="helper" data-kind="agent">Validate<'
+            in helper
         )
         assert 'data-name="greeter">Launch<' in html  # the FSM row is as before
 
@@ -2697,11 +2655,12 @@ class TestLaunchLibraryExecutables:
 
     def test_only_executables_is_not_empty_and_nothing_at_all_is(self, probe):
         out = probe("launch_library")
-        assert "launch-library-executable" in out["exec_only"]
-        assert (
-            "library-row" in out["exec_only"]
-            and "Library is empty" not in out["exec_only"]
-        )
+        only = out["exec_only"]  # a workflow alone: no task box, no Launch
+        assert "library-row" in only and "Library is empty" not in only
+        assert "launch-library-executable" not in only
+        assert "launch-library-input" not in only
+        assert "launch-library-executable" in out["agent_only"]
+        assert "launch-library-input" in out["agent_only"]
         assert "Library is empty" in out["exec_none"]
 
     def test_a_row_with_no_text_name_is_dropped(self, probe):
@@ -2730,24 +2689,6 @@ class TestLaunchLibraryExecutables:
         ]
         assert launch["during"] is True and launch["end"] == [False, "Launch"]
         assert "Launched: helper" in launch["status"]
-
-    def test_a_workflow_launches_by_name_with_its_inputs_as_an_object(self, probe):
-        out = probe("launch_library")
-        assert out["workflow_launch"] == [
-            [
-                "/api/workflow/launch",
-                {
-                    "library_name": "flow",
-                    "initial_context": {"text": "hi"},
-                    "label": "flow",
-                    "model": "m1",
-                },
-            ]
-        ]
-        assert out["workflow_empty"][0][1]["initial_context"] == {}
-        for text, posts, status in out["workflow_bad"]:
-            assert posts == 0, text
-            assert "inputs are a JSON object" in status, text
 
     def test_a_refused_launch_frees_the_button_and_a_bad_button_sends_nothing(
         self, probe
@@ -2997,19 +2938,19 @@ class TestPagesRoundA:
         out = probe("control_page")
         assert out["a_before"] == {
             "all": "All (2)",
-            "fsm": "FSMs (1)",
+            "fsm": "FSMs (2)",
             "agent": "Agents (0)",
         }
         # an agent is launched while the FSM filter is on: the rows stand, the counts move
         assert out["a_after_launch"] == {
             "all": "All (3)",
-            "fsm": "FSMs (1)",
+            "fsm": "FSMs (2)",
             "agent": "Agents (1)",
             "rows_unchanged": True,
         }
         assert out["a_after_destroy"] == {
             "all": "All (1)",
-            "workflow": "Workflows (0)",
+            "fsm": "FSMs (1)",
             "agent": "Agents (0)",
         }
 
@@ -3102,16 +3043,6 @@ class TestPagesRoundB:
         assert out["threw"] is None
         assert self._cells(out["summary"])["Name"] == "Hand"
         assert "Edited JSON applied" in out["status"]
-
-    def test_a_steps_value_that_is_no_table_is_left_out_of_the_workflow_summary(
-        self, probe
-    ):
-        out = probe("builder_shapes")
-        for key in ("wfString", "wfArray", "wfNull"):
-            assert out[key]["threw"] is None
-            assert "Steps" not in self._cells(out[key]["summary"])
-        assert self._cells(out["wfOk"]["summary"])["Steps"] == "2"
-        assert self._cells(out["wfString"]["summary"])["Initial Step"] == "s1"
 
     def test_agent_tools_that_are_no_list_or_hold_a_null_never_throw(self, probe):
         out = probe("builder_shapes")

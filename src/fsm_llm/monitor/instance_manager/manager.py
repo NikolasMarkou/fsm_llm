@@ -3,7 +3,7 @@
 The class holds the constructor, the properties and ``attach_*`` calls, the loguru sink,
 ``close``, the instance queries, the metrics and usage, the typed getters and the two
 event recorders. Every other method is in one mixin of this package (``snapshots``,
-``fsm``, ``workflow``, ``agent``, ``lifecycle``).
+``fsm``, ``agent``, ``lifecycle``).
 """
 
 from __future__ import annotations
@@ -41,12 +41,10 @@ from .managed import (
     ManagedAgent,
     ManagedFSM,
     ManagedInstance,
-    ManagedWorkflow,
     api_usage,
     catalog_usage,
 )
 from .snapshots import SnapshotsMixin
-from .workflow import WorkflowsMixin
 
 _T = TypeVar("_T")
 
@@ -54,13 +52,12 @@ _T = TypeVar("_T")
 class InstanceManager(
     SnapshotsMixin,
     FsmMixin,
-    WorkflowsMixin,
     AgentsMixin,
     LifecycleMixin,
 ):
-    """Manages multiple FSM, workflow, and agent instances.
+    """Manages multiple FSM and agent instances.
 
-    Provides launch, control, and query interfaces for all three instance types,
+    Provides launch, control, and query interfaces for both instance types,
     with per-instance event collection and a global aggregated view.
     """
 
@@ -108,7 +105,6 @@ class InstanceManager(
         self._executables_attached = (
             False  # True: `attach_executables` gave it, never dropped
         )
-        self._workflow_registry: ExecutableRegistry | None = None
         self._agent_rows: list[dict[str, Any]] | None = None
 
         # Custom dashboard configuration from MonitorBuilder
@@ -407,7 +403,6 @@ class InstanceManager(
         (names only: never a model id, a URL or a variable name)."""
         caps: dict[str, Any] = {
             "fsm": True,
-            "workflows": True,
             "agents": True,
             "agent_types": [r["id"] for r in self.agent_types() if r["launchable"]],
         }
@@ -441,11 +436,6 @@ class InstanceManager(
                 1
                 for inst in self._instances.values()
                 if isinstance(inst, ManagedAgent) and inst.status == "running"
-            )
-            metrics.active_workflows = sum(
-                1
-                for inst in self._instances.values()
-                if isinstance(inst, ManagedWorkflow) and inst.status == "running"
             )
         metrics.usage = self._usage_total()
         return metrics
@@ -503,9 +493,6 @@ class InstanceManager(
 
     def _get_fsm(self, instance_id: str) -> ManagedFSM:
         return self._get_typed(instance_id, ManagedFSM, "an FSM")
-
-    def _get_workflow(self, instance_id: str) -> ManagedWorkflow:
-        return self._get_typed(instance_id, ManagedWorkflow, "a workflow")
 
     def _get_agent(self, instance_id: str) -> ManagedAgent:
         return self._get_typed(instance_id, ManagedAgent, "an agent")

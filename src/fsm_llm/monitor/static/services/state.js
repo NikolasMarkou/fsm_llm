@@ -11,7 +11,7 @@ export const state = {
     agentTypes: null,
     wsRetryDelay: 3000,
     // Advisory: permissive until /api/capabilities answers; the server refuses with a 400 text.
-    capabilities: { fsm: true, workflows: true, agents: true },
+    capabilities: { fsm: true, agents: true },
     instances: [],
     selectedConvId: null,
     selectedConvInstanceId: null,

@@ -1,5 +1,4 @@
-"""Routes: FSM visualization, FSM presets, the agent preview graphs and the workflow
-pattern flows (``flows.json``)."""
+"""Routes: FSM visualization, FSM presets and the agent preview graphs."""
 
 from __future__ import annotations
 
@@ -18,7 +17,7 @@ from fsm_llm.logging import logger
 from ..constants import VIZ_EDGE_LABEL_CHARS
 from ..definitions import FSMSnapshot, RoleInfo, StateInfo, TransitionInfo
 from ..instance_manager import find_examples_dir, load_preset_json, read_json_file
-from .application import app, get_flows, get_manager
+from .application import app, get_manager
 from .support import _json_body
 
 # Preset cache: (result, timestamp). Presets rarely change; avoid re-scanning disk.
@@ -307,7 +306,7 @@ async def api_preset_fsm(preset_id: str) -> dict[str, Any]:
     return _read_preset_json(preset_id)
 
 
-# --- REST API: Pattern Visualization (agents by executable id, workflows from flows.json) ---
+# --- REST API: Pattern Visualization (agents by executable id) ---
 
 
 @app.get("/api/agent/visualize")
@@ -320,22 +319,3 @@ async def api_agent_visualize(agent_type: str = "react") -> dict[str, Any]:
     if preview is None:
         raise HTTPException(status_code=404, detail="no preview for this agent type")
     return _fsm_viz_or_400(preview)
-
-
-@app.get("/api/workflow/visualize")
-async def api_workflow_visualize(
-    workflow_id: str = "order_processing",
-) -> dict[str, Any]:
-    """Return visualization data for a workflow pattern."""
-    flow = get_flows().get("workflows", {}).get(workflow_id)
-    if flow is None:
-        raise HTTPException(status_code=404, detail="unknown workflow")
-    return {
-        "info": {
-            "name": flow["name"],
-            "description": flow["description"],
-            "step_count": len(flow["nodes"]),
-        },
-        "nodes": flow["nodes"],
-        "edges": flow["edges"],
-    }

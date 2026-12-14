@@ -21,12 +21,11 @@ serve(async (url, opts) => {
     urls.push(url);
     if (url === '/api/agent/types') return { agent_types: rows };
     if (url === '/api/presets') return { fsm: [] };
-    if (url === '/api/workflow/presets') return { workflows: [] };
-    if (url === '/api/capabilities') return { fsm: true, workflows: true, agents: true };
+    if (url === '/api/capabilities') return { fsm: true, agents: true };
     if (opts?.method === 'POST') { posts.push(JSON.parse(opts.body)); return { instance_id: 'x', label: 'L' }; }
     return { fsm: { name: 'N', state_count: 1 }, nodes: [], edges: [] };
 });
-state.capabilities = { fsm: true, workflows: true, agents: true };
+state.capabilities = { fsm: true, agents: true };
 launch.setDeps({ showPage() {}, refreshInstances() {} });
 
 const shape = sel => (sel.children || []).map(c => (c.children

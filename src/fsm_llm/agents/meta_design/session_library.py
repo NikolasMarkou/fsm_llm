@@ -71,14 +71,28 @@ MAX_LIBRARY_ENTRIES = 100
 MAX_ADOPT_CHARS = MAX_FSM_BYTES  # what the library itself will store and read back
 ADOPT_CHANGE = "Edited by hand."
 _REASON_CHARS = 300
-# the envelope kinds a design session edits, as the session's kind
-_EXECUTABLE_KINDS = {"workflow": "workflow", "pattern": "agent"}
+# the envelope labels a design session may edit, as the session's kind
+_EXECUTABLE_KINDS = {"fsm": "workflow", "pattern": "agent"}
 _NOT_FOUND = "not_found"
+_OLD_WORKFLOW = (
+    "that is a workflow of the removed form: convert it with "
+    "fsm-llm-validate --fsm <file> --upgrade"
+)
 
 
 def _executable_kind(document: dict[str, Any]) -> str | None:
-    """The session kind of an executable envelope, ``None`` for any other kind of document."""
-    return _EXECUTABLE_KINDS.get(adapter_label(document) or "")
+    """The session kind of an executable envelope, ``None`` for any other kind of document: a
+    workflow is a graph body that holds a ``call`` state, an agent a ``pattern``."""
+    kind = _EXECUTABLE_KINDS.get(adapter_label(document) or "")
+    if kind != "workflow":
+        return kind
+    body = document.get("body")
+    fsm = body.get("fsm") if isinstance(body, dict) else None
+    states = fsm.get("states") if isinstance(fsm, dict) else None
+    if not isinstance(states, dict):
+        return None
+    calls = any(isinstance(s, dict) and s.get("call") for s in states.values())
+    return kind if calls else None
 
 
 def _document_kind(document: dict[str, Any]) -> str | None:
@@ -143,7 +157,9 @@ def find_saved(root: str | Path, name: str, kind: str | None = None) -> SavedDoc
                 problems.append(
                     (
                         "invalid",
-                        "that executable is not a workflow or an agent; "
+                        _OLD_WORKFLOW
+                        if adapter_label(document) == "workflow"
+                        else "that executable is not a workflow or an agent; "
                         "a design session edits an FSM, a workflow or an agent",
                     )
                 )
@@ -314,6 +330,8 @@ class LibraryMixin(_SessionSurface):
                 else load_executable_doc(root, name)
             )
         except LibraryError:
+            return None
+        if kind != "fsm" and _executable_kind(document) != kind:
             return None
         read = decompile(kind, document, registry=self._registry, roles=self._roles)
         return {

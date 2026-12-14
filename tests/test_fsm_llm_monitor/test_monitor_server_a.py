@@ -1,9 +1,8 @@
 """Plan bae35b90 step 8: monitor server A (audit claims, each a row that fails on the parent).
 
 (a) an agent is not marked failed while its thread is being started, and a failed start leaves no
-ghost instance; (b) a teardown on a closed loop does not abort ``close()`` and a failure inside
-``engine.close()`` is logged; (c) ``definition_json`` beside ``preset_id`` is refused, as beside
-``library_name``; (d) ``attach_library`` alone serves ``<library>/executables``.
+ghost instance; (b) one instance's teardown error does not abort ``close()``; (c)
+``attach_library`` alone serves ``<library>/executables``.
 
 Doubles only: no model, no network, no real thread of an agent.
 """
@@ -12,21 +11,16 @@ from __future__ import annotations
 
 import json
 import threading
-from concurrent.futures import Future
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from fsm_llm.agents.meta_builders.executables import compile_workflow
-from fsm_llm.core.fsm_library import LibraryError
+from fsm_llm.agents.meta_builders.executables import compile_agent
+from fsm_llm.engine.executables import ExecutableNotFoundError
 from fsm_llm.monitor.definitions import StubToolConfig
 from fsm_llm.monitor.instance_manager import agent as agent_mod
-from fsm_llm.monitor.instance_manager import lifecycle as lifecycle_mod
-from fsm_llm.monitor.instance_manager.managed import ManagedWorkflow
-from fsm_llm.monitor.server import app, configure
 from tests.test_fsm_llm_monitor.support import QuickAgent, _manager
 
 pytestmark = pytest.mark.usefixtures("reset_app")
@@ -106,43 +100,7 @@ class TestAgentLaunchRace:
         assert mgr._collectors == {}
 
 
-class _ClosedLoop:
-    """``is_closed()`` is False at the check, the loop is gone at the call."""
-
-    def is_closed(self) -> bool:
-        return False
-
-    def call_soon_threadsafe(self, *_a, **_k) -> None:
-        raise RuntimeError("Event loop is closed")
-
-
-class _Engine:
-    def __init__(self) -> None:
-        self.closed = 0
-
-    async def close(self) -> None:
-        self.closed += 1
-
-
-def _workflow_instance(mgr, loop: Any, engine: Any) -> ManagedWorkflow:
-    managed = ManagedWorkflow(
-        instance_id="wf-" + str(id(engine)), label="w", source="s"
-    )
-    managed.engine, managed.loop = engine, loop
-    with mgr._lock:
-        mgr._instances[managed.instance_id] = managed
-    return managed
-
-
-class TestTeardownOnAClosedLoop:
-    def test_close_survives_a_loop_that_closed_after_the_check(self):
-        mgr = _manager()
-        _workflow_instance(mgr, _ClosedLoop(), _Engine())
-        agent = _launch(mgr)
-        agent.thread.join(10)
-        mgr.close()  # parent: RuntimeError from run_coroutine_threadsafe
-        assert mgr.closed
-
+class TestTeardownErrors:
     def test_a_teardown_error_does_not_stop_the_other_instances(self, monkeypatch):
         mgr = _manager()
         first = _launch(mgr)
@@ -161,72 +119,24 @@ class TestTeardownOnAClosedLoop:
         assert set(calls) == {first.instance_id, second.instance_id}
         assert second.cancel_event.is_set()
 
-    def test_an_exception_inside_engine_close_is_logged(self, monkeypatch):
-        seen: list[str] = []
-        monkeypatch.setattr(
-            lifecycle_mod.logger, "warning", lambda msg, *a, **k: seen.append(str(msg))
-        )
-        future: Future[Any] = Future()
-
-        def fake_threadsafe(coro, loop):
-            coro.close()
-            return future
-
-        monkeypatch.setattr(
-            lifecycle_mod.asyncio, "run_coroutine_threadsafe", fake_threadsafe
-        )
-        mgr = _manager()
-        managed = _workflow_instance(mgr, _ClosedLoop(), _Engine())
-        mgr._teardown(managed, join_agent=False)
-        future.set_exception(ValueError("engine close failed"))
-        assert any("engine close failed" in line for line in seen)
-
-
-class TestDefinitionJsonBesidePreset:
-    def test_the_manager_refuses_it(self):
-        mgr = _manager()
-        with pytest.raises(ValueError, match="preset_id or definition_json"):
-            mgr.launch_workflow(
-                preset_id="demo_linear", definition_json={"workflow_id": "x"}
-            )
-        assert mgr.list_instances() == []
-
-    def test_definition_json_alone_keeps_its_own_message(self):
-        with pytest.raises(ValueError, match="Custom workflow JSON is not supported"):
-            _manager().launch_workflow(definition_json={"workflow_id": "x"})
-
-    def test_the_route_answers_400(self):
-        configure(manager=_manager())
-        client = TestClient(app)
-        resp = client.post(
-            "/api/workflow/launch",
-            json={"preset_id": "demo_linear", "definition_json": {"workflow_id": "x"}},
-        )
-        assert resp.status_code == 400
-
 
 class TestAttachLibraryAloneServesItsExecutables:
     def _saved(self, lib: Path) -> str:
-        doc = compile_workflow(
-            "Flow",
-            "analyse the text",
-            [{"id": "think", "run": "reasoning.analytical", "reads": "input"}],
-            {"reasoning.analytical": "problem_statement"},
-        )
+        doc = compile_agent("Helper", "plans a task", "plan_execute", "{request}", {})
         target = lib / "executables"
         target.mkdir(parents=True)
-        (target / "flow.json").write_text(
-            json.dumps({**doc, "id": "flow"}), encoding="utf-8"
+        (target / "helper.json").write_text(
+            json.dumps({**doc, "id": "helper"}), encoding="utf-8"
         )
-        return "flow"
+        return "helper"
 
-    def test_library_executable_finds_a_saved_workflow(self, tmp_path):
+    def test_a_saved_agent_is_listed_with_the_library_alone(self, tmp_path):
         lib = tmp_path / "lib"
         name = self._saved(lib)
         mgr = _manager()
         mgr.attach_library(lib)
-        executable, _registry = mgr.library_executable(name)
-        assert executable.id == name
+        assert mgr.executable_registry().get(name).id == name
+        assert name in [r["id"] for r in mgr.agent_types()]
 
     def test_agent_types_rows_are_rebuilt_for_a_library_attached_later(self, tmp_path):
         lib = tmp_path / "lib"
@@ -234,10 +144,10 @@ class TestAttachLibraryAloneServesItsExecutables:
         mgr = _manager()
         mgr.executable_registry()  # the default one is built before any library
         mgr.attach_library(tmp_path / "other")
-        with pytest.raises(LibraryError):
-            mgr.library_executable(name)
+        with pytest.raises(ExecutableNotFoundError):
+            mgr.executable_registry().get(name)
         mgr.attach_library(lib)
-        assert mgr.library_executable(name)[0].id == name
+        assert mgr.executable_registry().get(name).id == name
 
     def test_an_attached_registry_is_never_dropped(self, tmp_path):
         from fsm_llm.agents.meta_builders.executables import default_registry

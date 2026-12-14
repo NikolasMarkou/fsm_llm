@@ -4,8 +4,8 @@ FSM-LLM Monitor Extension
 
 Web-based monitoring dashboard for FSM-LLM with a Grafana-inspired dark theme.
 
-Provides real-time observability for FSM conversations, agent executions,
-workflow instances, and system logs via a browser-based dashboard.
+Provides real-time observability for FSM conversations, agent executions
+and system logs via a browser-based dashboard.
 
 Quick Start::
 
@@ -51,12 +51,6 @@ from .constants import (
     EVENT_POST_PROCESSING,
     EVENT_PRE_PROCESSING,
     EVENT_STATE_TRANSITION,
-    EVENT_WORKFLOW_ADVANCED,
-    EVENT_WORKFLOW_CANCELLED,
-    EVENT_WORKFLOW_COMPLETED,
-    EVENT_WORKFLOW_EVENT_DELIVERED,
-    EVENT_WORKFLOW_FAILED,
-    EVENT_WORKFLOW_STARTED,
     MONITOR_HANDLER_NAME,
     MONITOR_HANDLER_PRIORITY,
 )
@@ -73,7 +67,6 @@ from .definitions import (
     InstanceInfo,
     LaunchAgentRequest,
     LaunchFSMRequest,
-    LaunchWorkflowRequest,
     LogRecord,
     MetricSnapshot,
     MonitorConfig,
@@ -84,9 +77,6 @@ from .definitions import (
     StateInfo,
     StubToolConfig,
     TransitionInfo,
-    WorkflowAdvanceRequest,
-    WorkflowCancelRequest,
-    WorkflowEventRequest,
     model_to_dict,
 )
 
@@ -129,10 +119,6 @@ __all__ = [
     "EndConversationRequest",
     "StubToolConfig",
     "LaunchAgentRequest",
-    "LaunchWorkflowRequest",
-    "WorkflowAdvanceRequest",
-    "WorkflowCancelRequest",
-    "WorkflowEventRequest",
     "DashboardConfig",
     "DashboardPanel",
     "DashboardAlert",
@@ -151,12 +137,6 @@ __all__ = [
     "EVENT_ERROR",
     "EVENT_INSTANCE_LAUNCHED",
     "EVENT_INSTANCE_DESTROYED",
-    "EVENT_WORKFLOW_STARTED",
-    "EVENT_WORKFLOW_ADVANCED",
-    "EVENT_WORKFLOW_COMPLETED",
-    "EVENT_WORKFLOW_CANCELLED",
-    "EVENT_WORKFLOW_FAILED",
-    "EVENT_WORKFLOW_EVENT_DELIVERED",
     "EVENT_AGENT_STARTED",
     "EVENT_AGENT_COMPLETED",
     "EVENT_AGENT_FAILED",

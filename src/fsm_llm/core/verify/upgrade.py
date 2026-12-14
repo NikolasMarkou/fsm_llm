@@ -314,11 +314,17 @@ def _workflow_graph(document: Mapping[str, Any]) -> dict[str, Any]:
         seen.add(current)
         step = steps[current]
         kind = step.get("type") if isinstance(step, Mapping) else None
-        if kind == "AutoStep" and not step.get("action") and not step.get("next_step_id"):
+        if (
+            kind == "AutoStep"
+            and not step.get("action")
+            and not step.get("next_step_id")
+        ):
             current = None  # the closing step the builder added
             break
         if kind != "ExecutableStep" or step.get("error_step_id"):
-            problems.append(f"step {_shown(current)}: only a chain of executable steps converts")
+            problems.append(
+                f"step {_shown(current)}: only a chain of executable steps converts"
+            )
             break
         name = "".join(c if c.isascii() and c.isalnum() else "_" for c in current)
         if not name.isidentifier() or name in (DONE, FAILED, *names.values()):
@@ -328,15 +334,22 @@ def _workflow_graph(document: Mapping[str, Any]) -> dict[str, Any]:
         inputs: dict[str, Any] = dict(step.get("inputs") or {})
         for parameter, parts in (step.get("input_parts") or {}).items():
             inputs[parameter] = [(part["label"], part["key"]) for part in parts]
-        returns = {f"executable_{current}_answer": "answer", **(step.get("returns") or {})}
+        returns = {
+            f"executable_{current}_answer": "answer",
+            **(step.get("returns") or {}),
+        }
         chain.append(ChainStep(name, step["target"], inputs, returns))
         current = step.get("success_step_id")
     if not problems and (current is not None or len(seen) != len(steps or ())):
-        problems.append("body: only one chain from the first step to the closing step converts")
+        problems.append(
+            "body: only one chain from the first step to the closing step converts"
+        )
     if problems or not chain:
         lines = tuple(problems or ["body: there is no executable step to convert"])
         raise ExecutableDocumentError(f"not converted: {lines[0]}", problems=lines)
-    identity = {key: document[key] for key in ("name", "description") if document.get(key)}
+    identity = {
+        key: document[key] for key in ("name", "description") if document.get(key)
+    }
     return {"fsm": {**identity, "version": SCHEMA_VERSION_DEFAULT, **call_chain(chain)}}
 
 

@@ -460,14 +460,14 @@ class TestRefinePaths:
         assert reply.kind is ReplyKind.NOT_APPLIED and _numbers(session) == [1]
 
     def test_an_oversized_draft_is_refused_by_the_builders_own_cap(self):
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[_wf()])
+        llm = ScriptedMetaLLM(intents=["agent"], builds=[agent_reply()])
         session = _built(llm)
         v = session.current
         assert v is not None
         big = v.artifact
         big["description"] = "x" * (MetaDefaults.REFINE_ARTIFACT_CHARS + 10)
         session._history.reset()
-        session._history.append(kind="workflow", artifact=big, spec="s", source="build")
+        session._history.append(kind="agent", artifact=big, spec="s", source="build")
         reply = session.send("change it")
         assert reply.kind is ReplyKind.NOT_APPLIED
         assert "characters" in reply.text and len(llm.build_requests()) == 1
@@ -512,7 +512,7 @@ class TestCommandsMakeNoModelCall:
         assert "STATE DIAGRAM" in fsm.text and "ask" in fsm.text
         wf = _built(ScriptedMetaLLM(intents=["workflow"], builds=[_wf("b")])).show()
         assert wf.text.startswith("Workflow ") and "Starts at: a" in wf.text
-        assert "> a (" in wf.text and "- b (" in wf.text
+        assert "> a runs " in wf.text and "- b runs " in wf.text
         ag = _built(
             ScriptedMetaLLM(
                 intents=["agent"],
@@ -1555,32 +1555,16 @@ class TestHostileText:
             json.dumps(session.snapshot().as_dict())  # JSON-ready
 
     def test_show_defangs_names_of_a_document_and_stays_bounded(self):
-        doc = {
-            "name": "<b>[x]",
-            "body": {
-                "initial_step_id": "s0",
-                "steps": {
-                    f"s{i}": {"type": "AutoStep", "next_step_id": "<s>"}
-                    for i in range(500)
-                },
-            },
-        }
+        def graph(name: str, ids: list[str], nxt: str) -> dict:
+            state = {"call": {"target": "<t>"}, "transitions": [{"target_state": nxt}]}
+            fsm = {"initial_state": "s0", "states": {i: state for i in ids}}
+            return {"name": name, "body": {"fsm": fsm}}
+
+        doc = graph("<b>[x]", [f"s{i}" for i in range(500)], "<s>")
         text = show_draft("workflow", doc)
-        assert "<b>" not in text and "<s>" not in text and len(text) < 8000
-        assert "more steps" in text
-        long = {
-            "name": "L",
-            "body": {
-                "initial_step_id": "s0",
-                "steps": {
-                    f"{i:02d}" + "n" * 70: {
-                        "type": "AutoStep",
-                        "next_step_id": "m" * 70,
-                    }
-                    for i in range(60)
-                },
-            },
-        }
+        assert "<b>" not in text and "<s>" not in text and "<t>" not in text
+        assert len(text) < 8000 and "more states" in text
+        long = graph("L", [f"{i:02d}" + "n" * 70 for i in range(60)], "m" * 70)
         cut = show_draft("workflow", long)
         assert len(cut) <= MAX_SHOW_CHARS and cut.endswith("... (cut)")
         with pytest.raises(ValueError):

@@ -483,7 +483,7 @@ html, body {
 /* Dashboard hero metric layout */
 .metrics-row {
     display: grid;
-    grid-template-columns: 1.5fr repeat(5, 1fr);
+    grid-template-columns: 1.5fr repeat(4, 1fr);
     gap: var(--space-4);
     margin-bottom: var(--space-4);
 }
@@ -796,11 +796,6 @@ button.btn:disabled {
     font-weight: 500;
 }
 
-/* Workflow step data in the drawer: a bounded box; a payload over the cap is a labelled raw cut (control.js). */
-.step-data { margin-top: var(--space-1); font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; }
-.step-data-raw { margin: 0; font-family: var(--font-mono); }
-.step-data-note { font-style: italic; }
-
 .kv .val {
     color: var(--text);
     word-break: break-word;
@@ -942,8 +937,7 @@ button.btn:disabled {
 /* === SVG VISUALIZER === */
 
 #viz-svg text,
-#viz-agent-svg text,
-#viz-wf-svg text {
+#viz-agent-svg text {
     font-family: var(--font-mono);
 }
 
@@ -972,12 +966,6 @@ button.btn:disabled {
 .node-rect.node-agent.initial { stroke: var(--warning-bright); stroke-width: 2.5; fill: rgba(var(--warning-rgb), 0.08); }
 .node-rect.node-agent.terminal { stroke: var(--danger); stroke-width: 2; stroke-dasharray: 5,3; fill: rgba(var(--danger-rgb), 0.05); }
 
-/* Workflow nodes — cyan */
-.node-rect.node-wf { stroke: var(--info); }
-.node-rect.node-wf:hover { stroke: var(--info-bright); fill: rgba(var(--info-rgb), 0.08); }
-.node-rect.node-wf.initial { stroke: var(--info-bright); stroke-width: 2.5; fill: rgba(var(--info-rgb), 0.08); }
-.node-rect.node-wf.terminal { stroke: var(--danger); stroke-width: 2; stroke-dasharray: 5,3; fill: rgba(var(--danger-rgb), 0.05); }
-
 .node-rect.initial { stroke-dasharray: none; }
 .node-rect.terminal { stroke-dasharray: 5,3; }
 
@@ -990,7 +978,6 @@ button.btn:disabled {
 }
 
 #viz-agent-svg .node-label { fill: var(--warning); }
-#viz-wf-svg .node-label { fill: var(--info); }
 
 .node-subtitle {
     fill: var(--text-dim);
@@ -1000,7 +987,6 @@ button.btn:disabled {
 }
 
 #viz-agent-svg .node-subtitle { fill: rgba(var(--warning-rgb), 0.6); }
-#viz-wf-svg .node-subtitle { fill: rgba(var(--info-rgb), 0.6); }
 
 .edge-line {
     stroke: var(--primary-dim);
@@ -1010,7 +996,6 @@ button.btn:disabled {
 }
 
 #viz-agent-svg .edge-line { stroke: rgba(var(--warning-rgb), 0.5); }
-#viz-wf-svg .edge-line { stroke: rgba(var(--info-rgb), 0.5); }
 
 .edge-label {
     fill: var(--text-dim);
@@ -1022,7 +1007,6 @@ button.btn:disabled {
 }
 
 #viz-agent-svg .edge-label { fill: rgba(var(--warning-rgb), 0.7); stroke: var(--bg); }
-#viz-wf-svg .edge-label { fill: rgba(var(--info-rgb), 0.7); stroke: var(--bg); }
 
 /* === TABS === */
 
@@ -1158,7 +1142,6 @@ button.btn:disabled {
 /* Type-colored left borders */
 .instance-card.type-fsm      { border-left-color: var(--primary); }
 .instance-card.type-agent    { border-left-color: var(--warning); }
-.instance-card.type-workflow  { border-left-color: var(--info); }
 
 .instance-card .inst-label {
     font-weight: 600;
@@ -1625,7 +1608,6 @@ tr.clickable-row.selected td {
 
 .type-dot.type-fsm      { background: var(--primary); border-radius: 50%; }
 .type-dot.type-agent    { background: var(--warning); transform: rotate(45deg); }
-.type-dot.type-workflow  { background: var(--info); border-radius: 2px; }
 
 /* === LOG LEVEL PILLS === */
 
@@ -2910,8 +2892,6 @@ button.btn.btn-warning:hover {
 
 .modal.modal-sm { width: 440px; }
 .form-hint { font-size: var(--text-xs); color: var(--text-dim); margin-left: var(--space-2); }
-.wf-event-form { margin-top: var(--space-2); }
-.wf-event-form .btn-row { margin-top: var(--space-2); }
 
 [role="button"][tabindex]:focus-visible,
 tr.clickable-row:focus-visible,
@@ -3297,7 +3277,7 @@ button.btn > span:only-child { vertical-align: baseline; }
 .viz-graph-pane > .viz-container { margin-bottom: var(--space-3); }
 
 /* Text and JSON wrap everywhere: a long line breaks at the edge, never a horizontal scrollbar. */
-pre, code, textarea, .json-view, .step-data { overflow-wrap: anywhere; }
+pre, code, textarea, .json-view { overflow-wrap: anywhere; }
 pre { white-space: pre-wrap; }
 
 /* Scrolling boxes scroll vertically only: their text wraps. */

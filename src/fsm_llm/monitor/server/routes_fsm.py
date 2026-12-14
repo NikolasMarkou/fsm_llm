@@ -133,8 +133,9 @@ def _library_root() -> Path:
     return root
 
 
-# the design kind of an executable envelope kind (the library names an agent preset ``pattern``)
-_DESIGN_KINDS = {"workflow": "workflow", "pattern": "agent"}
+# the design kind of an executable envelope label (the library names a workflow, a graph of ``call``
+# states, ``fsm`` and an agent preset ``pattern``)
+_DESIGN_KINDS = {"fsm": "workflow", "pattern": "agent"}
 _NOT_EDITED = "a design session edits an FSM, a workflow or an agent"
 
 
@@ -296,7 +297,7 @@ def _save_executable(root: Path, req: SaveLibraryRequest) -> Any:
     """``save_executable`` of ``req.document`` (origin ``model``); the registry is re-read after."""
     mgr = get_manager()
     registry = mgr.executable_registry()
-    wanted = "workflow" if req.kind == "workflow" else "pattern"
+    wanted = "fsm" if req.kind == "workflow" else "pattern"
     if not isinstance(req.document, dict) or adapter_label(req.document) != wanted:
         raise ValueError(f"a {req.kind} document has kind {wanted!r}")
     result = save_executable(

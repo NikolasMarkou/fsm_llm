@@ -1,7 +1,6 @@
 """
 Server consistency fixes of plan 5980fbb7 step 17: visualize routes without a
-prior ``get_manager()``, security headers on guard refusals, workflow launch
-off the event loop, failures logged on the monitoring routes, a lean ``/ws``
+prior ``get_manager()``, security headers on guard refusals, failures logged on the monitoring routes, a lean ``/ws``
 tick, the ``fsm-llm-monitor`` Ctrl-C code, and the two SPA pins that have no
 JS harness (4403 close, ``highlightText`` inside entities).
 """
@@ -15,7 +14,6 @@ import re
 import shutil
 import subprocess
 import sys
-from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -27,7 +25,6 @@ from fsm_llm.monitor.collector import EventCollector
 from fsm_llm.monitor.constants import MAX_REQUEST_BODY_BYTES
 from fsm_llm.monitor.definitions import (
     DashboardConfig,
-    InstanceInfo,
     MonitorConfig,
     MonitorEvent,
 )
@@ -54,31 +51,14 @@ def _reset_key():
 
 
 class TestVisualizeWithoutManager:
-    """F-MS-03: the pattern flows load on first use, not on the first
-    ``get_manager()`` call (``uvicorn fsm_llm.monitor.server:app`` never
-    calls ``configure()``)."""
-
-    @pytest.mark.parametrize(
-        "url",
-        [
-            "/api/agent/visualize?agent_type=react",
-            "/api/workflow/visualize?workflow_id=order_processing",
-        ],
-    )
-    def test_first_request_finds_the_flow(self, url, monkeypatch):
-        client, _ = _client()
-        monkeypatch.setattr(application, "_flows", {})
-        resp = client.get(url)
-        assert resp.status_code == 200, resp.text
-        assert resp.json()["nodes"]
+    """F-MS-03: a graph is drawn on the first request, with no ``configure()``
+    call of its own (``uvicorn fsm_llm.monitor.server:app``)."""
 
     def test_visualize_payload_carries_no_server_layout(self):
         client, _ = _client()
         data = client.get("/api/agent/visualize?agent_type=react").json()
         assert set(data) == {"fsm", "nodes", "edges"}
         assert all("x" not in n and "y" not in n for n in data["nodes"])
-        wf = client.get("/api/workflow/visualize?workflow_id=order_processing").json()
-        assert set(wf) == {"info", "nodes", "edges"}
 
 
 class TestGuardRefusalsCarrySecurityHeaders:
@@ -117,36 +97,6 @@ class TestGuardRefusalsCarrySecurityHeaders:
         self._assert_headers(resp)
 
 
-class TestWorkflowLaunchStaysOffTheLoop:
-    """F-MS-10: ``launch_workflow`` evicts finished instances (a thread join,
-    an ``API.close``), so it runs in a worker like the other launch routes."""
-
-    def test_launch_workflow_runs_in_a_worker_thread(self):
-        client, mgr = _client()
-        seen: dict[str, bool] = {}
-
-        def fake_launch(**_kw):
-            try:
-                asyncio.get_running_loop()
-                seen["on_loop"] = True
-            except RuntimeError:
-                seen["on_loop"] = False
-            info = InstanceInfo(instance_id="wf1", instance_type="workflow")
-            return SimpleNamespace(
-                instance_id="wf1", workflow_id="w", to_info=lambda: info
-            )
-
-        async def fake_start(*_a, **_kw):
-            return "run-1"
-
-        mgr.launch_workflow = fake_launch  # type: ignore[method-assign]
-        mgr.start_workflow_instance = fake_start  # type: ignore[method-assign]
-        resp = client.post("/api/workflow/launch", json={"preset_id": "demo_linear"})
-        assert resp.status_code == 200, resp.text
-        assert resp.json()["workflow_instance_id"] == "run-1"
-        assert seen == {"on_loop": False}
-
-
 class TestMonitoringFailuresAreLogged:
     """F-MS-11: a ``MonitorError`` from a monitoring route is still a 500 with
     the generic detail, and the cause is logged."""
@@ -173,8 +123,7 @@ class TestMonitoringFailuresAreLogged:
 
 class TestWebSocketTick:
     """F-MS-02 / F-XC-17: the tick ships what ``ws.js`` reads and nothing else
-    (no per-workflow status build, no agent logs, no ``log_count``, no
-    dashboard config body)."""
+    (no agent logs, no ``log_count``, no dashboard config body)."""
 
     def _first_tick(self, client):
         with client.websocket_connect("/ws") as ws:
@@ -187,18 +136,6 @@ class TestWebSocketTick:
         assert data["type"] == "metrics"
         assert "log_count" not in data
         assert "dashboard_config" not in data
-
-    def test_running_workflows_are_ids_and_cost_no_status_build(self):
-        client, mgr = _client()
-        info = InstanceInfo(
-            instance_id="wf1", instance_type="workflow", status="running"
-        )
-        mgr.list_instances = lambda *a, **k: [info]  # type: ignore[method-assign]
-        mgr.get_workflow_instances = mock.Mock(  # type: ignore[method-assign]
-            side_effect=AssertionError("per-workflow status built on the tick")
-        )
-        data = self._first_tick(client)
-        assert data["workflow_updates"] == ["wf1"]
 
     def test_running_agents_ship_a_summary_not_the_log(self):
         client, mgr = _client()
@@ -366,14 +303,12 @@ assert mgr._resolve_fsm_data(preset, None) == expected
 assert routes_visualize._read_preset_json(preset) == expected
 scanned = routes_visualize._scan_fsm_presets()["fsm"]
 assert not [p for p in scanned if p.get("parse_error")], scanned
-assert application._load_flows()["workflows"]
 print("OK")
 """
 
 
 class TestPresetJsonIsReadAsUtf8:
-    """F-MI-12 / F-MS-01: presets and flows.json decode as UTF-8 whatever the
-    locale says."""
+    """F-MI-12 / F-MS-01: presets decode as UTF-8 whatever the locale says."""
 
     def test_presets_load_under_an_ascii_locale(self):
         env = dict(
@@ -423,66 +358,6 @@ class TestPresetListOrder:
             "basic/demo/b.json",
             "basic/demo/c.json",
         ]
-
-
-class TestRouteLaunchedWorkflowIsStopped:
-    """REVIEW-C1: ``POST /api/workflow/launch`` runs ``launch_workflow`` in a
-    worker thread, where no loop is running; the engine still lives on the
-    server loop, so end_instance and close must stop it there."""
-
-    @staticmethod
-    def _launch(client, mgr):
-        r = client.post(
-            "/api/workflow/launch",
-            json={"preset_id": mgr.get_workflow_presets()[0]["id"]},
-        )
-        assert r.status_code == 200, r.text
-        inst = mgr._instances[r.json()["instance_id"]]
-        stopped: list[int] = []
-        original = inst.engine.close
-
-        async def _spy() -> None:
-            stopped.append(1)
-            await original()
-
-        inst.engine.close = _spy
-        return inst, stopped
-
-    @staticmethod
-    def _wait(stopped: list[int], timing_factor: float) -> None:
-        import time
-
-        deadline = time.monotonic() + 2 * timing_factor
-        while not stopped and time.monotonic() < deadline:
-            time.sleep(0.02)
-
-    def test_end_instance_stops_the_engine(self, timing_factor):
-        from fastapi.testclient import TestClient
-
-        from fsm_llm.monitor import server
-
-        mgr = _manager()
-        server.configure(manager=mgr)
-        with TestClient(server.app) as client:
-            inst, stopped = self._launch(client, mgr)
-            assert inst.loop is not None
-            r = client.delete(f"/api/instances/{inst.instance_id}")
-            assert r.status_code == 200, r.text
-            self._wait(stopped, timing_factor)
-        assert stopped == [1]
-
-    def test_close_stops_the_engine(self, timing_factor):
-        from fastapi.testclient import TestClient
-
-        from fsm_llm.monitor import server
-
-        mgr = _manager()
-        server.configure(manager=mgr)
-        with TestClient(server.app) as client:
-            _inst, stopped = self._launch(client, mgr)
-            mgr.close()
-            self._wait(stopped, timing_factor)
-        assert stopped == [1]
 
 
 _CHUNK = b"x" * 65_536
@@ -566,10 +441,10 @@ class TestChunkedBodyIsCapped:
         wrong = {**_JSON, "X-API-Key": "wrong"}
 
         # the gate is armed: a small body with the wrong key is 401
-        small = client.post("/api/workflow/launch", json={}, headers=wrong)
+        small = client.post("/api/fsm/launch", json={}, headers=wrong)
         assert small.status_code == 401
         # a body over the cap is refused before the key is looked at
-        big = client.post("/api/workflow/launch", content=_chunks(32), headers=wrong)
+        big = client.post("/api/fsm/launch", content=_chunks(32), headers=wrong)
         assert big.status_code == 413
 
     def test_a_small_chunked_body_is_replayed_whole(self):

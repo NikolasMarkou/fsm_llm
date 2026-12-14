@@ -14,30 +14,30 @@ from typing import Any, ClassVar
 from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.exceptions import BuilderError
+from fsm_llm.core.definitions.call_chain import DONE, FAILED
 from fsm_llm.core.fsm_library import LibraryError, safe_name
 from fsm_llm.core.verify.check import CheckReport
 from fsm_llm.text import safe_text
 
 from .base import DocumentBuilder
-from .executables import CLOSING_STEP, Target, check_document, compile_workflow
+from .executables import Target, check_document, compile_workflow
+
+
+def _is_state_id(text: str) -> bool:
+    try:
+        return safe_name(text) == text and text.isidentifier()
+    except LibraryError:
+        return False
 
 
 def _step_name(text: str) -> str:
-    """``text`` as a step id (``safe_name``), or the stripped text when it has no such form."""
+    """``text`` as a step id (``safe_name`` with ``_`` for ``-``), or the stripped text when it has
+    no such form."""
     text = text.strip()
-    if text == "input":
-        return text
     try:
-        return safe_name(text)
+        return safe_name(text).replace("-", "_")
     except LibraryError:
         return text
-
-
-def _is_name(text: str) -> bool:
-    try:
-        return safe_name(text) == text
-    except LibraryError:
-        return False
 
 
 class WorkflowArtifactBuilder(DocumentBuilder):
@@ -63,9 +63,10 @@ class WorkflowArtifactBuilder(DocumentBuilder):
 
         ``reads`` is a list (a string is split at commas); each source becomes one labelled part of
         the step's one input, in the order given, repeats dropped, none meaning ``input``. Steps run in
-        the order added. A step id has the ``safe_name`` grammar (letters, digits, ``-`` and ``_``,
-        1 to 64, lower-cased, spaces become ``-``), the same for a source. The ids ``input`` (the
-        workflow request) and the closing step's are reserved. Raises ``BuilderError``
+        the order added. A step id is a state id: the ``safe_name`` grammar (letters, digits, ``-``
+        and ``_``, 1 to 64, lower-cased, spaces become ``-``) with ``_`` for ``-``, starting with a
+        letter, the same for a source. The ids ``input`` (the workflow request), ``done`` and
+        ``failed`` (the closing states) are reserved. Raises ``BuilderError``
         for an empty, repeated, reserved or ungrammatical id, an empty ``run`` or
         a source that is neither ``input`` nor an earlier step.
         """
@@ -83,18 +84,18 @@ class WorkflowArtifactBuilder(DocumentBuilder):
         if not raw:
             raise BuilderError("Step id cannot be empty", action="add_step")
         step_id = _step_name(raw)
-        if not _is_name(step_id):
+        if not _is_state_id(step_id):
             raise BuilderError(
                 f"Step id '{safe_text(raw, 40)}' is not an identifier: use 1 to 64 letters, "
-                "digits, '-' or '_', starting with a letter or a digit",
+                "digits or '_', starting with a letter",
                 action="add_step",
             )
-        if step_id in earlier or step_id in (CLOSING_STEP, "input"):
+        if step_id in earlier or step_id in (DONE, FAILED, "input"):
             raise BuilderError(
                 f"Step id '{step_id}' is "
                 + (
-                    "reserved for the closing step"
-                    if step_id == CLOSING_STEP
+                    "reserved for a closing state"
+                    if step_id in (DONE, FAILED)
                     else "reserved for the workflow request"
                     if step_id == "input"
                     else "used twice"

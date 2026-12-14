@@ -272,12 +272,6 @@ class TestRequestModels:
         # 400 (test_agent_launch: test_a_long_id_is_http_400_and_the_whole_id_is_never_echoed)
         assert LaunchAgentRequest(task="x", agent_type="x" * 65).agent_type == "x" * 65
 
-    def test_workflow_advance_request(self):
-        from fsm_llm.monitor.definitions import WorkflowAdvanceRequest
-
-        req = WorkflowAdvanceRequest(workflow_instance_id="w1", user_input="yes")
-        assert req.user_input == "yes"
-
 
 class TestDashboardConfigModels:
     """Tests for custom dashboard configuration models."""
@@ -357,19 +351,6 @@ class TestActivityItem:
         assert item.item_type == "agent_task"
         assert item.detail == "react"
 
-    def test_create_workflow_instance(self):
-        item = ActivityItem(
-            item_id="wf-789",
-            item_type="workflow_instance",
-            instance_id="wf-eng-1",
-            label="Order Processing",
-            status="completed",
-            current_step="done",
-            is_terminal=True,
-        )
-        assert item.item_type == "workflow_instance"
-        assert item.is_terminal is True
-
     def test_defaults(self):
         item = ActivityItem(item_id="test", item_type="fsm_conversation")
         assert item.instance_id == ""
@@ -400,33 +381,25 @@ class TestMetricSnapshotExtended:
     def test_extended_fields_default(self):
         snap = MetricSnapshot()
         assert snap.active_agents == 0
-        assert snap.active_workflows == 0
         assert snap.total_agent_iterations == 0
         assert snap.total_tool_calls == 0
-        assert snap.total_workflow_steps == 0
 
     def test_extended_fields_set(self):
         snap = MetricSnapshot(
             active_agents=2,
-            active_workflows=1,
             total_agent_iterations=15,
             total_tool_calls=30,
-            total_workflow_steps=8,
         )
         assert snap.active_agents == 2
-        assert snap.active_workflows == 1
         assert snap.total_agent_iterations == 15
         assert snap.total_tool_calls == 30
-        assert snap.total_workflow_steps == 8
 
     def test_extended_fields_in_dump(self):
         snap = MetricSnapshot(active_agents=1, total_tool_calls=5)
         d = snap.model_dump()
         assert "active_agents" in d
-        assert "active_workflows" in d
         assert "total_agent_iterations" in d
         assert "total_tool_calls" in d
-        assert "total_workflow_steps" in d
 
 
 class TestBuilderStartRequestBounds:

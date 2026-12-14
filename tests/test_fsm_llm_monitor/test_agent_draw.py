@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.monitor.instance_manager import InstanceManager
-from fsm_llm.monitor.server import app, application, configure, routes_visualize
+from fsm_llm.monitor.server import app, configure, routes_visualize
 from tests.test_fsm_llm_monitor.support import _manager
 from tests.test_fsm_llm_monitor.test_agent_types import _doc, _user_registry, _write
 
@@ -241,25 +241,3 @@ class TestUserFilesDrawTheirOwnFile:
             resp = TestClient(app).get(URL, params={"agent_type": "react"})
         assert resp.status_code == 404
         assert resp.json() == {"detail": "no preview for this agent type"}
-
-
-class TestFlowsHoldOnlyTheWorkflows:
-    def test_the_shipped_file_has_only_the_workflows_half(self):
-        path = Path(application.STATIC_DIR) / "flows.json"
-        assert list(json.loads(path.read_text("utf-8"))) == ["workflows"]
-
-    def test_get_flows_and_the_static_route_list_no_agent_graph(self):
-        client = _client()
-        assert list(application.get_flows()) == ["workflows"]
-        served = client.get("/static/flows.json").json()
-        assert list(served) == ["workflows"] and served["workflows"]
-
-    def test_a_missing_file_falls_back_to_empty_workflows_only(self, tmp_path):
-        with mock.patch.object(application, "STATIC_DIR", tmp_path):
-            assert application._load_flows() == {"workflows": {}}
-
-    def test_the_workflow_route_still_serves_its_graphs(self):
-        client = _client()
-        resp = client.get("/api/workflow/visualize?workflow_id=order_processing")
-        assert resp.status_code == 200 and resp.json()["nodes"]
-        assert client.get("/api/workflow/visualize?workflow_id=nope").status_code == 404

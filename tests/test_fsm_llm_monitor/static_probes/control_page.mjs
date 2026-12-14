@@ -11,7 +11,7 @@ console.error = () => {};
 const flush = async () => { for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r)); };
 
 const mkChip = f => { const cl = new Set(); return { textContent: '', getAttribute: k => (k === 'data-filter' ? f : null), classList: { add: c => cl.add(c), remove: c => cl.delete(c), contains: c => cl.has(c) } }; };
-const chips = ['all', 'fsm', 'workflow', 'agent'].map(mkChip);
+const chips = ['all', 'fsm', 'agent'].map(mkChip);
 document.querySelectorAll = sel => (sel === '#ctrl-filter-chips .filter-chip' ? chips : []);
 const chipText = f => chips.find(c => c.getAttribute('data-filter') === f).textContent;
 const inst = (id, type) => ({ instance_id: id, instance_type: type, label: id, status: 'running' });
@@ -19,15 +19,15 @@ const body = () => el('ctrl-unified-body').innerHTML;
 const r = {};
 
 // (a) a type filter is active; an agent is launched (the list, not the filtered rows, changes)
-state.instances = [inst('F1', 'fsm'), inst('W1', 'workflow')];
+state.instances = [inst('F1', 'fsm'), inst('F2', 'fsm')];
 control.filterControlInstances('fsm', chips[1]);
 r.a_before = { all: chipText('all'), fsm: chipText('fsm'), agent: chipText('agent') };
-state.instances = [inst('F1', 'fsm'), inst('W1', 'workflow'), inst('A1', 'agent')];
+state.instances = [inst('F1', 'fsm'), inst('F2', 'fsm'), inst('A1', 'agent')];
 control.renderUnifiedTable();
 r.a_after_launch = { all: chipText('all'), fsm: chipText('fsm'), agent: chipText('agent'), rows_unchanged: body().includes('F1') && !body().includes('A1') };
 state.instances = [inst('F1', 'fsm')];
 control.renderUnifiedTable();
-r.a_after_destroy = { all: chipText('all'), workflow: chipText('workflow'), agent: chipText('agent') };
+r.a_after_destroy = { all: chipText('all'), fsm: chipText('fsm'), agent: chipText('agent') };
 
 // (b) the page is shown with rows already in state.instances (WS) and the REST fetch still out
 control.filterControlInstances('all', chips[0]);   // clears the hash and the table

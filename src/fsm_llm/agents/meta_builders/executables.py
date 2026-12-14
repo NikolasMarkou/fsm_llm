@@ -1,7 +1,8 @@
 """Workflow and agent builds as executable documents.
 
-A model writes a COMPACT spec and code compiles the document: a workflow is steps that each run
-one executable of an allow-list and read the input or an earlier step; an agent is a preset over
+A model writes a COMPACT spec and code compiles the document: a workflow is a graph of ``call``
+states that each run one executable of an allow-list and read the input or an earlier step
+(``core.definitions.call_chain``); an agent is a preset over
 an allowed base pattern with a task template and option defaults. The id, the lifecycle, the
 keys, the closing step and every requirement are code's, never the model's. The verdict is
 ``core.verify.check.check_executable`` (V1 to V7 and the data-flow rule) at origin ``model``.
@@ -15,14 +16,16 @@ Interface contract:
   ``Target`` from an ``ExecutableRegistry``: executables that need no callables, take one text
   input (a base: ``task``, and every variable its file declares is one a standalone
   ``Agent`` fills, ``DERIVED_VARIABLES``) and are neither conversational nor on the deny
-  list. A non-empty ``only`` keeps those ids and raises ``ValueError`` for one that does not
+  list; a workflow target is also one a ``call`` state can push (``resolve_target``) with no
+  tool of its own and an answer to return. A non-empty ``only`` keeps those ids and raises ``ValueError`` for one that does not
   qualify.
 - ``bases_lookup(registry)``: the ``bases=`` argument of ``load_executable`` (file patterns).
 - ``compile_workflow(name, description, steps, takes)`` and ``compile_agent(name, description,
   extends, task_template, options)`` return the document dict and never raise for any strings. A
   step is ``{id, run, reads}``, ``reads`` listing ``input`` and/or earlier step ids: one source
-  is a plain ``inputs`` entry, two or more are one ``input_parts`` input. An agent's task
-  template is the model's text followed by ``AGENT_CLOSING``.
+  is read as it stands, two or more are joined into one text of labelled parts. The answer of
+  step ``s`` is the context key ``answer_key(s)`` and the last one is the document's output. An
+  agent's task template is the model's text followed by ``AGENT_CLOSING``.
 - ``check_document(doc, ids, lookup=None)``: a ``CheckReport`` with ``ids`` as the allowed
   executables.
 """
@@ -34,17 +37,17 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
 from fsm_llm.agents.pattern_inputs import DERIVED_OPTIONS, DERIVED_VARIABLES
-from fsm_llm.core.definitions.executable_workflow import executable_result_prefixes
+from fsm_llm.core.definitions.call_chain import ChainStep, call_chain
+from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
 from fsm_llm.core.verify.check import CheckReport, check_executable
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.text import safe_text
 
-# The workflow's own input (the one contract input of every built workflow), the placeholder of an
-# agent's task template, and the id of the closing step the code adds (a model step may not take it).
+# The workflow's own input (the one contract input of every built workflow) and the placeholder of
+# an agent's task template.
 INPUT_KEY = "text"
 REQUEST_LABEL = "Original request"
 REQUEST_PLACEHOLDER = "request"
-CLOSING_STEP = "done"
 # The sentence code puts after the model's task text (D-042). The Plan-and-Execute pattern ends in a
 # reply that "integrates the results of the steps", so on a 9b a plan came back as a report that the
 # steps were carried out in 4 of 5 runs; with this sentence 0 of 5. The input template cap of the
@@ -111,9 +114,14 @@ def workflow_targets(
     """The executables a workflow step may run, with their one input name; see the module contract."""
     found = []
     for e in registry.list():
-        if e.kind in ("fsm", "strategy", "pattern", "procedure") and (
-            len(e.contract.inputs) == 1 and _qualifies(e, e.contract.inputs[0])
-        ):
+        if len(e.contract.inputs) != 1 or not _qualifies(e, e.contract.inputs[0]):
+            continue
+        # a `call` from a built graph binds no tool: a target that needs its own never ends ok
+        if e.requires.tools not in ("none", []):
+            continue
+        resolved = registry.resolve_target(e.id)
+        # a `call` state returns the target's `answer`: a frame with no answer to give never ends ok
+        if resolved is not None and (resolved.program or resolved.answer_key):
             found.append(Target(e.id, e.contract.inputs[0], _describe(e)))
     return _only(found, only, "an executable a workflow step may run")
 
@@ -174,18 +182,21 @@ def _header(name: str, description: str) -> dict[str, Any]:
     }
 
 
-def _read_parts(reads: Sequence[str]) -> list[dict[str, str]]:
-    """The ``{label, key}`` parts of the one input of a step, one per source in ``reads`` (``input``
-    or an earlier step id), in the order the model listed them."""
-    return [
-        {"label": REQUEST_LABEL, "key": INPUT_KEY}
+def answer_key(step_id: str) -> str:
+    """The context key that holds the answer of the step ``step_id``."""
+    return f"executable_{step_id}_answer"
+
+
+def _source(reads: Sequence[str]) -> str | list[tuple[str, str]]:
+    """What the one input of a step reads: a key, or the ``(label, key)`` parts joined into one
+    text, one per source in ``reads`` (``input`` or an earlier step id), in the order listed."""
+    parts = [
+        (REQUEST_LABEL, INPUT_KEY)
         if source == "input"
-        else {
-            "label": f"Result of step {safe_text(source, 40)}",
-            "key": f"{executable_result_prefixes(source)[1]}_answer",
-        }
+        else (f"Result of step {safe_text(source, 40)}", answer_key(source))
         for source in reads
     ]
+    return parts[0][1] if len(parts) == 1 else parts
 
 
 def compile_workflow(
@@ -197,9 +208,8 @@ def compile_workflow(
     """The workflow document of ``steps`` (``{id, run, reads}``, in order); see the module contract.
 
     ``reads`` lists the sources of a step, ``input`` and/or ids of earlier steps (a string is one
-    source); the keys they name are the engine's own (``executable_result_prefixes``), so no step
-    reads a key nobody writes. One source is a plain ``inputs`` entry; two or more become ONE input
-    of labelled parts (``ExecutableStep.input_parts``), in the order listed.
+    source); the keys they name are the ones code writes (``answer_key``), so no step reads a key
+    nobody writes.
     """
     # DECISION plan-2026-11-28T175224-276ef57a/D-039
     # Code, not the model, writes every key, id and requirement of the document: a 9b named the
@@ -214,42 +224,39 @@ def compile_workflow(
     # into the one input of the allowed target, with labels that are code's words. Do NOT write
     # instruction text into a label, do NOT take a label from the model, do NOT add a template or a
     # callable to join (V4 and V7 refuse both), and do NOT turn a single source into parts: a step
-    # that reads one key keeps the plain `inputs` entry, so a saved document stays equal.
-    order = [s["id"] for s in steps]
-    body: dict[str, Any] = {}
-    for i, step in enumerate(steps):
-        input_name = takes.get(step["run"], INPUT_KEY)
+    # that reads one key reads it as it stands.
+    chain = []
+    for step in steps:
         reads = step["reads"]
-        parts = _read_parts([reads] if isinstance(reads, str) else reads)
-        body[step["id"]] = {
-            "type": "ExecutableStep",
-            "step_id": step["id"],
-            "name": step["id"],
-            "target": step["run"],
-            **(
-                {"inputs": {input_name: parts[0]["key"]}}
-                if len(parts) == 1
-                else {"inputs": {}, "input_parts": {input_name: parts}}
-            ),
-            "returns": {},
-            "success_step_id": order[i + 1] if i + 1 < len(order) else CLOSING_STEP,
-            "error_step_id": None,
-        }
-    body[CLOSING_STEP] = {
-        "type": "AutoStep",
-        "step_id": CLOSING_STEP,
-        "name": "Done",
-        "next_step_id": "",
-    }
-    last = f"{executable_result_prefixes(order[-1])[1]}_answer" if order else ""
+        chain.append(
+            ChainStep(
+                step["id"],
+                step["run"],
+                {
+                    takes.get(step["run"], INPUT_KEY): _source(
+                        [reads] if isinstance(reads, str) else reads
+                    )
+                },
+                {answer_key(step["id"]): "answer"},
+            )
+        )
+    last = answer_key(steps[-1]["id"]) if steps else ""
+    header = _header(name, description)
     return {
-        **_header(name, description),
+        **header,
         "contract": {"inputs": [INPUT_KEY], "outputs": [last] if last else []},
         "requires": {
             "tools": "none",
             "executables": sorted({s["run"] for s in steps}),
         },
-        "body": {"initial_step_id": order[0] if order else CLOSING_STEP, "steps": body},
+        "body": {
+            "fsm": {
+                "name": header["name"],
+                "description": description,
+                "version": SCHEMA_VERSION_DEFAULT,
+                **call_chain(chain),
+            }
+        },
     }
 
 

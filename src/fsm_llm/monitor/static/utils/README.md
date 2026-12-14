@@ -4,7 +4,7 @@ Small browser helpers for the FSM-LLM Monitor web dashboard, in `src/fsm_llm/mon
 
 ## What it is for
 
-The FSM-LLM Monitor (command `fsm-llm-monitor`) is a web dashboard for watching and driving FSM conversations, agents, and workflows. Its frontend is plain JavaScript modules with no build step, served as-is by the monitor's FastAPI server under `/static/`. The pages build HTML as strings. These helpers keep that safe (values are escaped before they go into HTML) and consistent (the same time format, badges, toasts, and graph look on every page). None of them talk to the server.
+The FSM-LLM Monitor (command `fsm-llm-monitor`) is a web dashboard for watching and driving FSM conversations and agents. Its frontend is plain JavaScript modules with no build step, served as-is by the monitor's FastAPI server under `/static/`. The pages build HTML as strings. These helpers keep that safe (values are escaped before they go into HTML) and consistent (the same time format, badges, toasts, and graph look on every page). None of them talk to the server.
 
 ## How it works
 

@@ -123,28 +123,29 @@ class TestWorkflowBuilderEdgeCases:
             {"id": "s1", "run": "reasoning.analytical", "reads": ["input"]}
         ]
 
-    def test_the_key_a_step_reads_is_the_engines_own_for_the_step_id(
+    def test_the_key_a_step_reads_is_codes_own_for_the_step_id(
         self, workflow_builder: WorkflowArtifactBuilder
     ):
-        from fsm_llm.core.definitions.executable_workflow import executable_step_keys
-
         workflow_builder.add_step("first", "reasoning.analytical")
         workflow_builder.add_step("second", "reasoning.critical", "first")
-        steps = workflow_builder.to_dict()["body"]["steps"]
-        assert steps["second"]["inputs"] == {
-            "problem_statement": "executable_first_answer"
+        states = workflow_builder.to_dict()["body"]["fsm"]["states"]
+        assert states["second"]["call"]["inputs"] == {
+            "problem_statement": {"var": "executable_first_answer"}
         }
-        assert "executable_first_answer" in executable_step_keys("first")
-        assert steps["first"]["inputs"] == {"problem_statement": "text"}
+        assert states["first"]["call"]["inputs"] == {
+            "problem_statement": {"var": "text"}
+        }
 
-    def test_the_closing_step_and_the_outputs_are_the_codes(
+    def test_the_closing_states_and_the_outputs_are_the_codes(
         self, workflow_builder: WorkflowArtifactBuilder
     ):
         workflow_builder.add_step("a", "reasoning.analytical")
         workflow_builder.add_step("b", "reasoning.critical", "a")
         doc = workflow_builder.to_dict()
-        assert doc["body"]["steps"]["b"]["success_step_id"] == "done"
-        assert doc["body"]["steps"]["done"]["type"] == "AutoStep"
+        states = doc["body"]["fsm"]["states"]
+        assert states["b"]["transitions"][0]["target_state"] == "done"
+        assert states["done"]["result"] == {"status": "ok"}
+        assert states["failed"]["result"] == {"status": "failed"}
         assert doc["contract"] == {
             "inputs": ["text"],
             "outputs": ["executable_b_answer"],
@@ -161,7 +162,7 @@ class TestWorkflowBuilderEdgeCases:
 
     def test_an_empty_workflow_still_has_a_document(self):
         doc = WorkflowArtifactBuilder().to_dict()
-        assert doc["body"]["initial_step_id"] == "done"
+        assert doc["body"]["fsm"]["initial_state"] == "done"
         assert doc["contract"]["outputs"] == []
 
 

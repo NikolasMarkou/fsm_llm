@@ -42,13 +42,11 @@ from .constants import (
     MAX_BUFFER_SIZE,
     MAX_BUILDER_TOKENS,
     MAX_COMMAND_LENGTH,
-    MAX_EVENT_TYPE_LENGTH,
     MAX_INSTANCES_LIMIT,
     MAX_KNOWLEDGE_QUERY_CHARS,
     MAX_LABEL_LENGTH,
     MAX_LIBRARY_NAME_LENGTH,
     MAX_MESSAGE_LENGTH,
-    MAX_REASON_LENGTH,
     MAX_REFRESH_INTERVAL,
     MAX_ROLE_PERSONA_CHARS,
     MAX_RUNNING_AGENTS_LIMIT,
@@ -99,12 +97,10 @@ class MetricSnapshot(BaseModel):
     total_transitions: int = 0
     events_per_type: dict[str, int] = Field(default_factory=dict)
     states_visited: dict[str, int] = Field(default_factory=dict)
-    # Agent/workflow counters
+    # Agent counters
     active_agents: int = 0
-    active_workflows: int = 0
     total_agent_iterations: int = 0
     total_tool_calls: int = 0
-    total_workflow_steps: int = 0
     # LLM calls and tokens of the managed FSMs and the attached API, read from
     # their interfaces' read-only ``usage()``; None when none reports one.
     usage: LLMUsage | None = None
@@ -169,16 +165,16 @@ class ConversationSnapshot(BaseModel):
 
 
 class ActivityItem(BaseModel):
-    """Unified activity item representing an FSM conversation, agent task, or workflow instance."""
+    """Unified activity item representing an FSM conversation or an agent task."""
 
     item_id: str
-    item_type: str  # "fsm_conversation" | "agent_task" | "workflow_instance"
+    item_type: str  # "fsm_conversation" | "agent_task"
     instance_id: str = ""
     label: str = ""
     status: str = "active"  # "active" | "completed" | "failed" | "cancelled" | "ended"
-    current_step: str = ""  # state for FSM, iteration info for agent, step for workflow
-    detail: str = ""  # extra info (agent type, workflow name, etc.)
-    message_count: int = 0  # messages for FSM, iterations for agent, steps for workflow
+    current_step: str = ""  # state for FSM, iteration info for agent
+    detail: str = ""  # extra info (state description, agent type)
+    message_count: int = 0  # messages for FSM, iterations for agent
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     is_terminal: bool = False
 
@@ -313,13 +309,12 @@ class InstanceInfo(BaseModel):
     """Summary of a managed instance for listing."""
 
     instance_id: str
-    instance_type: str  # "fsm" | "workflow" | "agent"
+    instance_type: str  # "fsm" | "agent"
     label: str = ""
     status: str = "running"  # "running" | "completed" | "failed" | "cancelled"
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     source: str = "custom"  # preset ID or "custom"
     conversation_count: int = 0
-    active_workflows: int = 0
     agent_type: str = ""
     task: str = ""  # agent task (truncated)
 
@@ -428,47 +423,6 @@ class LaunchAgentRequest(BaseModel):
     )
     tools: list[StubToolConfig] = Field(default_factory=list, max_length=MAX_STUB_TOOLS)
     label: str = Field(default="", max_length=MAX_LABEL_LENGTH)
-
-
-class LaunchWorkflowRequest(BaseModel):
-    """Request to launch a workflow: a preset, or a workflow saved in the library by name."""
-
-    model_config = ConfigDict(extra="forbid")  # a closed route: a stray field is a 422
-
-    preset_id: str | None = None
-    definition_json: dict[str, Any] | None = None
-    library_name: str | None = None  # a workflow saved in the library (`--library DIR`)
-    model: str | None = (
-        None  # a library workflow only: None or blank is env LLM_MODEL, else 400
-    )
-    initial_context: dict[str, Any] = Field(default_factory=dict)
-    label: str = Field(default="", max_length=MAX_LABEL_LENGTH)
-
-
-class WorkflowAdvanceRequest(BaseModel):
-    """Request to advance a workflow instance."""
-
-    workflow_instance_id: str
-    user_input: str = Field(default="", max_length=MAX_MESSAGE_LENGTH)
-
-
-class WorkflowCancelRequest(BaseModel):
-    """Request to cancel a workflow instance."""
-
-    workflow_instance_id: str
-    reason: str = Field(default="", max_length=MAX_REASON_LENGTH)
-
-
-class WorkflowEventRequest(BaseModel):
-    """Request to deliver an event to a managed workflow engine.
-
-    ``workflow_instance_id`` targets one workflow instance; empty broadcasts
-    to every instance waiting for ``event_type``.
-    """
-
-    event_type: str = Field(..., min_length=1, max_length=MAX_EVENT_TYPE_LENGTH)
-    payload: dict[str, Any] = Field(default_factory=dict)
-    workflow_instance_id: str = ""
 
 
 # --- Custom Dashboard Configuration ---

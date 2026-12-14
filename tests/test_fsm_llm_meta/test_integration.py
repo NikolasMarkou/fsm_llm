@@ -80,16 +80,17 @@ class TestReachabilityValidation:
 
 class TestWorkflowBuilderOrdering:
     def test_sequential_steps_chain_in_the_order_added(self):
-        """Steps run in the order added: each success edge names the next one."""
+        """Steps run in the order added: each ok edge names the next one."""
         b = new_workflow_builder()
         b.set_overview(name="Test", description="Test")
         b.add_step("s1", "reasoning.analytical", "input")
         b.add_step("s2", "reasoning.critical", "s1")
         b.add_step("s3", "reasoning.creative", "s2")
-        steps = b.to_dict()["body"]["steps"]
-        assert steps["s1"]["success_step_id"] == "s2"
-        assert steps["s2"]["success_step_id"] == "s3"
-        assert steps["s3"]["success_step_id"] == "done"
+        states = b.to_dict()["body"]["fsm"]["states"]
+        onward = [
+            states[s]["transitions"][0]["target_state"] for s in states if s[0] == "s"
+        ]
+        assert onward == ["s2", "s3", "done"]
         assert b.validate_complete() == []
 
 

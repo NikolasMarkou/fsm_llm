@@ -58,10 +58,6 @@ function showPage(page) {
     if (page === 'visualizer') {
         const activeTab = document.querySelector('#page-visualizer .tab-content.active');
         if (activeTab?.id === 'tab-agents') visualizer.showAgentGraph();
-        else if (activeTab?.id === 'tab-workflows') {
-            const sel2 = $('viz-wf-type');
-            if (sel2?.value) visualizer.visualizeGraph('workflow', sel2.value);
-        }
     }
 }
 
@@ -177,8 +173,6 @@ const ACTIONS = {
             conversations.showConversationInDrawer(instanceId, itemId);
         } else if (itemType === 'agent_task') {
             control.navigateToInstance(instanceId, 'agent');
-        } else if (itemType === 'workflow_instance') {
-            control.navigateToInstance(instanceId, 'workflow');
         }
     },
 
@@ -192,9 +186,6 @@ const ACTIONS = {
     'drawer-back':       () => conversations.drawerBack(),
     'start-conv':        (el) => control.startConversationOn(el.dataset.instanceId),
     'cancel-agent':      (el) => control.cancelAgent(el.dataset.instanceId),
-    'advance-workflow':  (el) => control.advanceWorkflow(el.dataset.instanceId, el.dataset.wfInstanceId),
-    'cancel-workflow':   (el) => control.cancelWorkflow(el.dataset.instanceId, el.dataset.wfInstanceId),
-    'send-workflow-event': (el) => control.sendWorkflowEvent(el.dataset.instanceId),
     'end-conversation':  (el) => conversations.endConversation(el.dataset.instanceId, el.dataset.convId),
     'destroy-instance':  (el) => control.destroyInstance(el.dataset.instanceId),
     'go-to-conv':        (el) => conversations.showConversationInDrawer(el.dataset.instanceId, el.dataset.convId),
@@ -260,7 +251,6 @@ const ACTIONS = {
     'launch-library-fsm':   (el) => launch.doLaunchLibraryFSM(el),
     'launch-library-executable': (el) => launch.doLaunchLibraryExecutable(el),
     'validate-library-fsm': (el) => launch.validateLibraryFSM(el),
-    'launch-workflow':   (el) => launch.doLaunchWorkflow(el),
     'launch-agent':      (el) => launch.doLaunchAgent(el),
     'add-tool-from-template': () => launch.addToolFromTemplate(),
     'add-stub-tool':     () => launch.addStubTool(),
@@ -296,7 +286,6 @@ document.addEventListener('change', (e) => {
     const el = e.target;
     if (el.id === 'viz-preset-select') visualizer.useFSMPreset(el.value);
     else if (el.id === 'viz-agent-type') visualizer.visualizeGraph('agent', el.value);
-    else if (el.id === 'viz-wf-type') visualizer.visualizeGraph('workflow', el.value);
     else if (el.id === 'launch-agent-type') launch.onAgentTypeChange();
     else if (el.id === 'launch-fsm-source') launch.toggleLaunchFSMSource();
     else if (el.id === 'knowledge-okf-type') knowledge.search();

@@ -682,7 +682,7 @@ class TestJudgeRunsTheRealCheck:
         out = _judged(good, "workflow", targets)
         assert out[K.BUILD_OUTCOME] == MetaBuildOutcome.VALID
         assert out[K.VALIDATION_ERRORS] == []
-        assert adapter_label(out[K.ARTIFACT]) == "workflow"
+        assert adapter_label(out[K.ARTIFACT]) == "fsm"
         assert not any(
             "response_instructions" in w for w in out[K.BUILD_PROGRESS]["warnings"]
         )
@@ -1020,7 +1020,7 @@ class TestRepairLoop:
         llm = ScriptedMetaLLM(intents=["workflow"], builds=[bad, good])
         result = _agent(llm, max_repair_rounds=2).run("a pipeline")
         assert len(llm.build_requests()) == 2 and result.repair_rounds_used == 1
-        assert result.is_valid and adapter_label(result.artifact) == "workflow"
+        assert result.is_valid and adapter_label(result.artifact) == "fsm"
         repair = llm.build_requests()[1].messages[-1]["content"]
         assert "made_up" in repair and "allow-list" in repair
 

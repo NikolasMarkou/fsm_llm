@@ -397,6 +397,12 @@ def _agent_names() -> dict[
     return doc
 
 
+def _a_role_tool_nothing_requires(doc: dict[str, Any]) -> None:
+    doc["requires"]["tools"] = ["y"]
+    doc["body"]["fsm"]["roles"] = {"r": {"tools": ["x"]}}
+    doc["body"]["fsm"]["states"]["think"]["role"] = "r"
+
+
 # code -> (kind, document, keywords of check_draft). Codes with no document here are built
 # directly in DIRECT below, and the test says why.
 EXECUTABLE_TRIGGERS: dict[str, tuple[str, Callable[[], Any], dict[str, Any]]] = {
@@ -405,8 +411,8 @@ EXECUTABLE_TRIGGERS: dict[str, tuple[str, Callable[[], Any], dict[str, Any]]] = 
         "workflow",
         lambda: _with(
             _workflow(),
-            lambda d: d["body"]["steps"]["think"].update(
-                {"inputs": {"problem_statement": "nokey"}}
+            lambda d: d["body"]["fsm"]["states"]["think"]["call"].update(
+                {"inputs": {"problem_statement": {"var": "nokey"}}}
             ),
         ),
         {},
@@ -418,9 +424,7 @@ EXECUTABLE_TRIGGERS: dict[str, tuple[str, Callable[[], Any], dict[str, Any]]] = 
     ),
     "names": (
         "workflow",
-        lambda: _with(
-            _workflow(), lambda d: d["requires"].update({"executables": ["react"]})
-        ),
+        lambda: _with(_workflow(), _a_role_tool_nothing_requires),
         {},
     ),
     "body": ("agent", _agent_names, {}),

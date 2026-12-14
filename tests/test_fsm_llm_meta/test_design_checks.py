@@ -85,6 +85,10 @@ def _clean_fsm() -> dict[str, Any]:
     )
 
 
+def _think(doc: dict[str, Any]) -> dict[str, Any]:
+    return doc["body"]["fsm"]["states"]["think"]["call"]
+
+
 def _workflow() -> dict[str, Any]:
     return compile_workflow(
         "Flow",
@@ -469,11 +473,11 @@ class TestSameAsASave:
             check = check_draft(kind, "not a document", registry=registry)
             assert not check.is_valid and check.errors
 
-    def test_a_workflow_data_flow_error_is_an_error(self, registry):
+    def test_a_hand_edit_that_reads_no_written_key_is_reported(self, registry):
         doc = _workflow()
-        doc["body"]["steps"]["think"]["inputs"] = {"problem_statement": "nokey"}
+        _think(doc)["inputs"] = {"problem_statement": {"var": "nokey"}}
         check = check_draft("workflow", doc, registry=registry)
-        assert [f.code for f in check.errors] == ["contract"]
+        assert [f.code for f in check.warnings] == ["contract"]
 
 
 class TestMutants:

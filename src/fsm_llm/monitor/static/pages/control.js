@@ -120,8 +120,6 @@ export function renderUnifiedTable() {
             // `task` is optional on InstanceInfo (already truncated server side).
             const task = typeof inst.task === 'string' ? inst.task.trim() : '';
             if (task) detail += `${detail ? ' &middot; ' : ''}${esc(task.substring(0, 40))}`;
-        } else if (inst.instance_type === 'workflow') {
-            detail = `${inst.active_workflows || 0} active`;
         }
 
         // Rows hold nested buttons, so they get tabindex (Enter/Space open the
@@ -158,7 +156,7 @@ export function ctrlPageNext() {
 }
 
 function _updateFilterChipCounts() {
-    const counts = { all: 0, fsm: 0, workflow: 0, agent: 0 };
+    const counts = { all: 0, fsm: 0, agent: 0 };
     for (const inst of state.instances) {
         counts.all++;
         if (counts[inst.instance_type] !== undefined) counts[inst.instance_type]++;
@@ -167,7 +165,7 @@ function _updateFilterChipCounts() {
         const f = chip.getAttribute('data-filter');
         const n = counts[f];
         if (n !== undefined) {
-            const label = f === 'all' ? 'All' : f === 'fsm' ? 'FSMs' : f === 'workflow' ? 'Workflows' : 'Agents';
+            const label = f === 'all' ? 'All' : f === 'fsm' ? 'FSMs' : 'Agents';
             chip.textContent = `${label} (${n})`;
         }
     });
@@ -187,7 +185,7 @@ function _resetDetailRequests() {
     _lastDetailHtml = '';
     _lastDrawerEventsHash = '';
     _lastAgentUpdateSig = '';
-    cancelRefresh('ctrl-detail', 'ctrl-detail-wf', 'conv-detail');
+    cancelRefresh('ctrl-detail', 'conv-detail');
 }
 
 export function openDrawer(instanceId, type, { fetchDetail = true } = {}) {
@@ -289,7 +287,6 @@ async function _refreshDetail(instanceId, type, token) {
 
     let html = '';
     if (type === 'fsm') html = await _buildFSMDetail(instanceId, inst);
-    else if (type === 'workflow') html = await _buildWorkflowDetail(instanceId, inst);
     else if (type === 'agent') html = await _buildAgentDetail(instanceId);
     if (!isCurrent()) return;
 
@@ -309,53 +306,10 @@ async function _refreshDetail(instanceId, type, token) {
     _paintEvents($('ctrl-drawer-events'), events, type);
 }
 
-// --- Paint helpers (change detection + scroll/expansion/form preservation) ---
+// --- Paint helpers (change detection + scroll preservation) ---
 
 function _atBottom(el) {
     return el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-}
-
-function _captureFormState(root) {
-    const values = {};
-    root.querySelectorAll('input[id], textarea[id], select[id]').forEach(el => { values[el.id] = el.value; });
-    const active = document.activeElement;
-    let focus = null;
-    if (active && active.id && root.contains(active)) {
-        focus = { id: active.id, start: active.selectionStart ?? null, end: active.selectionEnd ?? null };
-    }
-    return { values, focus };
-}
-
-function _restoreFormState(root, st) {
-    for (const [id, v] of Object.entries(st.values)) {
-        const el = root.querySelector(`#${CSS.escape(id)}`);
-        if (!el) continue;
-        if (el.tagName === 'SELECT') {
-            if ([...el.options].some(o => o.value === v)) el.value = v;
-        } else {
-            el.value = v;
-        }
-    }
-    if (st.focus) {
-        const el = root.querySelector(`#${CSS.escape(st.focus.id)}`);
-        if (el) {
-            el.focus();
-            try {
-                if (st.focus.start != null) el.setSelectionRange(st.focus.start, st.focus.end);
-            } catch { /* not a text control */ }
-        }
-    }
-}
-
-/** Step data above this many characters is shown as a labelled raw cut, never as a half JSON. */
-const STEP_DATA_MAX_CHARS = 20000;
-
-function _stepDataHtml(dataStr) {
-    if (dataStr.length <= 2) return '';
-    if (dataStr.length <= STEP_DATA_MAX_CHARS) return `<div class="step-data text-dim">${jsonViewHtml(dataStr)}</div>`;
-    return '<div class="step-data text-dim"><div class="step-data-note">Truncated raw text, not valid JSON</div>'
-        + `<pre class="step-data-raw">${esc(dataStr.slice(0, STEP_DATA_MAX_CHARS))}</pre>`
-        + `<div class="step-data-note">${dataStr.length - STEP_DATA_MAX_CHARS} more characters not shown</div></div>`;
 }
 
 function _paintDetail(contentEl, html) {
@@ -366,8 +320,6 @@ function _paintDetail(contentEl, html) {
     const drawerScroll = drawer ? { top: drawer.scrollTop, atBottom: _atBottom(drawer) } : null;
     const inner = [...contentEl.querySelectorAll('.chat-container')]
         .map(el => ({ top: el.scrollTop, atBottom: _atBottom(el) }));
-    const form = _captureFormState(contentEl);
-    const opened = [...contentEl.querySelectorAll('details')].map(d => d.open);
 
     contentEl.innerHTML = html;
     highlightJsonIn(contentEl);
@@ -377,8 +329,6 @@ function _paintDetail(contentEl, html) {
         const prev = inner[i];
         el.scrollTop = (!prev || prev.atBottom) ? el.scrollHeight : prev.top;
     });
-    contentEl.querySelectorAll('details').forEach((d, i) => { if (opened[i]) d.open = true; });
-    _restoreFormState(contentEl, form);
     if (drawer && drawerScroll) {
         drawer.scrollTop = (drawerScroll.atBottom && drawerScroll.top > 0)
             ? drawer.scrollHeight
@@ -528,195 +478,6 @@ async function _buildFSMDetail(instanceId, inst) {
         return html;
     } catch (e) {
         return `<span class="error-message">Failed to load FSM detail: ${esc(e.message)}</span>`;
-    }
-}
-
-// --- Workflow Detail ---
-
-const _ACTIVE_WF_STATUSES = ['running', 'pending', 'active', 'waiting'];
-
-function _workflowEventForm(instanceId, wfInstances) {
-    // Only a run that can still take an event is a target (the list also holds finished runs).
-    const targets = wfInstances.filter(w => !w.error && w.workflow_instance_id
-        && _ACTIVE_WF_STATUSES.includes(String(w.status || '').toLowerCase()));
-    const active = targets[0];
-    const defaultTarget = active ? String(active.workflow_instance_id) : '';
-    let opts = `<option value=""${defaultTarget === '' ? ' selected' : ''}>Broadcast (all instances)</option>`;
-    for (const w of targets) {
-        const id = String(w.workflow_instance_id);
-        opts += `<option value="${esc(id)}"${id === defaultTarget ? ' selected' : ''}>${esc(id.substring(0, 12))} (${esc(w.status || 'unknown')})</option>`;
-    }
-    let html = '<div class="panel-title panel-title-spaced">Send Event</div>';
-    html += '<div class="wf-event-form">';
-    html += '<div class="form-row"><label for="wf-event-type">Event type:</label><input type="text" id="wf-event-type" class="flex-1" placeholder="e.g. approval_received" autocomplete="off" spellcheck="false"></div>';
-    html += `<div class="form-row"><label for="wf-event-target">Target:</label><select id="wf-event-target" class="flex-1">${opts}</select></div>`;
-    html += '<div class="form-row"><label for="wf-event-payload">Payload (JSON object):</label><textarea id="wf-event-payload" class="form-textarea" rows="3" spellcheck="false">{}</textarea></div>';
-    html += `<div class="btn-row"><button class="btn btn-sm btn-primary" data-action="send-workflow-event" data-instance-id="${esc(instanceId)}">Send Event</button></div>`;
-    html += '</div>';
-    return html;
-}
-
-async function _buildWorkflowDetail(instanceId, inst) {
-    let html = '<div class="kv detail-kv">';
-    html += `<span class="key">Instance ID:</span><span class="val mono-id">${esc(instanceId)}</span>`;
-    html += `<span class="key">Status:</span><span class="val">${statusBadge(inst.status)}</span>`;
-    html += `<span class="key">Active Workflows:</span><span class="val">${esc(inst.active_workflows || 0)}</span>`;
-    html += '</div>';
-    let wfInstances = [];
-    try {
-        wfInstances = await fetchJson(`/api/workflow/${encodeURIComponent(instanceId)}/instances`);
-        if (!Array.isArray(wfInstances)) wfInstances = [];
-        html += `<div class="panel-title">Workflow Instances (${wfInstances.length})</div>`;
-        if (wfInstances.length === 0) {
-            html += '<div class="empty-state"><div class="empty-hint">No workflow instances.</div></div>';
-        } else {
-            for (const wf of wfInstances) {
-                if (wf.error) continue;
-                const wfId = String(wf.workflow_instance_id || '');
-                const wfStatus = String(wf.status || 'unknown').toLowerCase();
-                const isActive = wfStatus === 'running' || wfStatus === 'pending' || wfStatus === 'active';
-
-                html += '<div class="conv-card">';
-                html += '<div class="conv-info">';
-                html += `<span class="mono-id">${esc(wfId.substring(0, 12))}</span>`;
-                if (wf.current_step) html += `<span class="conv-state">${esc(wf.current_step)}</span>`;
-                html += `<div>${statusBadge(wf.status || 'unknown')}</div>`;
-                html += '</div>';
-
-                // Action buttons for active workflows
-                if (isActive) {
-                    html += '<div class="flex-row-gap-4 mt-4">';
-                    html += `<button class="btn btn-sm btn-primary" data-action="advance-workflow" data-instance-id="${esc(instanceId)}" data-wf-instance-id="${esc(wfId)}">Advance</button>`;
-                    html += `<button class="btn btn-sm btn-warning" data-action="cancel-workflow" data-instance-id="${esc(instanceId)}" data-wf-instance-id="${esc(wfId)}">Cancel</button>`;
-                    html += '</div>';
-                }
-
-                // Step history as conversation view
-                if (wf.history?.length > 0) {
-                    html += '<div class="panel-title panel-title-spaced" style="font-size:0.8rem;">Step History</div>';
-                    html += '<div class="chat-container" style="max-height:300px;overflow-y:auto;">';
-                    for (const step of wf.history) {
-                        const hasError = step.error;
-                        const borderColor = hasError ? 'var(--danger)' : 'var(--info)';
-                        html += `<div class="chat-bubble assistant" style="background:var(--surface-alt,#1a1c24);border-left:3px solid ${borderColor};">`;
-                        html += `<div class="chat-role-tag" style="color:${borderColor};">${esc(step.step_id || 'step')}</div>`;
-                        if (step.message) html += `<div>${esc(step.message)}</div>`;
-                        if (step.data && typeof step.data === 'object') html += _stepDataHtml(JSON.stringify(step.data, null, 1));
-                        if (hasError) html += `<div class="error-message" style="margin-top:0.25rem;">${esc(step.error)}</div>`;
-                        if (step.timestamp) html += `<div class="text-dim" style="font-size:0.7rem;margin-top:0.25rem;">${esc(formatTime(step.timestamp))}</div>`;
-                        html += '</div>';
-                    }
-                    html += '</div>';
-                }
-
-                // Context data display (collapsible). The server already drops
-                // internal-prefix and secret-looking keys; show keys as sent.
-                if (wf.context && typeof wf.context === 'object' && Object.keys(wf.context).length > 0) {
-                    const ctxKeys = Object.keys(wf.context);
-                    html += `<details style="margin-top:0.5rem;"><summary class="panel-title" style="font-size:0.8rem;cursor:pointer;">Context Data (${ctxKeys.length} keys)</summary>`;
-                    html += '<div class="kv">';
-                    for (const k of ctxKeys) {
-                        const v = wf.context[k];
-                        html += `<span class="key">${esc(k)}:</span><span class="val">${typeof v === 'object' ? jsonViewHtml(JSON.stringify(v)) : esc(String(v))}</span>`;
-                    }
-                    html += '</div></details>';
-                }
-
-                // Timestamps
-                if (wf.created_at || wf.updated_at) {
-                    html += '<div class="text-dim" style="font-size:0.75rem;margin-top:0.5rem;">';
-                    if (wf.created_at) html += `Created: ${esc(formatTime(wf.created_at))}`;
-                    if (wf.updated_at) html += ` &middot; Updated: ${esc(formatTime(wf.updated_at))}`;
-                    html += '</div>';
-                }
-
-                html += '</div>';
-            }
-        }
-    } catch (e) {
-        html += '<div class="panel-title">Workflow Instances</div>';
-        html += `<div class="empty-state"><div class="empty-hint">Could not load workflow instances: ${esc(e.message)}</div></div>`;
-    }
-    html += _workflowEventForm(instanceId, wfInstances);
-    return html;
-}
-
-export async function advanceWorkflow(instanceId, wfInstanceId) {
-    try {
-        await postJson(`/api/workflow/${encodeURIComponent(instanceId)}/advance`, {
-            workflow_instance_id: wfInstanceId,
-            user_input: ''
-        });
-        showToast('Workflow advanced', 'success');
-        refreshDetailPanel(instanceId, 'workflow');
-    } catch (e) {
-        console.error('advanceWorkflow:', e);
-        showToast(`Failed to advance workflow: ${e.message}`, 'error');
-    }
-}
-
-export async function cancelWorkflow(instanceId, wfInstanceId) {
-    if (!confirm('Cancel this workflow instance?')) return;
-    try {
-        await postJson(`/api/workflow/${encodeURIComponent(instanceId)}/cancel`, {
-            workflow_instance_id: wfInstanceId,
-            reason: 'Cancelled from monitor'
-        });
-        showToast('Workflow cancelled', 'success');
-        refreshDetailPanel(instanceId, 'workflow');
-    } catch (e) {
-        console.error('cancelWorkflow:', e);
-        showToast(`Failed to cancel workflow: ${e.message}`, 'error');
-    }
-}
-
-/** POST /api/workflow/{id}/event from the drawer's Send Event form. */
-export async function sendWorkflowEvent(instanceId) {
-    const typeEl = $('wf-event-type');
-    const payloadEl = $('wf-event-payload');
-    const targetEl = $('wf-event-target');
-    const eventType = typeEl?.value.trim() || '';
-    if (!eventType) {
-        showToast('Enter an event type', 'error');
-        typeEl?.focus();
-        return;
-    }
-    const raw = payloadEl?.value.trim() || '';
-    let payload = {};
-    if (raw) {
-        try {
-            payload = JSON.parse(raw);
-        } catch (e) {
-            showToast(`Payload is not valid JSON: ${e.message}`, 'error');
-            payloadEl?.focus();
-            return;
-        }
-        if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
-            showToast('Payload must be a JSON object, for example {"key": "value"}', 'error');
-            payloadEl?.focus();
-            return;
-        }
-    }
-    const target = targetEl?.value || '';
-    const btn = document.querySelector('#ctrl-drawer-content [data-action="send-workflow-event"]');
-    if (btn) btn.disabled = true;
-    try {
-        const data = await postJson(`/api/workflow/${encodeURIComponent(instanceId)}/event`, {
-            event_type: eventType,
-            payload,
-            workflow_instance_id: target,
-        });
-        const affected = Array.isArray(data?.affected) ? data.affected : [];
-        const scope = target ? 'targeted' : 'broadcast';
-        showToast(affected.length
-            ? `Event "${eventType}" (${scope}) affected ${affected.length} instance${affected.length === 1 ? '' : 's'}: ${affected.map(a => String(a).substring(0, 12)).join(', ')}`
-            : `Event "${eventType}" (${scope}) sent; no workflow instance was affected`, 'success');
-        refreshDetailPanel(instanceId, 'workflow');
-    } catch (e) {
-        console.error('sendWorkflowEvent:', e);
-        showToast(`Failed to send event: ${e.message}`, 'error');
-    } finally {
-        if (btn && document.contains(btn)) btn.disabled = false;
     }
 }
 

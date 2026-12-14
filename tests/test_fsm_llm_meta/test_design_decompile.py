@@ -137,6 +137,14 @@ def _fsm_doc() -> dict[str, Any]:
     return _build("fsm", _fsm_spec())
 
 
+def _states(doc: dict[str, Any]) -> dict[str, Any]:
+    return doc["body"]["fsm"]["states"]
+
+
+def _call(doc: dict[str, Any], step_id: str) -> dict[str, Any]:
+    return _states(doc)[step_id]["call"]
+
+
 def _wf_spec() -> dict[str, Any]:
     return {
         "name": "Complaint",
@@ -206,7 +214,7 @@ class TestRoundTripOverWhatTheBuilderWrote:
         assert result.spec["options"] == {"max_replans": 2}
         assert "carried out" not in result.spec["task_template"]
 
-    @pytest.mark.parametrize(("name", "kind"), [("wf", "workflow"), ("agent", "agent")])
+    @pytest.mark.parametrize(("name", "kind"), [("agent", "agent")])
     def test_a_document_the_1x_builder_saved_is_still_editable(self, name, kind):
         """A library file from before 2.0 differs only in the header code writes."""
         frozen = _load(ROOT / "tests" / "fixtures" / "envelope_1x" / "design.json")
@@ -243,18 +251,6 @@ class TestRoundTripOverWhatTheBuilderWrote:
                     and result.spec == {}
                     and result.spec_text == ""
                 )
-
-    def test_the_monitor_workflow_presets_are_read_only_with_a_reason(self):
-        paths = sorted(
-            glob.glob(
-                str(ROOT / "src" / "fsm_llm" / "monitor" / "workflows" / "*.json")
-            )
-        )
-        assert paths
-        for path in paths:
-            result = decompile("workflow", _load(Path(path)))
-            assert not result.editable
-            assert "callables" in result.editable_reason
 
     def test_the_corpus_documents_are_small(self):
         for path in DESIGN.glob("*.json"):
@@ -371,26 +367,26 @@ class TestRoundTripOverCompiledSpecs:
         assert not check_draft("fsm", doc).is_valid
         assert decompile("fsm", doc).editable
 
-    def test_workflow_reads_one_two_and_ids_with_a_dash(self):
+    def test_workflow_reads_one_two_and_three_sources(self):
         spec = {
             "name": "Chain",
             "description": "Three steps.",
             "steps": [
-                {"id": "first-pass", "run": "adapt", "reads": ["input"]},
+                {"id": "first_pass", "run": "adapt", "reads": ["input"]},
                 {
                     "id": "second",
                     "run": "reasoning.analytical",
-                    "reads": ["first-pass"],
+                    "reads": ["first_pass"],
                 },
                 {
                     "id": "third",
                     "run": "adapt",
-                    "reads": ["input", "first-pass", "second"],
+                    "reads": ["input", "first_pass", "second"],
                 },
             ],
         }
         doc = _build("workflow", spec)
-        assert "input_parts" in doc["body"]["steps"]["third"]
+        assert "cat" in _call(doc, "third")["inputs"]["task"]
         result = _assert_round_trips("workflow", doc)
         assert result.spec == spec
 
@@ -600,37 +596,30 @@ class TestFsmRefusals:
 
 
 class TestWorkflowRefusals:
-    def test_a_step_type_the_builder_cannot_write(self):
+    def test_a_state_that_runs_nothing(self):
         doc = _build("workflow", _wf_spec())
-        doc["body"]["steps"]["draft"] = {
-            "type": "SwitchStep",
-            "step_id": "draft",
-            "name": "draft",
-        }
-        _refused("workflow", doc, "step 'draft' is a 'SwitchStep' step", "cannot write")
-
-    @pytest.mark.parametrize("field", ["registry", "callables"])
-    def test_a_host_bound_field(self, field):
-        doc = _build("workflow", _wf_spec())
-        doc["body"]["steps"]["summarize"][field] = {"x": "y"}
-        _refused("workflow", doc, f"step 'summarize' sets {field}", "host-bound")
+        del _states(doc)["draft"]["call"]
+        _refused("workflow", doc, "states.draft")
 
     def test_requires_callables(self):
         doc = _build("workflow", _wf_spec())
         doc["requires"]["callables"] = ["f"]
-        _refused("workflow", doc, "it requires callables")
+        _refused("workflow", doc, "it sets requires.callables")
 
-    def test_returns_and_an_error_step(self):
+    @pytest.mark.parametrize("field", ["max_steps", "max_seconds"])
+    def test_a_field_of_a_step_the_builder_never_writes(self, field):
         doc = _build("workflow", _wf_spec())
-        doc["body"]["steps"]["summarize"]["returns"] = {"k": "v"}
-        _refused("workflow", doc, "step 'summarize' declares returns")
+        _call(doc, "summarize")[field] = 5
+        _refused("workflow", doc, field, "cannot write")
+
+    def test_returns_a_person_added(self):
         doc = _build("workflow", _wf_spec())
-        doc["body"]["steps"]["summarize"]["error_step_id"] = "done"
-        _refused("workflow", doc, "has an error step")
+        _call(doc, "summarize")["returns"]["k"] = "answer"
+        _refused("workflow", doc, "returns.k")
 
     def test_a_step_that_runs_an_executable_the_builder_does_not_offer(self):
         doc = _build("workflow", _wf_spec())
-        doc["body"]["steps"]["summarize"]["target"] = "swarm"
+        _call(doc, "summarize")["target"] = "swarm"
         _refused(
             "workflow",
             doc,
@@ -640,29 +629,20 @@ class TestWorkflowRefusals:
 
     def test_a_step_off_the_chain(self):
         doc = _build("workflow", _wf_spec())
-        extra = copy.deepcopy(doc["body"]["steps"]["summarize"])
-        extra["step_id"] = extra["name"] = "orphan"
-        doc["body"]["steps"]["orphan"] = extra
-        _refused("workflow", doc, "step 'orphan' is not on the chain")
+        _states(doc)["orphan"] = copy.deepcopy(_states(doc)["summarize"])
+        _refused("workflow", doc, "states.orphan")
 
     def test_a_read_of_a_key_nobody_writes(self):
         doc = _build("workflow", _wf_spec())
-        doc["body"]["steps"]["summarize"]["inputs"] = {
-            "task": "executable_ghost_answer"
-        }
+        _call(doc, "summarize")["inputs"] = {"task": {"var": "executable_ghost_answer"}}
         _refused("workflow", doc, "reads 'executable_ghost_answer'")
 
-    def test_an_extra_autostep_and_a_missing_chain(self):
+    def test_no_step_and_no_graph(self):
         doc = _build("workflow", _wf_spec())
-        doc["body"]["steps"]["extra"] = {
-            "type": "AutoStep",
-            "step_id": "extra",
-            "name": "x",
-        }
-        _refused("workflow", doc, "step 'extra' is an AutoStep", "closing step 'done'")
-        doc = _build("workflow", _wf_spec())
-        doc["body"]["steps"] = {"done": doc["body"]["steps"]["done"]}
+        doc["body"]["fsm"]["states"] = {"done": _states(doc)["done"]}
         _refused("workflow", doc, "no step to run")
+        doc["body"] = {"initial_step_id": "a", "steps": {}}
+        _refused("workflow", doc, "not a workflow document")
 
     def test_a_field_of_the_document_the_builder_never_writes(self):
         doc = _build("workflow", _wf_spec())
@@ -671,9 +651,8 @@ class TestWorkflowRefusals:
 
     def test_a_label_a_person_edited_would_be_rewritten(self):
         doc = _build("workflow", _wf_spec())
-        part = doc["body"]["steps"]["draft"]["input_parts"]["task"][0]
-        part["label"] = "My own label"
-        _refused("workflow", doc, "label")
+        _call(doc, "draft")["inputs"]["task"]["cat"][1] = "My own label:\n"
+        _refused("workflow", doc, "cat.1")
 
 
 class TestAgentRefusals:
@@ -795,7 +774,7 @@ def _padded(kind: str, extra: int) -> dict[str, Any]:
 
 class TestSizeCap:
     def test_exactly_at_the_cap_is_editable_and_one_over_is_not(self, subtests):
-        for kind in ["fsm", "workflow", "agent"]:
+        for kind in ["fsm", "agent"]:
             with subtests.test(kind=kind):
                 at = decompile(kind, _padded(kind, 0))
                 assert at.editable, at.editable_reason
@@ -805,6 +784,18 @@ class TestSizeCap:
                 assert f"{CAP + 1} characters" in over.editable_reason
                 assert f"at most {CAP}" in over.editable_reason
                 assert "cut its tail" in over.editable_reason
+
+    def test_a_long_workflow_is_capped_on_its_spec_not_on_its_graph(self):
+        steps = [
+            {"id": f"s{i}", "run": "reasoning.analytical", "reads": ["input"]}
+            for i in range(20)
+        ]
+        doc = _build("workflow", {"name": "Long", "description": "d", "steps": steps})
+        assert len(format_artifact_json(doc)) > CAP
+
+        result = _assert_round_trips("workflow", doc)
+
+        assert len(result.spec_text) <= CAP
 
     def test_the_cap_is_the_refine_constant_and_not_a_literal(self, monkeypatch):
         doc = _fsm_doc()

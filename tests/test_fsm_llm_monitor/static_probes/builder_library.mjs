@@ -3,7 +3,7 @@ import { el, serve, sleep, out } from './stub.mjs';
 import * as builder from '../static/pages/builder.js';
 
 const fsm = { name: 'My Bot', initial_state: 'a', states: { a: { id: 'a', description: 'd', purpose: 'p' } } };
-const workflow = { name: 'W', initial_step_id: 's1', steps: { s1: { step_type: 'auto' } } };
+const workflow = { name: 'W', body: { fsm: {} } };
 const agent = { name: 'A', agent_type: 'react', tools: [{ name: 't', description: 'd' }], config: {} };
 
 let cur, curType, extra, library, saveAnswer, libDelay = 0;
@@ -98,13 +98,10 @@ result.save_404 = { ...view(), status: status.innerHTML };
 await build('fsm', fsm, { runnable: false, is_valid: false, validation_errors: ['bad'] });
 result.invalid = view();
 
-// A workflow and an agent are specs: Launch says so, no Python text anywhere, no save.
+// A workflow and an agent are specs: the note says so, no Python text anywhere, no save; a workflow has no Launch.
 await build('workflow', workflow, { runnable: false });
-builder.launchBuilderResult();
 result.workflow = { ...view(), spec: el('builder-spec-note').textContent, specShown: el('builder-spec-note').style.display,
-    launchDisabled: el('builder-launch-btn').disabled, title: el('builder-launch-btn').title,
-    describedby: el('builder-launch-btn').attrs['aria-describedby'] ?? null,
-    launchNote: el('builder-launch-note').textContent, status: el('builder-status').innerHTML };
+    launchShown: el('builder-launch-btn').style.display, launchNote: el('builder-launch-note').textContent };
 await build('agent', agent, { runnable: false });
 result.agent = { ...view(), spec: el('builder-spec-note').textContent, specShown: el('builder-spec-note').style.display,
     launchDisabled: el('builder-launch-btn').disabled, title: el('builder-launch-btn').title, launchNote: el('builder-launch-note').textContent };
@@ -142,28 +139,26 @@ cur = fsm; curType = 'fsm'; extra = { runnable: true }; library = { fsms: [] }; 
 builder.startBuilderSession(); await sleep(25);                           // complete, the lookup is pending
 builder.resetBuilder(); await sleep(80);
 result.late_lookup = { panel: panel.style.display };
-// Step 16.4: a RUNNABLE workflow or agent is an executable document. It shows its steps or base from `body`, carries no
-// spec label, saves with its kind and document, and says Launch is the library's (a click posts no launch).
+// Step 16.4: a RUNNABLE workflow or agent is an executable document. It carries no spec label and saves with its kind
+// and document; an agent's Launch is the library's (a click posts no launch), a workflow has none and names the CLI.
 libDelay = 0;                                                              // the last block left a slow lookup
 const wfDoc = { schema: 'fsm-llm/executable', schema_version: '2.0', id: 'flow', name: 'Flow <i>1</i>',
-    body: { initial_step_id: 'think', steps: { think: { type: 'ExecutableStep' }, done: { type: 'AutoStep' } } } };
+    body: { fsm: { initial_state: 'think', states: { think: { id: 'think' }, done: { id: 'done' } } } } };
 const agentDoc = { schema: 'fsm-llm/executable', schema_version: '2.0', id: 'helper', name: 'Helper', body: { extends: 'plan_execute' } };
 const docView = () => ({ ...view(), spec: el('builder-spec-note').style.display, launchDisabled: el('builder-launch-btn').disabled,
     title: el('builder-launch-btn').title, launchNote: el('builder-launch-note').textContent,
-    noteShown: el('builder-launch-note').style.display, summary: el('builder-result-summary').innerHTML });
+    launchShown: el('builder-launch-btn').style.display, noteShown: el('builder-launch-note').style.display, summary: el('builder-result-summary').innerHTML });
 await build('workflow', wfDoc, { runnable: true });
 result.doc_workflow = docView();
 saveAnswer = { name: 'flow', path: 'executables/flow.json', warnings: ['w <b>'] };
 builder.saveBuilderToLibrary(); await sleep(30);
 result.doc_workflow_save = { posts: posts.length, body: posts[0], status: status.innerHTML };
-builder.launchBuilderResult();
-result.doc_workflow_click = el('builder-status').innerHTML;
 await build('agent', agentDoc, { runnable: true });
 result.doc_agent = docView();
-const launchesBefore = calls.filter(u => u === '/api/agent/launch' || u === '/api/workflow/launch').length;
+const launchesBefore = calls.filter(u => u === '/api/agent/launch').length;
 builder.launchBuilderResult(); await sleep(10);
 result.doc_agent_click = { status: el('builder-status').innerHTML, form: el('builder-agent-launch-form').style.display,
-    launches: calls.filter(u => u === '/api/agent/launch' || u === '/api/workflow/launch').length - launchesBefore };
+    launches: calls.filter(u => u === '/api/agent/launch').length - launchesBefore };
 saveAnswer = { fail: 'a agent named helper exists', status: 409 };
 builder.saveBuilderToLibrary(); await sleep(30);
 result.doc_agent_exists = { body: posts.at(-1), status: status.innerHTML };

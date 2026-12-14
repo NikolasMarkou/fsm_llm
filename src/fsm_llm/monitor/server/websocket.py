@@ -56,8 +56,7 @@ def _gather_tick(
     data["instances"] = [i.model_dump() for i in instances]
 
     # A change signal per running agent (the page refetches the status
-    # of the one it shows) and the ids of running workflows (the page
-    # only needs to know one is running); never the logs or the status.
+    # of the one it shows); never the logs or the status.
     agent_updates = {
         i.instance_id: progress
         for i in instances
@@ -66,13 +65,6 @@ def _gather_tick(
     }
     if agent_updates:
         data["agent_updates"] = agent_updates
-    running_workflows = [
-        i.instance_id
-        for i in instances
-        if i.instance_type == "workflow" and i.status == "running"
-    ]
-    if running_workflows:
-        data["workflow_updates"] = running_workflows
     return data, event_cursor, log_cursor
 
 

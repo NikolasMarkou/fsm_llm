@@ -236,10 +236,10 @@ class TestErrorMapping:
         client = _client()
         with mock.patch.object(
             InstanceManager,
-            "launch_workflow",
+            "launch_fsm",
             side_effect=NotImplementedError("not installed"),
         ):
-            resp = client.post("/api/workflow/launch", json={"preset_id": "x"})
+            resp = client.post("/api/fsm/launch", json={"preset_id": "x"})
         assert resp.status_code == 501
 
     @pytest.mark.parametrize(
@@ -814,16 +814,6 @@ class TestAPresetIsAJsonFile:
             client.get(f"/api/preset/fsm/{p['id']}").status_code == 200
             for p in listed[:5]
         )
-
-
-class TestUnknownIdsEchoNothing:
-    def test_the_unknown_workflow_text_has_no_id(self):
-        resp = _client().get(
-            "/api/workflow/visualize", params={"workflow_id": "<b>probe</b>"}
-        )
-        assert resp.status_code == 404
-        assert resp.json() == {"detail": "unknown workflow"}
-        assert "probe" not in resp.text
 
 
 class TestActivitySurvivesADestroyedAgent:

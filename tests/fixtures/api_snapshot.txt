@@ -1529,12 +1529,6 @@ fsm_llm.monitor.EVENT_INSTANCE_LAUNCHED = 'instance_launched'
 fsm_llm.monitor.EVENT_POST_PROCESSING = 'post_processing'
 fsm_llm.monitor.EVENT_PRE_PROCESSING = 'pre_processing'
 fsm_llm.monitor.EVENT_STATE_TRANSITION = 'state_transition'
-fsm_llm.monitor.EVENT_WORKFLOW_ADVANCED = 'workflow_advanced'
-fsm_llm.monitor.EVENT_WORKFLOW_CANCELLED = 'workflow_cancelled'
-fsm_llm.monitor.EVENT_WORKFLOW_COMPLETED = 'workflow_completed'
-fsm_llm.monitor.EVENT_WORKFLOW_EVENT_DELIVERED = 'workflow_event_delivered'
-fsm_llm.monitor.EVENT_WORKFLOW_FAILED = 'workflow_failed'
-fsm_llm.monitor.EVENT_WORKFLOW_STARTED = 'workflow_started'
 fsm_llm.monitor.EndConversationRequest class(BaseModel)
   field conversation_id: str required
 fsm_llm.monitor.EventCollector class
@@ -1572,12 +1566,10 @@ fsm_llm.monitor.InstanceInfo class(BaseModel)
   field created_at: datetime = factory
   field source: str = 'custom'
   field conversation_count: int = 0
-  field active_workflows: int = 0
   field agent_type: str = ''
   field task: str = ''
 fsm_llm.monitor.InstanceManager class
   def __init__(self, config: MonitorConfig | None = None) -> None
-  def advance_workflow(self, instance_id: str, wf_instance_id: str, user_input: str = '') -> bool
   def agent_preview(self, agent_type: str) -> dict[str, Any] | None
   def agent_progress(self, instance_id: str) -> dict[str, Any]
   def agent_types(self) -> list[dict[str, Any]]
@@ -1589,7 +1581,6 @@ fsm_llm.monitor.InstanceManager class
   def attach_roles(self, catalog: RoleCatalog) -> None
   def attach_skills(self, root: str | Path) -> None
   def cancel_agent(self, instance_id: str) -> bool
-  def cancel_workflow(self, instance_id: str, wf_instance_id: str, reason: str = '') -> bool
   def close(self) -> None
   property closed
   property config
@@ -1612,25 +1603,18 @@ fsm_llm.monitor.InstanceManager class
   def get_instance(self, instance_id: str) -> ManagedInstance | None
   def get_instance_collector(self, instance_id: str) -> EventCollector | None
   def get_metrics(self) -> MetricSnapshot
-  def get_workflow_instances(self, instance_id: str) -> list[dict[str, Any]]
-  def get_workflow_presets(self) -> list[dict[str, str]]
-  def get_workflow_status(self, instance_id: str, wf_instance_id: str) -> dict[str, Any]
   property global_collector
   def launch_agent(self, agent_type: str = 'react', task: str = '', tools_config: list[StubToolConfig] | None = None, model: str | None = None, max_iterations: int = 10, timeout_seconds: float = 120.0, label: str = '') -> ManagedAgent
   def launch_fsm(self, preset_id: str | None = None, fsm_json: dict[str, Any] | None = None, model: str | None = None, temperature: float = 0.5, label: str = '', library_name: str | None = None) -> ManagedFSM
-  def launch_workflow(self, preset_id: str | None = None, definition_json: dict[str, Any] | None = None, label: str = '', library_name: str | None = None, model: str | None = None, initial_context: dict[str, Any] | None = None) -> ManagedWorkflow
   property library
-  def library_executable(self, name: str) -> tuple[Any, ExecutableRegistry]
   def library_reserved_ids(self) -> list[str]
   def list_instances(self, type_filter: str | None = None) -> list[InstanceInfo]
   property okf_root
   def reload_executables(self) -> None
   property roles
   def send_message(self, instance_id: str, conversation_id: str, message: str) -> dict[str, Any]
-  def send_workflow_event(self, instance_id: str, event_type: str, payload: dict[str, Any] | None = None, wf_instance_id: str | None = None) -> list[str]
   property skills_root
   def start_conversation(self, instance_id: str, initial_context: dict[str, Any] | None = None) -> tuple[str, str]
-  def start_workflow_instance(self, instance_id: str, workflow_id: str, initial_context: dict[str, Any] | None = None, wait: bool = True) -> str
 fsm_llm.monitor.LaunchAgentRequest class(BaseModel)
   field agent_type: str = 'react'
   field task: str required
@@ -1645,13 +1629,6 @@ fsm_llm.monitor.LaunchFSMRequest class(BaseModel)
   field library_name: str | None = None
   field model: str | None = None
   field temperature: float = 0.5
-  field label: str = ''
-fsm_llm.monitor.LaunchWorkflowRequest class(BaseModel)
-  field preset_id: str | None = None
-  field definition_json: dict[str, Any] | None = None
-  field library_name: str | None = None
-  field model: str | None = None
-  field initial_context: dict[str, Any] = factory
   field label: str = ''
 fsm_llm.monitor.LogRecord class(BaseModel)
   field timestamp: datetime = factory
@@ -1673,10 +1650,8 @@ fsm_llm.monitor.MetricSnapshot class(BaseModel)
   field events_per_type: dict[str, int] = factory
   field states_visited: dict[str, int] = factory
   field active_agents: int = 0
-  field active_workflows: int = 0
   field total_agent_iterations: int = 0
   field total_tool_calls: int = 0
-  field total_workflow_steps: int = 0
   field usage: LLMUsage | None = None
 fsm_llm.monitor.MonitorCapacityError class(MonitorError)
 fsm_llm.monitor.MonitorConfig class(BaseModel)
@@ -1739,16 +1714,6 @@ fsm_llm.monitor.TransitionInfo class(BaseModel)
   field priority: int = 100
   field condition_count: int = 0
   field has_logic: bool = False
-fsm_llm.monitor.WorkflowAdvanceRequest class(BaseModel)
-  field workflow_instance_id: str required
-  field user_input: str = ''
-fsm_llm.monitor.WorkflowCancelRequest class(BaseModel)
-  field workflow_instance_id: str required
-  field reason: str = ''
-fsm_llm.monitor.WorkflowEventRequest class(BaseModel)
-  field event_type: str required
-  field payload: dict[str, Any] = factory
-  field workflow_instance_id: str = ''
 fsm_llm.monitor.app FastAPI
 fsm_llm.monitor.configure def(*, manager: InstanceManager | None = None, cors_origins: list[str] | None = None, api_key: str | None = None, trusted_hosts: list[str] | None = None) -> None
 fsm_llm.monitor.model_to_dict def(obj: Any) -> dict[str, Any] | None

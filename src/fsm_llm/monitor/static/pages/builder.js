@@ -39,7 +39,9 @@ const SPEC_NOTE = 'This draft is not valid yet, so it cannot be saved or run as 
 const SAVE_OFF_NOTE = 'Saving to a library is off: start the monitor with --library DIR to keep FSMs between runs.';
 // A valid workflow or agent is a document the framework runs, from the library (not from this panel).
 const DOC_NOTE = 'Save it to the library, then launch it from the Launch dialog (Library).';
+const RUN_NOTE = 'Save it to the library, then run it with fsm-llm-run NAME --library DIR.';
 const SAVEABLE = ['fsm', 'workflow', 'agent'];
+const LAUNCHABLE = ['fsm', 'agent'];
 
 // The send in flight: its abort controller and elapsed-time timer.
 let _abort = null;
@@ -343,28 +345,29 @@ function _onComplete(data) {
     design.afterPaint();
 }
 
-/** The Launch button for the artifact: a workflow never launches from here, a runnable workflow or agent document launches from the library, an agent type the manager cannot run is disabled with a note. */
+/** The Launch button for the artifact: a runnable agent document launches from the library, an agent type the manager cannot run is disabled with a note; a workflow has no Launch (a runnable one says how it is run). */
 function _syncLaunch(artifact, artifactType) {
     const launchBtn = $('builder-launch-btn');
     const launchNote = $('builder-launch-note');
-    const isWorkflow = artifactType === 'workflow';
-    const doc = _runnable && (isWorkflow || artifactType === 'agent');
+    const agent = artifactType === 'agent';
+    const doc = _runnable && agent;
     if (launchBtn) {
-        const known = SAVEABLE.includes(artifactType);
-        const spec = !_runnable && (isWorkflow || artifactType === 'agent');
+        const known = LAUNCHABLE.includes(artifactType);
+        const spec = !_runnable && agent;
         launchBtn.textContent = known ? `Launch ${artifactType.toUpperCase()}` : 'Launch';
         launchBtn.style.display = known ? '' : 'none';
         // The server rejects definition_json launches, so do not offer one.
-        launchBtn.disabled = isWorkflow || doc;
+        launchBtn.disabled = doc;
         if (spec) launchBtn.setAttribute('aria-describedby', 'builder-spec-note');
         else launchBtn.removeAttribute('aria-describedby');
         launchBtn.title = spec ? SPEC_NOTE : doc ? DOC_NOTE : '';
     }
     if (launchNote) {
-        launchNote.textContent = doc ? DOC_NOTE : '';
-        launchNote.style.display = doc ? 'block' : 'none';
+        const note = doc ? DOC_NOTE : _runnable && artifactType === 'workflow' ? RUN_NOTE : '';
+        launchNote.textContent = note;
+        launchNote.style.display = note ? 'block' : 'none';
     }
-    if (artifactType === 'agent' && !doc) _gateAgentLaunch(_agentId(artifact), _sessionToken);
+    if (agent && !doc) _gateAgentLaunch(_agentId(artifact), _sessionToken);
 }
 
 /** The text of the spec note: what the Launch button does (or does not) for a workflow or agent artifact. */
@@ -523,7 +526,6 @@ function _buildResultSummary(artifact, artifactType) {
     }
     html += `<div class="builder-summary-item"><span class="key">Type</span><span class="val">${esc(artifactType.toUpperCase())}</span></div>`;
 
-    const body = isObject(artifact.body) ? artifact.body : artifact;  // an executable document keeps its steps under `body`
     if (artifactType === 'fsm' && isObject(artifact.states)) {
         const stateIds = Object.keys(artifact.states);
         html += `<div class="builder-summary-item"><span class="key">States</span><span class="val">${stateIds.length}</span></div>`;
@@ -537,9 +539,6 @@ function _buildResultSummary(artifact, artifactType) {
         if (artifact.persona) html += `<div class="builder-summary-item"><span class="key">Persona</span><span class="val">${esc(artifact.persona)}</span></div>`;
         const roleNames = isObject(artifact.roles) ? Object.keys(artifact.roles) : [];  // a Roles row only when the document has roles
         if (roleNames.length) html += `<div class="builder-summary-item"><span class="key">Roles</span><span class="val">${roleNames.length}: ${esc(roleNames.slice(0, 8).join(', '))}</span></div>`;
-    } else if (artifactType === 'workflow' && body.steps) {
-        if (isObject(body.steps)) html += `<div class="builder-summary-item"><span class="key">Steps</span><span class="val">${Object.keys(body.steps).length}</span></div>`;
-        if (body.initial_step_id) html += `<div class="builder-summary-item"><span class="key">Initial Step</span><span class="val">${esc(body.initial_step_id)}</span></div>`;
     } else if (artifactType === 'agent') {
         if (isObject(artifact.body) && artifact.body.extends) html += `<div class="builder-summary-item"><span class="key">Base</span><span class="val">${esc(artifact.body.extends)}</span></div>`;
         if (artifact.agent_type) html += `<div class="builder-summary-item"><span class="key">Agent Type</span><span class="val">${esc(artifact.agent_type)}</span></div>`;
@@ -757,7 +756,6 @@ export function launchBuilderResult() {
         return;
     }
     if (_artifactType === 'fsm') return _launchBuilderFSM();
-    if (_artifactType === 'workflow') return _launchBuilderWorkflow();
     if (_artifactType === 'agent') return _launchBuilderAgent();
     showError('builder-status', `Unknown artifact type: ${_artifactType}`);
 }
@@ -812,12 +810,6 @@ async function _launchBuilderFSM() {
         // Open the new conversation, as the Launch modal does.
         if (startData?.conversation_id) showConversationInDrawer(data.instance_id, startData.conversation_id);
     });
-}
-
-function _launchBuilderWorkflow() {
-    // A built workflow is a spec the framework does not run yet (the server refuses
-    // definition_json), so say so instead of sending a request that always fails.
-    showError('builder-status', _runnable ? DOC_NOTE : `${SPEC_NOTE} Download it to keep it.`);
 }
 
 function _launchBuilderAgent() {

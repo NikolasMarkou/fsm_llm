@@ -1,16 +1,14 @@
 """Plan 51fde95b step 12.2: LLM usage on ``MetricSnapshot`` (read-only meter reads, never
-``reset_usage``) and the two workflow lifecycle spans."""
+``reset_usage``)."""
 
 from __future__ import annotations
 
 from unittest import mock
 
-import pytest
 from fastapi.testclient import TestClient
 
 from fsm_llm import LLMCallCounts, LLMUsage
 from fsm_llm.llm.usage import add_usage
-from fsm_llm.monitor.definitions import MonitorEvent
 from fsm_llm.monitor.instance_manager.managed import (
     ManagedFSM,
     api_usage,
@@ -164,72 +162,3 @@ class TestTheTotalOnTheMetrics:
         body = TestClient(app).get("/api/metrics").json()
         assert body["usage"]["calls"] == 2
         assert body["usage"]["by_kind"]["complete"]["total_tokens"] == 20
-
-
-class TestTheWorkflowSpans:
-    @pytest.fixture
-    def spans(self):
-        pytest.importorskip("opentelemetry.sdk.trace")
-        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
-            InMemorySpanExporter,
-        )
-
-        from fsm_llm.monitor.otel import OTELExporter
-
-        memory = InMemorySpanExporter()
-        exporter = OTELExporter(service_name="t", exporter=memory)
-
-        def run(event: MonitorEvent) -> list:
-            exporter._route_event(event)
-            exporter._provider.force_flush()
-            return list(memory.get_finished_spans())
-
-        yield run
-        exporter.shutdown()
-
-    def test_a_step_becomes_a_span_with_ids_only(self, spans):
-        (span,) = spans(
-            MonitorEvent(
-                event_type="workflow_advanced",
-                message="Workflow step s1: w1 with secret text",
-                data={
-                    "instance_id": "i1",
-                    "workflow_instance_id": "w1",
-                    "step_id": "s1",
-                    "success": True,
-                },
-            )
-        )
-        assert span.name == "lifecycle.workflow_advanced"
-        assert dict(span.attributes) == {
-            "fsm_llm.event_type": "workflow_advanced",
-            "fsm_llm.conversation_id": "",
-            "fsm_llm.instance_id": "i1",
-            "fsm_llm.workflow_instance_id": "w1",
-            "fsm_llm.step_id": "s1",
-        }
-
-    def test_a_delivered_event_exports_no_caller_text(self, spans):
-        (span,) = spans(
-            MonitorEvent(
-                event_type="workflow_event_delivered",
-                message="Workflow event delivered: SECRET-EVENT",
-                data={
-                    "instance_id": "i1",
-                    "event_type": "SECRET-EVENT",
-                    "affected": ["w1"],
-                },
-            )
-        )
-        assert span.name == "lifecycle.workflow_event_delivered"
-        assert "SECRET-EVENT" not in repr(dict(span.attributes))
-        assert span.attributes["fsm_llm.instance_id"] == "i1"
-        assert not any("latency" in key for key in span.attributes)
-
-    def test_a_non_text_step_id_is_not_exported(self, spans):
-        (span,) = spans(
-            MonitorEvent(
-                event_type="workflow_advanced", data={"instance_id": "i1", "step_id": 7}
-            )
-        )
-        assert "fsm_llm.step_id" not in span.attributes

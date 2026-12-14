@@ -285,7 +285,7 @@ class TestWorkflowAndAgentRefine:
         agent.refine("add a critique step after it")
         result = agent.get_result()
         assert result.artifact_type is ArtifactType.WORKFLOW and result.is_valid
-        assert [s for s in result.artifact["body"]["steps"]][:2] != []
+        assert list(result.artifact["body"]["fsm"]["states"])[:2] == ["a", "b"]
         assert "reasoning.critical" in json.dumps(result.artifact)
         assert "Allowed executables" in _prompt(
             llm

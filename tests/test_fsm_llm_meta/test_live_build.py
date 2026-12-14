@@ -270,13 +270,15 @@ def pack_documents() -> dict[str, dict[str, Any]]:
     (``text``), the targets a workflow of text steps can run (the step 13 live check used them)."""
 
     def doc(doc_id: str, description: str, instruction: str) -> dict[str, Any]:
+        state = {"description": description, "purpose": description}
+        silent = {**state, "response_instructions": ""}
         return {
             "schema": "fsm-llm/executable",
             "schema_version": "2.0",
             "id": doc_id,
             "name": doc_id,
             "description": description,
-            "contract": {"inputs": ["text"], "outputs": []},
+            "contract": {"inputs": ["text"], "outputs": ["said"]},
             "body": {
                 "fsm": {
                     "name": doc_id,
@@ -285,11 +287,29 @@ def pack_documents() -> dict[str, dict[str, Any]]:
                     "persona": "A concise assistant",
                     "states": {
                         "work": {
+                            **silent,
                             "id": "work",
-                            "description": description,
-                            "purpose": description,
-                            "response_instructions": instruction,
-                        }
+                            "field_extractions": [
+                                {
+                                    "field_name": "said",
+                                    "field_type": "str",
+                                    "extraction_instructions": instruction,
+                                }
+                            ],
+                            "transitions": [
+                                {
+                                    "target_state": "done",
+                                    "description": "answered",
+                                    "conditions": [
+                                        {
+                                            "description": "answered",
+                                            "requires_context_keys": ["said"],
+                                        }
+                                    ],
+                                }
+                            ],
+                        },
+                        "done": {**silent, "id": "done"},
                     },
                 }
             },
@@ -1039,7 +1059,6 @@ def run_exec(
     ``seen`` maps a document digest to the run fields of its first run: a repeat of the same
     document is not run again (the result is copied and ``run_reused`` is set).
     """
-    import fsm_llm.workflows.executable  # noqa: F401  (registers the workflow kind)
     from fsm_llm.agents.exceptions import MetaBuilderError
     from fsm_llm.agents.meta_builders.executables import (
         agent_bases,
@@ -2188,7 +2207,7 @@ class TestExecHarness:
         )
         monkeypatch.setattr(
             "fsm_llm.llm.providers.litellm.LiteLLMInterface",
-            lambda **kw: ScriptedLLM(default_response="a scripted answer"),
+            lambda **kw: ScriptedLLM(extraction_data={"said": "a scripted answer"}),
         )
         task = EXEC_TASKS["wf_reply"]
         seen: dict[str, dict[str, Any]] = {}

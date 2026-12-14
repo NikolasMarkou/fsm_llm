@@ -331,7 +331,6 @@ result.savePrefillNew = { name: el('builder-save-name').value, overwrite: el('bu
 // --- 17. hostile summary text in cards stays text
 const hostileArt = { name: HOSTILE, initial_state: 'a', states: { a: { id: 'a', purpose: HOSTILE, transitions: [{ target_state: HOSTILE }] } } };
 result.cards = design.summaryCardsHtml(hostileArt, 'fsm');
-result.cardsWorkflow = design.summaryCardsHtml({ body: { initial_step_id: 's', steps: { s: { step_type: 'auto', description: HOSTILE, next_step_id: '' } } } }, 'workflow');
 result.cardsAgent = design.summaryCardsHtml({ body: { extends: 'react', options: { prompt: HOSTILE } } }, 'agent');
 result.cardsEmpty = design.summaryCardsHtml({}, 'fsm');
 result.report = design.runReportHtml({ status: 'error', error: HOSTILE, kind: 'workflow', outputs: { k: HOSTILE }, answer: HOSTILE }, true);

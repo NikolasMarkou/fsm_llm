@@ -186,9 +186,7 @@ class Workflow:
         *,
         after: Sequence[str] = (),
     ) -> Workflow:
-        return self._add(
-            id, kind="pure", when=list(cases), next=default, after=after
-        )
+        return self._add(id, kind="pure", when=list(cases), next=default, after=after)
 
     def switch(
         self,
@@ -212,9 +210,7 @@ class Workflow:
         next: str | None = None,
         after: Sequence[str] = (),
     ) -> Workflow:
-        return self._add(
-            id, kind="pure", set=dict(values), next=next, after=after
-        )
+        return self._add(id, kind="pure", set=dict(values), next=next, after=after)
 
     def wait(
         self,
@@ -410,7 +406,11 @@ class Workflow:
             branches = [
                 {"target": part, "inputs": takes} for part, takes, _ in step["parts"]
             ]
-            return {"branches": branches, "returns": {f"{result}_all": "value"}, **shared}
+            return {
+                "branches": branches,
+                "returns": {f"{result}_all": "value"},
+                **shared,
+            }
         form = {**step[step["kind"]], **shared}
         if step["returns"]:
             form["returns"] = step["returns"]
@@ -471,7 +471,9 @@ class Workflow:
             }
             suspended = api.get_suspension(conversation_id)
             if suspended is not None:
-                return RunResult(status=Status.RUNNING, reason=suspended, outputs=outputs)
+                return RunResult(
+                    status=Status.RUNNING, reason=suspended, outputs=outputs
+                )
             if state == END:
                 return RunResult(status=Status.OK, outputs=outputs)
             return RunResult(

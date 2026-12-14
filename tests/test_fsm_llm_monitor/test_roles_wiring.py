@@ -89,7 +89,7 @@ class TestAttach:
 class TestCapabilities:
     def test_a_monitor_with_no_catalog_answers_the_capabilities_it_always_did(self):
         caps = _manager().get_capabilities()
-        assert set(caps) == {"fsm", "workflows", "agents", "agent_types"}
+        assert set(caps) == {"fsm", "agents", "agent_types"}
 
     def test_an_attached_catalog_adds_its_connection_names_sorted_and_nothing_else(
         self,

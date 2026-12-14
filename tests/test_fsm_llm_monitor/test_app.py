@@ -165,28 +165,12 @@ class TestWebServer:
         assert resp.status_code == 404
         assert "detail" in resp.json()
 
-    def test_api_workflow_visualize(self):
-        resp = self.client.get("/api/workflow/visualize?workflow_id=order_processing")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert "nodes" in data
-        assert "edges" in data
-
-    def test_api_workflow_visualize_unknown(self):
-        resp = self.client.get("/api/workflow/visualize?workflow_id=fake")
-        assert resp.status_code == 404
-        assert "detail" in resp.json()
-
-    def test_api_workflow_instances_not_found(self):
-        resp = self.client.get("/api/workflow/nonexistent/instances")
-        assert resp.status_code == 404
-
     def test_api_capabilities(self):
         resp = self.client.get("/api/capabilities")
         assert resp.status_code == 200
         data = resp.json()
         assert data["fsm"] is True
-        assert "workflows" in data
+        assert "workflows" not in data
         assert "agents" in data
 
     def test_api_instances_empty(self):
@@ -248,13 +232,6 @@ class TestWebServer:
         assert resp.status_code == 200
         data = resp.json()
         assert "fsm" in data
-
-    def test_static_flows_json(self):
-        resp = self.client.get("/static/flows.json")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert "agents" not in data
-        assert "order_processing" in data["workflows"]
 
 
 class TestOpenApiVersion:
@@ -341,7 +318,6 @@ class TestMonitorImports:
         )
         assert (static / "style.css").exists()
         assert (static / "app.js").exists()
-        assert (static / "flows.json").exists()
         for module in [
             "services/state.js",
             "services/api.js",
@@ -1262,10 +1238,6 @@ class TestServerErrorHandling:
         resp = self.client.post("/api/agent/nonexistent/cancel")
         assert resp.status_code == 404
 
-    def test_workflow_status_missing_param(self):
-        resp = self.client.get("/api/workflow/nonexistent/status")
-        assert resp.status_code == 400
-
     def test_builder_session_not_found(self):
         resp = self.client.post(
             "/api/builder/send",
@@ -1312,21 +1284,18 @@ class TestActivityEndpoint:
         assert resp.status_code == 200
         assert isinstance(resp.json(), list)
 
-    def test_metrics_include_agent_workflow_fields(self):
+    def test_metrics_include_agent_fields(self):
         resp = self.client.get("/api/metrics")
         assert resp.status_code == 200
         data = resp.json()
         assert "active_agents" in data
-        assert "active_workflows" in data
         assert "total_agent_iterations" in data
         assert "total_tool_calls" in data
-        assert "total_workflow_steps" in data
         assert data["active_agents"] == 0
-        assert data["active_workflows"] == 0
 
 
-class TestServerHygieneAndWorkflow:
-    """server/ hygiene + workflow endpoints (plan Steps 1,3,5)."""
+class TestServerHygiene:
+    """server/ hygiene (plan Steps 1,3,5)."""
 
     def setup_method(self):
         configure()
@@ -1357,25 +1326,6 @@ class TestServerHygieneAndWorkflow:
         )
         assert resp.status_code == 400
         assert "Unknown agent type" in resp.json()["detail"]
-
-    def test_workflow_presets_endpoint(self):
-        resp = self.client.get("/api/workflow/presets")
-        assert resp.status_code == 200
-        ids = {p["id"] for p in resp.json()["workflows"]}
-        assert "demo_linear" in ids
-
-    def test_workflow_launch_starts_instance(self):
-        resp = self.client.post(
-            "/api/workflow/launch", json={"preset_id": "demo_linear"}
-        )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["instance_type"] == "workflow"
-        assert data.get("workflow_instance_id")
-
-    def test_workflow_launch_unknown_preset_400(self):
-        resp = self.client.post("/api/workflow/launch", json={"preset_id": "nope"})
-        assert resp.status_code == 400
 
 
 class TestApiKeyGate:
@@ -1497,7 +1447,6 @@ class TestApiKeyGate:
             ("delete", "/api/dashboard/config", None),
             ("delete", "/api/instances/nonexistent", None),
             ("post", "/api/fsm/launch", {"preset_id": "does-not-exist"}),
-            ("post", "/api/workflow/launch", {"preset_id": "does-not-exist"}),
             ("post", "/api/agent/launch", {"agent_type": "react", "task": "x"}),
             ("post", "/api/builder/start", {}),
             ("post", "/api/builder/send", {"session_id": "x", "message": "x"}),
@@ -1686,16 +1635,13 @@ class TestApiKeyGate:
             ("post", "/api/fsm/does-not-exist/start"),
             ("post", "/api/fsm/does-not-exist/converse"),
             ("post", "/api/fsm/does-not-exist/end"),
-            ("post", "/api/workflow/does-not-exist/advance"),
-            ("post", "/api/workflow/does-not-exist/cancel"),
-            ("post", "/api/workflow/does-not-exist/event"),
             ("post", "/api/agent/does-not-exist/cancel"),
         ],
     )
     def test_previously_ungated_routes_401_without_key_when_configured(
         self, method, path
     ):
-        """Step B (findings 7-9): these 6 routes now carry
+        """Step B (findings 7-9): these routes now carry
         ``dependencies=[Depends(_require_api_key)]`` — when an API key is
         configured, calling them without one must 401 before ever reaching
         the (missing) instance lookup."""
@@ -1710,14 +1656,11 @@ class TestApiKeyGate:
             ("post", "/api/fsm/does-not-exist/start"),
             ("post", "/api/fsm/does-not-exist/converse"),
             ("post", "/api/fsm/does-not-exist/end"),
-            ("post", "/api/workflow/does-not-exist/advance"),
-            ("post", "/api/workflow/does-not-exist/cancel"),
-            ("post", "/api/workflow/does-not-exist/event"),
             ("post", "/api/agent/does-not-exist/cancel"),
         ],
     )
     def test_previously_ungated_routes_unaffected_when_unconfigured(self, method, path):
-        """When no API key is configured, these 6 routes must behave exactly
+        """When no API key is configured, these routes must behave exactly
         as before the fix — never blocked by auth (never a 401)."""
         configure(manager=InstanceManager())
         client = TestClient(app)

@@ -39,7 +39,7 @@ from fsm_llm.security import api_key_matches, checked_api_key, presented_api_key
 
 from ..__version__ import __version__
 from ..constants import DEFAULT_TRUSTED_HOSTS, MAX_REQUEST_BODY_BYTES
-from ..instance_manager import InstanceManager, read_json_file
+from ..instance_manager import InstanceManager
 
 STATIC_DIR = Path(__file__).parent.parent / "static"
 TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
@@ -353,18 +353,6 @@ _manager: InstanceManager | None = None
 # (which never calls configure()) still honours FSM_LLM_MONITOR_API_KEY.
 _api_key: str | None = os.environ.get("FSM_LLM_MONITOR_API_KEY") or None
 
-# Flow data loaded from static/flows.json
-_flows: dict[str, Any] = {}
-
-
-def _load_flows() -> dict[str, Any]:
-    """Load the workflow flow definitions from the JSON data file."""
-    flows_path = STATIC_DIR / "flows.json"
-    if flows_path.exists():
-        result: dict[str, Any] = read_json_file(flows_path)
-        return result
-    return {"workflows": {}}
-
 
 def configure(
     *,
@@ -398,7 +386,7 @@ def configure(
         ``FSM_LLM_MONITOR_TRUSTED_HOSTS``). ``["*"]`` disables the check (needed
         when serving on a LAN address).
     """
-    global _manager, _flows, _CORS_ORIGINS, _CORS_ORIGIN_REGEX, _api_key
+    global _manager, _CORS_ORIGINS, _CORS_ORIGIN_REGEX, _api_key
     # DECISION plan-2026-09-24T091842-c1d5bfbc/D-006: raise on an empty or
     # whitespace-only api_key, before any global changes (`checked_api_key`).
     # Do NOT store it and do NOT map it to None (a caller passing
@@ -444,7 +432,6 @@ def configure(
                     middleware.kwargs["allow_origins"] = cors_origins
                 if "allow_origin_regex" in middleware.kwargs:
                     middleware.kwargs["allow_origin_regex"] = None
-    _flows = _load_flows()
 
     # Detach the old manager (log sink, handlers on its APIs) -- but never the
     # manager being re-installed: configure(manager=current, api_key=...) is
@@ -463,15 +450,6 @@ def get_manager() -> InstanceManager:
     if _manager is None:
         _manager = InstanceManager()
     return _manager
-
-
-def get_flows() -> dict[str, Any]:
-    """The workflow pattern flows, loaded on first use (an embedder
-    running ``uvicorn ...server:app`` never calls ``configure()``)."""
-    global _flows
-    if not _flows:
-        _flows = _load_flows()
-    return _flows
 
 
 def _require_api_key(request: Request) -> None:

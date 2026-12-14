@@ -60,8 +60,6 @@ MAX_STUB_NAME_LENGTH = 100
 MAX_STUB_DESCRIPTION_LENGTH = 1000
 MAX_ROLE_PERSONA_CHARS = 200  # a role's persona as the Roles view shows it
 MAX_STUB_RESPONSE_LENGTH = 10_000
-MAX_REASON_LENGTH = 1000  # the reason of a workflow cancel
-MAX_EVENT_TYPE_LENGTH = 200  # the name of a workflow event
 MAX_ARTIFACT_TYPE_LENGTH = 40  # "fsm", "workflow", "agent" or empty
 # The error text a handler record puts in a monitor event or a conversation log entry
 MAX_EVENT_ERROR_TEXT = 2000
@@ -79,7 +77,6 @@ MAX_EVENTLOG_EVENTS = 500  # events one event log timeline answer carries
 MAX_EVENTLOG_USAGE_CACHE = (
     32  # event log usage folds kept by (path, mtime, size), D-056
 )
-MAX_WORKFLOW_RUNS_LISTED = 200  # the newest runs the instances route lists
 # `limit` of the events, logs and instance events routes is 1..this (422 outside); the UI asks for at most 500
 MAX_QUERY_LIMIT = 1000
 
@@ -137,14 +134,6 @@ EVENT_ERROR = "error"
 # --- Instance Lifecycle Event Types ---
 EVENT_INSTANCE_LAUNCHED = "instance_launched"
 EVENT_INSTANCE_DESTROYED = "instance_destroyed"
-
-# --- Workflow Event Types ---
-EVENT_WORKFLOW_STARTED = "workflow_started"
-EVENT_WORKFLOW_ADVANCED = "workflow_advanced"
-EVENT_WORKFLOW_COMPLETED = "workflow_completed"
-EVENT_WORKFLOW_CANCELLED = "workflow_cancelled"
-EVENT_WORKFLOW_FAILED = "workflow_failed"
-EVENT_WORKFLOW_EVENT_DELIVERED = "workflow_event_delivered"
 
 # --- Agent Event Types ---
 EVENT_AGENT_STARTED = "agent_started"

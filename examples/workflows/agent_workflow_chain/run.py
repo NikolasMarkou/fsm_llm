@@ -1,211 +1,91 @@
 """
-Agent-Workflow Chain Example -- Workflow Driving Multiple Agents
-===============================================================
+Agent-Workflow Chain: one workflow drives two agents
+=====================================================
 
-Demonstrates a workflow that orchestrates multiple agent steps
-in sequence: research agent -> analysis agent -> summary,
-passing context between them.
+A react agent researches with a search tool; its answer becomes the task of an
+evaluator-optimizer agent, which must end with a recommendation. Each agent is
+registered with ``Agent.as_executable`` and applied by a ``call`` step.
+
+Flow:
+  research (agent) -> analysis (agent) -> summary
 
 Run:
     export LLM_MODEL=ollama_chat/<your-model>
     python examples/workflows/agent_workflow_chain/run.py
 """
 
-import asyncio
 import os
 import sys
-from typing import Any
 
-from fsm_llm.workflows import (
-    WorkflowEngine,
-    WorkflowStep,
-    WorkflowStepResult,
-    conversation_step,
-    create_workflow,
-)
+from fsm_llm.agents import EvaluationResult, create_agent, tool
+from fsm_llm.core.codes import Status
+from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.workflows.builder import Workflow
 
 
-class TerminalStep(WorkflowStep):
-    """Terminal step that ends the workflow."""
-
-    action: Any = None
-
-    async def execute(self, context: dict[str, Any]) -> WorkflowStepResult:
-        if callable(self.action):
-            self.action(context)
-        return WorkflowStepResult.success_result(
-            data={}, next_step_id=None, message="Done"
-        )
-
-
-def build_research_fsm() -> dict:
-    """FSM for the research phase."""
-    return {
-        "name": "Researcher",
-        "description": "Research a topic",
-        "initial_state": "research",
-        "persona": "A thorough researcher who gathers key facts",
-        "states": {
-            "research": {
-                "id": "research",
-                "description": "Research the topic",
-                "purpose": "Gather key facts and findings",
-                "extraction_instructions": "Extract key_findings from the research discussion",
-                "response_instructions": "Present 3-5 key findings about the topic being researched",
-                "transitions": [],
-            }
-        },
-    }
-
-
-def build_analysis_fsm() -> dict:
-    """FSM for the analysis phase."""
-    return {
-        "name": "Analyst",
-        "description": "Analyze research findings",
-        "initial_state": "analyze",
-        "persona": "An analytical thinker who draws conclusions from data",
-        "states": {
-            "analyze": {
-                "id": "analyze",
-                "description": "Analyze findings",
-                "purpose": "Draw conclusions and recommendations from research",
-                "extraction_instructions": "Extract conclusions and recommendation from the analysis",
-                "response_instructions": "Analyze the research findings provided and give 2-3 actionable conclusions",
-                "transitions": [],
-            }
-        },
-    }
-
-
-def build_chained_workflow(model: str) -> WorkflowEngine:
-    """Build a workflow that chains research -> analysis -> summary."""
-    research_fsm = build_research_fsm()
-    analysis_fsm = build_analysis_fsm()
-
-    workflow = create_workflow(
-        "agent_chain",
-        "Research-Analysis Pipeline",
-        "Chain research and analysis agents with workflow orchestration.",
+@tool
+def search(query: str) -> str:
+    """Search for facts about a topic."""
+    return (
+        "AI in healthcare: 95% accuracy in some imaging tasks, drug discovery "
+        "timelines cut by 40%, personalized care plans; privacy is a concern."
     )
 
-    # Step 1: Research phase
-    workflow.with_initial_step(
-        conversation_step(
-            step_id="research",
-            name="Research Phase",
-            fsm_definition=research_fsm,
-            model=model,
-            auto_messages=[
-                "Research the impact of artificial intelligence on healthcare. "
-                "Cover diagnostics, drug discovery, and patient care."
-            ],
-            context_mapping={"key_findings": "final_answer"},
-            success_step_id="analysis",
-            error_step_id="summary",
-            description="Gather research findings via FSM conversation",
-        )
+
+def recommends(output: str, context: dict) -> EvaluationResult:
+    ok = "recommend" in output.lower()
+    return EvaluationResult(
+        passed=ok,
+        score=float(ok),
+        feedback="" if ok else "End with a sentence starting 'We recommend'.",
     )
 
-    # Step 2: Analysis phase
-    workflow.with_step(
-        conversation_step(
-            step_id="analysis",
-            name="Analysis Phase",
-            fsm_definition=analysis_fsm,
-            model=model,
-            auto_messages=[
-                "Based on the research: AI is transforming healthcare through "
-                "improved diagnostics (95% accuracy in some imaging tasks), "
-                "accelerated drug discovery (cutting timelines by 40%), "
-                "and personalized patient care. Analyze these findings."
-            ],
-            context_mapping={
-                "conclusions": "final_answer",
-            },
-            success_step_id="summary",
-            error_step_id="summary",
-            description="Analyze research findings",
+
+def summary(findings: str, conclusions: str) -> dict:
+    print(f"\nResearch findings:\n{findings}\n\nConclusions:\n{conclusions}\n")
+    return {"report": f"{findings}\n\n{conclusions}"}
+
+
+def build_flow() -> Workflow:
+    analyse = "Give two conclusions and one recommendation from these findings: "
+    return (
+        Workflow("agent_chain", "Research, then analyse")
+        .call("research", "researcher", takes=["task"], gives={"findings": "answer"})
+        .call(
+            "analysis",
+            "analyst",
+            takes={"task": {"cat": [analyse, {"var": "findings"}]}},
+            gives={"conclusions": "answer"},
         )
+        .step("summary", summary, takes=["findings", "conclusions"], gives=["report"])
     )
-
-    # Step 3: Summary
-    workflow.with_step(
-        TerminalStep(
-            step_id="summary",
-            name="Pipeline Summary",
-            action=lambda ctx: print_pipeline_summary(ctx),
-            description="Present final pipeline results",
-        )
-    )
-
-    engine = WorkflowEngine()
-    engine.register_workflow(workflow)
-    return engine
-
-
-def print_pipeline_summary(ctx: dict) -> None:
-    print("\n" + "=" * 50)
-    print("PIPELINE COMPLETE")
-    print("=" * 50)
-    print(f"  Research findings: {ctx.get('key_findings', 'N/A')}")
-    print(f"  Conclusions: {ctx.get('conclusions', 'N/A')}")
-
-
-async def run():
-    model = os.environ.get("LLM_MODEL")
-    if not (model or "").strip():
-        sys.exit(
-            "LLM_MODEL is not set: export it (for example ollama_chat/<your-model>), "
-            "or run `fsm-llm-eval examples`, which passes it."
-        )
-
-    if not os.getenv("OPENAI_API_KEY") and "ollama" not in model.lower():
-        print("Set OPENAI_API_KEY or use: export LLM_MODEL=ollama_chat/<your-model>")
-        return
-
-    print("Agent-Workflow Chain Pipeline")
-    print("=" * 50)
-    print(f"Model: {model}")
-    print("Pipeline: Research -> Analysis -> Summary\n")
-
-    try:
-        engine = build_chained_workflow(model)
-        instance_id = await engine.start("agent_chain", initial_context={})
-
-        instance = engine.get_instance(instance_id)
-        if instance:
-            print(f"\nWorkflow status: {instance.status.value}")
-            context_keys = [k for k in instance.context if not k.startswith("_")]
-            print(f"Context keys: {context_keys}")
-
-            # ── Verification ──
-            ctx = instance.context
-            print("\n" + "=" * 60)
-            print("VERIFICATION")
-            print("=" * 60)
-            checks = {
-                "workflow_completed": instance.status.value == "completed",
-                "key_findings": ctx.get("key_findings"),
-                "conclusions": ctx.get("conclusions"),
-                "final_status": instance.status.value,
-            }
-            extracted = 0
-            for key, value in checks.items():
-                passed = value is not None and value not in (False, 0, "", "failed")
-                status = "EXTRACTED" if passed else "MISSING"
-                if passed:
-                    extracted += 1
-                print(f"  {key:25s}: {str(value)[:40]:40s} [{status}]")
-            print(
-                f"\nExtraction rate: {extracted}/{len(checks)} ({100 * extracted / len(checks):.0f}%)"
-            )
-    except Exception as e:
-        print(f"Error: {e}")
 
 
 def main():
-    asyncio.run(run())
+    model = os.environ.get("LLM_MODEL")
+    if not (model or "").strip():
+        sys.exit("LLM_MODEL is not set: export it (for example ollama_chat/<model>).")
+
+    registry = ExecutableRegistry()
+    researcher = create_agent("react", [search], max_iterations=6)
+    analyst = create_agent("evaluator_optimizer", evaluation_fn=recommends)
+    registry.register(researcher.as_executable("researcher"))
+    registry.register(analyst.as_executable("analyst"))
+
+    task = "Research the impact of AI on healthcare with the search tool."
+    result = build_flow().run({"task": task}, model=model, targets=registry)
+    print(f"Workflow status: {result.status.value}")
+
+    checks = {"workflow_completed": result.status is Status.OK}
+    for key in ["findings", "conclusions", "report"]:
+        checks[key] = result.outputs.get(key)
+    extracted = 0
+    for key, value in checks.items():
+        ok = value not in (None, False, "")
+        extracted += ok
+        shown = " ".join(str(value).split())[:40]
+        print(f"  {key:25s}: {shown:40s} [{'EXTRACTED' if ok else 'MISSING'}]")
+    print(f"\nExtraction rate: {extracted}/{len(checks)}")
 
 
 if __name__ == "__main__":

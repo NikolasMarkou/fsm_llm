@@ -6,8 +6,8 @@ Interface contract
   ``kind`` is ``fsm``, ``workflow`` or ``agent`` (``ValueError`` otherwise); ``document`` is
   anything and is never changed. An FSM is the compact ASCII diagram of ``core.visualize``,
   followed, when it holds ``roles``, by a ``Roles:`` list (name, connection or default model, the
-  persona clipped to ``_ROLE_PERSONA``). A workflow is its steps, one line each, with the starting
-  step marked. An agent is its base pattern, task text and options. Every name and text of the
+  persona clipped to ``_ROLE_PERSONA``). A workflow is the states of its graph, one line each
+  (what a step runs, what it reads, where it goes next), with the starting one marked. An agent is its base pattern, task text and options. Every name and text of the
   document is untrusted: it is control-stripped and defanged (``checks.plain``) before it is
   echoed, and the whole text is cut at ``MAX_SHOW_CHARS`` with a closing line. A document the
   drawing cannot read gives one plain line that says so; this function never raises for a document.
@@ -83,30 +83,35 @@ def _roles(document: Any) -> str:
 
 def _workflow(document: Any) -> str:
     doc = _dict(document)
-    body = _dict(doc.get("body"))
-    steps = _dict(body.get("steps"))
-    first = body.get("initial_step_id")
+    fsm = _dict(_dict(doc.get("body")).get("fsm"))
+    states = _dict(fsm.get("states"))
+    first = fsm.get("initial_state")
     lines = [f"Workflow {plain(doc.get('name'), _NAME) or '(unnamed)'}"]
     if plain(doc.get("description"), _TEXT):
         lines.append(plain(doc.get("description"), _TEXT))
     lines.append(f"Starts at: {plain(first, _NAME) or '(none)'}")
-    for i, (sid, raw) in enumerate(steps.items()):
+    for i, (sid, raw) in enumerate(states.items()):
         if i >= _MAX_STEPS:
-            lines.append(f"... {len(steps) - _MAX_STEPS} more steps")
+            lines.append(f"... {len(states) - _MAX_STEPS} more states")
             break
-        step = _dict(raw)
-        kind = plain(step.get("type"), _NAME) or "step"
-        run = f" runs {plain(step.get('target'), _NAME)}" if step.get("target") else ""
-        nxt = step.get("success_step_id") or step.get("next_step_id")
-        then = f" then {plain(nxt, _NAME)}" if nxt else ""
-        reads = _dict(step.get("inputs"))
+        state = _dict(raw)
+        call = _dict(state.get("call"))
+        run = f" runs {plain(call.get('target'), _NAME)}" if call else " ends"
+        reads = _dict(call.get("inputs"))
         read = (
             " reads " + ", ".join(plain(k, _NAME) for k in list(reads)[:6])
             if reads
             else ""
         )
+        edges = state.get("transitions")
+        nxt = (
+            _dict(edges[0]).get("target_state")
+            if isinstance(edges, list) and edges
+            else None
+        )
+        then = f" then {plain(nxt, _NAME)}" if nxt else ""
         mark = ">" if sid == first else "-"
-        lines.append(f"{mark} {plain(sid, _NAME)} ({kind}){run}{read}{then}")
+        lines.append(f"{mark} {plain(sid, _NAME)}{run}{read}{then}")
     return "\n".join(lines)
 
 

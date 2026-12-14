@@ -2744,6 +2744,31 @@
       "delta": 1,
       "reason": "plan 2a69a4ad: two new anchors, D-003 (frame approver) and D-004 (lost frame)",
       "token": "plan-2026-12-14T132332-2a69a4ad/D-004"
+    },
+    {
+      "delta": -1,
+      "reason": "one-graph step 3.6: the monitor's workflow launch, routes, presets and engine teardown are deleted with the workflow engine; anchors 7d9c0955 D-006/D-011 (3c9e41d2 D-006 run tracking), 276ef57a D-035 and D-059 (library workflow launch) and bae35b90 D-007 (engine close on a closed loop) have no code left to constrain",
+      "token": "plan-2026-09-28T090000-3c9e41d2/D-006"
+    },
+    {
+      "delta": -2,
+      "reason": "one-graph step 3.6: the monitor's workflow launch, routes, presets and engine teardown are deleted with the workflow engine; anchors 7d9c0955 D-006/D-011 (3c9e41d2 D-006 run tracking), 276ef57a D-035 and D-059 (library workflow launch) and bae35b90 D-007 (engine close on a closed loop) have no code left to constrain",
+      "token": "plan-2026-11-25T195353-7d9c0955/D-011"
+    },
+    {
+      "delta": -1,
+      "reason": "one-graph step 3.6: the monitor's workflow launch, routes, presets and engine teardown are deleted with the workflow engine; anchors 7d9c0955 D-006/D-011 (3c9e41d2 D-006 run tracking), 276ef57a D-035 and D-059 (library workflow launch) and bae35b90 D-007 (engine close on a closed loop) have no code left to constrain",
+      "token": "plan-2026-11-28T175224-276ef57a/D-035"
+    },
+    {
+      "delta": -1,
+      "reason": "one-graph step 3.6: the monitor's workflow launch, routes, presets and engine teardown are deleted with the workflow engine; anchors 7d9c0955 D-006/D-011 (3c9e41d2 D-006 run tracking), 276ef57a D-035 and D-059 (library workflow launch) and bae35b90 D-007 (engine close on a closed loop) have no code left to constrain",
+      "token": "plan-2026-11-28T175224-276ef57a/D-059"
+    },
+    {
+      "delta": -1,
+      "reason": "one-graph step 3.6: the monitor's workflow launch, routes, presets and engine teardown are deleted with the workflow engine; anchors 7d9c0955 D-006/D-011 (3c9e41d2 D-006 run tracking), 276ef57a D-035 and D-059 (library workflow launch) and bae35b90 D-007 (engine close on a closed loop) have no code left to constrain",
+      "token": "plan-2026-12-01T144430-bae35b90/D-007"
     }
   ]
 }

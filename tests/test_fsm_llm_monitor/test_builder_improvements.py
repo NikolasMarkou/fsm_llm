@@ -58,7 +58,7 @@ class TestTheLaunchableAgentTypesAreOneList:
         assert data["agent_types"] == [
             r["id"] for r in mgr.agent_types() if r["launchable"]
         ]
-        assert (data["fsm"], data["workflows"], data["agents"]) == (True,) * 3
+        assert (data["fsm"], data["agents"]) == (True,) * 2
 
     def test_every_base_the_builder_offers_is_a_registry_id(self):
         """The Builder only offers a base pattern that names an executable of the registry."""

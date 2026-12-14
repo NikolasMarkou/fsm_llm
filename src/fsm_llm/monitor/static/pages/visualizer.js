@@ -10,12 +10,11 @@ let _vizStatusTimer = null;
 let _filledFrom = null;  // the state.agentTypes rows the select was filled from
 const _vizSeq = {};      // per type: the latest request, so a late reply cannot paint over a newer view or a clear
 // The hint of an empty view (the same words as templates/index.html).
-const EMPTY_HINT = { agent: 'Select an agent type to visualize', workflow: 'Select a workflow to visualize' };
-// The three tabs share one layout (source pane, divider, graph, details): the element ids of each.
+const EMPTY_HINT = { agent: 'Select an agent type to visualize' };
+// The two tabs share one layout (source pane, divider, graph, details): the element ids of each.
 const VIEW = {
     fsm: { svg: 'viz-svg', info: 'viz-info', trans: 'viz-trans-body', details: 'viz-details', hint: 'viz-empty-hint', json: null },
     agent: { svg: 'viz-agent-svg', info: 'viz-agent-info', trans: 'viz-agent-trans-body', details: 'viz-agent-details', hint: 'viz-agent-empty-hint', json: 'viz-agent-json' },
-    workflow: { svg: 'viz-wf-svg', info: 'viz-wf-info', trans: 'viz-wf-trans-body', details: 'viz-wf-details', hint: 'viz-wf-empty-hint', json: 'viz-wf-json' },
 };
 
 /**
@@ -26,13 +25,11 @@ export async function visualizeGraph(type, typeValue) {
     const endpoints = {
         fsm: { post: '/api/fsm/visualize', presetGet: '/api/fsm/visualize/preset/' },
         agent: { get: '/api/agent/visualize?agent_type=' },
-        workflow: { get: '/api/workflow/visualize?workflow_id=' },
     };
     const view = VIEW[type];
     const styles = {
         fsm: { colorVar: 'var(--primary-dim)', rx: 4, nodeClass: 'fsm' },
         agent: { colorVar: 'var(--yellow)', arrowColor: 'var(--yellow)', rx: 16, nodeClass: 'agent' },
-        workflow: { colorVar: 'var(--cyan)', arrowColor: 'var(--cyan)', rx: 12, nodeClass: 'wf' },
     };
 
     const seq = _vizSeq[type] = (_vizSeq[type] || 0) + 1;
@@ -62,14 +59,14 @@ export async function visualizeGraph(type, typeValue) {
 
         renderGraph(view.svg, data, styles[type]);
 
-        // Source pane (agents and workflows: the graph the server drew, read only; the FSM pane is the user's own text)
+        // Source pane (agents: the graph the server drew, read only; the FSM pane is the user's own text)
         if (view.json) _setReadOnlySource(view.json, JSON.stringify(data, null, 2));
 
         // Info panel
         const info = data.info || data.fsm || {};
         const infoEl = $(view.info);
         if (infoEl) {
-            const fields = { Name: info.name, Description: info.description, States: info.state_count || info.step_count, Version: info.version, Initial: info.initial_state };
+            const fields = { Name: info.name, Description: info.description, States: info.state_count, Version: info.version, Initial: info.initial_state };
             let html = '';
             for (const k in fields) {
                 if (fields[k] !== undefined && fields[k] !== '') {
@@ -117,7 +114,7 @@ function _paintRoles(roles) {
     if (!rows.length && tab.classList.contains('active') && info) switchVizDetail('info', info);
 }
 
-/** The empty view of an agent or workflow tab: no graph, no details, the hint again (the source pane and both tables are cleared). */
+/** The empty view of the agent tab: no graph, no details, the hint again (the source pane and both tables are cleared). */
 function _showEmptyView(type) {
     const view = VIEW[type];
     const infoEl = $(view.info);
@@ -247,7 +244,7 @@ export async function useFSMPreset(presetId) {
 
 /** Colour the source editors (the FSM textarea stays the editable text; the other two are read only). */
 export function initVizEditor() {
-    for (const id of ['viz-fsm-json', 'viz-agent-json', 'viz-wf-json']) attachJsonOverlay($(id));
+    for (const id of ['viz-fsm-json', 'viz-agent-json']) attachJsonOverlay($(id));
 }
 
 /** Make every split pane resizable: the divider sets the width of the source pane before it. */

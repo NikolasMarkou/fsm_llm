@@ -40,7 +40,6 @@ from .constants import (
     EVENT_POST_PROCESSING,
     EVENT_PRE_PROCESSING,
     EVENT_STATE_TRANSITION,
-    EVENT_WORKFLOW_ADVANCED,
     LOG_LEVEL_RANK,
     MAX_EVENT_ERROR_TEXT,
 )
@@ -73,10 +72,9 @@ class EventCollector:
         self._states_visited: dict[str, int] = {}
         self._active_conversations: set[str] = set()
         self._total_logs = 0
-        # Agent/workflow counters
+        # Agent counters
         self._total_agent_iterations = 0
         self._total_tool_calls = 0
-        self._total_workflow_steps = 0
 
         # Loguru sink ID for cleanup
         self._log_sink_id: int | None = None
@@ -160,8 +158,6 @@ class EventCollector:
                 self._total_agent_iterations += 1
             elif event.event_type == EVENT_AGENT_TOOL_CALL:
                 self._total_tool_calls += 1
-            elif event.event_type == EVENT_WORKFLOW_ADVANCED:
-                self._total_workflow_steps += 1
 
     def record_log(self, record: LogRecord) -> None:
         """Record a log entry. Thread-safe."""
@@ -215,7 +211,6 @@ class EventCollector:
                     states_visited=dict(self._states_visited),
                     total_agent_iterations=self._total_agent_iterations,
                     total_tool_calls=self._total_tool_calls,
-                    total_workflow_steps=self._total_workflow_steps,
                 )
         except Exception as e:
             raise MetricCollectionError(f"Failed to collect metrics: {e}") from e
@@ -238,7 +233,6 @@ class EventCollector:
             self._total_logs = 0
             self._total_agent_iterations = 0
             self._total_tool_calls = 0
-            self._total_workflow_steps = 0
 
     def forget_conversations(self, conversation_ids: Iterable[str]) -> None:
         """Stop counting ``conversation_ids`` as active; ids not counted are
@@ -442,7 +436,7 @@ class EventCollector:
         return {}
 
     # ------------------------------------------------------------------
-    # Context-snapshot capture (for agent/workflow conversation views)
+    # Context-snapshot capture (for agent conversation views)
     # ------------------------------------------------------------------
 
     # Keys always present but not informative for display
@@ -654,7 +648,7 @@ def redact_context(data: Any, drop_internal: bool = True) -> Any:
 
     # DECISION plan-2026-09-28T090000-3c9e41d2/D-002
     # ONE redaction path for everything the monitor shows (conversation
-    # snapshots, agent logs and results, workflow context). Do NOT re-inline
+    # snapshots, agent logs and results). Do NOT re-inline
     # a top-level key filter or call ``str(value)`` before this runs: a
     # nested secret and an object's ``__str__`` both reached the dashboard.
     """

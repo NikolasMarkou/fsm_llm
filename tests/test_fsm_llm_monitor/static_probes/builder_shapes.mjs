@@ -33,13 +33,6 @@ r.fsmBuild = { status: el('builder-status').innerHTML, summary: summary() };
 await build('fsm', { name: 'Ok', initial_state: 'a', states: { a: { id: 'a' } } });
 r.fsmApply = { threw: await apply({ name: 'Hand', initial_state: 's1', states: { s1: null } }), summary: summary(), status: el('builder-status').innerHTML };
 
-// Workflow: `steps` that is a string, an array or null is no step table.
-await build('workflow', { name: 'W', initial_step_id: 's1', steps: { s1: { step_type: 'auto' } } });
-r.wfString = { threw: await apply({ name: 'W2', initial_step_id: 's1', steps: 'x' }), summary: summary() };
-r.wfArray = { threw: await apply({ name: 'W3', steps: [1, 2] }), summary: summary() };
-r.wfNull = { threw: await apply({ name: 'W4', steps: null }), summary: summary() };
-r.wfOk = { threw: await apply({ name: 'W5', initial_step_id: 's1', steps: { s1: {}, s2: {} } }), summary: summary() };
-
 // Agent: `tools` that is a plain object, or a list with a null element.
 await build('agent', { name: 'A', agent_type: 'react', tools: [{ name: 't', description: 'd' }], config: {} });
 r.agentObject = { threw: await apply({ name: 'A2', agent_type: 'react', tools: {} }), summary: summary() };

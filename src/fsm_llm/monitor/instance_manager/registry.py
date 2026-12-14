@@ -2,7 +2,7 @@
 
 ``fsm-llm-monitor`` (``__main__``) and an ``InstanceManager`` with a library and no
 attached registry both call ``build_executable_registry``, so the registry that serves the
-agent rows, the library routes and the library workflow launch is built one way.
+agent rows and the library routes is built one way.
 
 Interface contract: ``build_executable_registry(executables=(), library=None, *,
 prog="fsm-llm-monitor")`` takes the ``--executables`` directories (a missing one is

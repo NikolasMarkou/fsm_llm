@@ -20,7 +20,7 @@ What is compared:
   which is the ``requires_context_keys`` and ``logic`` of the conditions, and the condition texts,
   compared without the spacing around commas and brackets, since the compiler writes
   ``small,medium`` where a person wrote ``small, medium``).
-- ``workflow``: the header, ``body.initial_step_id`` and the steps added, removed and changed.
+- ``workflow``: the header, then ``body.fsm`` as an ``fsm`` (the steps are its states).
 - ``agent`` (a ``pattern`` document): the header, the base (``body.extends``), the task template
   (``contract.input_templates.task``) and the options added, removed and changed.
 
@@ -80,9 +80,9 @@ class FieldChange:
 
 @dataclass(frozen=True)
 class Change:
-    """One change. ``area`` is ``header``, ``initial``, ``role``, ``state``, ``edge``, ``step``,
+    """One change. ``area`` is ``header``, ``initial``, ``role``, ``state``, ``edge``,
     ``base``, ``task`` or ``option``; ``op`` is ``added``, ``removed`` or ``changed``;
-    ``key`` names the thing (a state id, ``source -> target``, a step id, an option name);
+    ``key`` names the thing (a state id, ``source -> target``, an option name);
     ``fields`` says what differs inside a changed (or what an added edge carries)."""
 
     area: str
@@ -427,32 +427,26 @@ def _diff_fsm(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[Change]:
 # ---------------------------------------------------------------- workflow and agent
 
 
+def _graph(doc: Mapping[str, Any]) -> dict[str, Any]:
+    """The FSM body of a workflow document without its copy of the header's name and text, the
+    fields of each ``call`` beside those of its state (so a change names ``target``, ``inputs``)."""
+    fsm = _dict(_dict(doc.get("body")).get("fsm"))
+    states = {
+        sid: {
+            **{k: v for k, v in _dict(state).items() if k != "call"},
+            **_dict(_dict(state).get("call")),
+        }
+        for sid, state in _dict(fsm.get("states")).items()
+    }
+    rest = {k: v for k, v in fsm.items() if k not in ("name", "description")}
+    return {**rest, "states": states}
+
+
 def _diff_workflow(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[Change]:
-    bo, bn = _dict(old.get("body")), _dict(new.get("body"))
     out = _header(
-        {k: v for k, v in old.items() if k != "body"},
-        {k: v for k, v in new.items() if k != "body"},
-        sorted((set(old) | set(new)) - {"body"} - _NO_HEADER, key=str),
+        old, new, sorted((set(old) | set(new)) - {"body"} - _NO_HEADER, key=str)
     )
-    if not _same(bo.get("initial_step_id"), bn.get("initial_step_id")):
-        out.append(
-            Change(
-                "initial",
-                "changed",
-                "initial_step_id",
-                (
-                    FieldChange(
-                        "initial_step_id",
-                        _describe(
-                            bo.get("initial_step_id", _MISSING),
-                            bn.get("initial_step_id", _MISSING),
-                        ),
-                    ),
-                ),
-            )
-        )
-    out += _by_op("step", _dict(bo.get("steps")), _dict(bn.get("steps")))
-    return out
+    return out + _diff_fsm(_graph(old), _graph(new))
 
 
 def _task(doc: Mapping[str, Any]) -> object:

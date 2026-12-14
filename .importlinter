@@ -636,8 +636,6 @@ source_modules =
     fsm_llm.monitor.instance_manager.roles
     fsm_llm.monitor.instance_manager.snapshots
     fsm_llm.monitor.instance_manager.surface
-    fsm_llm.monitor.instance_manager.workflow
-    fsm_llm.monitor.instance_manager.workflow_presets
 forbidden_modules =
     fsm_llm.monitor.instance_manager.manager
 
@@ -654,8 +652,6 @@ source_modules =
     fsm_llm.monitor.instance_manager.roles
     fsm_llm.monitor.instance_manager.snapshots
     fsm_llm.monitor.instance_manager.surface
-    fsm_llm.monitor.instance_manager.workflow
-    fsm_llm.monitor.instance_manager.workflow_presets
     fsm_llm.monitor.instance_manager.manager
 forbidden_modules =
     fsm_llm.monitor.server
@@ -672,6 +668,6 @@ name = the modules of fsm_llm.monitor.server import only downward: websocket, ro
 type = layers
 layers =
     fsm_llm.monitor.server.websocket
-    fsm_llm.monitor.server.routes_agent | fsm_llm.monitor.server.routes_builder | fsm_llm.monitor.server.routes_fsm | fsm_llm.monitor.server.routes_knowledge | fsm_llm.monitor.server.routes_monitoring | fsm_llm.monitor.server.routes_visualize | fsm_llm.monitor.server.routes_workflow
+    fsm_llm.monitor.server.routes_agent | fsm_llm.monitor.server.routes_builder | fsm_llm.monitor.server.routes_fsm | fsm_llm.monitor.server.routes_knowledge | fsm_llm.monitor.server.routes_monitoring | fsm_llm.monitor.server.routes_visualize
     fsm_llm.monitor.server.support
     fsm_llm.monitor.server.application

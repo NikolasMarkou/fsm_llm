@@ -220,7 +220,7 @@ class TestMarkupAndClickTableAgree:
 
     def test_the_library_sits_in_the_fsm_tab(self):
         tab = _HTML[
-            _HTML.index('id="launch-tab-fsm"') : _HTML.index('id="launch-tab-workflow"')
+            _HTML.index('id="launch-tab-fsm"') : _HTML.index('id="launch-tab-agent"')
         ]
         assert 'id="launch-library-list"' in tab and 'id="launch-library-result"' in tab
 
@@ -273,10 +273,13 @@ class TestTheLibraryListIsEscaped:
             )
         ]
         for expr in re.findall(r"\$\{([^}]*)\}", row):
-            assert expr in {"name", "kind", "badge", "launchOff"} or "esc(" in expr, (
-                expr
-            )
-        assert "const name = esc(r.name), kind = esc(r.kind);" in row
+            assert (
+                expr in {"name", "kind", "badge", "launch", "launchOff"}
+                or "esc(" in expr
+            ), expr
+        # the kind shown is one of two fixed words, never the server's text
+        assert "const name = esc(r.name), agent = r.kind === 'pattern'" in row
+        assert "kind = agent ? 'agent' : 'workflow';" in row
 
     def test_a_status_text_is_not_set_with_the_raw_message(self):
         # the save and validate results end in esc() or findingsHtml (which escapes)

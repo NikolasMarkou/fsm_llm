@@ -1,10 +1,9 @@
 """Step 20.1 (D-078, review-iter-2 concern 1): ``valid`` of the library means the registry loads it.
 
-``check_executable`` is V1 to V7, and V2 of a workflow (building each step class) runs only in the
-workflows adapter, so a save and a list called a document valid that the registry refused at run
-time. The server passes ``adapter_problems`` (the registry's own refusal) to the save, the check and
-the list. Six hand-written shapes the step classes refuse are the probe rows; every row runs through
-the HTTP route and then asks the REAL registry whether it serves the file.
+The server passes ``adapter_problems`` (the registry's own refusal) to the save, the check and the
+list. Hand-written shapes of a workflow (a graph of ``call`` states) that the loader refuses are the
+probe rows; every row runs through the HTTP route and then asks the REAL registry whether it serves
+the file.
 """
 
 from __future__ import annotations
@@ -28,32 +27,26 @@ from tests.test_fsm_llm_monitor.test_library_executables import (
 
 pytestmark = pytest.mark.usefixtures("reset_app")
 
-_PART = [{"label": "Original request", "key": "text"}]
-
 
 def _edited(**changes: Any) -> dict[str, Any]:
+    """The compiled workflow with its ``think`` state changed."""
     doc = copy.deepcopy(_workflow())
-    step = doc["body"]["steps"]["think"]
-    step.update(changes)
+    doc["body"]["fsm"]["states"]["think"].update(changes)
     return doc
 
 
-# The six documents of the review: a workflow step class refuses each at load.
-_SIX = {
-    "internal-return": lambda: _edited(returns={"_approval_granted": "answer"}),
-    "label-newline": lambda: _edited(
-        inputs={}, input_parts={"problem_statement": [{"label": "a\nb", "key": "text"}]}
+def _call(**changes: Any) -> dict[str, Any]:
+    return _edited(
+        call={**_workflow()["body"]["fsm"]["states"]["think"]["call"], **changes}
+    )
+
+
+_REFUSED = {
+    "internal-return": lambda: _call(returns={"_approval_granted": "answer"}),
+    "unknown-call-field": lambda: _call(colour="red"),
+    "dangling-edge": lambda: _edited(
+        transitions=[{"target_state": "nowhere", "description": "go"}]
     ),
-    "label-200": lambda: _edited(
-        inputs={},
-        input_parts={"problem_statement": [{"label": "L" * 200, "key": "text"}]},
-    ),
-    "input-twice": lambda: _edited(input_parts={"problem_statement": _PART}),
-    "extra-part-field": lambda: _edited(
-        inputs={},
-        input_parts={"problem_statement": [{**_PART[0], "colour": "red"}]},
-    ),
-    "empty-parts": lambda: _edited(inputs={}, input_parts={"problem_statement": []}),
 }
 
 
@@ -80,12 +73,12 @@ def _hand_written(lib: Path, name: str, doc: dict[str, Any]) -> None:
     (folder / f"{name}.json").write_text(json.dumps({**doc, "id": name}), "utf-8")
 
 
-class TestAStepClassRefusalIsASaveRefusal:
-    @pytest.mark.parametrize("shape", list(_SIX))
+class TestALoaderRefusalIsASaveRefusal:
+    @pytest.mark.parametrize("shape", list(_REFUSED))
     def test_the_save_route_refuses_it_with_a_readable_line_and_writes_nothing(
         self, client: TestClient, lib: Path, shape: str
     ) -> None:
-        resp = _save(client, "doc", _SIX[shape](), "workflow")
+        resp = _save(client, "doc", _REFUSED[shape](), "workflow")
         assert resp.status_code == 400, resp.text
         assert "does not load" in resp.json()["detail"]
         assert not (lib / "executables" / "doc.json").exists()
@@ -100,23 +93,23 @@ class TestAStepClassRefusalIsASaveRefusal:
 
 
 class TestAListedDocumentIsOneTheRegistryServes:
-    @pytest.mark.parametrize("shape", list(_SIX))
+    @pytest.mark.parametrize("shape", list(_REFUSED))
     def test_a_hand_written_file_the_registry_refuses_is_listed_invalid(
         self, client: TestClient, lib: Path, shape: str
     ) -> None:
-        _hand_written(lib, "doc", _SIX[shape]())
+        _hand_written(lib, "doc", _REFUSED[shape]())
         assert not _served(lib, "doc")  # the premise: the real registry refuses it
         rows = client.get("/api/library").json()["executables"]
         assert [(r["name"], r["valid"]) for r in rows] == [("doc", False)]
 
-    @pytest.mark.parametrize("shape", list(_SIX))
+    @pytest.mark.parametrize("shape", list(_REFUSED))
     def test_the_check_of_that_saved_file_and_of_the_document_agree(
         self, client: TestClient, lib: Path, shape: str
     ) -> None:
-        _hand_written(lib, "doc", _SIX[shape]())
+        _hand_written(lib, "doc", _REFUSED[shape]())
         for body in (
             {"kind": "workflow", "library_name": "doc"},
-            {"kind": "workflow", "document": _SIX[shape]()},
+            {"kind": "workflow", "document": _REFUSED[shape]()},
         ):
             verdict = client.post("/api/fsm/validate", json=body).json()
             assert verdict["is_valid"] is False
@@ -150,11 +143,13 @@ class TestAnErrorIsSaidOnce:
     ``errors`` and under ``warnings``; ``warnings`` is for warnings (and flow findings)."""
 
     def test_an_invalid_document_has_each_problem_once_and_no_warning(self, client):
-        for doc in (_workflow("nosuch.target"), _SIX["internal-return"]()):
+        for doc in (_workflow("nosuch.target"), _REFUSED["dangling-edge"]()):
             verdict = client.post(
                 "/api/fsm/validate", json={"kind": "workflow", "document": doc}
             ).json()
-            assert verdict["is_valid"] is False and len(verdict["errors"]) == 1
+            errors = verdict["errors"]
+            assert verdict["is_valid"] is False and errors
+            assert len(set(errors)) == len(errors)
             assert verdict["warnings"] == []
 
     def test_a_refused_name_is_listed_in_check_as_an_error_only(self, client):

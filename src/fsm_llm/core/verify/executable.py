@@ -82,6 +82,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions.executable import (
     ENVELOPE_1X_REFUSAL,
     PROBLEM_LINE_CHARS,
@@ -344,7 +345,15 @@ def load_executable(
             ),
             *analyze_liveness(definition, inputs=contract.inputs),
         )
+        # a state that declares a failed or aborted result returns nothing to the caller
+        unsuccessful = {
+            sid
+            for sid, state in definition.states.items()
+            if state.result is not None and state.result.status is not Status.OK
+        }
         for f in findings:
+            if f.code.startswith("return-key-") and f.state in unsuccessful:
+                continue
             note(
                 "contract",
                 "warning",

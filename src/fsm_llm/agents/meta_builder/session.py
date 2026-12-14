@@ -226,7 +226,8 @@ class SessionMixin(_MetaBuilderSurface):
         never meets the cap.
 
         Raises ``MetaBuilderError``, always before the session changes, for an unknown type, an
-        artifact that is not a JSON object or whose text passes ``REFINE_ARTIFACT_CHARS``, a
+        artifact that is not a JSON object or whose text passes ``REFINE_ARTIFACT_CHARS`` (not a
+        workflow given with its spec: a revision shows the spec), a
         spec past that cap or more than ``ADOPT_MAX_ITEMS`` requirements or warnings. A
         requirement or warning past ``REFINE_CHANGE_CHARS`` is cut to it.
         """
@@ -248,7 +249,7 @@ class SessionMixin(_MetaBuilderSurface):
         except (TypeError, ValueError) as e:
             raise MetaBuilderError(f"The artifact to adopt is not JSON: {e}") from e
         cap = MetaDefaults.REFINE_ARTIFACT_CHARS
-        if len(text) > cap:
+        if len(text) > cap and not (spec and kind is ArtifactType.WORKFLOW):
             raise MetaBuilderError(
                 f"The artifact is {len(text)} characters; a revision shows at most {cap}"
             )

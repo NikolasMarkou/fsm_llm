@@ -16,7 +16,6 @@ export function setDeps(deps) {
 export function showLaunchModal() {
     openDialog($('launch-modal'), 'flex', $('launch-fsm-label'));
     loadLaunchPresets();
-    loadWorkflowPresets();
     checkCapabilities();
     loadLaunchAgents();
     populateToolTemplates();
@@ -34,7 +33,7 @@ export function closeLaunchModal() {
 }
 
 function _clearLaunchStatuses() {
-    for (const id of ['launch-fsm-status', 'launch-wf-status', 'launch-agent-status', 'launch-library-result']) {
+    for (const id of ['launch-fsm-status', 'launch-agent-status', 'launch-library-result']) {
         const el = $(id);
         if (el) el.innerHTML = '';
     }
@@ -43,9 +42,7 @@ function _clearLaunchStatuses() {
 async function checkCapabilities() {
     try {
         state.capabilities = await fetchJson('/api/capabilities');
-        const wfUnavail = $('launch-wf-unavailable');
         const agentUnavail = $('launch-agent-unavailable');
-        if (wfUnavail) wfUnavail.style.display = state.capabilities.workflows ? 'none' : 'block';
         if (agentUnavail) agentUnavail.style.display = state.capabilities.agents ? 'none' : 'block';
     } catch (e) {
         // Keep the last known flags (permissive by default): the server answers a launch it cannot run with a 400.
@@ -67,31 +64,6 @@ async function loadLaunchPresets() {
         renderLaunchPresets(state.presets);
     } catch (e) {
         console.error('loadLaunchPresets:', e);
-    }
-}
-
-async function loadWorkflowPresets() {
-    const sel = $('launch-wf-preset');
-    if (!sel) return;
-    try {
-        if (!state.workflowPresets) {
-            const data = await fetchJson('/api/workflow/presets');
-            state.workflowPresets = data.workflows || [];
-        }
-        sel.innerHTML = '';
-        if (!state.workflowPresets.length) {
-            sel.innerHTML = '<option value="">No workflow presets available</option>';
-            return;
-        }
-        for (const p of state.workflowPresets) {
-            const opt = document.createElement('option');
-            opt.value = p.id;
-            opt.textContent = p.name || p.id;
-            opt.title = p.description || '';
-            sel.appendChild(opt);
-        }
-    } catch (e) {
-        console.error('loadWorkflowPresets:', e);
     }
 }
 
@@ -256,22 +228,25 @@ function _libraryRowHtml(r) {
         + '</div>';
 }
 
-/** A saved workflow or agent: its kind instead of a state count; Launch and Validate carry the kind (`data-kind`). */
+/**
+ * A saved executable: its kind instead of a state count. The server's `pattern` label is an agent preset (it has a
+ * Launch button); every other label is a workflow, which the monitor checks and does not launch.
+ */
 function _executableRowHtml(r) {
-    const name = esc(r.name), kind = esc(r.kind);
+    const name = esc(r.name), agent = r.kind === 'pattern', kind = agent ? 'agent' : 'workflow';
     const badge = r.valid ? '<span class="badge badge-completed">valid</span>' : '<span class="badge badge-failed">invalid</span>';
     const launchOff = r.valid ? '' : ' disabled title="The registry refuses this document: Validate shows why"';
+    const launch = agent ? `<button class="btn btn-sm btn-primary" data-action="launch-library-executable" data-name="${name}"${launchOff}>Launch</button>` : '';
     return `<div class="library-row" title="${esc(r.description || '')}">`
         + `<span class="library-name">${name}</span>`
-        + `<span class="library-meta">${kind}</span>${badge}`
-        + `<button class="btn btn-sm btn-primary" data-action="launch-library-executable" data-name="${name}" data-kind="${kind}"${launchOff}>Launch</button>`
+        + `<span class="library-meta">${kind}</span>${badge}${launch}`
         + `<button class="btn btn-sm" data-action="validate-library-fsm" data-name="${name}" data-kind="${kind}">Validate</button>`
         + '</div>';
 }
 
-/** The input every saved workflow or agent launches with: an agent's task, or a workflow's inputs as a JSON object. */
+/** The task every saved agent launches with. */
 const _EXECUTABLE_INPUT = '<input type="text" id="launch-library-input" class="library-input" spellcheck="false" autocomplete="off"'
-    + ' placeholder="Agent task, or a workflow\'s inputs as a JSON object" aria-label="Input of a saved workflow or agent">';
+    + ' placeholder="Agent task" aria-label="Task of a saved agent">';
 
 /** The Library list: rows with a Launch and a Validate button, or one line when no library is configured or it is empty. */
 function _libraryHtml(lib) {
@@ -281,7 +256,7 @@ function _libraryHtml(lib) {
     const executables = lib.executables || [];
     if (!lib.fsms.length && !executables.length) return '<div class="empty-state">Library is empty. Build an FSM in the Builder and save it to the library.</div>';
     const docs = executables.length
-        ? `<div class="library-subtitle">Workflows and agents</div>${_EXECUTABLE_INPUT}${executables.map(_executableRowHtml).join('')}` : '';
+        ? `<div class="library-subtitle">Workflows and agents</div>${executables.some(r => r.kind === 'pattern') ? _EXECUTABLE_INPUT : ''}${executables.map(_executableRowHtml).join('')}` : '';
     return lib.fsms.map(_libraryRowHtml).join('') + docs;
 }
 
@@ -314,28 +289,13 @@ export async function doLaunchLibraryFSM(btn) {
     await _launchFsmBody(body, epoch, _resetBtn);
 }
 
-/** Launch the saved workflow or agent named on the button (`data-name`, `data-kind`): a workflow by `library_name`, an agent by id with the task of the input. */
+/** Launch the saved agent named on the button (`data-name`): by id, with the task of the input. */
 export async function doLaunchLibraryExecutable(btn) {
-    const name = btn?.dataset?.name, kind = btn?.dataset?.kind;
-    if (!name || !['workflow', 'agent'].includes(kind)) return;
-    const input = ($('launch-library-input')?.value || '').trim();
-    let body, url;
-    if (kind === 'agent') {
-        if (!input) { showError('launch-library-result', 'Enter a task for the agent'); return; }
-        url = '/api/agent/launch';
-        body = { agent_type: name, task: input, tools: [], label: name };
-    } else {
-        let context = {};
-        if (input) {
-            try { context = JSON.parse(input); } catch { context = null; }
-            if (!context || typeof context !== 'object' || Array.isArray(context)) {
-                showError('launch-library-result', "A workflow's inputs are a JSON object");
-                return;
-            }
-        }
-        url = '/api/workflow/launch';
-        body = { library_name: name, initial_context: context, label: name };
-    }
+    const name = btn?.dataset?.name;
+    if (!name) return;
+    const task = ($('launch-library-input')?.value || '').trim();
+    if (!task) { showError('launch-library-result', 'Enter a task for the agent'); return; }
+    const body = { agent_type: name, task, tools: [], label: name };
     const modelVal = $('launch-fsm-model').value.trim();
     if (modelVal) body.model = modelVal;
     const _resetBtn = _resetter(btn, 'Launch');
@@ -343,7 +303,7 @@ export async function doLaunchLibraryExecutable(btn) {
     btn.disabled = true;
     btn.textContent = 'Launching...';
     try {
-        const data = await postJson(url, body);
+        const data = await postJson('/api/agent/launch', body);
         showStatus('launch-library-result', `Launched: ${data.label || data.instance_id}`, 'success');
         _refreshInstances?.();
         _afterLaunch(epoch, _resetBtn);
@@ -373,39 +333,6 @@ export async function validateLibraryFSM(btn) {
     } finally {
         btn.disabled = false;
     }
-}
-
-export async function doLaunchWorkflow(btn) {
-    const _resetBtn = _resetter(btn, 'Launch Workflow');
-    const epoch = _modalEpoch;
-    if (btn) { btn.disabled = true; btn.textContent = 'Launching...'; }
-
-    if (!state.capabilities.workflows) {
-        showError('launch-wf-status', 'Workflow extension not installed');
-        _resetBtn(); return;
-    }
-
-    const presetId = $('launch-wf-preset')?.value;
-    if (!presetId) {
-        showError('launch-wf-status', 'Select a workflow preset'); _resetBtn(); return;
-    }
-    const body = { preset_id: presetId, label: $('launch-wf-label').value };
-    const ctxText = $('launch-wf-context').value.trim();
-    if (ctxText) {
-        try { body.initial_context = JSON.parse(ctxText); }
-        catch { showError('launch-wf-status', 'Invalid JSON context'); _resetBtn(); return; }
-    }
-
-    try {
-        const data = await postJson('/api/workflow/launch', body);
-        showStatus('launch-wf-status', `Launched: ${data.label || data.instance_id}`, 'success');
-        _refreshInstances?.();
-        _afterLaunch(epoch, _resetBtn);
-        return;
-    } catch (e) {
-        showError('launch-wf-status', `Launch failed: ${e.message}`);
-    }
-    _resetBtn();
 }
 
 // --- Tool Templates ---

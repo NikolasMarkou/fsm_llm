@@ -16,12 +16,11 @@ serve(async (url, opts) => {
         return { agent_types: [] };
     }
     if (url === '/api/presets') return { fsm: [] };
-    if (url === '/api/workflow/presets') return { workflows: [] };
-    if (url === '/api/capabilities') return { fsm: true, workflows: true, agents: true };
+    if (url === '/api/capabilities') return { fsm: true, agents: true };
     if (opts?.method === 'POST') return { instance_id: 'x' };
     return { nodes: [], edges: [] };
 });
-state.capabilities = { fsm: true, workflows: true, agents: true };
+state.capabilities = { fsm: true, agents: true };
 launch.setDeps({ showPage() {}, refreshInstances() {} });
 const sel = el('launch-agent-type'), vsel = el('viz-agent-type');
 const shape = s => (s.children || []).map(c => (c.children ? { group: c.label, options: c.children.map(o => [o.value, o.textContent]) } : [c.value, c.textContent, c.disabled]));
