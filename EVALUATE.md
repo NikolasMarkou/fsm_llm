@@ -572,4 +572,11 @@ Quick reference for all evaluation runs. The raw run directories (`scorecard.md`
 - **Changed examples**: `agents/hierarchical_orchestrator` 2 -> 4 and `agents/investment_portfolio` 2 -> 4. No example scored lower.
 - **Live smokes** (same scripts as Run 011): `verified_react` with a tool that raises and a verifier that rejects once: ok, answered, verifier ran twice, 14 model calls (Run 011: 17; a retry now keeps the conversation, so the tool is not asked again). `auto_memory` twice on one store: the second run recalls, 7 and 7 calls as before. `rewoo`: ok, evidence, 2 calls as before.
 
+### Run 013 -- 2026-12-14 (patterns as call frames, against Run 012)
+
+- **Model**: `ollama_chat/frob/ternary-bonsai-2.5` | **Commit**: `25338ab3` | **Workers**: 1 | **Timeout**: 120 s default | **Wall time**: 4038.8 s
+- **Health Score**: 385/412 = 93.4% (Run 012: 386/412 = 93.7%). Distribution 90 x 4, 12 x 2, 1 x 1. Every category equals Run 012 except agents, 89.3% against 89.8% (one point). N=1, so a one-example difference is noise.
+- **Note**: `agents/orchestrator_specialist` hit its 300 s budget and its `run.py` read `detail["iterations_used"]`, which a budget-stopped result does not hold (the same on the parent commit), so it ended with `KeyError`.
+- The commit that follows (`fb1fac0c`) only restores two internal call names; the examples' paths behave the same.
+
 _New evaluation runs should be appended above this line._
