@@ -2,7 +2,7 @@
 
 Invariant 8 of the plan: with ``context=`` unset every runner is byte for byte what it was at the
 plan base 51366ed3. ``tests/run_context_rig.collect_sections`` runs the parity matrix (PG-agent,
-PG-reasoning, PG-workflow, PG-adapters, and PG-api from step 11: request bytes as sha256 of the normalised JSON, the stable
+PG-reasoning, PG-adapters, and PG-api from step 11: request bytes as sha256 of the normalised JSON, the stable
 fields of every event, the results, the errors, the step numbers every ``before_step`` hook
 received) and ``tests/fixtures/run_context_parity_golden.json`` holds what the same function
 returned on a ``git archive`` of the base. The golden is the PARENT's, written by an out-of-repo
@@ -59,9 +59,11 @@ A seventeenth deliberate delta (plan 9ee64bbc step 13, review R3, D-039): a STOP
 The file also holds one class per runner (the agent, the reasoning engine) and the cross-runner
 acceptance (step 8): ``TestOneLog``, ``TestOneCancel``, ``TestOneBudget``,
 ``TestOneBudgetOverARunLoop``, ``TestThreeThreadsOneLedger`` and ``TestNoGrant`` run an agent, a
-reasoning solve and a workflow instance (the workflow adapter, a step that runs an FSM executable
-as a child) under ONE context and pin: one log, one cancellation, one ledger, no grant. The sweep
-class at the end requires every run loop of the three packages to pass ``before_step``.
+reasoning solve and an FSM executable under ONE context and pin: one log, one cancellation, one ledger, no grant. The sweep
+class at the end requires every run loop of the two packages to pass ``before_step``.
+
+The ``PG-workflow`` section and the ``workflow_*`` cases of ``PG-adapters`` left the golden with the
+workflow engine; no other line of it moved.
 """
 
 from __future__ import annotations
@@ -80,7 +82,7 @@ from tests import run_context_rig as rig
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN_PATH = REPO / "tests" / "fixtures" / "run_context_parity_golden.json"
 GOLDEN: dict[str, dict[str, Any]] = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
-SECTIONS = ("PG-adapters", "PG-agent", "PG-api", "PG-reasoning", "PG-workflow")
+SECTIONS = ("PG-adapters", "PG-agent", "PG-api", "PG-reasoning")
 
 
 def test_the_module_under_test_is_this_checkout() -> None:
@@ -168,16 +170,12 @@ class TestTheGoldenIsNotVacuous:
         )
         assert [r["hook"] for r in reasoning["deductive_ok"]["runs"]] == [True]
 
-    def test_the_workflow_and_adapter_sections_reached_their_outcomes(self) -> None:
-        workflow = GOLDEN["PG-workflow"]
-        assert workflow["linear"]["result"]["status"] == "completed"
-        assert "Step budget exceeded" in workflow["step_budget"]["result"]["error"]
+    def test_the_adapter_section_reached_its_outcomes(self) -> None:
         adapters = GOLDEN["PG-adapters"]
         assert adapters["fsm_ok"]["result"]["status"] == "ok"
         assert adapters["fsm_budget"]["result"]["status"] == "aborted"
         assert adapters["fsm_cancelled"]["result"]["reason"] == "cancelled"
         assert adapters["solve_budget"]["result"]["reason"] == "needs_user_input"
-        assert adapters["workflow_budget"]["result"]["reason"] == "budget_spent"
         assert adapters["pattern_react_max_steps"]["error"]["type"] == "ValueError"
 
 
@@ -910,7 +908,7 @@ _RUN_LOOPS = frozenset(
         "arun_until_terminal_stream",
     }
 )
-_SWEPT = ("agents", "reasoning", "workflows")
+_SWEPT = ("agents", "reasoning")
 #: a call site that may run a loop with no hook, as ``"<path under fsm_llm>:<line>": reason``;
 #: empty on purpose: a runner that skips the hook is silently outside the cancel and the ledger
 _ALLOWED_UNHOOKED: dict[str, str] = {}
@@ -944,7 +942,7 @@ def _loop_calls(source: str) -> list[tuple[int, bool]]:
 
 
 class TestEveryRunLoopPassesTheHook:
-    def test_no_run_loop_of_the_three_packages_runs_unhooked(self) -> None:
+    def test_no_run_loop_of_the_two_packages_runs_unhooked(self) -> None:
         found: dict[str, list[tuple[int, bool]]] = {}
         for package in _SWEPT:
             for path in sorted((REPO / "src" / "fsm_llm" / package).rglob("*.py")):
@@ -988,8 +986,7 @@ class TestEveryRunLoopPassesTheHook:
 
 # ---- the cross-runner acceptance (plan 7efd5cb4 step 8): the done-when, literally -----------------
 #
-# ONE context, three runners: an agent run, a reasoning solve and a workflow instance (the workflow
-# adapter, a step that runs an FSM executable as a child). They write to ONE log (an `EventLog`
+# ONE context, three runners: an agent run, a reasoning solve and an FSM executable. They write to ONE log (an `EventLog`
 # OBJECT), stop on ONE cancellation and share ONE ledger. Every count is exact: a scripted double,
 # no clock, no sleep; a thread waits only on an `Event` or a `Barrier` with a timeout.
 
@@ -999,19 +996,19 @@ import threading
 from fsm_llm.agents import Agent
 
 #: the steps of each runner under the rig below (agent: react; solve: the deductive solve, its
-#: classifier frame included; workflow: prep and call, then the child FSM `a -> b -> c`)
+#: classifier frame included; flow: the FSM `a -> b -> c`)
 # the agent is the graph react (nine steps: start, think, select, the call state twice, tool_ran, recorded,
 # think, conclude); the handler loop it replaced took three
-_AGENT_STEPS, _SOLVE_STEPS, _FLOW_STEPS = 9, 14, 4
+_AGENT_STEPS, _SOLVE_STEPS, _FLOW_STEPS = 9, 14, 2
 _TOTAL = _AGENT_STEPS + _SOLVE_STEPS + _FLOW_STEPS
 
 
 def _everyone() -> type:
-    """The ONE interface of the acceptance rig: the agent's, the solve's and the child FSM's."""
+    """The ONE interface of the acceptance rig: the agent's, the solve's and the FSM executable's."""
     from tests import pattern_runs as pr
 
     class Everyone(pr.ScriptedModel):
-        """``ScriptedModel`` answers the agent and the child FSM; the scripted solve answers the
+        """``ScriptedModel`` answers the agent and the FSM executable; the scripted solve answers the
         fields of the reasoning script. ``triggers`` maps a field name to a callable that runs when
         that field is asked (a cancel, a clock): the way a double acts INSIDE a runner."""
 
@@ -1051,14 +1048,13 @@ def _everyone() -> type:
 
 
 class _Three:
-    """One context over three runners: the agent, the reasoning engine and the workflow adapter."""
+    """One context over three runners: the agent, the reasoning engine and an FSM executable."""
 
     def __init__(
         self,
         tmp_path: Path,
         *,
         triggers: dict[str, Any] | None = None,
-        on_prep: Any = None,
         on_tool: Any = None,
         hitl: Any = None,
         path_log: bool = False,
@@ -1068,10 +1064,6 @@ class _Three:
         from fsm_llm.engine.executables import ExecutableRegistry
         from fsm_llm.runtime import EventLog
         from tests import pattern_runs as pr
-        from tests.test_fsm_llm_workflows.test_workflow_executable import (
-            _auto,
-            _document,
-        )
 
         self.model = _everyone()(triggers)
         self.path = tmp_path
@@ -1079,30 +1071,10 @@ class _Three:
         shared = tmp_path if path_log else self.log
         self.token = context.pop("cancel", None) or CancelToken()
         names: NameRegistry[Any] = NameRegistry("callables")
-        names.register("prep", lambda ctx: on_prep() if on_prep else None)
         if hitl is not None:
             names.register("hitl", hitl)
         registry = ExecutableRegistry()
-        registry.add_document(rig.chain_document())
-        call = {
-            "type": "ExecutableStep",
-            "step_id": "call",
-            "name": "call",
-            "target": "chain",
-            "inputs": {"topic": "subject"},
-            "returns": {"final": "result"},
-            "success_step_id": "",
-        }
-        self.workflow = registry.add_document(
-            _document(
-                {"prep": _auto("prep", "call", "prep"), "call": call},
-                ident="compose",
-                inputs=("subject",),
-                outputs=("final",),
-                callables=("prep",),
-                executables=("chain",),
-            )
-        )
+        self.chain = registry.add_document(rig.chain_document())
         self.registry = registry
         self.ctx = RunContext(
             llm_interface=self.model,
@@ -1146,10 +1118,10 @@ class _Three:
                 self.apis += apis
 
     async def flow(self, how: str) -> Any:
-        inputs = {"subject": "t"}
+        inputs = {"topic": "t"}
         if how == "sync":
-            return await asyncio.to_thread(self.workflow.run, inputs, context=self.ctx)
-        return await self.workflow.arun(inputs, context=self.ctx)
+            return await asyncio.to_thread(self.chain.run, inputs, context=self.ctx)
+        return await self.chain.arun(inputs, context=self.ctx)
 
     async def attempt(self, run: Any, how: str) -> tuple[Any, BaseException | None]:
         try:
@@ -1243,9 +1215,9 @@ class TestOneLog:
         assert (e1, e2, e3) == (None, None, None)  # no LogLockedError, no refusal
         assert agent.detail["stop_reason"] == "answered"
         assert solved.answer == sc._VALID_SCRIPT["final_solution"]
-        assert flow.outputs == {"final": "text"}
+        assert flow.outputs == {"result": "text"}
         roots = _roots(t)
-        # the agent root, the solve root, the child tree of the workflow
+        # the agent root, the solve root, the tree of the FSM executable
         # (the graph react starts in ``start``, where the handler loop it replaced started in ``think``)
         assert sorted(roots) == ["a", "problem_analysis", "start"]
         assert all("llm/request" in types for types in roots.values())
@@ -1277,9 +1249,9 @@ class TestOneCancel:
         [
             ("solve", "problem_domain", 3, 15),
             ("solve", "conclusion", 10, 35),
-            ("flow", "result", 3, None),
+            ("flow", "result", 1, None),
         ],
-        ids=["solve_classifier", "solve_strategy", "workflow_child"],
+        ids=["solve_classifier", "solve_strategy", "fsm_executable"],
     )
     async def test_a_token_set_during_each_runner_stops_that_runner_at_its_next_check(
         self,
@@ -1291,7 +1263,7 @@ class TestOneCancel:
         three: Any,
     ) -> None:
         """Kills: the hook not passed to that runner (M25), the cancel swallowed (M13), the
-        token replaced by a new one in a nested run (M27: the child FSM of the workflow would run
+        token replaced by a new one in a nested run (M27: the run would go
         to its end), the charge before the check (M2). The conversation is ended, every request
         has its end, and the NEXT call of the runner ends at its first check."""
         holder: list[_Three] = []
@@ -1316,31 +1288,29 @@ class TestOneCancel:
 
 class TestOneBudget:
     """Row 3: ONE ledger. ``budget.steps_taken`` is the sum of the exact counts of the runners
-    (the engine loop steps of the agent, of the solve, of the child FSM, and
-    the steps of the workflow itself); a spent ledger refuses the next run at its first step."""
+    (the engine loop steps of the agent, of the solve and of the FSM executable); a spent
+    ledger refuses the next run at its first step."""
 
     @HOW
     async def test_the_ledger_equals_the_sum_of_the_three_exact_counts(
         self, how: str, three: Any
     ) -> None:
         """Kills: a runner outside the ledger (M25), a ledger
-        copied by ``derive`` (M4, M26: the child FSM's 2 steps are lost) or lost by the second
+        copied by ``derive`` (M4, M26: the FSM executable's 2 steps are lost) or lost by the second
         ``replace`` (M3), a charge per call (M1)."""
         t = three(budget=RunBudget())
         counts = []
         with rig.HookSpy() as spy:
             for run in (t.agent_run, t.solve, t.flow):
-                result, error = await t.attempt(run, how)
+                _result, error = await t.attempt(run, how)
                 assert error is None
                 counts.append(t.taken)
-        flow = result
         assert counts == [_AGENT_STEPS, _AGENT_STEPS + _SOLVE_STEPS, _TOTAL]
         loops = [run["steps"] for run in spy.runs]
-        # agent, solve (14, the classifier frame included), the child FSM (2): every loop hooked
+        # agent, solve (14, the classifier frame included), the FSM (2): every loop hooked
         assert [len(s) for s in loops] == [9, 14, 2]
         assert all(s == list(range(1, len(s) + 1)) for s in loops)
-        assert flow.detail["steps"] == 2  # the workflow's own steps, no loop under them
-        assert t.taken == sum(len(s) for s in loops) + flow.detail["steps"] == 27
+        assert t.taken == sum(len(s) for s in loops) == _TOTAL
 
     def test_a_derived_context_shares_the_same_ledger_by_identity(
         self, three: Any
@@ -1403,38 +1373,15 @@ class TestOneBudget:
         assert t.model.calls == 0 and t.taken == 1 and t.idle()
 
     @HOW
-    async def test_a_workflow_step_refused_by_the_ledger_is_aborted_and_asks_the_double_nothing(
+    async def test_a_ledger_that_ends_inside_the_fsm_run_is_aborted_and_names_it(
         self, how: str, three: Any
     ) -> None:
-        """The workflow's OWN hook: step 1 (`prep`) is charged, step 2 (`call`) is refused and the
-        stop is `aborted/budget_spent` with the fact of the ledger; the child it starts is refused
-        before any model call (the pre-run check), so the double was never asked."""
+        """The ledger refuses step 2 of the run: ``aborted/budget_spent`` with the fact of the
+        ledger. The count is exact, the conversation is ended, every request has its end."""
         t = three(budget=RunBudget(max_steps=1))
         result, error = await t.attempt(t.flow, how)
         assert error is None and _ledger_stop("flow", result, error)
-        assert result.detail["shared_budget"] == "steps"
-        assert (t.taken, t.model.calls) == (1, 0) and t.paired()
-
-    @HOW
-    async def test_a_ledger_stop_inside_the_child_run_is_aborted_at_the_workflow_level(
-        self, how: str, three: Any
-    ) -> None:
-        """Plan 7efd5cb4 step 8.1 (D-011; step 8 had pinned this as a known limit). The ledger
-        refuses a step of the CHILD FSM of an `ExecutableStep`: the child ends
-        `aborted/budget_spent`, the instance is `failed` for the engine, and the adapter maps it
-        to `aborted/budget_spent` with the fact of the ledger and the refusal's budget and limit.
-        The count is exact, the child's conversation is ended, the double asked nothing more."""
-        from fsm_llm.core.codes import Reason, Status
-
-        t = three(
-            budget=RunBudget(max_steps=3)
-        )  # prep, call, the child's step 1; step 2 refused
-        result, error = await t.attempt(t.flow, how)
-        assert error is None and _ledger_stop("flow", result, error)
-        assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
-        assert (result.detail["budget"], result.detail["limit"]) == ("steps", 3)
-        assert result.detail["workflow_status"] == "failed" and result.handle
-        assert (t.taken, t.ctx.budget_spent()) == (3, "steps") and t.paired()
+        assert (t.taken, t.ctx.budget_spent()) == (1, "steps") and t.paired()
 
 
 class TestNoGrant:
@@ -1539,7 +1486,7 @@ def _on_three_threads(t: _Three) -> dict[str, tuple[Any, BaseException | None]]:
     bodies = {
         "agent_run": lambda: t.agent.run(pr._TASK),
         "solve": t.solve_now,
-        "flow": lambda: t.workflow.run({"subject": "t"}, context=t.ctx),
+        "flow": lambda: t.chain.run({"topic": "t"}, context=t.ctx),
     }
 
     def work(name: str) -> None:
@@ -1559,7 +1506,7 @@ def _on_three_threads(t: _Three) -> dict[str, tuple[Any, BaseException | None]]:
 
 
 #: the steps the ledger holds when each runner first asks for its step 2: the agent's step 1, the
-#: solve's step 1, the workflow's `prep`
+#: solve's step 1, the FSM's step 1
 _GATE_PREFIX = 3
 
 
@@ -1622,71 +1569,6 @@ class TestOneBudgetOverARunLoop:
             )
         assert seen == [1, 2, 3, 3] and len(results) == 3
         assert t.taken == 3
-
-
-class TestDirectWorkflowEngineOnTheContext:
-    """Plan 7efd5cb4 step 9 (D-012): a DIRECT ``WorkflowEngine(context=ctx)`` (no adapter) runs the
-    same workflow as the third runner of the acceptance under the same context: its own steps and
-    the child FSM of its ``ExecutableStep`` are charged to ONE ledger, the child writes to the
-    shared log, and the token and the ledger stop it before a step starts. The engine has an async
-    API only."""
-
-    @staticmethod
-    async def _run(t: Any) -> tuple[Any, str, Any]:
-        from fsm_llm.workflows import WorkflowEngine
-
-        engine = WorkflowEngine(context=t.ctx)
-        definition = t.workflow.build_definition(t.ctx.callables, t.ctx.registry)
-        engine.register_workflow(definition)
-        iid = await asyncio.wait_for(
-            engine.start(definition.workflow_id, initial_context={"subject": "t"}), 120
-        )
-        instance = engine.get_instance(iid)
-        await engine.close()
-        return engine, iid, instance
-
-    async def test_its_steps_and_its_childs_steps_share_one_ledger_and_one_log(
-        self, three: Any
-    ) -> None:
-        """Kills: the engine not charging (taken 2), the scope not set per step (the child would
-        build a bare context: no double, no ledger), the ledger copied into the child."""
-        t = three(budget=RunBudget())
-        _, _, instance = await self._run(t)
-        assert instance.status.value == "completed"
-        assert (
-            t.taken == _FLOW_STEPS
-        )  # prep, call, then the two loop steps of the child
-        assert t.types().count("llm/request") > 0 and t.model.calls > 0
-        assert t.paired()
-
-    async def test_a_ledger_that_ends_in_the_child_fails_the_instance(
-        self, three: Any
-    ) -> None:
-        t = three(budget=RunBudget(max_steps=3))
-        _, _, instance = await self._run(t)
-        assert instance.status.value == "failed" and t.taken == 3
-        assert t.ctx.last_refusal() is not None and t.paired()
-
-    async def test_a_ledger_refusal_by_the_engine_itself_starts_no_step(
-        self, three: Any
-    ) -> None:
-        """The ledger allows only ``prep``: the refusal of step ``call`` is the engine's, and the
-        double is never asked (the child never started)."""
-        t = three(budget=RunBudget(max_steps=1))
-        _, _, instance = await self._run(t)
-        assert instance.status.value == "failed" and t.taken == 1
-        assert t.model.calls == 0 and t.types().count("llm/request") == 0
-
-    async def test_a_token_set_by_a_step_cancels_before_the_next_step(
-        self, three: Any
-    ) -> None:
-        """Kills: the engine not reading the token (the child would run and ask the double)."""
-        holder: list[Any] = []
-        t = three(on_prep=lambda: holder[0].token.cancel(), budget=RunBudget())
-        holder.append(t)
-        _, _, instance = await self._run(t)
-        assert instance.status.value == "cancelled"
-        assert t.taken == 1 and t.model.calls == 0
 
 
 # ---- API(context=) (plan 7efd5cb4 step 11, D-013) ------------------------------------------------

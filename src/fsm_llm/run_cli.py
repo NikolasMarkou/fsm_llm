@@ -1,4 +1,4 @@
-"""``fsm-llm-run``: run one executable (a workflow, an agent preset, a strategy) by id.
+"""``fsm-llm-run``: run one executable (an agent preset, a strategy, a saved document) by id.
 
 Usage:
     fsm-llm-run ID [--library DIR] [--input KEY=VALUE ...] [--json] [--model M] [--env-file PATH]
@@ -37,9 +37,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-# Importing these registers what a registry lists: the agent patterns and the reasoning strategies
-# (sources) and the ``workflow`` kind. Without them the registry is empty or cannot load a workflow.
-import fsm_llm.workflows.executable  # noqa: F401
+# Importing this registers what a registry lists: the agent patterns and the reasoning strategies
+# (sources). Without it the registry is empty.
 from fsm_llm.agents.meta_builders.executables import bases_lookup, default_registry
 from fsm_llm.cli_support import (
     add_env_file,
@@ -57,7 +56,6 @@ from fsm_llm.core.fsm_library import LibraryError, fsm_path
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.directory import load_directory_registry
-from fsm_llm.engine.executables.namespaces import adapter_problems
 from fsm_llm.llm import resolve_model
 from fsm_llm.llm.providers.litellm import LiteLLMInterface
 from fsm_llm.text import strip_unsafe_text
@@ -76,7 +74,7 @@ def _input(text: str) -> tuple[str, str]:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=_PROG,
-        description="Run a workflow, an agent preset or a strategy by id: a built-in one, or "
+        description="Run an agent preset, a strategy or a saved document by id: a built-in one, or "
         "one saved in a library by fsm-llm-meta --library",
     )
     parser.add_argument("id", nargs="?", metavar="ID", help="the executable to run")
@@ -218,11 +216,7 @@ def _run(args: argparse.Namespace) -> int:
     apply_env_file(args)
     registry = _registry(args.library, must_exist=not args.list)
     if args.list:
-        rows = list_executables(
-            args.library,
-            bases=bases_lookup(registry),
-            adapter=adapter_problems,
-        )
+        rows = list_executables(args.library, bases=bases_lookup(registry))
         print(json.dumps(rows))
         return CLI_EXIT_OK
     executable = _lookup(

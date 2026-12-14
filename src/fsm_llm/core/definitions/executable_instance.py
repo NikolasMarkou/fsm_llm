@@ -17,9 +17,6 @@ By adapter label:
   is never read as template syntax or as a ``{{name}}`` marker. The instance identity is that
   of the EXPANDED definition. A refused expansion is a ``TemplateExpansionError`` with a
   ``code`` of ``EXPANSION_CODES``; its text holds no value.
-- ``workflow``: no FSM exists. ``instantiate_envelope`` and ``rebuild_instance`` refuse it
-  (its adapter builds the definition), and ``identity_of`` hashes an instance given for it
-  as a JSON tree, never through the FSM loader.
 
 Interface contract (every refusal is an ``InstantiationError`` that names things, never a
 value):
@@ -76,7 +73,6 @@ from .executable_pattern import (
     apply_variants,
     resolve_options,
 )
-from .executable_workflow import WorkflowBody
 from .expand import ExpansionError, expand_with_options
 from .fsm import FSMDefinition, definition_digest
 from .limits import nests_deeper_than
@@ -171,9 +167,8 @@ def identity_of(
 
     The instance identity of an FSM body is ``definition_digest`` of its ``FSMDefinition``
     whether the caller holds the definition or a dict that loads as one (one instance, one
-    identity, so a log keyed by either form matches). A workflow instance is always hashed
-    as written (``canonical_digest`` of its JSON tree), as is any other mapping that does
-    not load as an FSM. The instance identity is ``None`` when no instance is given. Raises
+    identity, so a log keyed by either form matches). A mapping that does not load as an FSM
+    is hashed as written (``canonical_digest``). The instance identity is ``None`` when no instance is given. Raises
     ``ExecutableDocumentError`` only for a tree nested past ``MAX_DOCUMENT_DEPTH``.
     """
     # DECISION plan-2026-11-20T055240-ace7a8c8/D-056: pydantic dumps only the shallow header;
@@ -187,25 +182,17 @@ def identity_of(
         exclude_defaults=True,
         exclude={
             "metadata": True,
-            "body": {"fsm": True, "variants": True, "steps": True},
+            "body": {"fsm": True, "variants": True},
         },
     )
     body = dump.setdefault("body", {})
-    if isinstance(template.body, WorkflowBody):  # step documents, hashed as a tree
-        body["steps"] = _json_tree(template.body.steps)
-    else:
-        if template.body.fsm is not None:  # a preset has none
-            body["fsm"] = _json_tree(template.body.fsm)
-        if template.body.variants:
-            body["variants"] = _json_tree(template.body.variants)
+    if template.body.fsm is not None:  # a preset has none
+        body["fsm"] = _json_tree(template.body.fsm)
+    if template.body.variants:
+        body["variants"] = _json_tree(template.body.variants)
     if template.metadata:
         dump["metadata"] = _json_tree(template.metadata)
-    if instance is None:
-        digest = None
-    elif isinstance(template.body, WorkflowBody):  # never tried as an FSM (D-005)
-        digest = canonical_digest(_json_tree(instance))
-    else:
-        digest = _instance_digest(instance)
+    digest = None if instance is None else _instance_digest(instance)
     return Identity(template_identity=canonical_digest(dump), instance_identity=digest)
 
 
@@ -371,7 +358,7 @@ def _pattern_instance(
         raise InstantiationError(
             "options and variants belong to a pattern: this envelope has none"
         )
-    body = envelope.graph
+    body = envelope.body
     if body.extends is not None:
         raise InstantiationError(
             "a preset is resolved when it is loaded (load_executable(bases=)): "
@@ -412,12 +399,6 @@ def _pattern_instance(
     return filled, record
 
 
-def _refuse_workflow(envelope: ExecutableEnvelope) -> None:
-    """A workflow has no FSM to instantiate: its adapter builds the definition."""
-    if isinstance(envelope.body, WorkflowBody):
-        raise InstantiationError("a workflow is instantiated by its adapter")
-
-
 def instantiate_body(
     envelope: ExecutableEnvelope,
     options: Mapping[str, Any] | None = None,
@@ -445,9 +426,7 @@ def instantiate_envelope(
     """The FSM body of *envelope* with its variables filled, and the instantiation record.
 
     A pattern also takes *options* and *variants* (see ``instantiate_body``) and records both.
-    A workflow is refused (``InstantiationError``).
     """
-    _refuse_workflow(envelope)
     if adapter_label(envelope) == "pattern":
         filled, record = _pattern_instance(envelope, options, variables, variants)
         return _load_definition(filled), record
@@ -458,7 +437,7 @@ def instantiate_envelope(
         )
     if problems := variable_problems(envelope, values):
         raise InstantiationError("; ".join(problems))
-    fsm = envelope.graph.fsm
+    fsm = envelope.body.fsm
     if nests_deeper_than(fsm, MAX_DOCUMENT_DEPTH):
         raise InstantiationError(
             f"the body nests deeper than {MAX_DOCUMENT_DEPTH} levels"
@@ -478,7 +457,6 @@ def rebuild_instance(
     expected_instance_identity: str,
 ) -> FSMDefinition:
     """Re-instantiate from a logged *record*; the digest must equal the logged identity."""
-    _refuse_workflow(envelope)
     if (
         not isinstance(record, Mapping)
         or set(record) - {"options", "variables", "variants"}

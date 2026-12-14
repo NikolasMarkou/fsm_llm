@@ -30,7 +30,7 @@ from tests import executables_corpus as corpus
 _ROOT = Path(__file__).resolve().parents[2]
 _SHIPPED = sorted(
     path.relative_to(_ROOT).as_posix()
-    for folder in ("agents/patterns", "reasoning/strategies", "monitor/workflows")
+    for folder in ("agents/patterns", "reasoning/strategies")
     for path in (_ROOT / "src" / "fsm_llm" / folder).glob("*.json")
 )
 _FROZEN = Path(__file__).resolve().parents[1] / "fixtures" / "envelope_1x"
@@ -43,7 +43,7 @@ def _frozen(group: str) -> dict[str, dict[str, Any]]:
 
 _SHIPPED_1X = {
     path: document
-    for group in ("patterns", "strategies", "workflows")
+    for group in ("patterns", "strategies")
     for path, document in _frozen(group).items()
 }
 #: The retired leaf: ``$`` plus the word, spelled apart so a grep for it finds no user
@@ -122,7 +122,7 @@ def _check_real(document: dict[str, Any]) -> None:
 
 class TestTheDocumentsOfTheRepository:
     def test_every_shipped_document_has_its_1x_form(self):
-        assert len(_SHIPPED) == 31
+        assert len(_SHIPPED) == 29
         assert sorted(_SHIPPED_1X) == _SHIPPED
 
     @pytest.mark.parametrize("path", _SHIPPED, ids=lambda p: Path(p).stem)
@@ -149,7 +149,7 @@ class TestTheDocumentsOfTheRepository:
             == identity_of(parse_executable(converted)).template_identity
         )
 
-    @pytest.mark.parametrize("name", ["agent", "wf"])
+    @pytest.mark.parametrize("name", ["agent"])
     def test_a_built_document(self, name):
         path = f"tests/fixtures/design/{name}.json"
         document = _frozen("design")[path]
@@ -163,8 +163,6 @@ class TestTheDocumentsOfTheRepository:
         cases = corpus.fsm_cases()
         for case, raw in cases.items():
             _check_real(_as_1x(corpus.wrap(case, raw)))
-        for document in corpus.workflow_documents().values():
-            _check_real(_as_1x(document))
         assert cases
 
 
@@ -440,7 +438,6 @@ _PLAIN = {
         },
     },
 }
-_STEPS = {"one": {"type": "AutoStep", "name": "One", "next_step_id": ""}}
 
 
 class TestTheConvertedDocumentLoads:
@@ -468,7 +465,6 @@ class TestTheConvertedDocumentLoads:
                 "pattern",
             ),
             ("pattern", {"fsm": _PLAIN, "variants": {}}, "pattern"),
-            ("workflow", {"initial_step_id": "one", "steps": _STEPS}, "workflow"),
         ],
     )
     def test_it_loads_and_keeps_its_label(self, kind, body, label):

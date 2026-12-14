@@ -437,9 +437,9 @@ class TestOneShotUnchanged:
         seen: list[tuple[Any, ...]] = []
         real = meta_cli.save_policy
 
-        def spy(kind, registry=None, only=(), adapter=None):
+        def spy(kind, registry=None, only=()):
             seen.append((kind, tuple(only)))
-            return real(kind, registry, only, adapter)
+            return real(kind, registry, only)
 
         monkeypatch.setattr(meta_cli, "save_policy", spy)
         monkeypatch.setattr(sys, "stdin", io.StringIO(""))

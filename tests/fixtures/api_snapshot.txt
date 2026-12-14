@@ -819,7 +819,6 @@ fsm_llm.engine.context.RunContext class
   def adopt_into(self, kwargs: dict[str, Any]) -> None
   def budget_spent(self) -> Literal['steps', 'seconds'] | None
   def derive(self, *, parent: str, max_steps: int | None = None, max_seconds: float | None = None, cancel: CancelToken | None = None, instructions: str | None = None) -> RunContext
-  def last_refusal(self) -> LedgerRefusal | None
   def ledger_detail(self, error: BaseException | None = None) -> dict[str, str]
   def raise_if_stopped(self) -> None
   def resolve_llm(self) -> LLMInterface | None
@@ -957,9 +956,8 @@ fsm_llm.core.definitions.executable.ExecutableEnvelope class(BaseModel)
   field capabilities: list[Capability] = factory
   field lifecycle: Lifecycle = Lifecycle.DRAFT
   field variables: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MaxLen(max_length=64), _PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]*$')])]] = factory
-  field body: Annotated[GraphBody, Tag(tag='graph')] | Annotated[WorkflowBody, Tag(tag='workflow')] required
+  field body: GraphBody required
   field metadata: dict[str, Any] = factory
-  property graph
 fsm_llm.core.definitions.executable.ExecutableError class(FSMError)
 fsm_llm.core.definitions.executable.GraphBody class(BaseModel)
   field fsm: dict[str, Any] | None = None
@@ -983,11 +981,10 @@ fsm_llm.core.definitions.executable.StrategyDecl class(BaseModel)
   field aliases: list[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field results: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])]] = factory
   field solution_key: str required
-fsm_llm.core.definitions.executable.WorkflowBody class(BaseModel)
-  field initial_step_id: str required
-  field steps: dict[Annotated[str, FieldInfo(annotation=NoneType, required=True, metadata=[MinLen(min_length=1), MaxLen(max_length=128)])], dict[str, Any]] required
+fsm_llm.core.definitions.executable.WORKFLOW_REFUSAL = 'a `workflow` body is no longer read: convert it with `fsm-llm-validate --fsm <file> --upgrade`, or rebuild it as a graph'
 fsm_llm.core.definitions.executable.adapter_label def(document: object) -> str | None
 fsm_llm.core.definitions.executable.executable_json_schema def() -> dict[str, Any]
+fsm_llm.core.definitions.executable.has_workflow_body def(document: object) -> bool
 fsm_llm.core.definitions.executable.is_envelope_1x def(document: object) -> bool
 fsm_llm.core.definitions.executable.newer_envelope_fields def(envelope: ExecutableEnvelope) -> tuple[SchemaFinding, ...]
 fsm_llm.core.definitions.executable.parse_executable def(data: object) -> ExecutableEnvelope
@@ -1925,300 +1922,21 @@ fsm_llm.testing.malformed_reply def(text: str | None = None) -> CompletionRespon
 fsm_llm.testing.state_in_prompt def(prompt: str) -> str | None
 fsm_llm.testing.tool_call_reply def(*calls: tuple[str, dict[str, Any]], text: str | None = None, finish_reason: str | None = None) -> CompletionResponse
 # fsm_llm.workflows
-fsm_llm.workflows.APIStep class(WorkflowStep)
-  field step_id: str required
-  field name: str required
-  field description: str = ''
-  field timeout_seconds: float | None = None
-  field api_function: Callable[..., Any] required
-  field success_step_id: str required
-  field failure_step_id: str required
-  field input_mapping: dict[str, str] = factory
-  field output_mapping: dict[str, str] = factory
-  def execute(self, context: dict[str, Any]) -> WorkflowStepResult
-fsm_llm.workflows.AgentStep class(WorkflowStep)
-  field step_id: str required
-  field name: str required
-  field description: str = ''
-  field timeout_seconds: float | None = None
-  field agent: Any required
-  field task_template: str = '{task}'
-  field success_step_id: str = ''
-  field context_mapping: dict[str, str] = factory
-  field input_mapping: dict[str, str] = factory
-  field error_step_id: str | None = None
-  def execute(self, context: dict[str, Any]) -> WorkflowStepResult
-fsm_llm.workflows.AutoStep class(WorkflowStep)
-  field step_id: str required
-  field name: str required
-  field description: str = ''
-  field timeout_seconds: float | None = None
-  field next_step_id: str required
-  field action: Callable[[dict[str, Any]], dict[str, Any]] | None = None
-  field error_step_id: str | None = None
-  def execute(self, context: dict[str, Any]) -> WorkflowStepResult
-fsm_llm.workflows.ConditionStep class(WorkflowStep)
-  field step_id: str required
-  field name: str required
-  field description: str = ''
-  field timeout_seconds: float | None = None
-  field condition: Callable[[dict[str, Any]], bool] required
-  field true_step_id: str required
-  field false_step_id: str required
-  field error_step_id: str | None = None
-  def execute(self, context: dict[str, Any]) -> WorkflowStepResult
-fsm_llm.workflows.ConversationStep class(WorkflowStep)
-  field step_id: str required
-  field name: str required
-  field description: str = ''
-  field timeout_seconds: float | None = None
-  field fsm_file: str | None = None
-  field fsm_definition: Any | None = None
-  field model: str | None = None
-  field initial_context: dict[str, str] = factory
-  field context_mapping: dict[str, str] = factory
-  field success_step_id: str = ''
-  field error_step_id: str | None = None
-  field max_turns: int = 20
-  field conversation_timeout: float | None = None
-  field require_completion: bool = False
-  field use_user_input: bool = False
-  field auto_messages: list[str] = factory
-  def execute(self, context: dict[str, Any]) -> WorkflowStepResult
-fsm_llm.workflows.DEFAULT_MAX_STEPS = 1000
-fsm_llm.workflows.DependencyResolver class
-  def __init__(self) -> None
-  def add_step(self, step_id: str, depends_on: list[str] | None = None) -> DependencyResolver
-  def clear(self) -> None
-  classmethod def from_dict(cls, dependencies: dict[str, list[str]]) -> DependencyResolver
-  def has_cycles(self) -> bool
-  def resolve(self) -> list[list[str]]
-  property step_count
-fsm_llm.workflows.EventListener class(BaseModel)
-  field instance_id: str required
-  field success_step_id: str required
-  field event_mapping: dict[str, str] = factory
-  field registered_at: datetime = factory
-  field timeout_at: datetime | None = None
-  field correlation_key: str | None = None
-  field correlation_value: Any = None
-  field timeout_step_id: str | None = None
-  field step_id: str | None = None
-  def is_expired(self) -> bool
-fsm_llm.workflows.ExecutableStep class(WorkflowStep)
-  field step_id: str required
-  field name: str required
-  field description: str = ''
-  field timeout_seconds: float | None = None
-  field target: str required
-  field registry: Any required
-  field callables: Any | None = None
-  field inputs: dict[str, str] = factory
-  field input_parts: dict[str, list[InputPart]] = factory
-  field returns: dict[str, str] = factory
-  field success_step_id: str = ''
-  field error_step_id: str | None = None
-  field max_steps: int | None = None
-  field max_seconds: float | None = None
-  def execute(self, context: dict[str, Any]) -> WorkflowStepResult
-fsm_llm.workflows.LLMStep class(WorkflowStep)
-  field step_id: str required
-  field name: str required
-  field description: str = ''
-  field timeout_seconds: float | None = None
-  field llm_interface: Any required
-  field prompt_template: str required
-  field context_mapping: dict[str, str] = factory
-  field output_mapping: dict[str, str] = factory
-  field next_step_id: str required
-  field error_step_id: str | None = None
-  field system_prompt: str = 'You are a precise assistant. Follow the instructions in the user message and answer with exactly what they ask for.'
-  def execute(self, context: dict[str, Any]) -> WorkflowStepResult
-fsm_llm.workflows.ParallelStep class(WorkflowStep)
-  field step_id: str required
-  field name: str required
-  field description: str = ''
-  field timeout_seconds: float | None = None
-  field steps: list[WorkflowStep] required
-  field next_step_id: str required
-  field error_step_id: str | None = None
-  field aggregation_function: Callable[[list[WorkflowStepResult]], dict[str, Any]] | None = None
-  def execute(self, context: dict[str, Any]) -> WorkflowStepResult
-fsm_llm.workflows.RetryStep class(WorkflowStep)
-  field step_id: str required
-  field name: str required
-  field description: str = ''
-  field timeout_seconds: float | None = None
-  field step: Any required
-  field max_retries: int = 3
-  field backoff_factor: float = 1.0
-  def execute(self, context: dict[str, Any]) -> WorkflowStepResult
-  def referenced_step_ids(self) -> set[str]
-fsm_llm.workflows.SwitchStep class(WorkflowStep)
-  field step_id: str required
-  field name: str required
-  field description: str = ''
-  field timeout_seconds: float | None = None
-  field key: str required
-  field cases: dict[str, str] required
-  field default_step_id: str | None = None
-  def execute(self, context: dict[str, Any]) -> WorkflowStepResult
-  def referenced_step_ids(self) -> set[str]
-fsm_llm.workflows.Timer class
-  def __init__(self, instance_id: str, next_step_id: str | None, expires_at: datetime, task: asyncio.Task | None = None)
-  def cancel(self) -> None
-fsm_llm.workflows.TimerStep class(WorkflowStep)
-  field step_id: str required
-  field name: str required
-  field description: str = ''
-  field timeout_seconds: float | None = None
-  field delay_seconds: float required
-  field next_step_id: str required
-  def execute(self, context: dict[str, Any]) -> WorkflowStepResult
-fsm_llm.workflows.WaitEventConfig class(BaseModel)
-  field event_type: str required
-  field success_step_id: str required
-  field timeout_seconds: float | None = None
-  field timeout_step_id: str | None = None
-  field event_mapping: dict[str, str] = factory
-  field correlation_key: str | None = None
-  classmethod def validate_event_type(cls, v)
-  classmethod def validate_timeout(cls, v)
-  def validate_timeout_step_id_needs_timeout(self)
-fsm_llm.workflows.WaitEventStep class(WorkflowStep)
-  field step_id: str required
-  field name: str required
-  field description: str = ''
-  field timeout_seconds: float | None = None
-  field config: WaitEventConfig required
-  def execute(self, context: dict[str, Any]) -> WorkflowStepResult
-  def referenced_step_ids(self) -> set[str]
-fsm_llm.workflows.WorkflowBuilder class
-  def __init__(self, workflow_id: str, name: str, description: str = '')
-  def add_metadata(self, key: str, value: Any) -> WorkflowBuilder
-  def add_step(self, step: WorkflowStep) -> WorkflowBuilder
-  def build(self) -> WorkflowDefinition
-  def set_initial_step(self, step: WorkflowStep) -> WorkflowBuilder
-fsm_llm.workflows.WorkflowDefinition class(BaseModel)
-  field workflow_id: str required
-  field name: str required
-  field description: str = ''
-  field steps: dict[str, WorkflowStep] = factory
-  field initial_step_id: str | None = None
-  field metadata: dict[str, Any] = factory
-  def get_terminal_states(self) -> set[str]
-  def has_cycles(self) -> bool
-  def has_synchronous_cycles(self) -> bool
-  def serialize(self, *, callables: NameRegistry[Any] | None = None) -> dict[str, Any]
-  classmethod def validate_initial_step(cls, v, info)
-  def validate_structure(self) -> None
-  def with_initial_step(self, step: WorkflowStep) -> WorkflowDefinition
-  def with_step(self, step: WorkflowStep, is_initial: bool = False) -> WorkflowDefinition
+fsm_llm.workflows.END = 'end'
+fsm_llm.workflows.FAILED = 'failed'
+fsm_llm.workflows.Workflow class
+  def __init__(self, name: str, description: str = '') -> None
+  def api(self, **api_kwargs: Any) -> API
+  def assign(self, id: str, values: Mapping[str, Any], *, next: str | None = None, after: Sequence[str] = ()) -> Workflow
+  def branch(self, id: str, cases: Sequence[tuple[Any, str]], default: str | None = None, *, after: Sequence[str] = ()) -> Workflow
+  def build(self) -> tuple[dict[str, Any], ToolRegistry]
+  def call(self, id: str, target: str, *, takes: Sequence[str] | Mapping[str, Any] = (), gives: Mapping[str, str] | None = None, next: str | None = None, when: Sequence[tuple[Any, str]] = (), on_error: str = 'failed', retries: int = 0, after: Sequence[str] = ()) -> Workflow
+  def parallel(self, id: str, parts: Sequence[tuple[str, Callable[..., Any], Sequence[str], Sequence[str]]], *, next: str | None = None, on_error: str = 'failed', after: Sequence[str] = ()) -> Workflow
+  def run(self, context: Mapping[str, Any] | None = None, *, max_steps: int = 1000, max_seconds: float | None = None, **api_kwargs: Any) -> RunResult
+  def state(self, id: str, spec: Mapping[str, Any], *, after: Sequence[str] = ()) -> Workflow
+  def step(self, id: str, fn: Callable[..., Any], *, takes: Sequence[str] = (), gives: Sequence[str] = (), next: str | None = None, when: Sequence[tuple[Any, str]] = (), on_error: str = 'failed', retries: int = 0, timeout_seconds: float | None = None, requires_approval: bool = False, after: Sequence[str] = ()) -> Workflow
+  def switch(self, id: str, key: str, cases: Mapping[Any, str], default: str | None = None, *, after: Sequence[str] = ()) -> Workflow
+  def wait(self, id: str, notice: str, *, correlation_key: str, gives: Mapping[str, str] | None = None, next: str | None = None, on_error: str = 'failed', after: Sequence[str] = ()) -> Workflow
 fsm_llm.workflows.WorkflowDefinitionError class(WorkflowError)
   def __init__(self, message: str, *, workflow_id: str | None = None, details: dict[str, Any] | None = None)
-fsm_llm.workflows.WorkflowEngine class
-  def __init__(self, *, max_concurrent_workflows: int = 100, max_completed_instances: int | None = 1000, max_steps: int = 1000, executor: Executor | None = None, context: RunContext | None = None)
-  def add_hook(self, hook: LifecycleHook) -> None
-  def advance(self, instance_id: str, user_input: str = '') -> bool
-  def cancel(self, instance_id: str, reason: str = 'Cancelled by user') -> bool
-  def close(self) -> None
-  def get_context(self, instance_id: str) -> dict[str, Any] | None
-  def get_definition(self, workflow_id: str) -> WorkflowDefinition | None
-  def get_instance(self, instance_id: str) -> WorkflowInstance | None
-  def get_statistics(self) -> dict[str, Any]
-  def get_status(self, instance_id: str) -> WorkflowStatus | None
-  def list_active_instances(self) -> list[str]
-  def process_event(self, event: WorkflowEvent) -> list[str]
-  def register_event_listener(self, instance_id: str, event_type: str, success_step_id: str | None = None, timeout_seconds: float | None = None, timeout_step_id: str | None = None, event_mapping: dict[str, str] | None = None, correlation_key: str | None = None) -> None
-  def register_workflow(self, workflow: WorkflowDefinition) -> None
-  def remove_hook(self, hook: LifecycleHook) -> bool
-  def remove_instance(self, instance_id: str) -> bool
-  def schedule_timer(self, instance_id: str, delay_seconds: float, next_step_id: str) -> None
-  def start(self, workflow_id: str, initial_context: dict[str, Any] | None = None, instance_id: str | None = None, max_seconds: float | None = None, wait: bool = True) -> str
 fsm_llm.workflows.WorkflowError class(FSMError)
-fsm_llm.workflows.WorkflowEvent class(BaseModel)
-  field event_type: str required
-  field payload: dict[str, Any] = factory
-  field timestamp: datetime = factory
-  field event_id: str = factory
-  field instance_id: str | None = None
-  def model_dump(self, **kwargs) -> dict[str, Any]
-fsm_llm.workflows.WorkflowEventError class(WorkflowError)
-  def __init__(self, message: str, *, event_type: str | None = None, details: dict[str, Any] | None = None)
-fsm_llm.workflows.WorkflowHistoryEntry class(BaseModel)
-  field timestamp: datetime = factory
-  field step_id: str required
-  field status: str required
-  field message: str | None = None
-  field data: dict[str, Any] = factory
-  field error: str | None = None
-fsm_llm.workflows.WorkflowInstance class(BaseModel)
-  field instance_id: str required
-  field workflow_id: str required
-  field current_step_id: str required
-  field context: dict[str, Any] = factory
-  field status: WorkflowStatus = WorkflowStatus.PENDING
-  field created_at: datetime = factory
-  field updated_at: datetime = factory
-  field completed_at: datetime | None = None
-  field deadline: datetime | None = None
-  field max_seconds: float | None = None
-  field error: str | None = None
-  field history: list[WorkflowHistoryEntry] = factory
-  field max_history_entries: int | None = 1000
-  def add_history_entry(self, step_id: str, message: str, data: dict[str, Any] | None = None, error: str | None = None) -> None
-  def is_active(self) -> bool
-  def is_terminal(self) -> bool
-  def run_result(self) -> RunResult
-  def update_status(self, status: WorkflowStatus, error: Exception | None = None) -> None
-fsm_llm.workflows.WorkflowInstanceError class(WorkflowError)
-  def __init__(self, message: str, *, instance_id: str | None = None, details: dict[str, Any] | None = None)
-fsm_llm.workflows.WorkflowResourceError class(WorkflowError)
-  def __init__(self, message: str, *, resource_type: str | None = None, resource_id: str | None = None, details: dict[str, Any] | None = None)
-fsm_llm.workflows.WorkflowStateError class(WorkflowError)
-  def __init__(self, message: str, *, current_step_id: str | None = None, operation: str | None = None, details: dict[str, Any] | None = None)
-fsm_llm.workflows.WorkflowStatus class(str, Enum)
-  WorkflowStatus.PENDING = 'pending'
-  WorkflowStatus.RUNNING = 'running'
-  WorkflowStatus.WAITING = 'waiting'
-  WorkflowStatus.COMPLETED = 'completed'
-  WorkflowStatus.FAILED = 'failed'
-  WorkflowStatus.CANCELLED = 'cancelled'
-fsm_llm.workflows.WorkflowStep class(BaseModel, ABC)
-  field step_id: str required
-  field name: str required
-  field description: str = ''
-  field timeout_seconds: float | None = None
-  def execute(self, context: dict[str, Any]) -> WorkflowStepResult
-  def referenced_step_ids(self) -> set[str]
-fsm_llm.workflows.WorkflowStepError class(WorkflowError)
-  def __init__(self, message: str, *, step_id: str | None = None, cause: Exception | None = None, details: dict[str, Any] | None = None)
-fsm_llm.workflows.WorkflowStepResult class(BaseModel)
-  field success: bool required
-  field data: dict[str, Any] = factory
-  field next_step_id: str | None = None
-  field message: str | None = None
-  field error: str | None = None
-  field timestamp: datetime = factory
-  classmethod def convert_exception_to_string(cls, v)
-  classmethod def failure_result(cls, error: str, next_step_id: str | None = None, message: str | None = None) -> WorkflowStepResult
-  classmethod def success_result(cls, data: dict[str, Any] | None = None, next_step_id: str | None = None, message: str | None = None) -> WorkflowStepResult
-fsm_llm.workflows.WorkflowTimeoutError class(WorkflowError)
-  def __init__(self, message: str, *, operation: str | None = None, timeout_seconds: float | None = None, instance_id: str | None = None, details: dict[str, Any] | None = None)
-fsm_llm.workflows.WorkflowValidationError class(WorkflowError)
-  def __init__(self, message: str, *, validation_errors: list | None = None, details: dict[str, Any] | None = None)
-fsm_llm.workflows.agent_step def(step_id: str, name: str, agent: Any, task_template: str = '{task}', success_step_id: str = '', context_mapping: dict[str, str] | None = None, error_step_id: str | None = None, description: str = '', input_mapping: dict[str, str] | None = None, timeout_seconds: float | None = None) -> AgentStep
-fsm_llm.workflows.api_step def(step_id: str, name: str, api_function: Callable, success_step_id: str, failure_step_id: str, input_mapping: dict[str, str] | None = None, output_mapping: dict[str, str] | None = None, description: str = '', timeout_seconds: float | None = None) -> APIStep
-fsm_llm.workflows.auto_step def(step_id: str, name: str, next_step_id: str, action: Callable | None = None, description: str = '', error_step_id: str | None = None, timeout_seconds: float | None = None) -> AutoStep
-fsm_llm.workflows.condition_step def(step_id: str, name: str, condition: Callable, true_step_id: str, false_step_id: str, description: str = '', error_step_id: str | None = None, timeout_seconds: float | None = None) -> ConditionStep
-fsm_llm.workflows.conversation_step def(step_id: str, name: str, success_step_id: str = '', fsm_file: str | None = None, fsm_definition: Any | None = None, model: str | None = None, initial_context: dict[str, str] | None = None, context_mapping: dict[str, str] | None = None, auto_messages: list[str] | None = None, max_turns: int = 20, error_step_id: str | None = None, description: str = '', conversation_timeout: float | None = None, timeout_seconds: float | None = None, require_completion: bool = False, use_user_input: bool = False) -> ConversationStep
-fsm_llm.workflows.create_workflow def(workflow_id: str, name: str, description: str = '') -> WorkflowDefinition
-fsm_llm.workflows.create_workflow_builder def(workflow_id: str, name: str, description: str = '') -> WorkflowBuilder
-fsm_llm.workflows.executable_step def(step_id: str, name: str, target: str, registry: Any, inputs: dict[str, str] | None = None, returns: dict[str, str] | None = None, success_step_id: str = '', error_step_id: str | None = None, callables: Any = None, max_steps: int | None = None, max_seconds: float | None = None, description: str = '', timeout_seconds: float | None = None, input_parts: dict[str, list[Any]] | None = None) -> ExecutableStep
-fsm_llm.workflows.llm_step def(step_id: str, name: str, llm_interface: Any, prompt_template: str, context_mapping: dict[str, str] | None = None, output_mapping: dict[str, str] | None = None, next_step_id: str = '', error_step_id: str | None = None, description: str = '', timeout_seconds: float | None = None, system_prompt: str | None = None) -> LLMStep
-fsm_llm.workflows.load_workflow def(document: Mapping[str, Any], *, objects: NameRegistry[Any], step_classes: Iterable[type[WorkflowStep]] | None = None) -> WorkflowDefinition
-fsm_llm.workflows.parallel_step def(step_id: str, name: str, steps: list[WorkflowStep], next_step_id: str, error_step_id: str | None = None, aggregation_function: Callable | None = None, description: str = '', timeout_seconds: float | None = None) -> ParallelStep
-fsm_llm.workflows.retry_step def(step_id: str, name: str, step: WorkflowStep, max_retries: int = 3, backoff_factor: float = 1.0, description: str = '', timeout_seconds: float | None = None) -> RetryStep
-fsm_llm.workflows.switch_step def(step_id: str, name: str, key: str, cases: dict[str, str], default_step_id: str | None = None, description: str = '') -> SwitchStep
-fsm_llm.workflows.timer_step def(step_id: str, name: str, delay_seconds: float, next_step_id: str, description: str = '') -> TimerStep
-fsm_llm.workflows.wait_event_step def(step_id: str, name: str, event_type: str, success_step_id: str, timeout_seconds: float | None = None, timeout_step_id: str | None = None, event_mapping: dict[str, str] | None = None, description: str = '', correlation_key: str | None = None) -> WaitEventStep

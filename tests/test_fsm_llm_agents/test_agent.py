@@ -497,7 +497,7 @@ class TestDebateMakerCheckerEvaluatorConstruction:
         rounds = pattern_iterations(agent.envelope, agent._options, 99)
         assert rounds == 2
         assert (
-            graph_step_ceiling(rounds, agent.envelope.graph.agent_block.step_budget)[0]
+            graph_step_ceiling(rounds, agent.envelope.body.agent_block.step_budget)[0]
             < 40
         )
 

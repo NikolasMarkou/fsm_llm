@@ -72,7 +72,7 @@ DEFAULT_MAX_VERIFY_RETRIES = 1
 
 def is_verify_file(envelope: ExecutableEnvelope) -> bool:
     """Whether *envelope* takes a host verifier (see the module text)."""
-    body = envelope.graph
+    body = envelope.body
     return (
         VERIFY_VARIANT in body.variants
         and _VERIFY_OPTION in body.options_schema.properties

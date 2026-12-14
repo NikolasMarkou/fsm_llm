@@ -21,7 +21,7 @@ The mode of a request:
   (``engine/api/primitive_run.py``), once the host's approver granted a call that needs it
   (``primitive_approval.py``).
 
-Refused here: a code-backed ``pattern`` or ``workflow`` (it has no frame to push and nothing
+Refused here: a code-backed ``pattern`` (it has no frame to push and nothing
 runs it from a call state: ``failed/push_failed`` with a WARNING naming the target and its
 kind) and a state that wears a ROLE (no call target serves one: ``failed/push_failed``).
 
@@ -351,7 +351,7 @@ class CallExecutor(AsyncExecutor):
                 return refuse(
                     key, Reason.UNKNOWN_TARGET, state_id=state.id, target=target
                 )
-            # Plan 984b4c50 D-003 (a prose note, no anchor token). A pattern or a workflow is
+            # Plan 984b4c50 D-003 (a prose note, no anchor token). A pattern is
             # refused LOUDLY, never run off the turn: delegated mode
             # (a host thread, a polled handle) was deleted. Do NOT rebuild a launcher branch here
             # and do NOT fall back to `unknown_target` for it (that reads as a typo in the target:

@@ -194,9 +194,9 @@ class TestPlanExecuteIsAPatternAgent:
         envelope = pf.load_envelope("plan_execute")
 
         assert envelope.requires.tools == "none" and not envelope.capabilities
-        assert envelope.graph.agent_block.evidence_keys == [ContextKeys.STEP_RESULTS]
-        assert envelope.graph.options["max_replans"] == Defaults.MAX_REPLANS
-        assert list(envelope.graph.variants) == ["without_tools"]
+        assert envelope.body.agent_block.evidence_keys == [ContextKeys.STEP_RESULTS]
+        assert envelope.body.options["max_replans"] == Defaults.MAX_REPLANS
+        assert list(envelope.body.variants) == ["without_tools"]
         assert applied_primitives(envelope) == (DESCRIBE_TOOL, CHECK_TOOL)
 
 

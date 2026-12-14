@@ -235,7 +235,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             envelope = pattern
         self._refuse_unserved(envelope)
         self.envelope = envelope
-        body = envelope.graph
+        body = envelope.body
         wanted = envelope.requires.tools
         if wanted == "none":
             # a file that runs no tool of its own: tools= and hitl= are named here, so say it (a file of
@@ -464,7 +464,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             replans = self._options.get("max_replans", Defaults.MAX_REPLANS)
             return plan_step_ceiling(iterations, replans)[0]
         return graph_step_ceiling(
-            iterations, self.envelope.graph.agent_block.step_budget
+            iterations, self.envelope.body.agent_block.step_budget
         )[0]
 
     async def arun(

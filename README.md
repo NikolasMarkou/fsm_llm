@@ -37,7 +37,7 @@ It is one package, `fsm_llm`, with a small core and subpackages on top: reasonin
 | A tool-using agent where a person approves risky calls | ReAct, ReWOO, Reflexion and more; human approval as an engine grant bound to one exact call | [hitl_approval](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/agents/hitl_approval), [react_search](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/agents/react_search) |
 | A tree of agents with a manager and workers | `orchestrator`, agents as tools of other agents | [hierarchical_orchestrator](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/agents/hierarchical_orchestrator) |
 | A tutor that reasons in the middle of a chat | A reasoning engine that picks a strategy, runs it as a child FSM through a call state and validates the answer | [math_tutor](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/reasoning/math_tutor) |
-| Long-running processes with events, timers and branches | An async workflow engine with typed steps, a Python DSL, waits and parallel steps, no model needed | [order_processing](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/workflows/order_processing) |
+| Processes with branches, waits and parallel steps | A workflow builder that writes an ordinary FSM over Python functions, run by `API`; no model needed | [order_processing](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/workflows/order_processing) |
 | A bot you can crash, replay and fork | An opt-in write-ahead event log, `API.fork` and `API.resume` (since 0.14.0) | [Durable runs](#durable-runs-log-fork-resume) |
 | A bot you can unit test with no network | `fsm_llm.testing`: scripted models, a scripted user and state, path and context assertions | [Quick Start](#quick-start) |
 | An FSM, workflow or agent you describe in chat | The meta-builder (`fsm-llm-meta`) | [build_fsm](https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/meta/build_fsm) |
@@ -187,7 +187,7 @@ A gated tool runs only with a grant bound to that exact call. The model cannot s
 
 - **`fsm_llm.reasoning`**: a solver that picks one of the reasoning strategies, runs it as a call state of the orchestrator inside one message-free core run, validates the answer and retries up to 3 times. `fsm_llm.reasoning.solve(problem)` returns a `RunResult` with the answer and a trace.
   The nine strategies are `simple_calculator`, `analytical`, `deductive`, `inductive`, `abductive`, `analogical`, `creative`, `critical` and `hybrid`. A classifier FSM recommends one (one structured model call with the strategies as closed intents, the nine built-ins plus the eligible ones of a `registry=` you pass, at most 15; a low-confidence pick falls to `analytical`, and an injected `llm_interface` must implement `complete`); `preferred_reasoning_type` or `--type` overrides it.
-- **`fsm_llm.workflows`**: an async in-memory engine with typed steps (`auto_step`, `api_step`, `condition_step`, `switch_step`, `llm_step`, `parallel_step`, `wait_event_step`, `timer_step`, `retry_step`, `conversation_step`, `agent_step`) and a Python DSL. Waits match events by a correlation key and can time out into another step; a parallel step gives each child its own copy of the context. It runs without an LLM unless you add LLM steps.
+- **`fsm_llm.workflows`**: a builder, not an engine. `Workflow` collects steps over Python functions (`step`, `branch`, `switch`, `assign`, `parallel`, `wait`, `call`, `state`) and writes an FSM plus the tools its states apply; `API` runs it. A flow asks no model unless a state of it does. There are no timers.
 - **`fsm_llm.synthesis`** (experimental): a host FSM names a goal in a `synthesize` state, a model writes a child FSM for it, and the child runs only after gates: it loads, passes the validator, a data-flow check, a liveness check, a policy allow-list, a dead-edge check through the real evaluator, an optional bounded simulation and an optional approval. A file-backed library stores it and the engine runs it as a child of the host conversation through a `SynthesizeExecutor` (a bare `API` refuses a `synthesize` state). `verified` means those gates passed over a model-written spec, not that the procedure is correct. Bench blocks `s0`, `s1` and `s2` were run on one model and all three verdicts are INCONCLUSIVE. See the [synthesis guide](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/synthesis.md).
 
 ### Knowledge bundles and Agent Skills
@@ -198,7 +198,7 @@ A gated tool runs only with a grant bound to that exact call. The model cannot s
 
 ### Watch it, score it, test it
 
-- **`fsm_llm.monitor`**: a FastAPI dashboard (REST, WebSocket, a vanilla-JS single-page app) with events, logs, metrics, a visualizer, a chat console and the meta-builder. `InstanceManager.attach_api(api)` lets it watch your own `API`. It launches example FSMs from a checkout, the agent patterns of the executable registry (by id, with stub tools, and the pattern files of `--executables DIR`) and two demo workflows, and draws each agent from its pattern; it is a development tool. Optional OpenTelemetry export (`--otel`).
+- **`fsm_llm.monitor`**: a FastAPI dashboard (REST, WebSocket, a vanilla-JS single-page app) with events, logs, metrics, a visualizer, a chat console and the meta-builder. `InstanceManager.attach_api(api)` lets it watch your own `API`. It launches example FSMs from a checkout, the agent patterns of the executable registry (by id, with stub tools, and the pattern files of `--executables DIR`), and draws each agent from its pattern; it is a development tool. Optional OpenTelemetry export (`--otel`).
 - **`fsm_llm.eval`**: scores the examples 0 to 4, or plays scripted conversations N times and reports pass rates with Wilson confidence intervals (`run_dataset`, `run_cases`, `wilson_ci`).
 - **`fsm_llm.testing`**: public test doubles for your own code, and it never imports pytest. `ScriptedLLM`, `MockLLM2Interface` and `PromptGroundedLLM` are fake `LLMInterface` implementations that also answer the async twins; reply builders such as `final_reply` and `tool_call_reply`; a `ScriptedUser` that drives a conversation; and the assertions `assert_state`, `assert_context`, `assert_path` and `assert_result`.
 
@@ -433,32 +433,21 @@ print(result.answer, result.success, result.detail["stop_reason"])   # 19 + 23 e
 
 ### 5. Run a Workflow (No LLM Needed)
 
-This prints `WorkflowStatus.COMPLETED`:
+This prints `ok review`:
 
 ```python
-import asyncio
-from fsm_llm.workflows import WorkflowEngine, auto_step, condition_step, create_workflow_builder
+from fsm_llm.workflows import Workflow
 
-wf = (
-    create_workflow_builder("orders", "Order check")
-    .set_initial_step(auto_step("load", "Load order", next_step_id="route",
-                                action=lambda ctx: {"amount": 1500}))
-    .add_step(condition_step("route", "Big order?", condition=lambda ctx: ctx["amount"] >= 1000,
-                             true_step_id="review", false_step_id="done"))
-    .add_step(auto_step("review", "Manual review", next_step_id="done"))
-    .add_step(auto_step("done", "Finish", next_step_id=""))
-    .build()
+flow = (
+    Workflow("orders")
+    .step("load", lambda: {"amount": 1500}, takes=(), gives=["amount"],
+          when=[({">=": [{"var": "amount"}, 1000]}, "review")], next="ship")
+    .step("review", lambda amount: {"route": "review"}, takes=["amount"], gives=["route"], next="end")
+    .step("ship", lambda amount: {"route": "ship"}, takes=["amount"], gives=["route"], next="end")
 )
 
-
-async def main():
-    engine = WorkflowEngine()
-    engine.register_workflow(wf)
-    instance_id = await engine.start("orders")
-    print(engine.get_status(instance_id))
-
-
-asyncio.run(main())
+result = flow.run()
+print(result.status.value, result.outputs["route"])
 ```
 
 ### 6. Solve a Problem with Structured Reasoning

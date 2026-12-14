@@ -173,7 +173,7 @@ def _check(name: str, fsm: dict[str, Any], label: str) -> CheckReport:
     inputs = [
         *(envelope.contract.inputs or ["task"]),
         *DRIVER_SEED,
-        *envelope.graph.agent_block.context_seed,
+        *envelope.body.agent_block.context_seed,
         *options.get("evaluation_context_keys", ()),
     ]
     return check_fsm(fsm, inputs=inputs)

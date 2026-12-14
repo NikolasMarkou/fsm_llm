@@ -302,12 +302,8 @@ class LibraryMixin(_SessionSurface):
                 entry = self._entry(row["name"], "fsm", bool(row["valid"]))
                 if entry is not None:
                     rows.append(entry)
-            policy = save_policy("workflow", self._registry, self._only, self._adapter)
-            for row in list_executables(
-                root,
-                bases=policy["bases"],
-                adapter=policy["adapter"],
-            ):
+            policy = save_policy("workflow", self._registry, self._only)
+            for row in list_executables(root, bases=policy["bases"]):
                 if len(rows) >= MAX_LIBRARY_ENTRIES:
                     break
                 found = _EXECUTABLE_KINDS.get(row["kind"])

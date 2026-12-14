@@ -49,45 +49,164 @@
    {
     "call": "complete",
     "label": "complete",
-    "sha256": "8bc2c1b0749338515c87ba5dcc417e81e6894d1f3d9678e8f3dce843fec348bb"
+    "sha256": "11c7d1791d2acdf1e91e3e9112f301027eff0e80d113892ff218888ce320a731"
    }
   ],
   "result": {
-   "answer": "{\n  \"schema\": \"fsm-llm/executable\",\n  \"schema_version\": \"2.0\",\n  \"id\": \"flow\",\n  \"name\": \"Flow\",\n  \"description\": \"d\",\n  \"contract\": {\n    \"inputs\": [\n      \"text\"\n    ],\n    \"outputs\": [\n      \"executable_critique_answer\"\n    ]\n  },\n  \"requires\": {\n    \"tools\": \"none\",\n    \"executables\": [\n      \"reasoning.analytical\",\n      \"reasoning.critical\"\n    ]\n  },\n  \"body\": {\n    \"initial_step_id\": \"think\",\n    \"steps\": {\n      \"think\": {\n        \"type\": \"ExecutableStep\",\n        \"step_id\": \"think\",\n        \"name\": \"think\",\n        \"target\": \"reasoning.analytical\",\n        \"inputs\": {\n          \"problem_statement\": \"text\"\n        },\n        \"returns\": {},\n        \"success_step_id\": \"critique\",\n        \"error_step_id\": null\n      },\n      \"critique\": {\n        \"type\": \"ExecutableStep\",\n        \"step_id\": \"critique\",\n        \"name\": \"critique\",\n        \"target\": \"reasoning.critical\",\n        \"inputs\": {\n          \"problem_statement\": \"executable_think_answer\"\n        },\n        \"returns\": {},\n        \"success_step_id\": \"done\",\n        \"error_step_id\": null\n      },\n      \"done\": {\n        \"type\": \"AutoStep\",\n        \"step_id\": \"done\",\n        \"name\": \"Done\",\n        \"next_step_id\": \"\"\n      }\n    }\n  }\n}",
+   "answer": "{\n  \"schema\": \"fsm-llm/executable\",\n  \"schema_version\": \"2.0\",\n  \"id\": \"flow\",\n  \"name\": \"Flow\",\n  \"description\": \"d\",\n  \"contract\": {\n    \"inputs\": [\n      \"text\"\n    ],\n    \"outputs\": [\n      \"executable_critique_answer\"\n    ]\n  },\n  \"requires\": {\n    \"tools\": \"none\",\n    \"executables\": [\n      \"reasoning.analytical\",\n      \"reasoning.critical\"\n    ]\n  },\n  \"body\": {\n    \"fsm\": {\n      \"name\": \"Flow\",\n      \"description\": \"d\",\n      \"version\": \"5.0\",\n      \"initial_state\": \"think\",\n      \"states\": {\n        \"think\": {\n          \"id\": \"think\",\n          \"description\": \"think\",\n          \"purpose\": \"think\",\n          \"response_instructions\": \"\",\n          \"call\": {\n            \"target\": \"reasoning.analytical\",\n            \"inputs\": {\n              \"problem_statement\": {\n                \"var\": \"text\"\n              }\n            },\n            \"on_failure\": \"failed\",\n            \"result_key\": \"step_0_result\",\n            \"returns\": {\n              \"executable_think_answer\": \"answer\"\n            }\n          },\n          \"transitions\": [\n            {\n              \"target_state\": \"critique\",\n              \"description\": \"to critique\",\n              \"priority\": 100,\n              \"conditions\": [\n                {\n                  \"description\": \"to critique\",\n                  \"logic\": {\n                    \"in\": [\n                      {\n                        \"var\": \"step_0_result.status\"\n                      },\n                      [\n                        \"ok\"\n                      ]\n                    ]\n                  },\n                  \"requires_context_keys\": [\n                    \"executable_think_answer\"\n                  ]\n                }\n              ]\n            },\n            {\n              \"target_state\": \"failed\",\n              \"description\": \"to failed\",\n              \"priority\": 200,\n              \"conditions\": [\n                {\n                  \"description\": \"to failed\",\n                  \"logic\": {\n                    \"in\": [\n                      {\n                        \"var\": \"step_0_result.status\"\n                      },\n                      [\n                        \"failed\",\n                        \"aborted\"\n                      ]\n                    ]\n                  }\n                }\n              ]\n            }\n          ]\n        },\n        \"critique\": {\n          \"id\": \"critique\",\n          \"description\": \"critique\",\n          \"purpose\": \"critique\",\n          \"response_instructions\": \"\",\n          \"call\": {\n            \"target\": \"reasoning.critical\",\n            \"inputs\": {\n              \"problem_statement\": {\n                \"var\": \"executable_think_answer\"\n              }\n            },\n            \"on_failure\": \"failed\",\n            \"result_key\": \"step_1_result\",\n            \"returns\": {\n              \"executable_critique_answer\": \"answer\"\n            }\n          },\n          \"transitions\": [\n            {\n              \"target_state\": \"done\",\n              \"description\": \"to done\",\n              \"priority\": 100,\n              \"conditions\": [\n                {\n                  \"description\": \"to done\",\n                  \"logic\": {\n                    \"in\": [\n                      {\n                        \"var\": \"step_1_result.status\"\n                      },\n                      [\n                        \"ok\"\n                      ]\n                    ]\n                  },\n                  \"requires_context_keys\": [\n                    \"executable_critique_answer\"\n                  ]\n                }\n              ]\n            },\n            {\n              \"target_state\": \"failed\",\n              \"description\": \"to failed\",\n              \"priority\": 200,\n              \"conditions\": [\n                {\n                  \"description\": \"to failed\",\n                  \"logic\": {\n                    \"in\": [\n                      {\n                        \"var\": \"step_1_result.status\"\n                      },\n                      [\n                        \"failed\",\n                        \"aborted\"\n                      ]\n                    ]\n                  }\n                }\n              ]\n            }\n          ]\n        },\n        \"done\": {\n          \"id\": \"done\",\n          \"description\": \"done\",\n          \"purpose\": \"done\",\n          \"response_instructions\": \"\",\n          \"result\": {\n            \"status\": \"ok\"\n          }\n        },\n        \"failed\": {\n          \"id\": \"failed\",\n          \"description\": \"failed\",\n          \"purpose\": \"failed\",\n          \"response_instructions\": \"\",\n          \"result\": {\n            \"status\": \"failed\"\n          }\n        }\n      }\n    }\n  }\n}",
    "artifact": {
     "body": {
-     "initial_step_id": "think",
-     "steps": {
-      "critique": {
-       "error_step_id": null,
-       "inputs": {
-        "problem_statement": "executable_think_answer"
+     "fsm": {
+      "description": "d",
+      "initial_state": "think",
+      "name": "Flow",
+      "states": {
+       "critique": {
+        "call": {
+         "inputs": {
+          "problem_statement": {
+           "var": "executable_think_answer"
+          }
+         },
+         "on_failure": "failed",
+         "result_key": "step_1_result",
+         "returns": {
+          "executable_critique_answer": "answer"
+         },
+         "target": "reasoning.critical"
+        },
+        "description": "critique",
+        "purpose": "critique",
+        "response_instructions": "",
+        "transitions": [
+         {
+          "conditions": [
+           {
+            "description": "to done",
+            "logic": {
+             "in": [
+              {
+               "var": "step_1_result.status"
+              },
+              [
+               "ok"
+              ]
+             ]
+            },
+            "requires_context_keys": [
+             "executable_critique_answer"
+            ]
+           }
+          ],
+          "description": "to done",
+          "priority": 100,
+          "target_state": "done"
+         },
+         {
+          "conditions": [
+           {
+            "description": "to failed",
+            "logic": {
+             "in": [
+              {
+               "var": "step_1_result.status"
+              },
+              [
+               "failed",
+               "aborted"
+              ]
+             ]
+            }
+           }
+          ],
+          "description": "to failed",
+          "priority": 200,
+          "target_state": "failed"
+         }
+        ]
        },
-       "name": "critique",
-       "returns": {},
-       "step_id": "critique",
-       "success_step_id": "done",
-       "target": "reasoning.critical",
-       "type": "ExecutableStep"
-      },
-      "done": {
-       "name": "Done",
-       "next_step_id": "",
-       "step_id": "done",
-       "type": "AutoStep"
-      },
-      "think": {
-       "error_step_id": null,
-       "inputs": {
-        "problem_statement": "text"
+       "done": {
+        "description": "done",
+        "purpose": "done",
+        "response_instructions": "",
+        "result": {
+         "status": "ok"
+        }
        },
-       "name": "think",
-       "returns": {},
-       "step_id": "think",
-       "success_step_id": "critique",
-       "target": "reasoning.analytical",
-       "type": "ExecutableStep"
-      }
+       "failed": {
+        "description": "failed",
+        "purpose": "failed",
+        "response_instructions": "",
+        "result": {
+         "status": "failed"
+        }
+       },
+       "think": {
+        "call": {
+         "inputs": {
+          "problem_statement": {
+           "var": "text"
+          }
+         },
+         "on_failure": "failed",
+         "result_key": "step_0_result",
+         "returns": {
+          "executable_think_answer": "answer"
+         },
+         "target": "reasoning.analytical"
+        },
+        "description": "think",
+        "purpose": "think",
+        "response_instructions": "",
+        "transitions": [
+         {
+          "conditions": [
+           {
+            "description": "to critique",
+            "logic": {
+             "in": [
+              {
+               "var": "step_0_result.status"
+              },
+              [
+               "ok"
+              ]
+             ]
+            },
+            "requires_context_keys": [
+             "executable_think_answer"
+            ]
+           }
+          ],
+          "description": "to critique",
+          "priority": 100,
+          "target_state": "critique"
+         },
+         {
+          "conditions": [
+           {
+            "description": "to failed",
+            "logic": {
+             "in": [
+              {
+               "var": "step_0_result.status"
+              },
+              [
+               "failed",
+               "aborted"
+              ]
+             ]
+            }
+           }
+          ],
+          "description": "to failed",
+          "priority": 200,
+          "target_state": "failed"
+         }
+        ]
+       }
+      },
+      "version": "5.0"
      }
     },
     "contract": {
@@ -2687,922 +2806,6 @@
     "G5": "pass",
     "G6a": "pass"
    }
-  }
- },
- "workflow/agent_plan_execute": {
-  "requests": [
-   {
-    "call": "extract_field",
-    "label": "plan_steps",
-    "sha256": "6585dfdef1f3e35ddc35f3ab18df0da72439f9c04f68d27e31837e1ad8e9cc66"
-   },
-   {
-    "call": "extract_field",
-    "label": "tool_name",
-    "sha256": "81ccec5b938f2a763d7819cb67368b49c6440db6652d3c9e582e457dbfcbcb1f"
-   },
-   {
-    "call": "extract_field",
-    "label": "tool_input",
-    "sha256": "040967583dd7cc758874012addb5fac50dcd0a332fb32c4b1cfa1816ddf579de"
-   },
-   {
-    "call": "extract_field",
-    "label": "step_result",
-    "sha256": "5e7cd1a84f8da2bc9b9b5f345ba10e00e09998b63696f85dcca6cdf0a7de0f58"
-   },
-   {
-    "call": "extract_field",
-    "label": "tool_name",
-    "sha256": "f9a942ab2b46bf7cde02a84a4d596cf5a96c6d8b9af285f91a526cb541553eee"
-   },
-   {
-    "call": "extract_field",
-    "label": "tool_input",
-    "sha256": "dd77a9c39beb849351d3fedeef1508a4aa6047fae7a92ca219bc068e319488b4"
-   },
-   {
-    "call": "extract_field",
-    "label": "step_result",
-    "sha256": "ffe801e96ede0ff9ddd6cf97e92259d9fd396a3b5b855e3060590240a567bd33"
-   },
-   {
-    "call": "generate_response",
-    "label": "generate_response",
-    "sha256": "b71cdf407ad64e59486a1fef954526925d3f3284eb06406b3b63ebb2fdf47d63"
-   }
-  ],
-  "result": {
-   "context": {
-    "agent_answer": "Answer: ok",
-    "agent_success": true,
-    "agent_work_answer": "Answer: ok",
-    "agent_work_success": true,
-    "found": "Answer: ok",
-    "topic": "the boiling point"
-   },
-   "error": null,
-   "history": [
-    [
-     "work",
-     "running",
-     "Status changed to running",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "work",
-     "running",
-     "Agent completed: Answer: ok",
-     null,
-     [
-      "agent_answer",
-      "agent_success",
-      "agent_work_answer",
-      "agent_work_success",
-      "found"
-     ]
-    ],
-    [
-     "work",
-     "completed",
-     "Status changed to completed",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ]
-   ],
-   "hooks": [
-    [
-     "status_changed",
-     "running"
-    ],
-    [
-     "step_started",
-     "work"
-    ],
-    [
-     "step_completed",
-     "work"
-    ],
-    [
-     "status_changed",
-     "completed"
-    ]
-   ],
-   "status": "completed"
-  }
- },
- "workflow/agent_react": {
-  "requests": [
-   {
-    "call": "extract_field",
-    "label": "tool_name",
-    "sha256": "63c9d1a0088043e0de675cbd1f45c3d89ed05a3b7634c9bdd87b28504621b1d7"
-   },
-   {
-    "call": "extract_field",
-    "label": "tool_input",
-    "sha256": "1e38b92aab19e44f2eada9a22cd7b85995b8704052f536b19a5a9c909e1ba801"
-   },
-   {
-    "call": "extract_field",
-    "label": "should_terminate",
-    "sha256": "9975e9abdb828bd77dfea1d7e4882fed6230e0ebe9dd1dd344d7d815911a30b3"
-   },
-   {
-    "call": "extract_field",
-    "label": "tool_name",
-    "sha256": "a856a7b44997acf01e3d933b3f8d3141ebe6b11c7420f7634c1fa5d78eb26930"
-   },
-   {
-    "call": "extract_field",
-    "label": "tool_input",
-    "sha256": "6aef6b52eeb2ba2a54e754bc3772c64bcbc82a8985212b9e10d1e2436752616d"
-   },
-   {
-    "call": "extract_field",
-    "label": "should_terminate",
-    "sha256": "13b003a89dba1cd41807bdf0f0d83408cc5a617e76bda76f070bb918f4189306"
-   },
-   {
-    "call": "generate_response",
-    "label": "generate_response",
-    "sha256": "735b7bf5969dfa605345874526879bb11781cc215bdffd9829795bd35b5afa51"
-   }
-  ],
-  "result": {
-   "context": {
-    "agent_answer": "Answer: ok",
-    "agent_success": true,
-    "agent_work_answer": "Answer: ok",
-    "agent_work_success": true,
-    "found": "Answer: ok",
-    "topic": "the boiling point"
-   },
-   "error": null,
-   "history": [
-    [
-     "work",
-     "running",
-     "Status changed to running",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "work",
-     "running",
-     "Agent completed: Answer: ok",
-     null,
-     [
-      "agent_answer",
-      "agent_success",
-      "agent_work_answer",
-      "agent_work_success",
-      "found"
-     ]
-    ],
-    [
-     "work",
-     "completed",
-     "Status changed to completed",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ]
-   ],
-   "hooks": [
-    [
-     "status_changed",
-     "running"
-    ],
-    [
-     "step_started",
-     "work"
-    ],
-    [
-     "step_completed",
-     "work"
-    ],
-    [
-     "status_changed",
-     "completed"
-    ]
-   ],
-   "status": "completed"
-  }
- },
- "workflow/api": {
-  "requests": [],
-  "result": {
-   "context": {
-    "name": "user 7",
-    "number": 7,
-    "took": "ok"
-   },
-   "error": null,
-   "history": [
-    [
-     "call",
-     "running",
-     "Status changed to running",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "call",
-     "running",
-     "API call successful, transitioning to ok",
-     null,
-     [
-      "name"
-     ]
-    ],
-    [
-     "ok",
-     "running",
-     "Auto-transitioned to ",
-     null,
-     [
-      "took"
-     ]
-    ],
-    [
-     "ok",
-     "completed",
-     "Status changed to completed",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ]
-   ],
-   "hooks": [
-    [
-     "status_changed",
-     "running"
-    ],
-    [
-     "step_started",
-     "call"
-    ],
-    [
-     "step_completed",
-     "call"
-    ],
-    [
-     "step_started",
-     "ok"
-    ],
-    [
-     "step_completed",
-     "ok"
-    ],
-    [
-     "status_changed",
-     "completed"
-    ]
-   ],
-   "status": "completed"
-  }
- },
- "workflow/conversation": {
-  "requests": [
-   {
-    "call": "completion",
-    "label": "completion",
-    "sha256": "9d541fb42a300c73812f738113f5252dfe2581e0faecac4894142d5a6668df55"
-   },
-   {
-    "call": "completion",
-    "label": "completion",
-    "sha256": "c1b7a944d57b6be18b77af3daba4b5f7112f459a3f2f4a102e585596509d0937"
-   },
-   {
-    "call": "completion",
-    "label": "completion",
-    "sha256": "17a97eb7a12e3d227a7bab749752feba0df0159a42d1b8c93fe7e77bb5b2b24c"
-   }
-  ],
-  "result": {
-   "context": {
-    "collected": "42",
-    "conversation_talk_data": {
-     "answer": "42",
-     "final_answer": "reply 2",
-     "last_response": "reply 2"
-    },
-    "conversation_talk_ended": true
-   },
-   "error": null,
-   "history": [
-    [
-     "talk",
-     "running",
-     "Status changed to running",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "talk",
-     "running",
-     "Conversation completed in 1 turns",
-     null,
-     [
-      "collected",
-      "conversation_talk_data",
-      "conversation_talk_ended"
-     ]
-    ],
-    [
-     "talk",
-     "completed",
-     "Status changed to completed",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ]
-   ],
-   "hooks": [
-    [
-     "status_changed",
-     "running"
-    ],
-    [
-     "step_started",
-     "talk"
-    ],
-    [
-     "step_completed",
-     "talk"
-    ],
-    [
-     "status_changed",
-     "completed"
-    ]
-   ],
-   "status": "completed"
-  }
- },
- "workflow/executable": {
-  "requests": [
-   {
-    "call": "generate_response",
-    "label": "generate_response",
-    "sha256": "18e7179ec5ddb6e949b02e27a981490e606651f70292ace583ad6923ddd9b062"
-   },
-   {
-    "call": "extract_field",
-    "label": "result",
-    "sha256": "fe5f6f665b59d8eeee75f5fb42504bbe18c1e951530d432335b66b47b488da0c"
-   },
-   {
-    "call": "extract_bulk_data",
-    "label": "extract_bulk_data",
-    "sha256": "2aa6af2adfba87087451928bf7af037c4b84ebcd5d9e6a1558cb57e0b089edeb"
-   },
-   {
-    "call": "generate_response",
-    "label": "generate_response",
-    "sha256": "713e4c2fd2f9969ba934094a17c394006d757839f6e71802f07b3eb0f12e4179"
-   }
-  ],
-  "result": {
-   "answer": null,
-   "detail": {
-    "current_step_id": "s1",
-    "kind": "workflow",
-    "steps": 1,
-    "workflow_status": "completed"
-   },
-   "identity": {
-    "instance_identity": "eba22d052c5f59cadfce1fda44082cc4cec124ec8cb302ec9395a0f6bb4757bc",
-    "template_identity": "9675791153964ef17b8cc22db8d74626c1d1af0266a60af7a82e217026cf4854"
-   },
-   "outputs": {
-    "answer": "42"
-   },
-   "reason": null,
-   "status": "ok"
-  }
- },
- "workflow/llm": {
-  "requests": [
-   {
-    "call": "generate_response",
-    "label": "generate_response",
-    "sha256": "71a5d5f6c68b36563979a064c66bda6115e695b75280c72effd12c762c299352"
-   }
-  ],
-  "result": {
-   "context": {
-    "claim": "water boils at 100 C",
-    "verdict": "approve"
-   },
-   "error": null,
-   "history": [
-    [
-     "ask",
-     "running",
-     "Status changed to running",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "ask",
-     "running",
-     "LLM processing successful, transitioning to ",
-     null,
-     [
-      "verdict"
-     ]
-    ],
-    [
-     "ask",
-     "completed",
-     "Status changed to completed",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ]
-   ],
-   "hooks": [
-    [
-     "status_changed",
-     "running"
-    ],
-    [
-     "step_started",
-     "ask"
-    ],
-    [
-     "step_completed",
-     "ask"
-    ],
-    [
-     "status_changed",
-     "completed"
-    ]
-   ],
-   "status": "completed"
-  }
- },
- "workflow/parallel": {
-  "requests": [
-   {
-    "call": "generate_response",
-    "label": "generate_response",
-    "sha256": "71a5d5f6c68b36563979a064c66bda6115e695b75280c72effd12c762c299352"
-   }
-  ],
-  "result": {
-   "context": {
-    "claim": "water boils at 100 C",
-    "step_0_verdict": "approve",
-    "step_1_took": "branch"
-   },
-   "error": null,
-   "history": [
-    [
-     "both",
-     "running",
-     "Status changed to running",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "both",
-     "running",
-     "Parallel step completed successfully",
-     null,
-     [
-      "step_0_verdict",
-      "step_1_took"
-     ]
-    ],
-    [
-     "both",
-     "completed",
-     "Status changed to completed",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ]
-   ],
-   "hooks": [
-    [
-     "status_changed",
-     "running"
-    ],
-    [
-     "step_started",
-     "both"
-    ],
-    [
-     "step_completed",
-     "both"
-    ],
-    [
-     "status_changed",
-     "completed"
-    ]
-   ],
-   "status": "completed"
-  }
- },
- "workflow/retry": {
-  "requests": [
-   {
-    "call": "generate_response",
-    "label": "generate_response",
-    "sha256": "71a5d5f6c68b36563979a064c66bda6115e695b75280c72effd12c762c299352"
-   },
-   {
-    "call": "generate_response",
-    "label": "generate_response",
-    "sha256": "71a5d5f6c68b36563979a064c66bda6115e695b75280c72effd12c762c299352"
-   }
-  ],
-  "result": {
-   "context": {
-    "claim": "water boils at 100 C",
-    "verdict": "approve"
-   },
-   "error": null,
-   "history": [
-    [
-     "again",
-     "running",
-     "Status changed to running",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "again",
-     "running",
-     "LLM processing successful, transitioning to ",
-     null,
-     [
-      "verdict"
-     ]
-    ],
-    [
-     "again",
-     "completed",
-     "Status changed to completed",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ]
-   ],
-   "hooks": [
-    [
-     "status_changed",
-     "running"
-    ],
-    [
-     "step_started",
-     "again"
-    ],
-    [
-     "step_completed",
-     "again"
-    ],
-    [
-     "status_changed",
-     "completed"
-    ]
-   ],
-   "status": "completed"
-  }
- },
- "workflow/switch": {
-  "requests": [],
-  "result": {
-   "context": {
-    "intent": "browse",
-    "switch_route_matched": "browse",
-    "switch_route_target": "browse",
-    "took": "browse"
-   },
-   "error": null,
-   "history": [
-    [
-     "route",
-     "running",
-     "Status changed to running",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "route",
-     "running",
-     "Routed to 'browse' (key=intent, value='browse')",
-     null,
-     [
-      "switch_route_matched",
-      "switch_route_target"
-     ]
-    ],
-    [
-     "browse",
-     "running",
-     "Auto-transitioned to ",
-     null,
-     [
-      "took"
-     ]
-    ],
-    [
-     "browse",
-     "completed",
-     "Status changed to completed",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ]
-   ],
-   "hooks": [
-    [
-     "status_changed",
-     "running"
-    ],
-    [
-     "step_started",
-     "route"
-    ],
-    [
-     "step_completed",
-     "route"
-    ],
-    [
-     "step_started",
-     "browse"
-    ],
-    [
-     "step_completed",
-     "browse"
-    ],
-    [
-     "status_changed",
-     "completed"
-    ]
-   ],
-   "status": "completed"
-  }
- },
- "workflow/timer": {
-  "requests": [],
-  "result": {
-   "context": {
-    "took": "after the timer"
-   },
-   "error": null,
-   "history": [
-    [
-     "pause",
-     "running",
-     "Status changed to running",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "pause",
-     "running",
-     "Timer set for 0.0 seconds, will transition to n",
-     null,
-     [
-      "_timer_info"
-     ]
-    ],
-    [
-     "pause",
-     "waiting",
-     "Status changed to waiting",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "n",
-     "running",
-     "Status changed to running",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "n",
-     "running",
-     "Auto-transitioned to ",
-     null,
-     [
-      "took"
-     ]
-    ],
-    [
-     "n",
-     "completed",
-     "Status changed to completed",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ]
-   ],
-   "hooks": [
-    [
-     "status_changed",
-     "running"
-    ],
-    [
-     "step_started",
-     "pause"
-    ],
-    [
-     "step_completed",
-     "pause"
-    ],
-    [
-     "status_changed",
-     "waiting"
-    ],
-    [
-     "status_changed",
-     "running"
-    ],
-    [
-     "step_started",
-     "n"
-    ],
-    [
-     "step_completed",
-     "n"
-    ],
-    [
-     "status_changed",
-     "completed"
-    ]
-   ],
-   "status": "completed"
-  }
- },
- "workflow/wait_event": {
-  "requests": [
-   {
-    "call": "generate_response",
-    "label": "generate_response",
-    "sha256": "b095db91feca1151454b994d1e1e887e6ade914fdb5d804eb8daee952ecad702"
-   }
-  ],
-  "result": {
-   "context": {
-    "claim": "ice floats on water",
-    "verdict": "approve"
-   },
-   "error": null,
-   "history": [
-    [
-     "wait",
-     "running",
-     "Status changed to running",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "wait",
-     "running",
-     "Waiting for event of type claim_arrived",
-     null,
-     [
-      "_waiting_info"
-     ]
-    ],
-    [
-     "wait",
-     "waiting",
-     "Status changed to waiting",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "ask",
-     "running",
-     "Status changed to running",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ],
-    [
-     "ask",
-     "running",
-     "LLM processing successful, transitioning to ",
-     null,
-     [
-      "verdict"
-     ]
-    ],
-    [
-     "ask",
-     "completed",
-     "Status changed to completed",
-     null,
-     [
-      "error",
-      "status"
-     ]
-    ]
-   ],
-   "hooks": [
-    [
-     "status_changed",
-     "running"
-    ],
-    [
-     "step_started",
-     "wait"
-    ],
-    [
-     "step_completed",
-     "wait"
-    ],
-    [
-     "status_changed",
-     "waiting"
-    ],
-    [
-     "status_changed",
-     "running"
-    ],
-    [
-     "step_started",
-     "ask"
-    ],
-    [
-     "step_completed",
-     "ask"
-    ],
-    [
-     "status_changed",
-     "completed"
-    ]
-   ],
-   "status": "completed"
   }
  }
 }

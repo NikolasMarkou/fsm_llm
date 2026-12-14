@@ -204,7 +204,7 @@ class RunOutcomeMixin:
         envelope = owner.envelope
         detail = {"kind": owner.kind, "steps": steps, "final_state": final_state}
         # a strategy declaration never goes with a template, so it is the label
-        strategy = envelope.graph.strategy
+        strategy = envelope.body.strategy
         if strategy is not None:
             source = {
                 orchestrator: data[key]

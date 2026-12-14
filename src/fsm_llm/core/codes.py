@@ -204,7 +204,7 @@ class MessageSource(str, Enum):
 
     ``run/start`` records it (``run``) and so does ``turn/start`` of a turn with a user
     message (``message_source``; ``user`` when no scope is set). ``RUN`` is a parent run
-    or a workflow step, ``REMOTE_CLIENT`` a caller over a protocol, ``SIMULATOR`` the
+    that derived the context, ``REMOTE_CLIENT`` a caller over a protocol, ``SIMULATOR`` the
     user simulator. A record only: nothing decides on it.
     """
 
@@ -236,7 +236,7 @@ def message_source(source: MessageSource | str) -> Iterator[MessageSource]:
 
     Interface contract: *source* is a ``MessageSource`` or its exact value (``ValueError``
     otherwise); the scope resets on exit, an error included. Callers: the simulators, the
-    monitor send route, the workflow conversation step.
+    monitor send route.
     """
     token = _MESSAGE_SOURCE.set(MessageSource.from_string(source))
     try:

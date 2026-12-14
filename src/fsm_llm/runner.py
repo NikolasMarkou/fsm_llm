@@ -42,7 +42,7 @@ def _report_failure(e: Exception) -> int:
 
 _RUN_INSTEAD = {
     "call": "a call hands the conversation to the child, so your next messages would "
-    "drive it; run a strategy, workflow or agent with fsm-llm-run",
+    "drive it; run a strategy or an agent with fsm-llm-run",
     "synthesize": "it needs a SynthesizeExecutor; run it from Python with "
     "API(executors=...) or in fsm-llm-monitor --library",
 }

@@ -167,7 +167,7 @@ _SHOWN_VALUE_MAX = 200
 def is_graph_pattern(envelope: ExecutableEnvelope) -> bool:
     """True for a pattern whose ``body.fsm`` is a template or applies a private primitive (graph
     mode)."""
-    body = envelope.graph
+    body = envelope.body
     return isinstance(body.fsm, Mapping) and (
         is_template(body.fsm) or bool(applied_primitives(envelope))
     )
@@ -337,7 +337,7 @@ def refusal_keeper(api: Any, conversation_id: str) -> Callable[[], None]:
 
 def graph_run_output_keys(envelope: ExecutableEnvelope) -> frozenset[str]:
     """The keys a graph pattern writes for itself, which a caller's ``initial_context`` may not seed."""
-    fsm = envelope.graph.fsm
+    fsm = envelope.body.fsm
     keys = fsm.get("handler_only_keys") if isinstance(fsm, Mapping) else None
     named = {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else set()
     return frozenset(
@@ -470,7 +470,7 @@ def graph_options(
     *options* its resolved options, *max_iterations* the run's limit; returns a new dict, raises
     ``AgentError`` for a bad extra-keys option (``check_wrapped``).
     """
-    declared = envelope.graph.options_schema.properties
+    declared = envelope.body.options_schema.properties
     out = dict(options)
     # duplicate extra keys given by id are dropped here, as the classes drop them: the template
     # would refuse to expand them

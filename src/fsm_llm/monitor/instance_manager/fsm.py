@@ -66,7 +66,7 @@ def _refusal(e: MissingExecutorError, fsm_data: dict[str, Any] | None = None) ->
     # A `call` state stays refused, and the text says why: a frame call hands the conversation to
     # the child, so the user's next messages drive a strategy built for a run loop (12 to 22 s per
     # message on a 9b while the parent never answers). Do NOT wire `targets=` into the chat and do NOT drop the reason or the remedy
-    # (`fsm-llm-run`, or a workflow step).
+    # (`fsm-llm-run`).
     """
     if (text := role_error_text(e)) is not None:
         return text
@@ -79,7 +79,7 @@ def _refusal(e: MissingExecutorError, fsm_data: dict[str, Any] | None = None) ->
         return (
             f"this FSM has a 'call' state{where}, which the monitor cannot run: a call hands the "
             "chat to the child and the next messages drive it, and a strategy is built for a run "
-            "loop, not a chat; run the target with fsm-llm-run or as a workflow step"
+            "loop, not a chat; run the target with fsm-llm-run"
             + (wears if isinstance(role, str) else "")
         )
     what = f"a '{e.kind}' state" if e.kind else "a state of a kind it cannot run"

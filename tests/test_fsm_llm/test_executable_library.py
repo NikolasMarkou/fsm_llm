@@ -1,7 +1,6 @@
 """The executable library (``core/executable_library.py``): ``<root>/executables/<name>.json``.
 
-Plan 276ef57a iteration 2, step 13 (D-037). A save is origin ``model``: V1 to V7 plus the workflow
-data-flow rule run BEFORE the file exists, because the directory registry that loads the file later
+Plan 276ef57a iteration 2, step 13 (D-037). A save is origin ``model``: V1 to V7 run BEFORE the file exists, because the directory registry that loads the file later
 is operator origin and never applies V7. The confinement, the name rule, the exclusive create and
 the object reader are ``core.fsm_library``'s own functions, so these rows cover the new file's
 rules (the id comes from the name, a built-in id is reserved in any case, a list row is valid only
@@ -27,14 +26,14 @@ from fsm_llm.core.executable_library import (
 from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.engine.executables import ExecutableRegistry
 from tests.conftest import posix_only, skip_if_root, symlink_or_skip
+from tests.test_fsm_llm.test_check_executable import _ALLOW, _graph
 from tests.test_fsm_llm.test_executable_load import _fsm
-from tests.test_fsm_llm.test_workflow_flow import _ALLOW, _chain
 
 _RESERVED = ("react", "debate", "reasoning.analytical")
 
 
 def _good(**fields: Any) -> dict[str, Any]:
-    doc = _chain("executable_first_answer")
+    doc = _graph()
     doc.update(fields)
     return doc
 
@@ -76,11 +75,7 @@ class TestSave:
             json.dumps(doc, sort_keys=True) == before
         )  # the caller's dict is untouched
 
-    def test_a_saved_workflow_loads_in_a_directory_registry(
-        self, tmp_path: Path
-    ) -> None:
-        import fsm_llm.workflows.executable  # noqa: F401  registers the kind
-
+    def test_a_saved_graph_loads_in_a_directory_registry(self, tmp_path: Path) -> None:
         _save(tmp_path, "pipeline")
         registry = ExecutableRegistry([tmp_path / "executables"])
         report = registry.reload()
@@ -150,19 +145,6 @@ class TestARefusedSaveWritesNothing:
         assert not (tmp_path / "executables").exists()
         return exc.value
 
-    def test_a_dangling_key_is_refused_with_the_line_to_repair(
-        self, tmp_path: Path
-    ) -> None:
-        error = self._refused(
-            tmp_path,
-            _chain("executable_tool.one_answer"),
-            "does not load: step 'second' reads",
-        )
-
-        assert any(
-            "use 'executable_first_answer'" in m for m in error.details["errors"]
-        )
-
     def test_an_executable_off_the_allow_list_is_refused(self, tmp_path: Path) -> None:
         self._refused(
             tmp_path, _good(), "not on the allow-list", allow={"executables": []}
@@ -189,14 +171,12 @@ class TestARefusedSaveWritesNothing:
 
         assert any("names a role" in m for m in error.details["errors"])
 
-    def test_a_step_type_off_the_closed_list_is_refused(self, tmp_path: Path) -> None:
+    def test_the_removed_workflow_body_is_refused_naming_the_upgrade(
+        self, tmp_path: Path
+    ) -> None:
         doc = _good()
-        doc["body"]["steps"]["done"] = {
-            "type": "LLMStep",
-            "step_id": "done",
-            "name": "done",
-        }
-        self._refused(tmp_path, doc, "not a step type a model may write")
+        doc["body"] = {"initial_step_id": "one", "steps": {}}
+        self._refused(tmp_path, doc, "--upgrade")
 
     def test_a_document_that_is_no_object_is_refused(self, tmp_path: Path) -> None:
         self._refused(tmp_path, ["not", "an", "object"], "must be a JSON object")
@@ -206,7 +186,7 @@ class TestARefusedSaveWritesNothing:
 
     def test_a_document_that_is_not_json_is_refused(self, tmp_path: Path) -> None:
         doc = _good()
-        doc["body"]["steps"]["done"]["note"] = {1, 2}  # V1 reads no step field; no JSON
+        doc["metadata"] = {"note": {1, 2}}  # V1 reads no metadata value; no JSON
 
         with pytest.raises(LibraryError) as exc:
             _save(tmp_path, "x", doc)
@@ -214,23 +194,21 @@ class TestARefusedSaveWritesNothing:
         assert not (tmp_path / "executables").exists()
 
     def test_the_errors_count_says_how_many_more(self, tmp_path: Path) -> None:
-        doc = _chain("a_dead_key")
-        doc["lifecycle"] = "trusted"
+        doc = _good(lifecycle="trusted")
 
-        error = self._refused(tmp_path, doc, "(and 1 more)")
+        error = self._refused(
+            tmp_path, doc, "(and 1 more)", allow={"executables": ["tool.one"]}
+        )
 
         assert len(error.details["errors"]) == 2
 
     def test_a_warning_is_returned_and_never_refuses(self, tmp_path: Path) -> None:
         doc = _good()
-        doc["requires"]["executables"].append("tool.three")  # claimed, used by no step
-        allow = {"executables": ["tool.one", "tool.two", "tool.three"]}
+        doc["contract"]["outputs"] = ["never_written"]  # a data-flow warning
 
-        result = _save(tmp_path, "x", doc, allow=allow)
+        result = _save(tmp_path, "x", doc)
 
-        assert any(
-            "requires.executables names 'tool.three'" in w for w in result.warnings
-        )
+        assert any("never_written" in w for w in result.warnings)
         assert (tmp_path / "executables" / "x.json").is_file()
 
     def test_the_stored_file_is_what_the_registry_would_have_refused_to_check(
@@ -238,8 +216,6 @@ class TestARefusedSaveWritesNothing:
     ) -> None:
         # a hand-placed file loads (operator origin: no allow-list) and the same text saved through
         # the library is refused: V7 can only run at save
-        import fsm_llm.workflows.executable  # noqa: F401
-
         doc = {**_good(), "id": "hand"}
         (tmp_path / "executables").mkdir()
         (tmp_path / "executables" / "hand.json").write_text(json.dumps(doc), "utf-8")
@@ -336,7 +312,7 @@ class TestConfinement:
         symlink_or_skip(tmp_path / "executables", outside, target_is_directory=True)
 
         with pytest.raises(LibraryError) as exc:
-            _save(tmp_path, "x", _chain("nothing"))
+            _save(tmp_path, "x", _good(lifecycle="trusted"))
 
         assert _code(exc) == "unsafe_path"
 
@@ -368,7 +344,7 @@ class TestLoadAndList:
         _save(tmp_path, "alpha", _good())
         folder = tmp_path / "executables"
         broken = {**_good(), "id": "broken"}
-        broken["body"]["initial_step_id"] = "missing"
+        broken["body"]["fsm"]["initial_state"] = "missing"
         (folder / "broken.json").write_text(json.dumps(broken), encoding="utf-8")
         (folder / "garbage.json").write_text("not json {", encoding="utf-8")
         (folder / "Not A Name.json").write_text("{}", encoding="utf-8")
@@ -381,29 +357,26 @@ class TestLoadAndList:
         assert [r["name"] for r in rows] == ["alpha", "broken", "garbage", "zeta"]
         by_name = {r["name"]: r for r in rows}
         assert [by_name[n]["valid"] for n in by_name] == [True, False, False, True]
-        assert [by_name[n]["kind"] for n in by_name] == [
-            "workflow",
-            "workflow",
-            "",
-            "workflow",
-        ]
+        assert [by_name[n]["kind"] for n in by_name] == ["fsm", "fsm", "", "fsm"]
         assert by_name["zeta"]["description"] == "The last"
         assert set(rows[0]) == {"name", "kind", "valid", "mtime", "description"}
         assert all(isinstance(r["mtime"], float) for r in rows)
 
-    def test_a_hand_edited_file_with_a_dangling_key_is_listed_invalid(
+    def test_a_hand_edited_file_that_no_longer_loads_is_listed_invalid(
         self, tmp_path: Path
     ) -> None:
         _save(tmp_path, "x")
         path = tmp_path / "executables" / "x.json"
         path.write_text(
-            path.read_text("utf-8").replace("executable_first_answer", "gone"),
+            path.read_text("utf-8").replace(
+                '"initial_state": "s0"', '"initial_state": "gone"'
+            ),
             encoding="utf-8",
         )
 
         (row,) = list_executables(tmp_path)
 
-        assert row["valid"] is False and row["kind"] == "workflow"
+        assert row["valid"] is False and row["kind"] == "fsm"
 
     def test_a_description_is_capped_and_control_stripped(self, tmp_path: Path) -> None:
         _save(tmp_path, "x", _good(description="a\x1b[31m" + "b" * 500))

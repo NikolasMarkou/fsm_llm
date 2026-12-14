@@ -28,10 +28,10 @@ class TestPresets:
 
         assert body["extends"] == "react"
         assert not {"fsm", "variants"} & set(body)
-        assert flat.graph.fsm == react.graph.fsm
-        assert flat.graph.variants == react.graph.variants
+        assert flat.body.fsm == react.body.fsm
+        assert flat.body.variants == react.body.variants
         assert flat.requires.executables == ["react"]
-        assert flat.graph.agent == react.graph.agent  # the base's agent block
+        assert flat.body.agent == react.body.agent  # the base's agent block
         added = set(flat.body.options) - set(react.body.options)
         assert added == set(body["options_schema"]["properties"])
 

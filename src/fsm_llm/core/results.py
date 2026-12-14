@@ -79,7 +79,7 @@ class RunResult(BaseModel):
 def as_run_result(value: object) -> RunResult | None:
     """*value* as the core envelope, or ``None`` when it is no result a runner reports.
 
-    Interface contract (callers: ``ToolRegistry.register_agent`` and the workflow ``AgentStep``, which may
+    Interface contract (caller: ``ToolRegistry.register_agent``, which may
     import no agent module): a ``RunResult`` is returned as it is; an object with a callable ``run_result()``
     (the projection of a runner's own result type, such as ``MetaBuilderResult``) is returned as that call's
     value when it is a ``RunResult``; anything else, including a ``str`` and an object that merely has an

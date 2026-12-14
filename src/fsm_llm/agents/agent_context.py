@@ -215,7 +215,7 @@ class AgentRunContext:
             seed[CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT] = response_format
         # the file's seed, a deep copy, over the pattern's own extras (a seed value of a file holds no dict)
         seed.update(copy.deepcopy(dict(PATTERN_SEED_EXTRAS.get(self.envelope.id, {}))))
-        seed.update(copy.deepcopy(dict(self.envelope.graph.agent_block.context_seed)))
+        seed.update(copy.deepcopy(dict(self.envelope.body.agent_block.context_seed)))
         return native_seed(seed, task) if self.envelope.id == _NATIVE_FC else seed
 
     def _register_lifecycle_handlers(self, api: API, agent_type: str) -> None:

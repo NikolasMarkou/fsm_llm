@@ -138,10 +138,6 @@ def _impl_of(build: Any) -> str:
 class PatternExecutable(CodeBackedExecutable):
     """One built-in agent pattern, served by its ``create_agent`` name."""
 
-    refused_budgets = (
-        "max_steps",
-    )  # `execute` refuses it: build the agent with `max_iterations`
-
     def __init__(
         self, pattern: str, *, envelope: ExecutableEnvelope | None = None
     ) -> None:
@@ -233,7 +229,7 @@ class PatternExecutable(CodeBackedExecutable):
         if self.envelope is not None:
             variables = {name: f"<{name}>" for name in self.envelope.variables}
             # a chain's states follow its `steps` through what the agent derives, also in a preset
-            if CHAIN_DERIVED_OPTIONS[0] in self.envelope.graph.options:
+            if CHAIN_DERIVED_OPTIONS[0] in self.envelope.body.options:
                 return pattern_fsm(self.envelope, tools=None, variables=variables)
             # a file that takes a memory store or a verifier draws its recall, remember and verify states, as an
             # agent runs them

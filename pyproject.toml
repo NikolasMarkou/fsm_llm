@@ -58,7 +58,7 @@ requires-python = ">=3.11"
 
 # Optional extras
 [project.optional-dependencies]
-workflows = []  # No additional deps; validation uses plain Python DFS
+workflows = []  # No additional deps
 reasoning = []       # No additional deps; included in core install
 agents = []          # No additional deps; included in core install
 monitor = [

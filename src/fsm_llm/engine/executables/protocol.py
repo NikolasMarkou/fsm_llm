@@ -31,9 +31,9 @@ Interface contract:
   *allowed* and for any key with an internal prefix (a caller input is data, never an engine key);
   ``require_callables(executable_id, required, registry)``: ``ExecutableError`` naming the
   *required* names a ``RunContext.callables`` registry (or ``None``) does not hold. Both run before
-  any model call and are the one copy of the rule for the body, code-backed and workflow adapters.
+  any model call and are the one copy of the rule for the body and code-backed adapters.
 - ``refuse_resume(executable_id, kind)``: raises the ``ExecutableError`` of a kind that holds no
-  continuation, the one text of the ``resume`` and ``aresume`` of the code-backed and workflow
+  continuation, the one text of the ``resume`` and ``aresume`` of the code-backed
   adapters and of the solve document.
 """
 

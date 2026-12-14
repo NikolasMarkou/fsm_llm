@@ -81,7 +81,7 @@ DEFAULT_RECALL_MIN_SCORE = 0.25
 
 def is_memory_file(envelope: ExecutableEnvelope) -> bool:
     """Whether *envelope* takes a host memory store (see the module text)."""
-    body = envelope.graph
+    body = envelope.body
     return (
         MEMORY_VARIANT in body.variants
         and _MEMORY_OPTION in body.options_schema.properties

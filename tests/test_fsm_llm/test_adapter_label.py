@@ -47,7 +47,6 @@ def test_label_of_a_raw_value(document: Any, label: str | None) -> None:
     [
         ("agents/patterns/react.json", "pattern"),
         ("reasoning/strategies/analytical.json", "strategy"),
-        ("monitor/workflows/demo_linear.json", "workflow"),
     ],
 )
 def test_label_of_a_shipped_document_raw_and_parsed(path: str, label: str) -> None:

@@ -36,7 +36,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any
 
 from fsm_llm.__version__ import __version__ as _FSM_LLM_VERSION
 from fsm_llm.aio import run_sync
@@ -78,11 +78,6 @@ def cause_chain(error: BaseException) -> Iterator[BaseException]:
 
 class CodeBackedExecutable(ABC):
     """A template whose body is code. See the module docstring."""
-
-    #: The ``RunContext`` budgets (``"max_steps"``, ``"max_seconds"``) this executable's
-    #: ``execute`` refuses with a ``ValueError``. A caller that knows the executable before a run
-    #: (``ExecutableStep``) refuses them at construction; the run still refuses them itself.
-    refused_budgets: ClassVar[tuple[str, ...]] = ()
 
     def __init__(
         self,

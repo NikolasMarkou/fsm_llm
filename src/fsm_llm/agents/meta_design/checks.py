@@ -3,24 +3,22 @@ The one place a draft is judged: ``check_draft(kind, document, ...) -> DraftChec
 
 No model call, no I/O beyond what the registry already loaded. An FSM goes through
 ``check_fsm``; a workflow or agent document goes through ``check_executable`` at origin
-``model`` with exactly the allow-list, bases and adapter a library save uses
+``model`` with exactly the allow-list and bases a library save uses
 (``fsm-llm-meta --library``, ``meta_cli._save``), so a draft the session calls valid is a draft
 a save accepts, and a draft naming an executable that is not allowed is refused here with the
 words the save would refuse it with.
 
 Interface contract
 ------------------
-``check_draft(kind, document, *, registry=None, only=(), adapter=None) -> DraftCheck``
+``check_draft(kind, document, *, registry=None, only=()) -> DraftCheck``
   ``kind`` is ``fsm``, ``workflow`` or ``agent`` (``ValueError`` otherwise). ``document`` is
   anything (a non-document is a finding, never a raise) and is never changed. ``registry`` is the
   ``ExecutableRegistry`` the build used (the built-ins, plus a ``--executables`` directory); ``None``
   loads the built-ins. ``only`` is the ``--allow-executable`` list of a workflow save (ignored for an
   FSM and an agent, as the save ignores it); an id that does not qualify is a ``ValueError``, as in
-  the save. ``adapter`` is the registry's structure check of a loaded envelope; ``None`` is what
-  a save passes (``engine.executables.namespaces.adapter_problems``); pass ``lambda envelope: ()``
-  to switch it off.
-``save_policy(kind, registry=None, only=(), adapter=None) -> dict``
-  the keywords ``allow``, ``bases`` and ``adapter`` a save hands
+  the save.
+``save_policy(kind, registry=None, only=()) -> dict``
+  the keywords ``allow`` and ``bases`` a save hands
   ``save_executable`` (empty for an FSM). One construction, so the checker and the save cannot
   disagree about what is allowed.
 ``DraftCheck``
@@ -48,7 +46,7 @@ Interface contract
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -67,7 +65,6 @@ from fsm_llm.core.verify.check import (
 )
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import adapter_problems
 from fsm_llm.text import safe_text
 
 __all__ = [
@@ -229,9 +226,8 @@ def save_policy(
     kind: str,
     registry: ExecutableRegistry | None = None,
     only: Iterable[str] = (),
-    adapter: Callable[[Any], Iterable[str]] | None = None,
 ) -> dict[str, Any]:
-    """The ``allow``, ``bases`` and ``adapter`` keywords of a save of ``kind``.
+    """The ``allow`` and ``bases`` keywords of a save of ``kind``.
 
     A workflow may name the targets the build was offered (``workflow_targets``, narrowed by
     ``only``), an agent extends the bases (``agent_bases``); callables and tools are never allowed.
@@ -254,7 +250,6 @@ def save_policy(
             "tools": [],
         },
         "bases": bases_lookup(registry),
-        "adapter": adapter_problems if adapter is None else adapter,
     }
 
 
@@ -264,7 +259,6 @@ def check_draft(
     *,
     registry: ExecutableRegistry | None = None,
     only: Iterable[str] = (),
-    adapter: Callable[[Any], Iterable[str]] | None = None,
     roles: RoleFacts | None = None,
 ) -> DraftCheck:
     """Judge ``document`` as a draft of ``kind``; see the module contract. ``roles`` is the
@@ -273,5 +267,5 @@ def check_draft(
         raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
     if kind == "fsm":
         return DraftCheck(kind, check_fsm(document, catalog=roles))
-    policy: Mapping[str, Any] = save_policy(kind, registry, only, adapter)
+    policy: Mapping[str, Any] = save_policy(kind, registry, only)
     return DraftCheck(kind, check_executable(document, origin="model", **policy))

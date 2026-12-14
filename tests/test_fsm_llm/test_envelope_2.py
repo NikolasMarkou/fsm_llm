@@ -30,8 +30,6 @@ _FSM: dict[str, Any] = {
         },
     },
 }
-_STEPS = {"one": {"type": "AutoStep", "name": "One", "next_step_id": ""}}
-_DECL = {"aliases": ["m"], "solution_key": "answer"}
 
 
 def _doc(body: dict[str, Any] | None = None, /, **over: Any) -> dict[str, Any]:
@@ -49,10 +47,7 @@ def _graph(**extra: Any) -> dict[str, Any]:
     return {"fsm": _FSM, **extra}
 
 
-def _workflow(**over: Any) -> dict[str, Any]:
-    return _doc({"initial_step_id": "one", "steps": _STEPS}, **over)
-
-
+_DECL = {"aliases": ["m"], "solution_key": "answer"}
 _OPTIONS = {"type": "object", "properties": {"n": {"type": "integer"}}}
 
 #: (document, label). Every mark of the shape, and what declares nothing.
@@ -73,11 +68,6 @@ _LABELS = {
     "strategy_beats_procedure": (
         _doc(_graph(strategy=_DECL), metadata={"provenance": {}}),
         "strategy",
-    ),
-    "workflow": (_workflow(), "workflow"),
-    "workflow_beats_procedure": (
-        _workflow(metadata={"provenance": {}}),
-        "workflow",
     ),
 }
 
@@ -138,21 +128,18 @@ def test_requires_has_no_handlers() -> None:
     assert "requires.handlers: Extra inputs" in str(raised.value)
 
 
-def test_the_path_of_a_body_error_holds_no_union_tag() -> None:
-    for document, path in [
-        (_doc(_graph(nope=1)), "body.nope: "),
-        (_workflow(body={"initial_step_id": "one", "steps": {}}), "body.steps: "),
-    ]:
-        with pytest.raises(ex.ExecutableDocumentError) as raised:
-            ex.parse_executable(document)
-        assert raised.value.problems[0].startswith(path), raised.value.problems
+def test_the_path_of_a_body_error_starts_at_the_body() -> None:
+    with pytest.raises(ex.ExecutableDocumentError) as raised:
+        ex.parse_executable(_doc(_graph(nope=1)))
+    assert raised.value.problems[0].startswith("body.nope: "), raised.value.problems
 
 
-def test_a_workflow_takes_no_variables_and_has_no_graph() -> None:
-    with pytest.raises(ex.ExecutableDocumentError, match="takes no variables"):
-        ex.parse_executable(_workflow(variables=["tone"]))
-    with pytest.raises(TypeError, match="has no graph"):
-        _ = ex.parse_executable(_workflow()).graph
+def test_the_removed_workflow_body_is_refused_in_one_line() -> None:
+    document = _doc({"initial_step_id": "one", "steps": {}})
+    assert ex.adapter_label(document) == "workflow"
+    with pytest.raises(ex.ExecutableDocumentError) as raised:
+        ex.parse_executable(document)
+    assert raised.value.problems == (f"body: {ex.WORKFLOW_REFUSAL}",)
 
 
 def _model(body: dict[str, Any], **over: Any) -> list[str]:

@@ -32,7 +32,6 @@ from fsm_llm.core.codes import MessageSource, Reason, Status, message_source
 from fsm_llm.core.definitions import FSMError, LLMResponseError, PromptTooLargeError
 from fsm_llm.core.definitions.executable import (
     ExecutableError,
-    parse_executable,
 )
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.api.events import close_run
@@ -1109,20 +1108,14 @@ def test_a_child_process_suspends_and_exits_and_this_one_resumes(
 class TestTheProtocol:
     def _no_continuation(self) -> dict[str, Any]:
         from fsm_llm.reasoning.executables import builtin_executables
-        from fsm_llm.workflows.executable import workflow_adapter
         from tests.test_fsm_llm.test_executable_code_backed import _Probe
         from tests.test_fsm_llm.test_one_graph_namespace import _registry
-        from tests.test_fsm_llm_workflows.test_workflow_executable import (
-            _chain,
-            _document,
-        )
 
         tools = ExecutableRegistry()
         tools.mount_tools(_registry())
         return {
             "code-backed": _Probe(),
             "tool": tools.get("add"),
-            "workflow": workflow_adapter(parse_executable(_document(_chain(1)))),
             "reasoning.solve": builtin_executables()[-1],
         }
 

@@ -10,7 +10,7 @@ Modules: ``result`` (``FSMValidationResult``), ``validator`` (``FSMValidator`` a
 checks), ``graph`` (``GraphMixin``: complexity, cycles, paths), ``upgrade``
 (``upgrade_fsm_file``, ``UpgradeResult``), ``cli``, ``flow``, ``check`` (``check_fsm``,
 ``check_executable`` and ``CheckReport``), ``roles`` and ``role_file`` (role rules and the
-role file) and ``executable``, ``executable_pattern`` and ``executable_workflow`` (the load
+role file) and ``executable`` and ``executable_pattern`` (the load
 sequence of an executable envelope: lazy, imported by name, never re-exported here).
 """
 

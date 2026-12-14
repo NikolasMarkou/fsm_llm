@@ -538,7 +538,7 @@ def _call_targets(state: Mapping[str, Any]) -> Iterator[str]:
 
 def applied_primitives(envelope: ExecutableEnvelope) -> tuple[str, ...]:
     """The private primitives the file applies (see the module text)."""
-    body: Any = envelope.graph.fsm
+    body: Any = envelope.body.fsm
     states = body.get("states") if isinstance(body, Mapping) else None
     if not isinstance(states, Mapping):
         return ()

@@ -284,8 +284,8 @@ class GraphExecutable:
         """The default instance's run (variables are not filled: see ``instantiate``); it is
         resumable when the context holds an event log and names no parent (``FsmInstance.arun``)."""
         # DECISION plan-2026-12-11T071623-9ee64bbc/D-042
-        # Only a TOP-LEVEL run keeps a continuation: a child run (a workflow's `ExecutableStep` derives
-        # its context, `parent` set) has no caller that could resume it, so its suspension is ended and
+        # Only a TOP-LEVEL run keeps a continuation: a child run (a derived context,
+        # `parent` set) has no caller that could resume it, so its suspension is ended and
         # no open run is left in the log. Do NOT make a child resumable (a zombie no one reads).
         resumable = (
             context is not None

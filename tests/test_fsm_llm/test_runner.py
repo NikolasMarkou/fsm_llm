@@ -30,7 +30,7 @@ from fsm_llm import API
 from fsm_llm.constants import MAX_NOTICE_PAYLOAD_CHARS
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.errors import PromptTooLargeError
-from fsm_llm.core.definitions.executable import ExecutableError
+from fsm_llm.core.definitions.executable import Contract, ExecutableError
 from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.runtime import EventLog, LogCorruptError
@@ -43,6 +43,7 @@ from tests.test_fsm_llm.event_log_support import REPO, child_env
 from tests.test_fsm_llm.test_approval_suspension import _Answers
 from tests.test_fsm_llm.test_executable_adapters import _doc, _needs_user
 from tests.test_fsm_llm.test_executable_adapters import _long_fsm as _long
+from tests.test_fsm_llm.test_executable_code_backed import _Probe
 from tests.test_fsm_llm.test_notices import _twice
 from tests.test_fsm_llm.test_wait_engine import _definition
 
@@ -1218,13 +1219,9 @@ class TestLoadCompletesADeliveryTheLogStillHolds:
 
 
 class TestNoZombieRuns:
-    def test_a_workflow_step_leaves_no_open_run_in_the_log(self, tmp_path):
-        """Review R9 (D-042): an ``ExecutableStep`` derives its context from the workflow's
-        (a parent is set), so its body is no resumable run: the suspension is ended, the step
-        takes its error route and nothing open is left for a later ``load`` to wake."""
-        import fsm_llm.workflows.executable  # noqa: F401  (registers the workflow kind)
-        from tests.test_fsm_llm_workflows.test_workflow_executable import _call_workflow
-
+    def test_a_child_run_leaves_no_open_run_in_the_log(self, tmp_path):
+        """Review R9 (D-042): a child run (a derived context, a parent is set) is no resumable
+        run: the suspension is ended and nothing open is left for a later ``load`` to wake."""
         waiter = _doc(
             fsm=_definition(returns={"receipt": "value.receipt"}),
             ident="waiter",
@@ -1232,11 +1229,10 @@ class TestNoZombieRuns:
             outputs=("receipt",),
         )
         registry = _registry(waiter)
-        workflow = _call_workflow(registry, "waiter")
         with EventLog(tmp_path) as log:
-            context = RunContext(llm_interface=_llm(), event_log=log, registry=registry)
-            result = workflow.run({"subject": "s"}, context=context)
-            assert result.status is not Status.OK  # the step took its error route
+            context = RunContext(llm_interface=_llm(), event_log=log).derive(parent="w")
+            result = registry.get("waiter").run({"topic": "s"}, context=context)
+            assert result.status is not Status.RUNNING
             marks = [run_marks(log.read(cid)) for cid in log.conversation_ids()]
             assert [m for m in marks if m[0] is not None and m[1] is None] == []
         with EventLog(tmp_path) as log:
@@ -1245,32 +1241,35 @@ class TestNoZombieRuns:
             assert runner.publish("paid", {"receipt": "R"}) == {}
             runner.close()
 
-    async def test_a_stopped_workflow_run_is_not_indexed_and_holds_no_slot(
+    async def test_a_stopped_run_the_log_holds_nothing_of_is_not_indexed(
         self, tmp_path
     ):
-        """Review P3 (D-051): a ``workflow`` run that a budget stops returns ``aborted`` with its
-        instance id as a handle, but no run of the log holds it. Kills: an index that takes every
-        ``aborted`` result with a handle (a zombie entry that held the only ``max_live`` slot, made
+        """Review P3 (D-051): a run that kept no continuation may return ``aborted`` with a
+        handle, and no run of the log holds it. Kills: an index that takes every ``aborted``
+        result with a handle (a zombie entry that held the only ``max_live`` slot, made
         ``resume`` raise and never left)."""
-        import fsm_llm.workflows.executable  # noqa: F401  (registers the workflow kind)
-        from tests.test_fsm_llm_workflows.test_workflow_executable import (
-            _chain,
-            _document,
-        )
+        from fsm_llm.core.results import RunResult
+        from fsm_llm.engine.executables import Runner
+
+        class _Stopped(_Probe):
+            async def execute(self, inputs, objects, context, identity):
+                return RunResult(
+                    status=Status.ABORTED,
+                    reason=Reason.BUDGET_SPENT,
+                    handle="no-such-run",
+                    identity=identity,
+                )
 
         registry = ExecutableRegistry()
-        registry.add_document(_document(_chain(5), ident="wf"))
+        registry.register(_Stopped(contract=Contract()))
         with EventLog(tmp_path) as log:
-            context = RunContext(llm_interface=_llm(), event_log=log, max_steps=2)
-            from fsm_llm.engine.executables import Runner
-
+            context = RunContext(llm_interface=_llm(), event_log=log)
             runner = Runner(registry, context=context, max_live=1)
-            first = await runner.astart("wf")
+            first = await runner.astart("probe")
             assert (first.status, first.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
             assert first.handle and runner.list_waiting() == {}
-            again = await runner.astart(
-                "wf"
-            )  # not refused by the cap: nothing holds the slot
+            # not refused by the cap: nothing holds the slot
+            again = await runner.astart("probe")
             assert again.reason is Reason.BUDGET_SPENT
             runner.close()
 

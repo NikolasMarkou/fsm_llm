@@ -159,9 +159,9 @@ class TestAPatternDocumentParses:
         envelope = _envelope()
 
         assert ex.adapter_label(envelope) == "pattern"
-        assert list(envelope.graph.variants) == ["first", "second"]
-        assert envelope.graph.agent is None
-        assert envelope.graph.agent_block == ep.AgentBlock()
+        assert list(envelope.body.variants) == ["first", "second"]
+        assert envelope.body.agent is None
+        assert envelope.body.agent_block == ep.AgentBlock()
 
     def test_exactly_one_of_fsm_and_extends(self):
         both = _body(extends="react")
@@ -982,7 +982,7 @@ class TestTheRunBlock:
         }
         envelope = _envelope(body=_body(agent=run))
 
-        assert envelope.graph.agent_block.step_budget == 40
+        assert envelope.body.agent_block.step_budget == 40
 
     def test_an_agent_block_has_no_hooks_field(self):
         problem = _only_problem(

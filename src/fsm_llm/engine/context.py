@@ -3,10 +3,9 @@
 A ``RunContext`` is one frozen value that a runner takes for a run: which model to call, where
 to log, how long to run, how to stop it, which host objects a code-backed pattern may use, and
 which run asked. Runners that take it: the FSM-body and code-backed executables of
-``fsm_llm.engine.executables``, ``Agent(context=)`` (``SwarmAgent`` takes none), ``reasoning.solve(context=)``,
-``WorkflowEngine(context=)`` with the workflow adapter, and ``API(context=)``, which reads it by
-attribute only (it imports nothing of this module). Not under a context: ``ConversationStep``,
-the ``run_procedure`` tool and the monitor jobs.
+``fsm_llm.engine.executables``, ``Agent(context=)`` (``SwarmAgent`` takes none), ``reasoning.solve(context=)``
+and ``API(context=)``, which reads it by attribute only (it imports nothing of this module). Not
+under a context: the ``run_procedure`` tool and the monitor jobs.
 
 Interface contract:
 
@@ -18,8 +17,7 @@ Interface contract:
   ``API(event_log=)`` takes (an ``EventLog`` or a path). ``max_steps`` and ``max_seconds`` are
   the limits of ONE run (``None`` means no limit), validated by the engine's own rule
   (``check_turn_limits``): an ``int`` of at least 1 and a number above 0, never a ``bool``.
-  ``callables`` is an optional ``NameRegistry`` holding the host objects of code-backed patterns
-  and workflow callables. ``parent`` is the reference (a conversation or instance id) of the run
+  ``callables`` is an optional ``NameRegistry`` holding the host objects of code-backed patterns. ``parent`` is the reference (a conversation or instance id) of the run
   that asked, or ``None``. ``registry`` is the ``TargetResolver`` (``engine.kinds.targets``: an
   ``ExecutableRegistry`` is one) that the ``API`` of a run is given as ``targets=``, so a body
   holding a ``call`` state resolves its target; ``None`` gives that ``API`` no resolver.
@@ -54,8 +52,7 @@ Interface contract:
   context. ``charge()`` counts one step or raises ``RunBudgetExceededError`` (the next after
   ``max_steps``, or once ``max_seconds`` passed since the FIRST charge, never since
   construction), ``spent()`` names the budget that forbids the next charge or ``None``,
-  ``steps_taken`` counts, ``last_refusal`` is the error of the latest REFUSED charge (``None``
-  before one). The unit is the loop step of the runner that charges it. A leaf lock guards the
+  ``steps_taken`` counts. The unit is the loop step of the runner that charges it. A leaf lock guards the
   arithmetic only; it is not the engine's ``TurnBudget``.
 - ``step_hook()`` returns a fresh ``before_step`` callable for ONE run: it raises
   ``RunCancelledError`` when the token is set, BEFORE it charges the ledger, and charges once per
@@ -67,9 +64,7 @@ Interface contract:
   stop (no error: when the ledger is spent now), else ``{}``, never by error text.
   ``adopt_into(kwargs)`` fills ``llm_interface`` and ``event_log`` of an API-keyword dict from
   the context where the caller set none (the agent and the reasoning engine adopt a context
-  through it; an explicit keyword wins). ``last_refusal()`` is the ledger's (``None`` with no
-  ledger): a changed object across a run means a charge was REFUSED meanwhile, which a spent
-  ledger alone does not (on a shared ledger it may be another runner's).
+  through it; an explicit keyword wins).
 - ``CancelToken``: one thread-safe, set-once request. ``cancel()``, ``cancelled``,
   ``raise_if_cancelled()`` (raises ``RunCancelledError``, an ``FSMError``). A token is checked
   BETWEEN steps (``step_hook`` is what every runner above runs before each step); it never
@@ -145,7 +140,7 @@ class CancelToken:
 
 # DECISION plan-2026-11-26T022222-7efd5cb4/D-004
 # The shared run budget is ONE run-level ledger, a DECLARED field of `RunContext` carried by
-# reference through `dataclasses.replace` (`derive` and `ExecutableStep` rebuild the context), charged
+# reference through `dataclasses.replace` (`derive` rebuilds the context), charged
 # once per distinct step number by the hook of `step_hook`, under ONE leaf lock. Do NOT set it in
 # `__post_init__` (the second `replace` loses it), keep it in context data, a handler, a snapshot
 # or the engine's `_turn_budgets` (5a6a1f80 D-010), read it from the log, start its clock at
@@ -168,7 +163,6 @@ class RunBudget:
         self.max_seconds = max_seconds
         self._lock = threading.Lock()
         self._record: TurnBudget | None = None
-        self.last_refusal: LedgerRefusal | None = None
 
     @property
     def steps_taken(self) -> int:
@@ -190,7 +184,6 @@ class RunBudget:
             except RunBudgetExceededError as refused:
                 error = LedgerRefusal(refused.budget, refused.limit, refused.steps_done)
                 error.ledger = self
-                self.last_refusal = error
                 raise error from None
 
 
@@ -305,10 +298,6 @@ class RunContext:
     def budget_spent(self) -> Literal["steps", "seconds"] | None:
         """The shared budget that is spent (a fact for a caller after a catch), or ``None``."""
         return self.budget.spent() if self.budget is not None else None
-
-    def last_refusal(self) -> LedgerRefusal | None:
-        """The shared ledger's latest refused charge, or ``None``."""
-        return self.budget.last_refusal if self.budget is not None else None
 
     def stopped_by_ledger(self, error: BaseException | None) -> LedgerRefusal | None:
         """THIS ledger's own refusal that is *error* or one of its causes (never read from ``budget_spent()``)."""

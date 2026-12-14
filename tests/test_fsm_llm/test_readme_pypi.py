@@ -153,12 +153,12 @@ class TestTheRealReadme:
         chosen = [
             b
             for i, b in _blocks(readme)
-            if i == "python" and ("HandlerTiming" in b or "WorkflowEngine" in b)
+            if i == "python" and ("HandlerTiming" in b or "Workflow(" in b)
         ]
         assert len(chosen) == 2
         for body in chosen:
             exec(compile(body, "README.md", "exec"), {"__name__": "__readme__"})
-        assert capsys.readouterr().out.splitlines() == ["WorkflowStatus.COMPLETED"]
+        assert capsys.readouterr().out.splitlines() == ["ok review"]
 
     def test_pyproject_still_publishes_the_readme(self):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
@@ -234,13 +234,16 @@ class TestTheReadmeNamesAreTrue:
         known = readme.replace(old, old + " (`analytical`, `hybrid`)", 1)
         assert _unknown_strategies(known) == set()
 
-    def test_every_workflow_step_factory_the_readme_names_exists(self, readme):
-        import fsm_llm.workflows as workflows
+    def test_every_builder_method_the_readme_names_exists(self, readme):
+        from fsm_llm.workflows import Workflow
 
-        named = set(re.findall(r"`([a-z_]+_step)`", readme))
-        assert named, "the README names no step factory"
+        (line,) = [
+            x for x in readme.splitlines() if x.startswith("- **`fsm_llm.workflows`**")
+        ]
+        named = re.findall(r"`([a-z_]+)`", line.split("Python functions (", 1)[1])
+        assert named, "the README names no builder method"
         for name in named:
-            assert callable(getattr(workflows, name, None)), name
+            assert callable(getattr(Workflow, name, None)), name
 
     def test_every_example_category_is_in_the_readme_table(self, readme):
         categories = [

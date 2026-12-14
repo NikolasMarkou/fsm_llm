@@ -1,8 +1,8 @@
 """``source`` on ``turn/start`` (plan 3f4530d3 step 7, roadmap row 1.17, decision D-012).
 
 Every row drives PRODUCT code with a real ``EventLog``: a plain ``API.converse`` (``user``), the
-scripted user of ``fsm_llm.testing`` and the eval case runner (``simulator``), the monitor send
-route (``remote_client``) and a workflow ``ConversationStep`` (``run``). The rows pin: the four
+scripted user of ``fsm_llm.testing`` and the eval case runner (``simulator``) and the monitor send
+route (``remote_client``); ``run`` is set by the scope. The rows pin: the four
 values are distinct in the log, a message-free ``advance`` writes none, the scope resets (a plain turn after a simulated one is ``user``, also after an error),
 and the source is RECORD ONLY: its one reader is the event writer and no approval path reads it.
 """
@@ -10,7 +10,6 @@ and the source is RECORD ONLY: its one reader is the event writer and no approva
 from __future__ import annotations
 
 import ast
-import asyncio
 import copy
 from pathlib import Path
 from typing import Any
@@ -32,7 +31,6 @@ from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.runtime import EventLog
 from fsm_llm.testing import ScriptedLLM, ScriptedUser
 from fsm_llm.tools import ToolCall
-from fsm_llm.workflows.steps import ConversationStep
 from tests.test_fsm_llm.support import _state
 
 _SRC = Path(fsm_llm.__file__).parent
@@ -156,19 +154,6 @@ class TestEachCallerWritesItsSource:
         cid, _ = mgr.start_conversation(inst.instance_id)
         mgr.send_message(inst.instance_id, cid, "hello")
         assert _sources(inject, cid) == ["remote_client"]
-
-    def test_a_workflow_conversation_step_is_run(self, inject: EventLog) -> None:
-        step = ConversationStep(
-            step_id="c",
-            name="C",
-            fsm_definition=copy.deepcopy(_CHAT),
-            success_step_id="next",
-            error_step_id="err",
-            auto_messages=["hello"],
-        )
-        result = asyncio.run(step.execute({}))
-        assert result.success
-        assert _all_sources(inject) == ["run"]
 
     def test_the_four_values_are_distinct_in_one_log(
         self, inject: EventLog, monkeypatch: pytest.MonkeyPatch

@@ -26,7 +26,6 @@ from fsm_llm.core.fsm_library import list_fsms, load_fsm, save_fsm
 from fsm_llm.core.verify.check import check_executable, check_fsm
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import adapter_problems
 
 from ..definitions import (
     EndConversationRequest,
@@ -194,11 +193,7 @@ def _listing(root: Path) -> dict[str, Any]:
             _with_editable(
                 root, row, _DESIGN_KINDS.get(row.get("kind", "")), registry, roles
             )
-            for row in list_executables(
-                root,
-                bases=bases_lookup(registry),
-                adapter=adapter_problems,
-            )
+            for row in list_executables(root, bases=bases_lookup(registry))
         ],
     }
 
@@ -233,7 +228,6 @@ def _read_saved(root: Path, name: str, kind: str | None) -> dict[str, Any]:
         saved.kind,
         saved.document,
         registry=registry,
-        adapter=adapter_problems,
         roles=roles,
     )
     read = decompile(saved.kind, saved.document, registry=registry, roles=roles)
@@ -279,9 +273,8 @@ async def api_library_get(name: str, kind: str | None = None) -> dict[str, Any]:
 # a path from the body, do NOT save at origin `operator`, and do NOT let the request `kind` stand
 # for the document's own (`_save_executable` refuses a document of another envelope kind).
 def _policy(registry: ExecutableRegistry, kind: str) -> dict[str, Any]:
-    """``allow`` and ``bases`` of a model's document of *kind* (and the adapter
-    check), all from the server's own registry: the operator's allow-list, never a request
-    field.
+    """``allow`` and ``bases`` of a model's document of *kind*, both from the server's own
+    registry: the operator's allow-list, never a request field.
     """
     targets = (
         workflow_targets(registry) if kind == "workflow" else agent_bases(registry)
@@ -289,7 +282,6 @@ def _policy(registry: ExecutableRegistry, kind: str) -> dict[str, Any]:
     return {
         "allow": {"executables": [t.id for t in targets], "callables": [], "tools": []},
         "bases": bases_lookup(registry),
-        "adapter": adapter_problems,
     }
 
 

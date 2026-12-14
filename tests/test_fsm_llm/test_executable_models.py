@@ -219,19 +219,6 @@ class TestPerKindRefusals:
         data["body"]["strategy"] = {"solution_key": "answer"}
         assert ex.adapter_label(parse_executable(data)) == "strategy"
 
-    def test_the_steps_make_a_workflow_and_two_bodies_at_once_are_refused(self):
-        # a document never loads as another shape's body: the fsm beside the steps is refused
-        steps = {"a": {"type": "AutoStep", "step_id": "a", "next_step_id": ""}}
-        document = _doc()
-        document["body"] = {"initial_step_id": "a", "steps": steps}
-        envelope = parse_executable(document)
-
-        assert isinstance(envelope, ex.ExecutableEnvelope)
-        assert ex.adapter_label(envelope) == "workflow"
-        assert envelope.body.steps == steps
-        document["body"]["fsm"] = _fsm()
-        assert any(line.startswith("body.fsm:") for line in _refused(document).problems)
-
     def test_a_kind_key_an_unknown_key_and_a_wrong_schema_are_refused(self):
         assert _refused(_doc(kind="fsm")).problems[0].startswith("kind: Extra")
         _refused(_doc(surprise=1))
@@ -414,7 +401,6 @@ class TestTheIdentityIsPlatformIndependent:
             for model in (
                 ex.ExecutableEnvelope,
                 ex.GraphBody,
-                ex.WorkflowBody,
                 ex.Contract,
                 ex.Requires,
                 ex.StrategyDecl,
@@ -423,14 +409,13 @@ class TestTheIdentityIsPlatformIndependent:
             if "Any" in repr(field.annotation)
         }
 
-        # `identity_of` excludes `metadata`, `fsm`, `variants` and `steps` from pydantic's
+        # `identity_of` excludes `metadata`, `fsm` and `variants` from pydantic's
         # dump; `options` it dumps (a loaded pattern's options are checked against its schema)
         assert free == {
             "ExecutableEnvelope.metadata",
             "GraphBody.fsm",
             "GraphBody.options",
             "GraphBody.variants",
-            "WorkflowBody.steps",
         }
 
 
@@ -802,13 +787,10 @@ class TestTheShippedSchema:
             encoding="utf-8"
         )
 
-    def test_it_has_the_two_body_shapes_no_kind_and_no_identity(self):
+    def test_it_has_one_body_shape_no_kind_and_no_identity(self):
         schema = ex.executable_json_schema()
 
-        assert {b["$ref"] for b in schema["properties"]["body"]["oneOf"]} == {
-            "#/$defs/GraphBody",
-            "#/$defs/WorkflowBody",
-        }
+        assert schema["properties"]["body"] == {"$ref": "#/$defs/GraphBody"}
         assert "schema" in schema["properties"]
         for name in ("schema_", "identity", "kind"):
             assert name not in schema["properties"]

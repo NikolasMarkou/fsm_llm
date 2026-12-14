@@ -258,7 +258,7 @@ def _require_role_targets(
 ) -> None:
     """Refuse a role on a ``call`` state one of whose declared targets resolves to anything.
 
-    No call target serves a role, so a frame, a pattern and a workflow target under a role are
+    No call target serves a role, so a frame and a pattern target under a role are
     all refused (``missing="role_target"``). A target that resolves to nothing is not judged (the
     call ends ``failed/unknown_target`` at run time).
     """
@@ -311,7 +311,7 @@ def _require_roles(
     ``core.verify.roles.catalog_findings`` over ``roles.facts()``, the SAME rules ``check_fsm``
     reports, first in table order (``connection``, ``tool``, ``approval``, ``approval_for_tool``);
     (4) a state of a kind that resolves a target, wearing a role, one of whose declared
-    targets resolves as a frame, a ``pattern`` or a ``workflow`` (``missing="role_target"``): no
+    targets resolves as a frame or a ``pattern`` (``missing="role_target"``): no
     call target serves a role. A persona-only role needs no catalog. A target that resolves
     to nothing is not judged (the call ends ``failed/unknown_target`` at run time). Called
     beside ``_require_target_resolver`` at its four sites (construction, ``push_fsm``, the frames

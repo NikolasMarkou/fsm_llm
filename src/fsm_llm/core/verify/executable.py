@@ -11,10 +11,6 @@ built-in is never refused by such a finding), ``[names]`` (V3: the llm tool name
 the injected resolver) and ``[model]`` (V7, only for ``origin="model"``). V6 (strict mode)
 is not built.
 
-A ``workflow`` document has rules of its own, read from the BODY
-(``core.verify.executable_workflow``; there V5 is an error); its V2 runs in the workflows
-adapter.
-
 A ``pattern`` document takes the sequence over INSTANCES
 (``core.verify.executable_pattern``): V2 checks the default instance and, when it has
 variants, the one with every variant applied; V4 also refuses a ``{{name}}`` that is not a
@@ -88,7 +84,6 @@ from fsm_llm.core.definitions.executable import (
     PROBLEM_LINE_CHARS,
     ExecutableDocumentError,
     ExecutableEnvelope,
-    WorkflowBody,
     adapter_label,
     is_envelope_1x,
     parse_executable,
@@ -110,8 +105,6 @@ from .executable_pattern import (
     template_problems,
 )
 from .executable_pattern import model_problems as pattern_model_problems
-from .executable_workflow import model_problems as workflow_model_problems
-from .executable_workflow import workflow_findings
 from .flow import analyze_data_flow, analyze_liveness
 from .result import FSMValidationResult
 from .validator import FSMValidator
@@ -201,18 +194,8 @@ def load_executable(
         for line in error.problems:
             note("schema", "error", line)
         return finish(None)
-    if isinstance(envelope.body, WorkflowBody):
-        # a workflow has no `body.fsm`: its own rules, read from the steps (D-006)
-        for tag, severity, text in workflow_findings(envelope, resolver):
-            note(tag, severity, text)
-        for line in (
-            workflow_model_problems(envelope, allow) if origin == "model" else ()
-        ):
-            note("model", "error", line)
-        return finish(envelope)
-
     written = envelope
-    if (base := envelope.graph.extends) is not None:
+    if (base := envelope.body.extends) is not None:
         try:  # a preset (D-033): everything below sees the flat envelope
             if bases is None and base_unavailable:
                 note(
@@ -238,7 +221,7 @@ def load_executable(
 
     # V4, the values: fill the declared variables before the body is checked
     declared = set(envelope.variables)
-    template: dict[str, Any] | None = envelope.graph.fsm
+    template: dict[str, Any] | None = envelope.body.fsm
     fsm = template
     buildable = True
     if variables is None:
@@ -297,7 +280,7 @@ def load_executable(
 
     # V4, the text: no caller input renders into instruction or persona text
     leaves, keys = scan_placeholders(
-        template if pattern is None else [template, pattern.graph.variants]
+        template if pattern is None else [template, pattern.body.variants]
     )
     contract = envelope.contract
     arguments = (
@@ -332,9 +315,9 @@ def load_executable(
             f"{_placeholder(name)} sits in a key and is left alone (text values only)",
         )
     if pattern is not None:
-        for line in hole_text_problems(pattern.graph):
+        for line in hole_text_problems(pattern.body):
             note("inputs", "error", line)
-        for line in template_problems(pattern.graph):
+        for line in template_problems(pattern.body):
             note("body", "error", line)
 
     # V5: warnings only

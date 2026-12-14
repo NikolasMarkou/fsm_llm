@@ -444,7 +444,7 @@ def position_tool() -> ToolDefinition:
 
 def applies_position_tool(envelope: ExecutableEnvelope) -> bool:
     """Whether a run of this file gets ``debate_position`` (see the module text)."""
-    body: Any = envelope.graph.fsm
+    body: Any = envelope.body.fsm
     return envelope.requires.tools == "none" and any(
         isinstance(state, Mapping)
         and isinstance(call := state.get("call"), Mapping)

@@ -412,7 +412,7 @@ class TestExtends:
     ):
         envelope, _ = _load(_preset("mine"))
 
-        assert envelope.graph.agent == pf.load_envelope("react").graph.agent
+        assert envelope.body.agent == pf.load_envelope("react").body.agent
         agent = Agent(envelope, runs._tools(), llm_interface=runs.ScriptedModel())
         assert agent.envelope is envelope
         assert (

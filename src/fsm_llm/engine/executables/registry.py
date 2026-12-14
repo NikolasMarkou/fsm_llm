@@ -65,7 +65,7 @@ Interface contract:
   (``ResolvedTarget.returns``); ``None`` for a miss, a body that does not instantiate, a
   code-backed kind (``pattern``). Never raises for a miss, never loads a module by the id and keeps no
   instance.
-- ``non_frame_kind(target_id) -> str | None``: ``"pattern"`` or ``"workflow"`` when the id names
+- ``non_frame_kind(target_id) -> str | None``: ``"pattern"`` when the id names
   such an executable (never a frame, and a ``call`` state cannot run it), else ``None``; the call
   executor names it in the ``push_failed`` refusal of a call to it. Never raises for a miss.
 - ``mount_tools(tools) -> ToolMount`` and ``resolve_primitive(target_id, *, conversation_id=None)
@@ -135,9 +135,7 @@ from .reading import (
 )
 from .resolution import ResolutionMixin
 
-if (
-    TYPE_CHECKING
-):  # lazy at run time: the pinned module set of `import fsm_llm.workflows.executable`
+if TYPE_CHECKING:  # lazy at run time: the module set a registry import loads is pinned
     from .primitives import ToolMount
 
 # `MAX_DOCUMENT_BYTES` is defined in `reading` (the file reader needs it) and stays importable here.

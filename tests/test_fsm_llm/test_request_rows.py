@@ -14,7 +14,6 @@ import pytest
 
 from tests.conftest import block_network
 from tests.test_fsm_llm import request_rows_corpus as corpus
-from tests.test_fsm_llm.request_rows_workflows import NO_MODEL
 
 _ROWS = sorted(corpus.rows())
 
@@ -44,7 +43,7 @@ def test_the_golden_row_is_not_empty(name: str) -> None:
     """A row that records a refusal or asks the model nothing would pin nothing."""
     row = _golden()[name]
     assert "error" not in row
-    assert bool(row["requests"]) is (name not in NO_MODEL)
+    assert row["requests"]
 
 
 def test_each_run_reached_its_end() -> None:
@@ -54,10 +53,5 @@ def test_each_run_reached_its_end() -> None:
     assert golden["synthesis/one_repair_round"]["result"]["rounds"] == 2
     for name in ("meta/workflow", "meta/agent"):
         assert golden[name]["result"]["is_valid"] is True
-    for name in ("solve/default", "solve/preferred", "workflow/executable"):
+    for name in ("solve/default", "solve/preferred"):
         assert golden[name]["result"]["status"] == "ok"
-    for name, row in golden.items():
-        if name.startswith("workflow/") and name != "workflow/executable":
-            assert row["result"]["status"] == "completed", name
-    talk = golden["workflow/conversation"]["result"]["context"]
-    assert talk["conversation_talk_ended"] is True

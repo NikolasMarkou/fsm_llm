@@ -105,7 +105,7 @@ def build_instances(
     *variables* ``None`` leaves each declared ``{{name}}`` as its own text (the body is checked
     as written); a mapping fills them (the caller has already refused a bad one).
     """
-    body = envelope.graph
+    body = envelope.body
     values = (
         dict(variables)
         if variables is not None

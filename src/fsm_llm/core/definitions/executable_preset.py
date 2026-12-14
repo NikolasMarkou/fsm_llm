@@ -74,7 +74,7 @@ def _overlay(base: dict[str, Any], top: ExecutableEnvelope) -> dict[str, Any]:
         key: _merged(base["requires"][key], full["requires"][key])
         for key in ("callables", "executables")
     }
-    requires["executables"] = _merged(requires["executables"], [top.graph.extends])
+    requires["executables"] = _merged(requires["executables"], [top.body.extends])
     requires["tools"] = written.get("requires", {}).get(
         "tools", base["requires"]["tools"]
     )
@@ -102,7 +102,7 @@ def _overlay(base: dict[str, Any], top: ExecutableEnvelope) -> dict[str, Any]:
 def resolve_extends(preset: ExecutableEnvelope, lookup: BaseLookup) -> dict[str, Any]:
     """The flat document of *preset*, its chain read through *lookup* (see the module text)."""
     chain = [preset]
-    while (name := chain[-1].graph.extends) is not None:
+    while (name := chain[-1].body.extends) is not None:
         path = " -> ".join(_shown(c.id) for c in chain)
         if any(c.id == name for c in chain):
             raise PresetError(f"extends cycle: {path} -> {_shown(name)}")

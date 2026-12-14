@@ -404,10 +404,10 @@ class TestPhase2Exports:
         assert hasattr(m, "RemoteAgentTool")
 
     def test_workflows_exports(self):
-        """DependencyResolver is importable from fsm_llm.workflows."""
-        from fsm_llm.workflows import DependencyResolver
+        """The builder is importable from fsm_llm.workflows."""
+        from fsm_llm.workflows import Workflow
 
-        assert DependencyResolver is not None
+        assert Workflow is not None
 
     def test_monitor_exports(self):
         """OTELExporter is importable from fsm_llm.monitor."""

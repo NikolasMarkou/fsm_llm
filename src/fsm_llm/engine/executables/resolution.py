@@ -20,17 +20,17 @@ from fsm_llm.logging import logger
 from .aliases import AliasSpec, is_template_identity, make_alias, pick_route
 from .protocol import Executable, ExecutableNotFoundError
 
-if TYPE_CHECKING:  # lazy at run time: the module set `import fsm_llm.workflows.executable` loads is pinned
+if TYPE_CHECKING:  # lazy at run time: the module set a registry import loads is pinned
     from .primitives import ToolMount
 
 __all__ = ["Resolution", "ResolutionMixin"]
 
 #: The code-backed kinds a ``call`` names and refuses (``non_frame_kind``): delegated mode, which
 #: ran them off the turn, was removed (plan 984b4c50 D-003).
-_REFUSED_CALL_KINDS = ("pattern", "workflow")
+_REFUSED_CALL_KINDS = ("pattern",)
 #: The kinds that are never a frame: their code and per-run objects would not run. A
 #: mounted tool (``primitive``) has no body at all: it is applied in place (plan 31d45e86).
-_NEVER_A_FRAME_KINDS = ("pattern", "workflow", "primitive")
+_NEVER_A_FRAME_KINDS = ("pattern", "primitive")
 
 
 def _program_target(
@@ -131,10 +131,10 @@ class ResolutionMixin:
         )
 
     def non_frame_kind(self, target_id: str) -> str | None:
-        """``"pattern"`` or ``"workflow"`` when *target_id* names such an executable, else ``None``.
+        """``"pattern"`` when *target_id* names such an executable, else ``None``.
 
-        The kind a ``call`` state is refused for (``failed/push_failed``): neither is a frame, and
-        nothing runs them from a call state. Never raises; an unknown id and a body kind answer
+        The kind a ``call`` state is refused for (``failed/push_failed``): it is no frame, and
+        nothing runs it from a call state. Never raises; an unknown id and a body kind answer
         ``None``."""
         try:
             kind = getattr(self.get(target_id), "kind", None)

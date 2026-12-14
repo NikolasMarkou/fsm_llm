@@ -428,11 +428,6 @@ EXECUTABLE_TRIGGERS: dict[str, tuple[str, Callable[[], Any], dict[str, Any]]] = 
         {},
     ),
     "body": ("agent", _agent_names, {}),
-    "structure": (
-        "workflow",
-        _workflow,
-        {"adapter": lambda envelope: ["the step 'x' is broken"]},
-    ),
 }
 # Codes a document alone cannot produce through the real checker, so the finding is built directly:
 # the two return-key codes need `return_keys=`, which `check_fsm` never passes (the synthesis gate

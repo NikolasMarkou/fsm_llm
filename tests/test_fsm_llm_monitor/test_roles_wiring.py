@@ -291,7 +291,7 @@ _CALM = {
 _PINNED_CALL_TEXT = (
     "this FSM has a 'call' state ('work'), which the monitor cannot run: a call hands the "
     "chat to the child and the next messages drive it, and a strategy is built for a run "
-    "loop, not a chat; run the target with fsm-llm-run or as a workflow step"
+    "loop, not a chat; run the target with fsm-llm-run"
 )
 
 

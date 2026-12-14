@@ -636,7 +636,7 @@ _TAG_LINE = re.compile(r"\[(\w+)\] (.*)", re.DOTALL)
 def _catalog_body_findings(
     envelope: Any, facts: Any, rules: Callable[[Any, Any], list[CheckFinding]]
 ) -> list[CheckFinding]:
-    """The catalog rules over the FSM body of a loaded envelope: ``[]`` for a workflow, a body
+    """The catalog rules over the FSM body of a loaded envelope: ``[]`` for a body
     that is not a mapping and a body (a pattern template) that does not load as an FSM."""
     body = getattr(getattr(envelope, "body", None), "fsm", None)
     if not isinstance(body, dict) or not body.get("roles"):
@@ -650,11 +650,8 @@ def _catalog_body_findings(
 
 # DECISION plan-2026-11-28T175224-276ef57a/D-037
 # One check for a model's document (a save, `fsm-llm-meta`, the repair loop) and for a saved file
-# (the library list): `load_executable` as a `CheckReport`, plus V2 of a kind whose structure only
-# its adapter can build, INJECTED as `adapter=` (core cannot import `workflows`: the entry points
-# pass `engine.executables.namespaces.adapter_problems`, D-078), so `valid` means "the registry
-# loads it". Do NOT add a second validity rule beside this one, do NOT import an adapter here, and
-# do NOT drop `adapter=` at a save or a list (a document the registry refuses was listed valid).
+# (the library list): `load_executable` as a `CheckReport`, so `valid` means "the registry loads
+# it". Do NOT add a second validity rule beside this one.
 def check_executable(
     doc: Any,
     *,
@@ -662,7 +659,6 @@ def check_executable(
     bases: Any = None,
     resolver: Callable[[str, str], bool] | None = None,
     origin: str = "model",
-    adapter: Callable[[Any], Iterable[str]] | None = None,
     catalog: Any = None,
 ) -> CheckReport:
     """``load_executable`` as one ``CheckReport`` (callers: ``core.executable_library``, the repair loop).
@@ -670,15 +666,12 @@ def check_executable(
     ``allow``, ``bases``, ``resolver`` and ``origin`` are its arguments (``origin="model"`` applies
     V7; a preset needs ``bases``). One finding per verdict line: ``code`` is the load
     step (``schema``, ``body``, ``variables``, ``inputs``, ``contract``, ``names``, ``model``),
-    ``state`` is ``""``; ``repair_text`` is the text ``check_fsm`` gives. ``adapter`` is V2 of a
-    kind whose structure only its adapter builds (a workflow's step classes; core cannot import
-    them): ``adapter(envelope)`` gives the lines the registry would refuse the loaded envelope with,
-    each one a ``structure`` error, so ``is_valid`` is "the registry loads it". ``catalog`` is the
+    ``state`` is ``""``; ``repair_text`` is the text ``check_fsm`` gives. ``catalog`` is the
     one of ``check_fsm`` (``None`` changes nothing): given one, an envelope whose FSM body loads
     and declares ``roles`` also gets the role catalog rules of ``roles.py`` over that body, each
     finding with its own code (``role-...``) and ``state``. The ``unused-role`` rule is not run
     here, as no other rule of ``check_fsm`` is. A pattern body that is a template (it does not
-    load as an FSM) and a workflow have no roles to judge. Never raises for a bad document, but a
+    load as an FSM) has no roles to judge. Never raises for a bad document, but a
     MALFORMED ``catalog`` (a host bug) raises ``ValueError`` first; lazy: the load sequence is
     imported inside the call.
     """
@@ -703,9 +696,4 @@ def check_executable(
             )
     if facts is not None and envelope is not None and not result.errors:
         found += _catalog_body_findings(envelope, facts, catalog_findings)
-    if adapter is not None and envelope is not None and not result.errors:
-        found += [
-            CheckFinding("error", "structure", "", str(line)[:300])
-            for line in adapter(envelope)
-        ]
     return CheckReport(result.fsm_name, tuple(found), tuple(result.info))

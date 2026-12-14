@@ -326,7 +326,7 @@ class TestTheGate:
 
                 assert result.success and len(gate.seen) == n
                 assert model.counts["chain_step_result"] == n
-                assert load_envelope("prompt_chain").graph.agent_block.step_budget == 2
+                assert load_envelope("prompt_chain").body.agent_block.step_budget == 2
                 # three core steps per gated chain step (the step, then the gate decides and leaves)
                 assert (
                     _agent([_step(i) for i in range(n)])._step_ceiling(3 * n) >= 3 * n

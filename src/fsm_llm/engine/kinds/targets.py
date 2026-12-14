@@ -48,7 +48,7 @@ Primitive targets (a tool of a ``ToolRegistry``) are a SEPARATE answer, not a se
 
 Refused targets:
 
-- A code-backed ``pattern`` or ``workflow`` has no FSM body to push, so a ``call`` state naming
+- A code-backed ``pattern`` has no FSM body to push, so a ``call`` state naming
   one ends ``failed/push_failed``. Run it through ``Executable.run``, ``fsm-llm-run`` or the
   agents. ``non_frame_kind(resolver, target_id)`` names such a kind.
 - ``RoleBinding(name, role)`` and ``role_binding(state, table)``: the role a ``call`` state
@@ -160,7 +160,7 @@ def is_primitive_resolver(obj: object) -> TypeGuard[PrimitiveResolver]:
 
 
 def non_frame_kind(resolver: object, target_id: str) -> str | None:
-    """The kind (``"pattern"`` or ``"workflow"``) of an executable *resolver* knows under
+    """The kind (``"pattern"``) of an executable *resolver* knows under
     *target_id* that is never a frame, else ``None``.
 
     Contract: reads ``non_frame_kind`` off the CLASS of *resolver* (a mock, a ``__getattr__``

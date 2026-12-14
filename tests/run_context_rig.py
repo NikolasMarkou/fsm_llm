@@ -1,10 +1,10 @@
 """The shared rig of the RunContext adoption plan (plan 7efd5cb4, roadmap row 1.14).
 
-Three packages need the same doubles (agents, the reasoning engine, the workflow engine), so they
+Two packages need the same doubles (agents, the reasoning engine), so they
 live here once: a capturing model double, an ``EventLog`` object over a temp directory, a spy on the
 one run loop body (``fsm_llm.engine.api.run._run_rounds``, so every ``run_until_terminal*`` of every
 runner is seen once), and a stand-in clock. ``collect_sections(work_dir)`` runs the parity matrix
-(PG-agent, PG-reasoning, PG-workflow, PG-adapters, PG-api) with NO ``context=`` anywhere and returns plain
+(PG-agent, PG-reasoning, PG-adapters, PG-api) with NO ``context=`` anywhere and returns plain
 JSON data: ``tests/test_fsm_llm/test_run_context_adoption.py`` compares the tree to
 ``tests/fixtures/run_context_parity_golden.json``, which an out-of-repo script wrote by running
 this very function on a ``git archive`` of the plan base 51366ed3 (the golden is the parent's, never
@@ -608,121 +608,6 @@ def reasoning_section(work_dir: Path) -> dict[str, Any]:
     }
 
 
-# ---- PG-workflow ------------------------------------------------------------------------------
-
-
-def _workflows() -> dict[str, Any]:
-    """The three definitions of the matrix: linear, branching, retry (and a longer chain)."""
-    from fsm_llm.workflows import (
-        auto_step,
-        condition_step,
-        create_workflow,
-        retry_step,
-    )
-
-    def chain(workflow_id: str, count: int) -> Any:
-        wf = create_workflow(workflow_id, workflow_id)
-        for i in range(1, count + 1):
-            step = auto_step(
-                f"s{i}",
-                f"s{i}",
-                f"s{i + 1}" if i < count else "",
-                action=lambda ctx, i=i: {f"k{i}": i},
-            )
-            wf.with_initial_step(step) if i == 1 else wf.with_step(step)
-        return wf
-
-    branch = create_workflow("branch", "branch")
-    branch.with_initial_step(
-        condition_step("c", "c", lambda ctx: bool(ctx.get("flag")), "yes", "no")
-    )
-    branch.with_step(auto_step("yes", "yes", "", action=lambda ctx: {"took": "yes"}))
-    branch.with_step(auto_step("no", "no", "", action=lambda ctx: {"took": "no"}))
-
-    attempts: list[int] = []
-
-    def flaky(ctx: dict[str, Any]) -> dict[str, Any]:
-        attempts.append(1)
-        if len(attempts) < 3:
-            raise RuntimeError("flaky step failed")
-        return {"flaky": len(attempts)}
-
-    retry = create_workflow("retry", "retry")
-    retry.with_initial_step(
-        retry_step(
-            "r",
-            "r",
-            auto_step("inner", "inner", "", action=flaky),
-            max_retries=3,
-            backoff_factor=0.0,
-        )
-    )
-    return {
-        "linear": chain("linear", 3),
-        "branch": branch,
-        "retry": retry,
-        "long": chain("long", 5),
-    }
-
-
-async def _run_workflow(
-    definition: Any,
-    context: dict[str, Any],
-    max_steps: int,
-    after_start: Callable[[Any, str], Any] | None = None,
-) -> Any:
-    """Run ``definition`` once and return what it left; ``after_start(engine, instance_id)`` is a
-    coroutine that moves an instance a pausing step left WAITING."""
-    from fsm_llm.workflows import WorkflowEngine
-
-    hooks: list[list[Any]] = []
-
-    def hook(event: str, instance: Any, data: dict[str, Any]) -> None:
-        hooks.append([event, data.get("step_id") or str(data.get("status"))])
-
-    engine = WorkflowEngine(max_steps=max_steps)
-    engine.add_hook(hook)
-    engine.register_workflow(definition)
-    instance_id = await engine.start(definition.workflow_id, context)
-    if after_start is not None:
-        await after_start(engine, instance_id)
-    instance = engine.get_instance(instance_id)
-    return {
-        "status": instance.status,
-        "error": instance.error,
-        "history": [
-            [h.step_id, h.status, h.message, h.error, sorted(h.data)]
-            for h in instance.history
-        ],
-        "hooks": hooks,
-        "context": {k: v for k, v in instance.context.items() if not k.startswith("_")},
-    }
-
-
-def workflow_section(work_dir: Path) -> dict[str, Any]:
-    """PG-workflow: ``WorkflowEngine`` with no context on linear, branching and retry workflows."""
-    work_dir.mkdir(parents=True, exist_ok=True)
-    cases = (
-        ("linear", "linear", {}, 100),
-        ("branch_yes", "branch", {"flag": True}, 100),
-        ("branch_no", "branch", {"flag": False}, 100),
-        ("retry", "retry", {}, 100),
-        ("step_budget", "long", {}, 3),
-    )
-    out: dict[str, Any] = {}
-    for name, workflow_id, context, max_steps in cases:
-        definition = _workflows()[workflow_id]
-        out[name] = record_case(
-            work_dir,
-            name,
-            lambda _log, d=definition, c=context, m=max_steps: {
-                "result": run_async(_run_workflow(d, dict(c), m))
-            },
-            log=False,
-        )
-    return out
-
-
 # ---- PG-adapters ------------------------------------------------------------------------------
 
 
@@ -762,28 +647,6 @@ def _fsm_documents() -> dict[str, dict[str, Any]]:
     return {"short": doc("demo", short), "long": doc("long", long)}
 
 
-def _workflow_document(count: int) -> dict[str, Any]:
-    steps = {
-        f"s{i}": {
-            "type": "AutoStep",
-            "step_id": f"s{i}",
-            "name": f"s{i}",
-            "next_step_id": f"s{i + 1}" if i < count else "",
-        }
-        for i in range(1, count + 1)
-    }
-    return {
-        "schema": "fsm-llm/executable",
-        "schema_version": "2.0",
-        "id": "wf",
-        "name": "wf",
-        "contract": {"inputs": [], "outputs": []},
-        "requires": {"tools": "none", "callables": [], "executables": []},
-        "lifecycle": "draft",
-        "body": {"initial_step_id": "s1", "steps": steps},
-    }
-
-
 def _adapter_case(
     work_dir: Path,
     name: str,
@@ -799,7 +662,7 @@ def _adapter_case(
 
 
 def adapter_section(work_dir: Path) -> dict[str, Any]:
-    """PG-adapters: the four adapters under a ``RunContext`` that holds no ledger."""
+    """PG-adapters: the three adapters under a ``RunContext`` that holds no ledger."""
     from fsm_llm.core.names import NameRegistry
     from fsm_llm.engine.context import RunContext
     from fsm_llm.engine.executables import ExecutableRegistry
@@ -864,16 +727,6 @@ def adapter_section(work_dir: Path) -> dict[str, Any]:
 
         return make
 
-    def workflow(count: int, **limits: Any) -> Callable[[Any], Any]:
-        def make(log: Any) -> tuple[Any, dict[str, Any], Any]:
-            from fsm_llm.core.definitions.executable import parse_executable
-            from fsm_llm.workflows.executable import workflow_adapter
-
-            exe = workflow_adapter(parse_executable(_workflow_document(count)))
-            return exe, {}, RunContext(event_log=log, **limits)
-
-        return make
-
     cases: dict[str, Callable[[Any], Any]] = {
         "fsm_ok": fsm("short"),
         "fsm_budget": fsm("long", max_steps=2),
@@ -885,9 +738,6 @@ def adapter_section(work_dir: Path) -> dict[str, Any]:
         "solve_ok": solve(),
         "solve_budget": solve(max_steps=6),
         "solve_cancelled": cancelled(solve()),
-        "workflow_ok": workflow(3),
-        "workflow_budget": workflow(5, max_steps=2),
-        "workflow_cancelled": cancelled(workflow(3)),
     }
     return {name: _adapter_case(work_dir, name, make) for name, make in cases.items()}
 
@@ -1019,7 +869,6 @@ def collect_sections(work_dir: Path) -> dict[str, dict[str, Any]]:
     return {
         "PG-agent": agent_section(work_dir / "agent"),
         "PG-reasoning": reasoning_section(work_dir / "reasoning"),
-        "PG-workflow": workflow_section(work_dir / "workflow"),
         "PG-adapters": adapter_section(work_dir / "adapters"),
         "PG-api": api_section(work_dir / "api"),
     }

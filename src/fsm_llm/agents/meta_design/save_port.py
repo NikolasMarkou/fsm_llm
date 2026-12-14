@@ -3,7 +3,7 @@
 A session never writes an artifact by itself and no model has a path: ``DesignSession.save`` hands
 the current draft to one injected ``SavePort``. The default port writes into a library directory as
 ``fsm-llm-meta --library`` does: an FSM through ``save_fsm``, a workflow or agent through
-``save_executable`` at origin ``model`` with the allow-list, bases and adapter of
+``save_executable`` at origin ``model`` with the allow-list, and bases of
 ``checks.save_policy`` (the construction the draft checker uses, so a draft the session calls valid
 is one the save accepts) and the built-in ids reserved.
 
@@ -18,10 +18,9 @@ Interface contract
   replaces it. Raises ``fsm_llm.core.fsm_library.LibraryError`` when the library refuses (a bad
   name, a built-in id, an existing name, a document it will not store, an I/O failure); nothing is
   written then.
-``LibrarySavePort(library_dir, *, registry=None, only=(), adapter=None, reserved=None, roles=None)``
+``LibrarySavePort(library_dir, *, registry=None, only=(), reserved=None, roles=None)``
   the port over ``<library_dir>/fsms`` and ``<library_dir>/executables``. ``registry`` is the one
   the build used (``None``: the built-ins), ``only`` the ``--allow-executable`` list of a workflow,
-  ``adapter`` the structure check of ``check_executable`` (``None``: what a save passes),
   ``reserved`` the ids a file may not take (``None``: those of the default registry). ``roles`` is
   the operator's names-only ``RoleFacts``: an FSM is saved with ``save_fsm(catalog=roles)``, so a
   role naming a connection, tool or approval the facts lack is a ``LibraryError`` (``invalid``) and
@@ -34,7 +33,7 @@ Interface contract
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -84,7 +83,6 @@ class LibrarySavePort:
         *,
         registry: ExecutableRegistry | None = None,
         only: Iterable[str] = (),
-        adapter: Callable[[Any], Iterable[str]] | None = None,
         reserved: Iterable[str] | None = None,
         roles: RoleFacts | None = None,
     ) -> None:
@@ -92,7 +90,6 @@ class LibrarySavePort:
         self._root = library_dir
         self._registry = registry
         self._only = tuple(only)
-        self._adapter = adapter
         self._reserved = None if reserved is None else tuple(reserved)
 
     def save(
@@ -116,6 +113,6 @@ class LibrarySavePort:
                 document,
                 reserved=reserved,
                 overwrite=overwrite,
-                **save_policy(kind, self._registry, self._only, self._adapter),
+                **save_policy(kind, self._registry, self._only),
             )
         return SaveResult(saved.path, saved.name, kind, tuple(saved.warnings))

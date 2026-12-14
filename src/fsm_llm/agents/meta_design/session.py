@@ -8,14 +8,13 @@ a change is a method.
 Interface contract
 ------------------
 ``DesignSession(llm_interface=None, *, config=None, registry=None, allow_executables=(),
-executables_dir=None, adapter=None, banner="", run_ports=None, save_port=None, library_dir=None,
+executables_dir=None, banner="", run_ports=None, save_port=None, library_dir=None,
 env_file=None, overwrite_names=(), try_seconds=None, history_cap=20, clock=time.time, agent=None,
 roles=None)``
   ``config``, ``registry``, ``allow_executables`` and ``llm_interface`` are those of
   ``MetaBuilderAgent``; with no interface the agent and the edit lane build one for the configured
   model, and no model means ``ModelNotConfiguredError`` at the first model call. ``agent`` is an
-  already built agent to wrap (the monitor's); the others then build none. ``adapter`` is the
-  registry's structure check of a document (``None``: what a save passes). ``library_dir`` is the
+  already built agent to wrap (the monitor's); the others then build none. ``library_dir`` is the
   library of ``load``, ``library_entries`` and the default save port; ``executables_dir`` and
   ``env_file`` go to the default child-process run port; ``run_ports`` (``{kind: RunPort}``) and
   ``save_port`` inject the seams; ``overwrite_names`` are names a save may replace though this
@@ -191,7 +190,6 @@ class DesignSession(
         registry: ExecutableRegistry | None = None,
         allow_executables: Iterable[str] = (),
         executables_dir: str | Path | None = None,
-        adapter: Callable[[Any], Iterable[str]] | None = None,
         banner: str = "",
         run_ports: Mapping[str, RunPort] | None = None,
         save_port: SavePort | None = None,
@@ -222,7 +220,6 @@ class DesignSession(
         self._agent.stage_hook = self.progress.agent_round
         self._llm = llm_interface
         self._registry = registry
-        self._adapter = adapter
         self._banner = plain(banner, 300)
         self.executables_dir = executables_dir
         self.run_ports = dict(run_ports or {})
@@ -478,7 +475,6 @@ class DesignSession(
             document,
             registry=self._registry,
             only=self._only,
-            adapter=self._adapter,
             roles=self._roles,
         )
 

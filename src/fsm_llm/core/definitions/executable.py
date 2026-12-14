@@ -2,11 +2,10 @@
 
 An executable is a header (``schema``, ``schema_version``, ``id``, ``version``, ``name``,
 ``description``, ``contract``, ``requires``, ``capabilities``, ``lifecycle``, ``variables``,
-``metadata``) and a ``body`` of one of two shapes: the graph body of ``executable_pattern``
-(``GraphBody``) and, when it has ``initial_step_id``, the step documents of
-``executable_workflow`` (run by the workflows adapter). No field names a kind:
-``adapter_label`` reads it off the shape. ``FSMDefinition`` and ``State`` have no field for
-any of this: ``body.fsm`` is the FSM dict, checked by the body loader (V2,
+``metadata``) and a ``body``, the graph body of ``executable_pattern`` (``GraphBody``). No
+field names a kind: ``adapter_label`` reads it off the shape. The ``workflow`` body of an older
+release is refused in one line (``WORKFLOW_REFUSAL``). ``FSMDefinition`` and ``State`` have no
+field for any of this: ``body.fsm`` is the FSM dict, checked by the body loader (V2,
 ``core.verify.executable``) and loaded by ``instantiate_envelope`` exactly as ``API`` loads
 it.
 
@@ -25,8 +24,11 @@ Interface contract:
 - ``parse_executable(data) -> ExecutableEnvelope``: raises ``ExecutableDocumentError`` (its
   ``problems`` hold one line per refusal) for a non-mapping, a document nested deeper than
   ``MAX_DOCUMENT_DEPTH`` or any model error, and nothing else.
-- ``adapter_label(document)``: the adapter label (``fsm``, ``strategy``, ``procedure``,
-  ``pattern`` or ``workflow``) of an envelope or a raw document.
+- ``adapter_label(document)``: the adapter label (``fsm``, ``strategy``, ``procedure`` or
+  ``pattern``) of an envelope or a raw document; ``workflow`` for a raw document with the
+  removed body, which no envelope has.
+- ``has_workflow_body(document)``: whether a raw document has the removed ``workflow`` body
+  (``WORKFLOW_REFUSAL`` is the line a loader gives it). Never raises.
 - ``is_envelope_1x(document)``: whether a raw document is of format 1.x, which no model here
   reads (``ENVELOPE_1X_REFUSAL`` is the line a loader gives it). Never raises.
 - ``newer_envelope_fields(envelope)``: findings for fields newer than the declared
@@ -54,9 +56,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import (
     BaseModel,
     ConfigDict,
-    Discriminator,
     Field,
-    Tag,
     ValidationError,
     field_validator,
     model_validator,
@@ -67,7 +67,6 @@ from fsm_llm.text import capped_line
 
 from .errors import FSMError
 from .executable_pattern import PATTERN_FIELD_VERSIONS, GraphBody, StrategyDecl
-from .executable_workflow import WORKFLOW_FIELD_VERSIONS, WorkflowBody
 from .limits import (
     EXECUTABLE_ID_MAX_LENGTH,
     EXECUTABLE_ID_PATTERN,
@@ -84,6 +83,7 @@ __all__ = [
     "ENVELOPE_SCHEMA_VERSION_OLDEST",
     "MAX_DOCUMENT_DEPTH",
     "PROBLEM_LINE_CHARS",
+    "WORKFLOW_REFUSAL",
     "Capability",
     "Contract",
     "ExecutableDocumentError",
@@ -94,9 +94,9 @@ __all__ = [
     "InstantiationError",
     "Requires",
     "StrategyDecl",
-    "WorkflowBody",
     "adapter_label",
     "executable_json_schema",
+    "has_workflow_body",
     "is_envelope_1x",
     "newer_envelope_fields",
     "parse_executable",
@@ -115,6 +115,12 @@ ENVELOPE_1X_REFUSAL = (
     "`fsm-llm-validate --fsm <file> --upgrade`"
 )
 
+#: The one line of a document with the removed ``workflow`` body.
+WORKFLOW_REFUSAL = (
+    "a `workflow` body is no longer read: convert it with "
+    "`fsm-llm-validate --fsm <file> --upgrade`, or rebuild it as a graph"
+)
+
 #: Deepest container nesting a document may have. A valid FSM body nests about 100 levels
 #: (a JsonLogic maximum of 50 operators) below the header. The identity walks the free-form
 #: body itself (``_json_tree``), so no serializer depth guard of the platform applies (D-056).
@@ -128,7 +134,6 @@ _PROBLEM_PART_CHARS = 60
 #: The shipped JSON Schema, generated from the models (package data).
 SCHEMA_PATH = Path(__file__).with_name("schemas") / "executable.schema.json"
 
-_BODY_TAGS = ("graph", "workflow")
 _PLACEHOLDER = re.compile(r"\{\{([a-z][a-z0-9_]*)\}\}")
 _MAX_ITEMS = EXECUTABLE_MAX_ITEMS
 _Name = Annotated[str, Field(min_length=1, max_length=EXECUTABLE_NAME_MAX_LENGTH)]
@@ -222,21 +227,8 @@ class Requires(_Model):
     executables: _Names = Field(default_factory=list)
 
 
-def _body_shape(body: object) -> str:
-    """The tag of a body: a workflow body is the one with ``initial_step_id``."""
-    if isinstance(body, Mapping):
-        return "workflow" if "initial_step_id" in body else "graph"
-    return "workflow" if isinstance(body, WorkflowBody) else "graph"
-
-
-_Body = Annotated[
-    Annotated[GraphBody, Tag("graph")] | Annotated[WorkflowBody, Tag("workflow")],
-    Discriminator(_body_shape),
-]
-
-
 class ExecutableEnvelope(_Model):
-    """The common header and a graph or workflow body.
+    """The common header and the graph body.
 
     ``schema_`` is stored under that name because ``schema`` shadows a ``BaseModel``
     attribute; its alias is the wire key ``schema``. The identities are functions of
@@ -265,15 +257,8 @@ class ExecutableEnvelope(_Model):
         default_factory=list,
         description="Operator-filled {{name}} placeholders; never a caller's input",
     )
-    body: _Body
+    body: GraphBody
     metadata: dict[str, Any] = Field(default_factory=dict)
-
-    @property
-    def graph(self) -> GraphBody:
-        """The graph body; ``TypeError`` for a workflow (read its ``body``)."""
-        if not isinstance(self.body, GraphBody):
-            raise TypeError(f"executable {self.id!r} is a workflow: it has no graph")
-        return self.body
 
     @field_validator("schema_version")
     @classmethod
@@ -298,23 +283,11 @@ class ExecutableEnvelope(_Model):
         if stray := sorted(set(templates) - inputs):
             raise ValueError(f"input_templates name undeclared inputs: {stray}")
         arguments = scan_placeholders(list(templates.values()))[0]
-        options: set[str] = (
-            set(self.body.options_schema.properties)
-            if isinstance(self.body, GraphBody)
-            else set()
-        )
+        options = set(self.body.options_schema.properties)
         if clash := sorted((set(self.variables) | options) & (inputs | arguments)):
             raise ValueError(
                 f"variables and options {clash} are named like a contract input or an "
                 "input template placeholder; a caller's input is never a variable"
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _workflow_takes_no_variables(self) -> Self:
-        if self.variables and isinstance(self.body, WorkflowBody):
-            raise ValueError(
-                "a workflow takes no variables: no placeholder reaches a step"
             )
         return self
 
@@ -332,10 +305,7 @@ def _problems(error: ValidationError) -> tuple[str, ...]:
     for item in error.errors(
         include_url=False, include_context=False, include_input=False
     ):
-        loc = item["loc"]
-        if loc[:1] == ("body",) and loc[1:2] and loc[1] in _BODY_TAGS:
-            loc = ("body", *loc[2:])  # the union's tag is not a path
-        where = _error_where(loc)
+        where = _error_where(item["loc"])
         message = item["msg"].removeprefix("Value error, ")
         lines.append(capped_line(f"{where}: {message}", PROBLEM_LINE_CHARS))
     return tuple(lines)
@@ -348,6 +318,9 @@ def parse_executable(data: object) -> ExecutableEnvelope:
             "an executable document must be a JSON object",
             problems=("document: must be a JSON object",),
         )
+    if has_workflow_body(data):
+        line = f"body: {WORKFLOW_REFUSAL}"
+        raise ExecutableDocumentError(line, problems=(line,))
     try:
         if nests_deeper_than(data, MAX_DOCUMENT_DEPTH):
             raise RecursionError
@@ -360,6 +333,12 @@ def parse_executable(data: object) -> ExecutableEnvelope:
         raise ExecutableDocumentError(
             f"not a valid executable document: {problems[0]}", problems=problems
         ) from None
+
+
+def has_workflow_body(document: object) -> bool:
+    """True for a raw document with the removed ``workflow`` body. Never raises."""
+    body = document.get("body") if isinstance(document, Mapping) else None
+    return isinstance(body, Mapping) and "initial_step_id" in body
 
 
 def is_envelope_1x(document: object) -> bool:
@@ -384,7 +363,7 @@ def is_envelope_1x(document: object) -> bool:
 def adapter_label(document: object) -> str | None:
     """The adapter label (``Executable.kind``) of an envelope or a raw, unchecked document.
 
-    A workflow body is ``workflow``; a graph body with ``extends``, ``agent``, declared
+    A graph body with ``extends``, ``agent``, declared
     options or variants is ``pattern``, else with ``strategy`` is ``strategy``; else
     ``metadata`` with ``provenance`` is ``procedure``; else ``fsm``. An empty ``agent`` or
     ``provenance`` counts, an empty options schema or variant table declares nothing. A raw
@@ -394,8 +373,6 @@ def adapter_label(document: object) -> str | None:
     """
     if isinstance(document, ExecutableEnvelope):
         body = document.body
-        if isinstance(body, WorkflowBody):
-            return "workflow"
         marks = (
             body.extends,
             body.agent,
@@ -412,9 +389,9 @@ def adapter_label(document: object) -> str | None:
             return kind if isinstance(kind, str) else ""
         if document.get("schema") != "fsm-llm/executable":
             return None
-        raw = _mapping(document.get("body"))
-        if "initial_step_id" in raw:
+        if has_workflow_body(document):
             return "workflow"
+        raw = _mapping(document.get("body"))
         schema = _mapping(raw.get("options_schema"))
         marks = (
             raw.get("extends"),
@@ -448,7 +425,6 @@ _ENVELOPE_TABLE: dict[str, dict[str, str]] = {
     "Contract": {"2.0": "inputs outputs handler_only_keys input_templates"},
     "Requires": {"2.0": "tools callables executables"},
     **PATTERN_FIELD_VERSIONS,
-    **WORKFLOW_FIELD_VERSIONS,
 }
 
 #: "Model.field" -> the envelope version that introduced it. A subclass inherits the entries
@@ -514,7 +490,7 @@ def _walk(
 
 
 def executable_json_schema() -> dict[str, Any]:
-    """The JSON Schema of ``ExecutableEnvelope`` (a ``oneOf`` over the two body shapes)."""
+    """The JSON Schema of ``ExecutableEnvelope`` (its one body shape is ``GraphBody``)."""
     return ExecutableEnvelope.model_json_schema()
 
 

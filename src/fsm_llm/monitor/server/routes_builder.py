@@ -22,7 +22,6 @@ from fsm_llm.agents.meta_design import (
     list_saved_sessions,
 )
 from fsm_llm.core.definitions import ModelNotConfiguredError
-from fsm_llm.engine.executables.namespaces import adapter_problems
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
 
@@ -221,7 +220,6 @@ def _design_of(agent: Any, mgr: Any) -> Any:
         agent=agent,
         roles=facts,
         registry=registry,
-        adapter=adapter_problems,
         library_dir=library,
         # the page's Save writes through the session (D-048): the server's own reserved ids, and
         # a result that names the file relative to the library
@@ -229,7 +227,6 @@ def _design_of(agent: Any, mgr: Any) -> Any:
             RelativeSavePort(
                 library,
                 registry=registry,
-                adapter=adapter_problems,
                 reserved_ids=mgr.library_reserved_ids,
                 roles=facts,
             )

@@ -358,7 +358,7 @@ def refuse_reserved_options(
     envelope: ExecutableEnvelope, given: Mapping[str, Any]
 ) -> None:
     """Raise ``AgentError`` for an option named ``approval`` (declared or given) or like a derived input."""
-    declared = envelope.graph.options_schema.properties
+    declared = envelope.body.options_schema.properties
     if APPROVAL_VARIANT in declared or APPROVAL_VARIANT in given:
         raise AgentError(
             f"an option named {APPROVAL_VARIANT!r} is refused: the approval variant is "
@@ -385,7 +385,7 @@ def resolved_options(
     instantiation names it at run start). Raises ``AgentError`` naming the option, never its value, for
     a name the file does not declare or a value its schema refuses.
     """
-    properties = envelope.graph.options_schema.properties
+    properties = envelope.body.options_schema.properties
     if unknown := sorted(n for n in given if n not in properties):
         raise AgentError(
             f"pattern {envelope.id!r} declares no option(s) {[str(n)[:60] for n in unknown[:5]]}"
@@ -394,7 +394,7 @@ def resolved_options(
     try:
         for name, value in given.items():
             out[name] = check_option(name, properties[name], value)
-        for name, default in envelope.graph.options.items():
+        for name, default in envelope.body.options.items():
             if (
                 name in properties
                 and name not in out
@@ -425,7 +425,7 @@ def pattern_keywords(
     envelope: ExecutableEnvelope, keywords: Mapping[str, Any], given: Mapping[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The ``(options, extras)`` of an ``Agent`` from its keywords and its ``options=`` (see the module text)."""
-    properties = envelope.graph.options_schema.properties
+    properties = envelope.body.options_schema.properties
     extras = {k: v for k, v in keywords.items() if k not in properties}
     allowed = (
         *_TEXT_KEYWORDS.get(envelope.id, ()),
@@ -506,7 +506,7 @@ def derived_options(
             raise AgentError(ErrorMessages.EMPTY_CHAIN)
         out.update(chain_options(list(extras["chain"])))
     if (count := extras.get("num_samples")) is not None:
-        spec = envelope.graph.options_schema.properties["temperatures"]
+        spec = envelope.body.options_schema.properties["temperatures"]
         count = require_int_limit("num_samples", count, minimum=1)
         if spec.maxItems is not None and count > spec.maxItems:
             raise AgentError(
@@ -532,7 +532,7 @@ def step_variants(envelope: ExecutableEnvelope) -> tuple[str, ...]:
     """The variants a file takes for the steps of its run, whatever the caller gave: a memory store's and a verifier's."""
     memory, verify = is_memory_file(envelope), is_verify_file(envelope)
     # each of the two ends `conclude` its own way: the third one chains conclude, verify, remember
-    both = memory and verify and MEMORY_VERIFY_VARIANT in envelope.graph.variants
+    both = memory and verify and MEMORY_VERIFY_VARIANT in envelope.body.variants
     return (
         *((MEMORY_VARIANT,) if memory else ()),
         *((VERIFY_VARIANT,) if verify else ()),
@@ -555,7 +555,7 @@ def pattern_fsm(
     """The instantiated FSM of *envelope* for one run (see the module docstring)."""
     given = dict(options or {})
     refuse_reserved_options(envelope, given)
-    body = envelope.graph
+    body = envelope.body
     declared = body.options_schema.properties
     variants = [APPROVAL_VARIANT] if approval else []
     variants += [

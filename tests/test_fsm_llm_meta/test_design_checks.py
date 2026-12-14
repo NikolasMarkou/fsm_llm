@@ -1,7 +1,7 @@
 """Tests for ``fsm_llm.agents.meta_design.checks``: no model call.
 
 The draft is judged in ONE place. These rows hold that a workflow or agent document is judged
-with the allow-list, bases and adapter a library save uses (compared against the real
+with the allow-list and bases a library save uses (compared against the real
 ``meta_cli._save`` and ``save_executable``, not against a second copy of the rule), that an FSM
 goes through ``check_fsm``, and that every text a ``DraftCheck`` hands out is defanged.
 
@@ -34,7 +34,6 @@ from fsm_llm.agents.meta_design import (
 from fsm_llm.agents.meta_design.checks import MAX_RENDER_CHARS, plain
 from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.core.verify.check import CheckFinding, CheckReport, check_fsm
-from fsm_llm.engine.executables.namespaces import adapter_problems
 
 
 @pytest.fixture(scope="module")
@@ -368,7 +367,6 @@ class TestSameAsASave:
             _save(tmp_path, kind, doc, registry, name=kind, allow_executable=only)
             policy = save_policy(kind, registry, only)
             assert policy["allow"] == seen["allow"]
-            assert policy["adapter"] is seen["adapter"] is adapter_problems
             for probe in ("plan_execute", "react", "nope"):
                 assert policy["bases"](probe) is seen["bases"](probe)
             assert "resolver" not in policy and "resolver" not in seen
@@ -453,15 +451,6 @@ class TestSameAsASave:
             allow = save_policy(kind, registry)["allow"]
             assert allow["callables"] == [] and allow["tools"] == []
 
-    def test_the_adapter_is_the_registrys_unless_one_is_given(self, registry):
-        assert save_policy("workflow", registry)["adapter"] is adapter_problems
-        refuse = lambda envelope: ["the step 'x' is broken"]  # noqa: E731
-        check = check_draft("workflow", _workflow(), registry=registry, adapter=refuse)
-        assert [(f.code, f.message) for f in check.errors] == [
-            ("structure", "the step 'x' is broken")
-        ]
-        assert not check.is_valid
-
     def test_the_document_is_judged_at_origin_model(self, registry):
         doc = _agent()
         doc["lifecycle"] = "trusted"  # a claim a model may not make
@@ -494,12 +483,6 @@ class TestMutants:
         doc = _agent()
         doc["lifecycle"] = "trusted"
         assert not check_draft("agent", doc, registry=registry).is_valid
-
-    def test_mutant_dropping_the_adapter_loses_a_structure_refusal(self, registry):
-        refuse = lambda envelope: ["boom"]  # noqa: E731
-        assert not check_draft(
-            "workflow", _workflow(), registry=registry, adapter=refuse
-        ).is_valid
 
     def test_mutant_workflow_targets_for_an_agent_would_refuse_a_valid_base(
         self, registry

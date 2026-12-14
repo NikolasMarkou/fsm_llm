@@ -130,8 +130,8 @@ class Runner:
         except BaseException:
             self._started(executable.id, None, None)
             raise
-        # D-039: a stop leaves the run open, but only a run the log holds (D-051: a workflow
-        # instance, a solve and any run that kept no continuation return `aborted` with a handle)
+        # D-039: a stop leaves the run open, but only a run the log holds (D-051: a solve
+        # and any run that kept no continuation return `aborted` with a handle)
         left_open = result.status is Status.RUNNING or (
             result.status is Status.ABORTED
             and await aoffload(_is_open, self._log, result.handle)

@@ -190,7 +190,7 @@ class API(
                 A definition whose roles need a catalog and have none, that name a
                 connection, tool or approval the catalog lacks, that give a flagged tool
                 no approval, or that put a role on a ``call`` state whose target resolves
-                as a frame or a ``workflow``, is refused with ``MissingExecutorError``
+                as a frame or a ``pattern``, is refused with ``MissingExecutorError``
                 (at construction, ``push_fsm`` and the frames of ``fork`` and ``resume``).
                 A role that sets only persona, instructions, scope or ``max_seconds``
                 needs no catalog. Allowed beside ``llm_interface``.

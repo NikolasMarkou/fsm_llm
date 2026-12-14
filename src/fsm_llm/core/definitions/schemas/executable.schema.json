@@ -715,55 +715,13 @@
       ],
       "title": "StrategyDecl",
       "type": "object"
-    },
-    "WorkflowBody": {
-      "additionalProperties": false,
-      "description": "``{initial_step_id, steps}``: the steps of a workflow as ``serialize(callables=)`` writes them.",
-      "properties": {
-        "initial_step_id": {
-          "description": "The key of the first step",
-          "maxLength": 128,
-          "minLength": 1,
-          "title": "Initial Step Id",
-          "type": "string"
-        },
-        "steps": {
-          "additionalProperties": {
-            "additionalProperties": true,
-            "type": "object"
-          },
-          "description": "step id -> step document ({type, ...fields}); checked by the adapter",
-          "maxProperties": 500,
-          "minProperties": 1,
-          "propertyNames": {
-            "maxLength": 128,
-            "minLength": 1
-          },
-          "title": "Steps",
-          "type": "object"
-        }
-      },
-      "required": [
-        "initial_step_id",
-        "steps"
-      ],
-      "title": "WorkflowBody",
-      "type": "object"
     }
   },
   "additionalProperties": false,
-  "description": "The common header and a graph or workflow body.\n\n``schema_`` is stored under that name because ``schema`` shadows a ``BaseModel``\nattribute; its alias is the wire key ``schema``. The identities are functions of\n``executable_instance``, never fields.",
+  "description": "The common header and the graph body.\n\n``schema_`` is stored under that name because ``schema`` shadows a ``BaseModel``\nattribute; its alias is the wire key ``schema``. The identities are functions of\n``executable_instance``, never fields.",
   "properties": {
     "body": {
-      "oneOf": [
-        {
-          "$ref": "#/$defs/GraphBody"
-        },
-        {
-          "$ref": "#/$defs/WorkflowBody"
-        }
-      ],
-      "title": "Body"
+      "$ref": "#/$defs/GraphBody"
     },
     "capabilities": {
       "items": {

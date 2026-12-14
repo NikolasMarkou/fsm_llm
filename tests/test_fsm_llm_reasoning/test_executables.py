@@ -501,15 +501,10 @@ class TestTheModule:
                 assert not (node.module or "").startswith("fsm_llm.agents")
 
 
-def test_a_workflow_step_may_run_the_solve_and_the_prompt_line_names_its_document() -> (
-    None
-):
-    """The one named difference of the meta-builder prompt bytes (plan e2f26d0e D-018): the
-    target line of `reasoning.solve` takes `problem` and carries the description of its
-    document (it had none as code)."""
+def test_the_solve_is_no_step_of_a_built_workflow() -> None:
+    """The solve applies private primitives of its own, which a `call` state of a built graph
+    does not bind: the meta-builder offers the strategies and never the solve."""
     from fsm_llm.agents.meta_builders.executables import workflow_targets
-    from fsm_llm.reasoning.strategy_files import load_document
 
-    (target,) = (t for t in workflow_targets(_registry()) if t.id == SOLVE_ID)
-    assert target.takes == "problem"
-    assert target.description == load_document("orchestrator")["description"]
+    offered = {t.id for t in workflow_targets(_registry())}
+    assert SOLVE_ID not in offered and "reasoning.analytical" in offered

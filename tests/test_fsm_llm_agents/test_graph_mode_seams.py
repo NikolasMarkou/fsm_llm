@@ -121,18 +121,6 @@ class TestNoHandlerBinding:
 
         assert any(e.startswith("[schema] requires.handlers") for e in report.errors)
 
-    def test_a_workflow_that_names_a_handler_fails_too(self):
-        doc = json.loads(
-            (_SHIPPED / "monitor/workflows/demo_linear.json").read_text(
-                encoding="utf-8"
-            )
-        )
-        doc["requires"]["handlers"] = ["agents.note"]
-
-        _, report = load_executable(doc)
-
-        assert any(e.startswith("[schema] requires.handlers") for e in report.errors)
-
     def test_the_shipped_files_bind_no_handler(self):
         paths = [
             path
@@ -417,7 +405,7 @@ class TestStepCeilingOfAGraphDocument:
             envelope = _envelope(
                 json.loads(runs.graph_doc(name).read_text(encoding="utf-8"))
             )
-            assert envelope.graph.agent_block.step_budget is None
+            assert envelope.body.agent_block.step_budget is None
 
     def test_a_plain_pattern_still_refuses_step_budget(self):
         doc = _plain_doc("seam_plain")

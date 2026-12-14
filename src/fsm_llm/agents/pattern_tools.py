@@ -251,7 +251,7 @@ def tool_options(
 
 def records_results(envelope: ExecutableEnvelope) -> bool:
     """True for a file whose tool calls come from the ``tools`` option (see the module docstring)."""
-    return "tools" in envelope.graph.options_schema.properties
+    return "tools" in envelope.body.options_schema.properties
 
 
 # DECISION plan-2026-12-08T040530-29e5f9c5/D-002

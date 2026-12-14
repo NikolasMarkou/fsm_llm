@@ -164,7 +164,7 @@ class TestThePresetDocuments:
     def test_no_preset_binds_a_hook_or_names_a_handler(self, name):
         envelope = pf.load_envelope(name)
 
-        assert not hasattr(envelope.graph.agent_block, "hooks")
+        assert not hasattr(envelope.body.agent_block, "hooks")
 
 
 class TestThePresetRowsOnTheGraphEqualTheHandlerPath:

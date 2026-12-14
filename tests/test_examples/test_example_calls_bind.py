@@ -553,10 +553,10 @@ class TestExampleCallsBind:
                 "unexpected keyword arguments ['config']",
             ),
             (
-                "from fsm_llm.workflows import WorkflowEngine\n"
-                "def build():\n    engine = WorkflowEngine()\n    return engine\n"
-                "def main():\n    engine = build()\n    engine.no_such()\n",
-                "WorkflowEngine has no attribute 'no_such'",
+                "from fsm_llm.workflows import Workflow\n"
+                "def build():\n    flow = Workflow('w')\n    return flow\n"
+                "def main():\n    flow = build()\n    flow.no_such()\n",
+                "Workflow has no attribute 'no_such'",
             ),
             (
                 "from fsm_llm.agents import create_agent\n"

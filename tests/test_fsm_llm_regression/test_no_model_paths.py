@@ -53,6 +53,7 @@ from fsm_llm.agents import (
 from fsm_llm.agents.meta_builders import AgentArtifactBuilder
 from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.constants import ENV_LLM_MODEL
+from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import ClassificationSchema, IntentDefinition
 from fsm_llm.engine.context import RunContext
 from fsm_llm.eval import ConversationCase, EvalConfig, run_cases, run_dataset
@@ -69,12 +70,7 @@ from fsm_llm.synthesis import (
 )
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import registry_from
-from fsm_llm.workflows import (
-    WorkflowEngine,
-    agent_step,
-    auto_step,
-    create_workflow,
-)
+from fsm_llm.workflows import Workflow
 
 _FSM: dict[str, Any] = {
     "name": "NoModel",
@@ -315,15 +311,9 @@ def _reasoning_solve_injected(tmp_path: Path) -> None:
     solve("p", llm_interface=_double(), max_steps=1)
 
 
-def _workflows_agent_step(tmp_path: Path) -> None:
-    agent = create_agent("react", [_echo], llm_interface=_double())
-    definition = (
-        create_workflow("w", "w")
-        .with_initial_step(agent_step("a", "A", agent=agent, success_step_id="done"))
-        .with_step(auto_step("done", "Done", next_step_id="", action=lambda ctx: {}))
-    )
-    engine = WorkflowEngine()
-    engine.register_workflow(definition)
+def _workflows_functions(tmp_path: Path) -> None:
+    flow = Workflow("w").step("a", lambda: {"n": 1}, takes=(), gives=("n",))
+    assert flow.run().status is Status.OK
 
 
 def _monitor_construction(tmp_path: Path) -> None:
@@ -406,7 +396,7 @@ _NO_MODEL_NEEDED: dict[str, Any] = {
     "eval: run_cases(llm_interface_factory=)": _eval_run_cases_factory,
     "eval: run_dataset(llm_interface_factory=)": _eval_run_dataset_factory,
     "reasoning: solve(llm_interface=)": _reasoning_solve_injected,
-    "workflows: AgentStep around an injected agent": _workflows_agent_step,
+    "workflows: a flow of functions": _workflows_functions,
     "monitor: InstanceManager, attach_api": _monitor_construction,
     "synthesis: FSMSynthesizer(injected llm)": _synthesis_synthesizer_injected,
     "synthesis: SynthesizeExecutor, create_procedure_tools, Simulator": (

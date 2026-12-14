@@ -2769,6 +2769,166 @@
       "delta": -1,
       "reason": "one-graph step 3.6: the monitor's workflow launch, routes, presets and engine teardown are deleted with the workflow engine; anchors 7d9c0955 D-006/D-011 (3c9e41d2 D-006 run tracking), 276ef57a D-035 and D-059 (library workflow launch) and bae35b90 D-007 (engine close on a closed loop) have no code left to constrain",
       "token": "plan-2026-12-01T144430-bae35b90/D-007"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-07-20T040150-876e7164/D-003"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-09-12T065608-089d0ec7/D-003"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-09-12T065608-089d0ec7/D-005"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-09-12T065608-089d0ec7/D-010"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-09-12T065608-089d0ec7/D-011"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-09-12T065608-089d0ec7/D-015"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-09-12T135914-45a654de/D-013"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-09-12T135914-45a654de/D-020"
+    },
+    {
+      "delta": -3,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-09-27T120000-5d1e7a3b/D-001"
+    },
+    {
+      "delta": -2,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-09-27T120000-5d1e7a3b/D-002"
+    },
+    {
+      "delta": -2,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-09-27T120000-5d1e7a3b/D-003"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-09-27T120000-5d1e7a3b/D-004"
+    },
+    {
+      "delta": -2,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-09-27T120000-5d1e7a3b/D-005"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-09-30T062855-07ad3f8c/D-039"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-10-02T052921-89b03f61/D-006"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-10-02T105536-042b086f/D-011"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-11-05T134105-5ed71cf2/D-002"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-11-05T134105-5ed71cf2/D-017"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-11-20T055240-ace7a8c8/D-069"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-11-25T195353-7d9c0955/D-005"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-11-25T195353-7d9c0955/D-006"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-11-25T195353-7d9c0955/D-007"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-11-25T195353-7d9c0955/D-008"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-11-25T195353-7d9c0955/D-012"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-11-26T022222-7efd5cb4/D-005"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-11-26T022222-7efd5cb4/D-011"
+    },
+    {
+      "delta": -2,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-11-26T022222-7efd5cb4/D-012"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-11-28T175224-276ef57a/D-037"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-11-28T175224-276ef57a/D-071"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan-2026-12-09T152531-f2de25c6/D-034"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan_2026-05-29_5b2fbb09/D-001"
+    },
+    {
+      "delta": -1,
+      "reason": "plan-2026-12-14T200021-f5f132be step 4: the workflow engine, the workflow body kind and their verifiers are deleted; every lost token sat in a deleted file",
+      "token": "plan_2026-05-29_d9092060/D-005"
     }
   ]
 }

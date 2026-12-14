@@ -11,7 +11,7 @@ Interface contract
   last loaded, else the name it loaded (a ``load`` forgets the earlier saved name, so a bare
   ``save`` after ``load("beta")`` writes ``beta``); with neither the reply is ``refused`` and asks
   for one. The port is ``save_port`` when given, else a ``LibrarySavePort`` over ``library_dir``
-  (with the session's registry, ``--allow-executable`` list and adapter), else the reply says there
+  (with the session's registry, ``--allow-executable`` list), else the reply says there
   is no library.
 
   The OVERWRITE RULE: an existing file is replaced only when this session loaded that name or
@@ -150,7 +150,6 @@ class SaveMixin(_SessionSurface):
             self._library_dir,
             registry=self._registry,
             only=self._only,
-            adapter=self._adapter,
             roles=self._roles,
         )
         return self.save_port

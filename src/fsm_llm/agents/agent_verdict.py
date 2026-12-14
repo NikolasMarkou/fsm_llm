@@ -73,7 +73,7 @@ class AgentVerdict(OutcomeMixin):
         # decisions.md D-027.
         elif cut := self._run_cut_off(api, conversation_id):
             final_context[CONTEXT_KEY_CUT_OFF] = cut
-        run = self.envelope.graph.agent_block
+        run = self.envelope.body.agent_block
         answer_keys = list(run.answer_keys) or None
         replies = [result.answer] if result.answer else []
         answer = self._extract_answer(final_context, replies, answer_keys)
@@ -146,7 +146,7 @@ class AgentVerdict(OutcomeMixin):
             return last
         carried = carried_cut_off(api, conversation_id)
         if not carried and answer_marked_cut(api, conversation_id):
-            return {"fields": list(self.envelope.graph.agent_block.answer_keys)}
+            return {"fields": list(self.envelope.body.agent_block.answer_keys)}
         return carried
 
     envelope: Any

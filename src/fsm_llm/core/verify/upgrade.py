@@ -246,6 +246,7 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
     """
     from fsm_llm.core.definitions.executable import (
         ExecutableDocumentError,
+        has_workflow_body,
         is_envelope_1x,
     )
 
@@ -261,12 +262,12 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
         name = {"id": os.path.basename(path)}
         return _refuse(path, reason, _refused_report(name, lines))
     try:
-        if not (is_envelope_1x(data) or _is_workflow(data)):
+        if not (is_envelope_1x(data) or has_workflow_body(data)):
             logger.info(f"Nothing to do for '{path}': the document is current")
             return UpgradeResult(rewritten=False)
         try:
             converted = convert_envelope(data) if is_envelope_1x(data) else dict(data)
-            if _is_workflow(converted):
+            if has_workflow_body(converted):
                 converted["body"] = _workflow_graph(converted)
         except ExecutableDocumentError as e:
             report = _refused_report(data, e.problems)
@@ -285,12 +286,6 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
         return _refuse(path, str(e) or type(e).__name__, report)
     logger.info(f"Upgraded '{path}' to executable envelope 2.0")
     return UpgradeResult(rewritten=True, report=report)
-
-
-def _is_workflow(document: Mapping[str, Any]) -> bool:
-    """Whether *document* has the removed ``workflow`` body."""
-    body = document.get("body")
-    return isinstance(body, Mapping) and "initial_step_id" in body
 
 
 def _workflow_graph(document: Mapping[str, Any]) -> dict[str, Any]:

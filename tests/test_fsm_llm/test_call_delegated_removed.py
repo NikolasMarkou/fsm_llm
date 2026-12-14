@@ -1,12 +1,12 @@
-"""Delegated mode is removed: a ``call`` to a pattern or a workflow is refused (plan 984b4c50, step 4).
+"""Delegated mode is removed: a ``call`` to a pattern is refused (plan 984b4c50, step 4).
 
-A ``call`` state whose target is a code-backed ``pattern`` or a ``workflow`` used to run on a host
+A ``call`` state whose target is a code-backed ``pattern`` used to run on a host
 thread (``RunHost``, ``ExecutableTargets``, ``mode: delegated``, ``run/start`` and ``run/end``).
 D-003 of the plan deleted all of it: nothing runs such a target from a call state, a ROLE on a call
 state served only that mode (Tier B) and is refused too, until role frames exist. The rows below
 pin the refusal and the boundaries the removed suites guarded that still exist:
 
-1. a pattern target, a workflow target, a ``choose`` that picks one and a role on any of them end
+1. a pattern target, a ``choose`` that picks one and a role on any of them end
    ``failed/push_failed`` in Pass 1, the same turn takes ``on_failure``, and nothing starts (no
    thread, no ``run/*`` event, no ``handle`` or ``deadline`` in the record, no executable run);
 2. a role on a call state is refused at ``API`` construction when a declared target resolves, and
@@ -47,7 +47,7 @@ from tests.test_fsm_llm.test_call_state import _call, _choose, _parent
 from tests.test_fsm_llm.test_executable_adapters import _doc
 
 _PATTERN = "react"
-_WORKFLOW = "wf.stub"
+_OTHER = "other.stub"
 _FRAME = "frame.stub"
 
 
@@ -72,7 +72,7 @@ class _Stub(CodeBackedExecutable):
 def _registry() -> ExecutableRegistry:
     registry = ExecutableRegistry()
     registry.load_sources()  # the built-in patterns, `react` (it needs tools) among them
-    registry.register(_Stub(_WORKFLOW, "workflow"))
+    registry.register(_Stub(_OTHER, "pattern"))
     return registry
 
 
@@ -128,15 +128,9 @@ class TestACallToACodeBackedTargetIsRefused:
             _run(_parent(config), tmp_path), Reason.PUSH_FAILED
         )
 
-    def test_a_workflow_target_ends_push_failed(self, tmp_path) -> None:
-        config = _call(target=_WORKFLOW, inputs=["topic"], returns={"answer": "answer"})
-        _assert_refused_and_nothing_started(
-            _run(_parent(config), tmp_path), Reason.PUSH_FAILED
-        )
-
     def test_a_choose_that_picks_a_pattern_ends_push_failed(self, tmp_path) -> None:
         config = _call(
-            choose=_choose(targets=[_PATTERN, _WORKFLOW], fallback=_PATTERN),
+            choose=_choose(targets=[_PATTERN, _OTHER], fallback=_PATTERN),
             returns={"answer": "answer"},
         )
         del config["target"]

@@ -17,10 +17,6 @@ Interface contract:
 - ``adapter_for(kind)`` returns the factory ``factory(envelope, **options) -> Executable`` of
   the kind, loading the entry-point group on a miss, or raises ``ExecutableKindError`` naming the
   kind and the known ones.
-- ``adapter_problems(envelope)`` -> the lines the kind's adapter refuses the loaded envelope with
-  (V2 of a kind whose structure only its adapter can build, e.g. a workflow), ``[]`` when it builds
-  or when no adapter is registered for the kind (core cannot import the package that registers
-  it: a caller that wants the check imports that package first). Never raises for a document.
 - No namespace has an entry in ``pyproject.toml``: a source registers by an explicit
   ``EXECUTABLE_SOURCES.register(name, factory)`` call. The registries are plain module constants,
   listed by the namespace test of ``tests/test_fsm_llm/test_names.py``.
@@ -31,10 +27,6 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from fsm_llm.core.definitions.executable import (
-    ExecutableDocumentError,
-    adapter_label,
-)
 from fsm_llm.core.names import NameNotFoundError, NameRegistry
 
 from .adapters import fsm_adapter, procedure_adapter, strategy_adapter
@@ -45,7 +37,6 @@ __all__ = [
     "EXECUTABLE_SOURCES",
     "PATTERN_AGENTS",
     "adapter_for",
-    "adapter_problems",
 ]
 
 EXECUTABLE_KINDS: NameRegistry[Callable[..., Any]] = NameRegistry(
@@ -73,16 +64,3 @@ def adapter_for(
         raise ExecutableKindError(
             f"no adapter for the executable kind {kind!r}; known: {registry.list()}"
         ) from None
-
-
-def adapter_problems(envelope: Any) -> list[str]:
-    """What the adapter of *envelope*'s label refuses it with; see the module contract."""
-    try:
-        factory = adapter_for(adapter_label(envelope) or "")
-    except ExecutableKindError:
-        return []
-    try:
-        factory(envelope)
-    except ExecutableDocumentError as error:
-        return list(error.problems)
-    return []

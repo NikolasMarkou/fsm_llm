@@ -176,7 +176,7 @@ class TestDetection:
         document = json.loads(runs.graph_doc("react").read_text(encoding="utf-8"))
         assert pg.is_graph_pattern(parse_executable(document))
         envelope = parse_executable(document)
-        del envelope.graph.fsm["template"]
+        del envelope.body.fsm["template"]
         assert not pg.is_graph_pattern(envelope)
 
     def test_a_graph_agent_registers_no_handler_of_the_pattern(self):

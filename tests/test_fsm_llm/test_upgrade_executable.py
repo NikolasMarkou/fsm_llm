@@ -56,8 +56,6 @@ def _doc(kind: str = "fsm", body: Any = None, **header: Any) -> dict[str, Any]:
     }
 
 
-_STEP = {"type": "AutoStep", "step_id": "a", "name": "A", "next_step_id": ""}
-
 #: one loadable 1.x document of every kind, and a preset
 _LOADABLE = {
     "fsm": _doc(),
@@ -65,11 +63,6 @@ _LOADABLE = {
     "procedure": _doc("procedure", {"fsm": _fsm(), "provenance": {"goal": "g"}}),
     "template": _doc("pattern", {"fsm": _fsm(), "run": {"agent_type": "mini"}}),
     "preset": _doc("pattern", {"extends": "react"}),
-    "workflow": _doc(
-        "workflow",
-        {"initial_step_id": "a", "steps": {"a": _STEP}},
-        requires={"tools": "none"},
-    ),
 }
 
 

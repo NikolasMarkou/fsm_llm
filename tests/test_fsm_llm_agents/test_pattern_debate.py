@@ -213,7 +213,7 @@ class TestTheFileIsATemplate:
     def test_the_file_carries_its_template_header(self):
         envelope = pf.load_envelope("debate")
 
-        assert envelope.graph.fsm["template"] == {"id": "debate_graph"}
+        assert envelope.body.fsm["template"] == {"id": "debate_graph"}
 
     def test_a_run_spends_six_turns_a_round_and_one_to_record_it(self):
         # four model turns, and two for the primitive: one applies it, one reads its record

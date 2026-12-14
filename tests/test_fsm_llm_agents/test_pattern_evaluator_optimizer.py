@@ -608,9 +608,7 @@ class TestTheRulesOfTheGraph:
     def test_the_step_ceiling_holds_the_longest_run(self):
         result, _ = _run(_Judge("fail"), max_iterations=40, max_refinements=999)
 
-        assert (
-            pf.load_envelope("evaluator_optimizer").graph.agent_block.step_budget == 2
-        )
+        assert pf.load_envelope("evaluator_optimizer").body.agent_block.step_budget == 2
         assert result.outputs[ContextKeys.ITERATION_COUNT] == 40
 
 

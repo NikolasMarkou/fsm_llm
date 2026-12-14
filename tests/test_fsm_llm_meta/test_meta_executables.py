@@ -768,7 +768,6 @@ class TestACompiledWorkflowPassesTheRegistrysOwnStructureCheck:
         self, steps: list[dict[str, Any]]
     ) -> None:
         from fsm_llm.core.verify.executable import load_executable
-        from fsm_llm.engine.executables.namespaces import adapter_problems
 
         takes = {
             "reasoning.analytical": "problem_statement",
@@ -777,9 +776,8 @@ class TestACompiledWorkflowPassesTheRegistrysOwnStructureCheck:
         }
         doc = compile_workflow("Flow", "d", steps, takes)
         allow = {"executables": sorted(takes), "callables": [], "tools": []}
-        envelope, report = load_executable(doc, origin="model", allow=allow)
+        _, report = load_executable(doc, origin="model", allow=allow)
         assert report.is_valid, report.errors
-        assert adapter_problems(envelope) == []
 
 
 class TestAStepIdIsAnIdentifierNotModelText:

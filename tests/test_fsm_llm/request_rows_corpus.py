@@ -2,8 +2,8 @@
 
 The rows cover the model-driving paths no other golden pins: one full reasoning solve per
 strategy the run context matrix does not solve, ``reasoning.solve``, a synthesis compile with one
-repair round, a meta-builder build of a workflow and of an agent, and one workflow per step type
-(``request_rows_workflows``). Every run is offline on a scripted double.
+repair round and a meta-builder build of a workflow and of an agent. Every run is offline on a
+scripted double.
 
 Interface contract:
 
@@ -30,11 +30,6 @@ from pathlib import Path
 from typing import Any
 
 from tests import run_context_rig as rig
-from tests.test_fsm_llm.request_rows_workflows import (
-    model_rows,
-    recorded,
-    workflow_rows,
-)
 
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "request_rows_golden.json"
 
@@ -47,6 +42,26 @@ STRATEGIES = (
     "critical",
     "hybrid",
 )
+
+
+# ---- shared -----------------------------------------------------------------------------------
+
+
+def model_rows(calls: list[tuple[str, Any]]) -> list[dict[str, str]]:
+    """``rig.request_row`` of every ``(call, request model)``, in call order."""
+    return [
+        rig.request_row(call, json.loads(request.model_dump_json()))
+        for call, request in calls
+    ]
+
+
+def recorded(body: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """``body`` as plain data, under the frozen date; an error is data, never propagated."""
+    with rig.frozen_today():
+        try:
+            return rig.plain(body())
+        except Exception as exc:
+            return {"error": rig.error_of(exc)}
 
 
 # ---- reasoning --------------------------------------------------------------------------------
@@ -220,7 +235,6 @@ def rows() -> dict[str, Callable[[Path], dict[str, Any]]]:
     out["meta/agent"] = partial(
         _meta_row, "agent", "Build an agent that plans a task and carries it out"
     )
-    out.update(workflow_rows())
     return out
 
 

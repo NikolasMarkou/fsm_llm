@@ -2,7 +2,7 @@
 
 Plan 276ef57a, iteration 2, step 15. The model is a ``ScriptedLLM`` put in place of the
 ``LiteLLMInterface`` the module builds (a patch aims at the module that performs the lookup); the
-workflows are small documents written into a temporary library.
+graphs are small documents written into a temporary library.
 """
 
 from __future__ import annotations
@@ -10,13 +10,14 @@ from __future__ import annotations
 import json
 import time
 import tomllib
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from fsm_llm import run_cli
+from fsm_llm.core.definitions.call_chain import ChainStep, call_chain
 from fsm_llm.core.executable_library import (
     executables_dir,
     list_executables,
@@ -34,20 +35,10 @@ _REPO = Path(__file__).resolve().parents[2]
 _MODEL = "test/model"
 
 
-def _step(step_id: str, nxt: str = "") -> dict[str, Any]:
-    return {
-        "type": "AutoStep",
-        "step_id": step_id,
-        "name": step_id,
-        "next_step_id": nxt,
-    }
-
-
-def _workflow(
+def _graph(
     ident: str,
-    steps: dict[str, Any],
+    body: dict[str, Any],
     *,
-    inputs: tuple[str, ...] = ("text",),
     outputs: tuple[str, ...] = (),
     executables: tuple[str, ...] = (),
 ) -> dict[str, Any]:
@@ -56,17 +47,25 @@ def _workflow(
         "schema_version": "2.0",
         "id": ident,
         "name": ident,
-        "description": f"the {ident} workflow",
-        "contract": {"inputs": list(inputs), "outputs": list(outputs)},
+        "description": f"the {ident} graph",
+        "contract": {"inputs": ["text"], "outputs": list(outputs)},
         "requires": {"tools": "none", "executables": list(executables)},
         "lifecycle": "draft",
-        "body": {"initial_step_id": next(iter(steps)), "steps": steps},
+        "body": {"fsm": {"name": ident, "description": ident, **body}},
     }
 
 
 def _echo(ident: str = "echo") -> dict[str, Any]:
-    """A workflow that needs no model: its one declared output is its input."""
-    return _workflow(ident, {"a": _step("a", "b"), "b": _step("b")}, outputs=("text",))
+    """A graph that needs no model: its one declared output is its input."""
+    done = {
+        "id": "done",
+        "description": "done",
+        "purpose": "done",
+        "response_instructions": "",
+    }
+    return _graph(
+        ident, {"initial_state": "done", "states": {"done": done}}, outputs=("text",)
+    )
 
 
 def _summarize(ident: str = "summarize_text") -> dict[str, Any]:
@@ -98,19 +97,11 @@ def _summarize(ident: str = "summarize_text") -> dict[str, Any]:
 
 
 def _two_calls(ident: str = "twice") -> dict[str, Any]:
-    step = {
-        "type": "ExecutableStep",
-        "target": "summarize_text",
-        "inputs": {"text": "text"},
-        "returns": {},
-        "error_step_id": None,
-    }
-    steps = {
-        "one": {**step, "step_id": "one", "name": "one", "success_step_id": "two"},
-        "two": {**step, "step_id": "two", "name": "two", "success_step_id": "done"},
-        "done": _step("done"),
-    }
-    return _workflow(ident, steps, executables=("summarize_text",))
+    chain = [
+        ChainStep(step_id, "summarize_text", {"text": "text"}, {})
+        for step_id in ("one", "two")
+    ]
+    return _graph(ident, call_chain(chain), executables=("summarize_text",))
 
 
 def _library(root: Path, *documents: dict[str, Any]) -> Path:
@@ -152,7 +143,7 @@ def _run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, str, str]
 
 
 class TestRun:
-    def test_a_library_workflow_runs_by_name_and_json_stdout_is_one_object(
+    def test_a_library_graph_runs_by_name_and_json_stdout_is_one_object(
         self, tmp_path, capsys, interfaces
     ):
         lib = _library(tmp_path, _summarize(), _two_calls())
@@ -169,12 +160,12 @@ class TestRun:
         )
         report = json.loads(out)  # the whole of stdout is one JSON document
         assert code == 0
-        assert report["id"] == "twice" and report["kind"] == "workflow"
+        assert report["id"] == "twice" and report["kind"] == "fsm"
         assert report["status"] == "ok" and report["reason"] is None
         assert report["model"] == _MODEL and isinstance(report["seconds"], float)
         assert report["outputs"] == {}
         assert report["identity"]["template_identity"]
-        assert "twice (workflow): ok" in err  # the prose is on stderr
+        assert "twice (fsm): ok" in err  # the prose is on stderr
         assert len(interfaces.llm.calls("generate_response")) == 2
 
     def test_the_declared_outputs_and_the_status_line_are_printed_without_json(
@@ -185,7 +176,7 @@ class TestRun:
             capsys, "echo", "--library", str(lib), "-i", "text=hello", "--model", _MODEL
         )
         assert code == 0 and err == ""
-        assert out.splitlines()[0].startswith("echo (workflow): ok in ")
+        assert out.splitlines()[0].startswith("echo (fsm): ok in ")
         assert "text: hello" in out.splitlines()
 
     def test_an_fsm_envelope_runs_as_the_top_executable_too(
@@ -231,21 +222,15 @@ class TestRun:
     def test_the_budget_stops_a_run_and_the_run_is_not_ok(
         self, tmp_path, capsys, monkeypatch
     ):
-        # A workflow run's deadline is read from `datetime.now` at start and again before each
-        # step (`workflows.engine.lifecycle` and `driver`). Those two read one fake clock that
-        # the first model call moves past the budget, so the second step is refused whatever
-        # the load of the machine (a 1 ms budget on the real clock could be spent before the
-        # FIRST step began).
+        # The run loop reads the clock of `engine.api.run` before each step. A stand-in that a
+        # model call moves past the budget refuses the next step whatever the load of the
+        # machine (a 1 ms budget on the real clock could be spent before the FIRST step).
         offset = [0.0]
-        base = datetime.now(UTC)
-
-        class _Clock(datetime):
-            @classmethod
-            def now(cls, tz: Any = None) -> Any:
-                return base + timedelta(seconds=offset[0])
-
-        for module in ("lifecycle", "driver"):
-            monkeypatch.setattr(f"fsm_llm.workflows.engine.{module}.datetime", _Clock)
+        base = time.monotonic()
+        monkeypatch.setattr(
+            "fsm_llm.engine.api.run.time",
+            SimpleNamespace(monotonic=lambda: base + offset[0]),
+        )
 
         class _Slow(ScriptedLLM):
             def generate_response(self, request: Any) -> Any:
@@ -255,7 +240,13 @@ class TestRun:
 
         slow = _Slow(default_response="s")
         monkeypatch.setattr(run_cli, "LiteLLMInterface", _Interfaces(slow))
-        lib = _library(tmp_path, _summarize(), _two_calls())
+        # a child of two states, so the run loop takes steps (the budget is read between them;
+        # a call of a one-state child ends inside the turn that pushed it)
+        child = _summarize()
+        states = child["body"]["fsm"]["states"]
+        states["work"]["transitions"] = [{"target_state": "end", "description": "go"}]
+        states["end"] = {**states["work"], "id": "end", "transitions": []}
+        lib = _library(tmp_path, child, _two_calls())
         code, out, _ = _run(
             capsys,
             "twice",
@@ -273,7 +264,7 @@ class TestRun:
         assert code == 1
         assert (report["status"], report["reason"]) == ("aborted", "budget_spent")
         assert report["seconds"] >= 0.2  # the wall time of the run, not a constant
-        assert len(slow.calls("generate_response")) == 1  # the second step never ran
+        assert len(slow.calls("generate_response")) == 1  # no later step ran
 
     def test_the_run_context_carries_the_budget_the_registry_and_the_interface(
         self, tmp_path, capsys, interfaces, monkeypatch
@@ -348,7 +339,7 @@ class TestRun:
 
     def test_ctrl_c_is_exit_130(self, tmp_path, capsys, interfaces, monkeypatch):
         class _Interrupted:
-            id, kind = "echo", "workflow"
+            id, kind = "echo", "fsm"
 
             def run(self, *args: Any, **kwargs: Any) -> Any:
                 raise KeyboardInterrupt
@@ -512,8 +503,8 @@ class TestList:
         code, out, _ = _run(capsys, "--list", "--library", str(lib))
         rows = {r["name"]: r for r in json.loads(out)}
         assert code == 0 and list(rows) == ["broken", "echo", "summarize_text"]
-        assert rows["echo"]["kind"] == "workflow" and rows["echo"]["valid"] is True
-        assert rows["echo"]["description"] == "the echo workflow"
+        assert rows["echo"]["kind"] == "fsm" and rows["echo"]["valid"] is True
+        assert rows["echo"]["description"] == "the echo graph"
         assert rows["summarize_text"]["kind"] == "fsm"
         assert rows["broken"]["valid"] is False and rows["broken"]["kind"] == ""
         assert set(rows["echo"]) == {"name", "kind", "valid", "mtime", "description"}
@@ -579,9 +570,11 @@ class TestList:
         assert [r["valid"] for r in json.loads(out)] == [True] and "warning" not in err
 
     def test_a_document_the_registry_refuses_is_listed_invalid(self, tmp_path, capsys):
-        # the step class refuses an internal key in `returns`; V1 to V7 alone call it valid
+        # the loader refuses an internal key in `returns`
         doc = _two_calls("leaky")
-        doc["body"]["steps"]["one"]["returns"] = {"_approval_granted": "answer"}
+        doc["body"]["fsm"]["states"]["one"]["call"]["returns"] = {
+            "_approval_granted": "answer"
+        }
         lib = _library(tmp_path, _summarize(), doc, _two_calls())
         _, out, _ = _run(capsys, "--list", "--library", str(lib))
         assert {r["name"]: r["valid"] for r in json.loads(out)} == {

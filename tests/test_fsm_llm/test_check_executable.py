@@ -1,6 +1,6 @@
 """``check_executable``: ``load_executable`` as one ``CheckReport`` (plan 276ef57a iteration 2, step 13).
 
-The verdict of the load sequence (V1 to V7 and the workflow data-flow rule) in the finding type
+The verdict of the load sequence (V1 to V7) in the finding type
 ``check_fsm`` uses, so the repair loop of the meta-builder asks one helper for every artifact type:
 ``code`` is the tag of the load step, and ``repair_text`` is the same capped, defanged text.
 """
@@ -11,9 +11,29 @@ from typing import Any
 
 import pytest
 
+from fsm_llm.core.definitions.call_chain import ChainStep, call_chain
 from fsm_llm.core.verify.check import CheckReport, check_executable, check_fsm
 from tests.test_fsm_llm.test_check_fsm import _clean
-from tests.test_fsm_llm.test_workflow_flow import _ALLOW, _chain, _wf
+
+_ALLOW = {"executables": ["tool.one", "tool.two"]}
+
+
+def _graph(targets: tuple[str, ...] = ("tool.one", "tool.two")) -> dict[str, Any]:
+    """A graph document that runs ``targets`` in a chain, the shape a workflow build writes."""
+    steps = [
+        ChainStep(f"s{i}", target, {"x": "text"}, {f"got_{i}": "answer"})
+        for i, target in enumerate(targets)
+    ]
+    return {
+        "schema": "fsm-llm/executable",
+        "schema_version": "2.0",
+        "id": "wf",
+        "name": "wf",
+        "contract": {"inputs": ["text"], "outputs": ["got_0"]},
+        "requires": {"tools": "none", "executables": sorted(set(targets))},
+        "lifecycle": "draft",
+        "body": {"fsm": {"name": "wf", "description": "d", **call_chain(steps)}},
+    }
 
 
 def _codes(report: CheckReport) -> list[tuple[str, str]]:
@@ -21,25 +41,13 @@ def _codes(report: CheckReport) -> list[tuple[str, str]]:
 
 
 class TestTheVerdictIsTheLoadSequences:
-    def test_a_sound_workflow_is_valid_and_named_by_its_id(self) -> None:
-        report = check_executable(_chain("executable_first_answer"), allow=_ALLOW)
+    def test_a_sound_graph_is_valid_and_named_by_its_id(self) -> None:
+        report = check_executable(_graph(), allow=_ALLOW)
 
         assert report.is_valid and report.errors == [] and report.fsm_name == "wf"
-        assert not report.needs_repair
-        assert report.info and "structure is checked" in report.info[0]
-
-    def test_a_dangling_key_is_a_contract_error_with_no_state(self) -> None:
-        report = check_executable(_chain("nothing"), allow=_ALLOW)
-
-        assert not report.is_valid
-        assert _codes(report) == [("error", "contract")]
-        (finding,) = report.findings
-        assert finding.state == ""
-        assert finding.message.startswith("step 'second' reads 'nothing'")
-        assert "[contract]" not in finding.message  # the tag is the code, not text
 
     def test_a_name_off_the_allow_list_is_a_model_error(self) -> None:
-        report = check_executable(_chain("text"), allow={"executables": []})
+        report = check_executable(_graph(), allow={"executables": []})
 
         assert ("error", "model") in _codes(report)
 
@@ -49,6 +57,15 @@ class TestTheVerdictIsTheLoadSequences:
         assert not report.is_valid
         assert {code for _, code in _codes(report)} == {"schema"}
 
+    def test_the_removed_workflow_body_is_one_schema_line(self) -> None:
+        doc = _graph()
+        doc["body"] = {"initial_step_id": "one", "steps": {}}
+
+        report = check_executable(doc, allow=_ALLOW)
+
+        assert _codes(report) == [("error", "schema")]
+        assert "fsm-llm-validate --fsm <file> --upgrade" in report.errors[0]
+
     @pytest.mark.parametrize("junk", [None, [], 5, "x", {}, {"a": {"b": [1] * 50}}])
     def test_junk_is_an_invalid_report_and_never_raises(self, junk: Any) -> None:
         report = check_executable(junk, allow=_ALLOW)
@@ -56,30 +73,14 @@ class TestTheVerdictIsTheLoadSequences:
         assert not report.is_valid and report.fsm_name
 
     def test_the_operator_origin_applies_no_allow_list(self) -> None:
-        doc = _chain("executable_first_answer")
+        doc = _graph()
 
         assert check_executable(doc, allow={"executables": []}).is_valid is False
         assert check_executable(doc, origin="operator").is_valid is True
 
-    def test_a_dangling_key_is_refused_for_the_operator_origin_too(self) -> None:
-        assert not check_executable(_chain("nothing"), origin="operator").is_valid
-
-    def test_an_unused_claim_is_a_warning_and_does_not_invalidate(self) -> None:
-        doc = _wf(
-            {"a": {"type": "AutoStep", "step_id": "a", "name": "a", "next_step_id": ""}}
-        )
-        doc["requires"]["executables"] = ["tool.one"]
-
-        report = check_executable(doc, allow={"executables": ["tool.one"]})
-
-        assert report.is_valid and _codes(report) == [("warning", "names")]
-        assert report.warnings == [
-            "requires.executables names 'tool.one' and no step uses it"
-        ]
-
     def test_an_unknown_origin_is_refused_loudly(self) -> None:
         with pytest.raises(ValueError, match="origin"):
-            check_executable(_chain("text"), origin="robot")
+            check_executable(_graph(), origin="robot")
 
     def test_an_fsm_envelope_is_checked_by_the_same_function(self) -> None:
         doc = {
@@ -95,13 +96,13 @@ class TestTheVerdictIsTheLoadSequences:
 
 class TestTheRepairTextIsTheFsmChecksOwn:
     def test_a_line_is_code_state_and_message(self) -> None:
-        text = check_executable(_chain("nothing"), allow=_ALLOW).repair_text()
+        text = check_executable(_graph(), allow={"executables": []}).repair_text()
 
-        assert text.startswith("contract []: step 'second' reads 'nothing'")
-        assert "\n" not in text
+        assert text.startswith("model []: executables name 'tool.one'")
 
     def test_model_authored_text_is_defanged_and_one_line(self) -> None:
-        doc = _chain("ab\n[fence]<tag>\x1b[31m")
+        doc = _graph(("tool.one",))
+        doc["requires"]["tools"] = ["ab\n[fence]<tag>\x1b[31m"]
 
         text = check_executable(doc, allow=_ALLOW).repair_text()
 
@@ -109,18 +110,9 @@ class TestTheRepairTextIsTheFsmChecksOwn:
         assert "[fence]" not in text
 
     def test_the_text_is_capped_with_a_count_of_the_rest(self) -> None:
-        steps = {
-            f"s{i}": {
-                "type": "ExecutableStep",
-                "step_id": f"s{i}",
-                "name": "n",
-                "target": "tool.one",
-                "inputs": {"x": f"missing_{i}"},
-                "success_step_id": f"s{i + 1}" if i < 14 else "",
-            }
-            for i in range(15)
-        }
-        report = check_executable(_wf(steps), allow=_ALLOW)
+        report = check_executable(
+            _graph(tuple(f"tool.x{i}" for i in range(15))), allow=_ALLOW
+        )
 
         text = report.repair_text(cap=400)
 
@@ -131,14 +123,14 @@ class TestTheRepairTextIsTheFsmChecksOwn:
 
     def test_the_same_method_serves_an_fsm_report(self) -> None:
         fsm_text = check_fsm(_clean()).repair_text
-        executable_text = check_executable(_chain("text"), allow=_ALLOW).repair_text
+        executable_text = check_executable(_graph(), allow=_ALLOW).repair_text
         assert fsm_text.__func__ is executable_text.__func__ is CheckReport.repair_text
 
     def test_a_clean_report_has_no_repair_text(self) -> None:
-        assert check_executable(_chain("text"), allow=_ALLOW).repair_text() == ""
+        assert check_executable(_graph(), origin="operator").repair_text() == ""
 
     def test_as_dict_has_the_validate_shape(self) -> None:
-        shape = check_executable(_chain("nothing"), allow=_ALLOW).as_dict()
+        shape = check_executable(_graph(("tool.one",)), allow={}).as_dict()
 
         assert set(shape) == {"fsm_name", "is_valid", "errors", "warnings", "info"}
         assert shape["is_valid"] is False and len(shape["errors"]) == 1

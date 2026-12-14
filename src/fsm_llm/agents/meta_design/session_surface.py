@@ -8,7 +8,7 @@ documents are compared by (the no-change rule), shared by the session and its mi
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -51,7 +51,6 @@ class _SessionSurface:
         _registry: ExecutableRegistry | None
         _roles: RoleFacts | None
         _only: tuple[str, ...]
-        _adapter: Callable[[Any], Iterable[str]] | None
         _history: DraftHistory
         _library_dir: Path | None
         _env_file: str | Path | None
