@@ -33,6 +33,7 @@ from fsm_llm.core.definitions import (
     fsm_id_of,
     handler_only_names,
 )
+from fsm_llm.core.definitions.results import last_failure_reason
 from fsm_llm.engine.kinds.call_records import chosen_target, final_record
 from fsm_llm.engine.kinds.frames import ANSWER_OUTPUT
 from fsm_llm.engine.kinds.requests import ChildView
@@ -137,16 +138,23 @@ def _outcome(
     peek = api.fsm_manager.peek_turn(child.conversation_id)
     state = None if peek is None else child.fsm_definition.states.get(peek[0])
     terminal = None if state is None else state.result
-    if terminal is not None and terminal.status in (Status.FAILED, Status.ABORTED):
-        return settled(terminal.status, terminal.reason)
     child_data = api.fsm_manager.copy_raw_context_data(child.conversation_id) or {}
+    if terminal is not None and terminal.status in (Status.FAILED, Status.ABORTED):
+        # a terminal result is static: the step of the child that failed gives the reason
+        return settled(
+            terminal.status, terminal.reason or last_failure_reason(child_data)
+        )
     merged: dict[str, Any] = {}
     if config.returns:
         for parent_key, child_key in config.returns.items():
+            # DECISION plan-2026-12-14T200021-f5f132be/D-008
+            # Every target has one output `answer`, whatever key its document keeps it in: the
+            # DECLARED answer key of the target wins over a child key that happens to be named
+            # `answer` (an author key, a model extraction). Do NOT read `answer` first and the
+            # declared key after: a child with its own `answer` replaced a strategy's solution.
+            if child_key == ANSWER_OUTPUT and pushed is not None and pushed.answer_key:
+                child_key = pushed.answer_key
             value = child_data.get(child_key)
-            # every target has one output `answer`, whatever key its document keeps it in
-            if value is None and child_key == ANSWER_OUTPUT and pushed is not None:
-                value = child_data.get(pushed.answer_key or ANSWER_OUTPUT)
             # a transcript (the one internal return) is written by a tool, never by a child frame
             if value is None or has_internal_prefix(parent_key):
                 return settled(Status.FAILED, Reason.RETURN_KEYS_MISSING)

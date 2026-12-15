@@ -382,6 +382,21 @@ def test_an_approver_of_the_host_the_agent_lacks_is_refused() -> None:
     assert model.log == []
 
 
+def test_an_agent_with_no_tool_is_pushed_under_an_approver_of_the_host() -> None:
+    registry = ExecutableRegistry()
+    registry.load_sources()
+    model = runs.ScriptedModel()
+    api = API.from_definition(
+        _parent("self_consistency"),
+        llm_interface=model,
+        targets=registry,
+        approver=runs._hitl(),
+    )
+    conversation_id, _ = api.start_conversation({"task": "w"})
+    api.run_until_terminal(conversation_id, max_steps=50)
+    assert _record(api.get_data(conversation_id)) == ("ok", None)
+
+
 def test_the_same_approver_on_both_is_taken() -> None:
     model = runs.ScriptedModel()
     approver = runs._hitl()

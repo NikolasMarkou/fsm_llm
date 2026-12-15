@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from enum import Enum
 from typing import Any, TypedDict
 
@@ -62,6 +63,29 @@ def form_record(
         record["value"] = value
     record.update(extra)
     return record
+
+
+def last_failure_reason(data: Mapping[str, Any]) -> Reason | None:
+    """The reason of the last form record of *data* that did not succeed, else ``None``.
+
+    Interface contract (callers: the run outcome of ``FsmInstance``, a popped child of a
+    ``call`` state and ``Workflow.run``): *data* is the context of a run. A form record is a
+    mapping with a ``status`` and the ``state`` that wrote it (``form_record``); the last one
+    (in the order the keys were first written) whose status is ``failed`` or ``aborted`` gives
+    its ``reason``, a known ``Reason`` value, else ``None``. Never raises. It is the reason a
+    failed terminal state cannot carry, because the ``result`` of a state is static.
+    """
+    for record in reversed(list(data.values())):
+        if (
+            isinstance(record, Mapping)
+            and "state" in record
+            and record.get("status") in (Status.FAILED.value, Status.ABORTED.value)
+        ):
+            try:
+                return Reason(record.get("reason"))
+            except ValueError:
+                return None
+    return None
 
 
 class TransitionEvaluationResult(str, Enum):

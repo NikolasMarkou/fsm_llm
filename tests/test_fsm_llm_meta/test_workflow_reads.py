@@ -273,3 +273,60 @@ class TestWhatTheModelIsAsked:
                     _WorkflowSpec.model_validate(
                         {"steps": [{"id": "a", "run": "x", **bad}]}
                     )
+
+
+def test_a_read_of_a_key_nothing_writes_is_refused_for_a_model_document() -> None:
+    doc = compile_workflow(
+        "x", "d", [{"id": "a", "run": "summarize_text", "reads": ["zz"]}], TAKES
+    )
+    report = check_document(doc, IDS)
+
+    assert not report.is_valid
+    assert "undeclared-input" in report.errors[0]
+
+
+def test_a_converted_workflow_with_a_hyphen_id_is_read_by_the_design_chat(
+    tmp_path: Any,
+) -> None:
+    import json
+
+    from fsm_llm.agents.meta_design.decompile_read import read_workflow
+    from fsm_llm.core.verify.upgrade import upgrade_executable_file
+
+    def step(target: str, after: str, **more: Any) -> dict[str, Any]:
+        return {
+            "type": "ExecutableStep",
+            "target": target,
+            "inputs": {"text": "text"},
+            "returns": {},
+            "error_step_id": None,
+            "success_step_id": after,
+            **more,
+        }
+
+    parts = {"text": [{"label": "Earlier", "key": "executable_s-1_answer"}]}
+    document = {
+        "schema": "fsm-llm/executable",
+        "schema_version": "2.0",
+        "id": "flow",
+        "name": "Flow",
+        "description": "Two steps",
+        "contract": {"inputs": ["text"], "outputs": ["executable_s2_answer"]},
+        "requires": {"tools": "none", "executables": ["summarize_text"]},
+        "body": {
+            "initial_step_id": "s-1",
+            "steps": {
+                "s-1": step("summarize_text", "s2"),
+                "s2": step("draft_reply", "done", inputs={}, input_parts=parts),
+                "done": {"type": "AutoStep", "next_step_id": ""},
+            },
+        },
+    }
+    path = tmp_path / "flow.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    assert upgrade_executable_file(str(path)).rewritten
+
+    why: list[str] = []
+    spec = read_workflow(json.loads(path.read_text("utf-8")), set(IDS), why)
+
+    assert spec is not None, why

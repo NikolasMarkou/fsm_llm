@@ -11,7 +11,9 @@ the four methods; their contracts are in their docstrings and in the docstring o
 - ``_identity()``: both digests of a run of this instance.
 - ``_stopped(status, reason, handle, identity, **detail)``: the result of a stop.
 - ``_finished(data, *, answer, steps, final_state, handle, identity, terminal=None, strict=True)``:
-  the result of a run that ended (the declared outputs, the strategy answer, a terminal result).
+  the result of a run that ended (the declared outputs, the strategy answer, a terminal result;
+  a terminal that declares a failure is the status of the run, ahead of an absent declared
+  output, and with no reason of its own it takes that of the last failed call record).
 
 The run's record (plan 9ee64bbc step 7, D-024, D-026; callers: ``adapters``, and the ``Runner``):
 
@@ -56,6 +58,7 @@ from fsm_llm.core.definitions.executable import (
     ExecutableError,
     InstantiationError,
 )
+from fsm_llm.core.definitions.results import last_failure_reason
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.api import API
 from fsm_llm.engine.api.events import close_run, record_run_end
@@ -217,7 +220,15 @@ class RunOutcomeMixin:
             source = dict(data)
         declared = owner.contract.outputs
         absent = [key for key in declared if key not in source]
-        if absent and strict:
+        # a terminal that declares a failure is the status of the run (its reason is static, so
+        # the step that failed gives it: a chain has one failed state for every step)
+        failed = terminal is not None and terminal.status in (
+            Status.FAILED,
+            Status.ABORTED,
+        )
+        if failed and absent:
+            detail = {**detail, "missing": absent}
+        if absent and strict and not failed:
             return RunResult(
                 status=Status.FAILED,
                 reason=Reason.RETURN_KEYS_MISSING,
@@ -231,9 +242,14 @@ class RunOutcomeMixin:
             if declared
             else (source if strategy is not None else {})
         )
+        status, reason = (
+            (terminal.status, terminal.reason)
+            if terminal is not None
+            else (Status.OK, None)
+        )
         return RunResult(
-            status=terminal.status if terminal is not None else Status.OK,
-            reason=terminal.reason if terminal is not None else None,
+            status=status,
+            reason=(reason or last_failure_reason(data)) if failed else reason,
             outputs=outputs,
             answer=answer,
             detail=detail,

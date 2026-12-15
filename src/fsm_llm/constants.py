@@ -319,7 +319,7 @@ CLI_EXIT_FAILURE = 1
 CLI_EXIT_INTERRUPTED = 130
 
 # DECISION plan-2026-11-28T175224-276ef57a/D-043
-# The default run budget of an executable run (`fsm-llm-run`, a library workflow of the monitor) is
+# The default run budget of an executable run (`fsm-llm-run`) is
 # 900 s, measured: one strategy step takes 110 to 130 s on a 9b that nothing else uses and a
 # three-strategy workflow 330 s, so the 600 s of the first plan text would stop a healthy run as
 # `aborted/budget_spent` (a built workflow did so at 420 s on a shared server). The budget is read

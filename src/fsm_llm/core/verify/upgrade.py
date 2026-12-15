@@ -225,7 +225,7 @@ def upgrade_fsm_file(path: str) -> UpgradeResult:
     return UpgradeResult(rewritten=True)
 
 
-def upgrade_executable_file(path: str) -> UpgradeResult:
+def upgrade_executable_file(path: str, *, targets: Any = None) -> UpgradeResult:
     """Convert a 1.x executable file, or one with the removed ``workflow`` body, to the
     current envelope, in place.
 
@@ -233,6 +233,10 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
         path: an executable document file (a symlink is followed; the link is kept and its
             target rewritten; the file mode is kept; a byte order mark is read and not
             written back).
+        targets: ``None`` (the command has no registry) or an object with ``resolve_target``
+            (a ``TargetResolver``): a workflow step whose target it does not answer as a frame
+            is refused, one line per step. With none, only the targets known to need tools no
+            converted graph binds (``_NEEDS_PRIVATE_TOOLS``) are refused.
         Returns: an `UpgradeResult`. ``rewritten`` is True after the file holds the converted
             document. A document that is not 1.x is nothing to do (no write, no refusal).
             ``refusal`` names the reason when a 1.x file was NOT converted: the file cannot
@@ -268,7 +272,7 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
         try:
             converted = convert_envelope(data) if is_envelope_1x(data) else dict(data)
             if has_workflow_body(converted):
-                converted["body"] = _workflow_graph(converted)
+                converted = _convert_workflow(converted, targets)
         except ExecutableDocumentError as e:
             report = _refused_report(data, e.problems)
             return _refuse(path, str(e), report)
@@ -283,24 +287,73 @@ def upgrade_executable_file(path: str) -> UpgradeResult:
         if note := _label_note(data):
             report.add_warning(note)
     except Exception as e:  # the file is the user's: any failure leaves it alone
-        return _refuse(path, str(e) or type(e).__name__, report)
+        reason = str(e) or type(e).__name__
+        # a report always, or the command would print the old "convert it with --upgrade" line
+        refused = report or _refused_report(data, (f"document: {reason}",))
+        return _refuse(path, reason, refused)
     logger.info(f"Upgraded '{path}' to executable envelope 2.0")
     return UpgradeResult(rewritten=True, report=report)
 
 
-def _workflow_graph(document: Mapping[str, Any]) -> dict[str, Any]:
-    """The graph body of a ``workflow`` document whose steps each run one executable (what the
-    meta-builder wrote): a chain of ``call`` states with the same inputs and returns.
+#: Targets the old meta-builder offered that a ``call`` cannot run: each applies primitives
+#: (``reasoning_select``, ``reasoning_calculate``) that no converted graph binds.
+_NEEDS_PRIVATE_TOOLS = ("reasoning.solve", "reasoning.simple_calculator")
 
-    Raises ``ExecutableDocumentError`` with one line per step this cannot say: any other step
-    type names host functions, which have to be registered as primitives by hand.
+
+def _is_text_map(value: object) -> bool:
+    return isinstance(value, Mapping) and all(
+        isinstance(k, str) and isinstance(v, str) for k, v in value.items()
+    )
+
+
+def _step_problem(step: Mapping[str, Any], targets: Any) -> str | None:
+    """Why the executable step *step* cannot be a ``call`` state, or ``None``."""
+    target = step.get("target")
+    parts = step.get("input_parts") or {}
+    if not isinstance(target, str) or not target:
+        return "it names no target"
+    if not (
+        _is_text_map(step.get("inputs") or {})
+        and _is_text_map(step.get("returns") or {})
+    ):
+        return "its inputs and returns are not maps of text to text"
+    if not isinstance(parts, Mapping) or not all(
+        isinstance(part, list)
+        and all(
+            isinstance(p, Mapping)
+            and _is_text_map({"label": p.get("label"), "key": p.get("key")})
+            for p in part
+        )
+        for part in parts.values()
+    ):
+        return "its input_parts are not lists of {label, key} texts"
+    if target in _NEEDS_PRIVATE_TOOLS:
+        return (
+            f"target {_shown(target)} needs tools no converted graph binds: rebuild it"
+        )
+    if targets is not None and targets.resolve_target(target) is None:
+        return f"target {_shown(target)} is not a frame a call can run: rebuild it"
+    return None
+
+
+def _convert_workflow(
+    document: Mapping[str, Any], targets: Any = None
+) -> dict[str, Any]:
+    """The document of a ``workflow`` body whose steps each run one executable (what the
+    meta-builder wrote) with a graph body: a chain of ``call`` states with the same inputs and
+    returns. A step id that is no identifier is renamed to one, and so is the key that holds
+    its answer (``executable_<id>_answer``), in the readers and in ``contract.outputs``.
+
+    Raises ``ExecutableDocumentError`` with one line per step this cannot say: a step of any
+    other type (it names host functions, which have to be registered as primitives by hand),
+    one with a malformed field and one whose target a ``call`` cannot run (*targets*).
     """
     from fsm_llm.core.definitions.call_chain import DONE, FAILED, ChainStep, call_chain
     from fsm_llm.core.definitions.executable import ExecutableDocumentError
 
     body = document["body"]
     steps = body.get("steps")
-    chain: list[ChainStep] = []
+    found: list[tuple[str, Mapping[str, Any]]] = []
     problems: list[str] = []
     names: dict[str, str] = {}
     current = body.get("initial_step_id")
@@ -326,26 +379,45 @@ def _workflow_graph(document: Mapping[str, Any]) -> dict[str, Any]:
             problems.append(f"step {_shown(current)}: rename it to a unique identifier")
             break
         names[current] = name
-        inputs: dict[str, Any] = dict(step.get("inputs") or {})
-        for parameter, parts in (step.get("input_parts") or {}).items():
-            inputs[parameter] = [(part["label"], part["key"]) for part in parts]
-        returns = {
-            f"executable_{current}_answer": "answer",
-            **(step.get("returns") or {}),
-        }
-        chain.append(ChainStep(name, step["target"], inputs, returns))
+        if problem := _step_problem(step, targets):
+            problems.append(f"step {_shown(current)}: {problem}")
+        found.append((current, step))
         current = step.get("success_step_id")
     if not problems and (current is not None or len(seen) != len(steps or ())):
         problems.append(
             "body: only one chain from the first step to the closing step converts"
         )
-    if problems or not chain:
+    if problems or not found:
         lines = tuple(problems or ["body: there is no executable step to convert"])
         raise ExecutableDocumentError(f"not converted: {lines[0]}", problems=lines)
+    answers = {
+        f"executable_{raw}_answer": f"executable_{name}_answer"
+        for raw, name in names.items()
+    }
+
+    def read(key: str) -> str:
+        return answers.get(key, key)
+
+    chain = []
+    for raw, step in found:
+        inputs: dict[str, Any] = {
+            p: read(k) for p, k in (step.get("inputs") or {}).items()
+        }
+        for parameter, parts in (step.get("input_parts") or {}).items():
+            inputs[parameter] = [(part["label"], read(part["key"])) for part in parts]
+        returns = {
+            answers[f"executable_{raw}_answer"]: "answer",
+            **(step.get("returns") or {}),
+        }
+        chain.append(ChainStep(names[raw], step["target"], inputs, returns))
     identity = {
         key: document[key] for key in ("name", "description") if document.get(key)
     }
-    return {"fsm": {**identity, "version": SCHEMA_VERSION_DEFAULT, **call_chain(chain)}}
+    contract = dict(document.get("contract") or {})
+    if isinstance(contract.get("outputs"), list):
+        contract["outputs"] = [read(key) for key in contract["outputs"]]
+    graph = {**identity, "version": SCHEMA_VERSION_DEFAULT, **call_chain(chain)}
+    return {**document, "contract": contract, "body": {"fsm": graph}}
 
 
 def _refused_report(

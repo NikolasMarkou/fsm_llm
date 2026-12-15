@@ -154,8 +154,9 @@ class _AgentProgram:
         # A frame asks ONE approver, the agent's own. Do NOT push a frame under a host approver
         # the agent does not hold (the host's policy would not see the frame's tools), and do
         # NOT hand the host's approver to the agent's steps: its private steps must not be
-        # asked about. See decisions.md D-003.
-        if approver is not None and approver is not agent.hitl:
+        # asked about. See decisions.md D-003. An agent with no tool has nothing for a host
+        # policy to see, so a host with an approver may push it (a bare `debate`).
+        if approver is not None and approver is not agent.hitl and agent.tools:
             raise FrameRefusedError(
                 "the caller's API has an approver the agent does not: a frame asks the "
                 "agent's approver alone, so the agent needs the same one (hitl=)",

@@ -121,3 +121,86 @@ def test_the_terminal_result_of_the_child_is_the_status_of_the_call(
     )
     assert api.get_current_state(conversation_id) == state
     assert data.get("got") == got
+
+
+class _Declared(_Resolver):
+    """A child that declares the key it keeps its answer in."""
+
+    def __init__(self, child: FSMDefinition, answer_key: str | None) -> None:
+        super().__init__(child)
+        self.answer_key = answer_key
+
+    def resolve_target(
+        self, target_id: str, *, conversation_id: str | None = None
+    ) -> ResolvedTarget:
+        return ResolvedTarget(
+            self.child, None, None, answer_key=self.answer_key, outputs=("out",)
+        )
+
+
+@pytest.mark.parametrize(
+    "answer_key, got",
+    [
+        ("out", "declared"),  # the declared answer wins over a key named `answer`
+        (None, "shadow"),  # nothing declared: the key named `answer` is the answer
+    ],
+)
+def test_the_declared_answer_of_a_child_wins_over_its_own_key_answer(
+    answer_key: str | None, got: str
+) -> None:
+    child = _child(None).model_copy(deep=True)
+    child.states["start"].set = {"answer": "shadow", "out": "declared"}
+    host = {
+        **_HOST,
+        "states": {
+            **_HOST["states"],
+            "ask": {
+                **_HOST["states"]["ask"],
+                "call": {
+                    "target": "child",
+                    "returns": {"got": "answer"},
+                    "on_failure": "failed",
+                },
+            },
+        },
+    }
+    api = API.from_definition(
+        host, llm_interface=MockLLM2Interface(), targets=_Declared(child, answer_key)
+    )
+    conversation_id, _ = api.start_conversation()
+    api.run_until_terminal(conversation_id, max_steps=10)
+
+    assert api.get_data(conversation_id).get("got") == got
+
+
+class _OnlyChild(_Resolver):
+    def resolve_target(
+        self, target_id: str, *, conversation_id: str | None = None
+    ) -> ResolvedTarget | None:
+        return super().resolve_target(target_id) if target_id == "child" else None
+
+
+def test_a_failed_child_gives_its_call_the_reason_of_its_own_step() -> None:
+    # the child fails at a call of its own; its one failed terminal state has no reason
+    child = FSMDefinition(
+        name="child",
+        description="One failing call",
+        initial_state="start",
+        version="5.0",
+        states={
+            "start": _leaf(
+                "start",
+                call={"target": "nothing", "on_failure": "lost"},
+                transitions=[_edge("lost", 100, "failed", "aborted")],
+            ),
+            "lost": _leaf("lost", result={"status": "failed"}),
+        },
+    )
+    api = API.from_definition(
+        _HOST, llm_interface=MockLLM2Interface(), targets=_OnlyChild(child)
+    )
+    conversation_id, _ = api.start_conversation()
+    api.run_until_terminal(conversation_id, max_steps=10)
+
+    result = api.get_data(conversation_id)["call_result"]
+    assert (result["status"], result["reason"]) == ("failed", "unknown_target")

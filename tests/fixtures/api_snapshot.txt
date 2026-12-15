@@ -1924,12 +1924,11 @@ fsm_llm.workflows.Workflow class
   def branch(self, id: str, cases: Sequence[tuple[Any, str]], default: str | None = None, *, after: Sequence[str] = ()) -> Workflow
   def build(self) -> tuple[dict[str, Any], ToolRegistry]
   def call(self, id: str, target: str, *, takes: Sequence[str] | Mapping[str, Any] = (), gives: Mapping[str, str] | None = None, next: str | None = None, when: Sequence[tuple[Any, str]] = (), on_error: str = 'failed', retries: int = 0, after: Sequence[str] = ()) -> Workflow
-  def parallel(self, id: str, parts: Sequence[tuple[str, Callable[..., Any], Sequence[str], Sequence[str]]], *, next: str | None = None, on_error: str = 'failed', after: Sequence[str] = ()) -> Workflow
+  def parallel(self, id: str, parts: Sequence[_Part], *, next: str | None = None, on_error: str = 'failed', after: Sequence[str] = ()) -> Workflow
   def run(self, context: Mapping[str, Any] | None = None, *, max_steps: int = 1000, max_seconds: float | None = None, **api_kwargs: Any) -> RunResult
   def state(self, id: str, spec: Mapping[str, Any], *, after: Sequence[str] = ()) -> Workflow
   def step(self, id: str, fn: Callable[..., Any], *, takes: Sequence[str] = (), gives: Sequence[str] = (), next: str | None = None, when: Sequence[tuple[Any, str]] = (), on_error: str = 'failed', retries: int = 0, timeout_seconds: float | None = None, requires_approval: bool = False, after: Sequence[str] = ()) -> Workflow
   def switch(self, id: str, key: str, cases: Mapping[Any, str], default: str | None = None, *, after: Sequence[str] = ()) -> Workflow
   def wait(self, id: str, notice: str, *, correlation_key: str, gives: Mapping[str, str] | None = None, next: str | None = None, on_error: str = 'failed', after: Sequence[str] = ()) -> Workflow
 fsm_llm.workflows.WorkflowDefinitionError class(WorkflowError)
-  def __init__(self, message: str, *, workflow_id: str | None = None, details: dict[str, Any] | None = None)
 fsm_llm.workflows.WorkflowError class(FSMError)

@@ -30,7 +30,7 @@ A step is a plain or `async` Python function. `takes` are the context keys it is
 | `call` | an executable of `API(targets=)`: a graph, or an agent (`Agent.as_executable`) |
 | `state` | any FSM state written by hand, such as an extraction by the model |
 
-`after=` on the steps orders the flow by dependency and runs what is ready together. `build()` returns the definition and the tool registry; `api()` returns an `API` for a flow that waits.
+`after=` on the steps orders the flow by dependency and runs what is ready together. A step in such a wave takes no `next`, `when`, `on_error`, `retries` or `requires_approval` (build refuses it), and a part of `parallel(...)` may carry a fifth item, its `timeout_seconds`. `run(max_seconds=)` is read between steps and interrupts none, so a step that blocks needs its own `timeout_seconds`. `run(tools=)` and `api(tools=)` join the tools of the flow; the model is `model=` or `LLM_MODEL` like every entry point, and a flow no state of which asks one needs none. A `wait` correlation key is handler-only: no step gives it, an `assign` copies it first. `build()` returns the definition and the tool registry; `api()` returns an `API` for a flow that waits.
 
 ## What is not here
 

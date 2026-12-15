@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from fsm_llm import API
 from fsm_llm.core.definitions.call_chain import DONE, FAILED, ChainStep, call_chain
 from fsm_llm.core.verify.upgrade import upgrade_executable_file
@@ -93,7 +95,7 @@ def test_a_saved_workflow_of_executable_steps_is_converted(tmp_path: Path) -> No
     states = json.loads(path.read_text(encoding="utf-8"))["body"]["fsm"]["states"]
     assert list(states) == ["one_a", "two", DONE, FAILED]
     assert states["two"]["call"]["inputs"]["task"]["cat"][1] == "Request:\n"
-    assert states["one_a"]["call"]["returns"] == {"executable_one-a_answer": "answer"}
+    assert states["one_a"]["call"]["returns"] == {"executable_one_a_answer": "answer"}
     assert not upgrade_executable_file(str(path)).rewritten
 
 
@@ -109,3 +111,112 @@ def test_a_workflow_of_host_functions_is_refused_and_left_as_it_was(
 
     assert not outcome.rewritten and "executable steps" in (outcome.refusal or "")
     assert path.read_bytes() == before
+
+
+def _converted(tmp_path: Path, document: dict[str, Any], **kwargs: Any) -> Any:
+    path = tmp_path / "flow.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    outcome = upgrade_executable_file(str(path), **kwargs)
+    return outcome, path
+
+
+def test_the_answer_key_of_a_renamed_step_is_renamed_with_its_readers(
+    tmp_path: Path,
+) -> None:
+    parts = {"task": [{"label": "Earlier", "key": "executable_one-a_answer"}]}
+    document = _workflow_document({"inputs": {}, "input_parts": parts})
+    document["contract"]["outputs"] = [
+        "executable_one-a_answer",
+        "executable_two_answer",
+    ]
+
+    outcome, path = _converted(tmp_path, document)
+
+    assert outcome.rewritten, outcome.refusal
+    converted = json.loads(path.read_text(encoding="utf-8"))
+    read = converted["body"]["fsm"]["states"]["two"]["call"]["inputs"]["task"]["cat"]
+    assert read[2] == {"var": "executable_one_a_answer"}
+    assert converted["contract"]["outputs"] == [
+        "executable_one_a_answer",
+        "executable_two_answer",
+    ]
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        {"target": None},
+        {"inputs": {"task": ["not", "text"]}},
+        {"inputs": {}, "input_parts": {"task": [{"key": "text"}]}},
+        {"returns": {"x": 1}},
+    ],
+)
+def test_a_malformed_step_is_refused_in_one_line_that_names_it(
+    tmp_path: Path, second: dict[str, Any]
+) -> None:
+    outcome, _ = _converted(tmp_path, _workflow_document(second))
+
+    assert not outcome.rewritten
+    lines = outcome.report.errors
+    assert any("step 'two'" in line for line in lines)
+    # the report never sends the user back to the command that just refused
+    assert not any("--upgrade" in line for line in lines)
+
+
+def test_a_target_a_call_cannot_run_is_refused_per_step(tmp_path: Path) -> None:
+    document = _workflow_document({"target": "reasoning.solve"})
+    document["body"]["steps"]["one-a"]["target"] = "reasoning.simple_calculator"
+
+    outcome, _ = _converted(tmp_path, document)
+
+    assert not outcome.rewritten
+    assert [
+        line.split(":")[0].removeprefix("[schema] ") for line in outcome.report.errors
+    ] == [
+        "step 'one-a'",
+        "step 'two'",
+    ]
+
+
+def test_a_registry_that_does_not_answer_a_target_refuses_its_step(
+    tmp_path: Path,
+) -> None:
+    class Known:
+        def resolve_target(self, target_id: str, **_: Any) -> object | None:
+            return object() if target_id == "self_consistency" else None
+
+    document = _workflow_document({"target": "react"})
+
+    outcome, _ = _converted(tmp_path, document, targets=Known())
+
+    assert [line for line in outcome.report.errors if "'react'" in line]
+    assert not outcome.rewritten
+
+
+def test_a_failed_chain_reports_the_reason_of_its_step() -> None:
+    from fsm_llm.core.codes import Reason, Status
+    from fsm_llm.core.definitions.executable import parse_executable
+    from fsm_llm.engine.context import RunContext
+    from fsm_llm.engine.executables import GraphExecutable
+
+    body = call_chain([ChainStep("only", "react", {"task": "text"}, {"a": "answer"})])
+    envelope = parse_executable(
+        {
+            "schema": "fsm-llm/executable",
+            "schema_version": "2.0",
+            "id": "chain",
+            "name": "chain",
+            "description": "one step",
+            "contract": {"inputs": ["text"], "outputs": ["a"]},
+            "requires": {"tools": "none", "executables": ["react"]},
+            "body": {"fsm": {"name": "chain", "description": "c", **body}},
+        }
+    )
+    result = GraphExecutable(envelope).run(
+        {"text": "hi"},
+        context=RunContext(llm_interface=runs.ScriptedModel(), registry=_registry()),
+    )
+
+    # `react` is no frame: the step's own reason, not a missing declared output
+    assert (result.status, result.reason) == (Status.FAILED, Reason.PUSH_FAILED)
+    assert result.detail["missing"] == ["a"]

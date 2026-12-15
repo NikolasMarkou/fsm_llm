@@ -2954,6 +2954,16 @@
       "delta": -1,
       "reason": "plan f5f132be step 4a (D-005): SwarmAgent deleted; the anchor tokens of agents/swarm.py leave src with the file",
       "token": "plan-2026-12-09T152531-f2de25c6/D-051"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f5f132be step 6.1 adds the anchors D-008 (declared answer key of a call) and D-009 (step tool prefix)",
+      "token": "plan-2026-12-14T200021-f5f132be/D-008"
+    },
+    {
+      "delta": 1,
+      "reason": "plan f5f132be step 6.1 adds the anchors D-008 (declared answer key of a call) and D-009 (step tool prefix)",
+      "token": "plan-2026-12-14T200021-f5f132be/D-009"
     }
   ]
 }

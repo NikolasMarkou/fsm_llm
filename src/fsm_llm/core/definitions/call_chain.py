@@ -11,6 +11,13 @@ Interface contract (two call sites: the meta-builder, which compiles a built wor
   succeeds goes to the next one and the last to ``DONE``, a step that does not goes to
   ``FAILED``; both are terminal and no state speaks or asks a model. Step ids are the state
   ids; the caller keeps them off ``DONE`` and ``FAILED``.
+- ``edge(target, priority, logic=None, *, requires=()) -> dict``, ``status_in(result_key,
+  *statuses) -> dict`` and ``silent_state(state_id, **more) -> dict``: the pieces of a graph
+  of silent states, which ``fsm_llm.workflows.Workflow`` writes with too. ``edge`` is one
+  transition (``logic`` a JsonLogic gate, ``requires`` the context keys the data-flow check
+  may take as written past it), ``status_in`` the gate "the call record under ``result_key``
+  has one of these statuses" and ``silent_state`` a state that asks no model and says nothing.
+  None of them raises or validates.
 """
 
 from __future__ import annotations
@@ -18,7 +25,15 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
-__all__ = ["DONE", "FAILED", "ChainStep", "call_chain"]
+__all__ = [
+    "DONE",
+    "FAILED",
+    "ChainStep",
+    "call_chain",
+    "edge",
+    "silent_state",
+    "status_in",
+]
 
 DONE = "done"
 FAILED = "failed"
@@ -42,26 +57,34 @@ def _expression(source: str | Sequence[tuple[str, str]]) -> dict[str, Any]:
     return {"cat": text}
 
 
-def _edge(
+def status_in(result_key: str, *statuses: str) -> dict[str, Any]:
+    """The gate "the call record under ``result_key`` has one of *statuses*"."""
+    return {"in": [{"var": f"{result_key}.status"}, list(statuses)]}
+
+
+def edge(
     target: str,
     priority: int,
-    statuses: Sequence[str],
-    key: str,
-    written: Sequence[str] = (),
+    logic: Any = None,
+    *,
+    requires: Sequence[str] = (),
 ) -> dict[str, Any]:
-    logic = {"in": [{"var": f"{key}.status"}, list(statuses)]}
-    condition: dict[str, Any] = {"description": f"to {target}", "logic": logic}
-    if written:  # tells the data-flow check that the returns exist past this edge
-        condition["requires_context_keys"] = list(written)
-    return {
+    """One transition to *target* (see the module docstring)."""
+    transition: dict[str, Any] = {
         "target_state": target,
         "description": f"to {target}",
         "priority": priority,
-        "conditions": [condition],
     }
+    if logic is not None:
+        condition: dict[str, Any] = {"description": f"to {target}", "logic": logic}
+        if requires:  # tells the data-flow check that the keys exist past this edge
+            condition["requires_context_keys"] = list(requires)
+        transition["conditions"] = [condition]
+    return transition
 
 
-def _silent(state_id: str, **more: Any) -> dict[str, Any]:
+def silent_state(state_id: str, **more: Any) -> dict[str, Any]:
+    """A state that asks no model and says nothing, plus the fields of *more*."""
     return {
         "id": state_id,
         "description": state_id,
@@ -85,15 +108,17 @@ def call_chain(steps: Sequence[ChainStep]) -> dict[str, Any]:
         }
         if step.returns:
             call["returns"] = dict(step.returns)
-        states[step.id] = _silent(
+        states[step.id] = silent_state(
             step.id,
             call=call,
             transitions=[
-                _edge(onward, 100, ("ok",), result, sorted(step.returns)),
-                _edge(FAILED, 200, ("failed", "aborted"), result),
+                edge(
+                    onward, 100, status_in(result, "ok"), requires=sorted(step.returns)
+                ),
+                edge(FAILED, 200, status_in(result, "failed", "aborted")),
             ],
         )
-    states[DONE] = _silent(DONE, result={"status": "ok"})
+    states[DONE] = silent_state(DONE, result={"status": "ok"})
     if steps:
-        states[FAILED] = _silent(FAILED, result={"status": "failed"})
+        states[FAILED] = silent_state(FAILED, result={"status": "failed"})
     return {"initial_state": steps[0].id if steps else DONE, "states": states}

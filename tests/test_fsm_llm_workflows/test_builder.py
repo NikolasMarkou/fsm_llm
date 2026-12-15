@@ -10,6 +10,7 @@ from fsm_llm.agents import Agent
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import ResponseGenerationResponse
 from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.llm import ModelNotConfiguredError
 from fsm_llm.workflows.builder import END, FAILED, Workflow
 from fsm_llm.workflows.exceptions import WorkflowDefinitionError
 from tests import pattern_runs as runs
@@ -245,4 +246,299 @@ def test_the_terminal_states_are_named() -> None:
     definition, tools = _order().build()
 
     assert {END, FAILED} <= set(definition["states"])
-    assert sorted(t.name for t in tools.list_tools()) == ["auto", "check", "manual"]
+    assert sorted(t.name for t in tools.list_tools()) == [
+        "step_auto",
+        "step_check",
+        "step_manual",
+    ]
+
+
+# -- the review round of plan f5f132be (step 6.1) -----------------------------------------
+
+
+def _ext_tools() -> Any:
+    from fsm_llm.tools import ToolRegistry
+
+    tools = ToolRegistry()
+    tools.register_function(
+        lambda q: {"r": q * 2},
+        name="ext_tool",
+        description="an external tool",
+        parameter_schema={
+            "type": "object",
+            "properties": {"q": {}},
+            "required": ["q"],
+        },
+    )
+    return tools
+
+
+def test_a_step_id_never_selects_a_target_of_the_registry() -> None:
+    registry = ExecutableRegistry()
+    registry.load_sources()
+    ran: list[int] = []
+
+    def mine() -> dict[str, Any]:
+        ran.append(1)
+        return {"x": 1}
+
+    result = Workflow("n").step("self_consistency", mine, gives=["x"]).run(
+        targets=registry, llm_interface=runs.ScriptedModel()
+    )  # fmt: skip
+
+    assert (result.status, result.outputs["x"], ran) == (Status.OK, 1, [1])
+
+
+def test_a_wave_of_call_steps_applies_the_real_targets() -> None:
+    flow = (
+        Workflow("w")
+        .step("start", lambda: {"q": 2}, gives=["q"])
+        .call("c1", "ext_tool", takes=["q"], gives={"r1": "value.r"}, after=["start"])
+        .call("c2", "ext_tool", takes=["q"], gives={"r2": "value.r"}, after=["start"])
+    )  # fmt: skip
+    result = flow.run(tools=_ext_tools())
+
+    assert (result.status, result.outputs["r1"], result.outputs["r2"]) == (
+        Status.OK, 4, 4,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"retries": 2},
+        {"on_error": "handler"},
+        {"next": END},
+        {"when": [({"==": [1, 1]}, END)]},
+        {"requires_approval": True},
+    ],
+)
+def test_a_step_that_cannot_sit_in_a_wave_is_refused_at_build(
+    setting: dict[str, Any],
+) -> None:
+    flow = (
+        Workflow("w")
+        .step("s0", lambda: {"z": 1}, gives=["z"])
+        .step("a", lambda: {"x": 1}, gives=["x"], after=["s0"], **setting)
+        .step("b", lambda: {"y": 1}, gives=["y"], after=["s0"])
+        .assign("handler", {"h": 1}, after=["a", "b"])
+    )
+    with pytest.raises(WorkflowDefinitionError, match="cannot join the wave"):
+        flow.build()
+
+
+def test_a_failed_wave_reports_the_reason_of_its_parallel_state() -> None:
+    def broken() -> dict[str, Any]:
+        raise ValueError("no")
+
+    flow = (
+        Workflow("w")
+        .step("a", broken, gives=["x"])
+        .step("b", lambda: {"y": 1}, gives=["y"])
+        .assign("after", {"z": 1}, after=["a", "b"])
+    )
+    result = flow.run()
+
+    assert (result.status, result.reason) == (Status.FAILED, Reason.BRANCH_FAILED)
+
+
+def _wave_step_named(name: str) -> Workflow:
+    return (
+        Workflow("d")
+        .step("x", lambda: {"z": 1}, gives=["z"])
+        .step("a", lambda: {"a1": 1}, gives=["a1"], after=["x"])
+        .step("b", lambda: {"b1": 1}, gives=["b1"], after=["x"])
+        .step(name, lambda: {"mine": 1}, gives=["mine"], after=["a", "b"])
+    )
+
+
+def _merge_state_named(name: str) -> Workflow:
+    return (
+        Workflow("e")
+        .parallel("p", [("a", lambda: {"x": 1}, [], ["x"])])
+        .assign(name, {"q": 1})
+    )
+
+
+@pytest.mark.parametrize(
+    "flow",
+    [
+        _wave_step_named("wave_a_b"),
+        _merge_state_named("p_merged"),
+        Workflow("r").step("s", lambda: {}, retries=1).assign("s_retry", {}),
+    ],
+)
+def test_a_name_the_builder_generates_never_replaces_a_step(flow: Workflow) -> None:
+    with pytest.raises(WorkflowDefinitionError, match="is already taken"):
+        flow.build()
+
+
+@pytest.mark.parametrize("part", [lambda: {}, lambda: "text", lambda: {"x": None}])
+def test_a_parallel_part_that_gives_no_declared_key_fails(part: Any) -> None:
+    result = (
+        Workflow("p")
+        .parallel("p", [("a", part, [], ["x"]), ("b", lambda: {"y": 1}, [], ["y"])])
+        .run()
+    )
+    assert result.status is Status.FAILED
+    assert "x" not in result.outputs
+
+
+def test_a_parallel_part_has_a_time_limit_of_its_own() -> None:
+    import time
+
+    result = (
+        Workflow("p")
+        .parallel("p", [("slow", lambda: time.sleep(0.5) or {"x": 1}, [], ["x"], 0.05)])
+        .run()
+    )
+    assert (result.status, result.reason) == (Status.FAILED, Reason.BRANCH_FAILED)
+
+
+class _Capture:
+    """Stands in for ``API`` to read what the builder hands it."""
+
+    kwargs: dict[str, Any]
+
+    @classmethod
+    def from_definition(cls, definition: Any, **kwargs: Any) -> str:
+        cls.kwargs = kwargs
+        return "api"
+
+
+def test_the_model_comes_from_the_process_like_every_entry_point(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fsm_llm.workflows import builder
+
+    monkeypatch.setattr(builder, "API", _Capture)
+    speaking = Workflow("k").state("talk", {"response_instructions": "Say hi"})
+    silent = Workflow("k").assign("a", {"b": 1})
+
+    monkeypatch.setenv("LLM_MODEL", "ollama_chat/never-called")
+    speaking.api()
+    assert "llm_interface" not in _Capture.kwargs
+    silent.api()
+    assert "llm_interface" not in _Capture.kwargs
+
+    monkeypatch.delenv("LLM_MODEL")
+    silent.api()  # no state asks a model: the stand-in
+    assert isinstance(_Capture.kwargs["llm_interface"], builder._NoModel)
+    speaking.api()  # one does: `API` gives the error every entry point gives
+    assert "llm_interface" not in _Capture.kwargs
+
+
+def test_a_flow_that_asks_a_model_with_none_configured_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    with pytest.raises(ModelNotConfiguredError):
+        Workflow("k").state("talk", {"response_instructions": "Say hi"}).api()
+
+
+def test_the_tools_of_the_caller_join_the_tools_of_the_flow() -> None:
+    flow = (
+        Workflow("i")
+        .step("s1", lambda: {"q": 5}, gives=["q"])
+        .call("c", "ext_tool", takes=["q"], gives={"r": "value.r"})
+    )
+    result = flow.run(tools=_ext_tools())
+
+    assert (result.status, result.outputs["r"]) == (Status.OK, 10)
+    assert "ext_tool" not in [t.name for t in flow.build()[1].list_tools()]
+
+
+def test_a_terminal_state_written_by_hand_gives_its_own_result() -> None:
+    flow = (
+        Workflow("r")
+        .step("s", lambda: {"x": 1}, gives=["x"], next="finished")
+        .state(
+            "finished",
+            {
+                "response_instructions": "",
+                "transitions": [],
+                "result": {"status": "ok"},
+            },
+        )
+    )
+    assert flow.run().status is Status.OK
+
+
+def test_a_spent_budget_is_a_result_not_a_raise() -> None:
+    flow = (
+        Workflow("h")
+        .step("inc", lambda i: {"i": i + 1}, takes=["i"], gives=["i"])
+        .branch("again", [({"==": [1, 1]}, "inc")], END)
+    )
+    result = flow.run({"i": 0}, max_steps=20)
+
+    assert (result.status, result.reason) == (Status.ABORTED, Reason.BUDGET_SPENT)
+
+
+def test_retries_are_counted_for_each_entry_into_the_step() -> None:
+    state = {"armed": 0, "passes": 0}
+
+    def arm() -> dict[str, Any]:
+        state["armed"] = 1  # the next call of `once` fails, a retry then succeeds
+        return {"armed": True}
+
+    def once(i: int) -> dict[str, Any]:
+        state["passes"] += 1
+        if state["armed"]:
+            state["armed"] = 0
+            raise RuntimeError("once")
+        return {"i": i + 1}
+
+    flow = (
+        Workflow("f")
+        .step("prep", arm, gives=["armed"])
+        .step("s", once, takes=["i"], gives=["i"], retries=1)
+        .branch("loop", [({"<": [{"var": "i"}, 3]}, "prep")], END)
+    )
+    result = flow.run({"i": 0})
+
+    assert (result.status, result.outputs["i"]) == (Status.OK, 3)
+    assert state["passes"] == 6  # each of the three passes failed once and was retried
+
+
+def test_a_wave_keeps_the_timeout_of_a_function_step() -> None:
+    # a function step keeps its own timeout inside a wave
+    import time
+
+    flow = (
+        Workflow("w")
+        .step("s0", lambda: {"z": 1}, gives=["z"])
+        .step("a", lambda: time.sleep(0.5) or {"x": 1}, gives=["x"],
+              timeout_seconds=0.05, after=["s0"])
+        .step("b", lambda: {"y": 1}, gives=["y"], after=["s0"])
+    )  # fmt: skip
+    assert flow.run().status is Status.FAILED
+
+
+def test_a_call_of_a_pattern_asks_a_model_and_a_call_of_a_tool_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    registry = ExecutableRegistry()
+    registry.load_sources()
+    pattern = Workflow("p").call("c", "self_consistency", takes={"task": "x"})
+    with pytest.raises(ModelNotConfiguredError):
+        pattern.api(targets=registry)
+
+    tool = Workflow("t").call("c", "ext_tool", takes=["q"], gives={"r": "value.r"})
+    result = tool.run({"q": 1}, targets=registry, tools=_ext_tools())
+    assert (result.status, result.outputs["r"]) == (Status.OK, 2)
+
+
+def test_the_correlation_key_of_a_wait_is_copied_not_given() -> None:
+    flow = Workflow("w").step("mk", lambda: {"order_id": 7}, gives=["order_id"])
+    with pytest.raises(WorkflowDefinitionError, match="handler_only_keys"):
+        flow.wait("w", "paid", correlation_key="order_id").build()
+
+    copied = (
+        Workflow("w")
+        .step("mk", lambda: {"oid": 7}, gives=["oid"])
+        .assign("copy", {"order_id": {"var": "oid"}})
+        .wait("w", "paid", correlation_key="order_id")
+    )
+    assert copied.run().reason is Reason.AWAITING_NOTICE

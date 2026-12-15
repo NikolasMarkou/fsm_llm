@@ -5,8 +5,9 @@ One call reports EVERY failure it can find, each line tagged by its step: ``[sch
 that converts it), ``[body]`` (V2, ``FSMValidator`` over the FSM body, errors, warnings and
 info copied), ``[variables]`` and ``[inputs]`` (V4: no caller
 input renders into instruction or persona text), ``[contract]`` (V5, the data-flow and
-liveness analyses against the declared contract; WARNINGS only for an FSM body, so a
-built-in is never refused by such a finding), ``[names]`` (V3: the llm tool names and the
+liveness analyses against the declared contract; WARNINGS for an FSM body, so a
+built-in is never refused by such a finding, except ``undeclared-input`` of an FSM document
+(no pattern) of origin ``model``, an error), ``[names]`` (V3: the llm tool names and the
 ``roles`` tool names against a listed ``requires.tools``, and every required name through
 the injected resolver) and ``[model]`` (V7, only for ``origin="model"``). V6 (strict mode)
 is not built.
@@ -320,7 +321,9 @@ def load_executable(
         for line in template_problems(pattern.body):
             note("body", "error", line)
 
-    # V5: warnings only
+    # V5: warnings, except a read of a key nothing writes in a plain FSM document a model wrote
+    # (a pattern template reads keys its host supplies): that call fails every run, so the
+    # document is refused (the rule the workflow V5 had)
     if definition is not None:
         findings = (
             *analyze_data_flow(
@@ -337,9 +340,12 @@ def load_executable(
         for f in findings:
             if f.code.startswith("return-key-") and f.state in unsuccessful:
                 continue
+            refused = (
+                origin == "model" and pattern is None and f.code == "undeclared-input"
+            )
             note(
                 "contract",
-                "warning",
+                "error" if refused else "warning",
                 f"{f.analysis} {f.code} at state {f.state!r}: {f.message}",
             )
 

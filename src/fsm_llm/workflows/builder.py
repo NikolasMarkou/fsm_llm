@@ -12,33 +12,46 @@ Interface contract:
   workflow; an id is an ASCII identifier, unique in the flow, and ``END`` or ``FAILED`` name
   the two terminal states. A step with no ``next`` goes to the step declared after it, the
   last one to ``END``. ``build`` raises ``WorkflowDefinitionError`` for a bad id, an unknown
-  target and anything the FSM loader refuses, and runs nothing.
+  target, anything the FSM loader refuses and a state of the builder's own (``<id>_merged``
+  of a ``parallel``, ``<id>_retry`` of a step with ``retries``, ``wave_<ids>`` of a wave)
+  that a step of that name would replace; it runs nothing. A function is registered as the
+  tool ``step_<id>``, so no step id selects a target of the host's registry.
 - ``step(id, fn, takes, gives, next, when, on_error, retries, timeout_seconds,
   requires_approval, after)``: *fn* (sync or ``async``) as a primitive. ``when`` is a list of
   ``(JsonLogic, target)`` tried in order before ``next``. A failed call (the function raised,
-  timed out, or returned no key of ``gives``) is retried *retries* times with no delay, then
-  goes to ``on_error`` (default ``FAILED``).
+  timed out, or returned no key of ``gives``) is retried *retries* times with no delay, for
+  each entry into the step, then goes to ``on_error`` (default ``FAILED``).
 - ``branch(id, cases, default)``: no call; the first true ``(JsonLogic, target)`` wins.
 - ``switch(id, key, cases, default)``: ``branch`` on the value of context key *key*.
 - ``assign(id, values, next)``: ``set`` of the state (context key to JsonLogic expression).
-- ``parallel(id, parts, next, on_error)``: *parts* are ``(id, fn, takes, gives)``, run at
-  once; each part's keys are merged when all succeeded.
+- ``parallel(id, parts, next, on_error)``: *parts* are ``(id, fn, takes, gives[,
+  timeout_seconds])``, run at once; each part's keys are merged when all succeeded, and a
+  part that returns no key of its ``gives`` fails the step, as it does a ``step``.
 - ``wait(id, notice, correlation_key, gives, next, on_error)``: suspends until
-  ``API.notify``; ``gives`` maps a context key to ``value`` or ``value.<field>``.
-- ``call(id, target, takes, gives, next, on_error)``: a ``call`` to an executable of the
-  host's registry (``API(targets=)``) or a tool; ``gives`` maps a context key to an output.
+  ``API.notify``; ``gives`` maps a context key to ``value`` or ``value.<field>``. The
+  correlation key is handler-only, so no step gives it: give another key and ``assign`` it.
+- ``call(id, target, takes, gives, next, on_error, retries)``: a ``call`` to an executable of
+  the host's registry (``API(targets=)``) or a tool (``API(tools=)``); ``gives`` maps a
+  context key to an output of the target. A pattern that holds a tool is asked under the
+  approver of its own agent: a flow with an approver cannot call it.
 - ``state(id, spec)``: any FSM state as a dict (an ``llm`` state, an extraction).
-- ``after=`` on any step switches the flow to dependency order: steps run in waves, a wave of
-  several function steps as one ``parallel`` state.
+- ``after=`` switches the flow to dependency order: steps ready together are one ``parallel``
+  state (a wave). A step in a wave takes no ``next``, ``when``, ``on_error``, ``retries`` or
+  ``requires_approval`` (``build`` refuses it: the form would drop them) and a ``call`` in
+  one names a tool and gives ``value`` or ``value.<field>``.
 - ``build() -> (definition, tools)``; ``api(**api_kwargs) -> API``; ``run(context,
-  max_steps, **api_kwargs) -> RunResult`` runs a flow to its end (a flow that suspends at a
-  ``wait`` returns ``running``: use ``api()`` to notify it). A flow no state of which calls a
-  model needs none.
+  max_steps, max_seconds, **api_kwargs) -> RunResult`` runs to the end: the status and reason
+  are those of the terminal state (else of the step that failed), a spent budget is
+  ``aborted/budget_spent``, a flow suspended at a ``wait`` is ``running`` (notify it through
+  ``api()``). ``max_seconds`` is read between steps and interrupts none: a step that blocks
+  needs its own ``timeout_seconds``. ``api_kwargs`` are those of ``API`` (``tools=`` joins
+  the flow's). The model is the one every entry point takes (``model=``, then ``LLM_MODEL``);
+  a flow no state of which asks a model runs with none configured.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from typing import Any
 
 from fsm_llm import API
@@ -49,9 +62,12 @@ from fsm_llm.core.definitions import (
     LLMResponseError,
     ResponseGenerationRequest,
     ResponseGenerationResponse,
+    RunBudgetExceededError,
 )
+from fsm_llm.core.definitions.call_chain import edge, silent_state, status_in
+from fsm_llm.core.definitions.results import last_failure_reason
 from fsm_llm.core.results import RunResult
-from fsm_llm.llm import LLMInterface
+from fsm_llm.llm import LLMInterface, ModelNotConfiguredError, resolve_model
 from fsm_llm.tools import ToolRegistry
 
 from .exceptions import WorkflowDefinitionError
@@ -63,8 +79,42 @@ END = "end"
 FAILED = "failed"
 #: The steps a run takes at most when the caller names no bound.
 DEFAULT_MAX_STEPS = 1000
+# The priorities of the edges of a step, lowest wins: a retry, then its `when` cases (this
+# number and up), the way onward, the failure.
+RETRY_PRIORITY = 10
+WHEN_PRIORITY = 100
+ONWARD_PRIORITY = 800
+ERROR_PRIORITY = 900
+# DECISION plan-2026-12-14T200021-f5f132be/D-009
+# Do NOT register a step function under its bare id: a `call` resolves a FRAME before a tool,
+# with no collision error, so a step named like a target of the host's registry (`debate`,
+# `adapt`) ran that target on the model and never the function. Do NOT take the prefix off to
+# keep a tool name short; a registry that holds a name with it is a collision the engine
+# reports.
+#: The tool of a function step is ``step_<id>``.
+STEP_TOOL_PREFIX = "step_"
+# What a step may set that a wave (one `parallel` state) cannot keep, with its default.
+_WAVE_DROPS: dict[str, Any] = {
+    "retries": 0,
+    "on_error": FAILED,
+    "next": None,
+    "when": [],
+    "approval": False,
+}
+# The fields of a state that make the model answer or extract: a flow with none needs no model.
+_ASKS_A_MODEL = (
+    "llm",
+    "extraction_instructions",
+    "required_context_keys",
+    "field_extractions",
+    "classification_extractions",
+)
 
 _Step = dict[str, Any]
+_Part = (
+    tuple[str, Callable[..., Any], Sequence[str], Sequence[str]]
+    | tuple[str, Callable[..., Any], Sequence[str], Sequence[str], float | None]
+)
 
 
 class _NoModel(LLMInterface):
@@ -78,19 +128,25 @@ class _NoModel(LLMInterface):
         raise LLMResponseError("this workflow was run with no model")
 
 
-def _edge(target: str, priority: int, logic: Any = None) -> dict[str, Any]:
-    edge: dict[str, Any] = {
-        "target_state": target,
-        "description": f"to {target}",
-        "priority": priority,
-    }
-    if logic is not None:
-        edge["conditions"] = [{"description": f"to {target}", "logic": logic}]
-    return edge
+def _tool_name(id: str) -> str:
+    return f"{STEP_TOOL_PREFIX}{id}"
 
 
-def _status_is(result_key: str, *statuses: str) -> dict[str, Any]:
-    return {"in": [{"var": f"{result_key}.status"}, list(statuses)]}
+def _asks_a_model(
+    definition: Mapping[str, Any], tools: Container[str], frames: bool
+) -> bool:
+    """True when a state of *definition* answers or extracts, or (with *frames*: the host
+    gave a registry) a ``call`` names a target that is no tool, a pattern that may ask the
+    model by itself. A silent state does neither."""
+    for state in definition["states"].values():
+        call = state.get("call")
+        if (
+            state.get("response_instructions") != ""
+            or any(state.get(field) for field in _ASKS_A_MODEL)
+            or (frames and call is not None and call.get("target") not in tools)
+        ):
+            return True
+    return False
 
 
 class Workflow:
@@ -123,12 +179,13 @@ class Workflow:
         return self._add(
             id,
             kind="call",
-            call={"target": id, "inputs": list(takes)},
+            call={"target": _tool_name(id), "inputs": list(takes)},
             returns={key: f"value.{key}" for key in gives},
             next=next,
             when=list(when),
             on_error=on_error,
             retries=retries,
+            approval=requires_approval,
             after=after,
         )
 
@@ -161,18 +218,22 @@ class Workflow:
     def parallel(
         self,
         id: str,
-        parts: Sequence[tuple[str, Callable[..., Any], Sequence[str], Sequence[str]]],
+        parts: Sequence[_Part],
         *,
         next: str | None = None,
         on_error: str = FAILED,
         after: Sequence[str] = (),
     ) -> Workflow:
-        for part, fn, takes, _ in parts:
-            self._function(part, fn, takes, None, False)
+        """*parts*: ``(id, fn, takes, gives)`` or the same with a fifth ``timeout_seconds``."""
+        for part, fn, takes, _, *limit in parts:
+            self._function(part, fn, takes, limit[0] if limit else None, False)
         return self._add(
             id,
             kind="parallel",
-            parts=[(part, list(takes), list(gives)) for part, _, takes, gives in parts],
+            parts=[
+                (_tool_name(part), list(takes), {k: f"value.{k}" for k in gives})
+                for part, _, takes, gives, *_ in parts
+            ],
             next=next,
             on_error=on_error,
             after=after,
@@ -260,7 +321,7 @@ class Workflow:
             raise WorkflowDefinitionError(f"step {name!r} needs a function")
         self._tools.register_function(
             fn,
-            name=name,
+            name=_tool_name(name),
             description=f"Step {name} of workflow {self.name}",
             # any value: the step names its keys, the function judges their types
             parameter_schema={
@@ -284,7 +345,13 @@ class Workflow:
         for index, id in enumerate(order):
             step = steps[id]
             following = order[index + 1] if index + 1 < len(order) else END
-            states.update(self._states(id, step, following))
+            for name, state in self._states(id, step, following).items():
+                if name in states or name in (END, FAILED):
+                    raise WorkflowDefinitionError(
+                        f"step id {name!r} is already taken (the builder writes a state "
+                        f"of that name for {id!r})"
+                    )
+                states[name] = state
             if step["kind"] == "wait":
                 handler_only.add(step["wait"]["correlation_key"])
         reached = {
@@ -294,7 +361,7 @@ class Workflow:
         }
         for name, status in ((END, Status.OK), (FAILED, Status.FAILED)):
             if name in reached:
-                states[name] = self._terminal(name, {"status": status.value})
+                states[name] = silent_state(name, result={"status": status.value})
         definition: dict[str, Any] = {
             "name": self.name,
             "description": self.description,
@@ -334,18 +401,15 @@ class Workflow:
             if len(wave) == 1:
                 order.append(wave[0])
                 continue
-            if any(steps[id]["kind"] != "call" or steps[id]["when"] for id in wave):
-                raise WorkflowDefinitionError(
-                    f"the steps {wave} are ready together: only plain function steps "
-                    "can run at once"
-                )
             name = "_".join(("wave", *wave))[:60]
+            if name in steps:
+                raise WorkflowDefinitionError(
+                    f"step id {name!r} is already taken (the builder writes a state of "
+                    f"that name for the wave {wave})"
+                )
             steps[name] = {
                 "kind": "parallel",
-                "parts": [
-                    (id, steps[id]["call"]["inputs"], list(steps[id]["returns"]))
-                    for id in wave
-                ],
+                "parts": [self._wave_part(id, steps[id], wave) for id in wave],
                 "next": None,
                 "on_error": FAILED,
                 "after": [],
@@ -353,29 +417,42 @@ class Workflow:
             order.append(name)
         return steps, order
 
+    @staticmethod
+    def _wave_part(
+        id: str, step: _Step, wave: Sequence[str]
+    ) -> tuple[str, Any, dict[str, str]]:
+        """``(target, inputs, returns)`` of *step* as a branch of the wave, or a refusal."""
+        dropped = [
+            name for name, kept in _WAVE_DROPS.items() if step.get(name, kept) != kept
+        ]
+        if step["kind"] != "call" or dropped:
+            what = f"sets {dropped}" if dropped else f"is a {step['kind']} step"
+            raise WorkflowDefinitionError(
+                f"step {id!r} cannot join the wave {list(wave)}: it {what}, and the steps "
+                "ready together run as one `parallel` state, which keeps none of that "
+                "(only function and tool steps can run at once)"
+            )
+        if bad := [
+            o
+            for o in step["returns"].values()
+            if o != "value" and not o.startswith("value.")
+        ]:
+            raise WorkflowDefinitionError(
+                f"step {id!r} cannot join the wave {list(wave)}: a branch gives "
+                f"'value' or 'value.<field>', not {bad}"
+            )
+        return step["call"]["target"], step["call"]["inputs"], dict(step["returns"])
+
     def _states(self, id: str, step: _Step, following: str) -> dict[str, Any]:
-        """The state of *step*, and for a ``parallel`` the state that merges its parts."""
+        """The state of *step*, and the states the builder writes for it: for a ``parallel``
+        the one that merges its parts, for a step with ``retries`` the one that counts them."""
         if step["kind"] == "raw":
             spec = {"id": id, "description": id, "purpose": id, **step["spec"]}
-            spec.setdefault("transitions", [_edge(following, 100)])
+            spec.setdefault("transitions", [edge(following, WHEN_PRIORITY)])
             return {id: spec}
-        state = self._silent(id)
+        state = silent_state(id)
         onward = step["next"] or following
         more: dict[str, Any] = {}
-        if step["kind"] == "parallel":
-            merged = f"{id}_merged"
-            values = {
-                key: {"var": f"{id}_result_all.{position}.value.{key}"}
-                for position, (_, _, gives) in enumerate(step["parts"])
-                for key in gives
-            }
-            if values:
-                more[merged] = {
-                    **self._silent(merged),
-                    "set": values,
-                    "transitions": [_edge(onward, 100)],
-                }
-                onward = merged
         result = f"{id}_result"
         error = step.get("on_error", FAILED)
         succeeded = None
@@ -384,19 +461,70 @@ class Workflow:
             if "set" in step:
                 state["set"] = step["set"]
         else:
-            succeeded = _status_is(result, Status.OK.value)
-            failed = _status_is(result, Status.FAILED.value, Status.ABORTED.value)
+            ok = status_in(result, Status.OK.value)
+            failed = status_in(result, Status.FAILED.value, Status.ABORTED.value)
+            succeeded = ok
+            if step["kind"] == "parallel":
+                # a part that gave no key it declared fails the step, as a `step` does
+                paths = [
+                    f"{result}_all.{position}.{output}"
+                    for position, (_, _, returns) in enumerate(step["parts"])
+                    for output in returns.values()
+                ]
+                if paths:
+                    succeeded = {"and": [ok, {"!": [{"missing": paths}]}]}
+                    failed = {"or": [failed, {"and": [ok, {"missing": paths}]}]}
+                    onward = self._merge(id, step, onward, more)
             if retries := step.get("retries"):
-                again = {"and": [failed, {"<=": [{"var": f"visits.{id}"}, retries]}]}
-                edges.append(_edge(id, 10, again))
+                self._retry(id, retries, failed, edges, more, state)
             state[step["kind"]] = self._form(step, result, error)
-            edges.append(_edge(error, 900, failed))
+            edges.append(edge(error, ERROR_PRIORITY, failed))
         for position, (logic, target) in enumerate(step.get("when", ())):
             guard = logic if succeeded is None else {"and": [succeeded, logic]}
-            edges.append(_edge(target, 100 + position, guard))
-        edges.append(_edge(onward, 800, succeeded))
+            edges.append(edge(target, WHEN_PRIORITY + position, guard))
+        edges.append(edge(onward, ONWARD_PRIORITY, succeeded))
         state["transitions"] = edges
         return {id: state, **more}
+
+    @staticmethod
+    def _merge(id: str, step: _Step, onward: str, more: dict[str, Any]) -> str:
+        """Write the state that merges the parts of *step*; the target the step goes to now."""
+        merged = f"{id}_merged"
+        values = {
+            key: {"var": f"{id}_result_all.{position}.{output}"}
+            for position, (_, _, returns) in enumerate(step["parts"])
+            for key, output in returns.items()
+        }
+        more[merged] = {
+            **silent_state(merged),
+            "set": values,
+            "transitions": [edge(onward, WHEN_PRIORITY)],
+        }
+        return merged
+
+    @staticmethod
+    def _retry(
+        id: str,
+        retries: int,
+        failed: dict[str, Any],
+        edges: list[dict[str, Any]],
+        more: dict[str, Any],
+        state: dict[str, Any],
+    ) -> None:
+        """Retries counted for each entry: the step leaves through ``<id>_retry``, which counts
+        the attempt and flags the re-entry, and the step starts again at 0 on any other entry."""
+        tries, flag, again = f"{id}_tries", f"{id}_retrying", f"{id}_retry"
+        state["set"] = {
+            tries: {"if": [{"var": flag}, {"var": tries}, 0]},
+            flag: False,
+        }
+        counted = {"<": [{"var": tries}, retries]}
+        edges.append(edge(again, RETRY_PRIORITY, {"and": [failed, counted]}))
+        more[again] = {
+            **silent_state(again),
+            "set": {tries: {"+": [{"var": tries}, 1]}, flag: True},
+            "transitions": [edge(id, WHEN_PRIORITY)],
+        }
 
     @staticmethod
     def _form(step: _Step, result: str, error: str) -> dict[str, Any]:
@@ -404,7 +532,8 @@ class Workflow:
         shared = {"on_failure": error, "result_key": result}
         if step["kind"] == "parallel":
             branches = [
-                {"target": part, "inputs": takes} for part, takes, _ in step["parts"]
+                {"target": target, "inputs": inputs}
+                for target, inputs, _ in step["parts"]
             ]
             return {
                 "branches": branches,
@@ -416,37 +545,27 @@ class Workflow:
             form["returns"] = step["returns"]
         return form
 
-    @staticmethod
-    def _silent(id: str) -> dict[str, Any]:
-        """A state that asks no model and says nothing."""
-        return {
-            "id": id,
-            "description": id,
-            "purpose": id,
-            "response_instructions": "",
-        }
-
-    def _terminal(self, id: str, result: dict[str, Any]) -> dict[str, Any]:
-        return {**self._silent(id), "result": result}
-
     # -- running --------------------------------------------------------------------------
 
     def api(self, **api_kwargs: Any) -> API:
         """An ``API`` of the flow with its tools (and *api_kwargs*)."""
         definition, tools = self.build()
+        if (outside := api_kwargs.get("tools")) is not None:
+            joined = ToolRegistry()
+            for tool in (*tools.list_tools(), *outside.list_tools()):
+                joined.register(tool)  # a name in both is a NameCollisionError
+            tools = joined
+        api_kwargs["tools"] = tools
         if not (api_kwargs.get("llm_interface") or api_kwargs.get("model")):
-            api_kwargs["llm_interface"] = _NoModel()
-        api_kwargs.setdefault("tools", tools)
+            try:
+                resolve_model()
+            except ModelNotConfiguredError:
+                # no model configured: a flow that asks none still runs, and one that does
+                # gets the error `API` gives every entry point
+                frames = api_kwargs.get("targets") is not None
+                if not _asks_a_model(definition, set(tools.tool_names), frames):
+                    api_kwargs["llm_interface"] = _NoModel()
         return API.from_definition(definition, **api_kwargs)
-
-    def _reason(self, outputs: Mapping[str, Any]) -> Reason | None:
-        """Why the last step that did not succeed failed, read from its record."""
-        for id in reversed(list(self._steps)):
-            record = outputs.get(f"{id}_result")
-            if isinstance(record, dict) and record.get("status") != Status.OK.value:
-                reason = record.get("reason")
-                return None if reason is None else Reason(reason)
-        return None
 
     def run(
         self,
@@ -460,24 +579,29 @@ class Workflow:
         api = self.api(**api_kwargs)
         try:
             conversation_id, _ = api.start_conversation(dict(context or {}))
-            api.run_until_terminal(
-                conversation_id, max_steps=max_steps, max_seconds=max_seconds
-            )
-            state = api.get_current_state(conversation_id)
+            status: Status = Status.OK
+            reason: Reason | None = None
+            try:
+                results = api.run_until_terminal(
+                    conversation_id, max_steps=max_steps, max_seconds=max_seconds
+                )
+            except RunBudgetExceededError:
+                status, reason = Status.ABORTED, Reason.BUDGET_SPENT
+            else:
+                if (suspended := api.get_suspension(conversation_id)) is not None:
+                    status, reason = Status.RUNNING, suspended
+                elif results and results[-1].result is not None:
+                    status, reason = (
+                        results[-1].result.status,
+                        results[-1].result.reason,
+                    )
             outputs = {
                 key: value
                 for key, value in api.get_data(conversation_id).items()
                 if not has_internal_prefix(key)
             }
-            suspended = api.get_suspension(conversation_id)
-            if suspended is not None:
-                return RunResult(
-                    status=Status.RUNNING, reason=suspended, outputs=outputs
-                )
-            if state == END:
-                return RunResult(status=Status.OK, outputs=outputs)
-            return RunResult(
-                status=Status.FAILED, reason=self._reason(outputs), outputs=outputs
-            )
+            if status in (Status.FAILED, Status.ABORTED) and reason is None:
+                reason = last_failure_reason(outputs)
+            return RunResult(status=status, reason=reason, outputs=outputs)
         finally:
             api.close()
