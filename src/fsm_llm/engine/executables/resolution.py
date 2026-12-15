@@ -116,7 +116,7 @@ class ResolutionMixin:
         contract = getattr(executable, "contract", None)
         outputs = tuple(getattr(contract, "outputs", ()))
         answer_key = (
-            next(iter(outputs), None)
+            ("answer" if "answer" in outputs else next(iter(outputs), None))
             if decl is None
             else decl.results.get(decl.solution_key)
         )

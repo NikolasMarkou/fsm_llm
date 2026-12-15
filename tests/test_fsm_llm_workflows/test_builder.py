@@ -542,3 +542,89 @@ def test_the_correlation_key_of_a_wait_is_copied_not_given() -> None:
         .wait("w", "paid", correlation_key="order_id")
     )
     assert copied.run().reason is Reason.AWAITING_NOTICE
+
+
+def _fails_on_pass_two() -> Workflow:
+    calls = {"a": 0}
+
+    def a() -> dict[str, Any]:
+        calls["a"] += 1
+        if calls["a"] == 2:
+            raise RuntimeError("a fails on its second pass")
+        return {"x": calls["a"]}
+
+    return (
+        Workflow("loop")
+        .step("a", a, gives=["x"])
+        # b gives nothing it declared, goes back to a, which fails the second time
+        .step("b", lambda x: {}, takes=["x"], gives=["y"], on_error="a")
+    )
+
+
+def test_the_reason_of_a_loop_is_that_of_the_step_the_run_ended_on() -> None:
+    result = _fails_on_pass_two().run()
+
+    assert result.status is Status.FAILED
+    assert result.outputs["b_result"]["reason"] == Reason.RETURN_KEYS_MISSING.value
+    assert result.reason is Reason.UNEXPECTED_ERROR
+
+
+def test_a_parallel_part_that_gives_no_key_says_so() -> None:
+    result = (
+        Workflow("p")
+        .parallel(
+            "p", [("a", lambda: {}, [], ["x"]), ("b", lambda: {"y": 1}, [], ["y"])]
+        )
+        .run()
+    )
+    assert (result.status, result.reason) == (Status.FAILED, Reason.RETURN_KEYS_MISSING)
+
+
+def test_a_failed_greeting_of_a_frame_is_a_result_not_a_raise() -> None:
+    from fsm_llm.workflows.builder import _NoModel
+
+    registry = ExecutableRegistry()
+    registry.load_sources()
+    flow = Workflow("g").call("c", "debate", takes={"task": "x"}, gives={"v": "answer"})
+    result = flow.run(targets=registry, llm_interface=_NoModel())
+
+    assert (result.status, result.reason) == (Status.FAILED, Reason.PROVIDER_ERROR)
+
+
+def test_a_state_with_a_fixed_reply_asks_no_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    result = (
+        Workflow("s")
+        .step("a", lambda: {"x": 1}, gives=["x"])
+        .state("bye", {"say": "Done.", "transitions": []})
+        .run()
+    )
+    assert result.status is Status.OK
+
+
+def test_a_tool_that_takes_the_name_of_a_step_function_names_the_step() -> None:
+    from fsm_llm.core.names import NameCollisionError
+    from fsm_llm.tools import ToolRegistry
+
+    host = ToolRegistry()
+    host.register_function(
+        lambda: {}, name="step_a", description="d",
+        parameter_schema={"type": "object", "properties": {}},
+    )  # fmt: skip
+    with pytest.raises(NameCollisionError, match="step 'a'"):
+        Workflow("c").step("a", lambda: {"x": 1}, gives=["x"]).api(tools=host)
+
+
+def test_a_call_to_an_executable_cannot_join_a_wave_when_targets_are_known() -> None:
+    registry = ExecutableRegistry()
+    registry.load_sources()
+    flow = (
+        Workflow("w")
+        .step("s0", lambda: {"z": 1}, gives=["z"])
+        .call("c1", "debate", takes={"task": "x"}, after=["s0"])
+        .step("c2", lambda: {"y": 1}, gives=["y"], after=["s0"])
+    )
+    with pytest.raises(WorkflowDefinitionError, match="only a tool can"):
+        flow.api(targets=registry)

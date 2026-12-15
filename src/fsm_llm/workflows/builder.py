@@ -66,8 +66,10 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.definitions.call_chain import edge, silent_state, status_in
 from fsm_llm.core.definitions.results import last_failure_reason
+from fsm_llm.core.names import NameCollisionError
 from fsm_llm.core.results import RunResult
 from fsm_llm.llm import LLMInterface, ModelNotConfiguredError, resolve_model
+from fsm_llm.llm.failures import reason_of_llm_error
 from fsm_llm.tools import ToolRegistry
 
 from .exceptions import WorkflowDefinitionError
@@ -141,7 +143,7 @@ def _asks_a_model(
     for state in definition["states"].values():
         call = state.get("call")
         if (
-            state.get("response_instructions") != ""
+            (state.get("response_instructions") != "" and not state.get("say"))
             or any(state.get(field) for field in _ASKS_A_MODEL)
             or (frames and call is not None and call.get("target") not in tools)
         ):
@@ -553,9 +555,27 @@ class Workflow:
         if (outside := api_kwargs.get("tools")) is not None:
             joined = ToolRegistry()
             for tool in (*tools.list_tools(), *outside.list_tools()):
-                joined.register(tool)  # a name in both is a NameCollisionError
+                try:
+                    joined.register(tool)
+                except NameCollisionError as error:
+                    raise NameCollisionError(
+                        f"{error} (a tool of the host, or the function of step "
+                        f"{tool.name.removeprefix(STEP_TOOL_PREFIX)!r}, takes the name "
+                        f"{tool.name!r} the builder gives a step function)",
+                        namespace=error.namespace,
+                        name=error.name,
+                    ) from error
             tools = joined
         api_kwargs["tools"] = tools
+        if api_kwargs.get("targets") is not None:
+            for name, state in definition["states"].items():
+                for branch in (state.get("parallel") or {}).get("branches", ()):
+                    if branch["target"] not in tools.tool_names:
+                        raise WorkflowDefinitionError(
+                            f"step {name!r} runs {branch['target']!r} at once with other "
+                            "steps, and only a tool can: a call to an executable takes a "
+                            "step of its own"
+                        )
         if not (api_kwargs.get("llm_interface") or api_kwargs.get("model")):
             try:
                 resolve_model()
@@ -587,6 +607,8 @@ class Workflow:
                 )
             except RunBudgetExceededError:
                 status, reason = Status.ABORTED, Reason.BUDGET_SPENT
+            except LLMResponseError as error:  # the greeting of a frame a call pushed
+                status, reason = Status.FAILED, reason_of_llm_error(error)
             else:
                 if (suspended := api.get_suspension(conversation_id)) is not None:
                     status, reason = Status.RUNNING, suspended
@@ -601,7 +623,18 @@ class Workflow:
                 if not has_internal_prefix(key)
             }
             if status in (Status.FAILED, Status.ABORTED) and reason is None:
-                reason = last_failure_reason(outputs)
+                last = results[-1].state_before if results else None
+                reason = last_failure_reason(
+                    outputs, entered_from=(last,) if last else ()
+                )
+                record = outputs.get(f"{last}_result")
+                if (
+                    reason is None
+                    and isinstance(record, Mapping)
+                    and record.get("mode") == "parallel"
+                    and record.get("status") == Status.OK.value
+                ):  # the parts ran and one gave no key it declared
+                    reason = Reason.RETURN_KEYS_MISSING
             return RunResult(status=status, reason=reason, outputs=outputs)
         finally:
             api.close()

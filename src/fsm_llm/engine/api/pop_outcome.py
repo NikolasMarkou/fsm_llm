@@ -141,16 +141,25 @@ def _outcome(
     child_data = api.fsm_manager.copy_raw_context_data(child.conversation_id) or {}
     if terminal is not None and terminal.status in (Status.FAILED, Status.ABORTED):
         # a terminal result is static: the step of the child that failed gives the reason
+        ended_in = "" if peek is None else peek[0]
+        entered_from = [
+            sid
+            for sid, source in child.fsm_definition.states.items()
+            if any(edge.target_state == ended_in for edge in source.transitions)
+        ]
         return settled(
-            terminal.status, terminal.reason or last_failure_reason(child_data)
+            terminal.status,
+            terminal.reason
+            or last_failure_reason(child_data, entered_from=entered_from),
         )
     merged: dict[str, Any] = {}
     if config.returns:
         for parent_key, child_key in config.returns.items():
             # DECISION plan-2026-12-14T200021-f5f132be/D-008
             # Every target has one output `answer`, whatever key its document keeps it in: the
-            # DECLARED answer key of the target wins over a child key that happens to be named
-            # `answer` (an author key, a model extraction). Do NOT read `answer` first and the
+            # DECLARED answer key of the target (a strategy's solution, else an output named
+            # `answer`, else the first declared output) wins over a child key that happens to be
+            # named `answer` (an author key, a model extraction). Do NOT read `answer` first and the
             # declared key after: a child with its own `answer` replaced a strategy's solution.
             if child_key == ANSWER_OUTPUT and pushed is not None and pushed.answer_key:
                 child_key = pushed.answer_key

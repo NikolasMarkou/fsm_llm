@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -148,6 +148,7 @@ class RunOutcomeMixin:
             identity=identity,
             terminal=results[-1].result if results else None,
             strict=finish is None,
+            entered_from=(results[-1].state_before,) if results else (),
         )
         if finish is None:
             return finished
@@ -202,6 +203,7 @@ class RunOutcomeMixin:
         identity: Identity,
         terminal: StateResult | None = None,
         strict: bool = True,
+        entered_from: Collection[str] = (),
     ) -> RunResult:
         owner = self.executable
         envelope = owner.envelope
@@ -249,7 +251,9 @@ class RunOutcomeMixin:
         )
         return RunResult(
             status=status,
-            reason=(reason or last_failure_reason(data)) if failed else reason,
+            reason=(reason or last_failure_reason(data, entered_from=entered_from))
+            if failed
+            else reason,
             outputs=outputs,
             answer=answer,
             detail=detail,

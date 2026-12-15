@@ -225,7 +225,7 @@ def upgrade_fsm_file(path: str) -> UpgradeResult:
     return UpgradeResult(rewritten=True)
 
 
-def upgrade_executable_file(path: str, *, targets: Any = None) -> UpgradeResult:
+def upgrade_executable_file(path: str) -> UpgradeResult:
     """Convert a 1.x executable file, or one with the removed ``workflow`` body, to the
     current envelope, in place.
 
@@ -233,10 +233,8 @@ def upgrade_executable_file(path: str, *, targets: Any = None) -> UpgradeResult:
         path: an executable document file (a symlink is followed; the link is kept and its
             target rewritten; the file mode is kept; a byte order mark is read and not
             written back).
-        targets: ``None`` (the command has no registry) or an object with ``resolve_target``
-            (a ``TargetResolver``): a workflow step whose target it does not answer as a frame
-            is refused, one line per step. With none, only the targets known to need tools no
-            converted graph binds (``_NEEDS_PRIVATE_TOOLS``) are refused.
+            Only the targets known to need tools no converted graph binds
+            (``_NEEDS_PRIVATE_TOOLS``) are refused: the command has no registry.
         Returns: an `UpgradeResult`. ``rewritten`` is True after the file holds the converted
             document. A document that is not 1.x is nothing to do (no write, no refusal).
             ``refusal`` names the reason when a 1.x file was NOT converted: the file cannot
@@ -272,7 +270,7 @@ def upgrade_executable_file(path: str, *, targets: Any = None) -> UpgradeResult:
         try:
             converted = convert_envelope(data) if is_envelope_1x(data) else dict(data)
             if has_workflow_body(converted):
-                converted = _convert_workflow(converted, targets)
+                converted = _convert_workflow(converted)
         except ExecutableDocumentError as e:
             report = _refused_report(data, e.problems)
             return _refuse(path, str(e), report)
@@ -306,7 +304,7 @@ def _is_text_map(value: object) -> bool:
     )
 
 
-def _step_problem(step: Mapping[str, Any], targets: Any) -> str | None:
+def _step_problem(step: Mapping[str, Any]) -> str | None:
     """Why the executable step *step* cannot be a ``call`` state, or ``None``."""
     target = step.get("target")
     parts = step.get("input_parts") or {}
@@ -331,14 +329,10 @@ def _step_problem(step: Mapping[str, Any], targets: Any) -> str | None:
         return (
             f"target {_shown(target)} needs tools no converted graph binds: rebuild it"
         )
-    if targets is not None and targets.resolve_target(target) is None:
-        return f"target {_shown(target)} is not a frame a call can run: rebuild it"
     return None
 
 
-def _convert_workflow(
-    document: Mapping[str, Any], targets: Any = None
-) -> dict[str, Any]:
+def _convert_workflow(document: Mapping[str, Any]) -> dict[str, Any]:
     """The document of a ``workflow`` body whose steps each run one executable (what the
     meta-builder wrote) with a graph body: a chain of ``call`` states with the same inputs and
     returns. A step id that is no identifier is renamed to one, and so is the key that holds
@@ -346,7 +340,7 @@ def _convert_workflow(
 
     Raises ``ExecutableDocumentError`` with one line per step this cannot say: a step of any
     other type (it names host functions, which have to be registered as primitives by hand),
-    one with a malformed field and one whose target a ``call`` cannot run (*targets*).
+    one with a malformed field and one whose target needs tools no converted graph binds.
     """
     from fsm_llm.core.definitions.call_chain import DONE, FAILED, ChainStep, call_chain
     from fsm_llm.core.definitions.executable import ExecutableDocumentError
@@ -379,7 +373,7 @@ def _convert_workflow(
             problems.append(f"step {_shown(current)}: rename it to a unique identifier")
             break
         names[current] = name
-        if problem := _step_problem(step, targets):
+        if problem := _step_problem(step):
             problems.append(f"step {_shown(current)}: {problem}")
         found.append((current, step))
         current = step.get("success_step_id")

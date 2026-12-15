@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from enum import Enum
 from typing import Any, TypedDict
 
@@ -65,27 +65,37 @@ def form_record(
     return record
 
 
-def last_failure_reason(data: Mapping[str, Any]) -> Reason | None:
-    """The reason of the last form record of *data* that did not succeed, else ``None``.
+def last_failure_reason(
+    data: Mapping[str, Any], *, entered_from: Collection[str] = ()
+) -> Reason | None:
+    """The reason of the form record of *data* that failed the run, else ``None``.
 
     Interface contract (callers: the run outcome of ``FsmInstance``, a popped child of a
     ``call`` state and ``Workflow.run``): *data* is the context of a run. A form record is a
-    mapping with a ``status`` and the ``state`` that wrote it (``form_record``); the last one
-    (in the order the keys were first written) whose status is ``failed`` or ``aborted`` gives
-    its ``reason``, a known ``Reason`` value, else ``None``. Never raises. It is the reason a
-    failed terminal state cannot carry, because the ``result`` of a state is static.
+    mapping with a ``status`` and the ``state`` that wrote it (``form_record``); the candidates
+    are those whose status is ``failed`` or ``aborted``. *entered_from* names the states whose
+    edge led into the failed terminal the run ended in (the state of its last step): a candidate
+    stamped by one of them is the failure of the run, even when a flow that loops left a failed
+    record of an earlier pass in a slot written later. With none of those, or when
+    *entered_from* is empty, the last candidate in the order the keys were first written wins.
+    The candidate gives its ``reason``, a known ``Reason`` value, else ``None``. Never raises.
+    It is the reason a failed terminal state cannot carry, because the ``result`` of a state is
+    static.
     """
-    for record in reversed(list(data.values())):
-        if (
-            isinstance(record, Mapping)
-            and "state" in record
-            and record.get("status") in (Status.FAILED.value, Status.ABORTED.value)
-        ):
-            try:
-                return Reason(record.get("reason"))
-            except ValueError:
-                return None
-    return None
+    failed = [
+        record
+        for record in data.values()
+        if isinstance(record, Mapping)
+        and "state" in record
+        and record.get("status") in (Status.FAILED.value, Status.ABORTED.value)
+    ]
+    own = [record for record in failed if record["state"] in entered_from]
+    if not failed:
+        return None
+    try:
+        return Reason((own or failed)[-1].get("reason"))
+    except ValueError:
+        return None
 
 
 class TransitionEvaluationResult(str, Enum):

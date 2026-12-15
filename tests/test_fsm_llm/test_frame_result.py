@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -204,3 +205,62 @@ def test_a_failed_child_gives_its_call_the_reason_of_its_own_step() -> None:
 
     result = api.get_data(conversation_id)["call_result"]
     assert (result["status"], result["reason"]) == ("failed", "unknown_target")
+
+
+def test_an_output_named_answer_is_the_answer_of_a_target(tmp_path: Any) -> None:
+    from fsm_llm.run_cli import _registry
+
+    (tmp_path / "executables").mkdir()
+    document = {
+        "schema": "fsm-llm/executable",
+        "schema_version": "2.0",
+        "id": "two_outputs",
+        "name": "two_outputs",
+        "description": "two outputs",
+        "contract": {"inputs": [], "outputs": ["status_note", "answer"]},
+        "requires": {"tools": "none"},
+        "body": {
+            "fsm": {
+                "name": "two_outputs",
+                "description": "two outputs",
+                "version": "5.0",
+                "initial_state": "a",
+                "states": {
+                    "a": {
+                        "id": "a",
+                        "description": "a",
+                        "purpose": "a",
+                        "response_instructions": "",
+                        "set": {"status_note": "STATUS", "answer": "THE ANSWER"},
+                        "transitions": [{"target_state": "b", "description": "b"}],
+                    },
+                    "b": {
+                        "id": "b",
+                        "description": "b",
+                        "purpose": "b",
+                        "response_instructions": "",
+                        "result": {"status": "ok"},
+                    },
+                },
+            }
+        },
+    }
+    (tmp_path / "executables" / "two_outputs.json").write_text(json.dumps(document))
+
+    resolved = _registry(tmp_path).resolve_target("two_outputs")
+
+    assert resolved is not None and resolved.answer_key == "answer"
+
+
+def test_the_failure_of_the_state_the_run_ended_on_is_preferred() -> None:
+    from fsm_llm.core.codes import Reason
+    from fsm_llm.core.definitions.results import last_failure_reason
+
+    data = {
+        "a_result": {"status": "failed", "state": "a", "reason": "unexpected_error"},
+        "b_result": {"status": "failed", "state": "b", "reason": "return_keys_missing"},
+    }
+
+    assert last_failure_reason(data) is Reason.RETURN_KEYS_MISSING
+    assert last_failure_reason(data, entered_from=["a"]) is Reason.UNEXPECTED_ERROR
+    assert last_failure_reason(data, entered_from=["c"]) is Reason.RETURN_KEYS_MISSING

@@ -27,7 +27,8 @@ Frame targets:
   ``program`` is what a code-bound target adds to its frame (``engine/kinds/frames.py``);
   with one, ``definition`` only names the target and the program builds what is pushed.
   ``answer_key`` is the child key that holds the target's answer (a strategy's solution, else
-  the first declared output): the output ``answer`` of a ``returns`` reads it.
+  the declared output named ``answer``, else the first declared output): the output
+  ``answer`` of a ``returns`` reads it.
 - ``check_targets(value)``: ``None`` or an object with a callable ``resolve_target``, returned
   as is, else ``TypeError``; the one check of ``targets=`` on ``API``, ``FSMManager`` and
   ``MessagePipeline`` and of ``RunContext(registry=)``.

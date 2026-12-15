@@ -113,10 +113,10 @@ def test_a_workflow_of_host_functions_is_refused_and_left_as_it_was(
     assert path.read_bytes() == before
 
 
-def _converted(tmp_path: Path, document: dict[str, Any], **kwargs: Any) -> Any:
+def _converted(tmp_path: Path, document: dict[str, Any]) -> Any:
     path = tmp_path / "flow.json"
     path.write_text(json.dumps(document), encoding="utf-8")
-    outcome = upgrade_executable_file(str(path), **kwargs)
+    outcome = upgrade_executable_file(str(path))
     return outcome, path
 
 
@@ -176,21 +176,6 @@ def test_a_target_a_call_cannot_run_is_refused_per_step(tmp_path: Path) -> None:
         "step 'one-a'",
         "step 'two'",
     ]
-
-
-def test_a_registry_that_does_not_answer_a_target_refuses_its_step(
-    tmp_path: Path,
-) -> None:
-    class Known:
-        def resolve_target(self, target_id: str, **_: Any) -> object | None:
-            return object() if target_id == "self_consistency" else None
-
-    document = _workflow_document({"target": "react"})
-
-    outcome, _ = _converted(tmp_path, document, targets=Known())
-
-    assert [line for line in outcome.report.errors if "'react'" in line]
-    assert not outcome.rewritten
 
 
 def test_a_failed_chain_reports_the_reason_of_its_step() -> None:
