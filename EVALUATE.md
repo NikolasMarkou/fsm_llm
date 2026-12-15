@@ -579,4 +579,11 @@ Quick reference for all evaluation runs. The raw run directories (`scorecard.md`
 - **Note**: `agents/orchestrator_specialist` hit its 300 s budget and its `run.py` read `detail["iterations_used"]`, which a budget-stopped result does not hold (the same on the parent commit), so it ended with `KeyError`.
 - The commit that follows (`fb1fac0c`) only restores two internal call names; the examples' paths behave the same.
 
+### Run 014 -- 2026-12-15 (the workflow engine removed, against Run 013)
+
+- **Model**: `ollama_chat/frob/ternary-bonsai-2.5` | **Commit**: `66ee34f3` | **Workers**: 1 | **Timeout**: 120 s default | **Wall time**: 4158.8 s
+- **Health Score**: 382/412 = 92.7% (Run 013: 385/412 = 93.4%). Distribution 89 x 4, 12 x 2, 2 x 1. Every category equals Run 013 except agents, 87.8% against 89.3% (1.5 points). N=1, so a one-example difference is noise.
+- **Changed examples**: `agents/hierarchical_orchestrator` 4 -> 2 (the model cut its reply off at its length limit on a long analysis, `F-MODEL`); `agents/orchestrator_specialist` 2 -> 1 (it still reads `detail["iterations_used"]`, absent on a budget stop); `intermediate/book_recommendation` and `agents/investment_portfolio` as before or within one point. The nine workflow examples, rewritten on the builder, score 100% (`workflows` 32/32).
+- The commits after `66ee34f3` (`e996f189`, `f8fb38b9`) change failure reasons, the `answer` output rule and one test; the examples do not reach them.
+
 _New evaluation runs should be appended above this line._
