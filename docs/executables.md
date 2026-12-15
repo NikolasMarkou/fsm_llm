@@ -542,6 +542,14 @@ result = flow.run({"question": "Is tea better than coffee?"}, targets=registry, 
 
 `takes` of a `call` is a mapping of the target's input to a JsonLogic expression over the context, and `gives` maps a context key to an output of the target. Every target has the output `answer`: the solution of a strategy, else the declared output named `answer` when there is one, else the first declared output of the executable. The run is a run of the `call` kind, so the budgets, the approval rules and the event log are those of [Executables as `call` targets](#executables-as-call-targets).
 
+### A workflow executable
+
+A saved workflow is an executable whose body is a graph of `call` states, one state per step, written by `fsm-llm-meta --type workflow` or by hand. An earlier document with a `workflow` body (steps and `initial_step_id`) is no longer read: `fsm-llm-validate --fsm <file> --upgrade` converts one whose steps each run one executable, and refuses any other, naming the step.
+
+### Executables in a workflow
+
+A step runs an executable by id with a `call` state, so the executable must be a frame target (see the next section): a document of the label `fsm`, `strategy` or `procedure`, a built-in pattern that needs no tool, or an agent registered with `Agent.as_executable`. The step's answer is the output `answer` of the target.
+
 ## Executables as `call` targets
 
 A state of the `call` kind (see [FSM Design](fsm_design.md) and the Call state section of the [API Reference](api_reference.md)) names an executable by id and the engine runs its FSM body as a child frame of the host conversation, not through `run`. The registry is the resolver: `API(targets=registry)` (keyword-only, internal like `executors=`) asks `registry.resolve_target(id)`, which answers a `ResolvedTarget(definition, template_identity, instance_identity, mode="frame", returns=...)` or `None`.

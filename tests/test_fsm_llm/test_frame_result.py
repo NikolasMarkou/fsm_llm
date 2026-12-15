@@ -245,7 +245,9 @@ def test_an_output_named_answer_is_the_answer_of_a_target(tmp_path: Any) -> None
             }
         },
     }
-    (tmp_path / "executables" / "two_outputs.json").write_text(json.dumps(document))
+    (tmp_path / "executables" / "two_outputs.json").write_text(
+        json.dumps(document), encoding="utf-8"
+    )
 
     resolved = _registry(tmp_path).resolve_target("two_outputs")
 
