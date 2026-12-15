@@ -59,7 +59,6 @@ flowchart TD
     agents -- reasoning_react --> reasoning
     monitor[fsm_llm.monitor] --> core
     monitor -- launch, builder --> agents
-    monitor -- demo workflows --> workflows
     eval[fsm_llm.eval] --> core
     synthesis[fsm_llm.synthesis] --> core
     testing[fsm_llm.testing] --> core
@@ -68,7 +67,7 @@ flowchart TD
 | Subpackage | What it adds | Maturity |
 |------------|--------------|----------|
 | [`fsm_llm.reasoning`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/reasoning/README.md) | Reasoning strategies as JSON files run through a core `call` state, validation, up to 3 retries | Tested offline; live behavior depends on the model |
-| [`fsm_llm.workflows`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/workflows/README.md) | Async in-memory workflow engine, its step types, a Python DSL | Runs without an LLM unless you add LLM steps |
+| [`fsm_llm.workflows`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/workflows/README.md) | A builder that writes a workflow as an FSM plus the tools its states apply; `API` runs it | Runs without an LLM unless a state of it needs one |
 | [`fsm_llm.agents`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/agents/README.md) | Agent patterns, tools, human approval, memory, MCP, A2A, meta-builder | Documented known limits in the agents README; open work is in the [2026 roadmap](2026_roadmap.md) |
 | [`fsm_llm.monitor`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/monitor/README.md) | FastAPI dashboard, optional OpenTelemetry export | Needs the `monitor` extra |
 | [`fsm_llm.eval`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/eval/README.md) | Examples scorer (0 to 4), conversation cases with Wilson intervals | Scores are a heuristic that overstates quality; read the logs too |
@@ -124,12 +123,12 @@ The library is organized into these groups of features.
   identities (of the template and of the instantiated FSM), checked by one load sequence that
   `fsm-llm-validate` runs. An `ExecutableRegistry` serves executables by id and runs them under a
   `RunContext`; the built-in agent patterns and reasoning strategies are served the same way, and
-  a workflow step runs one. Most agent patterns are pattern documents: JSON files
+  a `call` state of a flow can run one. Most agent patterns are pattern documents: JSON files
   with typed options that an `Agent` runs, which you can also
   write yourself (a user directory, or a preset that extends a pattern). See
   [Executables](executables.md).
 * **One vocabulary for outcomes and names**: `Status` and `Reason` codes, the `RunResult`
-  envelope that agent, workflow and synthesis runs project onto, a `NameRegistry` for names,
+  envelope that agent and synthesis runs project onto, a `NameRegistry` for names,
   and a JSON patch applier. See [Runs, results and names](results_and_names.md).
 
 ### Reasoning, workflows and agents
@@ -141,9 +140,9 @@ The library is organized into these groups of features.
   validates the answer and retries up to 3 times. `solve(problem)` returns a `RunResult` with
   the answer and a trace, and
   `python -m fsm_llm.reasoning --executables DIR` adds your own strategy files.
-* **`fsm_llm.workflows`**: an async in-memory engine with its step types and a Python DSL
-  (`create_workflow`, `auto_step`, `condition_step`). It runs without an LLM unless you add LLM
-  steps.
+* **`fsm_llm.workflows`**: a builder, not an engine. `Workflow` collects steps over Python
+  functions (`step`, `branch`, `switch`, `parallel`, `wait`, `call`) and writes an FSM plus the
+  tools its states apply; `API` runs it. It runs without an LLM unless a state of it needs one.
 * **`fsm_llm.agents`**: the agent patterns, most of them JSON files under `agents/patterns/`
   (`react`, `rewoo`, `reflexion`, `plan_execute`,
   `prompt_chain`, `self_consistency`, `debate`, `orchestrator`, `adapt`, `evaluator_optimizer`,
@@ -186,7 +185,7 @@ The library is organized into these groups of features.
 ### Monitoring and evaluation
 
 * **`fsm_llm.monitor`**: a FastAPI dashboard (REST, WebSocket, vanilla-JS single-page app) to
-  launch, watch and chat with FSMs, agents and workflows, with optional OpenTelemetry export.
+  launch, watch and chat with FSMs and agents, with optional OpenTelemetry export.
 * **`fsm_llm.eval`**: scores the examples 0 to 4, or runs scripted conversations N times and
   reports pass rates with Wilson confidence intervals (`EvalConfig`, `run_examples`,
   `run_cases`, `run_dataset`, `wilson_ci`).

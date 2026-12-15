@@ -6,7 +6,7 @@ Purpose: Pytest suite for the FSM-LLM agents package (`src/fsm_llm/agents`, impo
 ## Scope
 
 - In: the `test_*.py` files, `support.py` (helpers shared by several test files, never collected: `SequenceMockLLM`, `_Out`, the registry builders, `_DecisionLLM`, `_run_recording_states`, `_FakeApi` and `_layer_probe_output`, the isolated-interpreter probe of the layer import tests), `mcp_fixture_server.py` (a real stdio MCP server, not a test), empty `__init__.py`, and `conftest.py`, whose autouse fixture calls `tests.conftest.block_network`: every IPv4/IPv6 connect (loopback included) raises `ConnectionRefusedError` unless the test is marked `real_llm` or `integration`. Global fixtures and `PromptGroundedLLM` come from `tests/conftest.py` (adds `src` to `sys.path`); most older files build their own mocks.
-- Also in (historical placement, not agents code; moving them would change their pinned ids): `test_session_save_and_restore.py` covers core `API.converse_stream` auto-save and `FSMManager.seed_restored_conversation`, `test_memory_persistence.py::TestSessionPathValidation` covers `FileSessionStore._path`, `test_otel_exporter.py` covers `fsm_llm.monitor.otel.OTELExporter`, and `test_dependency_resolver.py` covers `fsm_llm.workflows.dependency_resolver.DependencyResolver`.
+- Also in (historical placement, not agents code; moving them would change their pinned ids): `test_session_save_and_restore.py` covers core `API.converse_stream` auto-save and `FSMManager.seed_restored_conversation`, `test_memory_persistence.py::TestSessionPathValidation` covers `FileSessionStore._path` and `test_otel_exporter.py` covers `fsm_llm.monitor.otel.OTELExporter`.
 - Out: live-LLM agent tests (none here; no test calls a real provider, and the network block enforces it), meta-builder internals beyond the CLI.
 - Every test passes; `test_mcp_stdio.py` skips as a whole module with the project `.venv`, which lacks `mcp`. To measure the collection, run `pytest tests/test_fsm_llm_agents --collect-only -q | tail -1`.
 
@@ -112,7 +112,7 @@ Observation hooks used by loop tests:
 | `test_cli_entrypoints.py` | `meta_cli.main_cli`, `fsm_llm.agents.__main__.main` | Fake `MetaBuilderAgent`; exit codes 0, 1, 2 |
 | `test_tool_registry_subset.py` | `ToolRegistry.subset(names)` and the wrapper policy of each registry class (caching, retrying, semantic, reasoning) | A narrowed registry is the same kind of registry |
 | `test_python_tools.py` | `PythonToolLoader`: `load_directory` report (`PythonToolLoadReport`), `from_directory` list and one `UserWarning` per failed file, dedupe, removed names | Loads files written to `tmp_path`; a clean directory warns nothing |
-| `test_mcp_provider.py`, `test_presets.py`, `test_semantic_tools.py`, `test_otel_exporter.py`, `test_remote_agent.py`, `test_dependency_resolver.py`, `test_session_save_and_restore.py` | Strands phase 1 and 2 features and their review fixes, by feature | Mocked MCP sessions (reconnect per call, timeouts, name collisions), the presets, semantic tool registry, OTEL exporter, A2A without the extras installed, `DependencyResolver`, core session save and restore |
+| `test_mcp_provider.py`, `test_presets.py`, `test_semantic_tools.py`, `test_otel_exporter.py`, `test_remote_agent.py`, `test_session_save_and_restore.py` | Strands phase 1 and 2 features and their review fixes, by feature | Mocked MCP sessions (reconnect per call, timeouts, name collisions), the presets, semantic tool registry, OTEL exporter, A2A without the extras installed, core session save and restore |
 | `test_foundation_dedup.py`, `test_fsm_definitions_golden.py` | 2026-11-05 source pass (plan 5980fbb7 steps 10, 13) | one class per fixed finding; the golden file pins the sha256 of the fragment builder cases (the full FSM cases are pinned by `tests/fixtures/executables/index.json`); the pass's pattern and integration findings now sit in the feature files |
 
 ## Public interface
@@ -162,7 +162,7 @@ Test-writing constraints:
 
 - Internal: `fsm_llm.agents` (all modules), `fsm_llm.core.definitions` (request/response models, `FSMDefinition`, `State`, `FSMError`), `fsm_llm.llm.LLMInterface`, `fsm_llm.engine.kinds.conversation.executor.ConversationPass1` (`_build_field_configs_from_state`) and `fsm_llm.engine.turn.message_pipeline.MessagePipeline` (patched `Classifier`), `fsm_llm.llm.ollama`, `fsm_llm.core.expressions`, `fsm_llm.memory`, `fsm_llm.engine.session`, `fsm_llm.constants`, `fsm_llm.logging`, `fsm_llm.engine.fsm`, `fsm_llm.monitor`, `fsm_llm.workflows`.
 - Optional, skip-gated: `mcp` (`importorskip`), `fastapi` + `httpx` (`importorskip` or `find_spec` skipif), opentelemetry SDK (`_has_otel()` checks `fsm_llm.monitor.otel._HAS_OTEL`), `fsm_llm.reasoning` (`importorskip` or try/skip), `fsm_llm.workflows` (`importorskip` in one test).
-- Not gated: `test_dependency_resolver.py` and `test_public_api.py::TestPhase2Exports` import `fsm_llm.workflows` and `fsm_llm.monitor` directly.
+- Not gated: `test_public_api.py::TestPhase2Exports` imports `fsm_llm.monitor` directly.
 - No agents module imports litellm; tests stub core's send binding `fsm_llm.llm.providers.litellm.completion` (also `litellm.completion` where a test proves it is never reached: `test_one_engine.py`, `test_native_fc.py`) or inject a scripted `LLMInterface`. No network call happens.
 
 ## Failure modes

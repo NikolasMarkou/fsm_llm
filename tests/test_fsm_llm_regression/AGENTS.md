@@ -17,7 +17,7 @@ Each file groups tests from one review round. Class docstrings carry the bug id 
 ```mermaid
 flowchart LR
     A[Behavior: real code + MagicMock or MockLLM2Interface] --> R[assert fixed behavior]
-    B[End-to-end: API / FSMManager / WorkflowEngine / reasoning solve] --> R
+    B[End-to-end: API / FSMManager / reasoning solve] --> R
     C[Source text: inspect.getsource, ast.parse, open file] --> R
     D[Hand-built: API.__new__ / LiteLLMInterface.__new__ + manual attrs] --> R
 ```
@@ -27,7 +27,7 @@ flowchart LR
 | File | Round and ids | Notes |
 | --- | --- | --- |
 | `test_bugs.py` | B1-B8, B-NEW-1..6, CR3, plan 3 P3-B1..B11, C1; review H1 (LLM `timeout`), H2 (one `import re`), M1 (no async handlers) | Many source checks; `importlib.reload(fsm_llm.logging)` in a temp cwd; mutates and restores `OPENAI_API_KEY` |
-| `test_engine_integration.py` | reasoning + workflow engine integration, iter-2 F-002 (`solve` leaves the caller's context unchanged) and F-004 (WaitEventStep validation), ED-001 to ED-003 (falsy solutions, event and timer auto-registration, type aliases), review C2, C3, H4 (reasoning context pruning, `ContextKeys`, no `MergeStrategy` alias) | Unmarked `async def` tests (need `asyncio_mode = "auto"`); timer test sleeps 0.1 s; reasoning solves run through core on `_ScriptedLLM` and `_VALID_SCRIPT` imported from `tests/test_fsm_llm_reasoning/test_engine_scripted.py` (the calls are asserted, not a vacuous `"Processing..."` stub); workflow tests use `@pytest.mark.asyncio` |
+| `test_engine_integration.py` | reasoning integration, iter-2 F-002 (`solve` leaves the caller's context unchanged), ED-001 and ED-003 (falsy solutions, type aliases), review C2, C3, H4 (reasoning context pruning, `ContextKeys`, no `MergeStrategy` alias) | Unmarked `async def` tests (need `asyncio_mode = "auto"`); reasoning solves run through core on `_ScriptedLLM` and `_VALID_SCRIPT` imported from `tests/test_fsm_llm_reasoning/test_engine_scripted.py` (the calls are asserted, not a vacuous `"Processing..."` stub) |
 | `test_functional.py` | functional lifecycle | Uses `mock_llm2_interface`, `sample_fsm_definition_v2`; local fixtures `greeting_fsm_dict`, `sub_fsm_dict` |
 | `test_regression_cli_and_exports.py` | plan 13: H-1..3, M-1..3, M-5, L-3; review C1 (version pin), H5, M3, M6 | Reads `README.md`, `docs/quickstart.md`, `src/fsm_llm/py.typed`, `pyproject.toml`, `tox.ini`; version pin `"0.13.0"`; the skipped `requirements.txt` tests; needs `packaging` and `tomllib` |
 | `test_regression_core_bugs.py` | plan 6: VB1..VB25; iter-2 F-003 (`api_key` forbidden pattern), F-005 (LRU FSM cache), F-006 (`less` docstring) | Imports `_GENERIC_FALLBACK_MESSAGE` from `fsm_llm.llm.parsing` |
@@ -78,7 +78,6 @@ Behaviors pinned, grouped by area (the assertion, not the history):
 - Conversation: `max_history_size=0` keeps no exchanges; truncated messages end with `"... [truncated]"` and stay within `max_message_length`.
 - Definitions and tools: `FSMDefinition` rejects unknown initial state, unknown targets, no terminal state, and `state.id` not matching its key (`"does not match"`); `FSMValidator` reports no `Orphaned` errors when the initial state is invalid and finds one cycle for A->B->C->A; `FSMValidationResult` text uses `[VALID]`, `[INVALID]`, `[ERROR]`, `[WARN]`; `HandlerSystem(handler_error_mode="skip")` raises `ValueError` matching `"Invalid handler_error_mode"`.
 - Reasoning: `final_solution` (`fsm_llm.reasoning.solving`) keeps `0` and `False`, skips `None` and `""`; `map_reasoning_type` aliases (math, logic, pattern, brainstorm, evaluate, hypothesis, compare, ...) are case and whitespace insensitive, unknown maps to analytical; every state of every FSM in `strategy_files.FSM_NAMES` has non-empty `extraction_instructions` and `response_instructions` and no bare `instructions` key.
-- Workflows: waiting on `wait_event_step` auto-registers `engine.event_listeners[event_type]`; `event_mapping` maps `{local_key: payload_key}`; `timer_step` registers `engine.timers[f"{iid}_timer"]` and completes after the delay; `_waiting_info` is removed after the event; `get_statistics()["active_workflows"] == 0` after completion; `WaitEventStep.referenced_step_ids` includes the success and timeout step ids; `fsm_llm.workflows.cli` does not exist.
 - Packaging text: `__version__ == "0.13.0"` in `fsm_llm.__version__`, `fsm_llm`, `fsm_llm.reasoning.__version__` and `fsm_llm.workflows`; README python badge has `3.11` and no `3.8`/`3.9`/`3.10`; README headings have no emoji; litellm spec in `pyproject.toml` excludes 1.82.7 and 1.82.8; `tox.ini` has no `sphinx` and no `[testenv:docs]`; `src/fsm_llm/__init__.py` has no `__all__.extend`/`__all__.append` and every `__all__` name resolves.
 
 ## Invariants and constraints
@@ -95,7 +94,7 @@ Behaviors pinned, grouped by area (the assertion, not the history):
 
 ## Failure modes
 
-- Version bump without editing `TestVersionAlignment` in `test_regression_cli_and_exports.py` fails its tests. Iter-2 F-001 is covered by `test_fsm_llm_workflows/test_workflows.py::TestStepDataInternalKeyFilter`.
+- Version bump without editing `TestVersionAlignment` in `test_regression_cli_and_exports.py` fails its tests.
 - Renaming private methods pinned here fails tests: `_determine_evaluation_result`, `_evaluate_single_condition`, `_evaluate_transition_conditions`, `_evaluate_single_transition`, `_make_llm_call`, `_parse_response_generation_response`, `_configure_api_keys`, `_sanitize_text_for_prompt`, `_build_enhanced_history_section`, `_build_response_format_section`, `_build_response_task_section`, `_build_final_state_context_section`, `_merge_context_with_strategy`, `_find_cycles`, `_classify_problem`, `FSMManager._execute_handlers`, and pipeline methods `_execute_transition_evaluation_and_execution`, `_execute_state_transition`, `_aexecute_extraction_and_transition_pass`, `_execute_data_extraction`.
 - Source checks fail on text: `md5` in any module of `engine/api/`; `.pop(0)` or missing `deque` in `definitions.reachable_from`; `handler_error_mode == "skip"` in `HandlerSystem.execute_handlers`; `logger.info("evaluation_result` in `_evaluate_single_transition`; `max_history_messages * 2` in `_build_enhanced_history_section`; `\ndef extract_json_from_text` outside `llm/json_extraction.py`; more than one `import re` in a module of the `llm` package; `import asyncio` in a module of the `handlers` package; `KeyError` in `_parse_response_generation_response`; a `logger.error` line directly followed by `logger.exception` in `runner.py`; a `"transition_decision"` literal in any `src/*.py` other than `ollama.py`; `reasoning/engine.py` must contain `ContextMergeStrategy`, `from fsm_llm import` and a `from .constants import` line without `MergeStrategy`.
 - `TestEndConversationStackOrder` runs a real `API` with two pushed frames and records `fsm_manager.end_conversation` calls; iterating the stack forward in `API.end_conversation` fails it.

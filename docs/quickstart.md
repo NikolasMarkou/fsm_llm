@@ -218,7 +218,7 @@ print(result.answer, result.success, result.detail["stop_reason"])
 # 19 + 23 equals 42, as calculated by the add tool. True answered
 ```
 
-What is assembled out of many parts (handlers, workflows, agent graphs) has a builder: setters only record, and one `.build()` does all the checking and raises one `BuildError`, a `ValueError` that lists every problem in `.errors`. The rules are in [API Reference](./api_reference.md).
+What is assembled out of many parts (handlers, agent graphs) has a builder: setters only record, and one `.build()` does all the checking and raises one `BuildError`, a `ValueError` that lists every problem in `.errors` (`Workflow.build()` raises `WorkflowDefinitionError`). The rules are in [API Reference](./api_reference.md).
 
 ### Create an Agent in One Line
 
@@ -241,32 +241,21 @@ print(result.answer, result.success, result.detail["stop_reason"])   # 19 + 23 e
 
 ### Run a Workflow (No LLM Needed)
 
-This prints `WorkflowStatus.COMPLETED`:
+A workflow is built, not run by an engine of its own: `Workflow` writes an ordinary FSM and the tools its states apply, and `API` runs it. This prints `ok review`:
 
 ```python
-import asyncio
-from fsm_llm.workflows import WorkflowEngine, auto_step, condition_step, create_workflow_builder
+from fsm_llm.workflows import Workflow
 
-wf = (
-    create_workflow_builder("orders", "Order check")
-    .set_initial_step(auto_step("load", "Load order", next_step_id="route",
-                                action=lambda ctx: {"amount": 1500}))
-    .add_step(condition_step("route", "Big order?", condition=lambda ctx: ctx["amount"] >= 1000,
-                             true_step_id="review", false_step_id="done"))
-    .add_step(auto_step("review", "Manual review", next_step_id="done"))
-    .add_step(auto_step("done", "Finish", next_step_id=""))
-    .build()
+flow = (
+    Workflow("orders")
+    .step("load", lambda: {"amount": 1500}, takes=(), gives=["amount"],
+          when=[({">=": [{"var": "amount"}, 1000]}, "review")], next="ship")
+    .step("review", lambda amount: {"route": "review"}, takes=["amount"], gives=["route"], next="end")
+    .step("ship", lambda amount: {"route": "ship"}, takes=["amount"], gives=["route"], next="end")
 )
 
-
-async def main():
-    engine = WorkflowEngine()
-    engine.register_workflow(wf)
-    instance_id = await engine.start("orders")
-    print(engine.get_status(instance_id))
-
-
-asyncio.run(main())
+result = flow.run()
+print(result.status.value, result.outputs["route"])
 ```
 
 ### Solve a Problem with Structured Reasoning

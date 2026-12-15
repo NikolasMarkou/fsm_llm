@@ -501,6 +501,8 @@ Exit, each as a test:
 - A panel of three branches, each wearing a role on its own scripted connection, records one request per connection and one usage bucket per role.
 - No `ThreadPoolExecutor` in `agents`; no module under `src` names `BaseAgent`, `RunHost` or `serves_roles`; `workflows` holds only the builder.
 
+Built 2026-12-15 (plan f5f132be, 3.6): `fsm_llm.workflows.Workflow` is the builder (steps, branch, switch, assign, parallel, retry, wait, call, hand-written states, dependency waves by `after=`); the engine, the `workflow` body kind with its verifier and adapter, the monitor's workflow routes, pages and presets and `SwarmAgent` are deleted, every `call` target has the output `answer`, and `fsm-llm-validate --upgrade` converts a saved workflow of executable steps to a graph of `call` states. `workflows` is 546 lines against the target of 500. Left out: timers, a timeout on a wait, `parallel` over frames, `spawn` and `inbox` (3.3), hoisted sub-flows, scripted conversation steps, and dependency waves that run together only plain function steps.
+
 ### Phase 3B: coordination (2.11)
 
 - 3B.1 The tree objects. A pure-move split of `memory.py` first. Then `WorkingMemory.set_if`; `RunBudget.max_runs` with the `runs` detail; `RunContext.depth` and `RunContext.memory`, both carried by `derive`; a `CancelToken` that names a parent. Each with tests that fail on the parent commit; the decision anchor D-004 of plan 7efd5cb4 on the ledger is kept (one ledger, one leaf lock, no lock held across a hook or a log write).

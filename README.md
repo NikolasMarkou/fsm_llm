@@ -17,7 +17,7 @@ A language model call starts from nothing. A multi-turn conversation that must c
 
 The split is simple. The **model** understands the user, pulls out facts and writes replies. The **state machine** decides where the conversation goes next, by rules evaluated in plain Python, so the same facts always lead to the same state. The **framework** keeps everything else: what was collected, the history, your hooks, sessions, budgets and an optional replayable log.
 
-It is one package, `fsm_llm`, with a small core and subpackages on top: reasoning strategies, a workflow engine, agent patterns, a monitoring dashboard, an evaluation harness, runtime FSM synthesis and public test doubles. Every subpackage is built from the same parts as the core (stacked FSMs, message-free steps, one LLM layer), so there is one way to run a model, not one per subpackage.
+It is one package, `fsm_llm`, with a small core and subpackages on top: reasoning strategies, a workflow builder, agent patterns, a monitoring dashboard, an evaluation harness, runtime FSM synthesis and public test doubles. Every subpackage is built from the same parts as the core (stacked FSMs, message-free steps, one LLM layer), so there is one way to run a model, not one per subpackage.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/NikolasMarkou/fsm_llm/main/images/fsm-diagram-example.png" alt="A form-collection FSM drawn by fsm-llm-visualize: welcome, name, email, age, a summary, a correction loop back to any field, then confirm and end" width="760"/>
@@ -109,7 +109,7 @@ Handlers run at `START_CONVERSATION`, `PRE_PROCESSING`, `POST_PROCESSING`, `PRE_
 
 ### Steps without a user message
 
-`advance(conversation_id)` runs one turn with no incoming message and returns an `AdvanceResult`. `run_until_terminal(conversation_id, max_steps=..., max_seconds=...)` repeats it and raises `RunBudgetExceededError` when the budget is spent; a run that changed nothing for three steps in a row (it waits for a user message) returns early instead, its last result marked `suspended`. Lifetime budgets on `API(max_steps=, max_seconds=)` are charged outside anything a model can write, so no extraction can reset them. Agents, workflow agent steps and the reasoning engine all run on these loops.
+`advance(conversation_id)` runs one turn with no incoming message and returns an `AdvanceResult`. `run_until_terminal(conversation_id, max_steps=..., max_seconds=...)` repeats it and raises `RunBudgetExceededError` when the budget is spent; a run that changed nothing for three steps in a row (it waits for a user message) returns early instead, its last result marked `suspended`. Lifetime budgets on `API(max_steps=, max_seconds=)` are charged outside anything a model can write, so no extraction can reset them. Agents and the reasoning engine run on these loops.
 
 ### One call primitive for tools and structured output
 
@@ -410,7 +410,7 @@ api = API.from_file(
 )
 ```
 
-Handlers, workflows and agent graphs are assembled step by step with builders, and a bad `build()` raises one `BuildError` (a `ValueError`) with the problems in `.errors` (see the [API reference](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/api_reference.md)).
+Handlers and agent graphs are assembled step by step with builders, and a bad `build()` raises one `BuildError` (a `ValueError`) with the problems in `.errors` (a bad `Workflow.build()` raises `WorkflowDefinitionError`; see the [API reference](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/api_reference.md)).
 
 ### 4. Create an Agent in One Line
 

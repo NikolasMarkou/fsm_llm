@@ -166,7 +166,7 @@ The second needs no catalog at all: a role with only `persona`, `instructions` o
 }
 ```
 
-The third reading, Tier B (a `call` state that wears a role and runs a delegated pattern as that role), was built and then removed with delegated mode (plan 984b4c50, D-003): nothing runs a code-backed pattern from a `call` state any more, a `call` to a pattern or a workflow ends `failed/push_failed` in Pass 1, and a `call` state that wears a role is refused the same way (and, at `API` construction, with `MissingExecutorError` and `missing="role_target"` when a declared target resolves as a frame, a pattern or a workflow). The role fields a `call` state may take stay in the vocabulary as claims, so a definition that holds them still loads and checks; they have no run-time reader until role frames (Tier C) exist.
+The third reading, Tier B (a `call` state that wears a role and runs a delegated pattern as that role), was built and then removed with delegated mode (plan 984b4c50, D-003): nothing runs a code-backed pattern from a `call` state any more, a `call` to a pattern with no frame program ends `failed/push_failed` in Pass 1, and a `call` state that wears a role is refused the same way (and, at `API` construction, with `MissingExecutorError` and `missing="role_target"` when a declared target resolves as a frame or a pattern). The role fields a `call` state may take stay in the vocabulary as claims, so a definition that holds them still loads and checks; they have no run-time reader until role frames (Tier C) exist.
 
 ## What a role means on each kind of state
 
@@ -192,7 +192,7 @@ On a `completion` state and on a `synthesize` state a role is refused at load in
 
 ## The host catalog and where a definition is refused
 
-A definition that needs a catalog and has none, or that names a connection, tool or approval the catalog lacks, is refused with `MissingExecutorError` (a `ValueError` too) where a definition enters an `API`: at construction, at `push_fsm`, and for the frames of `fork` and `resume`. The error names the role and what is missing. A flagged role tool with no approval, and a role on a `call` state whose target resolves as a frame or as a `workflow`, are refused there as well.
+A definition that needs a catalog and has none, or that names a connection, tool or approval the catalog lacks, is refused with `MissingExecutorError` (a `ValueError` too) where a definition enters an `API`: at construction, at `push_fsm`, and for the frames of `fork` and `resume`. The error names the role and what is missing. A flagged role tool with no approval, and a role on a `call` state whose target resolves as a frame or as a pattern, are refused there as well.
 
 Static findings come from `check_fsm` and `check_executable` when they are given a catalog (a live `RoleCatalog` or a names-only facts object, below). Core reads the catalog through a duck-typed `facts()` and imports nothing above it:
 
@@ -333,7 +333,7 @@ Roles are authored by an operator through the builders, never by a model reply.
 - The model proposes roles; code validates them. Role names are identifiers, `model` must be a member of the facts' connections and is an `enum` in the response schema, text is capped and control characters are refused, the context keys go through the existing key check, and a build holds a small fixed maximum of roles. An unused role is a repairable warning.
 - The same facts reach every `check_fsm` call of the builder (the judge, the repair loop and the design chat), so the repair text and the judge never disagree. A library save checks against the facts too. `--strict` fails a build with any role warning, as it does for any warning.
 - The design chat gains four operations (add, update and remove a role, and set a state's role); removing a role clears it from the states that use it. With roles off the operation list and its response format are the old ones, byte for byte. The saved design, undo and redo, the diff (an area `role`), the show view and the Builder page carry roles. The role operations have not been measured against a live model; the measured limits of the design chat apply to the six original operations only.
-- The builders do not author a `call` state that wears a role: a model-written role can sit on a `conversation` state only. A `call` state with a role is written by hand or in an FSM file, checked by `check_fsm(catalog=)` and run by a Python host, `fsm-llm-run` or a workflow. A later design could let the model choose a `target` from an `enum` of the pattern ids the operator allowed and name a role, with code writing the result key and the winning edge to `on_failure` for the failed and aborted statuses (the closed `when` grammar cannot express that edge, and the model must not write it); it is not built.
+- The builders do not author a `call` state that wears a role: a model-written role can sit on a `conversation` state only. A `call` state with a role is written by hand or in an FSM file, checked by `check_fsm(catalog=)` and run by a Python host or `fsm-llm-run`. A later design could let the model choose a `target` from an `enum` of the pattern ids the operator allowed and name a role, with code writing the result key and the winning edge to `on_failure` for the failed and aborted statuses (the closed `when` grammar cannot express that edge, and the model must not write it); it is not built.
 - Workflow and agent builds are unchanged: an agent build is a preset, a role is applied by a caller's `call` state to the target, and the model-origin refusals judge the document as before.
 
 ## Tier C: frame-bound, conversational, resumable role agents (designed, not built)
@@ -371,7 +371,7 @@ Tier C would let a `call` state run a conversational pattern as a frame under a 
 - **Memory per role.** History and working memory are already per conversation frame, an overlay role shares the conversation by design, and semantic memory is a tool.
 - **`temperature`, `max_tokens`, `max_iterations`, `output_schema` on a role.** Each has its own rules per call type; a field is added when a second call site needs it.
 - **A model id, a credential or a callback in a definition.** A role would carry code or secrets.
-- **Roles on `completion` and `synthesize` states, on `workflow` targets and on frame targets.** The first two own their call; a workflow takes callables; frames are Tier C.
+- **Roles on `completion` and `synthesize` states, and on frame targets.** The first two own their call; frames are Tier C.
 - **Rewriting the shipped patterns as role graphs.** Their files are pinned byte for byte and a rewrite would move request bytes of shipped behaviour for no new capability. `maker_checker` and `debate` stay single-conversation patterns; an FSM of roles is the new way to build the same shape.
 - **A scripted catalog double in `fsm_llm.testing`.** A real `RoleCatalog` whose connections are `ScriptedLLM` doubles is the per-role double; a helper would be a single-use abstraction over a constructor.
 - **A dedicated roles route in the monitor.** The data rides existing bodies.

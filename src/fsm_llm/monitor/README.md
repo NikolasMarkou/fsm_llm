@@ -54,7 +54,7 @@ fsm-llm-monitor                       # opens http://127.0.0.1:8420
 fsm-llm-monitor --port 9000 --no-browser
 fsm-llm-monitor --env-file .env       # launch requests find LLM_MODEL in that file
 fsm-llm-monitor --executables DIR   # your pattern files (*.json) become launchable agent ids
-fsm-llm-monitor --library DIR       # save, list, validate and launch FSMs, workflows and agents by name (DIR/fsms and DIR/executables)
+fsm-llm-monitor --library DIR       # save, list and validate FSMs, workflows and agents, launch an FSM or an agent by name (DIR/fsms and DIR/executables)
 fsm-llm-monitor --okf DIR --skills DIR2   # browse and edit OKF bundles and Agent Skills folders on the Knowledge page
 fsm-llm-monitor --roles FILE        # a data-only role file: FSMs whose roles name those connections launch, and the Builder may write roles
 python -m fsm_llm.monitor --info

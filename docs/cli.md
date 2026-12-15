@@ -76,10 +76,10 @@ executable the report is the whole load sequence at once, each line tagged by it
 names are resolved. Only envelope 2.0 is read: a 1.x document (it has a `kind`, or a
 `schema_version` of major 1) is one `[schema]` line that names `fsm-llm-validate --fsm <file>
 --upgrade`, and exit 1,
-and a preset needs its base, which the command does not look up: it checks the preset's envelope (schema, contract, input templates, requires) and says in one info line that its body, placeholders, names and data flow were not checked, because they come from the base. A `workflow` document gets its body checks (shape and size, the names its steps use against `requires`, no placeholder) and an info line that the step classes and the structure are checked when a registry loads it. `--upgrade` validates first and then rewrites an FSM definition that declares
+and a preset needs its base, which the command does not look up: it checks the preset's envelope (schema, contract, input templates, requires) and says in one info line that its body, placeholders, names and data flow were not checked, because they come from the base. A document with the removed `workflow` body (`initial_step_id` and `steps`) is one `[schema]` line that names `--upgrade`. `--upgrade` validates first and then rewrites an FSM definition that declares
 version 4.0 up to below the current one to the current version; the report is the one of the file
 as it was handed in (its version warnings stay), not of the rewritten file; it exits 1 when the upgrade is
-refused or fails. On an executable, `--upgrade` converts a 1.x document to envelope 2.0 (a byte order mark is read and not written back; a `run.agent_type` that differs from the id is dropped with a warning; checked before the
+refused or fails. On an executable, `--upgrade` converts a 1.x document to envelope 2.0, and a `workflow` document whose steps each run one executable to a graph of `call` states (a byte order mark is read and not written back; a `run.agent_type` that differs from the id is dropped with a warning; checked before the
 file is replaced, left as it was on any refusal; the report is that of the converted document, or the
 converter's refusals) and does nothing to a 2.0 one. It converts one file per call, so a library is
 converted file by file; `fsm-llm-run --list --library DIR` prints the path of each 1.x file it finds
@@ -279,9 +279,7 @@ refused the same way and never replaces it (the three shipped presets `code-revi
 and exit 1. The files are read as operator input, not as model output: the checks for a document a
 model wrote (V7) do not apply to them, so the directory is as trusted as the command line.
 A workflow can name your own documents only when they sit where `fsm-llm-run` will look: build with
-`--executables DIR/executables --library DIR`. This command cannot load a saved `workflow` document
-(it is not offered as a step either), so a library that holds one prints one `warning:` line for it
-on stderr; nothing else is affected.
+`--executables DIR/executables --library DIR`.
 
 ### The design chat
 
@@ -620,8 +618,7 @@ fsm-llm-run --list --library DIR
   any case. An FSM of `DIR/fsms` is not an executable: the command says so and names
   `fsm-llm --library DIR --name ID`, which chats with it.
 - `--list` prints the library's `executables` as one JSON array of `{name, kind, valid, mtime,
-  description}` (`valid` is "the registry loads it as a document": V1 to V7 and, for a workflow, the
-  step classes the registry builds, so a hand-written `returns` naming an `_`-prefixed key or a label
+  description}` (`valid` is "the registry loads it as a document": V1 to V7, so a hand-written `returns` naming an `_`-prefixed key or a label
   with a newline is `valid: false` here and is refused at a save; a file that does not parse is listed
   with `valid: false`). It needs no model and no `ID`, and a library that does not exist lists `[]`
   like `fsm-llm --library DIR --list`.
@@ -868,8 +865,8 @@ leaves (a session you want to keep is kept with Save session, in the library). O
 editing, with the reason when it opens read-only, and Resume reopens a session kept with Keep as; the
 library work is on a monitor started with `--library`. A send or a command while another runs is a
 409 busy. The Launch dialog
-lists the library: an FSM opens a conversation, a workflow runs in the background and is polled to its
-end, an agent runs with the text you give as its task, and each row has Validate. A host FSM with a
+lists the library: an FSM opens a conversation, an agent runs with the text you give as its task, a workflow
+has no Launch button (run it with `fsm-llm-run`), and each row has Validate. A host FSM with a
 `synthesize` state launches only under `--library` (its procedures are compiled and stored under
 `DIR/synthesis`, with no reviewer); an FSM with a `call` state is refused with the reason. The routes
 are in the [API Reference](api_reference.md#monitor-fsm_llmmonitor).
@@ -894,7 +891,6 @@ FSM arm: four turns through a `synthesize` state).
 | FSM, command line | 9 of 9 | 9 of 9 |
 | FSM, dashboard | 9 of 9 | 9 of 9 |
 | Workflow, command line | 9 of 9 | 9 of 9 |
-| Workflow, dashboard | 9 of 9 | 9 of 9 |
 | Agent, command line | 9 of 9 | 9 of 9 |
 | Agent, dashboard | 9 of 9 | 9 of 9 |
 | Synthesis, command line (2 goals) | 4 of 6 | 6 of 6 |

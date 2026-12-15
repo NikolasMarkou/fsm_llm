@@ -4,7 +4,7 @@ The pytest suite for `fsm_llm.monitor`, the web dashboard package of FSM-LLM (so
 
 ## What it is for
 
-The monitor is a FastAPI server (a Python web framework) with a browser dashboard. It watches FSM conversations, agents and workflows, lets you launch them, and streams metrics over a WebSocket. These tests check that the pieces behind it behave correctly: the event collector, the data models, the instance manager (including `attach_api` for an `API` you created) that launches and tracks FSMs, agents and workflows, the optional OpenTelemetry exporter, and the HTTP server itself, including its security checks. No test calls a real LLM.
+The monitor is a FastAPI server (a Python web framework) with a browser dashboard. It watches FSM conversations and agents, lets you launch them, and streams metrics over a WebSocket. These tests check that the pieces behind it behave correctly: the event collector, the data models, the instance manager (including `attach_api` for an `API` you created) that launches and tracks FSMs and agents, the optional OpenTelemetry exporter, and the HTTP server itself, including its security checks. No test calls a real LLM.
 
 ## How it works
 
@@ -29,7 +29,7 @@ flowchart LR
 - `test_server_security.py` - Origin and Host checks, body size limit, security headers, key-gated reads, WebSocket auth, error-to-status mapping, request bounds, dashboard config parsing, builder guards, preset path validation.
 - `test_instance_manager.py` - `ManagedFSM`/`ManagedAgent`, `InstanceManager` lookups, ending an instance, activity, disabled agent types, agent status resolution, stub tools, a failed launch keeping a finished instance, a terminal send when `end_conversation` fails, one span per exporter after an OTEL re-enable (real `opentelemetry` SDK, skipped without it), the instance event feed, `close()` teardown of every instance type, the `examples/` directory read from its module's depth, the package layout of `instance_manager/`.
 - `test_library_executables.py` - the library's workflows and agent presets in the monitor (plan 276ef57a 16.1): the one registry `--library` composes, the executable rows, the `kind` and `document` of save and validate, the key gate, a library agent with no stub tool and a rendered template, and the builder's registry. A workflow is a graph of `call` states: saved and checked, not launched.
-- `test_library_parity.py` - what the library calls valid is what the registry loads (plan 276ef57a step 20.1): six workflow documents the step classes refuse, an error said once by the verdict, the closed request models.
+- `test_library_parity.py` - what the library calls valid is what the registry loads (plan 276ef57a step 20.1): hand-written workflow graphs the loader refuses, an error said once by the verdict, the closed request models.
 - `test_library_synthesis.py` - the launch of a host FSM with a `synthesize` state under `--library` (plan 276ef57a step 16.3): the executor the server builds, the three-message conversation, the refusal without a library, the `call` refusal with its reason, the mapped synthesis `LibraryError` and the step-on after a message.
 - `test_collector.py` - `EventCollector` buffers, metrics, log filtering, handler callbacks, loguru sink, cursors, thread safety.
 - `test_definitions.py` - Pydantic models and helpers in `definitions.py`.

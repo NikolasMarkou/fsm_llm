@@ -161,6 +161,5 @@
  "tests/test_fsm_llm_regression/test_functional.py": 4,
  "tests/test_fsm_llm_regression/test_regression_core_bugs.py": 1,
  "tests/test_fsm_llm_regression/test_regression_handlers_and_state.py": 2,
- "tests/test_fsm_llm_regression/test_regression_jsonlogic_and_merge.py": 2,
- "tests/test_integration_ollama.py": 2
+ "tests/test_fsm_llm_regression/test_regression_jsonlogic_and_merge.py": 2
 }

@@ -231,7 +231,7 @@ def test_handler_execution_order():
 - **Agents**: POST_TRANSITION executes tools, PRE_TRANSITION enforces budgets, CONTEXT_UPDATE checks HITL approval
 - **Reasoning**: Validation, tracing, context pruning, retry limiting handlers
 - **Monitor**: Registers at every timing point but POST_TRANSITION (priority 9999) as pure observers -- returns `{}`, never modifies state
-- **Workflows**: Manages step execution directly via async pipeline; ConversationStep has its own handler system
+- **Workflows**: No handlers; `Workflow` writes an FSM, so any handler of the `API` that runs it applies
 
 ## Next steps
 

@@ -72,7 +72,7 @@ fsm_llm/
 │   ├── frontmatter.py, cli_support.py   # The one YAML frontmatter loader, the shared CLI skeleton
 │   ├── runner.py, __main__.py           # The interactive fsm-llm command
 │   ├── reasoning/             # Reasoning strategies as stacked FSMs
-│   ├── workflows/             # Async workflow engine, step types, DSL
+│   ├── workflows/             # The workflow builder: writes an FSM and its tools
 │   ├── agents/                # Agent patterns, tools, HITL, MCP, A2A, meta-builder
 │   ├── monitor/               # FastAPI dashboard, OTEL exporter
 │   ├── eval/                  # Examples scorer, conversation cases
