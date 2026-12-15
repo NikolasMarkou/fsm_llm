@@ -462,11 +462,11 @@ class TestSameAsASave:
             check = check_draft(kind, "not a document", registry=registry)
             assert not check.is_valid and check.errors
 
-    def test_a_hand_edit_that_reads_no_written_key_is_reported(self, registry):
+    def test_a_hand_edit_that_reads_no_written_key_is_refused(self, registry):
         doc = _workflow()
         _think(doc)["inputs"] = {"problem_statement": {"var": "nokey"}}
         check = check_draft("workflow", doc, registry=registry)
-        assert [f.code for f in check.warnings] == ["contract"]
+        assert not check.is_valid and [f.code for f in check.errors] == ["contract"]
 
 
 class TestMutants:
