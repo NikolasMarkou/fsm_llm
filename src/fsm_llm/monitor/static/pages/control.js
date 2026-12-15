@@ -4,7 +4,7 @@ import { state, scheduleRefresh, cancelRefresh } from '../services/state.js';
 import { fetchJson, postJson } from '../services/api.js';
 import {
     $, esc, statusBadge, hashInstances, showToast, renderResultBanner,
-    levelClass, openDialog, closeDialog, renderPagination, showDrawerDetailView, jsonViewHtml,
+    levelClass, openDialog, closeDialog, pager, showDrawerDetailView, jsonViewHtml,
 } from '../utils/dom.js';
 import { highlightJsonIn } from '../utils/json_highlight.js';
 import { formatTime } from '../utils/format.js';
@@ -17,8 +17,7 @@ export function setDeps(deps) { _showPage = deps.showPage; }
 
 // --- State ---
 let _ctrlFilter = 'all';
-let _ctrlPage = 0;
-const _ctrlPerPage = 25;
+const _ctrlPager = pager(25, 'ctrl-page', () => _getFilteredCtrlItems().length, () => { _lastCtrlHash = ''; renderUnifiedTable(); });
 let _ctrlSearch = '';
 let _lastCtrlHash = '';
 let _lastDrawerEventsHash = '';
@@ -37,7 +36,7 @@ let _lastAgentUpdateSig = '';
 
 export function filterControlInstances(filter, btn) {
     _ctrlFilter = filter;
-    _ctrlPage = 0;
+    _ctrlPager.reset();
     _lastCtrlHash = '';
     document.querySelectorAll('#ctrl-filter-chips .filter-chip').forEach(c => c.classList.remove('active'));
     if (btn) btn.classList.add('active');
@@ -46,7 +45,7 @@ export function filterControlInstances(filter, btn) {
 
 export function onCtrlSearchInput() {
     _ctrlSearch = $('ctrl-search')?.value || '';
-    _ctrlPage = 0;
+    _ctrlPager.reset();
     _lastCtrlHash = '';
     scheduleRefresh('ctrl-search', renderUnifiedTable, 250);
 }
@@ -101,13 +100,8 @@ export function renderUnifiedTable() {
     }
     if (empty) empty.style.display = 'none';
 
-    const totalPages = Math.ceil(items.length / _ctrlPerPage);
-    _ctrlPage = Math.max(0, Math.min(_ctrlPage, totalPages - 1));
-    const start = _ctrlPage * _ctrlPerPage;
-    const pageItems = items.slice(start, start + _ctrlPerPage);
-
     let rows = '';
-    for (const inst of pageItems) {
+    for (const inst of _ctrlPager.slice(items)) {
         const sel = (state.selectedDetailId === inst.instance_id) ? ' selected' : '';
         const typeDot = `<span class="type-dot type-${esc(inst.instance_type)}"></span>`;
 
@@ -143,17 +137,12 @@ export function renderUnifiedTable() {
     }
     body.innerHTML = rows;
 
-    renderPagination(paginationEl, _ctrlPage, totalPages, 'ctrl-page');
+    _ctrlPager.paint(paginationEl, items.length);
 }
 
-export function ctrlPagePrev() {
-    if (_ctrlPage > 0) { _ctrlPage--; _lastCtrlHash = ''; renderUnifiedTable(); }
-}
+export function ctrlPagePrev() { _ctrlPager.prev(); }
 
-export function ctrlPageNext() {
-    const totalPages = Math.ceil(_getFilteredCtrlItems().length / _ctrlPerPage);
-    if (_ctrlPage < totalPages - 1) { _ctrlPage++; _lastCtrlHash = ''; renderUnifiedTable(); }
-}
+export function ctrlPageNext() { _ctrlPager.next(); }
 
 function _updateFilterChipCounts() {
     const counts = { all: 0, fsm: 0, agent: 0 };
@@ -355,48 +344,29 @@ function _enrichAgentEvents(events) {
     const enriched = [];
     let iterCount = 0;
     for (const e of events) {
+        const add = (event_type, message, level) => enriched.push({ ...e, event_type, message, ...(level ? { level } : {}) });
         if (e.event_type === 'state_transition') {
             const target = e.target_state || '';
             const source = e.source_state || '';
             if (target === 'think') {
                 iterCount++;
-                enriched.push({
-                    ...e,
-                    event_type: 'iteration',
-                    message: `Iteration ${iterCount} started — thinking`,
-                    level: 'INFO'
-                });
+                add('iteration', `Iteration ${iterCount} started — thinking`, 'INFO');
             } else if (_isActState(target)) {
                 const tool = _actToolName(target, e.data);
-                enriched.push({
-                    ...e,
-                    event_type: 'tool_call',
-                    message: tool ? `Calling tool: ${tool}` : 'Executing action',
-                    level: 'INFO'
-                });
+                add('tool_call', tool ? `Calling tool: ${tool}` : 'Executing action', 'INFO');
             } else if (target === 'conclude') {
-                enriched.push({
-                    ...e,
-                    event_type: 'conclude',
-                    message: 'Generating final answer',
-                    level: 'INFO'
-                });
+                add('conclude', 'Generating final answer', 'INFO');
             } else if (target && target !== source) {
-                enriched.push({
-                    ...e,
-                    event_type: 'transition',
-                    message: `${source} \u2192 ${target}`,
-                    level: 'INFO'
-                });
+                add('transition', `${source} \u2192 ${target}`, 'INFO');
             }
         } else if (e.event_type === 'conversation_start') {
-            enriched.push({ ...e, event_type: 'agent_init', message: 'Agent FSM initialized' });
+            add('agent_init', 'Agent FSM initialized');
         } else if (e.event_type === 'conversation_end') {
-            enriched.push({ ...e, event_type: 'agent_done', message: 'Agent execution completed' });
+            add('agent_done', 'Agent execution completed');
         } else if (e.event_type === 'error') {
             enriched.push(e);
         } else if (e.event_type === 'context_update') {
-            enriched.push({ ...e, event_type: 'context', message: 'Context updated' });
+            add('context', 'Context updated');
         }
         // Skip pre_processing/post_processing — noise for agents
     }
@@ -567,6 +537,14 @@ function _renderContextData(d) {
     return html;
 }
 
+const _divider = (style, html) => `<div style="text-align:center;${style}"><span class="text-dim">${html}</span></div>`;
+
+/** A card of the agent conversation: a coloured edge and title over `body`, `stamp` before the title. */
+function _agentCard(color, title, body, stamp = '') {
+    return `<div class="chat-bubble assistant" style="background:var(--surface-alt,#1a1c24);border-left:3px solid ${color};">`
+        + `${stamp}<div class="chat-role-tag" style="color:${color};">${title}</div>${body}</div>`;
+}
+
 function _renderAgentConversation(log) {
     let html = '<div class="panel-title panel-title-spaced">Conversation</div>';
     html += '<div class="chat-container" style="max-height:500px;overflow-y:auto;">';
@@ -576,21 +554,16 @@ function _renderAgentConversation(log) {
         const ts = entry.timestamp ? '<span class="text-dim" style="float:right;font-size:0.65rem;">' + esc(formatTime(entry.timestamp)) + '</span>' : '';
 
         if (entry.type === 'start') {
-            html += '<div style="text-align:center;padding:0.5rem 0;font-size:0.75rem;">';
-            html += '<span class="text-dim">Agent started \u2014 ' + esc(entry.state || 'init') + '</span></div>';
+            html += _divider('padding:0.5rem 0;font-size:0.75rem;', 'Agent started \u2014 ' + esc(entry.state || 'init'));
             continue;
         }
 
         if (entry.type === 'transition') {
             const target = entry.target || '';
             if (target === 'think') iteration++;
-            html += '<div style="text-align:center;padding:0.15rem 0;font-size:0.7rem;">';
-            if (target === 'think') {
-                html += '<span class="text-dim">\u2500\u2500 Iteration ' + iteration + ' \u2500\u2500</span>';
-            } else {
-                html += '<span class="text-dim">' + esc(entry.source || '') + ' \u2192 ' + esc(target) + '</span>';
-            }
-            html += '</div>';
+            html += _divider('padding:0.15rem 0;font-size:0.7rem;', target === 'think'
+                ? '\u2500\u2500 Iteration ' + iteration + ' \u2500\u2500'
+                : esc(entry.source || '') + ' \u2192 ' + esc(target));
             continue;
         }
 
@@ -598,31 +571,19 @@ function _renderAgentConversation(log) {
             const st = entry.state || '';
             const style = _STATE_STYLES[_isActState(st) ? 'act' : st] || { label: st || 'State', color: 'var(--text)', icon: '\u2022' };
 
-            html += '<div class="chat-bubble assistant" style="background:var(--surface-alt,#1a1c24);border-left:3px solid ' + style.color + ';">';
-            html += ts;
-            html += '<div class="chat-role-tag" style="color:' + style.color + ';">' + style.icon + ' ' + esc(style.label) + '</div>';
-            html += _renderContextData(entry.data);
-            html += '</div>';
+            html += _agentCard(style.color, style.icon + ' ' + esc(style.label), _renderContextData(entry.data), ts);
             continue;
         }
 
         if (entry.type === 'error') {
-            html += '<div class="chat-bubble assistant" style="background:var(--surface-alt,#1a1c24);border-left:3px solid var(--danger);">';
-            html += ts;
-            html += '<div class="chat-role-tag" style="color:var(--danger);">\u26A0 Error</div>';
-            html += '<div class="error-message">' + esc(entry.error || 'Unknown error') + '</div>';
-            html += '</div>';
+            html += _agentCard('var(--danger)', '\u26A0 Error', '<div class="error-message">' + esc(entry.error || 'Unknown error') + '</div>', ts);
             continue;
         }
 
         if (entry.type === 'end') {
-            html += '<div style="text-align:center;padding:0.5rem 0;font-size:0.75rem;">';
-            html += '<span class="text-dim">Agent completed</span></div>';
+            html += _divider('padding:0.5rem 0;font-size:0.75rem;', 'Agent completed');
             if (entry.data && Object.keys(entry.data).length > 0) {
-                html += '<div class="chat-bubble assistant" style="background:var(--surface-alt,#1a1c24);border-left:3px solid var(--success);">';
-                html += '<div class="chat-role-tag" style="color:var(--success);">\u2714 Final State</div>';
-                html += _renderContextData(entry.data);
-                html += '</div>';
+                html += _agentCard('var(--success)', '\u2714 Final State', _renderContextData(entry.data));
             }
             continue;
         }

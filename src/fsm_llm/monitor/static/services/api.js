@@ -118,10 +118,9 @@ export function toolsRequired(id) {
  * throws (`.status` set).
  */
 export async function listLibrary() {
-    const named = rows => (Array.isArray(rows) ? rows : []).filter(r => r && typeof r.name === 'string');
     try {
         const data = await fetchJson('/api/library');
-        return { configured: true, fsms: named(data?.fsms), executables: named(data?.executables) };
+        return { configured: true, fsms: _rowsWith(data?.fsms, 'name'), executables: _rowsWith(data?.executables, 'name') };
     } catch (e) {
         if (e.status === 404) return { configured: false, fsms: [], executables: [] };
         throw e;

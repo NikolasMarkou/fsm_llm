@@ -2,7 +2,7 @@
 
 import { state } from '../services/state.js';
 import { fetchJson, postJson } from '../services/api.js';
-import { $, esc, jsonViewHtml, renderLLMData, copyToClipboard, showToast, openDialog, showDrawerDetailView } from '../utils/dom.js';
+import { $, esc, jsonViewHtml, renderLLMData, copyToClipboard, showToast, openDialog, showDrawerDetailView, chatBubble } from '../utils/dom.js';
 import { renderMarkdown } from '../utils/markdown.js';
 import { highlightJsonIn } from '../utils/json_highlight.js';
 
@@ -127,27 +127,17 @@ export async function showConversationDetail(convId) {
             state._lastContextData = null;
         }
 
-        if (data.last_extraction) {
-            html += '<div class="panel-title panel-title-spaced">Last Extraction (Pass 1)</div>';
-            html += `<div class="llm-data-panel extraction">${renderLLMData(data.last_extraction)}</div>`;
-        }
-        if (data.last_transition) {
-            html += '<div class="panel-title panel-title-spaced">Last Transition Decision</div>';
-            html += `<div class="llm-data-panel transition">${renderLLMData(data.last_transition)}</div>`;
-        }
-        if (data.last_response) {
-            html += '<div class="panel-title panel-title-spaced">Last Response Generation (Pass 2)</div>';
-            html += `<div class="llm-data-panel response">${renderLLMData(data.last_response)}</div>`;
-        }
+        const llmPanel = (title, kind, record) => `<div class="panel-title panel-title-spaced">${title}</div>`
+            + `<div class="llm-data-panel ${kind}">${renderLLMData(record)}</div>`;
+        if (data.last_extraction) html += llmPanel('Last Extraction (Pass 1)', 'extraction', data.last_extraction);
+        if (data.last_transition) html += llmPanel('Last Transition Decision', 'transition', data.last_transition);
+        if (data.last_response) html += llmPanel('Last Response Generation (Pass 2)', 'response', data.last_response);
         if (data.cut_off) {
             const cut = [data.cut_off.reply ? 'reply' : '', ...(data.cut_off.fields || [])].filter(Boolean);
             html += `<div class="ended-indicator text-error">Cut off at max_tokens: ${esc(cut.join(', '))}</div>`;
         }
         for (const [key, title] of [['classification_results', 'Classification Results'], ['transition_classification', 'Transition Classifier (tie)']]) {
-            if (data[key] && Object.keys(data[key]).length > 0) {
-                html += `<div class="panel-title panel-title-spaced">${title}</div>`;
-                html += `<div class="llm-data-panel transition">${renderLLMData(data[key])}</div>`;
-            }
+            if (data[key] && Object.keys(data[key]).length > 0) html += llmPanel(title, 'transition', data[key]);
         }
 
         // Always render the chat log so a send has somewhere to append to,
@@ -158,11 +148,7 @@ export async function showConversationDetail(convId) {
         for (const msg of history) {
             const role = msg.role || 'system';
             const content = msg.content || '';
-            const bubbleClass = role === 'user' ? 'user' : 'assistant';
-            html += `<div class="chat-bubble ${bubbleClass}">`;
-            html += `<div class="chat-role-tag">${esc(role)}</div>`;
-            html += role === 'user' ? esc(content) : `<div class="md-body">${renderMarkdown(content)}</div>`;
-            html += '</div>';
+            html += chatBubble(role, role === 'user' ? esc(content) : _markdownBody(content), role === 'user' ? 'user' : 'assistant');
         }
         html += '</div>';
 
@@ -216,6 +202,14 @@ function _smoothScrollToBottom(el) {
     el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
 }
 
+const _markdownBody = text => `<div class="md-body">${renderMarkdown(text)}</div>`;
+
+/** Append a bubble to the chat log and scroll to it. */
+function _say(chatLog, role, body) {
+    chatLog.insertAdjacentHTML('beforeend', chatBubble(role, body));
+    _smoothScrollToBottom(chatLog);
+}
+
 function _addTypingIndicator(chatLog) {
     if (!chatLog) return;
     chatLog.insertAdjacentHTML('beforeend',
@@ -247,12 +241,7 @@ export async function sendChatMessage() {
     _detailRequestId++;
 
     const chatLog = $('conv-chat-log');
-    if (chatLog) {
-        chatLog.insertAdjacentHTML('beforeend',
-            `<div class="chat-bubble user"><div class="chat-role-tag">user</div>${esc(message)}</div>`
-        );
-        _smoothScrollToBottom(chatLog);
-    }
+    if (chatLog) _say(chatLog, 'user', esc(message));
 
     _addTypingIndicator(chatLog);
 
@@ -266,12 +255,7 @@ export async function sendChatMessage() {
         // input are not this reply's to change.
         const here = state.selectedConvId === convId;
         const responseText = data.response || '';
-        if (here && chatLog && responseText) {
-            chatLog.insertAdjacentHTML('beforeend',
-                `<div class="chat-bubble assistant"><div class="chat-role-tag">assistant</div><div class="md-body">${renderMarkdown(responseText)}</div></div>`
-            );
-            _smoothScrollToBottom(chatLog);
-        }
+        if (here && chatLog && responseText) _say(chatLog, 'assistant', _markdownBody(responseText));
         if (here && (data.current_state || data.is_terminal)) {
             const stateEl = $('conv-detail')?.querySelector('.text-primary-bold');
             if (stateEl && data.current_state) stateEl.textContent = data.current_state;
@@ -286,12 +270,7 @@ export async function sendChatMessage() {
         // A toast always; the bubble and the typed text only where the user still is (the input is shared).
         showToast(`Message not sent: ${e.message || 'Request failed'}`, 'error');
         if (state.selectedConvId === convId) {
-            if (chatLog) {
-                chatLog.insertAdjacentHTML('beforeend',
-                    `<div class="chat-bubble error"><div class="chat-role-tag">error</div>${esc(e.message || 'Request failed')}</div>`
-                );
-                _smoothScrollToBottom(chatLog);
-            }
+            if (chatLog) _say(chatLog, 'error', esc(e.message || 'Request failed'));
             if (!input.value) input.value = message;
         }
         console.error('sendChatMessage:', e);

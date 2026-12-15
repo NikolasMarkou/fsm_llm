@@ -233,6 +233,31 @@ export function renderPagination(el, page, totalPages, action) {
         `<button class="btn btn-sm" data-action="${action}-next"${page >= totalPages - 1 ? ' disabled' : ''}>Next &raquo;</button>`;
 }
 
+/**
+ * Client-side paging of one list. `slice(items)` clamps the page and returns its items, `paint(el, count)` draws the
+ * Prev/Next buttons (`<action>-prev` / `-next`) for `count` items, `prev()` and `next()` move within the pages of the
+ * `total()` items there are now and then call `repaint()`, `reset()` goes back to the first page.
+ */
+export function pager(perPage, action, total, repaint) {
+    let page = 0;
+    const pages = count => Math.ceil(count / perPage);
+    return {
+        reset() { page = 0; },
+        slice(items) {
+            page = Math.max(0, Math.min(page, pages(items.length) - 1));
+            return items.slice(page * perPage, (page + 1) * perPage);
+        },
+        paint(el, count) { renderPagination(el, page, pages(count), action); },
+        prev() { if (page > 0) { page--; repaint(); } },
+        next() { if (page < pages(total()) - 1) { page++; repaint(); } },
+    };
+}
+
+/** One chat bubble: the role tag over `body` (markup the caller has already escaped). `cls` is a fixed class name. */
+export function chatBubble(role, body, cls = role) {
+    return `<div class="chat-bubble ${cls}"><div class="chat-role-tag">${esc(role)}</div>${body}</div>`;
+}
+
 /** Show the instance detail in the Control drawer (hide the conversation sub-view). */
 export function showDrawerDetailView() {
     const backBtn = $('ctrl-drawer-back');

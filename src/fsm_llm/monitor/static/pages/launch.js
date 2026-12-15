@@ -148,9 +148,10 @@ export function selectPreset(card) {
     }
 }
 
-/** A function that re-enables a launch button with its idle *label*. */
-function _resetter(btn, label) {
+/** Mark a launch button busy; returns the function that re-enables it with its idle *label*. */
+function _claim(btn, label) {
     const mine = btn ? (btn._launch = (btn._launch || 0) + 1) : 0;  // a newer launch owns the button: an older one never frees it
+    if (btn) { btn.disabled = true; btn.textContent = 'Launching...'; }
     return () => { if (btn && btn._launch === mine) { btn.disabled = false; btn.textContent = label; } };
 }
 
@@ -164,9 +165,8 @@ function _afterLaunch(epoch, resetBtn, after) {
 }
 
 export async function doLaunchFSM(btn) {
-    const _resetBtn = _resetter(btn, 'Launch FSM');
+    const _resetBtn = _claim(btn, 'Launch FSM');
     const epoch = _modalEpoch;
-    if (btn) { btn.disabled = true; btn.textContent = 'Launching...'; }
 
     const source = $('launch-fsm-source').value;
     const modelVal = $('launch-fsm-model').value.trim();
@@ -279,10 +279,8 @@ export async function loadLibrary() {
 export async function doLaunchLibraryFSM(btn) {
     const name = btn?.dataset?.name;
     if (!name) return;
-    const _resetBtn = _resetter(btn, 'Launch');
+    const _resetBtn = _claim(btn, 'Launch');
     const epoch = _modalEpoch;
-    btn.disabled = true;
-    btn.textContent = 'Launching...';
     const body = { library_name: name, temperature: numVal('launch-fsm-temp', 0.5), label: $('launch-fsm-label').value || name };
     const modelVal = $('launch-fsm-model').value.trim();
     if (modelVal) body.model = modelVal;
@@ -298,20 +296,20 @@ export async function doLaunchLibraryExecutable(btn) {
     const body = { agent_type: name, task, tools: [], label: name };
     const modelVal = $('launch-fsm-model').value.trim();
     if (modelVal) body.model = modelVal;
-    const _resetBtn = _resetter(btn, 'Launch');
-    const epoch = _modalEpoch;
-    btn.disabled = true;
-    btn.textContent = 'Launching...';
+    await _launchAgentBody(body, 'launch-library-result', _modalEpoch, _claim(btn, 'Launch'));
+}
+
+/** POST /api/agent/launch with `body`; the outcome goes to `statusId`, a launch then takes the 500 ms window. */
+async function _launchAgentBody(body, statusId, epoch, resetBtn) {
     try {
         const data = await postJson('/api/agent/launch', body);
-        showStatus('launch-library-result', `Launched: ${data.label || data.instance_id}`, 'success');
+        showStatus(statusId, `Launched: ${data.label || data.instance_id}`, 'success');
         _refreshInstances?.();
-        _afterLaunch(epoch, _resetBtn);
-        return;
+        _afterLaunch(epoch, resetBtn);
     } catch (e) {
-        showError('launch-library-result', `Launch failed: ${e.message}`);
+        showError(statusId, `Launch failed: ${e.message}`);
+        resetBtn();
     }
-    _resetBtn();
 }
 
 /** Validate the library document named on the button (POST /api/fsm/validate; a workflow or agent sends its `kind`) and list its errors and warnings. */
@@ -432,28 +430,17 @@ export function onAgentTypeChange() {
 }
 
 export async function doLaunchAgent(btn) {
-    const _resetBtn = _resetter(btn, 'Launch Agent');
+    const _resetBtn = _claim(btn, 'Launch Agent');
     const epoch = _modalEpoch;
-    if (btn) { btn.disabled = true; btn.textContent = 'Launching...'; }
+    const refuse = message => { showError('launch-agent-status', message); _resetBtn(); };
 
-    if (!state.capabilities.agents) {
-        showError('launch-agent-status', 'Agent extension not installed');
-        _resetBtn(); return;
-    }
-
+    if (!state.capabilities.agents) return refuse('Agent extension not installed');
     const agentType = $('launch-agent-type').value;
-    if (!agentType) {
-        showError('launch-agent-status', 'No agent type available');
-        _resetBtn(); return;
-    }
+    if (!agentType) return refuse('No agent type available');
     const tools = agentRow(agentType)?.takes_tools ? getStubTools() : [];
-    if (toolsRequired(agentType) && tools.length === 0) {
-        showError('launch-agent-status', `Add at least one tool for ${agentType}`);
-        _resetBtn(); return;
-    }
-
+    if (toolsRequired(agentType) && tools.length === 0) return refuse(`Add at least one tool for ${agentType}`);
     const task = $('launch-agent-task').value.trim();
-    if (!task) { showError('launch-agent-status', 'Enter a task'); _resetBtn(); return; }
+    if (!task) return refuse('Enter a task');
 
     const agentModel = $('launch-agent-model').value.trim();
     const body = {
@@ -462,14 +449,5 @@ export async function doLaunchAgent(btn) {
     };
     if (agentModel) body.model = agentModel;
 
-    try {
-        const data = await postJson('/api/agent/launch', body);
-        showStatus('launch-agent-status', `Launched: ${data.label || data.instance_id}`, 'success');
-        _refreshInstances?.();
-        _afterLaunch(epoch, _resetBtn);
-        return;
-    } catch (e) {
-        showError('launch-agent-status', `Launch failed: ${e.message}`);
-    }
-    _resetBtn();
+    await _launchAgentBody(body, 'launch-agent-status', epoch, _resetBtn);
 }

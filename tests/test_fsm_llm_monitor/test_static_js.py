@@ -3681,3 +3681,80 @@ class TestRolesOnTheBuilderPage:
             "start the monitor with --roles FILE</span>",
             "raw": False,
         }
+
+
+class TestSharedMarkup:
+    """What a page draws through a helper the pages share (plan f5f132be step 4b): the three pagers,
+    the chat bubbles and panels, the agent cards and Reset, as each drew them before the helpers."""
+
+    @staticmethod
+    def _pager(page, last):
+        return (
+            f'<button class="btn btn-sm" data-action="{page}-page-prev">&laquo; Prev</button>'
+            f'<span class="pagination-info">Page {last} of {last}</span>'
+            f'<button class="btn btn-sm" data-action="{page}-page-next" disabled>Next &raquo;</button>'
+        )
+
+    def test_each_pager_clamps_at_the_ends_and_draws_its_buttons(self, probe):
+        out = probe("shared_markup")
+        assert (out["grid"]["first"], out["grid"]["last"]) == (12, 6)
+        assert (out["table"]["first"], out["table"]["last"]) == (25, 5)
+        assert (out["activity"]["first"], out["activity"]["last"]) == (20, 5)
+        for name, action, last in (
+            ("grid", "inst", 3),
+            ("table", "ctrl", 2),
+            ("activity", "activity", 2),
+        ):
+            assert out[name]["pager"] == {
+                "html": self._pager(action, last),
+                "shown": "flex",
+            }
+
+    def test_a_conversation_shows_its_panels_in_order_and_the_bubbles_of_a_send(
+        self, probe
+    ):
+        out = probe("shared_markup")
+        assert out["panels"] == [
+            "Last Extraction",
+            "Last Response Generation",
+            "Transition Classifier",
+            "Message History",
+        ]
+        assert out["history"] == (
+            '<div class="chat-bubble assistant"><div class="chat-role-tag">system</div>'
+            '<div class="md-body"><p><strong>hi</strong></p></div></div>'
+            '<div class="chat-bubble user"><div class="chat-role-tag">user</div>&lt;b&gt;</div></div>'
+        )
+        assert out["sent"] == [
+            '<div class="chat-bubble user"><div class="chat-role-tag">user</div>&lt;hi&gt;</div>',
+            '<div class="chat-bubble assistant"><div class="chat-role-tag">assistant</div>'
+            '<div class="md-body"><p><em>yo</em></p></div></div>',
+        ]
+
+    def test_an_agent_conversation_draws_dividers_and_edged_cards(self, probe):
+        card = 'style="background:var(--surface-alt,#1a1c24);border-left:3px solid '
+        assert probe("shared_markup")["agent"] == (
+            '<div class="chat-container" style="max-height:500px;overflow-y:auto;">'
+            '<div style="text-align:center;padding:0.5rem 0;font-size:0.75rem;">'
+            '<span class="text-dim">Agent started \u2014 init</span></div>'
+            '<div style="text-align:center;padding:0.15rem 0;font-size:0.7rem;">'
+            '<span class="text-dim">── Iteration 1 ──</span></div>'
+            f'<div class="chat-bubble assistant" {card}var(--danger);">'
+            '<div class="chat-role-tag" style="color:var(--danger);">⚠ Error</div>'
+            '<div class="error-message">&lt;boom&gt;</div></div>'
+            '<div style="text-align:center;padding:0.5rem 0;font-size:0.75rem;">'
+            '<span class="text-dim">Agent completed</span></div>'
+            f'<div class="chat-bubble assistant" {card}var(--success);">'
+            '<div class="chat-role-tag" style="color:var(--success);">✔ Final State</div>'
+            '<div style="margin-top:0.25rem;"><span class="text-dim">done:</span> y</div></div></div>'
+        )
+
+    def test_reset_puts_the_defaults_in_the_form(self, probe):
+        assert probe("shared_markup")["reset"] == [
+            "1.0",
+            "1000",
+            "5000",
+            "INFO",
+            False,
+            True,
+        ]

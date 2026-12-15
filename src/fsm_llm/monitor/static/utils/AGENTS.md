@@ -57,6 +57,8 @@ Callers build HTML as template strings and assign `innerHTML`; these helpers mak
 - `renderLLMData(obj): string` - `div.llm-kv` rows; skips null values; objects as pretty JSON in `pre.json-view`; non-object -> `No data`, no rows -> `Empty`.
 - `highlightText(text, query): string` - regex-escapes the raw query, splits the raw text on case-insensitive matches, escapes every part and wraps the matches in `span.search-highlight` (so `amp` never matches inside `&amp;`).
 - `renderPagination(el, page, totalPages, action): void` - hides `el` for one page, else fills it with Prev/Next buttons whose `data-action` is `<action>-prev` / `<action>-next`.
+- `pager(perPage, action, total, repaint)` - client-side paging of one list (plan f5f132be step 4b): `slice(items)` clamps the page and returns its items, `paint(el, count)` is `renderPagination` for the page it holds, `prev()` and `next()` move inside the pages of the `total()` items and call `repaint()`, `reset()` goes back to page 0. The instance grid, the Control table and the activity table each keep one.
+- `chatBubble(role, body, cls = role): string` - `div.chat-bubble.<cls>` with the `chat-role-tag` of `role` over `body` (markup the caller escaped); the one bubble of the Builder chat, the conversation drawer and its send.
 - `showDrawerDetailView(): void` - shows the Control drawer's detail view and hides the conversation sub-view.
 - `hashInstances(items): number` - 32-bit rolling hash seeded with `items.length` over `instance_id:status:conversation_count` of each item. Change detection only.
 - `numVal(id, fallback)`, `intVal(id, fallback)` - `parseFloat` / `parseInt(..., 10)` of an input's value; non-finite or missing element -> fallback.

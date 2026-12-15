@@ -1,7 +1,7 @@
 // FSM-LLM Monitor — Settings Page
 
 import { state } from '../services/state.js';
-import { fetchJson } from '../services/api.js';
+import { fetchJson, postJson } from '../services/api.js';
 import { getApiKey, setApiKey, clearApiKey, checkAuthRequired } from '../services/auth.js';
 import { $, esc, asArray, showError, showStatus, showToast } from '../utils/dom.js';
 
@@ -12,17 +12,25 @@ const LIMITS = {
     max_log_lines: { min: 10, max: 100000, label: 'Max log lines', integer: true },
 };
 
+// What Reset puts in the form (the two boxes: internal keys off, auto-scroll on).
+const DEFAULTS = { refresh_interval: '1.0', max_events: '1000', max_log_lines: '5000', log_level: 'INFO' };
+
+/** Put a config into the form. */
+function _fill(cfg) {
+    $('set-refresh').value = cfg.refresh_interval;
+    $('set-max-events').value = cfg.max_events;
+    $('set-max-logs').value = cfg.max_log_lines;
+    $('set-level').value = cfg.log_level;
+    const internalKeysEl = $('set-internal-keys');
+    if (internalKeysEl) internalKeysEl.checked = cfg.show_internal_keys || false;
+    const autoScrollEl = $('set-auto-scroll');
+    if (autoScrollEl) autoScrollEl.checked = cfg.auto_scroll_logs !== false;
+}
+
 export async function loadSettings() {
     try {
         const cfg = await fetchJson('/api/config');
-        $('set-refresh').value = cfg.refresh_interval;
-        $('set-max-events').value = cfg.max_events;
-        $('set-max-logs').value = cfg.max_log_lines;
-        $('set-level').value = cfg.log_level;
-        const internalKeysEl = $('set-internal-keys');
-        if (internalKeysEl) internalKeysEl.checked = cfg.show_internal_keys || false;
-        const autoScrollEl = $('set-auto-scroll');
-        if (autoScrollEl) autoScrollEl.checked = cfg.auto_scroll_logs !== false;
+        _fill(cfg);
         state.autoScrollLogs = cfg.auto_scroll_logs !== false;
     } catch (e) {
         console.error('loadSettings config:', e);
@@ -102,11 +110,7 @@ export async function saveSettings() {
     body.auto_scroll_logs = $('set-auto-scroll')?.checked ?? true;
 
     try {
-        await fetchJson('/api/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-        });
+        await postJson('/api/config', body);
         state.autoScrollLogs = body.auto_scroll_logs;
         showStatus('settings-status', 'Settings saved', 'success');
         const panel = $('settings-panel');
@@ -121,14 +125,7 @@ export async function saveSettings() {
 }
 
 export function resetSettings() {
-    $('set-refresh').value = '1.0';
-    $('set-max-events').value = '1000';
-    $('set-max-logs').value = '5000';
-    $('set-level').value = 'INFO';
-    const internalKeysEl = $('set-internal-keys');
-    if (internalKeysEl) internalKeysEl.checked = false;
-    const autoScrollEl = $('set-auto-scroll');
-    if (autoScrollEl) autoScrollEl.checked = true;
+    _fill(DEFAULTS);
     for (const id of ['set-refresh', 'set-max-events', 'set-max-logs']) $(id)?.removeAttribute('aria-invalid');
     showStatus('settings-status', '');
 }

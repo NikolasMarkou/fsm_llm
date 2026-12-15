@@ -2,19 +2,17 @@
 
 import { state, scheduleRefresh } from '../services/state.js';
 import { fetchJson } from '../services/api.js';
-import { $, esc, statusBadge, hashInstances, showToast, levelClass, renderPagination, setHtmlIfChanged } from '../utils/dom.js';
+import { $, esc, statusBadge, hashInstances, showToast, levelClass, pager, setHtmlIfChanged } from '../utils/dom.js';
 import { formatTime, relativeTime, formatNumber } from '../utils/format.js';
 
 // --- Instance Grid State ---
-let _instPage = 0;
-const _instPerPage = 12;
+const _instPager = pager(12, 'inst-page', () => _getFilteredInstances().length, () => { _lastInstancesHash = ''; renderInstanceGrid(); });
 let _instSearch = '';
 let _lastInstancesHash = '';
 
 // --- Activity Table State ---
 let _actShowEnded = false;
-let _actPage = 0;
-const _actPerPage = 20;
+const _actPager = pager(20, 'activity-page', () => _getFilteredActivity().length, () => _renderActivityTable());
 let _actSearch = '';
 let _actData = [];
 
@@ -68,34 +66,30 @@ function _renderCustomPanelsContainer() {
         container = $('custom-panels');
     }
 
-    // Render panel cards
-    let html = '';
-    for (const panel of _dashboardConfig.panels) {
-        const panelId = `cpanel-${(panel.panel_id || '').replace(/[^a-z0-9_-]/gi, '_')}`;
-        html += `<div class="metric-card" id="${panelId}" title="${esc(panel.description || '')}">`;
-        html += `<div class="metric-label">${esc(panel.title || panel.panel_id)}</div>`;
-        html += `<div class="metric-value" id="${panelId}-val">--</div>`;
-        html += `<div class="text-small-dim">${esc(panel.metric || 'N/A')}</div>`;
-        html += `</div>`;
-    }
-    container.innerHTML = html;
+    container.innerHTML = _dashboardConfig.panels.map(panel => _customCard(
+        _panelId(panel), panel.description, panel.title || panel.panel_id, '--', panel.metric || 'N/A',
+    )).join('');
 
     // Render alert badges
     const alertsContainer = $('custom-alerts');
     if (alertsContainer && _dashboardConfig.alerts?.length) {
-        let alertHtml = '';
-        for (const alert of _dashboardConfig.alerts) {
-            const alertId = `calert-${(alert.alert_id || '').replace(/[^a-z0-9_-]/gi, '_')}`;
-            alertHtml += `<div class="metric-card" id="${alertId}" title="${esc(alert.description || '')}">`;
-            alertHtml += `<div class="metric-label">${esc(alert.description || alert.alert_id)}</div>`;
-            alertHtml += `<div class="metric-value" id="${alertId}-val">`;
-            alertHtml += `<span class="badge badge-pending">PENDING</span>`;
-            alertHtml += `</div>`;
-            alertHtml += `<div class="text-small-dim">${esc(`${alert.metric} ${alert.condition} ${alert.threshold}`)}</div>`;
-            alertHtml += `</div>`;
-        }
-        alertsContainer.innerHTML = alertHtml;
+        alertsContainer.innerHTML = _dashboardConfig.alerts.map(alert => _customCard(
+            _alertId(alert), alert.description, alert.description || alert.alert_id,
+            '<span class="badge badge-pending">PENDING</span>', `${alert.metric} ${alert.condition} ${alert.threshold}`,
+        )).join('');
     }
+}
+
+const _safeId = id => (id || '').replace(/[^a-z0-9_-]/gi, '_');
+const _panelId = panel => `cpanel-${_safeId(panel.panel_id)}`;
+const _alertId = alert => `calert-${_safeId(alert.alert_id)}`;
+
+/** One card of a custom panel or alert; `value` is markup, every other text is escaped. */
+function _customCard(id, title, label, value, sub) {
+    return `<div class="metric-card" id="${id}" title="${esc(title || '')}">`
+        + `<div class="metric-label">${esc(label)}</div>`
+        + `<div class="metric-value" id="${id}-val">${value}</div>`
+        + `<div class="text-small-dim">${esc(sub)}</div></div>`;
 }
 
 function _removeCustomPanelsContainer() {
@@ -132,16 +126,14 @@ function _updateCustomPanels(m) {
     if (!_dashboardConfig) return;
 
     for (const panel of (_dashboardConfig.panels || [])) {
-        const panelId = `cpanel-${(panel.panel_id || '').replace(/[^a-z0-9_-]/gi, '_')}`;
-        const valEl = $(`${panelId}-val`);
+        const valEl = $(`${_panelId(panel)}-val`);
         if (!valEl) continue;
         const val = _resolveMetricValue(panel.metric, m);
         valEl.textContent = val !== null ? formatNumber(val) : 'N/A';
     }
 
     for (const alert of (_dashboardConfig.alerts || [])) {
-        const alertId = `calert-${(alert.alert_id || '').replace(/[^a-z0-9_-]/gi, '_')}`;
-        const valEl = $(`${alertId}-val`);
+        const valEl = $(`${_alertId(alert)}-val`);
         if (!valEl) continue;
         const val = _resolveMetricValue(alert.metric, m);
         const fired = _evaluateCondition(val, alert.condition, alert.threshold);
@@ -245,13 +237,8 @@ export function renderInstanceGrid() {
     }
     if (empty) empty.style.display = 'none';
 
-    const totalPages = Math.ceil(filtered.length / _instPerPage);
-    _instPage = Math.max(0, Math.min(_instPage, totalPages - 1));
-    const start = _instPage * _instPerPage;
-    const pageItems = filtered.slice(start, start + _instPerPage);
-
     let html = '';
-    for (const inst of pageItems) {
+    for (const inst of _instPager.slice(filtered)) {
         const typeClass = `type-${_INSTANCE_TYPES.includes(inst.instance_type) ? inst.instance_type : 'fsm'}`;
         html += `<div class="instance-card ${typeClass}" role="button" tabindex="0" aria-label="Open ${esc(inst.label || inst.instance_id)} in Control Center" data-action="navigate-instance" data-instance-id="${esc(inst.instance_id)}" data-instance-type="${esc(inst.instance_type)}">`;
         html += `<div class="inst-label">${esc(inst.label || inst.instance_id)}</div>`;
@@ -273,21 +260,16 @@ export function renderInstanceGrid() {
         }
         html += `</div>`;
     }
-    if (setHtmlIfChanged(grid, html)) renderPagination(paginationEl, _instPage, totalPages, 'inst-page');
+    if (setHtmlIfChanged(grid, html)) _instPager.paint(paginationEl, filtered.length);
 }
 
-export function instPagePrev() {
-    if (_instPage > 0) { _instPage--; _lastInstancesHash = ''; renderInstanceGrid(); }
-}
+export function instPagePrev() { _instPager.prev(); }
 
-export function instPageNext() {
-    const totalPages = Math.ceil(_getFilteredInstances().length / _instPerPage);
-    if (_instPage < totalPages - 1) { _instPage++; _lastInstancesHash = ''; renderInstanceGrid(); }
-}
+export function instPageNext() { _instPager.next(); }
 
 export function onInstSearchInput() {
     _instSearch = $('inst-search')?.value || '';
-    _instPage = 0;
+    _instPager.reset();
     _lastInstancesHash = '';
     scheduleRefresh('inst-search', renderInstanceGrid, 250);
 }
@@ -327,24 +309,19 @@ export function toggleActivityEnded() {
     _actShowEnded = !_actShowEnded;
     const btn = $('activity-toggle-ended');
     if (btn) btn.textContent = _actShowEnded ? 'Hide ended' : 'Show ended';
-    _actPage = 0;
+    _actPager.reset();
     refreshActivityTable();
 }
 
 export function onActivitySearchInput() {
     _actSearch = $('activity-search')?.value || '';
-    _actPage = 0;
+    _actPager.reset();
     scheduleRefresh('activity-search', _renderActivityTable, 250);
 }
 
-export function activityPagePrev() {
-    if (_actPage > 0) { _actPage--; _renderActivityTable(); }
-}
+export function activityPagePrev() { _actPager.prev(); }
 
-export function activityPageNext() {
-    const totalPages = Math.ceil(_getFilteredActivity().length / _actPerPage);
-    if (_actPage < totalPages - 1) { _actPage++; _renderActivityTable(); }
-}
+export function activityPageNext() { _actPager.next(); }
 
 function _getFilteredActivity() {
     let items = _actData;
@@ -379,13 +356,8 @@ function _renderActivityTable() {
     }
     if (empty) empty.style.display = 'none';
 
-    const totalPages = Math.ceil(filtered.length / _actPerPage);
-    _actPage = Math.max(0, Math.min(_actPage, totalPages - 1));
-    const start = _actPage * _actPerPage;
-    const display = filtered.slice(start, start + _actPerPage);
-
     let rows = '';
-    for (const a of display) {
+    for (const a of _actPager.slice(filtered)) {
         const typeKey = a.item_type === 'agent_task' ? 'agent' : 'fsm';
         const typeDot = `<span class="type-dot type-${typeKey}"></span>`;
         const typeLabel = _TYPE_LABELS[a.item_type] || a.item_type || '';
@@ -406,7 +378,7 @@ function _renderActivityTable() {
         rows += `<td><span class="badge ${badge}${a.status === 'failed' ? ' badge-failed' : ''}">${esc(statusLabel)}</span></td>`;
         rows += `</tr>`;
     }
-    if (setHtmlIfChanged(body, rows)) renderPagination(pagEl, _actPage, totalPages, 'activity-page');
+    if (setHtmlIfChanged(body, rows)) _actPager.paint(pagEl, filtered.length);
 }
 
 export async function refreshActivityTable() {

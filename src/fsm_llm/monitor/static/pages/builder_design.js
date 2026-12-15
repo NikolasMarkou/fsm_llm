@@ -207,7 +207,6 @@ export function reset() {
     _autoDiffed = -1;
     _progressGen++;
     if (_mounted) unmount();
-    _design = null;
 }
 
 /** The session is gone (Cancel): the workspace stays readable, no command can run. */
@@ -469,6 +468,8 @@ function _suggestionFor(finding, suggestions) {
         || suggestions.find(s => s.code && s.code === finding.code) || null;
 }
 
+const _whereCode = f => `<div class="dfinding-top">${f.where ? `<span class="dwhere">${esc(_text(f.where, 80))}</span>` : ''}${f.code ? `<span class="dcode">${esc(_text(f.code, 60))}</span>` : ''}</div>`;
+
 function _findingCard(f, suggestion, canFix) {
     const sev = _pick(f.severity, SEVERITIES, 'error');
     const fix = typeof f.fix === 'string' && f.fix.trim() ? `<p class="dfinding-fix"><span>Suggested</span> ${esc(_text(f.fix, 300))}</p>` : '';
@@ -476,7 +477,7 @@ function _findingCard(f, suggestion, canFix) {
         ? `<button class="btn btn-sm" type="button" data-action="design" data-design="fix" data-number="${esc(_num(suggestion.number))}" data-fk="fix-${esc(_num(suggestion.number))}"${canFix && !_busy ? '' : ' disabled'} title="Apply this suggestion as one change request">${ICON.wand}<span>Fix</span></button>`
         : '';
     return `<article class="dfinding dfinding-${sev}"><span class="dfinding-icon">${ICON[sev]}</span>
-        <div class="dfinding-body"><div class="dfinding-top">${f.where ? `<span class="dwhere">${esc(_text(f.where, 80))}</span>` : ''}${f.code ? `<span class="dcode">${esc(_text(f.code, 60))}</span>` : ''}</div>
+        <div class="dfinding-body">${_whereCode(f)}
         <p class="dfinding-msg">${esc(_text(f.message, 500))}</p>${fix}</div>${btn}</article>`;
 }
 
@@ -491,10 +492,6 @@ export function ideasHtml(design, canApply, busy) {
         <p class="dfinding-msg">${esc(_text(i.text, 400))}</p>${i.why ? `<p class="dfinding-fix"><span>Why</span> ${esc(_text(i.why, 300))}</p>` : ''}</div>
         <button class="btn btn-sm" type="button" data-action="design" data-design="apply-idea" data-number="${esc(_num(i.number))}" data-fk="idea-${esc(_num(i.number))}"${canApply && !busy ? '' : ' disabled'} title="Make this one change request">${ICON.plus}<span>Apply</span></button></article>`).join('');
     return `<h3 class="dsection">More ideas (the model's opinion)</h3><div class="dideas-head">${ask}</div>${note}${cards ? `<div class="dfindings">${cards}</div>` : ''}`;
-}
-
-function _ideasHtml(d, canApply) {
-    return ideasHtml(d, canApply, _busy);
 }
 
 function _renderChecks() {
@@ -515,15 +512,15 @@ function _renderChecks() {
         return _findingCard(f, s, canFix);
     }).join('');
     const rest = suggestions.filter(s => !used.has(s));
-    const restHtml = rest.length ? `<h3 class="dsection">Other suggestions</h3>${rest.map(s => `<article class="dfinding dfinding-${_pick(s.severity, SEVERITIES, 'info')}"><span class="dfinding-icon">${ICON[_pick(s.severity, SEVERITIES, 'info')]}</span><div class="dfinding-body"><div class="dfinding-top">${s.where ? `<span class="dwhere">${esc(_text(s.where, 80))}</span>` : ''}${s.code ? `<span class="dcode">${esc(_text(s.code, 60))}</span>` : ''}</div><p class="dfinding-msg">${esc(_text(s.title || s.detail, 300))}</p>${s.detail && s.title ? `<p class="dfinding-fix">${esc(_text(s.detail, 300))}</p>` : ''}</div><button class="btn btn-sm" type="button" data-action="design" data-design="fix" data-number="${esc(_num(s.number))}" data-fk="fix-${esc(_num(s.number))}"${canFix && !_busy ? '' : ' disabled'}>${ICON.wand}<span>Apply</span></button></article>`).join('')}` : '';
+    const restHtml = rest.length ? `<h3 class="dsection">Other suggestions</h3>${rest.map(s => `<article class="dfinding dfinding-${_pick(s.severity, SEVERITIES, 'info')}"><span class="dfinding-icon">${ICON[_pick(s.severity, SEVERITIES, 'info')]}</span><div class="dfinding-body">${_whereCode(s)}<p class="dfinding-msg">${esc(_text(s.title || s.detail, 300))}</p>${s.detail && s.title ? `<p class="dfinding-fix">${esc(_text(s.detail, 300))}</p>` : ''}</div><button class="btn btn-sm" type="button" data-action="design" data-design="fix" data-number="${esc(_num(s.number))}" data-fk="fix-${esc(_num(s.number))}"${canFix && !_busy ? '' : ' disabled'}>${ICON.wand}<span>Apply</span></button></article>`).join('')}` : '';
     const clean = !errors.length && !warnings.length;
     const head = clean
         ? `<div class="dpass">${ICON.check}<div><strong>All checks pass</strong><p>${check.is_valid === false ? 'The loader still refuses this draft.' : 'No errors and no warnings on this version.'}</p></div></div>`
         : `<div class="dchecks-head"><div class="dchecks-count"><span class="dnum dnum-bad">${errors.length}</span> error${errors.length === 1 ? '' : 's'}<span class="dnum dnum-warn">${warnings.length}</span> warning${warnings.length === 1 ? '' : 's'}</div>
            <button class="btn btn-sm btn-primary" type="button" data-action="design" data-design="fix-all" data-fk="fix-all"${canFix && !_busy && suggestions.length ? '' : ' disabled'}>${ICON.wand}<span>Fix all</span></button></div>`;
-    const ideasHtml = _ideasHtml(d, canFix);
+    const ideas = ideasHtml(d, canFix, _busy);
     const infoHtml = info.length ? `<h3 class="dsection">Notes</h3><ul class="dnotes">${info.map(i => `<li>${esc(_text(i, 300))}</li>`).join('')}</ul>` : '';
-    _paint('design-checks', `${head}${cards ? `<div class="dfindings">${cards}</div>` : ''}${restHtml}${ideasHtml}${infoHtml}`);
+    _paint('design-checks', `${head}${cards ? `<div class="dfindings">${cards}</div>` : ''}${restHtml}${ideas}${infoHtml}`);
 }
 
 // Diff
@@ -610,13 +607,23 @@ function _kvTable(obj, cls) {
     return rows ? `<dl class="dkv ${cls}">${rows}</dl>` : '';
 }
 
+/** The status line of a report: the status, `chip` when given, the seconds and the model. */
+function _runHead(r, status, tone, chip = '') {
+    return `<div class="drun-head"><span class="dstatus dstatus-${tone}">${esc(_text(status, 20))}</span>${chip}${r.seconds != null ? `<span class="dchip">${esc(_num(r.seconds).toFixed(1))} s</span>` : ''}${r.model ? `<span class="dchip dchip-model">${esc(_text(r.model, 80))}</span>` : ''}</div>`;
+}
+
+/** The "Fix what failed" button under a report that did not end ok. */
+function _fixRun(status, canFix) {
+    return status !== 'ok' && canFix
+        ? `<div class="dtry-actions"><button class="btn btn-sm btn-primary" type="button" data-action="design" data-design="fix-run" data-fk="fix-run">${ICON.wand}<span>Fix what failed</span></button></div>` : '';
+}
+
 /** The markup of a run report (escaped, capped; a hostile text stays text). */
 export function runReportHtml(run, canFix) {
     const r = _obj(run);
     const status = typeof r.status === 'string' ? r.status : 'error';
     const tone = RUN_STATUS[status] || 'bad';
     if (r.mode === 'auto') return _autoReportHtml(r, status, tone, canFix);
-    const head = `<div class="drun-head"><span class="dstatus dstatus-${tone}">${esc(_text(status, 20))}</span>${r.seconds != null ? `<span class="dchip">${esc(_num(r.seconds).toFixed(1))} s</span>` : ''}${r.model ? `<span class="dchip dchip-model">${esc(_text(r.model, 80))}</span>` : ''}</div>`;
     const why = r.reason || r.error
         ? `<div class="dalert" role="alert">${ICON.error}<div>${r.reason ? `<p>${esc(_text(r.reason, 400))}</p>` : ''}${r.error ? `<p>${esc(_text(r.error, 600))}</p>` : ''}</div></div>` : '';
     let body = '';
@@ -635,14 +642,11 @@ export function runReportHtml(run, canFix) {
         body = `${out ? `<h4 class="dsection">Outputs</h4>${out}` : ''}${r.answer ? `<h4 class="dsection">Answer</h4><div class="danswer">${esc(_text(r.answer, 4000))}</div>` : ''}`;
         if (!out && !r.answer) body = '<p class="ws-hint">The run produced no output.</p>';
     }
-    const fix = status !== 'ok' && canFix
-        ? `<div class="dtry-actions"><button class="btn btn-sm btn-primary" type="button" data-action="design" data-design="fix-run" data-fk="fix-run">${ICON.wand}<span>Fix what failed</span></button></div>` : '';
-    return `${head}${why}<div class="drun-body">${body}</div>${fix}`;
+    return `${_runHead(r, status, tone)}${why}<div class="drun-body">${body}</div>${_fixRun(status, canFix)}`;
 }
 
 /** The markup of a /try auto report: the summary code computed, then every script as its own transcript. */
 function _autoReportHtml(r, status, tone, canFix) {
-    const head = `<div class="drun-head"><span class="dstatus dstatus-${tone}">${esc(_text(status, 20))}</span><span class="dchip">auto</span>${r.seconds != null ? `<span class="dchip">${esc(_num(r.seconds).toFixed(1))} s</span>` : ''}${r.model ? `<span class="dchip dchip-model">${esc(_text(r.model, 80))}</span>` : ''}</div>`;
     const summary = r.summary ? `<p class="dauto-summary">${esc(_text(r.summary, 900))}</p>` : '';
     const unreached = _list(r.unreached).slice(0, 24);
     const never = unreached.length ? `<div class="dpath dauto-never" aria-label="States no script reached"><span class="dauto-never-label">Never reached</span>${unreached.map(x => `<span class="dchip dchip-state">${esc(_text(x, 60))}</span>`).join('')}</div>` : '';
@@ -651,9 +655,7 @@ function _autoReportHtml(r, status, tone, canFix) {
         const kind = _pick(o.kind, AUTO_KINDS, 'normal').replace('_', ' ');
         return `<section class="dscript"><h4 class="dsection dscript-head">Script ${esc(_num(o.number))}<span class="dchip">${esc(kind)}</span></h4>${runReportHtml(o.report, false)}</section>`;
     }).join('');
-    const fix = status !== 'ok' && canFix
-        ? `<div class="dtry-actions"><button class="btn btn-sm btn-primary" type="button" data-action="design" data-design="fix-run" data-fk="fix-run">${ICON.wand}<span>Fix what failed</span></button></div>` : '';
-    return `${head}${summary}${never}<div class="dauto-scripts">${scripts}</div>${fix}`;
+    return `${_runHead(r, status, tone, '<span class="dchip">auto</span>')}${summary}${never}<div class="dauto-scripts">${scripts}</div>${_fixRun(status, canFix)}`;
 }
 
 function _renderTry() {

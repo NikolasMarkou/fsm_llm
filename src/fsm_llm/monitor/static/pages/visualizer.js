@@ -1,7 +1,7 @@
 // FSM-LLM Monitor — Visualizer Page
 
 import { state, DEFAULT_AGENT_TYPE } from '../services/state.js';
-import { fetchJson, loadAgentTypes } from '../services/api.js';
+import { fetchJson, postJson, loadAgentTypes } from '../services/api.js';
 import { $, esc, fillSelect, showToast, asArray } from '../utils/dom.js';
 import { attachJsonOverlay } from '../utils/json_highlight.js';
 import { renderGraph } from '../utils/graph.js';
@@ -22,10 +22,6 @@ const VIEW = {
  * shown), and null when there was nothing to render.
  */
 export async function visualizeGraph(type, typeValue) {
-    const endpoints = {
-        fsm: { post: '/api/fsm/visualize', presetGet: '/api/fsm/visualize/preset/' },
-        agent: { get: '/api/agent/visualize?agent_type=' },
-    };
     const view = VIEW[type];
     const styles = {
         fsm: { colorVar: 'var(--primary-dim)', rx: 4, nodeClass: 'fsm' },
@@ -37,13 +33,9 @@ export async function visualizeGraph(type, typeValue) {
         let data;
         if (type === 'fsm') {
             if (typeValue && typeof typeValue === 'string' && typeValue.includes('/')) {
-                data = await fetchJson(`${endpoints.fsm.presetGet}${encodeURIComponent(typeValue)}`);
+                data = await fetchJson(`/api/fsm/visualize/preset/${encodeURIComponent(typeValue)}`);
             } else if (typeValue && typeof typeValue === 'object') {
-                data = await fetchJson(endpoints.fsm.post, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(typeValue),
-                });
+                data = await postJson('/api/fsm/visualize', typeValue);
             } else {
                 return null;
             }
@@ -53,7 +45,7 @@ export async function visualizeGraph(type, typeValue) {
                 _showEmptyView(type);
                 return null;
             }
-            data = await fetchJson(`${endpoints[type].get}${encodeURIComponent(typeValue)}`);
+            data = await fetchJson(`/api/agent/visualize?agent_type=${encodeURIComponent(typeValue)}`);
         }
         if (seq !== _vizSeq[type]) return null;
 

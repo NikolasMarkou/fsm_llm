@@ -1,7 +1,7 @@
 // FSM-LLM Monitor — Builder Page (Meta-Agent)
 
 import { fetchJson, postJson, loadAgentTypes, toolsRequired, listLibrary, saveToLibrary } from '../services/api.js';
-import { $, esc, findingsHtml, intVal, jsonViewHtml, numVal, showError, showStatus, showToast, copyToClipboard, launchedNotStartedText, isObject, asObject, asArray } from '../utils/dom.js';
+import { $, esc, findingsHtml, intVal, jsonViewHtml, numVal, showError, showStatus, showToast, copyToClipboard, launchedNotStartedText, isObject, asObject, asArray, chatBubble } from '../utils/dom.js';
 import { highlightJsonIn, renderJson } from '../utils/json_highlight.js';
 import { renderMarkdown } from '../utils/markdown.js';
 import { renderGraph } from '../utils/graph.js';
@@ -19,7 +19,6 @@ export function setDeps(deps) {
 // --- State ---
 let _sessionId = null;
 let _complete = false;
-let _messages = [];
 let _artifact = null;
 let _artifactType = null;
 let _sending = false;
@@ -160,12 +159,8 @@ function _discardable() {
     return !!_sessionId && (!_complete || design.isActive() || _sending);   // D-052
 }
 
-/** Start a session. `extra` may name a saved artifact to open (`library_name`, `kind`) or a design session to resume (`resume_name`). */
-export function startBuilderSession(extra = {}) {
-    const model = $('builder-model').value.trim();
-    const temp = numVal('builder-temp', 0.7);
-    const maxTokens = intVal('builder-max-tokens', 4096);
-
+/** Abandon the session the page holds and clear its panels; returns the token of the session to come. */
+function _clearSession() {
     // Abandon the previous session: free it on the server and ignore any of
     // its replies still in flight.
     _endSend();
@@ -174,7 +169,6 @@ export function startBuilderSession(extra = {}) {
 
     _sessionId = null;
     _complete = false;
-    _messages = [];
     _artifact = null;
     _artifactType = null;
     _runnable = false;
@@ -187,6 +181,16 @@ export function startBuilderSession(extra = {}) {
     $('builder-result-panel').style.display = 'none';
     $('builder-input-area').style.display = 'none';
     _clearResultExtras();
+    return token;
+}
+
+/** Start a session. `extra` may name a saved artifact to open (`library_name`, `kind`) or a design session to resume (`resume_name`). */
+export function startBuilderSession(extra = {}) {
+    const model = $('builder-model').value.trim();
+    const temp = numVal('builder-temp', 0.7);
+    const maxTokens = intVal('builder-max-tokens', 4096);
+
+    const token = _clearSession();
     showStatus('builder-status', 'Starting session...', 'info');
 
     const body = { model: model || undefined, temperature: temp, max_tokens: maxTokens };
@@ -294,10 +298,10 @@ function _onComplete(data) {
         _hideGraph();
         _setEditing(false);
         $('builder-edit-btn').style.display = 'none';
-        const errLaunchBtn = $('builder-launch-btn');
-        if (errLaunchBtn) errLaunchBtn.style.display = 'none';
-        const errNote = $('builder-launch-note');
-        if (errNote) errNote.style.display = 'none';
+        for (const id of ['builder-launch-btn', 'builder-launch-note']) {
+            const el = $(id);
+            if (el) el.style.display = 'none';
+        }
         _clearResultExtras();
         $('builder-result-status').innerHTML =
             `<span class="badge badge-failed">ERROR</span> ${esc(data.error || 'Result extraction failed')}`;
@@ -321,28 +325,33 @@ function _onComplete(data) {
     }
     $('builder-result-status').innerHTML = statusHtml;
     _renderResultNotes(data);
-    $('builder-result-summary').innerHTML = _buildResultSummary(artifact, artifactType);
-
-    _setEditing(false);
     $('builder-edit-btn').style.display = '';
+    _syncArtifact(artifact, artifactType, !!data.is_valid);
+
+    renderJson($('builder-result-json'), _artifact || '{}');
+    showStatus('builder-status', design.completeStatus('Build complete! Save it, launch it, or describe a change below to refine it.'), 'success');
+    design.afterPaint();
+}
+
+/** The parts of the result panel that follow the artifact: summary, Launch, spec note, Save, the agent form and the diagram. */
+function _syncArtifact(artifact, artifactType, valid) {
+    $('builder-result-summary').innerHTML = _buildResultSummary(artifact, artifactType);
+    _setEditing(false);
     _syncLaunch(artifact, artifactType);
     _syncSpecNote(artifact, artifactType);
-    _syncSave(artifact, artifactType, !!data.is_valid);
-
-    // Hide agent launch form from any previous result
-    const agentForm = $('builder-agent-launch-form');
-    if (agentForm) agentForm.style.display = 'none';
-
+    _syncSave(artifact, artifactType, valid);
+    _hideAgentForm();  // the form of a previous result
     if (artifactType === 'fsm' && Object.keys(asObject(artifact.states)).length > 0) {
         $('builder-result-graph').style.display = 'block';
         _renderBuilderGraph(artifact);
     } else {
         _hideGraph();
     }
+}
 
-    renderJson($('builder-result-json'), _artifact || '{}');
-    showStatus('builder-status', design.completeStatus('Build complete! Save it, launch it, or describe a change below to refine it.'), 'success');
-    design.afterPaint();
+function _hideAgentForm() {
+    const form = $('builder-agent-launch-form');
+    if (form) form.style.display = 'none';
 }
 
 /** The Launch button for the artifact: a runnable agent document launches from the library, an agent type the manager cannot run is disabled with a note; a workflow has no Launch (a runnable one says how it is run). */
@@ -455,8 +464,8 @@ export async function saveBuilderToLibrary() {
     }
     const name = $('builder-save-name').value.trim();
     if (!name) { showError('builder-save-status', `Enter a name for the ${_artifactType}`); return; }
-    let parsed;
-    try { parsed = JSON.parse(_artifact); } catch { showError('builder-save-status', 'Invalid JSON'); return; }
+    const parsed = _parsedArtifact();
+    if (parsed === undefined) { showError('builder-save-status', 'Invalid JSON'); return; }
     const token = _sessionToken;
     const btn = $('builder-save-btn');
     if (design.canSave()) {
@@ -593,18 +602,15 @@ function _renderBuilderGraph(fsmDef) {
 
 /** One chat bubble. `plain` shows the text as it is (escaped, monospace, every line and its first character kept): the answer of a command, such as a diff whose removed lines start with `- `, is not Markdown. */
 function _appendBubble(role, text, plain = false) {
-    _messages.push({ role, content: text });
     const chat = $('builder-chat');
     _following = _isNearBottom(chat);
 
-    let html = `<div class="chat-bubble ${role}">`;
-    html += `<div class="chat-role-tag">${esc(role)}</div>`;
-    if (role === 'user' || role === 'error') html += esc(text);
-    else if (plain) html += `<pre class="chat-plain">${esc(text)}</pre>`;
-    else html += `<div class="md-body">${renderMarkdown(text)}</div>`;
-    html += '</div>';
+    let body;
+    if (role === 'user' || role === 'error') body = esc(text);
+    else if (plain) body = `<pre class="chat-plain">${esc(text)}</pre>`;
+    else body = `<div class="md-body">${renderMarkdown(text)}</div>`;
 
-    chat.insertAdjacentHTML('beforeend', html);
+    chat.insertAdjacentHTML('beforeend', chatBubble(role, body));
     if (role === 'user') _following = true;
     _autoScroll(chat);
 }
@@ -624,58 +630,37 @@ function _renderInternalState(state) {
         return;
     }
 
-    let html = '';
+    const section = (title, body, kind = '') => `<div class="builder-state-section${kind}"><h4>${title}</h4>${body}</div>`;
+    const jsonBody = value => jsonViewHtml(JSON.stringify(value, null, 2), 'pre');
 
     // FSM State + Turn
-    html += '<div class="builder-state-section">';
-    html += '<h4>Session</h4>';
-    html += '<div class="builder-state-kv">';
-    html += `<span class="key">Phase</span><span class="val"><span class="builder-state-badge">${esc(state.phase || state.current_state || 'n/a')}</span></span>`;
-    html += `<span class="key">Turn</span><span class="val">${esc(state.turn_count ?? 0)}</span>`;
+    let kv = `<span class="key">Phase</span><span class="val"><span class="builder-state-badge">${esc(state.phase || state.current_state || 'n/a')}</span></span>`;
+    kv += `<span class="key">Turn</span><span class="val">${esc(state.turn_count ?? 0)}</span>`;
     if (state.artifact_type) {
-        html += `<span class="key">Type</span><span class="val">${esc(state.artifact_type)}</span>`;
+        kv += `<span class="key">Type</span><span class="val">${esc(state.artifact_type)}</span>`;
     }
-    html += '</div></div>';
+    let html = section('Session', `<div class="builder-state-kv">${kv}</div>`);
 
     // Progress
     if (state.builder_progress) {
         const rawPct = Number(state.builder_progress.percentage ?? 0);
         const pct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
-        html += '<div class="builder-state-section">';
-        html += '<h4>Progress</h4>';
-        html += `<div class="builder-state-progress"><div class="builder-state-progress-bar" style="width:${pct}%"></div></div>`;
-        html += '<div class="builder-state-kv">';
-        html += `<span class="key">Complete</span><span class="val">${pct.toFixed(0)}%</span>`;
         const missing = Array.isArray(state.builder_progress.missing) ? state.builder_progress.missing : [];
-        if (missing.length > 0) {
-            html += `<span class="key">Missing</span><span class="val">${esc(missing.join(', '))}</span>`;
-        }
-        html += '</div></div>';
+        const rest = missing.length > 0 ? `<span class="key">Missing</span><span class="val">${esc(missing.join(', '))}</span>` : '';
+        html += section('Progress', `<div class="builder-state-progress"><div class="builder-state-progress-bar" style="width:${pct}%"></div></div>`
+            + `<div class="builder-state-kv"><span class="key">Complete</span><span class="val">${pct.toFixed(0)}%</span>${rest}</div>`);
     }
 
     // Builder Summary
-    if (state.builder_summary) {
-        html += '<div class="builder-state-section">';
-        html += '<h4>Builder Summary</h4>';
-        html += `<pre>${esc(state.builder_summary)}</pre>`;
-        html += '</div>';
-    }
+    if (state.builder_summary) html += section('Builder Summary', `<pre>${esc(state.builder_summary)}</pre>`);
 
     // Artifact Preview
     if (state.artifact_preview && Object.keys(state.artifact_preview).length > 0) {
-        html += '<div class="builder-state-section builder-state-artifact">';
-        html += '<h4>Artifact Preview</h4>';
-        html += jsonViewHtml(JSON.stringify(state.artifact_preview, null, 2), 'pre');
-        html += '</div>';
+        html += section('Artifact Preview', jsonBody(state.artifact_preview), ' builder-state-artifact');
     }
 
     // Raw state fallback — always show something
-    if (!state.builder_progress && !state.builder_summary) {
-        html += '<div class="builder-state-section builder-state-context">';
-        html += '<h4>Raw</h4>';
-        html += jsonViewHtml(JSON.stringify(state, null, 2), 'pre');
-        html += '</div>';
-    }
+    if (!state.builder_progress && !state.builder_summary) html += section('Raw', jsonBody(state), ' builder-state-context');
 
     container.innerHTML = html;
     highlightJsonIn(container);
@@ -712,22 +697,9 @@ export function editBuilderResult() {
     if (design.canAdopt()) { design.adoptEdit(edited); return; }
     _artifact = JSON.stringify(edited, null, 2);
     renderJson($('builder-result-json'), _artifact);
-    _setEditing(false);
-    $('builder-result-summary').innerHTML = _buildResultSummary(edited, _artifactType);
-    _syncLaunch(edited, _artifactType);
-    _syncSpecNote(edited, _artifactType);
     // Validity is unknown after a hand edit (Launch and the save route are the validators): offer Save again, so a
     // first build that was invalid and fixed by hand is not stuck without the panel. A workflow or agent keeps its `_runnable` rule.
-    _syncSave(edited, _artifactType, true);
-    const agentForm = $('builder-agent-launch-form');
-    if (agentForm) agentForm.style.display = 'none';
-    const hasStates = _artifactType === 'fsm' && Object.keys(asObject(edited.states)).length > 0;
-    if (hasStates) {
-        $('builder-result-graph').style.display = 'block';
-        _renderBuilderGraph(edited);
-    } else {
-        _hideGraph();
-    }
+    _syncArtifact(edited, _artifactType, true);
     showStatus('builder-status', 'Edited JSON applied; Launch checks it', 'success');
 }
 
@@ -749,6 +721,11 @@ export function downloadBuilderResult() {
 }
 
 // --- Launch ---
+
+/** The artifact text as a value, `undefined` when it does not parse. */
+function _parsedArtifact() {
+    try { return JSON.parse(_artifact); } catch { return undefined; }
+}
 
 export function launchBuilderResult() {
     if ($('builder-result-edit').style.display === 'block') {
@@ -778,8 +755,8 @@ function _afterLaunch(release, then) {
 
 async function _launchBuilderFSM() {
     if (_launching) return;
-    let parsed;
-    try { parsed = JSON.parse(_artifact); } catch { showError('builder-status', 'Invalid JSON'); return; }
+    const parsed = _parsedArtifact();
+    if (parsed === undefined) { showError('builder-status', 'Invalid JSON'); return; }
 
     const launchBtn = $('builder-launch-btn');
     const model = $('builder-model').value.trim() || undefined;
@@ -836,8 +813,8 @@ function _launchBuilderAgent() {
         return;
     }
 
-    let parsed;
-    try { parsed = JSON.parse(_artifact); } catch { showError('builder-status', 'Invalid JSON'); return; }
+    const parsed = _parsedArtifact();
+    if (parsed === undefined) { showError('builder-status', 'Invalid JSON'); return; }
 
     const agentType = _agentId(parsed);
     const tools = _collectAgentToolStubs(parsed);
@@ -887,8 +864,8 @@ function _positive(v, fallback) {
 
 /** Pre-fill the launch fields: name and limits from the artifact, the model from the Builder field. */
 function _prefillAgentForm() {
-    let parsed;
-    try { parsed = JSON.parse(_artifact); } catch { return; }
+    const parsed = _parsedArtifact();
+    if (parsed === undefined) return;
     $('builder-agent-label').value = parsed.name || 'Built Agent';
     $('builder-agent-model').value = $('builder-model').value.trim();
     $('builder-agent-iters').value = _positive(parsed.config?.max_iterations, 10);
@@ -896,8 +873,8 @@ function _prefillAgentForm() {
 }
 
 function _populateAgentToolStubs() {
-    let parsed;
-    try { parsed = JSON.parse(_artifact); } catch { return; }
+    const parsed = _parsedArtifact();
+    if (parsed === undefined) return;
 
     const toolsSection = $('builder-agent-tools-section');
     const toolsList = $('builder-agent-tools-list');
@@ -932,26 +909,8 @@ function _collectAgentToolStubs(parsed) {
 }
 
 export function resetBuilder() {
-    _endSend();
-    if (_discardable()) _deleteServerSession(_sessionId);
-    _sessionToken++;
-    _sessionId = null;
-    _complete = false;
-    _messages = [];
-    _artifact = null;
-    _artifactType = null;
-    _runnable = false;
-    _sending = false;
-    design.reset();
-
-    removeTypingIndicator();
-    _resetInputControls();
-    $('builder-chat').innerHTML = '';
-    $('builder-result-panel').style.display = 'none';
-    $('builder-input-area').style.display = 'none';
-    _clearResultExtras();
-    const agentForm = $('builder-agent-launch-form');
-    if (agentForm) agentForm.style.display = 'none';
+    _clearSession();
+    _hideAgentForm();
     _setEditing(false);
     const stateContent = $('builder-state-content');
     if (stateContent) stateContent.innerHTML = '<div class="empty-state">Start a session to see internal state</div>';
@@ -974,8 +933,7 @@ design.setHost({
     showReason: text => showError('builder-status', text),
     /** Lay the FSM graph out again (the Diagram pane was hidden when the result painted). */
     redrawGraph() {
-        let doc = null;
-        try { doc = JSON.parse(_artifact); } catch { return; }
+        const doc = _parsedArtifact();
         if (_artifactType === 'fsm' && Object.keys(asObject(doc?.states)).length) _renderBuilderGraph(doc);
     },
     /** Paint the answer of a design command: panes, bubble, suggestions, a changed artifact. */
