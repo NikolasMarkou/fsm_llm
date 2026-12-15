@@ -273,33 +273,52 @@ def _parse_ask(args: Mapping[str, Any]) -> Call:
     return lambda session: session.ask(asked)
 
 
-def _parse_save(args: Mapping[str, Any]) -> Call:
-    _only("save", args, ("name", "allow_invalid"))
+def _name_arg(command: str, args: Mapping[str, Any]) -> str | None:
+    """The optional ``name`` argument of a save."""
     name = args.get("name")
     if name is not None and not (
         isinstance(name, str) and 0 < len(name) <= MAX_LIBRARY_NAME_LENGTH
     ):
         raise _bad(
-            f"save name must be a text of 1 to {MAX_LIBRARY_NAME_LENGTH} characters"
+            f"{command} name must be a text of 1 to {MAX_LIBRARY_NAME_LENGTH} characters"
         )
+    return name
+
+
+def _parse_save(args: Mapping[str, Any]) -> Call:
+    _only("save", args, ("name", "allow_invalid"))
+    name = _name_arg("save", args)
     allow = args.get("allow_invalid", False)
     if not isinstance(allow, bool):
         raise _bad("save allow_invalid must be true or false")
-    saved_as = name
-    return lambda session: session.save(saved_as, allow_invalid=allow)
+    return lambda session: session.save(name, allow_invalid=allow)
 
 
 def _parse_save_session(args: Mapping[str, Any]) -> Call:
     _only("save_session", args, ("name",))
-    name = args.get("name")
-    if name is not None and not (
-        isinstance(name, str) and 0 < len(name) <= MAX_LIBRARY_NAME_LENGTH
-    ):
-        raise _bad(
-            f"save_session name must be a text of 1 to {MAX_LIBRARY_NAME_LENGTH} characters"
-        )
-    kept = name
-    return lambda session: session.save_session(kept)
+    name = _name_arg("save_session", args)
+    return lambda session: session.save_session(name)
+
+
+# the commands that take arguments, and the calls of those that take none
+_PARSERS: dict[str, Callable[[Mapping[str, Any]], Call]] = {
+    "diff": _parse_diff,
+    "goto": _parse_goto,
+    "fix": _parse_fix,
+    "try": _parse_try,
+    "adopt": _parse_adopt,
+    "apply_idea": _parse_apply_idea,
+    "ask": _parse_ask,
+    "save": _parse_save,
+    "save_session": _parse_save_session,
+}
+_PLAIN_CALLS: dict[str, Call] = {
+    "show": lambda session: session.show(),
+    "check": lambda session: session.check(),
+    "undo": lambda session: session.undo(),
+    "redo": lambda session: session.redo(),
+    "suggest_more": lambda session: session.suggest_more(),
+}
 
 
 def parse_command(command: str, args: Mapping[str, Any]) -> Call:
@@ -307,33 +326,10 @@ def parse_command(command: str, args: Mapping[str, Any]) -> Call:
     if command not in COMMANDS:
         shown = command[:40] if isinstance(command, str) else ""
         raise _bad(f"unknown command {shown!r}; the commands are {', '.join(COMMANDS)}")
-    if command == "diff":
-        return _parse_diff(args)
-    if command == "goto":
-        return _parse_goto(args)
-    if command == "fix":
-        return _parse_fix(args)
-    if command == "try":
-        return _parse_try(args)
-    if command == "adopt":
-        return _parse_adopt(args)
-    if command == "apply_idea":
-        return _parse_apply_idea(args)
-    if command == "ask":
-        return _parse_ask(args)
-    if command == "save":
-        return _parse_save(args)
-    if command == "save_session":
-        return _parse_save_session(args)
+    if parser := _PARSERS.get(command):
+        return parser(args)
     _only(command, args, ())
-    plain_calls: dict[str, Call] = {
-        "show": lambda session: session.show(),
-        "check": lambda session: session.check(),
-        "undo": lambda session: session.undo(),
-        "redo": lambda session: session.redo(),
-        "suggest_more": lambda session: session.suggest_more(),
-    }
-    return plain_calls[command]
+    return _PLAIN_CALLS[command]
 
 
 def _result_fields(session: DesignSession, design: Mapping[str, Any]) -> dict[str, Any]:

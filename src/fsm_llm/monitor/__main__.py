@@ -171,19 +171,15 @@ def main_cli() -> None:
     registry = None
     try:
         apply_env_file(args)
-        # EventLog(path) is lazy: a file here would start a server whose log page 500s
-        log = args.event_log
-        if log and os.path.exists(log) and not os.path.isdir(log):
-            raise FileNotFoundError(f"--event-log {log}: not a directory")
-        # A missing DIR is made by the first save (the library creates it lazily)
-        if (
-            args.library
-            and os.path.exists(args.library)
-            and not os.path.isdir(args.library)
+        # One rule for every directory flag: a file is refused, a missing DIR starts (the library
+        # and the knowledge roots are made by the first save). EventLog(path) is lazy: a file there
+        # would start a server whose log page 500s.
+        for flag, root in (
+            ("--event-log", args.event_log),
+            ("--library", args.library),
+            ("--okf", args.okf),
+            ("--skills", args.skills),
         ):
-            raise FileNotFoundError(f"--library {args.library}: not a directory")
-        # The knowledge roots follow the library rule: a file is refused, a missing DIR starts
-        for flag, root in (("--okf", args.okf), ("--skills", args.skills)):
             if root and os.path.exists(root) and not os.path.isdir(root):
                 raise FileNotFoundError(f"{flag} {root}: not a directory")
         if args.library or args.executables:
@@ -222,7 +218,7 @@ def main_cli() -> None:
     try:
         import uvicorn
 
-        from .server import app, configure
+        from .server import app, configure, get_manager
     except ImportError as e:
         print(f"Error: Could not import dependencies: {e}", file=sys.stderr)
         print(
@@ -262,7 +258,6 @@ def main_cli() -> None:
 
     if args.otel:
         from .otel import OTELExporter
-        from .server import get_manager
 
         exporter = OTELExporter(service_name="fsm-llm-monitor")
         exporter.enable(get_manager().global_collector)
@@ -270,33 +265,16 @@ def main_cli() -> None:
     if args.event_log:
         from fsm_llm.runtime import EventLog
 
-        from .server import get_manager
-
         get_manager().attach_event_log(EventLog(args.event_log))
-
     if registry is not None:
-        from .server import get_manager
-
         get_manager().attach_executables(registry)
-
     if args.library:
-        from .server import get_manager
-
         get_manager().attach_library(args.library)
-
     if roles_catalog is not None:
-        from .server import get_manager
-
         get_manager().attach_roles(roles_catalog)
-
     if args.okf:
-        from .server import get_manager
-
         get_manager().attach_okf(args.okf)
-
     if args.skills:
-        from .server import get_manager
-
         get_manager().attach_skills(args.skills)
 
     url = _browser_url(args.host, args.port)

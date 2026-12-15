@@ -85,8 +85,8 @@ class _MonitorHandler(BaseHandler):
 def _handlers_for(
     callbacks: dict[str, Any],
     collector: EventCollector,
-    name_prefix: str,
-    priority: int,
+    name_prefix: str = MONITOR_HANDLER_NAME,
+    priority: int = MONITOR_HANDLER_PRIORITY,
 ) -> list[_MonitorHandler]:
     return [
         _MonitorHandler(
@@ -137,8 +137,6 @@ def register_monitor_handlers(
             state_roles, fsm_id if isinstance(fsm_id, str) else None
         ),
         collector,
-        MONITOR_HANDLER_NAME,
-        MONITOR_HANDLER_PRIORITY,
     )
     for handler in handlers:
         api.register_handler(handler)
@@ -155,14 +153,7 @@ def unregister_monitor_handlers(api: API, collector: EventCollector) -> int:
 
 def _build_monitor_handlers(collector: EventCollector) -> list[Any]:
     """Build a list of handler objects for injection into agents via api_kwargs."""
-    return list(
-        _handlers_for(
-            collector.create_handler_callbacks(),
-            collector,
-            MONITOR_HANDLER_NAME,
-            MONITOR_HANDLER_PRIORITY,
-        )
-    )
+    return list(_handlers_for(collector.create_handler_callbacks(), collector))
 
 
 def _build_context_capture_handlers(

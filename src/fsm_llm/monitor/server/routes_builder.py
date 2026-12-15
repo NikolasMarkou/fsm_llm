@@ -31,7 +31,6 @@ from ..definitions import (
     BuilderSendRequest,
     BuilderStartRequest,
 )
-from ..exceptions import LibraryNotConfiguredError
 from .application import app, get_manager
 from .design_wire import RelativeSavePort, design_body, parse_command
 from .support import (
@@ -41,6 +40,7 @@ from .support import (
     LLM_TIMEOUT_DETAIL,
     _bounded,
     _raise_http,
+    library_root,
     role_facts,
     timeout_detail,
 )
@@ -102,6 +102,9 @@ def _get_builder_lock() -> asyncio.Lock:
     if _builder_sessions_lock is None or _builder_sessions_lock.owner is not loop:
         _builder_sessions_lock = _LoopLock(loop)
     return _builder_sessions_lock
+
+
+_NO_SESSION = "Builder session not found"
 
 
 def _get_builder_internal_state(agent: Any) -> dict[str, Any]:
@@ -248,14 +251,6 @@ def _detach_start(token: str, work: asyncio.Future[Any]) -> None:
     work.add_done_callback(_ended)  # a future already done runs it on the next tick
 
 
-def _library_root(action: str) -> Any:
-    """The attached library, else the 404 ``library not configured``."""
-    root = get_manager().library
-    if root is None:
-        _raise_http(LibraryNotConfiguredError("library not configured"), action)
-    return root
-
-
 async def _find_saved(req: BuilderStartRequest) -> Any:
     """The saved artifact (``library_name``) or the kept design session (``resume_name``) a start
     names, ``None`` for a plain start; 404 with no library or no such name, 400 for a name or file the
@@ -268,7 +263,7 @@ async def _find_saved(req: BuilderStartRequest) -> Any:
             )
         return await _bounded(
             asyncio.to_thread(
-                find_design, _library_root("resume a design session"), req.resume_name
+                find_design, library_root("resume a design session"), req.resume_name
             ),
             "resume a design session",
             LIBRARY_TIMEOUT_DETAIL,
@@ -279,7 +274,7 @@ async def _find_saved(req: BuilderStartRequest) -> Any:
                 status_code=400, detail="kind is read with library_name only"
             )
         return None
-    root = _library_root("open a saved artifact")
+    root = library_root("open a saved artifact")
     return await _bounded(
         asyncio.to_thread(find_saved, root, req.library_name, req.kind),
         "open a saved artifact",
@@ -384,15 +379,12 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
             **design_body(agent, response, _get_builder_internal_state(agent)),
         }
 
-    result: dict[str, Any] = {
+    return {
         "session_id": session_id,
         "response": response,
         "is_complete": agent.is_complete(),
+        "internal_state": _get_builder_internal_state(agent),
     }
-
-    result["internal_state"] = _get_builder_internal_state(agent)
-
-    return result
 
 
 async def _claim_session(
@@ -413,7 +405,7 @@ async def _claim_session(
         if entry is not None and not busy and (design or not design_only):
             _builder_busy.add(session_id)
     if entry is None:
-        raise HTTPException(status_code=404, detail="Builder session not found")
+        raise HTTPException(status_code=404, detail=_NO_SESSION)
     if busy:
         raise HTTPException(
             status_code=409, detail="Builder session is processing another message"
@@ -508,17 +500,7 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
         if isinstance(agent, DesignSession):
             return design_body(agent, response, _get_builder_internal_state(agent))
 
-        result: dict[str, Any] = {
-            "response": response,
-            "is_complete": agent.is_complete(),
-        }
-
-        result["internal_state"] = _get_builder_internal_state(agent)
-
-        if agent.is_complete():
-            result.update(_builder_result_fields(agent))  # the session stays (D-025)
-
-        return result
+        return {"response": response, **_agent_fields(agent)}
     except Exception as e:
         logger.error(f"Builder send failed: {e}")
         raise HTTPException(status_code=500, detail="Internal server error") from e
@@ -575,7 +557,7 @@ async def api_builder_progress(session_id: str) -> dict[str, Any]:
     async with _get_builder_lock():
         entry = _builder_sessions.get(session_id)
     if entry is None:
-        raise HTTPException(status_code=404, detail="Builder session not found")
+        raise HTTPException(status_code=404, detail=_NO_SESSION)
     agent = entry[0]
     stage = agent.progress.current() if isinstance(agent, DesignSession) else None
     return {"session_id": session_id, "progress": stage}
@@ -594,7 +576,7 @@ async def api_builder_sessions() -> dict[str, Any]:
     # 400 and never an empty session, and a request names no path. A file the format refuses is
     # not listed. Do NOT list from the page's own path, do NOT read the folder on the loop thread,
     # and do NOT create a session for a resume the file refused.
-    root = _library_root("list design sessions")
+    root = library_root("list design sessions")
     rows = await _bounded(
         asyncio.to_thread(list_saved_sessions, root),
         "list design sessions",
@@ -632,6 +614,18 @@ def _builder_result_fields(agent: Any) -> dict[str, Any]:
         }
 
 
+def _agent_fields(agent: Any) -> dict[str, Any]:
+    """What a send and a result read say of a plain agent: whether it is complete, its internal
+    state (for live monitoring) and, once complete, the result (the session stays, D-025)."""
+    fields: dict[str, Any] = {
+        "is_complete": agent.is_complete(),
+        "internal_state": _get_builder_internal_state(agent),
+    }
+    if agent.is_complete():
+        fields.update(_builder_result_fields(agent))
+    return fields
+
+
 @app.get("/api/builder/result/{session_id}", dependencies=_GATED)
 async def api_builder_result(session_id: str) -> dict[str, Any]:
     """Get the current state of a builder session; a completed one also carries its
@@ -646,7 +640,7 @@ async def api_builder_result(session_id: str) -> dict[str, Any]:
         entry = _builder_sessions.get(session_id)
         busy = session_id in _builder_busy
     if entry is None:
-        raise HTTPException(status_code=404, detail="Builder session not found")
+        raise HTTPException(status_code=404, detail=_NO_SESSION)
     if busy:
         return {"session_id": session_id, "busy": True}
     agent = entry[0]
@@ -658,19 +652,7 @@ async def api_builder_result(session_id: str) -> dict[str, Any]:
             **design_body(agent, None, _get_builder_internal_state(agent)),
         }
 
-    result: dict[str, Any] = {
-        "session_id": session_id,
-        "busy": False,
-        "is_complete": agent.is_complete(),
-    }
-
-    # Always include internal state for live monitoring
-    result["internal_state"] = _get_builder_internal_state(agent)
-
-    if agent.is_complete():
-        result.update(_builder_result_fields(agent))
-
-    return result
+    return {"session_id": session_id, "busy": False, **_agent_fields(agent)}
 
 
 @app.delete("/api/builder/{session_id}", dependencies=_GATED)

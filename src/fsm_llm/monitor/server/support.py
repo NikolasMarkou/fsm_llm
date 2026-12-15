@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import Awaitable
+from pathlib import Path
 from typing import Any, NoReturn, TypeVar
 
 from fastapi import Depends, HTTPException
@@ -165,6 +166,14 @@ async def _bounded(
         raise HTTPException(status_code=504, detail=timeout_detail) from None
     except Exception as e:
         _raise_http(e, action)
+
+
+def library_root(action: str) -> Path:
+    """The attached library root, else the 404 ``library not configured``."""
+    root = get_manager().library
+    if root is None:
+        _raise_http(LibraryNotConfiguredError("library not configured"), action)
+    return root
 
 
 async def _json_body(request: Request) -> Any:

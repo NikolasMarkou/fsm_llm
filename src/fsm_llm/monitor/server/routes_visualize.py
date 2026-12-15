@@ -46,6 +46,11 @@ def _snapshot_or_400(data: Any) -> FSMSnapshot:
         ) from e
 
 
+def _text(value: Any) -> str | None:
+    """*value* when it is a string, else ``None``."""
+    return value if isinstance(value, str) else None
+
+
 def _names(value: Any) -> list[str] | None:
     """*value* as a list of strings, else ``None`` (a role field of a definition no loader has judged)."""
     if isinstance(value, list) and all(isinstance(item, str) for item in value):
@@ -63,19 +68,14 @@ def _role_infos(data: dict[str, Any]) -> list[RoleInfo]:
         if not isinstance(role, dict):
             continue
         scope = role.get("context_scope")
-        persona, model, approval = (
-            role.get("persona"),
-            role.get("model"),
-            role.get("approval"),
-        )
         seconds = role.get("max_seconds")
         rows.append(
             RoleInfo(
                 name=str(name),
-                persona=persona if isinstance(persona, str) else None,
-                connection=model if isinstance(model, str) else None,
+                persona=_text(role.get("persona")),
+                connection=_text(role.get("model")),
                 tools=_names(role.get("tools")),
-                approval=approval if isinstance(approval, str) else None,
+                approval=_text(role.get("approval")),
                 scope=_names(scope.get("read_keys"))
                 if isinstance(scope, dict)
                 else None,
@@ -117,9 +117,7 @@ def _fsm_dict_to_snapshot(data: dict[str, Any]) -> FSMSnapshot:
                 is_terminal=len(transitions_raw) == 0,
                 transition_count=len(transitions_raw),
                 transitions=transitions,
-                role=state_def["role"]
-                if isinstance(state_def.get("role"), str)
-                else None,
+                role=_text(state_def.get("role")),
             )
         )
 

@@ -43,6 +43,7 @@ from .support import (
     LLM_TIMEOUT_DETAIL,
     _bounded,
     _raise_http,
+    library_root,
     role_facts,
 )
 
@@ -124,14 +125,6 @@ async def api_fsm_conversations(instance_id: str) -> list[dict[str, Any]]:
 # --- REST API: FSM library and validation (`fsm-llm-monitor --library DIR`) ---
 
 
-def _library_root() -> Path:
-    """The attached library root, or ``LibraryNotConfiguredError`` (404)."""
-    root = get_manager().library
-    if root is None:
-        raise LibraryNotConfiguredError("library not configured")
-    return root
-
-
 # the design kind of an executable envelope label (the library names a workflow, a graph of ``call``
 # states, ``fsm`` and an agent preset ``pattern``)
 _DESIGN_KINDS = {"fsm": "workflow", "pattern": "agent"}
@@ -207,10 +200,7 @@ async def api_library_list() -> dict[str, Any]:
     ``editable`` says
     whether a design session can edit that document (the decompile round trip, so the row costs one
     read and one rebuild; a read-only one is still opened, checked and saved under a new name)."""
-    try:
-        root = _library_root()
-    except LibraryNotConfiguredError as e:
-        _raise_http(e, "list the library")
+    root = library_root("list the library")
     return await _bounded(
         asyncio.to_thread(_listing, root),
         "list the library",
@@ -255,10 +245,7 @@ async def api_library_get(name: str, kind: str | None = None) -> dict[str, Any]:
         raise HTTPException(
             status_code=400, detail="kind is one of fsm, workflow, agent"
         )
-    try:
-        root = _library_root()
-    except LibraryNotConfiguredError as e:
-        _raise_http(e, "read the library")
+    root = library_root("read the library")
     return await _bounded(
         asyncio.to_thread(_read_saved, root, name, kind),
         "read the library",
@@ -333,10 +320,7 @@ async def api_library_save(req: SaveLibraryRequest) -> dict[str, Any]:
     approval it lacks (with none attached the checker cannot judge that and the FSM is saved); a workflow or agent (``kind``, in ``document``) is checked at origin ``model``
     against the server's allow-list (V1 to V7 and the data-flow rule); an existing name is a 409
     unless ``overwrite`` is true. Every other finding of the check is a warning."""
-    try:
-        root = _library_root()
-    except LibraryNotConfiguredError as e:
-        _raise_http(e, "save to the library")
+    root = library_root("save to the library")
     return await _bounded(
         asyncio.to_thread(_save, root, req),
         "save to the library",

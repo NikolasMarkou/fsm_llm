@@ -279,13 +279,17 @@ class OTELExporter:
             "fsm_llm.event_type": "state_transition",
         }
         _add_role(attrs, event.data)
+        self._child_span(conv_id, "transition", attrs)
+
+    def _child_span(self, conv_id: str, name: str, attrs: dict[str, Any]) -> None:
+        """A span with no duration under the conversation's span, when one is open."""
         # Hold the lock across child-span creation so a concurrent
         # _on_conversation_end cannot end() the parent between read and use.
         with self._spans_lock:
             parent = self._conversation_spans.get(conv_id)
             ctx = trace.set_span_in_context(parent) if parent else Context()
             with self._tracer.start_as_current_span(
-                "transition",
+                name,
                 context=ctx,
                 attributes=attrs,
             ):
@@ -312,18 +316,7 @@ class OTELExporter:
                 except (TypeError, ValueError):
                     pass
         _add_role(attrs, data)
-
-        # Hold the lock across child-span creation so a concurrent
-        # _on_conversation_end cannot end() the parent between read and use.
-        with self._spans_lock:
-            parent = self._conversation_spans.get(conv_id)
-            ctx = trace.set_span_in_context(parent) if parent else Context()
-            with self._tracer.start_as_current_span(
-                f"processing.{phase}",
-                context=ctx,
-                attributes=attrs,
-            ):
-                pass
+        self._child_span(conv_id, f"processing.{phase}", attrs)
 
     def _on_error(self, event: MonitorEvent) -> None:
         """Record an error event."""

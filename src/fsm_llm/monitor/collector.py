@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import threading
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any
@@ -63,8 +63,13 @@ class EventCollector:
         self._events: deque[MonitorEvent] = deque(maxlen=max_events)
         self._logs: deque[LogRecord] = deque(maxlen=max_log_lines)
         self._lock = threading.Lock()
+        self._zero_counters()
 
-        # Metric counters
+        # Loguru sink ID for cleanup
+        self._log_sink_id: int | None = None
+
+    def _zero_counters(self) -> None:
+        """Set every metric counter to nothing seen."""
         self._total_events = 0
         self._total_errors = 0
         self._total_transitions = 0
@@ -75,9 +80,6 @@ class EventCollector:
         # Agent counters
         self._total_agent_iterations = 0
         self._total_tool_calls = 0
-
-        # Loguru sink ID for cleanup
-        self._log_sink_id: int | None = None
 
     @staticmethod
     def _slice_after(
@@ -224,15 +226,7 @@ class EventCollector:
         with self._lock:
             self._events.clear()
             self._logs.clear()
-            self._total_events = 0
-            self._total_errors = 0
-            self._total_transitions = 0
-            self._events_per_type.clear()
-            self._states_visited.clear()
-            self._active_conversations.clear()
-            self._total_logs = 0
-            self._total_agent_iterations = 0
-            self._total_tool_calls = 0
+            self._zero_counters()
 
     def forget_conversations(self, conversation_ids: Iterable[str]) -> None:
         """Stop counting ``conversation_ids`` as active; ids not counted are
@@ -485,102 +479,61 @@ class EventCollector:
         format as ``create_handler_callbacks`` — ready for handler registration.
         """
 
-        def _emit(entry: dict[str, Any]) -> None:
-            with sink._conv_lock:
-                sink.conversation_log.append(entry)
+        def _capture(
+            entry_of: Callable[[dict[str, Any], str, str], dict[str, Any] | None],
+        ) -> Any:
+            """The callback of one timing: ``entry_of(context, state, target_state)``
+            builds the log entry (``None``: nothing), appended with its ``timestamp``."""
 
-        def _ts() -> str:
-            return datetime.now(UTC).isoformat()
+            def _callback(
+                ctx: dict[str, Any],
+                current_state: str | None = None,
+                target_state: str | None = None,
+            ) -> dict[str, Any]:
+                entry = entry_of(ctx, _state_of(ctx, current_state), target_state or "")
+                if entry is not None:
+                    entry["timestamp"] = datetime.now(UTC).isoformat()
+                    with sink._conv_lock:
+                        sink.conversation_log.append(entry)
+                return {}
 
-        def _on_start(
-            ctx: dict[str, Any],
-            current_state: str | None = None,
-            target_state: str | None = None,
-        ) -> dict[str, Any]:
-            _emit(
-                {
-                    "type": "start",
-                    "state": _state_of(ctx, current_state),
-                    "conversation_id": ctx.get("_conversation_id", ""),
-                    "timestamp": _ts(),
-                }
-            )
-            return {}
+            return _callback
+
+        def _on_start(ctx: dict[str, Any], state: str, target: str) -> dict[str, Any]:
+            return {
+                "type": "start",
+                "state": state,
+                "conversation_id": ctx.get("_conversation_id", ""),
+            }
 
         def _on_context(
-            ctx: dict[str, Any],
-            current_state: str | None = None,
-            target_state: str | None = None,
-        ) -> dict[str, Any]:
+            ctx: dict[str, Any], state: str, target: str
+        ) -> dict[str, Any] | None:
             data = self.snapshot_context(ctx)
-            if not data:
-                return {}
-            _emit(
-                {
-                    "type": "context",
-                    "state": _state_of(ctx, current_state),
-                    "data": data,
-                    "timestamp": _ts(),
-                }
-            )
-            return {}
+            return {"type": "context", "state": state, "data": data} if data else None
 
         def _on_pre_transition(
-            ctx: dict[str, Any],
-            current_state: str | None = None,
-            target_state: str | None = None,
-        ) -> dict[str, Any]:
-            source = _state_of(ctx, current_state)
-            target = target_state or ""
+            ctx: dict[str, Any], source: str, target: str
+        ) -> dict[str, Any] | None:
             if not target or target == source:
-                return {}
-            _emit(
-                {
-                    "type": "transition",
-                    "source": source,
-                    "target": target,
-                    "timestamp": _ts(),
-                }
-            )
-            return {}
+                return None
+            return {"type": "transition", "source": source, "target": target}
 
-        def _on_end(
-            ctx: dict[str, Any],
-            current_state: str | None = None,
-            target_state: str | None = None,
-        ) -> dict[str, Any]:
-            _emit(
-                {
-                    "type": "end",
-                    "state": _state_of(ctx, current_state),
-                    "data": self.snapshot_context(ctx),
-                    "timestamp": _ts(),
-                }
-            )
-            return {}
+        def _on_end(ctx: dict[str, Any], state: str, target: str) -> dict[str, Any]:
+            return {"type": "end", "state": state, "data": self.snapshot_context(ctx)}
 
-        def _on_error(
-            ctx: dict[str, Any],
-            current_state: str | None = None,
-            target_state: str | None = None,
-        ) -> dict[str, Any]:
-            _emit(
-                {
-                    "type": "error",
-                    "state": _state_of(ctx, current_state),
-                    "error": _error_text(ctx.get("_error", "Unknown error")),
-                    "timestamp": _ts(),
-                }
-            )
-            return {}
+        def _on_error(ctx: dict[str, Any], state: str, target: str) -> dict[str, Any]:
+            error = _error_text(ctx.get("_error", "Unknown error"))
+            return {"type": "error", "state": state, "error": error}
 
+        context_entry = _capture(_on_context)
         return {
-            "START_CONVERSATION": _on_start,
-            "POST_PROCESSING": _on_context,
-            "PRE_TRANSITION": _on_pre_transition,
-            "CONTEXT_UPDATE": _on_context,
-            "END_CONVERSATION": _on_end,
-            "ERROR": _on_error,
+            "START_CONVERSATION": _capture(_on_start),
+            "POST_PROCESSING": context_entry,
+            "PRE_TRANSITION": _capture(_on_pre_transition),
+            "CONTEXT_UPDATE": context_entry,
+            "END_CONVERSATION": _capture(_on_end),
+            "ERROR": _capture(_on_error),
         }
 
 

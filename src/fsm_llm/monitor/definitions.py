@@ -129,7 +129,19 @@ def normalize_message_history(
     return normalized
 
 
-class ConversationSnapshot(BaseModel):
+class _NoRoleKeyWhenNone(BaseModel):
+    """A model with a ``role`` field that dumps with no ``role`` key when no role is worn (the
+    bytes of a role-free FSM do not move)."""
+
+    @model_serializer(mode="wrap")
+    def _no_role_key_when_none(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if data.get("role") is None:
+            data.pop("role", None)
+        return data
+
+
+class ConversationSnapshot(_NoRoleKeyWhenNone):
     """Snapshot of a single conversation's state."""
 
     conversation_id: str
@@ -155,14 +167,6 @@ class ConversationSnapshot(BaseModel):
     # when the state wears none
     role: str | None = None
 
-    @model_serializer(mode="wrap")
-    def _no_role_key_when_none(self, handler: SerializerFunctionWrapHandler) -> Any:
-        """A snapshot whose state wears no role dumps with no ``role`` key (the bytes of a role-free FSM)."""
-        data = handler(self)
-        if data.get("role") is None:
-            data.pop("role", None)
-        return data
-
 
 class ActivityItem(BaseModel):
     """Unified activity item representing an FSM conversation or an agent task."""
@@ -179,7 +183,7 @@ class ActivityItem(BaseModel):
     is_terminal: bool = False
 
 
-class StateInfo(BaseModel):
+class StateInfo(_NoRoleKeyWhenNone):
     """Information about a single FSM state."""
 
     state_id: str
@@ -190,14 +194,6 @@ class StateInfo(BaseModel):
     transition_count: int = 0
     transitions: list[TransitionInfo] = Field(default_factory=list)
     role: str | None = None  # the NAME of the role the state wears, else None
-
-    @model_serializer(mode="wrap")
-    def _no_role_key_when_none(self, handler: SerializerFunctionWrapHandler) -> Any:
-        """A state that wears no role dumps with no ``role`` key: the bytes of a role-free FSM do not move."""
-        data = handler(self)
-        if data.get("role") is None:
-            data.pop("role", None)
-        return data
 
 
 class RoleInfo(BaseModel):
