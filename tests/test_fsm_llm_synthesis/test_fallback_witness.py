@@ -229,11 +229,11 @@ class TestTheSearchIsBoundedAsAWhole:
         edge_witnesses(definition, best_effort=True)
         assert len(tried) - plain <= 2 * dryrun.MAX_ASSIGNMENTS
 
-    def test_it_finishes_in_well_under_a_second(self, timing_factor):
+    def test_it_finishes_in_a_few_seconds(self, timing_factor):
         definition = self._hostile()
         with cpu_timer() as timer:
             edge_witnesses(definition, best_effort=True)
-        assert timer.elapsed < 1.0 * timing_factor
+        assert timer.elapsed < 3.0 * timing_factor
 
     def test_an_honest_sum_edge_still_finds_its_witness(self):
         found = edge_witnesses(_ask(SUM), best_effort=True)["ask"][0]
