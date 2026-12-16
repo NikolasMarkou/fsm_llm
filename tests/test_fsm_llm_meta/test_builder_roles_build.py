@@ -36,7 +36,7 @@ from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 
-from .conftest import ScriptedMetaLLM
+from .conftest import ScriptedMetaLLM, assemble_reply
 
 FACTS = RoleFacts(connections=("fast", "strong"), tools={}, approvals={})
 NO_MODELS = RoleFacts(connections=(), tools={}, approvals={})
@@ -90,16 +90,14 @@ def _agent(
 
 
 def _run(reply: Any, roles: RoleFacts | None = FACTS):
-    llm = ScriptedMetaLLM(intents=["fsm"], builds=[json.dumps(reply)])
+    llm = ScriptedMetaLLM(builds=[json.dumps(reply)])
     return _agent(llm, roles).run("a bot with two voices"), llm
 
 
 def _assemble(reply: Any, roles: RoleFacts | None = FACTS):
-    builder = FSMArtifactBuilder()
-    outcome, errors = MetaBuilderAgent._assemble_reply(
-        builder, ArtifactType.FSM, json.dumps(reply), roles
-    )
-    return builder, outcome, errors
+    """``(document, outcome, errors)`` of one reply through the real assembly."""
+    outcome, errors, draft = assemble_reply(ArtifactType.FSM, json.dumps(reply), roles)
+    return draft.document, outcome, errors
 
 
 def _walk(node: Any):
@@ -266,8 +264,7 @@ class TestTheBuilder:
 
 class TestAssemblyRolesOn:
     def test_a_reply_with_roles_assembles_them(self):
-        builder, outcome, errors = _assemble(REPLY)
-        doc = builder.to_dict()
+        doc, outcome, errors = _assemble(REPLY)
 
         assert (outcome, errors) == ("valid", [])
         assert doc["roles"] == {
@@ -281,9 +278,9 @@ class TestAssemblyRolesOn:
         assert doc["states"]["start"]["role"] == "greeter"
 
     def test_the_document_passes_the_check_with_the_same_facts(self):
-        builder, _, _ = _assemble(REPLY)
+        doc, _, _ = _assemble(REPLY)
 
-        assert check_fsm(builder.to_dict(), catalog=FACTS).is_valid
+        assert check_fsm(doc, catalog=FACTS).is_valid
 
     def test_a_reply_with_no_roles_builds_as_before(self):
         plain = {k: v for k, v in REPLY.items() if k != "roles"}
@@ -291,20 +288,20 @@ class TestAssemblyRolesOn:
             {k: v for k, v in s.items() if k != "role"} for s in REPLY["states"]
         ]
 
-        builder, outcome, errors = _assemble(plain)
+        doc, outcome, errors = _assemble(plain)
 
         assert (outcome, errors) == ("valid", [])
-        assert "roles" not in builder.to_dict()
+        assert "roles" not in doc
 
     def test_a_model_that_is_not_a_connection_is_one_error_line(self):
         reply = _reply(roles=[{"name": "greeter", "model": "openai/gpt-4o"}])
         reply["states"] = [REPLY["states"][0], {**REPLY["states"][1], "role": None}]
 
-        builder, outcome, errors = _assemble(reply)
+        doc, outcome, errors = _assemble(reply)
 
         assert outcome == "invalid"
         assert any("not a connection the operator allows" in e for e in errors)
-        assert "roles" not in builder.to_dict()
+        assert "roles" not in doc
 
     def test_a_state_naming_a_refused_role_says_it_is_not_defined(self):
         reply = _reply(roles=[{"name": "greeter", "model": "nope"}])
@@ -316,12 +313,12 @@ class TestAssemblyRolesOn:
 
     def test_a_state_role_that_is_not_defined_is_an_error_and_the_state_is_kept(self):
         reply = _reply(roles=[])
-        builder, outcome, errors = _assemble(reply)
+        doc, outcome, errors = _assemble(reply)
 
         assert outcome == "invalid"
         assert sum("is not one of the roles defined" in e for e in errors) == 2
-        assert set(builder.states) == {"start", "end"}
-        assert "role" not in builder.states["start"]
+        assert set(doc["states"]) == {"start", "end"}
+        assert "role" not in doc["states"]["start"]
 
     @pytest.mark.parametrize("value", [5, ["a"], {"n": 1}, "bad name"])
     def test_a_state_role_of_the_wrong_shape_is_an_error(self, value):
@@ -337,9 +334,9 @@ class TestAssemblyRolesOn:
         reply = _reply()
         reply["states"][0]["role"] = blank
 
-        builder, _, errors = _assemble(reply)
+        doc, _, errors = _assemble(reply)
 
-        assert "role" not in builder.states["start"]
+        assert "role" not in doc["states"]["start"]
         assert not any("State 'start'" in e for e in errors)
 
     @pytest.mark.parametrize("roles", ["greeter", {"name": "x"}, 5])
@@ -360,9 +357,9 @@ class TestAssemblyRolesOn:
     def test_more_than_eight_roles_are_refused(self):
         reply = _reply(roles=[{"name": f"r{i}"} for i in range(9)])
 
-        builder, _, errors = _assemble(reply)
+        doc, _, errors = _assemble(reply)
 
-        assert len(builder.roles) == 8
+        assert len(doc["roles"]) == 8
         assert any("defines 9 roles" in e for e in errors)
 
     def test_a_control_character_in_a_role_text_is_refused(self):
@@ -377,8 +374,8 @@ class TestAssemblyRolesOn:
         reply = _reply()
         reply["roles"].append({"name": "spare", "persona": "Never used."})
 
-        builder, outcome, _ = _assemble(reply)
-        report = check_fsm(builder.to_dict(), catalog=FACTS)
+        doc, outcome, _ = _assemble(reply)
+        report = check_fsm(doc, catalog=FACTS)
 
         assert outcome == "valid" and report.is_valid
         assert [f.code for f in report.findings if f.code == "unused-role"] == [
@@ -386,11 +383,11 @@ class TestAssemblyRolesOn:
         ]
 
     def test_roles_off_ignores_the_reply_roles_and_state_roles(self):
-        builder, outcome, errors = _assemble(REPLY, None)
+        doc, outcome, errors = _assemble(REPLY, None)
 
         assert (outcome, errors) == ("valid", [])
-        assert "roles" not in builder.to_dict()
-        assert all("role" not in s for s in builder.states.values())
+        assert "roles" not in doc
+        assert all("role" not in s for s in doc["states"].values())
 
     @pytest.mark.parametrize("roles", ["greeter", 5, [1, 2], {"x": 1}])
     def test_roles_off_ignores_even_a_wrong_typed_roles(self, roles):
@@ -408,11 +405,8 @@ class TestAssemblyRolesOn:
             "roles": [{"name": "x"}],
             "steps": [],
         }
-        builder = MetaBuilderAgent._create_builder(ArtifactType.WORKFLOW)
 
-        _, errors = MetaBuilderAgent._assemble_reply(
-            builder, ArtifactType.WORKFLOW, json.dumps(spec), FACTS
-        )
+        _, errors, _ = assemble_reply(ArtifactType.WORKFLOW, json.dumps(spec), FACTS)
 
         assert not any("role" in e.lower() for e in errors)
 
@@ -466,9 +460,7 @@ class TestEndToEnd:
     def test_the_repair_round_is_told_what_was_refused(self):
         bad = _reply(roles=[{"name": "greeter", "model": "gpt-4o"}])
         bad["states"][1]["role"] = None
-        llm = ScriptedMetaLLM(
-            intents=["fsm"], builds=[json.dumps(bad), json.dumps(REPLY)]
-        )
+        llm = ScriptedMetaLLM(builds=[json.dumps(bad), json.dumps(REPLY)])
 
         result = _agent(llm, rounds=2).run("a bot with two voices")
         first, second = llm.build_requests()
@@ -483,9 +475,7 @@ class TestEndToEnd:
     def test_an_unused_role_warning_drives_a_repair_round(self):
         spare = _reply()
         spare["roles"].append({"name": "spare", "persona": "Never used."})
-        llm = ScriptedMetaLLM(
-            intents=["fsm"], builds=[json.dumps(spare), json.dumps(REPLY)]
-        )
+        llm = ScriptedMetaLLM(builds=[json.dumps(spare), json.dumps(REPLY)])
 
         result = _agent(llm, rounds=2).run("a bot with two voices")
         _, second = llm.build_requests()
@@ -499,7 +489,7 @@ class TestEndToEnd:
         assert result.is_valid and "roles" not in result.artifact
 
     def test_a_session_build_uses_the_facts_too(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[json.dumps(REPLY)])
+        llm = ScriptedMetaLLM(builds=[json.dumps(REPLY)])
         agent = _agent(llm)
         agent.start("a bot with two voices")
 
@@ -698,9 +688,7 @@ class TestTheFiveCheckSitesTakeTheSameFacts:
         repair = self._spy(monkeypatch, "meta_builder.runs")
         warned = _reply()
         warned["roles"].append({"name": "spare", "persona": "Never used."})
-        llm = ScriptedMetaLLM(
-            intents=["fsm"], builds=[json.dumps(warned), json.dumps(REPLY)]
-        )
+        llm = ScriptedMetaLLM(builds=[json.dumps(warned), json.dumps(REPLY)])
         agent = _agent(llm, rounds=2)
 
         agent.run("a bot with two voices")

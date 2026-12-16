@@ -32,7 +32,6 @@ forwards anywhere else, and the litellm passthrough itself.
 from __future__ import annotations
 
 import ast
-import functools
 import importlib
 import inspect
 import typing
@@ -42,10 +41,10 @@ from typing import Any
 import pytest
 
 from fsm_llm import API
-from fsm_llm.agents import Agent, create_agent
+from fsm_llm.agents import Agent, MetaBuilderAgent, create_agent
+from fsm_llm.agents.pattern_files import PATTERN_ORDER
 from fsm_llm.constants import RESERVED_LLM_CALL_KWARGS
 from fsm_llm.core.definitions import AgentError
-from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS
 
 pytestmark = pytest.mark.examples
 
@@ -58,12 +57,11 @@ _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
 def _built_class(pattern: str | None) -> type | None:
-    """The class ``create_agent(pattern)`` builds: ``Agent`` for a file pattern (the table holds
-    ``functools.partial(Agent, id)``), its own class for ``meta_builder``, else None."""
-    build = PATTERN_AGENTS.get(pattern or "")
-    if isinstance(build, functools.partial):
-        return Agent
-    return build
+    """The class ``create_agent(pattern)`` builds: ``Agent`` for a built-in file pattern (an id of
+    ``PATTERN_ORDER`` and ``reasoning_react``), ``MetaBuilderAgent`` for ``meta_builder``, else None."""
+    if pattern == "meta_builder":
+        return MetaBuilderAgent
+    return Agent if pattern in (*PATTERN_ORDER, "reasoning_react") else None
 
 
 def _agent_keyword_problems(pattern: str, keywords: set[str]) -> list[str]:

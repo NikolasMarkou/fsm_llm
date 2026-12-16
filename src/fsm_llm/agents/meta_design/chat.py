@@ -42,7 +42,6 @@ from fsm_llm.core.definitions import FSMError
 from fsm_llm.core.fsm_library import LibraryError
 from fsm_llm.text import strip_unsafe_text
 
-from .auto import AUTO_DEFAULT
 from .checks import plain
 from .progress import line as stage_words
 from .reply import DesignReply, ReplyKind
@@ -63,18 +62,7 @@ COMMANDS: tuple[tuple[str, str, str], ...] = (
     ("show", "/show", "draw the draft"),
     ("diff", "/diff [A B]", "what changed (default: the version before this one)"),
     ("check", "/check", "the checker's findings"),
-    (
-        "suggest",
-        "/suggest [more]",
-        "numbered suggestions from the findings; more asks the model for ideas of its own "
-        "(its opinion, one model call)",
-    ),
-    ("apply", "/apply N", "make idea N of /suggest more one change request"),
-    (
-        "ask",
-        "/ask QUESTION",
-        "ask the model about the draft (its reading, never a change, one model call)",
-    ),
+    ("suggest", "/suggest", "numbered suggestions from the findings"),
     ("fix", "/fix N [N...] | all", "have the builder fix those suggestions"),
     ("undo", "/undo", "back to the previous version"),
     ("redo", "/redo", "forward to the next version"),
@@ -84,12 +72,6 @@ COMMANDS: tuple[tuple[str, str, str], ...] = (
         "try",
         "/try MSG | MSG ...",
         "run the draft (an FSM: your messages; a workflow or agent: KEY=VALUE | KEY=VALUE)",
-    ),
-    (
-        "try",
-        "/try auto [N]",
-        "an FSM against N model-written user scripts, default 3, at most 5 "
-        "(N+1 model sessions, a few minutes)",
     ),
     ("fixrun", "/fixrun", "fix what the last /try showed"),
     ("load", "/load NAME [KIND]", "open a saved fsm, workflow or agent"),
@@ -107,11 +89,6 @@ COMMANDS: tuple[tuple[str, str, str], ...] = (
     ("quit", "/quit", "leave (also Ctrl-D)"),
 )
 _KINDS = ("fsm", "workflow", "agent")
-
-
-def _is_number(words: list[str]) -> bool:
-    """Whether ``words`` is exactly one whole number (``/try auto 2``)."""
-    return len(words) == 1 and words[0].isascii() and words[0].isdigit()
 
 
 class _Chat:
@@ -150,8 +127,6 @@ class _Chat:
             "diff": self.do_diff,
             "check": lambda arg: self.say(session.check()),
             "suggest": self.do_suggest,
-            "apply": self.do_apply,
-            "ask": self.do_ask,
             "fix": self.do_fix,
             "undo": lambda arg: self.say(session.undo()),
             "redo": lambda arg: self.say(session.redo()),
@@ -334,28 +309,10 @@ class _Chat:
             self.say(self.session.diff())
 
     def do_suggest(self, arg: str) -> None:
-        words = arg.lower().split()
-        if not words:
-            self.say(self.session.suggestions())
-        elif words == ["more"]:
-            self.slow(self.session.suggest_more)
+        if arg.strip():
+            self.error("Usage: /suggest")
         else:
-            self.error("Usage: /suggest [more]")
-
-    def do_apply(self, arg: str) -> None:
-        words = arg.split()
-        found = self.numbers(words, "/apply N") if len(words) == 1 else None
-        if found is None:
-            if len(words) != 1:
-                self.error("Usage: /apply N")
-            return
-        self.slow(lambda: self.session.apply_idea(found[0]))
-
-    def do_ask(self, arg: str) -> None:
-        if not arg:
-            self.error("Usage: /ask QUESTION")
-            return
-        self.slow(lambda: self.session.ask(arg))
+            self.say(self.session.suggestions())
 
     def do_fix(self, arg: str) -> None:
         words = arg.lower().split()
@@ -379,14 +336,6 @@ class _Chat:
         self.say(self.session.goto(found[0]))
 
     def do_try(self, arg: str) -> None:
-        words = arg.split()
-        if words and words[0] == "auto" and "|" not in arg:
-            if len(words) == 1 or _is_number(words[1:]):
-                number = int(words[1]) if len(words) == 2 else AUTO_DEFAULT
-                self.slow(lambda: self.session.try_auto(number))
-            else:  # not played as the typed message "auto five" (L11); `auto | next` is typed
-                self.error("Usage: /try auto [N]")
-            return
         parts = [p.strip() for p in arg.split("|") if p.strip()]
         current = self.session.current
         if current is None or current.kind == "fsm":

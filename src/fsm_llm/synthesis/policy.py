@@ -40,22 +40,25 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from fsm_llm.constants import (
-    CONTEXT_KEY_AGENT_TRACE,
-    RESERVED_CONTEXT_KEYS,
-    RESERVED_PUBLIC_CONTEXT_KEYS,
-)
 from fsm_llm.core.definitions import (
     FSMDefinition,
     State,
     checked_key_names,
     logic_referenced_keys,
 )
-from fsm_llm.core.definitions.expand import template_syntax_found
-from fsm_llm.core.definitions.transition import logic_model_reads
-from fsm_llm.core.state_kinds import raw_kinds
+from fsm_llm.core.definitions.kinds import RESERVED_KEY_NAMES
+from fsm_llm.core.verify.executable_model import (
+    MODEL_SETTING_KEYS,
+    arrival_names,
+    declared_names,
+    document_refusals,
+    items_of,
+    refused_key_kinds,
+    setting_refusals,
+    state_claim_refusals,
+    strings_of,
+)
 from fsm_llm.okf import capped_line, has_lone_surrogate, strip_unsafe_text
-from fsm_llm.security import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.tools import require_int_limit
 
 from .constants import (
@@ -81,20 +84,10 @@ _INT_LIMITS = {
     "max_simulation_seconds": 1,
     "max_simulation_calls": 1,
     "max_simulation_rounds": 1,
-    "dwell_threshold": 2,
-    "repair_min_failures": 1,
-    "max_patch_ops": 1,
-    "max_patch_chars": 1,
-    "replay_trials": 1,
-    "max_repairs_per_lineage": 1,
 }
 
 #: Names a compile may never declare or read: the framework keys and ours.
-_RESERVED_NAMES = (
-    frozenset({ABORT_CONTEXT_KEY, RESULT_CONTEXT_KEY, CONTEXT_KEY_AGENT_TRACE})
-    | frozenset(RESERVED_CONTEXT_KEYS)
-    | RESERVED_PUBLIC_CONTEXT_KEYS
-)
+_RESERVED_NAMES = RESERVED_KEY_NAMES | {ABORT_CONTEXT_KEY, RESULT_CONTEXT_KEY}
 
 #: The keys of a ``classification_extractions`` entry a compile may use.
 _CLASSIFICATION_KEYS = frozenset(
@@ -107,9 +100,8 @@ _CLASSIFICATION_KEYS = frozenset(
         "context_keys",
     }
 )
-#: The entry keys that pick a model or tune its calls: always refused. Together
-#: with ``_CLASSIFICATION_KEYS`` they are every field of the core model (a test).
-_MODEL_SETTING_KEYS = frozenset({"model", "prompt_config"})
+# ``MODEL_SETTING_KEYS`` (core) are the entry keys that pick a model or tune its calls: always
+# refused. Together with ``_CLASSIFICATION_KEYS`` they are every field of the core model (a test).
 _INTENT_KEYS = frozenset({"name", "description"})
 
 
@@ -144,15 +136,6 @@ class SynthesisPolicy:
         simulator an error and skips a stored record that lacks ``G6b``;
         ``min_pass_rate`` is its bar, an ``int`` or ``float`` above 0 up to 1
         (0 would pass every simulation).
-        ``dwell_threshold`` (from 2) is how many consecutive stays or cycle
-        repeats ``diagnose`` calls a loop; ``repair_min_failures`` is how many
-        failing runs a diagnosis or a repair needs.
-        ``max_patch_ops`` and ``max_patch_chars`` bound one patch: its ops and
-        the characters of all its strings and keys (``apply_patch``).
-        ``replay_trials`` is the trials per replayed scenario on each side;
-        ``max_repairs_per_lineage`` the repairs a lineage may hold: every
-        stored record below the root of the tree, children and deeper
-        descendants, deprecated ones included (``count_lineage``).
         ``trust_after_successes`` is ``None`` or an ``int`` from 1.
         ``allowed_tools`` is a collection of non-blank names (a bare string is
         refused); it is stored as a ``frozenset``. ``require_approval`` is a
@@ -178,12 +161,6 @@ class SynthesisPolicy:
     max_simulation_seconds: int = 300
     max_simulation_calls: int = 400
     max_simulation_rounds: int = 2
-    dwell_threshold: int = 3
-    repair_min_failures: int = 3
-    max_patch_ops: int = 12
-    max_patch_chars: int = 8000
-    replay_trials: int = 2
-    max_repairs_per_lineage: int = 3
     min_pass_rate: float = 0.5
     reuse_min_score: float = 0.8
     trust_after_successes: int | None = None
@@ -257,15 +234,6 @@ def _q(value: object) -> str:
     return f"'{capped_line(str(value), 60)}'"
 
 
-def _items(value: object) -> list[Any]:
-    """A list or tuple (a stored, dumped definition holds tuples) as a list."""
-    return list(value) if isinstance(value, (list, tuple)) else []
-
-
-def _strs(value: object) -> Iterator[str]:
-    return (item for item in _items(value) if isinstance(item, str))
-
-
 def _states(data: object) -> Iterator[tuple[str, dict[str, Any]]]:
     states = data.get("states") if isinstance(data, dict) else None
     for sid, state in (states if isinstance(states, dict) else {}).items():
@@ -274,63 +242,48 @@ def _states(data: object) -> Iterator[tuple[str, dict[str, Any]]]:
 
 
 def _edges(state: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    return (t for t in _items(state.get("transitions")) if isinstance(t, dict))
-
-
-def _arrival_key_names(state: dict[str, Any]) -> Iterator[str]:
-    """The `set` and `clear` keys of a raw state and the names its `set` and `call` input
-    expressions read (a part of the wrong shape reads as empty: ``bad-shape`` says it)."""
-    assignments = state.get("set")
-    for key, expression in assignments.items() if isinstance(assignments, dict) else ():
-        yield from _strs([key])
-        try:
-            yield from logic_model_reads(expression)
-        except (ValueError, TypeError, RecursionError):
-            pass  # malformed logic is gate G1's finding, not G5's
-    yield from _strs(state.get("clear"))
-    call = state.get("call")
-    inputs = call.get("inputs") if isinstance(call, dict) else None
-    if isinstance(inputs, str):  # the key of the argument object is a read too
-        yield inputs.split(".", 1)[0]
-    for name, expression in inputs.items() if isinstance(inputs, dict) else ():
-        yield from _strs([name])  # a model may not write a secret one (791517ca D-004)
-        try:  # the keys a `call` input expression reads (schema 5.0 mapping form)
-            yield from logic_model_reads(expression)
-        except (ValueError, TypeError, RecursionError):
-            pass
+    return (t for t in items_of(state.get("transitions")) if isinstance(t, dict))
 
 
 def _key_names(state: dict[str, Any]) -> Iterator[str]:
     """Every context-key name a state declares or reads, at every position."""
-    for extraction in _items(state.get("field_extractions")):
+    for extraction in items_of(state.get("field_extractions")):
         if isinstance(extraction, dict):
-            yield from _strs([extraction.get("field_name")])
-            yield from _strs(extraction.get("context_keys"))
-    for extraction in _items(state.get("classification_extractions")):
+            yield from strings_of([extraction.get("field_name")])
+            yield from strings_of(extraction.get("context_keys"))
+    for extraction in items_of(state.get("classification_extractions")):
         if isinstance(extraction, dict):
-            yield from _strs([extraction.get("field_name")])
-            yield from _strs(extraction.get("context_keys"))
-    yield from _strs(state.get("required_context_keys"))
+            yield from strings_of([extraction.get("field_name")])
+            yield from strings_of(extraction.get("context_keys"))
+    yield from strings_of(state.get("required_context_keys"))
     scope = state.get("context_scope")
     if isinstance(scope, dict):
-        yield from _strs(scope.get("read_keys"))
-        yield from _strs(scope.get("write_keys"))
+        yield from strings_of(scope.get("read_keys"))
+        yield from strings_of(scope.get("write_keys"))
     llm = state.get("llm")
     if isinstance(llm, dict):
-        yield from _strs([llm.get("result_key")])
+        yield from strings_of([llm.get("result_key")])
     # the `set` keys, the keys its expressions read and the `clear` keys (schema 5.0): a model
     # may write only a public name, and may not read an internal one either
-    yield from _arrival_key_names(state)
+    yield from arrival_names(state)
+    call = state.get("call")
+    inputs = call.get("inputs") if isinstance(call, dict) else None
+    if isinstance(inputs, str):  # the key of the argument object is a read too
+        yield inputs.split(".", 1)[0]
+    # a model may not write a secret parameter name (791517ca D-004)
+    yield from (
+        (n for n in inputs if isinstance(n, str)) if isinstance(inputs, dict) else ()
+    )
     nested = state.get("synthesize")
     if isinstance(nested, dict):  # read at any depth; an absent result_key is fine
-        yield from _strs(nested.get("inputs"))
-        yield from _strs(nested.get("return_keys"))
-        yield from _strs([nested.get("result_key")])
+        yield from strings_of(nested.get("inputs"))
+        yield from strings_of(nested.get("return_keys"))
+        yield from strings_of([nested.get("result_key")])
     for edge in _edges(state):
-        for cond in _items(edge.get("conditions")):
+        for cond in items_of(edge.get("conditions")):
             if not isinstance(cond, dict):
                 continue
-            yield from _strs(cond.get("requires_context_keys"))
+            yield from strings_of(cond.get("requires_context_keys"))
             try:
                 yield from logic_referenced_keys(cond.get("logic"))
             except (ValueError, TypeError, RecursionError):
@@ -346,47 +299,41 @@ def _extracted_names(state: dict[str, Any]) -> set[str]:
     ``required_context_keys`` and the keys the state's own edges require.
     """
     names: set[str] = set()
-    for extraction in _items(state.get("field_extractions")) + _items(
+    for extraction in items_of(state.get("field_extractions")) + items_of(
         state.get("classification_extractions")
     ):
         if isinstance(extraction, dict):
-            names.update(_strs([extraction.get("field_name")]))
-    names.update(_strs(state.get("required_context_keys")))
+            names.update(strings_of([extraction.get("field_name")]))
+    names.update(strings_of(state.get("required_context_keys")))
     for edge in _edges(state):
-        for cond in _items(edge.get("conditions")):
+        for cond in items_of(edge.get("conditions")):
             if isinstance(cond, dict):
-                names.update(_strs(cond.get("requires_context_keys")))
+                names.update(strings_of(cond.get("requires_context_keys")))
     return names
 
 
 def _setting_problems(state: dict[str, Any]) -> Iterator[tuple[str, str]]:
     """``(code, text)`` for each model setting, unlisted classification key or
     regular expression a state carries (``text`` names keys, never values)."""
-    for entry in (
-        e
-        for e in _items(state.get("classification_extractions"))
-        if isinstance(e, dict)
-    ):
-        for key in sorted(str(k) for k in entry if k in _MODEL_SETTING_KEYS):
-            yield "model-setting", f"a classification entry sets {key}"
-        intents = [i for i in _items(entry.get("intents")) if isinstance(i, dict)]
+    for code, key in setting_refusals(state):
+        yield (
+            code,
+            f"a classification entry sets {key}"
+            if code == "model-setting"
+            else "a validation rule has a pattern (a compile may not write a regex)",
+        )
+    for entry in items_of(state.get("classification_extractions")):
+        if not isinstance(entry, dict):
+            continue
+        intents = [i for i in items_of(entry.get("intents")) if isinstance(i, dict)]
         unknown = {
-            str(k) for k in entry if k not in _CLASSIFICATION_KEYS | _MODEL_SETTING_KEYS
+            str(k) for k in entry if k not in _CLASSIFICATION_KEYS | MODEL_SETTING_KEYS
         }
         unknown |= {str(k) for i in intents for k in i if k not in _INTENT_KEYS}
         if unknown:
             yield (
                 "unknown-key",
                 f"unknown classification keys {_q(', '.join(sorted(unknown)))}",
-            )
-    for extraction in _items(state.get("field_extractions")):
-        rules = (
-            extraction.get("validation_rules") if isinstance(extraction, dict) else None
-        )
-        if isinstance(rules, dict) and "pattern" in rules:
-            yield (
-                "regex-pattern",
-                "a validation rule has a pattern (a compile may not write a regex)",
             )
 
 
@@ -421,23 +368,25 @@ def _text_problems(value: object, limit: int) -> set[str]:
     return found
 
 
-def _raw_tool_names(state: dict[str, Any]) -> list[str | None]:
-    """The tools the kinds a RAW state holds a config for declare, one entry per
-    tool (``None`` for an entry with no readable name). G5 judges the dict a
-    model wrote, before any ``State`` exists, so it asks each kind's
-    ``raw_declared_tools`` hook, never a typed one.
-    """
-    return [
-        name for spec in raw_kinds(state) for name in spec.raw_declared_tools(state)
-    ]
-
-
 def needs_approval(data: object, policy: SynthesisPolicy) -> bool:
     """Whether a human must approve this compile before it runs: the policy
     demands it, or an ``llm`` state lists tools. Never raises."""
     return policy.require_approval or any(
-        _raw_tool_names(state) for _, state in _states(data)
+        declared_names(state, "raw_declared_tools") for _, state in _states(data)
     )
+
+
+#: What G5 says for a code of ``document_refusals`` and ``state_claim_refusals`` (V7 words its
+#: own line for the same code).
+_DOCUMENT_MESSAGES = {
+    "persona-set": "a compile may not set a persona",
+    "template-set": "a compile may not write a template",
+    "roles-set": "a compile may not write a roles table",
+}
+_STATE_MESSAGES = {
+    "role-set": "names a role: a compile may not set one",
+    "origin-set": "sets an origin: only a macro expander may",
+}
 
 
 def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
@@ -475,12 +424,10 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
 
     def judge_names(sid: str, names: Iterator[str], internal_ok: bool = False) -> None:
         for name in names:
-            if name in _RESERVED_NAMES:
-                add("reserved-key", sid, f"key {_q(name)} is reserved", name)
-            elif has_internal_prefix(name) and not internal_ok:
-                add("internal-key", sid, f"key {_q(name)} is internal", name)
-            if is_forbidden_context_entry(name, ""):
-                add("secret-key", sid, f"key {_q(name)} looks like a secret", name)
+            for code, words in refused_key_kinds(
+                name, reserved=_RESERVED_NAMES, internal_ok=internal_ok
+            ):
+                add(code, sid, f"key {_q(name)} {words}", name)
 
     if not isinstance(data, dict):
         return [PolicyFinding("bad-shape", "", "the compile is not a JSON object")]
@@ -494,36 +441,16 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
     unknown = sorted(str(k) for k in data if k not in FSMDefinition.model_fields)
     if unknown:
         add("unknown-key", "", f"unknown top-level keys: {_q(', '.join(unknown))}")
-    if data.get("persona") is not None:
-        add("persona-set", "", "a compile may not set a persona")
-    # One Graph plan 984b4c50 step 5 (D-007): a model never writes a template. The expander
-    # (`core/definitions/expand.py`) runs on an operator-written document only, so a compile
-    # that carries the header or any key of its syntax is refused by presence, whatever its
-    # values. Do NOT let `unknown-key` stand in for this code (it names the header only, not a
-    # nested `$` key) and do NOT expand a compile to judge it: the refusal comes first.
-    if template_syntax_found(data):
-        add("template-set", "", "a compile may not write a template")
-    # DECISION plan-2026-12-04T145454-32019baf/D-007
-    # a compile never writes a role. G5 refuses the whole `roles` table and
-    # every `State.role` by presence (`roles-set`, `role-set`); the builders are operator-origin
-    # (D-018) and never pass here. Do NOT let the unknown-key rule stand in for these codes (the
-    # fields are known, so it accepts them) and do NOT accept a persona-only role as harmless.
-    # Roles per phase (plan 32019baf step 5): a role names a connection, tools and an approval
-    # object of the HOST and carries operator text, so a compile may never write one. The whole
-    # table is refused, whatever its entries hold (`Role.model` and every other role field are
-    # refused through it); only an absent, null or empty table passes. `roles` is a known field
-    # of the definition, so without this check the unknown-key rule would let it through. Do NOT
-    # judge the entries one by one and do NOT accept a "safe" persona-only role.
-    if data.get("roles") not in (None, {}):
-        add("roles-set", "", "a compile may not write a roles table")
+    for code in document_refusals(data):
+        add(code, "", _DOCUMENT_MESSAGES[code])
     if len(states) > policy.max_states:
         add(
             "too-many-states",
             "",
             f"{len(states)} states, at most {policy.max_states}",
         )
-    judge_names("", _strs(data.get("handler_only_keys")))
-    listed_handler_only = set(_strs(data.get("handler_only_keys")))
+    judge_names("", strings_of(data.get("handler_only_keys")))
+    listed_handler_only = set(strings_of(data.get("handler_only_keys")))
 
     for sid, state in states.items():
         sid = str(sid)
@@ -537,24 +464,8 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
             add("unknown-key", sid, f"unknown state keys: {_q(', '.join(unknown))}")
         for code in sorted(_text_problems(state, policy.max_text_chars)):
             add(code, sid, f"state {_q(sid)} breaks {code}")
-        if state.get("role") is not None:  # the other half of roles-set: see above
-            add(
-                "role-set",
-                sid,
-                f"state {_q(sid)} names a role: a compile may not set one",
-            )
-        # One Graph plan 31d45e86, step 3: `origin` names the macro expander that produced a
-        # state, which a compile may not claim: refused by presence, as `role-set` is. Do NOT
-        # accept it as a harmless label (a later reader may trust it) and do NOT let
-        # unknown-key stand in (`origin` is a known field). The `set` and `clear` keys and the
-        # keys a `set` expression reads go through `judge_names` like every other key
-        # position, `visits` and `_visits` included.
-        if state.get("origin") is not None:
-            add(
-                "origin-set",
-                sid,
-                f"state {_q(sid)} sets an origin: only a macro expander may",
-            )
+        for code in state_claim_refusals(state):
+            add(code, sid, f"state {_q(sid)} {_STATE_MESSAGES[code]}")
         for field_name, expected in (("set", dict), ("clear", list)):
             if state.get(field_name) is not None and not isinstance(
                 state[field_name], expected
@@ -572,7 +483,7 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         # serves any registered id. Do NOT pass a call state "because its target looks harmless"
         # and do NOT add the check to the resolver (no origin there); a new policy field is the
         # larger decision D-003 declined. V7 judges the targets of a model-origin envelope.
-        if any(spec.raw_declared_targets(state) for spec in raw_kinds(state)):
+        if declared_names(state, "raw_declared_targets"):
             add(
                 "call-state",
                 sid,
@@ -580,7 +491,7 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
             )
         if "transitions" in state and not isinstance(state["transitions"], list):
             add("bad-shape", sid, f"transitions of {_q(sid)} is not a list")
-        if len(_items(state.get("transitions"))) > policy.max_transitions_per_state:
+        if len(items_of(state.get("transitions"))) > policy.max_transitions_per_state:
             add(
                 "too-many-transitions",
                 sid,
@@ -633,7 +544,7 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         elif isinstance(llm, dict):
             judge_names(  # internal by design: only reserved or secret names count
                 sid,
-                _strs(
+                strings_of(
                     [
                         llm.get("messages_key"),
                         llm.get("response_format_key"),
@@ -641,7 +552,7 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
                 ),
                 internal_ok=True,
             )
-        for tool in _raw_tool_names(state):
+        for tool in declared_names(state, "raw_declared_tools"):
             if tool is None or tool not in policy.allowed_tools:
                 add(
                     "completion-tool-not-allowed",
@@ -652,11 +563,8 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         judge_names(sid, _key_names(state))
         # a `set` or `clear` key the document lists handler-only is closed to a model: only
         # a handler or the host writes it (the loader refuses a result key for every origin)
-        assigned = set(
-            _strs(list(state["set"]) if isinstance(state.get("set"), dict) else [])
-        )
         for name in sorted(
-            (assigned | set(_strs(state.get("clear")))) & listed_handler_only
+            set(arrival_names(state, reads=False)) & listed_handler_only
         ):
             add(
                 "handler-only-key",

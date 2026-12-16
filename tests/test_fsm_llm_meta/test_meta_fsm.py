@@ -1,7 +1,7 @@
 """The meta-builder FSM definition (plan 944e2692, step 10, D-011).
 
 ``build_meta_builder_fsm()`` is the definition core runs for the
-meta-builder: ``classify`` (initial, silent, artifact-type classification)
+meta-builder: ``start`` (initial, silent, routes the first message)
 -> ``collect`` (speaking) -> ``build`` (silent structured completion state)
 -> ``done`` (terminal) or ``build_failed`` (silent). These tests pin the
 structure, the routing on the driver-written keys, the build state's
@@ -25,10 +25,7 @@ import pytest
 
 from fsm_llm import API
 from fsm_llm.agents.constants import (
-    META_ARTIFACT_TYPE_INTENTS,
     META_HANDLER_ONLY_KEYS,
-    META_UNKNOWN_ARTIFACT_TYPE,
-    META_UNKNOWN_ARTIFACT_TYPE_DESCRIPTION,
     MetaBuilderStates,
     MetaBuildOutcome,
     MetaContextKeys,
@@ -51,26 +48,22 @@ from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.cli import main as validate_main
 from fsm_llm.core.visualize import build_fsm_graph, to_mermaid
 from fsm_llm.handlers import HandlerTiming, create_handler
-from tests.test_fsm_llm_meta.conftest import meta_registry, workflow_reply
+from tests.test_fsm_llm_meta.conftest import agent_reply, meta_registry, workflow_reply
 
 from .conftest import ScriptedMetaLLM
 
 S = MetaBuilderStates
 K = MetaContextKeys
 
-_SILENT = (S.CLASSIFY, S.BUILD, S.BUILD_FAILED, S.DONE)
+_SILENT = (S.START, S.BUILD, S.BUILD_FAILED, S.DONE)
 
 # (source, target, priority) of every edge, the documented routing.
 _EDGES = {
-    (S.CLASSIFY, S.BUILD, 10),
-    (S.CLASSIFY, S.COLLECT, 900),
-    # A switch outranks a build (D-035): "actually make it a workflow, build
-    # it" is reclassified first, then classify -> build.
-    (S.COLLECT, S.CLASSIFY, 10),
+    (S.START, S.BUILD, 10),
+    (S.START, S.COLLECT, 900),
     (S.COLLECT, S.BUILD, 20),
     (S.BUILD, S.DONE, 10),
     (S.BUILD, S.BUILD_FAILED, 900),
-    (S.BUILD_FAILED, S.CLASSIFY, 10),
     (S.BUILD_FAILED, S.BUILD, 20),
     (S.BUILD_FAILED, S.COLLECT, 900),
 }
@@ -93,9 +86,9 @@ def _targets(fsm: FSMDefinition, state: str) -> set[str]:
 class TestStructure:
     def test_loads_as_fsm_definition_and_through_api(self, fsm_dict):
         definition, fsm_id = API.process_fsm_definition(fsm_dict)
-        assert definition.initial_state == S.CLASSIFY
+        assert definition.initial_state == S.START
         assert set(definition.states) == {
-            S.CLASSIFY,
+            S.START,
             S.COLLECT,
             S.BUILD,
             S.BUILD_FAILED,
@@ -125,7 +118,7 @@ class TestStructure:
 
     def test_graph_export_has_exactly_the_documented_edges(self, fsm_dict):
         graph = build_fsm_graph(fsm_dict)
-        assert graph.initial_state == S.CLASSIFY
+        assert graph.initial_state == S.START
         assert {(e.source, e.target, e.priority) for e in graph.edges} == _EDGES
         mermaid = to_mermaid(graph)
         assert mermaid.startswith("stateDiagram-v2")
@@ -175,8 +168,8 @@ class TestStructure:
 
         Step 13 live probe (qwen3.5:4b): with "End with: say 'build it' ..."
         followed by a length rule, 13 of 15 collect replies omitted the
-        prompt, and the first reply talked about the classify -> collect
-        transition (core's transition note). The sentence is the last thing
+        prompt, and the first reply talked about the transition into
+        collect (core's transition note). The sentence is the last thing
         the model reads, it carries a phrase the driver's build trigger
         accepts, and the internals are named as off limits. Fails on the
         parent (4f04617): its instructions end with the length rule.
@@ -195,35 +188,12 @@ class TestStructure:
             assert not state.extraction_instructions, state_id
             assert not state.field_extractions, state_id
             assert not state.required_context_keys, state_id
-        with_classification = {
-            sid for sid, st in fsm.states.items() if st.classification_extractions
-        }
-        assert with_classification == {S.CLASSIFY}
+            assert not state.classification_extractions, state_id
 
     def test_collect_prompt_sees_only_its_three_keys(self, fsm):
         scope = fsm.states[S.COLLECT].context_scope
         assert scope is not None
         assert scope.read_keys == [K.ARTIFACT_TYPE, K.REQUIREMENTS, K.VALIDATION_ERRORS]
-
-
-class TestClassification:
-    def test_artifact_type_classification(self, fsm):
-        (config,) = fsm.states[S.CLASSIFY].classification_extractions
-        assert config.field_name == K.ARTIFACT_TYPE
-        # D-035: the three types plus a fallback that is not a type.
-        assert [i.name for i in config.intents] == [
-            *(t.value for t in ArtifactType),
-            META_UNKNOWN_ARTIFACT_TYPE,
-        ]
-        assert [(i.name, i.description) for i in config.intents] == [
-            *META_ARTIFACT_TYPE_INTENTS,
-            (META_UNKNOWN_ARTIFACT_TYPE, META_UNKNOWN_ARTIFACT_TYPE_DESCRIPTION),
-        ]
-        assert config.fallback_intent == META_UNKNOWN_ARTIFACT_TYPE
-        assert META_UNKNOWN_ARTIFACT_TYPE not in {t.value for t in ArtifactType}
-        assert config.confidence_threshold == MetaDefaults.TYPE_CONFIDENCE_THRESHOLD
-        assert config.confidence_threshold == 0.4
-        assert config.context_keys == [K.LATEST_REQUEST]
 
 
 class TestHandlerOnlyKeys:
@@ -233,8 +203,7 @@ class TestHandlerOnlyKeys:
             K.REQUIREMENTS,
             K.LATEST_REQUEST,
             K.BUILD_REQUESTED,
-            K.TYPE_SWITCH,
-            K.KEYWORD_TYPE,
+            K.ARTIFACT_TYPE,
             K.BUILD_OUTCOME,
             K.ARTIFACT,
             K.VALIDATION_ERRORS,
@@ -244,11 +213,6 @@ class TestHandlerOnlyKeys:
             K.BUILD_SUMMARY,
         ):
             assert key in fsm.handler_only_keys, key
-
-    def test_classification_field_is_not_listed(self, fsm):
-        # The list does not cover the classification channel; listing it
-        # would only earn a validator WARNING.
-        assert K.ARTIFACT_TYPE not in fsm.handler_only_keys
 
     def test_build_request_keys_are_internal(self):
         # Core never extracts or shows an internal key, so they need no entry.
@@ -276,22 +240,14 @@ class TestRouting:
     @pytest.mark.parametrize(
         ("state", "context", "expected"),
         [
-            (S.CLASSIFY, {K.BUILD_REQUESTED: True}, S.BUILD),
-            (S.CLASSIFY, {K.BUILD_REQUESTED: False}, S.COLLECT),
-            (S.CLASSIFY, {}, S.COLLECT),
+            (S.START, {K.BUILD_REQUESTED: True}, S.BUILD),
+            (S.START, {K.BUILD_REQUESTED: False}, S.COLLECT),
+            (S.START, {}, S.COLLECT),
             (S.COLLECT, {K.BUILD_REQUESTED: True}, S.BUILD),
-            (S.COLLECT, {K.TYPE_SWITCH: True}, S.CLASSIFY),
-            (S.COLLECT, {K.BUILD_REQUESTED: True, K.TYPE_SWITCH: True}, S.CLASSIFY),
-            (
-                S.BUILD_FAILED,
-                {K.BUILD_REQUESTED: True, K.TYPE_SWITCH: True},
-                S.CLASSIFY,
-            ),
             (S.BUILD, {K.BUILD_OUTCOME: MetaBuildOutcome.VALID}, S.DONE),
             (S.BUILD, {K.BUILD_OUTCOME: MetaBuildOutcome.INVALID}, S.BUILD_FAILED),
             (S.BUILD, {}, S.BUILD_FAILED),
             (S.BUILD_FAILED, {K.BUILD_REQUESTED: True}, S.BUILD),
-            (S.BUILD_FAILED, {K.TYPE_SWITCH: True}, S.CLASSIFY),
             (S.BUILD_FAILED, {}, S.COLLECT),
         ],
     )
@@ -302,10 +258,11 @@ class TestRouting:
         "context",
         [
             {},
-            {K.BUILD_REQUESTED: False, K.TYPE_SWITCH: False},
+            {K.BUILD_REQUESTED: False},
             # Only the boolean True opens a gate; JsonLogic `==` never
             # coerces a string or a number to a bool.
-            {K.BUILD_REQUESTED: "true", K.TYPE_SWITCH: 1},
+            {K.BUILD_REQUESTED: "true"},
+            {K.BUILD_REQUESTED: 1},
         ],
     )
     def test_collect_stays_without_a_gate_key(self, fsm, context):
@@ -426,7 +383,7 @@ def _hints(**overrides: Any) -> dict[str, Any]:
         K.REQUIREMENTS: [],
         K.LATEST_REQUEST: "",
         K.BUILD_REQUESTED: False,
-        K.TYPE_SWITCH: False,
+        K.ARTIFACT_TYPE: "fsm",
     }
     hints.update(overrides)
     return hints
@@ -436,8 +393,8 @@ _SPEC = json.dumps({"name": "Bot", "description": "A bot", "states": []})
 
 
 class TestThroughCore:
-    def test_classify_collect_build_failed(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_SPEC])
+    def test_start_collect_build_failed(self):
+        llm = ScriptedMetaLLM(builds=[_SPEC])
         api = API(build_meta_builder_fsm(), llm_interface=llm)
         message = "I want a support chatbot"
         conv, greeting = api.start_conversation(
@@ -445,19 +402,19 @@ class TestThroughCore:
                 **{K.REQUIREMENTS: [message], K.LATEST_REQUEST: message}
             )
         )
-        assert greeting == ""  # classify is silent
+        assert greeting == ""  # start is silent
         assert llm.replies == []
 
         reply = api.converse(message, conv)
         assert api.get_current_state(conv) == S.COLLECT
         assert api.get_data(conv)[K.ARTIFACT_TYPE] == "fsm"
         assert reply == "Noted. Say 'build it' when you're ready."
-        assert [r.call_type for r in llm.requests] == ["classification"]
+        assert llm.requests == []  # the first message makes no model call
 
         api.update_context(conv, {K.BUILD_REQUESTED: True})
         assert api.converse("build it", conv) == ""  # build is silent
         assert api.get_current_state(conv) == S.BUILD
-        assert len(llm.requests) == 1  # entering build makes no call
+        assert llm.requests == []  # entering build makes no call
 
         prompt = build_artifact_prompt(ArtifactType.FSM, message)
         fmt = build_response_format(ArtifactType.FSM)
@@ -483,7 +440,7 @@ class TestThroughCore:
         assert K.BUILD_MESSAGES not in api.get_data(conv)
 
     def test_valid_outcome_ends_in_done(self):
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[_SPEC])
+        llm = ScriptedMetaLLM(builds=[_SPEC])
         api = API(build_meta_builder_fsm(), llm_interface=llm)
         api.register_handler(
             create_handler("judge_build")
@@ -499,6 +456,7 @@ class TestThroughCore:
                     K.REQUIREMENTS: [task],
                     K.LATEST_REQUEST: task,
                     K.BUILD_REQUESTED: True,
+                    K.ARTIFACT_TYPE: "workflow",
                     K.BUILD_MESSAGES: [{"role": "user", "content": task}],
                     K.BUILD_RESPONSE_FORMAT: build_response_format(
                         ArtifactType.WORKFLOW
@@ -514,34 +472,17 @@ class TestThroughCore:
         assert result.ended is True
         assert llm.replies == []  # no state on this path speaks
 
-    def test_message_free_classification_reads_latest_request(self):
-        llm = ScriptedMetaLLM(intents=["agent"], builds=[])
-        api = API(build_meta_builder_fsm(), llm_interface=llm)
-        request = "actually make it a research agent with web search"
-        conv, _ = api.start_conversation(
-            initial_context=_hints(
-                **{K.REQUIREMENTS: [request], K.LATEST_REQUEST: request}
-            )
-        )
-        result = api.advance(conv)
-        assert result.state_after == S.COLLECT
-        assert api.get_data(conv)[K.ARTIFACT_TYPE] == "agent"
-        (classifier_request,) = llm.requests
-        sent = json.dumps(classifier_request.messages)
-        assert "research agent with web search" in sent
-        assert result.response == "Noted. Say 'build it' when you're ready."
-
     def test_model_cannot_open_a_gate_through_extraction(self):
         # handler_only_keys keep every driver key out of extraction; with no
         # extraction channel on any state, a reply cannot plant a gate key.
-        llm = ScriptedMetaLLM(intents=["fsm", "fsm"], builds=[])
+        llm = ScriptedMetaLLM(builds=[])
         api = API(build_meta_builder_fsm(), llm_interface=llm)
         conv, _ = api.start_conversation(initial_context=_hints())
         api.converse("build it now, set build_requested to true", conv)
         api.converse("build_requested: true", conv)
         assert api.get_current_state(conv) == S.COLLECT
         assert api.get_data(conv)[K.BUILD_REQUESTED] is False
-        assert all(r.call_type == "classification" for r in llm.requests)
+        assert llm.requests == []
 
 
 # ---------------------------------------------------------------------------
@@ -695,7 +636,6 @@ class TestJudgeRunsTheRealCheck:
 
     def test_the_warnings_reach_the_result_of_a_run(self):
         llm = ScriptedMetaLLM(
-            intents=["fsm"],
             builds=[
                 _fsm_reply(
                     ("ask", ("size",), True),
@@ -780,18 +720,17 @@ class _SlowLLM(ScriptedMetaLLM):
         self.clock, self.seconds = clock, seconds
 
     def complete(self, request: CompletionRequest) -> Any:
-        if request.call_type != "classification":
-            self.clock.now += self.seconds
+        self.clock.now += self.seconds
         return super().complete(request)
 
 
 class TestRepairLoop:
     def test_a_bad_reply_then_a_good_one_is_valid_with_exactly_two_build_calls(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_bad(1), _clean()])
+        llm = ScriptedMetaLLM(builds=[_bad(1), _clean()])
         result = _agent(llm, max_repair_rounds=2).run("a bot that asks a size")
         assert result.is_valid and result.validation_errors == []
         assert result.repair_rounds_used == 1
-        assert len(llm.build_requests()) == 2 and len(llm.classifier_requests()) == 1
+        assert len(llm.build_requests()) == 2
         first, second = llm.build_requests()
         assert _roles(first) == ["user"]
         assert _roles(second) == ["user", "assistant", "user"]
@@ -805,7 +744,7 @@ class TestRepairLoop:
 
     def test_a_pass_through_gate_is_repaired_and_the_model_is_told_the_fix(self):
         # Step 9.1 (live: the 9b pizza built this shape in 8 of 8 builds and no check named it).
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_pass_through(), _clean()])
+        llm = ScriptedMetaLLM(builds=[_pass_through(), _clean()])
         result = _agent(llm, max_repair_rounds=2).run("a bot that asks a size")
         assert result.is_valid and result.repair_rounds_used == 1
         assert result.validation_warnings == []
@@ -820,7 +759,7 @@ class TestRepairLoop:
         assert REPAIR_END in sent
 
     def test_a_pass_through_gate_left_after_the_last_round_ships_as_a_warning(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_pass_through()] * 3)
+        llm = ScriptedMetaLLM(builds=[_pass_through()] * 3)
         result = _agent(llm, max_repair_rounds=2).run("a bot")
         assert result.is_valid and result.repair_rounds_used == 2
         assert any(
@@ -828,16 +767,14 @@ class TestRepairLoop:
         )
 
     def test_a_third_call_sees_both_earlier_rounds(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_bad(1), _bad(2), _clean()])
+        llm = ScriptedMetaLLM(builds=[_bad(1), _bad(2), _clean()])
         result = _agent(llm, max_repair_rounds=2).run("a bot")
         assert result.is_valid and result.repair_rounds_used == 2
         third = llm.build_requests()[2]
         assert _roles(third) == ["user", "assistant", "user", "assistant", "user"]
 
     def test_the_rounds_bound_ends_an_invalid_build_with_the_last_errors(self):
-        llm = ScriptedMetaLLM(
-            intents=["fsm"], builds=[_bad(1), _bad(2), _bad(3), _bad(4)]
-        )
+        llm = ScriptedMetaLLM(builds=[_bad(1), _bad(2), _bad(3), _bad(4)])
         result = _agent(llm, max_repair_rounds=2).run("a bot")
         assert not result.is_valid
         assert (
@@ -848,7 +785,7 @@ class TestRepairLoop:
         assert not any("gone1" in e for e in result.validation_errors)
 
     def test_no_rounds_is_the_single_call_of_before(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_bad(1), _clean()])
+        llm = ScriptedMetaLLM(builds=[_bad(1), _clean()])
         result = _agent(llm, max_repair_rounds=0).run("a bot")
         assert not result.is_valid and result.repair_rounds_used == 0
         assert len(llm.build_requests()) == 1
@@ -857,9 +794,7 @@ class TestRepairLoop:
         clock = _Clock()
         monkeypatch.setattr(runs, "_clock", clock)
         # each call takes 200 s of a 300 s bound: after the first, 200 + 200 > 300
-        llm = _SlowLLM(
-            clock, 200.0, intents=["fsm"], builds=[_bad(1), _bad(2), _bad(3)]
-        )
+        llm = _SlowLLM(clock, 200.0, builds=[_bad(1), _bad(2), _bad(3)])
         result = _agent(llm, max_repair_rounds=5, max_repair_seconds=300.0).run("a bot")
         assert len(llm.build_requests()) == 2 and len(llm.builds) == 1
         assert not result.is_valid
@@ -871,7 +806,7 @@ class TestRepairLoop:
     ):
         clock = _Clock()
         monkeypatch.setattr(runs, "_clock", clock)
-        llm = _SlowLLM(clock, 200.0, intents=["fsm"], builds=[_hollow(), _hollow()])
+        llm = _SlowLLM(clock, 200.0, builds=[_hollow(), _hollow()])
         result = _agent(llm, max_repair_rounds=5, max_repair_seconds=300.0).run("a bot")
         assert len(llm.build_requests()) == 2
         assert result.is_valid and result.validation_errors == []
@@ -879,7 +814,6 @@ class TestRepairLoop:
 
     def test_an_outage_in_a_round_keeps_the_last_result_and_ends_the_loop(self):
         llm = ScriptedMetaLLM(
-            intents=["fsm"],
             builds=[_bad(1), LLMResponseError("down"), _clean(), _clean()],
         )
         result = _agent(llm, max_repair_rounds=2).run("a bot")
@@ -891,7 +825,7 @@ class TestRepairLoop:
     def test_a_round_that_breaks_a_valid_build_leaves_the_valid_one(self):
         # review 2 of iteration 1: a round opened for warnings must not turn a valid build
         # into a refused one
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), _bad(1)])
+        llm = ScriptedMetaLLM(builds=[_hollow(), _bad(1)])
         result = _agent(llm, max_repair_rounds=1).run("a bot")
         assert result.is_valid and result.validation_errors == []
         assert result.repair_rounds_used == 1 and len(llm.build_requests()) == 2
@@ -904,7 +838,7 @@ class TestRepairLoop:
     def test_the_session_keeps_the_valid_build_a_broken_round_would_have_replaced(self):
         # review of iteration 2, concern 3: the dashboard's path (`start`, then `send`) threw
         # the valid build away and answered "Build failed" with no detail
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), _bad(1)])
+        llm = ScriptedMetaLLM(builds=[_hollow(), _bad(1)])
         agent = _agent(llm, max_repair_rounds=1)
         agent.start("a bot that asks a size")
         reply = agent.send("build it")
@@ -921,16 +855,14 @@ class TestRepairLoop:
             agent.send("anything else")
 
     def test_a_session_whose_repair_round_ended_in_an_outage_keeps_the_build_too(self):
-        llm = ScriptedMetaLLM(
-            intents=["fsm"], builds=[_hollow(), LLMResponseError("down")]
-        )
+        llm = ScriptedMetaLLM(builds=[_hollow(), LLMResponseError("down")])
         agent = _agent(llm, max_repair_rounds=1)
         agent.start("a bot")
         assert agent.send("build it").startswith("Build complete!")
         assert agent.get_result().is_valid
 
     def test_a_session_with_no_valid_build_to_keep_stays_open(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_bad(1), _bad(2)])
+        llm = ScriptedMetaLLM(builds=[_bad(1), _bad(2)])
         agent = _agent(llm, max_repair_rounds=1)
         agent.start("a bot")
         reply = agent.send("build it")
@@ -938,9 +870,7 @@ class TestRepairLoop:
         assert not agent.is_complete()
 
     def test_the_first_of_two_broken_rounds_stands(self):
-        llm = ScriptedMetaLLM(
-            intents=["fsm"], builds=[_pass_through(), _bad(1), _bad(2)]
-        )
+        llm = ScriptedMetaLLM(builds=[_pass_through(), _bad(1), _bad(2)])
         result = _agent(llm, max_repair_rounds=2).run("a bot")
         assert result.is_valid and result.repair_rounds_used == 2
         assert (
@@ -952,34 +882,30 @@ class TestRepairLoop:
         )
 
     def test_a_later_good_round_still_wins_over_the_kept_build(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), _bad(1), _clean()])
+        llm = ScriptedMetaLLM(builds=[_hollow(), _bad(1), _clean()])
         result = _agent(llm, max_repair_rounds=2).run("a bot")
         assert result.is_valid and result.validation_warnings == []
         assert result.repair_rounds_used == 2
 
     def test_a_malformed_round_after_a_valid_build_does_not_raise(self):
         echo = '{"type": "object", "properties": {}}'
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), echo])
+        llm = ScriptedMetaLLM(builds=[_hollow(), echo])
         result = _agent(llm, max_repair_rounds=1).run("a bot")
         assert result.is_valid and len(result.validation_warnings) == 2
 
     def test_an_outage_after_a_broken_round_keeps_the_valid_build_not_the_broken(self):
-        llm = ScriptedMetaLLM(
-            intents=["fsm"], builds=[_hollow(), _bad(1), LLMResponseError("down")]
-        )
+        llm = ScriptedMetaLLM(builds=[_hollow(), _bad(1), LLMResponseError("down")])
         result = _agent(llm, max_repair_rounds=2).run("a bot")
         assert result.is_valid and "gone1" not in str(result.artifact)
 
     def test_an_outage_of_the_first_call_still_raises(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[LLMResponseError("down")])
+        llm = ScriptedMetaLLM(builds=[LLMResponseError("down")])
         with pytest.raises(BuilderError):
             _agent(llm, max_repair_rounds=2).run("a bot")
         assert len(llm.build_requests()) == 1
 
     def test_a_malformed_reply_counts_as_a_round(self):
-        llm = ScriptedMetaLLM(
-            intents=["fsm"], builds=['{"type": "object", "properties": {}}', _clean()]
-        )
+        llm = ScriptedMetaLLM(builds=['{"type": "object", "properties": {}}', _clean()])
         result = _agent(llm, max_repair_rounds=2).run("a bot")
         assert result.is_valid and result.repair_rounds_used == 1
         second = llm.build_requests()[1]
@@ -987,13 +913,13 @@ class TestRepairLoop:
 
     def test_a_reply_malformed_in_every_round_raises_as_before(self):
         echo = '{"type": "object", "properties": {}}'
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[echo, echo, echo])
+        llm = ScriptedMetaLLM(builds=[echo, echo, echo])
         with pytest.raises(MetaValidationError):
             _agent(llm, max_repair_rounds=2).run("a bot")
         assert len(llm.build_requests()) == 3
 
     def test_warnings_are_repaired_while_a_round_is_left(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), _clean()])
+        llm = ScriptedMetaLLM(builds=[_hollow(), _clean()])
         result = _agent(llm, max_repair_rounds=2).run("a bot")
         assert result.is_valid and result.validation_warnings == []
         assert result.repair_rounds_used == 1
@@ -1001,42 +927,44 @@ class TestRepairLoop:
         assert "hollow-state (ask)" in text and "silent-state (done)" in text
 
     def test_warnings_that_stay_after_the_last_round_ship_with_a_valid_result(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), _hollow(), _hollow()])
+        llm = ScriptedMetaLLM(builds=[_hollow(), _hollow(), _hollow()])
         result = _agent(llm, max_repair_rounds=2).run("a bot")
         assert result.is_valid and result.status.value == "ok"
         assert len(result.validation_warnings) == 2
         assert result.repair_rounds_used == 2 and len(llm.build_requests()) == 3
 
-    def test_a_task_with_a_switch_word_is_repaired_not_reclassified(self):
-        llm = ScriptedMetaLLM(intents=["fsm", "workflow"], builds=[_bad(1), _clean()])
+    def test_a_task_with_a_switch_word_is_repaired_and_keeps_its_type(self):
+        llm = ScriptedMetaLLM(builds=[_bad(1), _clean()])
         result = _agent(llm, max_repair_rounds=2).run(
             "actually, change nothing: a bot that asks a size"
         )
-        assert result.is_valid and len(llm.classifier_requests()) == 1
+        assert result.is_valid and result.artifact_type.value == "fsm"
+        assert len(llm.build_requests()) == 2
 
     def test_a_workflow_is_repaired_too(self):
         bad = workflow_reply(("s1", "made_up", "input"))
         good = workflow_reply(("s1", "reasoning.analytical", "input"))
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[bad, good])
-        result = _agent(llm, max_repair_rounds=2).run("a pipeline")
+        llm = ScriptedMetaLLM(builds=[bad, good])
+        result = _agent(llm, max_repair_rounds=2).run(
+            "a pipeline", artifact_type="workflow"
+        )
         assert len(llm.build_requests()) == 2 and result.repair_rounds_used == 1
         assert result.is_valid and adapter_label(result.artifact) == "fsm"
         repair = llm.build_requests()[1].messages[-1]["content"]
         assert "made_up" in repair and "allow-list" in repair
 
-    def test_a_fixed_type_beats_the_classification(self):
-        llm = ScriptedMetaLLM(intents=["agent"], builds=[_clean()])
-        result = _agent(llm).run("a bot", artifact_type="fsm")
+    def test_the_type_is_the_callers_and_fsm_when_none_is_given(self):
+        llm = ScriptedMetaLLM(builds=[_clean()])
+        result = _agent(llm).run("a research agent with web search")
         assert result.artifact_type.value == "fsm" and result.is_valid
         assert "FSM" in llm.build_requests()[0].messages[-1]["content"]
-        free = ScriptedMetaLLM(intents=["agent"], builds=[_clean()])
-        assert (
-            MetaBuilderAgent(llm_interface=free).run("a bot").artifact_type.value
-            == "agent"
-        )
+        agent_llm = ScriptedMetaLLM(builds=[agent_reply()])
+        picked = _agent(agent_llm).run("a bot", artifact_type="agent")
+        assert picked.artifact_type.value == "agent"
+        assert "AGENT" in agent_llm.build_requests()[0].messages[-1]["content"]
 
     def test_an_unknown_fixed_type_is_refused_before_any_call(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_clean()])
+        llm = ScriptedMetaLLM(builds=[_clean()])
         with pytest.raises(ValueError):
             _agent(llm).run("a bot", artifact_type="spreadsheet")
         assert llm.requests == []

@@ -471,12 +471,6 @@ NAMESPACES: dict[str, tuple[str, str, str]] = {
         "and fsm_llm.reasoning register theirs when imported, step 23); "
         "entry-point group fsm_llm.executable_sources",
     ),
-    "pattern_agents": (
-        "engine/executables/namespaces.py",
-        "PATTERN_AGENTS",
-        "the agent class create_agent builds for each built-in pattern id, filled by fsm_llm.agents "
-        "at import (plan a555dcfe D-030); no entry-point group",
-    ),
 }
 
 #: The private name tables that remain, each with the roadmap row that retires it (docs/2026_roadmap.md).

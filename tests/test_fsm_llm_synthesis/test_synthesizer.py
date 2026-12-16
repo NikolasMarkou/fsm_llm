@@ -1283,16 +1283,6 @@ class TestSimulation:
         assert proc.record is not None
         assert proc.record.provenance["gates_passed"] == gates
 
-    def test_a_simulated_obtain_stores_its_scenarios_for_replay(
-        self, tmp_path, valid_fsm
-    ):
-        synth, _ = _simulated(tmp_path, [_text(valid_fsm)])
-        proc = synth.obtain(GOAL, return_keys=RET)
-        assert synth.library.read_scenarios(proc.digest) == SCENARIOS
-        plain, _ = _obtainer(tmp_path / "p", [_text(valid_fsm)])
-        other = plain.obtain(GOAL, return_keys=RET)
-        assert plain.library.read_scenarios(other.digest) == []
-
     def test_require_simulation_skips_an_unsimulated_record(self, tmp_path, valid_fsm):
         lib = FSMLibrary(tmp_path / "lib")
         old, _ = _obtainer(tmp_path, [_text(valid_fsm)], library=lib)

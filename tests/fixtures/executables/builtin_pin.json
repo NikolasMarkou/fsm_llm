@@ -1,0 +1,718 @@
+{
+ "agent_types": [
+  {
+   "drawable": true,
+   "id": "adapt",
+   "launchable": true,
+   "library": false,
+   "name": "adapt",
+   "needs_roles": false,
+   "needs_tools": false,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "auto_memory",
+   "launchable": true,
+   "library": false,
+   "name": "auto_memory",
+   "needs_roles": false,
+   "needs_tools": true,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "code-review",
+   "launchable": true,
+   "library": false,
+   "name": "code-review",
+   "needs_roles": false,
+   "needs_tools": true,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "data-extraction",
+   "launchable": true,
+   "library": false,
+   "name": "data-extraction",
+   "needs_roles": false,
+   "needs_tools": true,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "debate",
+   "launchable": true,
+   "library": false,
+   "name": "debate",
+   "needs_roles": false,
+   "needs_tools": false,
+   "takes_tools": false,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "evaluator_optimizer",
+   "launchable": false,
+   "library": false,
+   "name": "evaluator_optimizer",
+   "needs_roles": false,
+   "needs_tools": true,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "maker_checker",
+   "launchable": false,
+   "library": false,
+   "name": "maker_checker",
+   "needs_roles": false,
+   "needs_tools": false,
+   "takes_tools": false,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "meta_builder",
+   "launchable": false,
+   "library": false,
+   "name": "meta_builder",
+   "needs_roles": false,
+   "needs_tools": false,
+   "takes_tools": false,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "native_fc",
+   "launchable": true,
+   "library": false,
+   "name": "native_fc",
+   "needs_roles": false,
+   "needs_tools": true,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "orchestrator",
+   "launchable": false,
+   "library": false,
+   "name": "orchestrator",
+   "needs_roles": false,
+   "needs_tools": false,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "parallel_react",
+   "launchable": true,
+   "library": false,
+   "name": "parallel_react",
+   "needs_roles": false,
+   "needs_tools": true,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "plan_execute",
+   "launchable": true,
+   "library": false,
+   "name": "plan_execute",
+   "needs_roles": false,
+   "needs_tools": false,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "prompt_chain",
+   "launchable": false,
+   "library": false,
+   "name": "prompt_chain",
+   "needs_roles": false,
+   "needs_tools": false,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "react",
+   "launchable": true,
+   "library": false,
+   "name": "react",
+   "needs_roles": false,
+   "needs_tools": true,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "reasoning_react",
+   "launchable": true,
+   "library": false,
+   "name": "reasoning_react",
+   "needs_roles": false,
+   "needs_tools": true,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "reflexion",
+   "launchable": true,
+   "library": false,
+   "name": "reflexion",
+   "needs_roles": false,
+   "needs_tools": true,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "rewoo",
+   "launchable": true,
+   "library": false,
+   "name": "rewoo",
+   "needs_roles": false,
+   "needs_tools": true,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "self_consistency",
+   "launchable": true,
+   "library": false,
+   "name": "self_consistency",
+   "needs_roles": false,
+   "needs_tools": false,
+   "takes_tools": false,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "summarize",
+   "launchable": true,
+   "library": false,
+   "name": "summarize",
+   "needs_roles": false,
+   "needs_tools": true,
+   "takes_tools": true,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
+   "id": "verified_react",
+   "launchable": true,
+   "library": false,
+   "name": "verified_react",
+   "needs_roles": false,
+   "needs_tools": true,
+   "takes_tools": true,
+   "tool_names": []
+  }
+ ],
+ "order": [
+  "adapt",
+  "auto_memory",
+  "code-review",
+  "data-extraction",
+  "debate",
+  "evaluator_optimizer",
+  "maker_checker",
+  "meta_builder",
+  "native_fc",
+  "orchestrator",
+  "parallel_react",
+  "plan_execute",
+  "prompt_chain",
+  "react",
+  "reasoning.abductive",
+  "reasoning.analogical",
+  "reasoning.analytical",
+  "reasoning.creative",
+  "reasoning.critical",
+  "reasoning.deductive",
+  "reasoning.hybrid",
+  "reasoning.inductive",
+  "reasoning.simple_calculator",
+  "reasoning.solve",
+  "reasoning_react",
+  "reflexion",
+  "rewoo",
+  "self_consistency",
+  "summarize",
+  "verified_react"
+ ],
+ "patterns": [
+  {
+   "capabilities": [],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "adapt",
+   "launchable": true,
+   "requires": {
+    "callables": [],
+    "executables": [],
+    "tools": "none"
+   },
+   "template_identity": "fa847d3b13d531a42336b880bbd77a98cfd44d0e48a260e62cd26563c2329d8f"
+  },
+  {
+   "capabilities": [
+    "hitl",
+    "tools"
+   ],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "auto_memory",
+   "launchable": true,
+   "requires": {
+    "callables": [
+     "tools"
+    ],
+    "executables": [
+     "react"
+    ],
+    "tools": "some"
+   },
+   "template_identity": "5de5462b0ed58be5e914f5a0d4826e100d18b38a9ebe9a7d9c67338fe3ec1a4f"
+  },
+  {
+   "capabilities": [
+    "hitl",
+    "tools"
+   ],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {
+     "task": "Review the following {{language}} code for bugs, style issues, and potential improvements. Provide specific, actionable feedback.\n\n```{{language}}\n{{code}}\n```"
+    },
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "code-review",
+   "launchable": true,
+   "requires": {
+    "callables": [
+     "tools"
+    ],
+    "executables": [
+     "react"
+    ],
+    "tools": "some"
+   },
+   "template_identity": "f1c12508ea8231d91838b1bb77da7e989c4b85016c4353a9c138a9caf9fc29fd"
+  },
+  {
+   "capabilities": [
+    "hitl",
+    "tools"
+   ],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {
+     "task": "Extract the following fields from the text: {{fields}}\n\nText:\n{{text}}\n\nReturn the extracted data as a structured response."
+    },
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "data-extraction",
+   "launchable": true,
+   "requires": {
+    "callables": [
+     "tools"
+    ],
+    "executables": [
+     "react"
+    ],
+    "tools": "some"
+   },
+   "template_identity": "be4f1a297cfd1695506167ccb441d0749cf08398f449966ea0ef6e210365dc68"
+  },
+  {
+   "capabilities": [],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "debate",
+   "launchable": true,
+   "requires": {
+    "callables": [],
+    "executables": [],
+    "tools": "none"
+   },
+   "template_identity": "8843d194d1d3d8ece5f38aabcce88ae39ba4da41705bc6b0bd763d6d2b8c6bee"
+  },
+  {
+   "capabilities": [],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "evaluator_optimizer",
+   "launchable": false,
+   "requires": {
+    "callables": [
+     "tools"
+    ],
+    "executables": [],
+    "tools": "none"
+   },
+   "template_identity": "ce5ba26462e2cc8f2cbfdb78bfdb447eecb59752acfd7d79edc0a8f18f10e0d7"
+  },
+  {
+   "capabilities": [],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "maker_checker",
+   "launchable": false,
+   "requires": {
+    "callables": [
+     "maker_instructions",
+     "checker_instructions"
+    ],
+    "executables": [],
+    "tools": "none"
+   },
+   "template_identity": "c1789df0fcbb59ef51c2503af12d7a7ab8c47f3085f8d7ce97b578a04a2883e7"
+  },
+  {
+   "capabilities": [
+    "conversational"
+   ],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": [
+     "artifact",
+     "artifact_type"
+    ]
+   },
+   "id": "meta_builder",
+   "launchable": false,
+   "requires": {
+    "callables": [],
+    "executables": [],
+    "tools": "none"
+   },
+   "template_identity": "158b1db73943c1b2a89128348145b0563abfc615923d093887addef8e6e2cf7c"
+  },
+  {
+   "capabilities": [
+    "tools"
+   ],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "native_fc",
+   "launchable": true,
+   "requires": {
+    "callables": [
+     "tools"
+    ],
+    "executables": [],
+    "tools": "some"
+   },
+   "template_identity": "e1982baa2c5b6ec802787c0e67e59638a65436e4ad281e51114b62e08be1e098"
+  },
+  {
+   "capabilities": [],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "orchestrator",
+   "launchable": false,
+   "requires": {
+    "callables": [],
+    "executables": [],
+    "tools": "none"
+   },
+   "template_identity": "2ab34dca91b40e1e4731094f4323313380e21dd2b4a4c064825513443e09176b"
+  },
+  {
+   "capabilities": [
+    "tools"
+   ],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "parallel_react",
+   "launchable": true,
+   "requires": {
+    "callables": [
+     "tools"
+    ],
+    "executables": [],
+    "tools": "some"
+   },
+   "template_identity": "dea4163e0a60229bba7220c7e2baba1541d0b31db78e85e15e298aff788db30e"
+  },
+  {
+   "capabilities": [],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "plan_execute",
+   "launchable": true,
+   "requires": {
+    "callables": [],
+    "executables": [],
+    "tools": "none"
+   },
+   "template_identity": "e0586996313a98896f9ad3a5aeb049fdf6c940ea3ab1f3b0360302ed6b00fdda"
+  },
+  {
+   "capabilities": [],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "prompt_chain",
+   "launchable": false,
+   "requires": {
+    "callables": [
+     "chain"
+    ],
+    "executables": [],
+    "tools": "none"
+   },
+   "template_identity": "a55ba309f5e39836324320e8b270782c813f4f4dd5a3e4f0feea6726dcd4f609"
+  },
+  {
+   "capabilities": [
+    "hitl",
+    "tools"
+   ],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "react",
+   "launchable": true,
+   "requires": {
+    "callables": [
+     "tools"
+    ],
+    "executables": [],
+    "tools": "some"
+   },
+   "template_identity": "ec06266083b86dbb0201ddfe4c4facf534a68d6e5d1d8439b0c8258bd9a33da9"
+  },
+  {
+   "capabilities": [
+    "hitl",
+    "tools"
+   ],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "reasoning_react",
+   "launchable": true,
+   "requires": {
+    "callables": [
+     "tools"
+    ],
+    "executables": [],
+    "tools": "some"
+   },
+   "template_identity": "7d01d5e12fc135ba6dc5a13ca52a4e93fe31d0a7af49f850cb2b9397f089af19"
+  },
+  {
+   "capabilities": [
+    "hitl",
+    "tools"
+   ],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "reflexion",
+   "launchable": true,
+   "requires": {
+    "callables": [
+     "tools"
+    ],
+    "executables": [],
+    "tools": "some"
+   },
+   "template_identity": "c9f4ae09ac1e011fb57e1d4f10e491f91e9d5cb71dc56d8ab934d3e988670c9c"
+  },
+  {
+   "capabilities": [
+    "tools"
+   ],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "rewoo",
+   "launchable": true,
+   "requires": {
+    "callables": [
+     "tools"
+    ],
+    "executables": [],
+    "tools": "some"
+   },
+   "template_identity": "27befe74864d858584839d10fa7a74f461173eab066b137529f0822aadfbbb25"
+  },
+  {
+   "capabilities": [],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "self_consistency",
+   "launchable": true,
+   "requires": {
+    "callables": [],
+    "executables": [],
+    "tools": "none"
+   },
+   "template_identity": "e8777eb2445520f379d24a185d3aabaad3912a4bda5f217bec0630003c9a4e11"
+  },
+  {
+   "capabilities": [
+    "hitl",
+    "tools"
+   ],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {
+     "task": "Summarize the following text into {{num_points}} key points. Be concise and focus on the most important information.\n\n{{text}}"
+    },
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "summarize",
+   "launchable": true,
+   "requires": {
+    "callables": [
+     "tools"
+    ],
+    "executables": [
+     "react"
+    ],
+    "tools": "some"
+   },
+   "template_identity": "06ba24ab87efa54d62df3799d0d749a1cae6fd7dc3842224351984df87dcfc49"
+  },
+  {
+   "capabilities": [
+    "hitl",
+    "tools"
+   ],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "verified_react",
+   "launchable": true,
+   "requires": {
+    "callables": [
+     "tools"
+    ],
+    "executables": [
+     "react"
+    ],
+    "tools": "some"
+   },
+   "template_identity": "92275bda4d9ad4489bcc9eb4136b2baf396d3e88f50b54fddeec612f9caf7748"
+  }
+ ]
+}

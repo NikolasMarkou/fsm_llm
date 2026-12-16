@@ -49,6 +49,7 @@ from tests import handler_frozen as hf
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run, tool_calls, watch
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH
+from tests.host_tools_support import with_evaluator
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 from tests.test_fsm_llm_agents.test_graph_templates import _Shop
 
@@ -919,7 +920,7 @@ def _limit_agent(name: str, model: Any) -> Any:
     if name == "evaluator_optimizer":
         return Agent(
             "evaluator_optimizer",
-            evaluation_fn=lambda *a: True,
+            **with_evaluator(lambda *a: True),
             **config,
             llm_interface=model,
         )

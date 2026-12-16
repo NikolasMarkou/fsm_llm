@@ -1,7 +1,8 @@
-"""The FSM dict of ten shipped pattern files, instantiated the way ``Agent`` does (``reflexion``: the graph).
+"""The FSM dict of eleven shipped pattern files, instantiated the way ``Agent`` does (``reflexion``: the graph).
 
 ``fsm_llm.agents.fsm_definitions`` held a ``build_<x>_fsm`` wrapper for each of these patterns
-that no source module read (plan 32019baf step 41); the tests still read the dict a pattern
+(and ``build_native_fc_fsm`` for ``native_fc``) that no source module read (plan 32019baf step 41,
+plan 156336e1 step 2); the tests still read the dict a pattern
 file makes, so the wrappers live here, with the signatures and the bodies they had.
 
 Interface contract: each function takes the arguments of the builder it replaced and returns
@@ -18,11 +19,29 @@ from fsm_llm.agents import Agent
 from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.agents.fsm_definitions.debate import debate_texts
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
+from fsm_llm.agents.fsm_definitions.native_fc import native_fc_options
 from fsm_llm.agents.pattern_chain import chain_options
 from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.tools import ToolRegistry
 from tests.agent_reads import fsm_for_run
+
+
+def build_native_fc_fsm(
+    tool_schemas: Sequence[dict[str, Any]],
+    *,
+    instructions: str,
+    force_final_tool: str | None = None,
+    repair: bool = False,
+) -> dict[str, Any]:
+    """The FSM of a ``native_fc`` run: the file over the options of ``native_fc_options`` (the
+    forced and repair states exist only when due) and *instructions* as the system message."""
+    return pattern_fsm(
+        load_envelope("native_fc"),
+        tools=None,
+        options=native_fc_options(tool_schemas, force_final_tool, repair),
+        variables={"system_message": instructions},
+    )
 
 
 def build_evalopt_fsm() -> dict[str, Any]:

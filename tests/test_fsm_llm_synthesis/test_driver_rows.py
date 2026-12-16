@@ -3,14 +3,13 @@ What a host sees of a synthesis run, on a real ``API`` with ``SynthesizeExecutor
 pinned ``ProcedureRunner`` before plan baa37f40 step 22, re-expressed on the rig of ``rig.py``).
 
 The rows go through the call surface of the rig's driver: ``run``, ``converse`` and the results a
-parent sees (``synthesis_result``, the state and depth, the trace events). The ok path, abort at
-``max_turns``, an outage is no fault of the procedure, return keys, a reason per failure, nesting
-and the trace events being value free. Until step 22 every row also ran on the runner, which made
+parent sees (``synthesis_result``, the state and depth). The ok path, abort at
+``max_turns``, an outage is no fault of the procedure, return keys, a reason per failure and
+nesting. Until step 22 every row also ran on the runner, which made
 the parity of the two a row-by-row comparison; that oracle went with the runner.
 """
 
 import copy
-import dataclasses
 import json
 from typing import Any
 
@@ -22,7 +21,6 @@ from fsm_llm.core.definitions import (
     FSMError,
     LLMResponseError,
     LLMStateConfig,
-    LLMUsage,
     RunBudgetExceededError,
 )
 from fsm_llm.llm.usage import _meter_of
@@ -32,21 +30,15 @@ from fsm_llm.runtime import EventLog
 from fsm_llm.synthesis import (
     LibraryError,
     Procedure,
-    RunTrace,
     SynthesisError,
     SynthesisPolicy,
     SynthesisRefusedError,
-    TraceRecorder,
-    diagnose,
     digest_of,
-    strip_abort,
 )
 from fsm_llm.synthesis import procedures as procedures_module
 from fsm_llm.synthesis.gates import GATES
 from tests.test_fsm_llm_synthesis.conftest import ScriptedRunnerLLM
 from tests.test_fsm_llm_synthesis.rig import (
-    CANARIES,
-    CONTEXT,
     GOAL,
     NOISE,
     PERSONA,
@@ -183,8 +175,6 @@ class TestOkPath:
             "reason": None,
         }
         assert len(rig.strong.requests) == 1
-        assert rig.names == ["obtained", "pushed", "popped"]
-        assert rig.events[2][1]["status"] == "ok"
         assert rig.library is not None
         assert rig.library.get_record(rig.digest).stats == {"runs": 1, "successes": 1}
 
@@ -225,7 +215,6 @@ class TestConverse:
         assert (rig.state, rig.depth) == ("booked", 1)
         assert rig.data["answer"] == "42"
         assert rig.result["status"] == "ok"
-        assert rig.names == ["obtained", "pushed", "popped"]
         assert rig.library is not None
         assert rig.library.get_record(rig.digest).stats["runs"] == 1
 
@@ -234,7 +223,7 @@ class TestConverse:
 
         rig.converse("hello")
         rig.converse("one")
-        assert rig.depth == 2 and "aborted" not in rig.names
+        assert rig.depth == 2
         reply = rig.converse("two")
 
         assert (rig.state, rig.depth) == ("apology", 1)
@@ -243,7 +232,6 @@ class TestConverse:
         assert rig.result["status"] == "aborted"
         assert rig.result["reason"] == "budget_spent"
         assert "answer" not in rig.data
-        assert rig.names == ["obtained", "pushed", "aborted", "popped"]
 
 
 class TestAbort:
@@ -274,10 +262,6 @@ class TestAbort:
         # count was (3 + 1) * 2)
         assert rig.cheap.count("generate_response", "ask") == 1 + 3
         assert rig.extractions() == 3 * 2
-        assert rig.names == ["obtained", "pushed", "aborted", "popped"]
-        # the `step` of an event: the engine's count of the child's turns (the three it took)
-        # (D-038 (7); the runner's hook reported core's next step number, 5, before step 22)
-        assert rig.events[2][1]["step"] == 3
         assert rig.library is not None
         assert rig.library.get_record(rig.digest).stats == {"runs": 1, "successes": 0}
 
@@ -297,26 +281,19 @@ class TestAbort:
 
         assert (rig.state, rig.depth) == ("apology", 1)
         assert rig.result["status"] == "aborted"
-        assert rig.names == ["obtained", "pushed", "aborted", "popped"]
         # the greeting plus exactly max_turns child steps, however the run was cut
         assert rig.cheap.count("generate_response", "ask") == 1 + 5
 
 
 class TestAnOutageIsNoFault:
-    """A run that spent an outage never ends on a reason ``diagnose`` can patch
+    """A run that spent an outage never ends on ``budget_spent``
     (D-061): core swallows an extraction error, so the child just stays blocked."""
 
     def _run(
         self, valid_fsm: dict[str, Any], tmp_path: Any, cheap: ScriptedRunnerLLM
     ) -> Rig:
-        self.traces: list[RunTrace] = []
-        recorder = TraceRecorder(self.traces.append)
         rig = make_rig(
-            valid_fsm,
-            tmp_path,
-            cheap=cheap,
-            policy=SynthesisPolicy(max_turns=3),
-            sink=recorder,
+            valid_fsm, tmp_path, cheap=cheap, policy=SynthesisPolicy(max_turns=3)
         )
         rig.run(30)
         return rig
@@ -329,9 +306,6 @@ class TestAnOutageIsNoFault:
 
         assert rig.result["status"] == "aborted"
         assert rig.result["reason"] == "provider_error"
-        (trace,) = self.traces
-        assert (trace.status, trace.reason) == ("aborted", "provider_error")
-        assert (trace.stuck, trace.outcome) == ("ask", "blocked")  # a fault's shape
 
     def test_the_same_run_without_an_outage_stays_budget_spent(
         self, valid_fsm, tmp_path
@@ -341,7 +315,6 @@ class TestAnOutageIsNoFault:
         )
 
         assert rig.result["reason"] == "budget_spent"
-        assert self.traces[0].reason == "budget_spent"
 
     def test_errors_from_before_the_push_are_not_the_childs_outage(
         self, valid_fsm, tmp_path
@@ -367,7 +340,7 @@ class TestAnOutageIsNoFault:
 
         assert rig.result["reason"] == "provider_error"
         assert rig.library is not None
-        stats = rig.library.get_record(self.traces[0].digest).stats
+        stats = rig.library.get_record(rig.digest).stats
         assert stats == {"runs": 0, "successes": 0}  # no fault of the procedure
 
     def test_a_retried_call_that_then_succeeds_still_counts_an_ok_run(
@@ -377,37 +350,20 @@ class TestAnOutageIsNoFault:
         rig = self._run(valid_fsm, tmp_path, cheap)
 
         assert rig.library is not None
-        stats = rig.library.get_record(self.traces[0].digest).stats
+        stats = rig.library.get_record(rig.digest).stats
         assert stats == {"runs": 1, "successes": 1}
-
-    def test_diagnose_never_patches_from_the_outage_runs(self, valid_fsm, tmp_path):
-        cheap = Metered(10_000, extraction_data={"answer": "42"}, responses=REPLIES)
-        rig = self._run(valid_fsm, tmp_path, cheap)
-        stripped = strip_abort(
-            rig.library.get_definition(self.traces[0].digest).model_dump(  # type: ignore[union-attr]
-                exclude_defaults=True
-            )
-        )
-        assert stripped is not None
-
-        got = diagnose(self.traces * 3, FSMDefinition(**stripped), SynthesisPolicy())
-
-        assert [d.code for d in got] == ["not-procedure-fault"]
 
 
 class TestTheOutageIsAPositionTakenAtThePush:
     """The outage is decided from a position taken when the child is pushed, never from a
     before and after of ``usage().errors`` (D-015 of plan 5a6a1f80)."""
 
-    def _run(
-        self, valid_fsm: Any, cheap: Any, tmp_path: Any, *, log: bool, sink: Any = None
-    ) -> Rig:
+    def _run(self, valid_fsm: Any, cheap: Any, tmp_path: Any, *, log: bool) -> Rig:
         opened = EventLog(tmp_path / "events") if log else None
         rig = make_rig(
             valid_fsm,
             cheap=cheap,
             policy=SynthesisPolicy(max_turns=3),
-            sink=sink,
             event_log=opened,
         )
         try:
@@ -422,17 +378,22 @@ class TestTheOutageIsAPositionTakenAtThePush:
         self, valid_fsm, tmp_path, log
     ):
         cheap = _Ledgered(2, extraction_data={}, responses=REPLIES)
-        seen: list[str] = []
         harvested: list[int] = []
+        calls = 0
+        extract = cheap.extract_field
 
-        def sink(event: str, fields: dict[str, Any]) -> None:
-            seen.append(event)
-            if event == "stepped" and seen.count("stepped") == 2:
-                harvested.append(
-                    cheap.reset_usage().errors
-                )  # another reader starts again
+        def counting(request: Any) -> Any:
+            nonlocal calls
+            try:
+                return extract(request)
+            finally:
+                calls += 1
+                if calls == 4:  # the second child step: another reader starts again
+                    harvested.append(cheap.reset_usage().errors)
 
-        rig = self._run(valid_fsm, cheap, tmp_path, log=log, sink=sink)
+        cheap.extract_field = counting  # type: ignore[method-assign]
+
+        rig = self._run(valid_fsm, cheap, tmp_path, log=log)
 
         assert (harvested, cheap.usage().errors) == (
             [2],
@@ -502,7 +463,6 @@ class TestReturnKeys:
             "version": None,
             "reason": "return_keys_missing",
         }
-        assert rig.events[-1][1]["status"] == "failed"
         assert rig.state == "apology"
 
 
@@ -552,8 +512,7 @@ class TestFailuresAreFixedReasons:
             "version": None,
             "reason": reason,
         }
-        assert SECRET not in repr(rig.data) and SECRET not in repr(rig.events)
-        assert rig.names == ["failed"]
+        assert SECRET not in repr(rig.data)
 
     @pytest.mark.parametrize(
         "error", [TimeoutError(SECRET), IndexError(SECRET), RuntimeError(SECRET)]
@@ -585,8 +544,8 @@ class TestFailuresAreFixedReasons:
             "version": None,
             "reason": "unexpected_error",
         }
-        assert rig.names == ["failed"] and calls == [1]
-        assert SECRET not in repr(rig.data) and SECRET not in repr(rig.events)
+        assert calls == [1]
+        assert SECRET not in repr(rig.data)
         warnings = [m for m in seen if type(error).__name__ in m]
         assert len(warnings) == 1 and SECRET not in warnings[0]
 
@@ -601,7 +560,6 @@ class TestFailuresAreFixedReasons:
 
         assert (rig.state, rig.depth) == ("apology", 1)
         assert len(rig.strong.requests) == 1
-        assert rig.names == ["failed"]
 
     def test_a_failed_pre_push_check_is_a_final_failure(self, valid_fsm, monkeypatch):
         rig = make_rig(valid_fsm)
@@ -615,7 +573,6 @@ class TestFailuresAreFixedReasons:
         assert (rig.state, rig.depth) == ("apology", 1)
         assert rig.result["reason"] == "unexpected_error"
         assert rig.result["procedure_id"] == rig.digest
-        assert rig.names == ["obtained", "failed"]
 
     def test_a_real_provider_outage(self, valid_fsm):
         rig = make_rig(valid_fsm, replies=[LLMResponseError(SECRET)])
@@ -637,7 +594,7 @@ class TestFailuresAreFixedReasons:
         rig = make_rig(valid_fsm, context={"unrelated": 1})
         rig.run(10)
         assert rig.result["reason"] == "inputs_missing"
-        assert rig.strong.requests == [] and rig.names == ["failed"]
+        assert rig.strong.requests == []
 
     def test_a_procedure_below_the_minimum_lifecycle_is_refused(
         self, valid_fsm, tmp_path
@@ -646,7 +603,6 @@ class TestFailuresAreFixedReasons:
         rig.run(10)
         assert rig.result["reason"] == "lifecycle_too_low"
         assert rig.result["procedure_id"] == rig.digest
-        assert rig.names == ["obtained", "failed"]
         assert rig.library is not None
         assert rig.library.get_record(rig.digest).stats["runs"] == 0
 
@@ -668,7 +624,6 @@ class TestFailuresAreFixedReasons:
             "version": None,
             "reason": "lifecycle_too_low",
         }
-        assert rig.names == ["failed"]
 
     @pytest.mark.parametrize(
         ("gates", "require", "reason"),
@@ -749,7 +704,6 @@ class TestFailuresAreFixedReasons:
 
         assert rig.result["reason"] == "completion_unsupported"
         assert (rig.state, rig.depth) == ("apology", 1)
-        assert rig.names == ["obtained", "failed"]
 
     @pytest.mark.parametrize(
         "tamper",
@@ -788,7 +742,6 @@ class TestFailuresAreFixedReasons:
 
         assert rig.result["reason"] == "library_error"
         assert (rig.state, rig.depth) == ("apology", 1)
-        assert rig.names == ["obtained", "failed"]
 
 
 class TestNesting:
@@ -823,18 +776,6 @@ class TestNesting:
 
         # level 1 obtains and nests level 2; level 2's own synthesize state is
         # refused before any obtain (no strong call), its run settles, both pop
-        assert [f["reason"] for n, f in rig.events if n == "failed"] == [
-            "depth_refused"
-        ]
-        assert rig.names == [
-            "obtained",
-            "pushed",
-            "obtained",
-            "pushed",
-            "failed",
-            "popped",
-            "popped",
-        ]
         assert (rig.state, rig.depth) == ("booked", 1)
         assert rig.result["status"] == "ok"
 
@@ -854,101 +795,8 @@ class TestNesting:
         reply = rig.converse("hello")
 
         assert reply == "Booked!"  # the final reply is not lost
-        assert rig.names[-3:] == ["failed", "popped", "popped"]
         assert (rig.state, rig.depth) == ("booked", 1)
         assert rig.result["status"] == "ok"
-
-
-class TestTraceSink:
-    def test_fields_are_small_plain_values(self, valid_fsm):
-        rig = make_rig(valid_fsm)
-        rig.run(20)
-        for _, fields in rig.events:
-            assert all(
-                isinstance(v, (str, int, float, type(None))) for v in fields.values()
-            ), fields
-
-    def test_a_raising_sink_is_swallowed_with_one_warning_per_event(self, valid_fsm):
-        seen: list[str] = []
-        sent: list[str] = []
-
-        def sink(event: str, fields: dict[str, Any]) -> None:
-            sent.append(event)
-            raise RuntimeError(SECRET)
-
-        rig = make_rig(valid_fsm, sink=sink)
-        logger.enable("fsm_llm")
-        handler = logger.add(lambda m: seen.append(str(m)), level="WARNING")
-        try:
-            rig.run(20)
-        finally:
-            logger.remove(handler)
-            logger.disable("fsm_llm")
-
-        assert rig.state == "booked"
-        warnings = [m for m in seen if "trace_sink" in m]
-        # one warning per event sent: obtained, pushed and popped, plus a `stepped` per traced
-        # child turn (the executor traces the last turn of a run too, the runner's run mode did
-        # not: D-038 (7), so the count of events is not pinned, the rule is)
-        assert {"obtained", "pushed", "popped"} <= set(sent)
-        assert len(warnings) == len(sent) and not any(SECRET in m for m in warnings)
-        assert all(any(f"on {name!r}" in m for m in warnings) for name in set(sent))
-
-
-class TestObtainedEvent:
-    def _obtained(self, rig: Rig) -> dict[str, Any]:
-        rig.run(20)
-        return next(f for name, f in rig.events if name == "obtained")
-
-    def test_it_carries_round_codes_seconds_and_token_counts(
-        self, valid_fsm, monkeypatch
-    ):
-        rig = make_rig(valid_fsm)
-        procedure = dataclasses.replace(
-            make_procedure(valid_fsm),
-            rounds=(("G5", "G4"), ("G6b",)),
-            seconds=1.25,
-            usage=LLMUsage(calls=3, prompt_tokens=40, completion_tokens=9),
-        )
-        serve_procedure(rig, monkeypatch, procedure)
-        fields = self._obtained(rig)
-        assert fields["rounds"] == "G5,G4;G6b" and fields["seconds"] == 1.25
-        assert (fields["calls"], fields["prompt_tokens"]) == (3, 40)
-        assert fields["completion_tokens"] == 9
-
-    def test_a_first_pass_compile_has_empty_rounds_and_zero_usage(self, valid_fsm):
-        rig = make_rig(valid_fsm)
-        rig.strong.usage = None  # a strong model that keeps no meter reports zeros
-        fields = self._obtained(rig)
-        assert fields["rounds"] == "" and fields["calls"] == 0
-        assert isinstance(fields["seconds"], float) and fields["seconds"] >= 0
-
-    def test_two_repair_rounds_arrive_as_codes_only(self, valid_fsm):
-        bad = copy.deepcopy(valid_fsm)
-        bad["persona"] = SECRET
-        bad["states"]["ask"]["transitions"][0]["priority"] = 0
-        rig = make_rig(
-            valid_fsm, replies=[SECRET, json.dumps(bad), json.dumps(valid_fsm)]
-        )
-        fields = self._obtained(rig)
-        assert (
-            fields["rounds"].count(";") == 1
-            and "reply-not-json-object" in fields["rounds"]
-        )
-        assert SECRET not in repr(fields)
-
-    def test_a_library_hit_is_source_library_with_empty_rounds(
-        self, valid_fsm, tmp_path
-    ):
-        first = make_rig(valid_fsm, tmp_path)
-        first.run(20)
-        fields = self._obtained(make_rig(valid_fsm, tmp_path, replies=[]))
-        assert (fields["source"], fields["rounds"], fields["calls"]) == (
-            "library",
-            "",
-            0,
-        )
-        assert 0 <= fields["seconds"] < 5.0
 
 
 class TestNoForeignInterface:
@@ -976,7 +824,6 @@ class TestNoForeignInterface:
         assert foreign_calls == []
         assert rig.result["status"] == "failed"
         assert (rig.state, rig.depth) == ("apology", 1)
-        assert rig.names == ["failed"]
 
     def test_a_stored_legacy_procedure_with_a_model_is_refused_at_push(
         self, valid_fsm, monkeypatch, foreign_calls
@@ -996,163 +843,3 @@ class TestNoForeignInterface:
         assert foreign_calls == []
         assert rig.result["reason"] == "library_error"
         assert (rig.state, rig.depth) == ("apology", 1)
-        assert rig.names == ["obtained", "failed"]
-
-
-class TestTraceEvents:
-    """The events a ``TraceRecorder`` reads: the conversation on every one, a
-    ``stepped`` event per counted child step, the stuck state and live outcome
-    at an abort, the error class and round codes at a failure. Names, type
-    names, state ids, counts and codes only (D-038, D-044)."""
-
-    def test_a_canary_never_reaches_an_event_of_an_ok_run(self, valid_fsm):
-        rig = make_rig(
-            valid_fsm,
-            extraction={"answer": CANARIES[0]},
-            context={**CONTEXT, "topic": CANARIES[0]},
-        )
-        rig.cheap.responses["ask"] = CANARIES[2]
-
-        rig.converse("hello")
-        rig.converse(CANARIES[1])
-
-        assert rig.result["status"] == "ok" and rig.data["answer"] == CANARIES[0]
-        assert len(rig.steps) == 1  # the scan below is not vacuous
-        blob = json.dumps(rig.stream)
-        assert not [c for c in CANARIES if c in blob]
-
-    def test_a_canary_never_reaches_an_event_of_an_aborted_run(self, valid_fsm):
-        rig = make_rig(
-            valid_fsm,
-            extraction={},
-            policy=SynthesisPolicy(max_turns=2),
-            context={**CONTEXT, "topic": CANARIES[0]},
-        )
-        rig.cheap.responses["ask"] = CANARIES[2]
-
-        for text in ("hello", CANARIES[1], CANARIES[1]):
-            rig.converse(text)
-
-        assert "aborted" in rig.names and len(rig.steps) == 2
-        assert not [c for c in CANARIES if c in json.dumps(rig.stream)]
-
-    @pytest.mark.parametrize(
-        ("error", "name", "rounds"),
-        [
-            (RuntimeError(CANARIES[2]), "RuntimeError", None),
-            (TimeoutError(CANARIES[2]), "TimeoutError", None),
-            (ValueError(CANARIES[2]), "ValueError", None),
-            (LibraryError(CANARIES[2]), "LibraryError", ""),
-            (SynthesisError(CANARIES[2]), "SynthesisError", ""),
-            (
-                SynthesisError(CANARIES[2], {"rounds": [("a-b", "c"), ("d",)]}),
-                "SynthesisError",
-                "a-b,c;d",
-            ),
-            (
-                SynthesisError("x", {"rounds": [("z" * 90,)] * 12}),
-                "SynthesisError",
-                ";".join(["z" * 90] * 12)[:200],
-            ),
-        ],
-    )
-    def test_a_failure_carries_the_error_class_and_only_codes(
-        self, valid_fsm, monkeypatch, error, name, rounds
-    ):
-        rig = make_rig(valid_fsm)
-
-        def refuse(*args: Any, **kwargs: Any) -> Any:
-            raise error
-
-        monkeypatch.setattr(rig.synth, "obtain", refuse)
-        rig.run(10)
-
-        (failed,) = [f for n, f in rig.events if n == "failed"]
-        assert failed["error"] == name and failed["rounds"] == rounds
-        assert failed["conv"] == rig.conv
-        assert CANARIES[2] not in json.dumps(rig.stream)
-
-    def test_a_real_compile_that_never_passes_reports_its_round_codes(self, valid_fsm):
-        rig = make_rig(valid_fsm, replies=[CANARIES[2]] * 8)
-
-        rig.run(10)
-
-        (failed,) = [f for n, f in rig.events if n == "failed"]
-        assert (
-            failed["error"] == "SynthesisError" and failed["reason"] == "compile_failed"
-        )
-        rounds = failed["rounds"].split(";")
-        assert len(rounds) == len(rig.strong.requests) > 1
-        assert all(rounds) and len(set(rounds)) == 1
-        assert CANARIES[2] not in json.dumps(rig.stream)
-
-    def test_a_failure_without_an_exception_has_no_error(self, valid_fsm):
-        rig = make_rig(valid_fsm, context={"unrelated": 1})
-        rig.run(10)
-        (failed,) = [f for n, f in rig.events if n == "failed"]
-        assert failed["reason"] == "inputs_missing"
-        assert failed["error"] is None and failed["rounds"] is None
-
-    def test_two_conversations_on_one_executor_give_separable_streams(self, valid_fsm):
-        rig = make_rig(valid_fsm, replies=[json.dumps(valid_fsm)] * 2)
-        other, _ = rig.api.start_conversation(CONTEXT)
-
-        rig.converse("hello")
-        rig.converse("hello", other)
-        rig.converse("forty-two", other)
-        rig.converse("forty-two")
-
-        assert all("conv" in f for _, f in rig.stream)
-        for conv in (rig.conv, other):
-            mine = [(n, f) for n, f in rig.stream if f["conv"] == conv]
-            # the first turn is the parent's own; the second is the child's
-            assert [n for n, _ in mine] == ["obtained", "pushed", "stepped", "popped"]
-            assert [f["step"] for n, f in mine if n == "stepped"] == [1]
-            assert len({f["digest"] for _, f in mine}) == 1
-        assert {f["conv"] for _, f in rig.stream} == {rig.conv, other}
-
-    def test_every_event_kind_carries_conv(self, valid_fsm, monkeypatch):
-        ok = make_rig(valid_fsm)
-        ok.run(20)
-        aborted = make_rig(
-            valid_fsm, extraction={}, policy=SynthesisPolicy(max_turns=2)
-        )
-        aborted.run(20)
-        failed = make_rig(valid_fsm, context={"unrelated": 1})
-        failed.run(20)
-        seen = {n for r in (ok, aborted, failed) for n, _ in r.stream}
-        assert seen == {"obtained", "pushed", "stepped", "aborted", "popped", "failed"}
-        for rig in (ok, aborted, failed):
-            assert all(f["conv"] == rig.conv for _, f in rig.stream)
-
-    @pytest.mark.parametrize("mode", ["run", "converse"])
-    def test_stepped_fires_once_per_counted_step_in_both_modes(self, valid_fsm, mode):
-        rig = make_rig(valid_fsm, extraction={}, policy=SynthesisPolicy(max_turns=3))
-
-        if mode == "run":
-            rig.run(30)
-        else:
-            for text in ("a", "b", "c", "d"):
-                rig.converse(text)
-
-        names = [n for n, _ in rig.stream]
-        assert names.count("aborted") == 1
-        # the abort comes right after the max_turns-th counted step, no later
-        before = [n for n, _ in rig.stream[: names.index("aborted")]]
-        assert before.count("stepped") == 3
-        assert [f["step"] for f in rig.steps] == [1, 2, 3]
-        for f in rig.steps:
-            assert f["state"] == "ask" and f["keys"] == "topic" and f["kinds"] == ""
-            assert f["digest"] == rig.digest
-
-    def test_stepped_names_declared_keys_and_gate_read_types(self, valid_fsm):
-        rig = make_rig(valid_fsm, extraction={"answer": "42", "stray": "q"})
-
-        rig.converse("hello")
-        rig.converse("forty-two")
-
-        last = rig.steps[-1]
-        assert last["state"] == "done"
-        assert last["keys"] == "answer,topic"  # the input and the return key
-        assert last["kinds"] == "answer:str"  # only what a gate reads
-        assert "stray" not in json.dumps(rig.stream)

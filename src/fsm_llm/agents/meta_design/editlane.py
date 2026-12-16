@@ -1,16 +1,17 @@
-"""``EditLane``: change a saved FSM by a closed list of operations the model writes.
+"""``EditLane``: change a saved FSM, workflow or agent by a closed list of operations the model writes.
 
-``MetaBuilderAgent.refine`` rewrites a whole spec, which for an FSM is slower and lets the model
-touch what it was not asked to touch. The lane asks for operations only (``ops.py``), code applies
-them to the decompiled spec, and the result is judged exactly as a build is: the real assembly
-compiles the spec and ``check_fsm`` judges the document, through the build judge of
+The lane asks for operations only (``ops.py``, and ``ops_documents.py`` for a workflow or agent),
+so the model never rewrites a whole spec and cannot touch what it was not asked to touch. Code
+applies them to the decompiled spec, and the result is judged exactly as a build is: the real
+assembly compiles the spec and ``check_fsm`` (an FSM) or the check of the compiled document (a
+workflow or agent) judges it, through the build judge of
 ``MetaBuilderAgent`` (``HandlersMixin._judge_build_reply``, no copy of it). A refused list or a
 failed check gets at most ``max_rounds`` repair rounds, each re-sending the SAME edit prompt with
 the model's last reply and the ``repair_message`` of the findings. The loop contract is that of
 ``MetaBuilderAgent._build_loop`` (rounds and seconds decided BEFORE each call, a warning-only build
 takes a round while one is open, a round that ends worse than an earlier valid build leaves that
 build, an outage keeps the last result), with one model call per round and no meta FSM or
-conversation. Workflow and agent edits stay with ``MetaBuilderAgent.refine``.
+conversation.
 
 Interface contract
 ------------------
@@ -23,14 +24,15 @@ Interface contract
   ``roles`` is the operator's names-only ``RoleFacts``: with it every ``check_fsm(catalog=)`` of
   the lane gets the facts and the model is also offered the four role ops of ``ops_roles.py``; with
   ``None`` the request is byte for byte the six-op one.
-``edit(spec, change, *, kind="fsm", max_rounds=..., max_seconds=..., registry=None, requirement="")
+``edit(spec, change, *, kind="fsm", max_rounds=..., max_seconds=..., registry=None, only=(), requirement="")
 -> EditResult``
-  ``spec`` is a compact FSM spec (``decompile(...).spec`` of an ``editable`` document); it is never
+  ``spec`` is a compact spec of ``kind`` (``decompile(...).spec`` of an ``editable`` document); it is never
   changed. ``change`` is the user's words (untrusted: one line, ``[ ] < >`` defanged, capped at
-  ``MetaDefaults.REFINE_CHANGE_CHARS``). ``requirement`` is the optional original request (same
-  treatment). ``registry`` is accepted so the call shape matches the other kinds and is not read.
-  Never raises for what a model writes. ``ValueError`` for a programmer error: a ``kind`` other
-  than ``fsm`` or a ``spec`` that is not a compact FSM spec.
+  ``MetaDefaults.EDIT_CHANGE_CHARS``). ``requirement`` is the optional original request (same
+  treatment). ``registry`` (``None``: the built-ins) and ``only`` give the executables a workflow
+  step may run or the patterns an agent may extend; an FSM reads neither. Never raises for what a
+  model writes. ``ValueError`` for a programmer error: a ``kind`` other than ``fsm``, ``workflow``
+  or ``agent`` or a ``spec`` that is not a compact spec of it.
 ``EditResult``
   frozen. ``outcome`` (``EditOutcome``): ``applied`` (``artifact`` is the compiled document,
   ``spec`` the new spec), ``unchanged`` (the ops changed nothing, or nothing the assembly keeps: no
@@ -62,7 +64,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any, NamedTuple
@@ -71,15 +73,24 @@ from fsm_llm.agents.constants import MetaBuildOutcome, MetaContextKeys, MetaDefa
 from fsm_llm.agents.meta_builder.assembly import AssemblyMixin
 from fsm_llm.agents.meta_builder.handlers import HandlersMixin
 from fsm_llm.agents.meta_builder.runs import RunMixin
+from fsm_llm.agents.meta_builders.executables import (
+    Target,
+    agent_bases,
+    bases_lookup,
+    default_registry,
+    workflow_targets,
+)
 from fsm_llm.agents.meta_prompts import repair_message
 from fsm_llm.core.definitions import CompletionRequest, LLMResponseError
 from fsm_llm.core.verify.check import CheckFinding, CheckReport, check_fsm
 from fsm_llm.core.verify.roles import RoleFacts
+from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import LLMInterface
 
-from .checks import plain
+from .checks import KINDS, plain
 from .decompile import spec_text
 from .ops import RESPONSE_FORMAT, apply_ops, edit_prompt, parse_reply
+from .ops_documents import response_format as document_response_format
 from .ops_roles import response_format as role_response_format
 from .session_surface import canon
 
@@ -111,6 +122,11 @@ _REPAIR_ENDING = (
     "whole corrected list of operations, every operation the change needs and not only the "
     "ones the lines name, as one JSON object with note and ops."
 )
+
+
+def _noun(kind: str) -> str:
+    """What an edit message calls the draft of ``kind``."""
+    return "FSM" if kind == "fsm" else kind
 
 
 class EditOutcome(str, Enum):
@@ -241,12 +257,25 @@ def _lines(items: Any) -> tuple[str, ...]:
     )
 
 
-def _failed(kind: str, errors: list[str]) -> dict[str, Any]:
+class _Scope(NamedTuple):
+    """What one edit is judged against: the ``kind`` of the draft and, for a workflow or an agent,
+    the executables its steps may run or the patterns it may extend (``targets``) and the
+    envelopes of those patterns (``lookup``)."""
+
+    kind: str
+    targets: tuple[Target, ...] = ()
+    lookup: Callable[[], Callable[[str], Any]] | None = None
+
+
+_FSM_SCOPE = _Scope("fsm")
+
+
+def _failed(outcome: str, errors: list[str], kind: str) -> dict[str, Any]:
     """The judge's dict shape for a reply that never reached the judge."""
     return {
-        _K.BUILD_OUTCOME: kind,
+        _K.BUILD_OUTCOME: outcome,
         _K.VALIDATION_ERRORS: errors,
-        _K.ARTIFACT_TYPE: "fsm",
+        _K.ARTIFACT_TYPE: kind,
     }
 
 
@@ -270,40 +299,54 @@ class EditLane:
         self._temperature = temperature
         self._max_tokens = max_tokens
         self._clock = clock
+        self._builtins: ExecutableRegistry | None = None
 
     # ------------------------------------------------------------------ one reply
 
     @staticmethod
     def _judge(
-        spec: dict[str, Any], repair_open: bool, roles: RoleFacts | None = None
+        spec: dict[str, Any],
+        repair_open: bool,
+        roles: RoleFacts | None = None,
+        scope: _Scope = _FSM_SCOPE,
     ) -> dict[str, Any]:
-        """The build judge on ``spec`` as a reply text: assembly, then ``check_fsm``."""
+        """The build judge on ``spec`` as a reply text: assembly, then ``check_fsm`` (an FSM) or
+        the check of the compiled document (a workflow or agent)."""
         context = {
             _K.BUILD_REPLY: {
                 "kind": "final",
                 "text": json.dumps(spec, ensure_ascii=False),
                 "calls": [],
             },
-            _K.ARTIFACT_TYPE: "fsm",
+            _K.ARTIFACT_TYPE: scope.kind,
             _K.REPAIR_OPEN: repair_open,
         }
-        data = _BuildJudge._judge_build_reply(context, roles=roles)
+        data = _BuildJudge._judge_build_reply(
+            context, lambda _: scope.targets, scope.lookup, roles
+        )
         # the judge does not write the type, and ``_BuildJudge._repair_text`` reads it
-        data[_K.ARTIFACT_TYPE] = "fsm"
+        data[_K.ARTIFACT_TYPE] = scope.kind
         return data
 
     @classmethod
     def _baseline(
-        cls, spec: dict[str, Any], roles: RoleFacts | None = None
+        cls,
+        spec: dict[str, Any],
+        roles: RoleFacts | None = None,
+        scope: _Scope = _FSM_SCOPE,
     ) -> _Baseline:
         """The findings and the error texts of the document compiled from ``spec``: what the
         input already had (empty when it does not assemble)."""
-        data = cls._judge(spec, False, roles)
+        data = cls._judge(spec, False, roles, scope)
         artifact = data.get(_K.ARTIFACT)
         if not isinstance(artifact, dict):
             return _Baseline(frozenset(), ())
-        keys = frozenset(
-            finding_key(f) for f in check_fsm(artifact, catalog=roles).findings
+        keys = (
+            frozenset(
+                finding_key(f) for f in check_fsm(artifact, catalog=roles).findings
+            )
+            if scope.kind == "fsm"
+            else frozenset()
         )
         errors = tuple(str(e) for e in data.get(_K.VALIDATION_ERRORS) or ())
         return _Baseline(keys, errors, canon(artifact))
@@ -328,6 +371,7 @@ class EditLane:
         truncated: bool,
         repair_open: bool,
         baseline: Callable[[], _Baseline],
+        scope: _Scope,
     ) -> _Round:
         """Parse, apply and judge one reply text over ``base``."""
         note, ops, error = parse_reply(text)
@@ -337,15 +381,15 @@ class EditLane:
                 error += "; it was cut off at the token limit, so answer with fewer operations"
             return _Round(
                 _REFUSED,
-                _failed(MetaBuildOutcome.MALFORMED, [error]),
+                _failed(MetaBuildOutcome.MALFORMED, [error], scope.kind),
                 None,
                 note,
                 0,
                 text,
             )
-        applied = apply_ops(base, ops, self._roles)
+        applied = apply_ops(base, ops, self._roles, scope.kind)
         if applied.errors:
-            data = _failed(MetaBuildOutcome.INVALID, list(applied.errors))
+            data = _failed(MetaBuildOutcome.INVALID, list(applied.errors), scope.kind)
             return _Round(_REFUSED, data, None, note, 0, text)
         if applied.spec == base:
             return _Round(
@@ -359,16 +403,17 @@ class EditLane:
                 ops_listed=len(ops),
             )
         shown = len(spec_text(applied.spec))
-        if shown > MetaDefaults.REFINE_ARTIFACT_CHARS:
+        if shown > MetaDefaults.EDIT_ARTIFACT_CHARS:
             data = _failed(
                 MetaBuildOutcome.INVALID,
                 [
-                    f"the edited FSM would be {shown} characters; at most "
-                    f"{MetaDefaults.REFINE_ARTIFACT_CHARS} can be edited again: make it smaller"
+                    f"the edited {_noun(scope.kind)} would be {shown} characters; at most "
+                    f"{MetaDefaults.EDIT_ARTIFACT_CHARS} can be edited again: make it smaller"
                 ],
+                scope.kind,
             )
             return _Round(_REFUSED, data, None, note, 0, text)
-        data = self._judge(applied.spec, repair_open, self._roles)
+        data = self._judge(applied.spec, repair_open, self._roles, scope)
         compiled = data.get(_K.ARTIFACT)
         if isinstance(compiled, dict) and canon(compiled) == baseline().document:
             # Plan fbd481b2 step 9.1 (pass 4, concern 2): ops that change the spec and not the
@@ -404,7 +449,7 @@ class EditLane:
                 inherited = tuple(errors)
                 kind = MetaBuildOutcome.VALID
                 data = {**data, _K.BUILD_OUTCOME: kind}
-                if repair_open:
+                if repair_open and scope.kind == "fsm":
                     fresh = self._introduced(data[_K.ARTIFACT], old.keys, self._roles)
                     if fresh is not None:
                         kind = MetaBuildOutcome.REPAIR
@@ -440,37 +485,43 @@ class EditLane:
         kind: str = "fsm",
         max_rounds: int = MetaDefaults.MAX_REPAIR_ROUNDS,
         max_seconds: float = MetaDefaults.MAX_REPAIR_SECONDS,
-        registry: Any = None,
+        registry: ExecutableRegistry | None = None,
+        only: Iterable[str] = (),
         requirement: str = "",
     ) -> EditResult:
         """Change ``spec`` as ``change`` asks; see the module contract."""
-        if kind != "fsm":
-            raise ValueError(
-                f"the op lane edits an FSM; a {kind!r} edit is a MetaBuilderAgent.refine"
-            )
-        apply_ops(
-            spec, [], self._roles
-        )  # a spec that is not a compact FSM spec raises ValueError here
+        if kind not in KINDS:
+            raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
+        # a spec that is not a compact spec of ``kind`` raises ValueError here
+        apply_ops(spec, [], self._roles, kind)
+        scope = self._scope(kind, registry, only)
         started = self._clock()
 
         def early(why: str) -> EditResult:
             return self._result(EditOutcome.REFUSED, None, 0, (why,), 0, started)
 
-        wanted = plain(change, MetaDefaults.REFINE_CHANGE_CHARS)
+        wanted = plain(change, MetaDefaults.EDIT_CHANGE_CHARS)
         if not wanted.strip():
             return early("the change request is empty")
         shown = spec_text(spec)
-        if len(shown) > MetaDefaults.REFINE_ARTIFACT_CHARS:
+        if len(shown) > MetaDefaults.EDIT_ARTIFACT_CHARS:
             return early(
-                f"the FSM is {len(shown)} characters and an edit shows at most "
-                f"{MetaDefaults.REFINE_ARTIFACT_CHARS}"
+                f"the {_noun(kind)} is {len(shown)} characters and an edit shows at most "
+                f"{MetaDefaults.EDIT_ARTIFACT_CHARS}"
             )
-        prompt = edit_prompt(shown, change, requirement, self._roles)
+        prompt = edit_prompt(
+            shown, change, requirement, self._roles, kind, scope.targets
+        )
+        fmt = (
+            self._format
+            if kind == "fsm"
+            else document_response_format(kind, scope.targets)
+        )
         memo: list[_Baseline] = []
 
         def baseline() -> _Baseline:
             if not memo:
-                memo.append(self._baseline(spec, self._roles))
+                memo.append(self._baseline(spec, self._roles, scope))
             return memo[0]
 
         history: list[dict[str, str]] = []
@@ -490,7 +541,7 @@ class EditLane:
                 reply = self._llm.complete(
                     CompletionRequest(
                         messages=[{"role": "user", "content": prompt}, *history],
-                        response_format=self._format,
+                        response_format=fmt,
                         temperature=self._temperature,
                         max_tokens=self._max_tokens,
                     )
@@ -511,7 +562,7 @@ class EditLane:
             text = reply.text or ""
             if self._on_stage is not None:
                 self._on_stage("judge", rounds, max_rounds)
-            current = self._round(spec, text, reply.truncated, more, baseline)
+            current = self._round(spec, text, reply.truncated, more, baseline, scope)
             if current.kind == MetaBuildOutcome.REPAIR:
                 best = current
             if not more or current.kind in (MetaBuildOutcome.VALID, _UNCHANGED):
@@ -544,6 +595,23 @@ class EditLane:
             # list after a refusal stays unchanged: the model says nothing is needed.
             current = replace(previous, already=current.already)
         return self._finish(current, len(history) // 2, started)
+
+    def _scope(
+        self, kind: str, registry: ExecutableRegistry | None, only: Iterable[str]
+    ) -> _Scope:
+        """What an edit of ``kind`` is judged against: the targets and bases of ``registry`` (the
+        built-ins when ``None``); nothing for an FSM."""
+        if kind == "fsm":
+            return _Scope(kind)
+        if registry is None:
+            self._builtins = self._builtins or default_registry()
+            registry = self._builtins
+        targets = (
+            workflow_targets(registry, only)
+            if kind == "workflow"
+            else agent_bases(registry)
+        )
+        return _Scope(kind, targets, lambda: bases_lookup(registry))
 
     def _finish(self, final: _Round, rounds: int, started: float) -> EditResult:
         """The ``EditResult`` of the round that stands."""

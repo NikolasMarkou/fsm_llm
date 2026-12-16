@@ -3,7 +3,7 @@
   "schema_version": "2.0",
   "id": "evaluator_optimizer",
   "name": "evaluator_optimizer",
-  "description": "Evaluator-Optimizer agent: generate, run an external evaluation function, refine on its feedback until it passes or the refinement cap is reached",
+  "description": "Evaluator-Optimizer agent: generate, run an external evaluation tool, refine on its feedback until it passes or the refinement cap is reached",
   "contract": {
     "inputs": [
       "task"
@@ -13,7 +13,7 @@
   "requires": {
     "tools": "none",
     "callables": [
-      "evaluation_fn"
+      "tools"
     ]
   },
   "capabilities": [],
@@ -118,7 +118,11 @@
             }
           },
           "call": {
-            "target": "evaluation_fn",
+            "target": {
+              "$": {
+                "var": "options.evaluator"
+              }
+            },
             "inputs": {
               "output": {
                 "var": [
@@ -666,12 +670,16 @@
           "minimum": 0,
           "description": "Refinement cap: a failing verdict is passed by force once this many refinements were made"
         },
+        "evaluator": {
+          "type": "string",
+          "description": "The name of the tool of the agent's registry that judges the output (see agents.host_tools)"
+        },
         "evaluation_context_keys": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Context keys handed to evaluation_fn beside the task (public, not secret-looking names)"
+          "description": "Context keys handed to the evaluator tool beside the task (public, not secret-looking names)"
         },
         "max_iterations": {
           "type": "integer",
@@ -689,6 +697,7 @@
     },
     "options": {
       "max_refinements": 3,
+      "evaluator": "evaluator",
       "evaluation_context_keys": [],
       "max_iterations": 10,
       "context_keys": []

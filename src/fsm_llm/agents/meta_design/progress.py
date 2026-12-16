@@ -12,16 +12,15 @@ Interface contract
   the closed vocabulary: ``collect`` (the requirement chat before a build), ``build`` (the model
   writes the first spec of a build, or a workflow or agent change), ``edit`` (the op list of an
   FSM change), ``repair`` (a repair round), ``judge`` (the checker reads a result), ``run`` (a
-  try), ``write`` (the scenario writer of an auto try), ``ask`` and ``ideas``.
+  try).
 ``Progress(clock=time.monotonic)``
-  ``call(stage, *, k=None, n=None, word="round")`` is a context manager that opens one CALL at its
+  ``call(stage, *, k=None, n=None)`` is a context manager that opens one CALL at its
   first stage: a nested ``call`` joins the outer one, and the holder is empty again when the
-  outermost one ends, by any exit. ``stage(stage, *, k=None, n=None, word="round")`` moves the open
+  outermost one ends, by any exit. ``stage(stage, *, k=None, n=None)`` moves the open
   call to another stage and does nothing when none is open (a late report of a worker that outlived
-  its call leaves nothing behind). ``k`` and ``n`` become the detail ``"<word> <k> of <n>"`` and
-  nothing else ever does: ``word`` is ``round`` or ``script``, ``k`` and ``n`` are whole numbers.
-  ``ValueError`` for a stage or word outside the vocabulary and for a ``k`` or ``n`` that is not a
-  whole number (a programmer error).
+  its call leaves nothing behind). ``k`` and ``n`` become the detail ``"round <k> of <n>"`` and
+  nothing else ever does: ``k`` and ``n`` are whole numbers. ``ValueError`` for a stage outside the
+  vocabulary and for a ``k`` or ``n`` that is not a whole number (a programmer error).
 ``current() -> dict | None``
   ``None`` with no call open, else ``{"stage", "detail", "seconds", "stage_seconds"}``: the stage,
   its detail (``""`` for none) and the seconds since the call opened and since the stage began, on
@@ -37,7 +36,7 @@ Interface contract
 
 # DECISION plan-2026-11-30T235344-030aea07/D-030
 # A stage is a word of ``STAGES`` and a detail built only from two whole numbers and the word
-# ``round`` or ``script``. It is NEVER a message of a model, a finding, an exception or any text
+# ``round``. It is NEVER a message of a model, a finding, an exception or any text
 # that came from a draft: the page and a terminal print it without further thought, and a
 # progress line that quoted model text would be a second output channel outside every defang rule.
 # The holder is read by a route and a CLI listener with no reference to the session, so it takes
@@ -62,11 +61,7 @@ STAGES = (
     "repair",
     "judge",
     "run",
-    "write",
-    "ask",
-    "ideas",
 )
-_WORDS = ("round", "script")
 # fixed words for a terminal (the page has its own table); never longer than a line
 LABELS = {
     "collect": "Collecting your requirements",
@@ -75,9 +70,6 @@ LABELS = {
     "repair": "Repairing the draft",
     "judge": "Checking the draft",
     "run": "Running the draft",
-    "write": "Writing user scripts",
-    "ask": "Reading the draft for your question",
-    "ideas": "Thinking of more ideas",
 }
 
 
@@ -87,14 +79,12 @@ def _whole(value: Any, name: str) -> int:
     return value
 
 
-def _detail(k: int | None, n: int | None, word: str) -> str:
-    if word not in _WORDS:
-        raise ValueError(f"word must be one of {_WORDS}, not {word!r}")
+def _detail(k: int | None, n: int | None) -> str:
     if k is None and n is None:
         return ""
     if k is None or n is None:
         raise ValueError("k and n are given together")
-    return f"{word} {_whole(k, 'k')} of {_whole(n, 'n')}"
+    return f"round {_whole(k, 'k')} of {_whole(n, 'n')}"
 
 
 class Progress:
@@ -121,11 +111,10 @@ class Progress:
         *,
         k: int | None = None,
         n: int | None = None,
-        word: str = "round",
     ) -> Iterator[None]:
         """Open a call at ``stage`` (or join the open one); empty again when the outermost ends."""
         self._check(stage)
-        detail = _detail(k, n, word)
+        detail = _detail(k, n)
         with self._lock:
             self._depth += 1
             first = self._depth == 1
@@ -135,7 +124,7 @@ class Progress:
         if first:
             self._tell(stage, detail)
         else:
-            self.stage(stage, k=k, n=n, word=word)
+            self.stage(stage, k=k, n=n)
         try:
             yield
         finally:
@@ -150,11 +139,10 @@ class Progress:
         *,
         k: int | None = None,
         n: int | None = None,
-        word: str = "round",
     ) -> None:
         """Move the open call to ``stage``; nothing when no call is open."""
         self._check(stage)
-        detail = _detail(k, n, word)
+        detail = _detail(k, n)
         with self._lock:
             if self._depth == 0 or (stage, detail) == (self._stage, self._detail):
                 return

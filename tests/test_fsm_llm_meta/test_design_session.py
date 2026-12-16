@@ -1,13 +1,13 @@
 """Tests for ``fsm_llm.agents.meta_design.session``: the design session core (plan 030aea07, step 10).
 
 A ``DesignSession`` wraps one ``MetaBuilderAgent``: collect before the first accepted build, one
-change per message after it (an FSM through the op lane, a workflow or agent through ``refine``),
+change per message after it (an FSM, a workflow or an agent through the op lane),
 versions with undo, redo and goto, and the commands that make no model call. The model is a
 ``ScriptedMetaLLM`` (no network). The rows hold the session from these sides:
 
 (a) collect and the first build become version 1;
 (b) FSM edits: build, edit, undo, redo, edit again with exact versions, artifacts and replies;
-(c) workflow and agent edits through ``refine``, the agent kept on the current version;
+(c) workflow and agent edits through the op lane, on the current version;
 (d) zero model calls for show, diff, check, undo, redo, goto, versions and snapshot (a counting
     double);
 (e) the no-change rule, and a refused, invalid or failed change leaving the draft as it was;
@@ -101,10 +101,13 @@ def _session(llm: ScriptedMetaLLM, **config: Any) -> DesignSession:
     return DesignSession(llm, config=MetaBuilderConfig(model="m", **config))
 
 
-def _built(llm: ScriptedMetaLLM, **config: Any) -> DesignSession:
-    """A session with version 1 built from the scripted first reply of ``llm``."""
+def _built(
+    llm: ScriptedMetaLLM, kind: str | None = None, **config: Any
+) -> DesignSession:
+    """A session of the artifact type ``kind`` (``fsm`` when none) with version 1 built from
+    the scripted first reply of ``llm``."""
     session = _session(llm, **config)
-    session.start(REQUEST)
+    session.start(REQUEST, artifact_type=kind)
     reply = session.send("build it")
     assert reply.kind is ReplyKind.BUILD and reply.version == 1
     return session
@@ -113,7 +116,7 @@ def _built(llm: ScriptedMetaLLM, **config: Any) -> DesignSession:
 def _fsm(*edits: Any, **config: Any) -> tuple[DesignSession, ScriptedMetaLLM]:
     """A built FSM session whose model will then answer ``edits`` in order (``config`` are
     ``MetaBuilderConfig`` fields)."""
-    llm = ScriptedMetaLLM(intents=["fsm"], builds=[_clean(), *edits])
+    llm = ScriptedMetaLLM(builds=[_clean(), *edits])
     return _built(llm, **config), llm
 
 
@@ -125,6 +128,12 @@ def _wf(*names: str) -> str:
     if "c" in names:
         steps.append(("c", "reasoning.creative", "a"))
     return workflow_reply(*steps)
+
+
+def _wf_edit(*names: str) -> str:
+    """The op reply that makes the steps of ``_wf(*names)`` the steps of the workflow."""
+    steps = json.loads(_wf(*names))["steps"]
+    return _ops({"op": "set_steps", "steps": steps})
 
 
 def _prompt(llm: ScriptedMetaLLM, index: int = -1) -> str:
@@ -144,7 +153,7 @@ def _numbers(session: DesignSession) -> list[int]:
 
 class TestCollectAndBuild:
     def test_before_a_build_a_turn_is_a_collect_reply_and_there_is_no_draft(self):
-        llm = ScriptedMetaLLM(intents=["fsm"])
+        llm = ScriptedMetaLLM()
         session = _session(llm)
         reply = session.start(REQUEST)
         assert isinstance(reply, DesignReply)
@@ -166,7 +175,7 @@ class TestCollectAndBuild:
         assert session.is_complete()
 
     def test_the_build_reply_is_the_agents_text(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_clean()])
+        llm = ScriptedMetaLLM(builds=[_clean()])
         session = _session(llm)
         session.start(REQUEST)
         reply = session.send("build it")
@@ -175,7 +184,7 @@ class TestCollectAndBuild:
         assert [r["number"] for r in reply.design["versions"]] == [1]
 
     def test_a_failed_build_keeps_collecting_and_makes_no_version(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_bad(), _clean()])
+        llm = ScriptedMetaLLM(builds=[_bad(), _clean()])
         session = _session(llm)
         session.start(REQUEST)
         first = session.send("build it")
@@ -185,7 +194,7 @@ class TestCollectAndBuild:
         assert second.kind is ReplyKind.BUILD and second.version == 1
 
     def test_a_build_kept_with_warnings_is_version_one_with_them(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow()])
+        llm = ScriptedMetaLLM(builds=[_hollow()])
         session = _built(llm)
         v = session.current
         assert v is not None and v.is_valid and v.warnings
@@ -196,8 +205,8 @@ class TestCollectAndBuild:
             ("workflow", _wf()),
             ("agent", agent_reply(task="Plan: {{request}}")),
         ):
-            llm = ScriptedMetaLLM(intents=[kind], builds=[reply])
-            session = _built(llm)
+            llm = ScriptedMetaLLM(builds=[reply])
+            session = _built(llm, kind)
             assert session.current is not None and session.current.kind == kind
 
     def test_send_before_start_and_a_second_start_raise_the_agents_error(self):
@@ -209,7 +218,7 @@ class TestCollectAndBuild:
             session.start("again")
 
     def test_commands_before_a_build_are_refused_in_plain_words(self):
-        llm = CountingLLM(intents=["fsm"])
+        llm = CountingLLM()
         session = _session(llm)
         session.start(REQUEST)
         calls = llm.calls
@@ -337,7 +346,7 @@ class TestFsmEdits:
         assert "Reply in ask" in _prompt(llm, 1)  # the decompiled spec was shown
 
     def test_a_document_the_builder_cannot_edit_is_refused_without_a_model_call(self):
-        llm = CountingLLM(intents=["fsm"], builds=[_clean()])
+        llm = CountingLLM(builds=[_clean()])
         session = _built(llm)
         v1 = session.current
         assert v1 is not None
@@ -357,7 +366,7 @@ class TestFsmEdits:
         assert session.current is not None and session.current.artifact == hand
 
     def test_an_empty_message_is_refused_with_no_model_call(self):
-        llm = CountingLLM(intents=["fsm"], builds=[_clean()])
+        llm = CountingLLM(builds=[_clean()])
         session = _built(llm)
         calls = llm.calls
         for message in ("", "   ", "\n\t"):
@@ -372,35 +381,39 @@ class TestFsmEdits:
 # --------------------------------------------------------------------------- (c) workflow and agent
 
 
-class TestRefinePaths:
-    def test_a_workflow_change_is_a_refine_and_a_new_version(self):
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[_wf(), _wf("b")])
-        session = _built(llm)
+class TestDocumentEdits:
+    def test_a_workflow_change_is_one_op_edit_and_a_new_version(self):
+        llm = ScriptedMetaLLM(builds=[_wf(), _wf_edit("b")])
+        session = _built(llm, "workflow")
         reply = session.send("add a critique step")
         assert reply.kind is ReplyKind.EDIT and reply.version == 2
         v = session.current
         assert v is not None and v.kind == "workflow" and v.source == "refine"
         assert "reasoning.critical" in json.dumps(v.artifact)
         assert v.change == "add a critique step"
-        assert _prompt(llm).startswith("<task>Revise the WORKFLOW below")
+        assert _prompt(llm).startswith("<task>Change the workflow below")
 
-    def test_an_agent_change_is_a_refine_and_a_new_version(self):
+    def test_an_agent_change_is_one_op_edit_and_a_new_version(self):
         llm = ScriptedMetaLLM(
-            intents=["agent"],
             builds=[
                 agent_reply(task="Plan: {{request}}"),
-                agent_reply(task="Plan carefully: {{request}}"),
+                _ops(
+                    {
+                        "op": "set_agent",
+                        "task_template": "Plan carefully: {{request}}",
+                    }
+                ),
             ],
         )
-        session = _built(llm)
+        session = _built(llm, "agent")
         reply = session.send("make the task more careful")
         assert reply.kind is ReplyKind.EDIT and reply.version == 2
         assert session.current is not None
         assert "Plan carefully" in json.dumps(session.current.artifact)
 
     def test_the_agent_is_kept_on_the_current_version_after_undo(self):
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[_wf(), _wf("b"), _wf("c")])
-        session = _built(llm)
+        llm = ScriptedMetaLLM(builds=[_wf(), _wf_edit("b"), _wf_edit("c")])
+        session = _built(llm, "workflow")
         session.send("add a critique step")
         session.undo()
         session.send("add a creative step instead")
@@ -418,9 +431,9 @@ class TestRefinePaths:
 
     def test_the_agent_is_kept_on_the_current_version_after_redo_and_goto(self):
         llm = ScriptedMetaLLM(
-            intents=["workflow"], builds=[_wf(), _wf("b"), _wf("b", "c"), _wf()]
+            builds=[_wf(), _wf_edit("b"), _wf_edit("b", "c"), _wf_edit()]
         )
-        session = _built(llm)
+        session = _built(llm, "workflow")
         session.send("add b")
         session.send("add c")
         session.goto(1)
@@ -433,15 +446,15 @@ class TestRefinePaths:
         assert "reasoning.critical" in current and "reasoning.creative" not in current
 
     def test_a_refine_that_changes_nothing_adds_no_version(self):
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[_wf(), _wf()])
-        session = _built(llm)
+        llm = ScriptedMetaLLM(builds=[_wf(), _wf_edit()])
+        session = _built(llm, "workflow")
         reply = session.send("do whatever")
         assert reply.kind is ReplyKind.NO_CHANGE and reply.version == 1
         assert _numbers(session) == [1]
 
     def test_a_refine_the_builder_refuses_leaves_the_draft_and_says_why(self):
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[_wf(), "not json at all"])
-        session = _built(llm)
+        llm = ScriptedMetaLLM(builds=[_wf(), "not json at all"])
+        session = _built(llm, "workflow")
         before = session.current
         reply = session.send("break it")
         assert reply.kind is ReplyKind.NOT_APPLIED and reply.version == 1
@@ -452,20 +465,18 @@ class TestRefinePaths:
         assert session.current == before and _numbers(session) == [1]
 
     def test_a_refine_outage_leaves_the_draft(self):
-        llm = ScriptedMetaLLM(
-            intents=["workflow"], builds=[_wf(), LLMResponseError("down")]
-        )
-        session = _built(llm)
+        llm = ScriptedMetaLLM(builds=[_wf(), LLMResponseError("down")])
+        session = _built(llm, "workflow")
         reply = session.send("add a step")
         assert reply.kind is ReplyKind.NOT_APPLIED and _numbers(session) == [1]
 
     def test_an_oversized_draft_is_refused_by_the_builders_own_cap(self):
-        llm = ScriptedMetaLLM(intents=["agent"], builds=[agent_reply()])
-        session = _built(llm)
+        llm = ScriptedMetaLLM(builds=[agent_reply()])
+        session = _built(llm, "agent")
         v = session.current
         assert v is not None
         big = v.artifact
-        big["description"] = "x" * (MetaDefaults.REFINE_ARTIFACT_CHARS + 10)
+        big["description"] = "x" * (MetaDefaults.EDIT_ARTIFACT_CHARS + 10)
         session._history.reset()
         session._history.append(kind="agent", artifact=big, spec="s", source="build")
         reply = session.send("change it")
@@ -478,7 +489,7 @@ class TestRefinePaths:
 
 class TestCommandsMakeNoModelCall:
     def _two_versions(self) -> tuple[DesignSession, CountingLLM]:
-        llm = CountingLLM(intents=["fsm"], builds=[_clean(), _ops(say("Welcome one"))])
+        llm = CountingLLM(builds=[_clean(), _ops(say("Welcome one"))])
         session = _built(llm)
         session.send("change it")
         return session, llm
@@ -510,14 +521,11 @@ class TestCommandsMakeNoModelCall:
         fsm = session.show()
         assert fsm.kind is ReplyKind.COMMAND
         assert "STATE DIAGRAM" in fsm.text and "ask" in fsm.text
-        wf = _built(ScriptedMetaLLM(intents=["workflow"], builds=[_wf("b")])).show()
+        wf = _built(ScriptedMetaLLM(builds=[_wf("b")]), "workflow").show()
         assert wf.text.startswith("Workflow ") and "Starts at: a" in wf.text
         assert "> a runs " in wf.text and "- b runs " in wf.text
         ag = _built(
-            ScriptedMetaLLM(
-                intents=["agent"],
-                builds=[agent_reply(options={"max_replans": 2})],
-            )
+            ScriptedMetaLLM(builds=[agent_reply(options={"max_replans": 2})]), "agent"
         ).show()
         assert "Extends: plan_execute" in ag.text and "max_replans = 2" in ag.text
 
@@ -541,13 +549,13 @@ class TestCommandsMakeNoModelCall:
             r = session.diff(*args)
             assert r.kind is ReplyKind.REFUSED and "There is no version" in r.text
             assert "the versions are 1 to 2" in r.text
-        only = _built(ScriptedMetaLLM(intents=["fsm"], builds=[_clean()])).diff()
+        only = _built(ScriptedMetaLLM(builds=[_clean()])).diff()
         assert only.kind is ReplyKind.REFUSED and "no earlier version" in only.text
         session.goto(1)  # the current version is the first: nothing before it
         assert session.diff().kind is ReplyKind.REFUSED
 
     def test_check_is_the_checkers_verdict_on_the_current_version(self):
-        llm = CountingLLM(intents=["fsm"], builds=[_hollow()])
+        llm = CountingLLM(builds=[_hollow()])
         session = _built(llm)
         calls = llm.calls
         c = session.check()
@@ -589,7 +597,6 @@ class TestCommandsMakeNoModelCall:
 
     def test_an_edit_after_goto_drops_the_branch(self):
         llm = ScriptedMetaLLM(
-            intents=["fsm"],
             builds=[_clean(), _ops(say("one")), _ops(say("two")), _ops(say("three"))],
         )
         session = _built(llm)
@@ -775,8 +782,8 @@ class TestNoChangeAndNotApplied:
         session, _ = _fsm(LLMResponseError("connection refused"))
         text = session.send("change it").text
         assert "repair round" not in text and "Next:" not in text
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[_wf()])
-        wf = _built(llm)
+        llm = ScriptedMetaLLM(builds=[_wf()])
+        wf = _built(llm, "workflow")
         v = wf.current
         assert v is not None
         wf._history.reset()
@@ -1142,10 +1149,8 @@ class TestRefusedChangeIsCarried:
         assert len(_requirement(_prompt(llm))) <= MAX_REQUIREMENT_CHARS
 
     def test_a_refused_refine_is_carried_too(self):
-        llm = ScriptedMetaLLM(
-            intents=["workflow"], builds=[_wf(), "not json", _wf("b")]
-        )
-        session = _built(llm)
+        llm = ScriptedMetaLLM(builds=[_wf(), "not json", _wf_edit("b")])
+        session = _built(llm, "workflow")
         assert session.send("break it").kind is ReplyKind.NOT_APPLIED
         session.send("yes, add a critique step")
         assert "break it" in _prompt(llm)
@@ -1166,7 +1171,7 @@ def _story_session(
         ("end", (), True),
         edges=[_go("start", "mid"), _go("mid", "end")],
     )
-    llm = ScriptedMetaLLM(intents=["fsm"], builds=[build, *edits])
+    llm = ScriptedMetaLLM(builds=[build, *edits])
     return _built(llm, max_repair_rounds=rounds), llm
 
 
@@ -1229,7 +1234,7 @@ class TestStillMovesOn:
                 "description": "go on",
             },
         ]
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[build, _ops(*flatten)])
+        llm = ScriptedMetaLLM(builds=[build, _ops(*flatten)])
         session = _built(llm)
         reply = session.send("mid does not need the opinion")
         assert reply.kind is ReplyKind.EDIT
@@ -1268,7 +1273,7 @@ class TestStillMovesOn:
                         "description": "go on",
                     },
                 ]
-                llm = ScriptedMetaLLM(intents=["fsm"], builds=[build, _ops(*flatten)])
+                llm = ScriptedMetaLLM(builds=[build, _ops(*flatten)])
                 reply = _built(llm).send("the middle state does not need the opinion")
                 assert reply.kind is ReplyKind.EDIT
                 assert (
@@ -1339,7 +1344,7 @@ class TestStillMovesOn:
                 "description": "stay",
             },
         ]
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[build, _ops(*again)])
+        llm = ScriptedMetaLLM(builds=[build, _ops(*again)])
         session = _built(llm, max_repair_rounds=0)
         reply = session.send("let mid retry")
         assert reply.kind is ReplyKind.EDIT
@@ -1381,7 +1386,7 @@ class TestStillMovesOn:
 
 class TestCaps:
     def test_the_carry_constants_fit_one_requirement_of_the_lane(self):
-        assert MAX_REQUIREMENT_CHARS <= MetaDefaults.REFINE_CHANGE_CHARS
+        assert MAX_REQUIREMENT_CHARS <= MetaDefaults.EDIT_CHANGE_CHARS
         assert (FIRST_REQUEST_CHARS, CHANGE_CARRY_CHARS, KEPT_CHANGES) == (600, 190, 7)
 
     def test_the_requirements_are_the_first_request_and_the_last_seven_changes(self):
@@ -1402,7 +1407,7 @@ class TestCaps:
         assert "tweak number 3" not in text
 
     def test_a_long_first_request_and_long_changes_are_cut_for_the_carry(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_clean(), _ops(say("w"))])
+        llm = ScriptedMetaLLM(builds=[_clean(), _ops(say("w"))])
         session = _session(llm)
         session.start("r" * 3000)
         session.send("build it")
@@ -1451,11 +1456,11 @@ class TestCaps:
         }
         shown = spec_text(spec)
         assert (
-            MetaDefaults.REFINE_ARTIFACT_CHARS - 1500
+            MetaDefaults.EDIT_ARTIFACT_CHARS - 1500
             < len(shown)
-            <= (MetaDefaults.REFINE_ARTIFACT_CHARS)
+            <= (MetaDefaults.EDIT_ARTIFACT_CHARS)
         )
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_clean(), _ops()])
+        llm = ScriptedMetaLLM(builds=[_clean(), _ops()])
         session = _built(llm)
         v1 = session.current
         assert v1 is not None
@@ -1470,7 +1475,7 @@ class TestCaps:
         session.send("w" * 5000)
         prompt = sum(len(m["content"]) for m in llm.build_requests()[1].messages)
         assert prompt < 24000
-        assert "w" * MetaDefaults.REFINE_CHANGE_CHARS in _prompt(llm)
+        assert "w" * MetaDefaults.EDIT_CHANGE_CHARS in _prompt(llm)
 
     def test_a_scripted_thirty_turn_fsm_session_never_reaches_the_prompt_cap(self):
         replies = [_ops(say(f"Welcome {i} " + "w" * 100)) for i in range(30)]
@@ -1487,10 +1492,9 @@ class TestCaps:
     def test_a_scripted_thirty_turn_workflow_session_never_reaches_the_prompt_cap(self):
         names: list[tuple[str, ...]] = [(), ("b",)]
         llm = ScriptedMetaLLM(
-            intents=["workflow"],
-            builds=[_wf(), *[_wf(*names[i % 2 ^ 1]) for i in range(30)]],
+            builds=[_wf(), *[_wf_edit(*names[i % 2 ^ 1]) for i in range(30)]],
         )
-        session = _built(llm)
+        session = _built(llm, "workflow")
         for i in range(30):
             session.send(f"please rework the steps, round {i}: " + "t" * 150)
         assert len(session.history) == 20
@@ -1523,8 +1527,8 @@ class TestHostileText:
         assert "(CHANGE REQUEST END)" in sent  # the words stay, as data
 
     def test_a_hostile_refine_change_is_defanged_in_the_stored_requirements(self):
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[_wf(), _wf("b")])
-        session = _built(llm)
+        llm = ScriptedMetaLLM(builds=[_wf(), _wf_edit("b")])
+        session = _built(llm, "workflow")
         session.send(self.HOSTILE)
         cur = session.current
         assert cur is not None
@@ -1549,7 +1553,7 @@ class TestHostileText:
             ("workflow", wf),
             ("agent", agent_reply(name=hostile)),
         ):
-            session = _built(ScriptedMetaLLM(intents=[kind], builds=[reply]))
+            session = _built(ScriptedMetaLLM(builds=[reply]), kind)
             for text in (session.show().text, session.check().text):
                 assert "<i>" not in text and "\x1b" not in text, kind
             json.dumps(session.snapshot().as_dict())  # JSON-ready
@@ -1590,8 +1594,6 @@ DESIGN_KEYS: dict[str, tuple[type, ...]] = {
     "can_undo": (bool,),
     "can_redo": (bool,),
     "suggestions": (list,),
-    "ideas": (list,),
-    "ideas_note": (str,),
     "check": (dict, _NONE),
     "diff": (dict, _NONE),
     "run": (dict, _NONE),
@@ -1599,7 +1601,6 @@ DESIGN_KEYS: dict[str, tuple[type, ...]] = {
 }
 VERSION_KEYS = {"number", "source", "change", "is_valid", "warning_count", "current"}
 SUGGESTION_KEYS = {"number", "severity", "code", "where", "title", "detail", "change"}
-IDEA_KEYS = {"number", "text", "why", "label"}
 CHECK_KEYS = {"kind", "is_valid", "needs_repair", "errors", "warnings", "info"}
 FINDING_KEYS = {"severity", "code", "where", "message", "fix", "repairable"}
 DIFF_KEYS = {"from", "to", "kind", "text", "changes"}
@@ -1616,8 +1617,6 @@ def _assert_shape(design: dict[str, Any]) -> None:
         assert isinstance(row["warning_count"], int)
     for row in design["suggestions"]:
         assert set(row) == SUGGESTION_KEYS
-    for row in design["ideas"]:
-        assert set(row) == IDEA_KEYS
     check = design["check"]
     if check is not None:
         assert set(check) == CHECK_KEYS
@@ -1632,7 +1631,7 @@ def _assert_shape(design: dict[str, Any]) -> None:
 
 class TestDesignObject:
     def test_before_a_build_the_object_is_inactive(self):
-        session = _session(ScriptedMetaLLM(intents=["fsm"]))
+        session = _session(ScriptedMetaLLM())
         design = session.snapshot().as_dict()
         _assert_shape(design)
         assert design["active"] is False and design["kind"] is None
@@ -1662,7 +1661,7 @@ class TestDesignObject:
         assert design["diff"] is None and design["can_redo"] is True
 
     def test_the_version_rows_and_the_suggestions_say_what_the_draft_is(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow()])
+        llm = ScriptedMetaLLM(builds=[_hollow()])
         session = _built(llm)
         design = session.snapshot().as_dict()
         assert design["versions"] == [
@@ -1730,7 +1729,7 @@ class TestMutants:
     of the module; see the step report)."""
 
     def test_mutant_undo_that_calls_the_model(self):
-        llm = CountingLLM(intents=["fsm"], builds=[_clean(), _ops(say("w"))])
+        llm = CountingLLM(builds=[_clean(), _ops(say("w"))])
         session = _built(llm)
         session.send("x")
         calls = llm.calls
@@ -1778,8 +1777,8 @@ class TestMutants:
         assert _numbers(session) == [1, 2]
 
     def test_mutant_a_stale_agent_after_undo(self):
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[_wf(), _wf("b"), _wf("c")])
-        session = _built(llm)
+        llm = ScriptedMetaLLM(builds=[_wf(), _wf_edit("b"), _wf_edit("c")])
+        session = _built(llm, "workflow")
         session.send("add b")
         session.undo()
         session.send("add c")

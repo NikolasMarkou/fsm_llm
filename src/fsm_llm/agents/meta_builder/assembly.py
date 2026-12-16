@@ -1,8 +1,9 @@
-"""Assembly of one build reply on a fresh builder (``AssemblyMixin``).
+"""Assembly of one build reply into a ``Draft`` (``AssemblyMixin``).
 
-``_assemble_reply`` parses the untrusted reply into a typed spec (``specs.py``) and routes it to
-``_assemble_fsm``, ``_assemble_workflow`` or ``_assemble_agent``; ``_create_builder`` makes the
-builder of an artifact type.
+``_assemble`` parses the untrusted reply into a typed spec (``specs.py``) and routes it to
+``_assemble_fsm`` (an FSM, on a fresh ``FSMArtifactBuilder``) or to ``assemble_workflow`` and
+``assemble_agent`` (``meta_builders/executables.py``, the profiles of the two document types);
+every route ends in the same ``Draft`` record.
 """
 
 from __future__ import annotations
@@ -14,14 +15,14 @@ from pydantic import ValidationError
 
 from fsm_llm.agents.constants import MetaBuildOutcome, MetaDefaults
 from fsm_llm.agents.definitions import ArtifactType
-from fsm_llm.agents.exceptions import BuilderError, MetaBuilderError
-from fsm_llm.agents.meta_builders import (
-    AgentArtifactBuilder,
-    ArtifactBuilder,
-    FSMArtifactBuilder,
-    WorkflowArtifactBuilder,
+from fsm_llm.agents.exceptions import BuilderError
+from fsm_llm.agents.meta_builders import FSMArtifactBuilder
+from fsm_llm.agents.meta_builders.executables import (
+    Draft,
+    Target,
+    assemble_agent,
+    assemble_workflow,
 )
-from fsm_llm.agents.meta_builders.executables import Target
 from fsm_llm.agents.meta_builders.fsm import check_context_key, check_role_name
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.llm.json_extraction import extract_json_from_text
@@ -34,6 +35,7 @@ from .specs import (
     _AgentSpec,
     _FSMSpec,
     _given,
+    _ReplySpec,
     _shape_errors,
     _WorkflowSpec,
 )
@@ -44,45 +46,30 @@ class AssemblyMixin(_MetaBuilderSurface):
     """Deterministic assembly of a build reply (typed spec to builder), and the builder factory."""
 
     @classmethod
-    def _assemble_reply(
+    def _assemble(
         cls,
-        builder: ArtifactBuilder,
         artifact_type: ArtifactType,
         text: str,
         roles: RoleFacts | None = None,
-    ) -> tuple[str, list[str]]:
-        """Assemble one build reply on ``builder``; ``(outcome, errors)``.
+        targets: Iterable[Target] = (),
+        lookup: Callable[[str], Any] | None = None,
+    ) -> tuple[str, list[str], Draft]:
+        """Assemble one build reply: ``(outcome, assembly_errors, draft)``.
 
-        ``malformed`` (nothing assembled) for a JSON-schema echo or a
-        wrong-typed field; else ``valid``/``invalid``: ``errors`` are the items the
-        assembly refused (each named, none dropped silently) then the builder's own
-        validation. An empty or unparseable reply assembles nothing and is
-        ``invalid`` (the model answered with no artifact). ``roles`` is the operator's
-        names-only ``RoleFacts`` (``MetaBuilderAgent(roles=)``): ``None`` (the default) ignores a
-        reply's ``roles`` and ``state.role`` like any unknown key, and only an FSM reads them.
-        """
-        outcome, assembly_errors, builder_errors = cls._assemble_parts(
-            builder, artifact_type, text, roles
-        )
-        return outcome, [*assembly_errors, *builder_errors]
-
-    @classmethod
-    def _assemble_parts(
-        cls,
-        builder: ArtifactBuilder,
-        artifact_type: ArtifactType,
-        text: str,
-        roles: RoleFacts | None = None,
-    ) -> tuple[str, list[str], list[str]]:
-        """The body of ``_assemble_reply``: ``(outcome, assembly_errors, builder_errors)``.
-
-        ``assembly_errors`` are the items the assembly refused, ``builder_errors`` the one
-        ``builder.validate_complete()`` call (empty for ``malformed``, which assembles nothing).
-        The outcome rule is the caller's: ``invalid`` when either list has an item. A caller
-        that needs the two lists apart (``meta_design.decompile``) uses this, so the builder is
-        validated once.
+        ``malformed`` (nothing assembled, the draft is that of an empty reply) for a
+        JSON-schema echo or a wrong-typed field; else ``valid``/``invalid``:
+        ``assembly_errors`` are the items the assembly refused (each named, none dropped
+        silently) and ``draft.errors`` the one validation of what was assembled. The outcome
+        rule is ``invalid`` when either list has an item. An empty or unparseable reply
+        assembles nothing and is ``invalid`` (the model answered with no artifact). ``roles`` is
+        the operator's names-only ``RoleFacts`` (``MetaBuilderAgent(roles=)``): ``None`` (the
+        default) ignores a reply's ``roles`` and ``state.role`` like any unknown key, and only
+        an FSM reads them. ``targets`` are the executables a workflow step may run or the
+        patterns an agent may extend, ``lookup`` the envelopes of those patterns.
         """
         raw = extract_json_from_text(text) or {}
+        spec: _ReplySpec | None = None
+        problems: list[str] = []
         if not raw:
             logger.warning("Build reply has no JSON spec; the build is incomplete")
         elif cls._is_schema_echo(raw):
@@ -91,35 +78,69 @@ class AssemblyMixin(_MetaBuilderSurface):
             # "properties","required"}) instead of a concrete artifact. Without
             # this guard, _assemble_fsm silently emits an empty stub ("Unnamed
             # FSM", states={}) and the build reports as nominally complete.
-            return (
-                MetaBuildOutcome.MALFORMED,
-                [
-                    f"LLM returned a JSON schema instead of a concrete "
-                    f"{artifact_type.value.upper()} (keys={list(raw.keys())}). "
-                    f"Expected an artifact with actual values, not a type definition."
-                ],
-                [],
-            )
-        try:
-            spec = _SPEC_MODELS[artifact_type].model_validate(raw)
-        except ValidationError as e:
-            return MetaBuildOutcome.MALFORMED, _shape_errors(e), []
-        assembly_errors: list[str] = []
-        if isinstance(spec, _FSMSpec) and isinstance(builder, FSMArtifactBuilder):
-            assembly_errors = cls._assemble_fsm(spec, builder, roles)
-        elif isinstance(spec, _WorkflowSpec) and isinstance(
-            builder, WorkflowArtifactBuilder
-        ):
-            assembly_errors = cls._assemble_workflow(spec, builder)
-        elif isinstance(spec, _AgentSpec) and isinstance(builder, AgentArtifactBuilder):
-            assembly_errors = cls._assemble_agent(spec, builder)
-        builder_errors = builder.validate_complete()
+            problems = [
+                f"LLM returned a JSON schema instead of a concrete "
+                f"{artifact_type.value.upper()} (keys={list(raw.keys())}). "
+                f"Expected an artifact with actual values, not a type definition."
+            ]
+        if not problems:
+            try:
+                spec = _SPEC_MODELS[artifact_type].model_validate(raw)
+            except ValidationError as e:
+                problems = _shape_errors(e)
+        errors, draft = cls._draft(artifact_type, spec, roles, targets, lookup)
+        if (
+            problems
+        ):  # nothing was assembled: the draft's own errors are not the reply's
+            return MetaBuildOutcome.MALFORMED, problems, draft._replace(errors=[])
         outcome = (
             MetaBuildOutcome.INVALID
-            if assembly_errors or builder_errors
+            if errors or draft.errors
             else MetaBuildOutcome.VALID
         )
-        return outcome, assembly_errors, builder_errors
+        return outcome, errors, draft
+
+    @classmethod
+    def _draft(
+        cls,
+        artifact_type: ArtifactType,
+        spec: _ReplySpec | None,
+        roles: RoleFacts | None,
+        targets: Iterable[Target],
+        lookup: Callable[[str], Any] | None,
+    ) -> tuple[list[str], Draft]:
+        """``(assembly errors, draft)`` of ``spec``; ``None`` is the empty reply."""
+        if artifact_type == ArtifactType.WORKFLOW:
+            w = spec if isinstance(spec, _WorkflowSpec) else _WorkflowSpec()
+            steps = [
+                (_given(step, "id", f"step_{i}"), step.run, step.reads)
+                for i, step in enumerate(w.steps)
+            ]
+            return assemble_workflow(w.name, w.description, steps, targets)
+        if artifact_type == ArtifactType.AGENT:
+            a = spec if isinstance(spec, _AgentSpec) else _AgentSpec()
+            return assemble_agent(
+                a.name,
+                a.description,
+                a.extends,
+                a.task_template,
+                a.options,
+                targets,
+                lookup,
+            )
+        builder = FSMArtifactBuilder()
+        errors = (
+            cls._assemble_fsm(spec, builder, roles)
+            if isinstance(spec, _FSMSpec)
+            else []
+        )
+        return errors, Draft(
+            builder.to_dict(),
+            builder.validate_complete(),
+            builder.get_progress(),
+            builder.get_summary("standard"),
+            builder.get_summary("full"),
+        )
 
     @staticmethod
     def _assemble_fsm(
@@ -264,48 +285,6 @@ class AssemblyMixin(_MetaBuilderSurface):
         return name, []
 
     @staticmethod
-    def _assemble_workflow(
-        spec: _WorkflowSpec, builder: WorkflowArtifactBuilder
-    ) -> list[str]:
-        """Workflow assembly: the steps in reply order, each with what it runs and reads.
-
-        Returns one error per step the builder refused.
-        """
-        errors: list[str] = []
-        builder.set_overview(name=spec.name, description=spec.description)
-        for i, step in enumerate(spec.steps):
-            sid = _given(step, "id", f"step_{i}")
-            try:
-                builder.add_step(step_id=sid, run=step.run, reads=step.reads)
-            except BuilderError as e:
-                errors.append(f"Step #{i} '{sid}': {e}")
-        return errors
-
-    @staticmethod
-    def _assemble_agent(spec: _AgentSpec, builder: AgentArtifactBuilder) -> list[str]:
-        """Agent assembly: overview, base pattern, task text, option defaults.
-
-        Returns one error per item the builder refused.
-        """
-        errors: list[str] = []
-        builder.set_overview(
-            name=spec.name or "Unnamed Agent", description=spec.description
-        )
-        # a reply with no `extends` is said once, by validate_complete
-        if spec.extends.strip():
-            try:
-                builder.set_base(spec.extends)
-            except BuilderError as e:
-                errors.append(str(e))
-        builder.set_task(spec.task_template)
-        for name, value in spec.options.items():
-            try:
-                builder.set_option(name, value)
-            except BuilderError as e:
-                errors.append(f"Option '{name}': {e}")
-        return errors
-
-    @staticmethod
     def _is_schema_echo(spec: dict[str, Any]) -> bool:
         """True if the LLM echoed a JSON schema instead of a concrete spec.
 
@@ -320,19 +299,3 @@ class AssemblyMixin(_MetaBuilderSurface):
         if has_content:
             return False
         return "properties" in keys or "$schema" in keys or {"type", "required"} <= keys
-
-    @staticmethod
-    def _create_builder(
-        artifact_type: ArtifactType,
-        targets: Iterable[Target] = (),
-        lookup: Callable[[str], Any] | None = None,
-    ) -> FSMArtifactBuilder | WorkflowArtifactBuilder | AgentArtifactBuilder:
-        """The builder of ``artifact_type``; ``targets`` are the executables a workflow step may run
-        or the patterns an agent may extend, ``lookup`` the envelopes of those patterns."""
-        if artifact_type == ArtifactType.FSM:
-            return FSMArtifactBuilder()
-        if artifact_type == ArtifactType.WORKFLOW:
-            return WorkflowArtifactBuilder(targets)
-        if artifact_type == ArtifactType.AGENT:
-            return AgentArtifactBuilder(targets, lookup)
-        raise MetaBuilderError(f"Unknown artifact type: {artifact_type}")

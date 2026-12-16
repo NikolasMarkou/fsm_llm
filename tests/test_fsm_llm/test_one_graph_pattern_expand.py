@@ -365,9 +365,10 @@ _BUILTIN_DIGESTS = {
         "8843d194d1d3d8ece5f38aabcce88ae39ba4da41705bc6b0bd763d6d2b8c6bee",
         "96dafaffd93790a588e9bf2bb905407fb8ae3dea5f850f9981d310c0e6240eb8",
     ),
+    # plan 156336e1 step 5: the call target is the option `evaluator` (both identities moved)
     "evaluator_optimizer": (
-        "208a979224ee3f9b3edabf7c1ff571820aac6f6813b664a293976e13c54d4b70",
-        "fd3df205a8bdaae4d9289ec9400dc50cd6b4bde0d43657b63207ff62c34ea9a9",
+        "ce5ba26462e2cc8f2cbfdb78bfdb447eecb59752acfd7d79edc0a8f18f10e0d7",
+        "e9073321acc772a33a8443846d7ede25356755717a4a1ba81e3c8da16a527ffc",
     ),
     "maker_checker": (
         "c1789df0fcbb59ef51c2503af12d7a7ab8c47f3085f8d7ce97b578a04a2883e7",
@@ -385,9 +386,9 @@ _BUILTIN_DIGESTS = {
         "e0586996313a98896f9ad3a5aeb049fdf6c940ea3ab1f3b0360302ed6b00fdda",
         "10b771165691ecf98c467d933c8c8b5cf789e6551fd79dae9fd2753853c59841",
     ),
-    # plan 791517ca step 7: a graph template (new identities)
+    # plan 791517ca step 7: a graph template (new identities); plan 156336e1 step 5: the steps carry `gate`
     "prompt_chain": (
-        "3d341e7b48fea59659c768093e41bcb6d0cb2c03d6011e159eeaf234c7214c3d",
+        "a55ba309f5e39836324320e8b270782c813f4f4dd5a3e4f0feea6726dcd4f609",
         "5408c550d20092e5d6339f1f2973baa4df9d33efc41443f59f6514ccb4405c0b",
     ),
     # plan b6b24aef step 5: the shipped ``react`` and ``reflexion`` are graph templates (new identities);

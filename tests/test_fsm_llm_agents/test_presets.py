@@ -1107,9 +1107,7 @@ class TestPresetFilesNeedNoOrder:
         assert {"top", "mid", "filebase"} <= {e.id for e in registry.list()}
 
     def test_the_shipped_sources_load_without_a_failure(self):
-        report = (
-            ExecutableRegistry().load_sources()
-        )  # control: agents, then agent_presets
+        report = ExecutableRegistry().load_sources()
 
         assert report.failed == {}
 

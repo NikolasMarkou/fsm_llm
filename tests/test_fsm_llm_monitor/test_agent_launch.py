@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 import fsm_llm.monitor.instance_manager.agent as agent_src
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.executables import builtin_executables, preset_executables
+from fsm_llm.agents.executables import builtin_executables
 from fsm_llm.core.definitions import ModelNotConfiguredError
 from fsm_llm.engine.executables.directory import load_directory_registry
 from fsm_llm.monitor.definitions import LaunchAgentRequest, StubToolConfig
@@ -308,7 +308,7 @@ class TestUserFiles:
         doc["id"] = doc_id
         doc["body"].get("run", {}).pop("agent_type", None)
         (tmp_path / f"{doc_id}.json").write_text(json.dumps(doc), encoding="utf-8")
-        builtins = [*builtin_executables(), *preset_executables()]
+        builtins = builtin_executables()
         return load_directory_registry(tmp_path, builtins, prog="t")  # type: ignore[arg-type]
 
     def test_a_user_file_id_launches_through_the_registry(self, tmp_path, monkeypatch):
@@ -345,7 +345,7 @@ class TestUserFiles:
         doc["body"].get("run", {}).pop("agent_type", None)
         doc["requires"]["tools"] = names
         (tmp_path / f"{doc_id}.json").write_text(json.dumps(doc), encoding="utf-8")
-        builtins = [*builtin_executables(), *preset_executables()]
+        builtins = builtin_executables()
         return load_directory_registry(tmp_path, builtins, prog="t")  # type: ignore[arg-type]
 
     def _tool_names_of(self, tmp_path, monkeypatch, tools):

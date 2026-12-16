@@ -5,7 +5,6 @@ Pydantic models for the agents package.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
 from enum import Enum
 from typing import Any, TypeVar
 
@@ -43,7 +42,7 @@ def resolve_agent_model(model: str | None = None) -> str:
 # ``PLACEHOLDER_MODEL`` (imported above from ``fsm_llm.llm``, its one home) is
 # what the ``model`` setting holds where no model was chosen: an agent with an
 # injected ``llm_interface`` that states no ``model`` (the interface owns the
-# model), and the second validation pass of ``AgentArtifactBuilder._config_problems``.
+# model).
 # ``resolve_model`` counts it as unset.
 
 
@@ -170,17 +169,21 @@ class EvaluationResult(BaseModel):
 
 
 class ChainStep(BaseModel):
-    """A step definition for prompt chaining."""
+    """A step definition for prompt chaining.
+
+    ``gate`` names a tool of the agent's registry that judges the step result (``agents.host_tools``);
+    a step with none is not gated.
+    """
 
     step_id: str
     name: str
     extraction_instructions: str
     response_instructions: str
-    validation_fn: Callable[[dict[str, Any]], bool] | None = Field(
-        default=None, exclude=True
-    )
+    gate: str | None = None
 
-    model_config = {"arbitrary_types_allowed": True}
+    # extra="forbid": a removed spelling must raise, not be dropped, or the
+    # step would run with no gate.
+    model_config = {"extra": "forbid"}
 
 
 # ---------------------------------------------------------------------------
@@ -368,9 +371,8 @@ class MetaDraft(BaseModel):
 
     A read-only copy: the model is frozen and ``artifact`` is a deep copy, so changing either
     never changes the session. ``spec`` is the model's own spec text the current artifact was
-    compiled from (``""`` when none is stored: ``refine`` then shows the compiled artifact);
+    compiled from (``""`` when none is stored: the edit lane then reads the compiled artifact);
     ``requirements`` are the stored request lines, ``warnings`` the check warnings of the build.
-    The same fields go back in through ``MetaBuilderAgent.adopt``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

@@ -27,6 +27,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.testing import PromptGroundedLLM
 from fsm_llm.tools import ToolRegistry
 from tests.agent_reads import run_outcome, trace_of
+from tests.host_tools_support import with_evaluator
 from tests.test_fsm_llm_agents.support import (
     _ANSWER,
     _FACTS,
@@ -292,7 +293,7 @@ class TestTheAnswerSourceDecidesTruncation:
         return Agent(
             "evaluator_optimizer",
             max_iterations=10,
-            evaluation_fn=_passing_evaluation,
+            **with_evaluator(_passing_evaluation),
             max_refinements=1,
             llm_interface=llm,
         )

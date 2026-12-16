@@ -20,11 +20,12 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import pytest
 
 import fsm_llm
-from fsm_llm.agents import Agent, create_agent
+from fsm_llm.agents import Agent, create_agent, meta_executable
 from fsm_llm.agents import executables as module
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import ChainStep, EvaluationResult
@@ -32,8 +33,8 @@ from fsm_llm.agents.executables import (
     PatternExecutable,
     builtin_executables,
     pattern_adapter,
-    preset_executables,
 )
+from fsm_llm.agents.meta_executable import MetaBuilderExecutable
 from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
 from fsm_llm.core.codes import Lifecycle, Reason, Status
 from fsm_llm.core.definitions import (
@@ -51,13 +52,19 @@ from fsm_llm.engine.executables import (
     Executable,
     ExecutableRegistry,
 )
-from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS
 from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
+from tests.host_tools_support import with_evaluator
 
 REPO = Path(__file__).resolve().parents[2]
+#: The three presets: variations of `react` served beside the others, run by `test_presets.py`.
+_PRESETS = ("code-review", "summarize", "data-extraction")
+#: The ids the rows below run with their host objects: every built-in id but the presets.
+_IDS = [
+    p for p in (*PATTERN_ORDER, "reasoning_react", "meta_builder") if p not in _PRESETS
+]
 TASK = "What is the capital of Australia?"
 
 #: The patterns that need no host object (launchable) and those that do.
@@ -79,7 +86,7 @@ NEEDS_OBJECTS = {
     "reflexion": ["tools"],
     "reasoning_react": ["tools"],
     "prompt_chain": ["chain"],
-    "evaluator_optimizer": ["evaluation_fn"],
+    "evaluator_optimizer": ["tools"],
     "maker_checker": ["maker_instructions", "checker_instructions"],
 }
 
@@ -194,9 +201,9 @@ def _full_objects() -> dict[str, dict[str, Any]]:
             "worker_factory": lambda: None,
         },
         "adapt": {"tools": _tools()},
-        "evaluator_optimizer": {
-            "evaluation_fn": lambda out, ctx: EvaluationResult(passed=True),
-        },
+        "evaluator_optimizer": with_evaluator(
+            lambda out, ctx: EvaluationResult(passed=True)
+        ),
         "maker_checker": {
             "maker_instructions": "make",
             "checker_instructions": "check",
@@ -240,6 +247,14 @@ class _SpyAgent:
         )
 
 
+class _SpyMeta(_SpyAgent):
+    """What ``MetaBuilderAgent`` is in the mapping rows: its result is read through ``run_result()``."""
+
+    async def arun(self, *args: Any) -> Any:
+        result = await super().arun(*args)
+        return mock.Mock(run_result=lambda: result)
+
+
 @pytest.fixture
 def spy(monkeypatch: pytest.MonkeyPatch) -> list[_SpyAgent]:
     made: list[_SpyAgent] = []
@@ -249,7 +264,13 @@ def spy(monkeypatch: pytest.MonkeyPatch) -> list[_SpyAgent]:
         made.append(agent)
         return agent
 
+    def fake_meta(**kwargs: Any) -> _SpyAgent:
+        agent = _SpyMeta("meta_builder", None, kwargs)
+        made.append(agent)
+        return agent
+
     monkeypatch.setattr(module, "create_agent", fake)
+    monkeypatch.setattr(meta_executable, "MetaBuilderAgent", fake_meta)
     return made
 
 
@@ -260,22 +281,33 @@ class TestTheSource:
     def test_the_agents_package_registers_one_source_named_agents(self) -> None:
         factory = EXECUTABLE_SOURCES.resolve("agents")
         assert factory is fsm_llm.agents._builtin_executables
-        assert [type(e) for e in factory()] == [PatternExecutable] * 17
+        served = factory()
+        assert [e.id for e in served] == [
+            *PATTERN_ORDER,
+            "reasoning_react",
+            "meta_builder",
+        ]
+        assert [type(e) for e in served[:-1]] == [PatternExecutable] * (len(served) - 1)
+        assert type(served[-1]) is MetaBuilderExecutable
 
-    def test_the_registry_lists_the_eighteen_pattern_ids(self) -> None:
+    def test_the_registry_lists_every_built_in_pattern_id(self) -> None:
         registry = _registry()
-        assert {e.id for e in registry.list(kind="pattern")} >= set(
-            PATTERN_AGENTS.list()
-        )
-        assert {e.id for e in registry.list()} >= set(PATTERN_AGENTS.list())
-        for pattern in PATTERN_AGENTS.list():
+        assert {e.id for e in registry.list(kind="pattern")} >= set(_IDS)
+        assert {e.id for e in registry.list()} >= set(_IDS)
+        for pattern in (*_IDS, *_PRESETS):
             assert registry.get(pattern).id == pattern
 
-    def test_the_table_and_create_agent_hold_the_same_patterns(self) -> None:
-        assert set(module._ROWS) == set(PATTERN_AGENTS.list()) - set(PATTERN_ORDER)
-        assert [e.id for e in builtin_executables()] == [
-            name for name, _ in PATTERN_AGENTS.items()
-        ]
+    def test_the_one_id_list_serves_the_presets_and_the_two_ids_with_no_file_of_their_own(
+        self,
+    ) -> None:
+        # `PATTERN_ORDER` is the one list: no second table of ids names a built-in pattern
+        assert not hasattr(module, "_ROWS")
+        assert set(_PRESETS) <= set(PATTERN_ORDER)
+        assert {e.id for e in builtin_executables()} == {
+            *PATTERN_ORDER,
+            "reasoning_react",
+            "meta_builder",
+        }
 
     def test_an_id_with_a_shipped_file_is_served_by_that_file(self) -> None:
         direct = PatternExecutable("orchestrator")
@@ -291,16 +323,16 @@ class TestTheSource:
             with subtests.test(keyword=keyword), pytest.raises(TypeError):
                 PatternExecutable("debate", **{keyword: None})
 
-    def test_the_preset_source_serves_the_files_no_pattern_id_names(self) -> None:
-        assert [e.id for e in preset_executables()] == [
-            name for name in PATTERN_ORDER if name not in PATTERN_AGENTS.list()
-        ]
+    def test_the_agents_source_is_the_only_one_and_serves_the_presets(self) -> None:
+        assert "agent_presets" not in EXECUTABLE_SOURCES.list()
+        assert not hasattr(module, "preset_executables")
+        assert set(_PRESETS) <= {e.id for e in EXECUTABLE_SOURCES.resolve("agents")()}
 
     def test_launchable_is_false_exactly_for_the_twelve_that_need_objects(
         self,
     ) -> None:
         registry = _registry()
-        ids = set(PATTERN_AGENTS.list())
+        ids = set(_IDS)
         launchable = {e.id for e in registry.list(launchable=True)} & ids
         refused = {e.id for e in registry.list(launchable=False)} & ids
         assert launchable == LAUNCHABLE
@@ -316,7 +348,7 @@ class TestTheSource:
             "react", "rewoo", "parallel_react", "native_fc",
             "verified_react", "auto_memory", "reflexion", "reasoning_react",
         }  # fmt: skip
-        for pattern in PATTERN_AGENTS.list():
+        for pattern in _IDS:
             exe = _exe(pattern)
             expected = "some" if pattern in tool_patterns else "none"
             assert exe.requires.tools == expected, pattern
@@ -335,13 +367,12 @@ class TestTheSource:
         code = {
             "meta_builder": "fsm_llm.agents.meta_builder.agent.MetaBuilderAgent",
         }
-        for pattern, build in PATTERN_AGENTS.items():
+        for pattern in _IDS:
             exe = _exe(pattern)
             assert exe.kind == "pattern"
             assert exe.lifecycle is Lifecycle.BUILTIN
-            # a file pattern is `Agent` (the id bound by a partial), `meta_builder` is code
+            # a file pattern is `Agent`, `meta_builder` is code
             assert exe.impl == code.get(pattern, "fsm_llm.agents.agent.Agent")
-            assert exe.impl == module._impl_of(build)
             assert exe.contract.inputs == ["task"]
             assert isinstance(exe, Executable)
 
@@ -349,7 +380,7 @@ class TestTheSource:
         first = {e.id: e.template_identity for e in builtin_executables()}
         again = {e.id: e.template_identity for e in builtin_executables()}
         assert first == again
-        assert len(set(first.values())) == 17
+        assert len(set(first.values())) == len(first)
 
     def test_importing_the_package_loads_no_executable_module(self) -> None:
         code = (
@@ -544,7 +575,7 @@ class TestRunsWithCallables:
             {"task": TASK},
             context=RunContext(
                 llm_interface=_Filler(_FILL),
-                callables=_callables(evaluation_fn=evaluate),
+                callables=_callables(**with_evaluator(evaluate)),
             ),
         )
         assert result.status is Status.OK
@@ -563,7 +594,7 @@ class TestRunsWithCallables:
         assert result.detail["pattern"] == "maker_checker"
         assert isinstance(result.status, Status)
 
-    @pytest.mark.parametrize("pattern", PATTERN_AGENTS.list())
+    @pytest.mark.parametrize("pattern", _IDS)
     def test_each_pattern_gets_exactly_its_objects(
         self, pattern: str, spy: list[_SpyAgent]
     ) -> None:
@@ -1087,7 +1118,7 @@ class TestHitlIsNeverSuppliedByAnExecutable:
 # ---- plan f2de25c6 step 5.1: the executable runs an `Agent` ----------------------------------------
 
 #: the file ids `create_agent` builds as an `Agent` (every id but the one that is code)
-_FILE_IDS = [p for p in PATTERN_AGENTS.list() if p != "meta_builder"]
+_FILE_IDS = [p for p in _IDS if p != "meta_builder"]
 
 
 def _real_agent(pattern: str) -> Any:
@@ -1114,7 +1145,7 @@ class TestCreateAgentBuildsAnAgent:
         )
 
     def test_the_removed_config_object_is_no_host_object_of_an_executable(self) -> None:
-        for pattern in PATTERN_AGENTS.list():
+        for pattern in _IDS:
             assert "config" not in _exe(pattern).optional_callables, pattern
 
 

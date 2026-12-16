@@ -200,16 +200,6 @@ def _make_registry() -> ToolRegistry:
     return registry
 
 
-class _FakeApi:
-    """The one seam a handler-registering ``_register_handlers`` call needs."""
-
-    def __init__(self) -> None:
-        self.handlers: list[Any] = []
-
-    def register_handler(self, handler: Any) -> None:
-        self.handlers.append(handler)
-
-
 # The capital-of-France run shared by ``test_cut_off_agents.py`` and ``test_internal_key_log.py`` (they read it
 # from ``test_advance_driver.py`` until plan f2de25c6 step 7.1 deleted that file with the class loop it pinned).
 _TASK = "What is the capital of France?"

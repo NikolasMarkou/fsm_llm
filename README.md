@@ -479,7 +479,6 @@ You can describe what you want in plain language and let a local model write the
 | `fsm-llm-run ID --library DIR` | Run a saved workflow, agent or built-in strategy by id, with `--input KEY=VALUE` and `--json`; exit 0 only for status `ok` |
 | `fsm-llm-validate --fsm FILE` | Check a definition without a model |
 | `fsm-llm-monitor --library DIR` | The dashboard: Builder page to build, refine and save, then validate and launch saved artifacts by name |
-| `python -m fsm_llm.synthesis --goal TEXT --return-key K` | Compile a goal into a gated FSM at run time; `--save-fsm NAME --fsm-library DIR` keeps the result |
 
 ```bash
 export LLM_MODEL=ollama_chat/frob/ternary-bonsai-2.5

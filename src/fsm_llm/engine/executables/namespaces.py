@@ -7,10 +7,6 @@
 ``fsm_llm.executable_sources``) maps a source name
 to a zero-argument factory returning an iterable of ``Executable`` objects or envelope documents:
 how a package such as ``fsm_llm.agents`` declares its built-ins without the engine importing it.
-``PATTERN_AGENTS``
-(``pattern_agents``) maps a built-in pattern id to what ``create_agent`` calls with the caller's keywords
-(``Agent`` with the id bound for a file pattern, the class itself for ``meta_builder``):
-the one table of the ids, filled by ``fsm_llm.agents`` at import.
 
 Interface contract:
 
@@ -35,7 +31,6 @@ from .protocol import ExecutableKindError
 __all__ = [
     "EXECUTABLE_KINDS",
     "EXECUTABLE_SOURCES",
-    "PATTERN_AGENTS",
     "adapter_for",
 ]
 
@@ -49,8 +44,6 @@ EXECUTABLE_KINDS.register("procedure", procedure_adapter)
 EXECUTABLE_SOURCES: NameRegistry[Callable[[], Iterable[Any]]] = NameRegistry(
     "executable_sources", entry_point_group="fsm_llm.executable_sources"
 )
-
-PATTERN_AGENTS: NameRegistry[Callable[..., Any]] = NameRegistry("pattern_agents")
 
 
 def adapter_for(

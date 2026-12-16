@@ -54,7 +54,7 @@ The per-pattern tables of ``agents.agent.Agent`` (plan f2de25c6 steps 3 and 4) l
 - ``extra_texts(envelope, extras, options) -> dict[str, str]`` and ``extra_callables(envelope,
   extras) -> dict[str, Any]``: the text variables the file declares beyond the derived ones (``debate``:
   the three personas; ``maker_checker``: the two instruction texts) and the host callables it names
-  (``evaluator_optimizer``: ``evaluation_fn``).
+  (``orchestrator``: ``worker_factory``).
 """
 
 from __future__ import annotations
@@ -84,6 +84,7 @@ from fsm_llm.agents.fsm_definitions.debate import (
     debate_texts,
 )
 from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
+from fsm_llm.agents.host_tools import applies_host_tools
 from fsm_llm.agents.pattern_chain import (
     CHAIN_DERIVED_OPTIONS,
     chain_instance,
@@ -133,6 +134,7 @@ __all__ = [
     "pattern_keywords",
     "refuse_reserved_options",
     "resolved_options",
+    "takes_tools",
 ]
 
 #: The one variant the agent selects from its HITL predicate; no option may carry its name.
@@ -301,8 +303,20 @@ PATTERN_RUN_OUTPUTS: Mapping[str, frozenset[str]] = {
 
 #: The patterns that take a tool registry beside a file that claims none (``requires.tools`` ``none``):
 #: ``plan_execute`` runs the step's tool and has a toolless variant; ``orchestrator`` and ``adapt`` store it
-#: for the host's workers and never advertise or run it.
+#: for the host's workers and never advertise or run it. A file that applies host tools by name
+#: (``host_tools.applies_host_tools``) takes one too (``takes_tools``).
 OPTIONAL_TOOLS = frozenset({"plan_execute", "orchestrator", "adapt"})
+
+
+def takes_tools(envelope: ExecutableEnvelope) -> bool:
+    """Whether a file takes a ``tools`` registry: it claims tools, reads them in a private step
+    (``OPTIONAL_TOOLS``) or applies host tools by name."""
+    return (
+        envelope.requires.tools != "none"
+        or envelope.id in OPTIONAL_TOOLS
+        or applies_host_tools(envelope)
+    )
+
 
 #: Keys a run starts with beyond the file's ``context_seed`` (a seed value of a file is a scalar or a
 #: list: ``rewoo``'s evidence store is a dict).
@@ -317,7 +331,6 @@ _TEXT_KEYWORDS: Mapping[str, tuple[str, ...]] = {
     "native_fc": ("system_policy",),
 }
 _CALLABLE_KEYWORDS: Mapping[str, tuple[str, ...]] = {
-    "evaluator_optimizer": ("evaluation_fn",),
     "orchestrator": ("worker_factory",),
     "self_consistency": ("aggregation_fn",),
 }
@@ -329,7 +342,6 @@ _DERIVING_KEYWORDS: Mapping[str, tuple[str, ...]] = {
 }
 _REQUIRED_KEYWORDS: Mapping[str, tuple[str, ...]] = {
     "maker_checker": ("maker_instructions", "checker_instructions"),
-    "evaluator_optimizer": ("evaluation_fn",),
     "prompt_chain": ("chain",),
 }
 #: A pattern whose turns are not config iterations: its step ceiling is figured on this option (``debate``:
@@ -409,7 +421,7 @@ def resolved_options(
 
 def file_callables(envelope: ExecutableEnvelope) -> tuple[str, ...]:
     """The host callables a file names in its own ``requires.callables`` beyond ``tools`` and the keywords the
-    tables above already carry: a user file that wraps a host function (``evaluation_fn``) takes it by that name,
+    tables above already carry: a user file that needs a host object takes it by that name,
     the way ``PatternExecutable`` hands the objects of a run (``()`` for a shipped file)."""
     handled = {
         *_TEXT_KEYWORDS.get(envelope.id, ()),
@@ -440,6 +452,11 @@ def pattern_keywords(
             "reflexion takes no evaluation_fn: the evaluation is the model's own evaluate state of the "
             "graph (a graph holds no callable). Put the judgement into the task text or a tool the "
             "agent can call"
+        )
+    if envelope.id == "evaluator_optimizer" and "evaluation_fn" in extras:
+        raise AgentError(
+            "evaluator_optimizer takes no evaluation_fn: register the function as a tool and name it, "
+            "Agent('evaluator_optimizer', tools=registry, evaluator='NAME') (agents.host_tools)"
         )
     if unknown := sorted(set(extras) - set(allowed)):
         raise TypeError(

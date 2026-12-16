@@ -1072,17 +1072,6 @@ fsm_llm.agents.Agent class(AgentVerdict, AgentRunContext)
   def as_executable(self, id: str) -> Any
   def parsed(self, result: RunResult) -> BaseModel | None
   def run(self, task: str, initial_context: dict[str, Any] | None = None) -> RunResult
-fsm_llm.agents.AgentArtifactBuilder class(DocumentBuilder)
-  def __init__(self, bases: Iterable[Target] = (), lookup: Callable[[str], Any] | None = None) -> None
-  property artifact_type
-  def get_missing_fields(self) -> list[str]
-  def remove_option(self, name: str) -> AgentArtifactBuilder
-  def set_base(self, extends: str) -> AgentArtifactBuilder
-  def set_option(self, name: str, value: Any) -> AgentArtifactBuilder
-  def set_task(self, task_template: str) -> AgentArtifactBuilder
-  def to_dict(self) -> dict[str, Any]
-  def validate_complete(self) -> list[str]
-  def validate_partial(self) -> list[str]
 fsm_llm.agents.AgentError class(FSMError)
 fsm_llm.agents.AgentServer class
   def __init__(self, agent: Any, host: str = '127.0.0.1', port: int = 8500, name: str | None = None, timeout: float = 300.0, api_key: str | None = None, max_input_chars: int | None = 100000, max_concurrent: int = 8) -> None
@@ -1101,16 +1090,6 @@ fsm_llm.agents.ApprovalRequest class(BaseModel)
   field context_summary: dict[str, Any] = factory
   field call_digest: str | None = None
   field conversation_id: str | None = None
-fsm_llm.agents.ArtifactBuilder class(ABC)
-  property artifact_type
-  def build(self) -> dict[str, Any]
-  def get_missing_fields(self) -> list[str]
-  def get_progress(self) -> BuildProgress
-  def get_summary(self, detail_level: str = 'full') -> str
-  def take_warnings(self) -> list[str]
-  def to_dict(self) -> dict[str, Any]
-  def validate_complete(self) -> list[str]
-  def validate_partial(self) -> list[str]
 fsm_llm.agents.ArtifactType class(str, Enum)
   ArtifactType.FSM = 'fsm'
   ArtifactType.WORKFLOW = 'workflow'
@@ -1135,25 +1114,28 @@ fsm_llm.agents.ChainStep class(BaseModel)
   field name: str required
   field extraction_instructions: str required
   field response_instructions: str required
-  field validation_fn: Callable[[dict[str, Any]], bool] | None = None
+  field gate: str | None = None
 fsm_llm.agents.EscalationCallback alias Callable[[str, dict[str, Any]], None]
 fsm_llm.agents.EvaluationResult class(BaseModel)
   field passed: bool required
   field score: float = 0.0
   field feedback: str = ''
   field criteria_met: list[str] = factory
-fsm_llm.agents.FSMArtifactBuilder class(ArtifactBuilder)
+fsm_llm.agents.FSMArtifactBuilder class
   def __init__(self) -> None
   def add_state(self, state_id: str, description: str, purpose: str, extraction_instructions: str | None = None, response_instructions: str | None = None, required_context_keys: list[str] | None = None, role: str | None = None) -> FSMArtifactBuilder
   def add_transition(self, from_state: str, target_state: str, description: str, priority: int = 100, conditions: list[dict[str, Any]] | None = None) -> FSMArtifactBuilder
-  property artifact_type
+  def build(self) -> dict[str, Any]
   def get_missing_fields(self) -> list[str]
+  def get_progress(self) -> BuildProgress
+  def get_summary(self, detail_level: str = 'full') -> str
   def remove_state(self, state_id: str) -> FSMArtifactBuilder
   def remove_transition(self, from_state: str, target_state: str) -> FSMArtifactBuilder
   property roles
   def set_initial_state(self, state_id: str) -> FSMArtifactBuilder
   def set_overview(self, name: str, description: str, persona: str | None = None) -> FSMArtifactBuilder
   def set_role(self, name: str, role: dict[str, Any]) -> FSMArtifactBuilder
+  def take_warnings(self) -> list[str]
   def to_dict(self) -> dict[str, Any]
   def update_state(self, state_id: str, **fields: Any) -> FSMArtifactBuilder
   def validate_complete(self) -> list[str]
@@ -1192,13 +1174,11 @@ fsm_llm.agents.MemorySessionStore class(SessionStore)
   def save_session_with_memory(self, session_id: str, state: SessionState, memory: WorkingMemory) -> None
 fsm_llm.agents.MetaBuilderAgent class
   def __init__(self, config: MetaBuilderConfig | None = None, *, registry: ExecutableRegistry | None = None, allow_executables: Iterable[str] = (), roles: RoleFacts | None = None, **api_kwargs: Any) -> None
-  def adopt(self, artifact: dict[str, Any], *, artifact_type: ArtifactType | str, spec: str | None = None, requirements: Iterable[str] = (), warnings: Iterable[str] = (), is_valid: bool = True) -> None
   def arun(self, task: str, initial_context: dict[str, Any] | None = None, *, artifact_type: ArtifactType | str | None = None) -> MetaBuilderResult
   def get_draft(self) -> MetaDraft | None
   def get_internal_state(self) -> dict[str, Any]
   def get_result(self) -> MetaBuilderResult
   def is_complete(self) -> bool
-  def refine(self, message: str) -> str
   def run(self, task: str, initial_context: dict[str, Any] | None = None, *, artifact_type: ArtifactType | str | None = None) -> MetaBuilderResult
   def run_interactive(self) -> MetaBuilderResult
   def send(self, message: str) -> str
@@ -1354,15 +1334,6 @@ fsm_llm.agents.ToolResult class(BaseModel)
   property status
   property summary
   property truncated
-fsm_llm.agents.WorkflowArtifactBuilder class(DocumentBuilder)
-  def __init__(self, targets: Iterable[Target] = ()) -> None
-  def add_step(self, step_id: str, run: str, reads: str | Sequence[str] = 'input') -> WorkflowArtifactBuilder
-  property artifact_type
-  def get_missing_fields(self) -> list[str]
-  def remove_step(self, step_id: str) -> WorkflowArtifactBuilder
-  def to_dict(self) -> dict[str, Any]
-  def validate_complete(self) -> list[str]
-  def validate_partial(self) -> list[str]
 fsm_llm.agents.augment_task_with_memories def(task: str, memory: MemoryBackend, recall_k: int = 3, header: str = '[Relevant things you remember]', min_score: float = 0.0) -> str
 fsm_llm.agents.create_agent def(pattern: str = 'react', tools: list | ToolRegistry | None = None, *, registry: ExecutableRegistry | None = None, **settings)
 fsm_llm.agents.create_memory_tools def(memory: WorkingMemory) -> list[ToolDefinition]
@@ -1750,26 +1721,16 @@ fsm_llm.simulation.write_scenarios def(llm: LLMInterface, *, system: str, user: 
 # fsm_llm.synthesis
 fsm_llm.synthesis.CompileResult class
   def __init__(self, definition: FSMDefinition, data: dict[str, Any], report: GateReport, rounds: int, usage: LLMUsage | None, simulation: SimulationReport | None = None, failures: tuple[tuple[str, ...], ...] = (), roles: Roles | None = None) -> None
-fsm_llm.synthesis.Diagnosis class
-  def __init__(self, code: str, state: str, keys: tuple[str, ...], runs: int, share: float) -> None
 fsm_llm.synthesis.FSMLibrary class
   def __init__(self, path: str | os.PathLike[str]) -> None
-  def add_patch(self, digest: str, ops: Sequence[dict[str, Any]]) -> None
-  def add_scenarios(self, digest: str, scenarios: Sequence[dict[str, Any]]) -> None
-  def add_trace(self, trace: RunTrace, *, max_traces: int = 200) -> None
   def approve(self, digest: str, by: str) -> LibraryRecord
-  static def clean_scenarios(value: object) -> list[dict[str, Any]]
-  def count_lineage(self, digest: str) -> int
   def deprecate(self, digest: str, *, keep_trusted: bool = False) -> LibraryRecord
   def ensure_verified(self, digest: str) -> LibraryRecord
   def get_definition(self, digest: str) -> FSMDefinition
   def get_record(self, digest: str) -> LibraryRecord
   def near_misses(self, goal: str, *, inputs_available: Collection[str], return_keys: Collection[str], tools_allowed: Collection[str], min_lifecycle: str, embed: EmbedTextsFn | None = None, top_k: int = 1) -> list[LibraryMatch]
   def put(self, definition: FSMDefinition, *, goal: str, inputs_required: Sequence[str], return_keys: Sequence[str], synthesizing_model: str = '', gates_passed: Sequence[str] = (), approved_by: str | None = None, lifecycle: str = 'draft', parent: str | None = None, parent_run: str | None = None, repair: str | None = None, replay: str | None = None) -> LibraryRecord
-  def read_scenarios(self, digest: str) -> list[dict[str, Any]]
-  def read_traces(self, digest: str, limit: int | None = None) -> tuple[tuple[RunTrace, ...], int]
   def record_run(self, digest: str, success: bool, *, trust_after_successes: int | None = None) -> LibraryRecord
-  def retire_traces(self, digest: str, child: str) -> None
   def search(self, goal: str, *, inputs_available: Collection[str], return_keys: Collection[str], tools_allowed: Collection[str], min_lifecycle: str, embed: EmbedTextsFn | None = None, top_k: int = 3) -> list[LibraryMatch]
   def verify(self, digest: str) -> LibraryRecord
 fsm_llm.synthesis.FSMSynthesizer class
@@ -1797,8 +1758,6 @@ fsm_llm.synthesis.LibraryRecord class(BaseModel)
   field signature: dict[str, list[str]] required
   field provenance: dict[str, str | list[str] | None] required
   field stats: dict[str, int] required
-fsm_llm.synthesis.PatchError class(SynthesisError)
-  def __init__(self, code: str, op: int | None = None)
 fsm_llm.synthesis.PolicyFinding class
   def __init__(self, code: str, state: str, message: str, gate: str = 'G5') -> None
 fsm_llm.synthesis.Procedure class
@@ -1807,45 +1766,29 @@ fsm_llm.synthesis.Procedure class
 fsm_llm.synthesis.ProcedureApprovalRequest class
   def __init__(self, digest: str, mermaid: str, report: str, goal: str, summary: str) -> None
   def text(self) -> str
-fsm_llm.synthesis.PromotionResult class
-  def __init__(self, parent: str, code: str, child: str | None = None, parent_passes: tuple[int, ...] = (), child_passes: tuple[int, ...] = (), trials: int = 0, written: bool = False, deprecated: bool = False) -> None
-  property promote
-  def rates(self) -> tuple[dict[str, Any], dict[str, Any]]
-fsm_llm.synthesis.RunTrace class
-  def __init__(self, digest: str, version: str | None = None, mode: str = 'run', states: tuple[str, ...] = (), steps: int = 0, keys: tuple[str, ...] = (), kinds: tuple[tuple[str, str], ...] = (), status: str = 'ok', reason: str | None = None, stuck: str | None = None, outcome: str | None = None, failures: tuple[tuple[str, int], ...] = (), misses: tuple[tuple[str, str, int], ...] = (), scopes: tuple[tuple[str, str, int], ...] = (), bad_extractions: tuple[tuple[str, int], ...] = ()) -> None
-  classmethod def from_row(cls, row: object) -> RunTrace
-  def to_row(self) -> dict[str, Any]
 fsm_llm.synthesis.SimulationReport class
   def __init__(self, findings: tuple[GateFinding, ...], scenarios: tuple[dict[str, Any], ...], overall: dict[str, Any], happy: dict[str, Any], generated: int, calls: int, roles: Roles | None = None) -> None
   property passed
   def repair_text(self, cap: int = 2000) -> str
 fsm_llm.synthesis.SynthesisError class(FSMError)
 fsm_llm.synthesis.SynthesisPolicy class
-  def __init__(self, max_states: int = 12, max_transitions_per_state: int = 6, max_fields_per_state: int = 10, max_text_chars: int = 600, max_synthesis_depth: int = 1, max_repair_rounds: int = 3, max_turns: int = 40, max_compile_tokens: int = 8192, max_synthesis_seconds: int = 300, max_sim_turns: int = 12, sim_trials: int = 2, max_simulation_seconds: int = 300, max_simulation_calls: int = 400, max_simulation_rounds: int = 2, dwell_threshold: int = 3, repair_min_failures: int = 3, max_patch_ops: int = 12, max_patch_chars: int = 8000, replay_trials: int = 2, max_repairs_per_lineage: int = 3, min_pass_rate: float = 0.5, reuse_min_score: float = 0.8, trust_after_successes: int | None = None, allowed_tools: frozenset[str] = {}, require_approval: bool = False, require_simulation: bool = False, allow_classification: bool = False) -> None
+  def __init__(self, max_states: int = 12, max_transitions_per_state: int = 6, max_fields_per_state: int = 10, max_text_chars: int = 600, max_synthesis_depth: int = 1, max_repair_rounds: int = 3, max_turns: int = 40, max_compile_tokens: int = 8192, max_synthesis_seconds: int = 300, max_sim_turns: int = 12, sim_trials: int = 2, max_simulation_seconds: int = 300, max_simulation_calls: int = 400, max_simulation_rounds: int = 2, min_pass_rate: float = 0.5, reuse_min_score: float = 0.8, trust_after_successes: int | None = None, allowed_tools: frozenset[str] = {}, require_approval: bool = False, require_simulation: bool = False, allow_classification: bool = False) -> None
 fsm_llm.synthesis.SynthesisRefusedError class(SynthesisError)
   def __init__(self, message: str, code: str, details: dict[str, Any] | None = None)
-fsm_llm.synthesis.SynthesizeExecutor class(TraceEmitters, AsyncExecutor)
-  def __init__(self, synthesizer: FSMSynthesizer, *, trace_sink: Callable[[str, dict[str, Any]], None] | None = None) -> None
+fsm_llm.synthesis.SynthesizeExecutor class(AsyncExecutor)
+  def __init__(self, synthesizer: FSMSynthesizer) -> None
   def aafter_transition(self, pipeline: _PipelineServices, instance: FSMInstance, user_message: str | None, conversation_id: str, extraction_response: DataExtractionResponse, previous_state: str | None, new_state: State) -> None
   def aextract(self, pipeline: _PipelineServices, instance: FSMInstance, user_message: str | None, conversation_id: str, state: State) -> DataExtractionResponse
   def aplan_pop(self, ctx: PopContext) -> Mapping[str, Any] | None
   def aplan_push(self, ctx: PushContext) -> PushPlan | Mapping[str, Any] | None
   def arefusal(self, ctx: PushContext, reason: Reason) -> Mapping[str, Any]
-  def on_child_turn(self, ctx: PopContext) -> None
   def on_ended(self, root_id: str, parent_id: str, child_id: str, state: State, record: Mapping[str, Any]) -> None
   def on_pushed(self, root_id: str, parent_id: str, child_id: str, state: State, record: Mapping[str, Any]) -> None
-fsm_llm.synthesis.TraceRecorder class
-  def __init__(self, on_trace: Callable[[RunTrace], None]) -> None
 fsm_llm.synthesis.analyze_dryrun def(definition: FSMDefinition, *, inputs: Iterable[str] = ()) -> list[FlowFinding]
-fsm_llm.synthesis.apply_patch def(document: dict[str, Any], ops: list[dict[str, Any]], *, scope_states: Iterable[str], policy: SynthesisPolicy) -> dict[str, Any]
 fsm_llm.synthesis.check_policy def(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]
-fsm_llm.synthesis.create_procedure_tools def(synthesizer: FSMSynthesizer, *, runner_llm: LLMInterface | None = None, registry: ToolRegistry | None = None, max_obtains: int = 20) -> ToolRegistry
-fsm_llm.synthesis.diagnose def(traces: Iterable[RunTrace], definition: FSMDefinition, policy: SynthesisPolicy, *, return_keys: Collection[str] = ()) -> tuple[Diagnosis, ...]
 fsm_llm.synthesis.digest_of def(definition: FSMDefinition) -> str
 fsm_llm.synthesis.inject_abort def(data: dict[str, Any]) -> dict[str, Any]
 fsm_llm.synthesis.needs_approval def(data: object, policy: SynthesisPolicy) -> bool
-fsm_llm.synthesis.propose_patch def(diagnoses: Sequence[Diagnosis], definition: dict[str, Any], policy: SynthesisPolicy, llm: LLMInterface) -> list[dict[str, Any]]
-fsm_llm.synthesis.repair_procedure def(parent_digest: str, ops: Sequence[dict[str, Any]], *, library: FSMLibrary, synthesizer: FSMSynthesizer, simulator: Simulator, replay_scripts: Sequence[dict[str, Any]] | None = None, write: bool = False) -> PromotionResult
 fsm_llm.synthesis.reviewer_from_hitl def(hitl: HumanInTheLoop) -> Callable[[ProcedureApprovalRequest], bool]
 fsm_llm.synthesis.run_g6b def(simulator: Simulator, definition: FSMDefinition | dict[str, Any], *, goal: str, inputs: Sequence[str], return_keys: Sequence[str], policy: SynthesisPolicy) -> SimulationReport
 fsm_llm.synthesis.run_gates def(data: Any, policy: SynthesisPolicy, *, inputs: Iterable[str] = (), return_keys: Iterable[str] = ()) -> GateReport

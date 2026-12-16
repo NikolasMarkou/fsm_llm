@@ -1684,21 +1684,6 @@
           ],
           [
             "build_failed",
-            "classify",
-            10
-          ],
-          [
-            "build_failed",
-            "collect",
-            900
-          ],
-          [
-            "classify",
-            "build",
-            10
-          ],
-          [
-            "classify",
             "collect",
             900
           ],
@@ -1708,9 +1693,14 @@
             20
           ],
           [
-            "collect",
-            "classify",
+            "start",
+            "build",
             10
+          ],
+          [
+            "start",
+            "collect",
+            900
           ]
         ],
         "nodes": [
@@ -1725,11 +1715,6 @@
             false
           ],
           [
-            "classify",
-            true,
-            false
-          ],
-          [
             "collect",
             false,
             false
@@ -1738,6 +1723,11 @@
             "done",
             false,
             true
+          ],
+          [
+            "start",
+            true,
+            false
           ]
         ]
       },

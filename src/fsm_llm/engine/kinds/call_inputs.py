@@ -44,8 +44,8 @@ Interface contract:
     keeps both out of prompts).
   - ``REMOTE`` (a client of ``AgentServer``): also every internal-prefixed name.
   - ``FRAME`` (a child GRAPH: the push of a ``call`` and of a ``synthesize`` state,
-    ``FsmInstance.arun`` and the ``run_procedure`` tool; not ``push_fsm`` and not the inputs of
-    any other tool): also an internal-prefixed name, a secret-looking NAME (the value is not
+    and ``FsmInstance.arun``; not ``push_fsm`` and not the inputs of
+    any tool): also an internal-prefixed name, a secret-looking NAME (the value is not
     read), a result key of ``definition`` (the callee) and the first dot segment of a dotted one,
     and, unless named in ``declared_inputs`` (what the callee declares to take), a name in
     ``outputs`` (the child keys that carry what the callee declares to return) and a name in

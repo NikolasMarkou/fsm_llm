@@ -8,7 +8,7 @@ The session:
 
 - ``session``, ``reply``, ``show``: ``DesignSession``, the design chat over one
   ``MetaBuilderAgent`` (collect before the first build, then one change per message: the op lane
-  for an FSM, ``refine`` for a workflow or agent; versions with undo, redo and goto; commands that
+  for an FSM, a workflow or an agent; versions with undo, redo and goto; commands that
   make no model call); its data ``DesignReply``, ``DesignSnapshot`` (the ``design`` object of the
   monitor) and ``ReplyKind``; ``show_draft`` draws a draft as text. ``DesignSession(agent=)``,
   ``get_internal_state``, ``find_saved`` and ``open_saved`` are what the monitor needs to hold one
@@ -32,14 +32,6 @@ Drafts and changes:
 - ``ops``, ``ops_roles``, ``editlane``: how an FSM is edited. The model writes a closed list of
   operations against the spec, code applies them, and the real assembly and ``check_fsm`` judge
   the result
-
-Model-assisted commands:
-
-- ``auto``, ``session_auto``: ``/try auto``, model-written user scripts played on an FSM draft; no
-  model judges a script
-- ``ideas``, ``session_ideas``: ``/suggest more``, a model's opinion filtered by code; an idea
-  becomes a change only when the user chooses it
-- ``ask``, ``session_ask``: ``/ask``, an answer about the draft, never a change or a version
 
 Running and keeping:
 

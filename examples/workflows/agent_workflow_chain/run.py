@@ -17,7 +17,7 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import EvaluationResult, create_agent, tool
+from fsm_llm.agents import EvaluationResult, ToolRegistry, create_agent, tool
 from fsm_llm.core.codes import Status
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.workflows.builder import Workflow
@@ -32,7 +32,7 @@ def search(query: str) -> str:
     )
 
 
-def recommends(output: str, context: dict) -> EvaluationResult:
+def recommends(output: str, task: str) -> EvaluationResult:
     ok = "recommend" in output.lower()
     return EvaluationResult(
         passed=ok,
@@ -68,7 +68,10 @@ def main():
 
     registry = ExecutableRegistry()
     researcher = create_agent("react", [search], max_iterations=6)
-    analyst = create_agent("evaluator_optimizer", evaluation_fn=recommends)
+    judge = ToolRegistry().register_function(
+        recommends, name="evaluator", description="Check for a recommendation."
+    )
+    analyst = create_agent("evaluator_optimizer", judge)
     registry.register(researcher.as_executable("researcher"))
     registry.register(analyst.as_executable("analyst"))
 

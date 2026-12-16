@@ -24,7 +24,6 @@ from fsm_llm.agents.executables import (
     PatternExecutable,
     builtin_executables,
     pattern_adapter,
-    preset_executables,
 )
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.executable import InstantiationError, parse_executable
@@ -42,8 +41,8 @@ def golden() -> dict[str, Any]:
     return json.loads(GOLDEN.read_text(encoding="utf-8"))["g1"]
 
 
-def _all() -> dict[str, PatternExecutable]:
-    return {e.id: e for e in [*builtin_executables(), *preset_executables()]}
+def _all() -> dict[str, Any]:
+    return {e.id: e for e in builtin_executables()}
 
 
 def _graph(definition: dict[str, Any]) -> dict[str, Any]:
@@ -82,12 +81,12 @@ class TestEveryIdDraws:
 
     def test_the_route_of_each_id_is_the_golden_route(self, golden):
         for name, exe in _all().items():
-            expected = "file" if exe.envelope is not None else "builder"
+            expected = "file" if getattr(exe, "envelope", None) else "builder"
             assert golden[name]["route"] == expected, name
 
     def test_the_placeholders_are_the_variables_in_angle_brackets(self, golden):
         for name, exe in _all().items():
-            if exe.envelope is None:
+            if getattr(exe, "envelope", None) is None:
                 continue
             text = json.dumps(exe.preview_definition(), sort_keys=True)
             found = sorted(n for n in exe.envelope.variables if f"<{n}>" in text)
@@ -160,7 +159,7 @@ class TestNothingIsExecuted:
         assert sum(d is not None for d in definitions) == 20
 
     def test_a_file_executable_reads_no_file_again(self):
-        files = [e for e in _all().values() if e.envelope is not None]
+        files = [e for e in _all().values() if getattr(e, "envelope", None)]
         reads: list[str] = []
 
         def spy(name: str, *_a: Any, **_k: Any) -> Any:

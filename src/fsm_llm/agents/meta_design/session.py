@@ -26,21 +26,20 @@ roles=None)``
   wrapped ``agent`` was given its own ``roles=`` by its builder: pass the same facts here.
 ``start(first_message="", *, artifact_type=None)`` and ``send(message)``
   Before the first accepted build a message goes to the agent unchanged (collect, the 'build it'
-  trigger, a type switch, the repair loop): the reply is ``collect`` until the build is accepted
+  trigger, the repair loop): the reply is ``collect`` until the build is accepted
   (valid, or valid with warnings), which becomes version 1 (``build``). After it every message is
-  ONE change (``edit``): an FSM through ``EditLane`` on the spec of the current version (the spec
-  the build kept, else the decompiled document), a workflow or agent through
-  ``MetaBuilderAgent.refine`` on an agent re-seeded with the current version (``adopt``), so undo,
-  redo and goto cannot leave it on another draft. An accepted change adds a version; a result equal
+  ONE change (``edit``): an FSM, a workflow or an agent through ``EditLane`` on the spec of the
+  current version (the spec the build kept, else the decompiled document), so undo, redo and goto
+  cannot leave it on another draft. An accepted change adds a version; a result equal
   to the current draft (canonical JSON) adds none (``no_change``); a refused, invalid or failed
   change, a draft the builder cannot edit and an outage leave everything as it was
   (``not_applied``), with every problem line the lane kept and, for a refused or invalid lane edit,
   the repair rounds that ran and one next step. An empty message after a build is refused with no
   model call. Nothing raises for what a model writes. ``MetaBuilderError`` propagates only from
-  ``start`` and from a ``send`` before the first build; after it, a refine the agent refuses is a
+  ``start`` and from a ``send`` before the first build; after it, a change the lane refuses is a
   ``not_applied`` reply. A design chat never meets the agent's ``max_turns``.
 
-  Refused words: a change the USER typed that the lane or a refine refused is held in memory with
+  Refused words: a change the USER typed that the lane refused is held in memory with
   the version object it was refused against (the last ``KEPT_REFUSALS``, oldest dropped) and added,
   in order, to the prompt of the next change the user types on that version. That attempt spends
   them (accepted, or no change) and a refused attempt adds its own words. One exception: when words
@@ -54,12 +53,11 @@ roles=None)``
   kind ``command`` (``refused`` when they cannot). ``diff`` with no numbers compares the version
   before the current one with the current one. None makes a model call.
 ``suggestions()``, ``fix(numbers=None, all=False)``, ``fix_run()``,
-``try_run(messages=(), inputs=None)``, ``try_auto(count=3)``, ``suggest_more()``,
-``apply_idea(number)``, ``ask(question)``, ``load(name, kind=None)``, ``library_entries()``,
+``try_run(messages=(), inputs=None)``, ``load(name, kind=None)``, ``library_entries()``,
 ``adopt_document(document)``, ``save(name=None, *, allow_invalid=False, overwrite=False)``,
 ``save_session(name=None, *, overwrite=False)``, ``resume(name)``, ``session_name``
   the mixins; the contract of each is in its module (``session_*``). A change that code composes
-  (from a finding, a test run or an idea) is one edit through the same path as free text, and a
+  (from a finding or a test run) is one edit through the same path as free text, and a
   version carries only code's own line for it.
 ``progress``
   the ``Progress`` holder of the stage of the call in flight. The session sets it around each model
@@ -76,8 +74,8 @@ The request lines a version carries for later changes are the FIRST request (cut
 ``FIRST_REQUEST_CHARS``) and the last ``KEPT_CHANGES`` messages (each cut at
 ``CHANGE_CARRY_CHARS``; collect messages count, one that only asks for the build is not carried),
 at most ``MAX_REQUIREMENT_CHARS`` however long the chat. The change itself is shown in full (one
-line, ``[ ] < >`` defanged, ``MetaDefaults.REFINE_CHANGE_CHARS``). So a prompt is bounded by the
-draft (``REFINE_ARTIFACT_CHARS``), the change, those lines and the fixed instructions.
+line, ``[ ] < >`` defanged, ``MetaDefaults.EDIT_CHANGE_CHARS``). So a prompt is bounded by the
+draft (``EDIT_ARTIFACT_CHARS``), the change, those lines and the fixed instructions.
 
 Not re-entrant: one call at a time (the monitor serialises with its busy slot). Text from a
 document, a model reply or a check reaches a reply only through ``plain`` or ``safe_text``. The
@@ -106,12 +104,9 @@ from .checks import DraftCheck, check_draft, plain
 from .diff import NO_CHANGE_TEXT, diff_artifacts
 from .editlane import EditLane
 from .history import HISTORY_CAP, DraftHistory, DraftVersion
-from .ideas import IDEAS_NOTE
 from .progress import Progress
 from .reply import DesignReply, DesignSnapshot, ReplyKind
 from .save_port import SavePort
-from .session_ask import AskMixin
-from .session_auto import AutoMixin
 from .session_durable import DurableMixin
 from .session_edit import (
     CHANGE_CARRY_CHARS,
@@ -121,7 +116,7 @@ from .session_edit import (
     EditMixin,
     _carry,
 )
-from .session_ideas import IdeasMixin
+from .session_fix import FixMixin
 from .session_library import LibraryMixin
 from .session_run import TryMixin
 from .session_save import SaveMixin
@@ -164,7 +159,7 @@ def _is_build_message(line: str) -> bool:
 
 def _build_text(text: str) -> str:
     """The agent's build reply for a chat that goes on: its closing paragraph (a finished build is
-    changed "as a refine in the monitor, or a new build") is not true here, so it is replaced."""
+    changed by a new build or in the monitor") is not true here, so it is replaced."""
     cut = text.find(_AGENT_CLOSING)
     body = text if cut < 0 else text[:cut]
     return f"{body.rstrip()}\n\n{_CHAT_CLOSING}"
@@ -173,9 +168,7 @@ def _build_text(text: str) -> str:
 class DesignSession(
     DurableMixin,
     EditMixin,
-    AutoMixin,
-    AskMixin,
-    IdeasMixin,
+    FixMixin,
     TryMixin,
     LibraryMixin,
     SaveMixin,
@@ -242,8 +235,6 @@ class DesignSession(
         self._design_notice = ""
         # the last try and the version OBJECT it ran (a report of another version is not shown)
         self._run = None
-        # the ideas of the last /suggest more and the version OBJECT they were made for
-        self._ideas = None
         # the last changes the user typed and the lane refused, with the version OBJECT they were
         # refused against (plan fbd481b2 D-003; see ``session_edit.EditMixin._hold``)
         self._refused = None
@@ -263,8 +254,8 @@ class DesignSession(
     ) -> DesignReply:
         """Open the session; with a message it is the first turn (never a build).
 
-        ``artifact_type`` (``fsm``, ``workflow`` or ``agent``) fixes the type of the first build, as
-        ``--type`` does for ``run``; ``MetaBuilderError`` for another value.
+        ``artifact_type`` (``fsm``, ``workflow`` or ``agent``, default ``fsm``) is the profile of
+        the session, as ``--type`` does for ``run``; ``MetaBuilderError`` for another value.
         """
         with self.progress.call("collect"):
             text = self._agent.start(first_message, artifact_type=artifact_type)
@@ -320,7 +311,7 @@ class DesignSession(
     # ------------------------------------------------------------------ one change
 
     def _model(self) -> LLMInterface:
-        """The interface of the model calls this session makes itself (the op lane, the ideas): the
+        """The interface of the model calls this session makes itself (the op lane): the
         injected one, else one built once for the configured model (``ModelNotConfiguredError``
         when there is none)."""
         if self._llm is not None:
@@ -485,16 +476,12 @@ class DesignSession(
         return check
 
     def _remember_check(self, version: DraftVersion, check: DraftCheck) -> None:
-        """Keep a verdict already computed for ``version`` (a load or an adopt judged it)."""
+        """Keep a verdict already computed for ``version`` (a load or a hand edit judged it)."""
         self._memo(self._checks, version, lambda: check)
 
     def _editable_of(self, version: DraftVersion) -> tuple[bool, str]:
         def make() -> tuple[bool, str]:
-            found = (
-                self._fsm_spec(version)
-                if version.kind == "fsm"
-                else self._seed_text(version)
-            )
+            found = self._spec_of(version)
             return found[0] is not None, found[1]
 
         editable: tuple[bool, str] = self._memo(self._editable, version, make)
@@ -521,7 +508,6 @@ class DesignSession(
                 }
             )
         tried = self._run
-        ideas = self.ideas_of(current)
         return DesignSnapshot(
             active=True,
             kind=current.kind,
@@ -535,8 +521,6 @@ class DesignSession(
             can_redo=self._history.can_redo,
             session_name=self._design_name,
             suggestions=[s.as_dict() for s in suggestions_from(check)],
-            ideas=ideas,
-            ideas_note=IDEAS_NOTE if ideas else "",
             check=check.as_dict(),
             diff=copy.deepcopy(diff),
             run=tried[1].as_dict() if tried and tried[0] is current else None,

@@ -15,8 +15,8 @@ The patterns it runs: the GRAPH patterns of the files
 message, the transcript seed), ``reasoning_react`` (the react file with a ``reason`` tool, the keywords
 ``reasoning_model`` and ``reasoning_registry``) and the react presets ``verified_react``, ``auto_memory``, ``code-review``, ``summarize``
 and ``data-extraction`` (and a user file that needs no more than they do): the private primitives
-of those files and the wrapped host callables
-``evaluation_fn`` and the chain's gates; any other file is an ``AgentError`` naming it. ``create_agent``
+of those files and the host tools they apply by name (``host_tools``: the ``evaluator`` of
+``evaluator_optimizer`` and the ``gate`` of a ``ChainStep``); any other file is an ``AgentError`` naming it. ``create_agent``
 returns an ``Agent`` for every file id (``meta_builder`` is the one code-backed id).
 
 Interface contract:
@@ -31,8 +31,7 @@ Interface contract:
   (``max_iterations``). ``pattern_kwargs`` are the options of the file (``max_reflections=3``,
   ``max_rounds=2``, ``max_revisions=3``) and the pattern's own keywords (``pattern_inputs``:
   ``proposer_persona``, ``critic_persona`` and ``judge_persona`` of ``debate``, ``maker_instructions``
-  and ``checker_instructions`` of ``maker_checker``, ``evaluation_fn`` of ``evaluator_optimizer``,
-  ``chain`` of ``prompt_chain``, ``worker_factory`` of ``orchestrator``, ``num_samples`` and
+  and ``checker_instructions`` of ``maker_checker``, ``chain`` of ``prompt_chain``, ``worker_factory`` of ``orchestrator``, ``num_samples`` and
   ``aggregation_fn`` of ``self_consistency``, ``memory`` (a new ``SemanticMemoryStore`` when none is given)
   and ``enable_respond`` of a file that takes the memory steps, ``system_policy`` of ``native_fc``);
   ``verification_fn`` is read by the ``verify`` state of a file that takes a verifier (``verify_steps``), ``reflect_every_n`` selects the ``reflect``
@@ -42,7 +41,7 @@ Interface contract:
   observation summarizer; ``handlers`` are the host's handlers, registered on the run's ``API`` before the lifecycle ones,
   and ``roles`` is the ``RoleCatalog`` the run's ``API`` is given; a file with ``requires.tools``
   ``none`` takes no ``tools`` and no ``hitl`` (``TypeError``), except ``plan_execute``, ``orchestrator``
-  and ``adapt``, which take ``tools`` (``pattern_inputs.OPTIONAL_TOOLS``) and no ``hitl``. ``context=``
+  and ``adapt``, which take ``tools`` (``pattern_inputs.takes_tools``) and no ``hitl``. ``context=``
   gives the agent the interface, log, cancel token, shared budget and ``max_seconds`` of a
   ``RunContext`` and nothing else (never its ``tools``, ``callables`` or ``max_steps``: ``AgentError``
   or ``ValueError``); an explicit ``llm_interface=`` or ``event_log=`` wins. Refusals at construction
@@ -94,7 +93,6 @@ from fsm_llm.agents.outcome import (
     reject_misplaced_kwargs,
     run_owned_keys,
 )
-from fsm_llm.agents.pattern_callables import GATE_CALLABLES
 from fsm_llm.agents.pattern_graph import (
     graph_api_kwargs,
     graph_definition,
@@ -106,7 +104,6 @@ from fsm_llm.agents.pattern_graph import (
     refuse_unsupported,
 )
 from fsm_llm.agents.pattern_inputs import (
-    OPTIONAL_TOOLS,
     PATTERN_RUN_OUTPUTS,
     RESPOND_KEYWORD,
     derived_options,
@@ -116,6 +113,7 @@ from fsm_llm.agents.pattern_inputs import (
     pattern_keywords,
     refuse_reserved_options,
     resolved_options,
+    takes_tools,
 )
 from fsm_llm.agents.pattern_primitives import (
     CHECK_TOOL,
@@ -238,8 +236,8 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         wanted = envelope.requires.tools
         if wanted == "none":
             # a file that runs no tool of its own: tools= and hitl= are named here, so say it (a file of
-            # OPTIONAL_TOOLS takes a registry: its private step runs it, or the host's workers read it)
-            named = (("tools", tools),) if envelope.id not in OPTIONAL_TOOLS else ()
+            # a file that takes_tools takes a registry: its private step runs it, the host's workers read it, or it applies tools by name)
+            named = (("tools", tools),) if not takes_tools(envelope) else ()
             reject_misplaced_kwargs(
                 "Agent",
                 {k: v for k, v in (*named, ("hitl", hitl)) if v is not None},
@@ -278,11 +276,6 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             from fsm_llm.agents.semantic_memory import SemanticMemoryStore
 
             self._callables.setdefault(MEMORY_CALLABLE, SemanticMemoryStore())
-        if "chain" in extras:
-            # a gate is the host's function of a step; a step with none is not gated (``chain_options``)
-            self._callables[GATE_CALLABLES] = [
-                step.validation_fn for step in extras["chain"]
-            ]
         # an interface and a log: the keyword, else the context's (one factory call per agent)
         adopted: dict[str, Any] = {
             "llm_interface": llm_interface,
@@ -637,9 +630,9 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         """This agent as a ``call`` target under *id*: register it in the registry of an
         ``API(targets=)`` and its pattern runs as a frame there (see ``agents.frames``).
         ``AgentError`` for a setting only a run of its own can honour."""
-        from fsm_llm.agents.frames import AgentExecutable
+        from fsm_llm.agents.executables import PatternExecutable
 
-        return AgentExecutable(self, id)
+        return PatternExecutable(id, agent=self)
 
     def parsed(self, result: RunResult) -> BaseModel | None:
         """The ``output_schema`` instance read from the answer and the public context of *result*.

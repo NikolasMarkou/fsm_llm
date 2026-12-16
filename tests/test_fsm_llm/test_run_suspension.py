@@ -66,8 +66,7 @@ def _stream(api: API, cid: str, entry: str, **kwargs: Any) -> list[str]:
 class _Late(MockLLM2Interface):
     """Extracts nothing for the first ``stays`` steps, then the answer (never with ``None``).
 
-    One reply per step after the greeting, so step k sees k replies (the ``_Late`` double of
-    ``tests/test_fsm_llm_synthesis/test_tools_stall.py``)."""
+    One reply per step after the greeting, so step k sees k replies."""
 
     def __init__(self, stays: int | None) -> None:
         super().__init__({})

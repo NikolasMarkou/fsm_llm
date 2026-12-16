@@ -74,7 +74,7 @@ function _endSend() {
 // In a design session (a draft exists) the session, its versions and its undo are the user's work:
 // Cancel aborts the request, frees the page slot and keeps the session, and says that the server cannot
 // stop the model call. Do NOT force-delete it "because a request was cancelled" (review W-1): one
-// cancelled /ask would drop every version not kept with /save-session.
+// cancelled /fix would drop every version not kept with /save-session.
 const KEPT_CANCEL_NOTE = 'Cancelled. The page stopped waiting, but the server cannot stop the model call: it runs on until the provider answers, '
     + 'and a command sent meanwhile is refused as busy. Your session and its versions are kept; the call may still add a version, and /show reads the current one.';
 

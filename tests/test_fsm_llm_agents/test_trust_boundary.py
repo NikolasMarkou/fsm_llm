@@ -42,6 +42,7 @@ from fsm_llm.llm import LLMInterface
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolCall, ToolRegistry
 from tests.agent_reads import watch
+from tests.host_tools_support import evaluator_tools, with_evaluator
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 #: The class the react rows of this module build: the react agent on the engine body (``Agent``, plan
@@ -549,7 +550,7 @@ class TestConstructorKwargRejection:
         for pattern in ("react", "verified_react", "auto_memory", "orchestrator"):
             built = create_agent(pattern, tools=[self._tool])
             assert "_tool" in built.tools.tool_names, pattern
-        for pattern in ("debate", "self_consistency", "prompt_chain"):
+        for pattern in ("debate", "self_consistency"):
             with pytest.raises(TypeError, match="does not take tools"):
                 create_agent(pattern, tools=[self._tool])
 
@@ -1002,7 +1003,7 @@ def _eval_opt() -> Agent:
     return Agent(
         "evaluator_optimizer",
         **_cfg(),
-        evaluation_fn=lambda output, ctx: EvaluationResult(passed=True, score=1.0),
+        **with_evaluator(lambda output, ctx: EvaluationResult(passed=True, score=1.0)),
         llm_interface=_NullLLM(),
     )
 
@@ -1038,15 +1039,20 @@ _FORGERY_IDS = ["maker_checker", "evaluator_optimizer", "debate"]
 def _agent_of(pattern: str) -> Agent:
     """The ``Agent`` of *pattern* with the least it needs to be built (``pattern_run_output_keys`` reads the
     ``_run_output_keys`` it holds: the entry of ``PATTERN_RUN_OUTPUTS`` for its file)."""
-    from tests.pattern_runs import _chain, _passing, _tools
+    from tests.pattern_runs import _chain, _gates, _passing, _tools
 
     extras: dict[str, Any] = {
         "maker_checker": {"maker_instructions": "m", "checker_instructions": "c"},
-        "evaluator_optimizer": {"evaluation_fn": _passing},
         "prompt_chain": {"chain": _chain()},
     }
-    tools = (
-        _tools(many=True) if pattern in ("rewoo", "reflexion", "plan_execute") else None
+    tools = {
+        "evaluator_optimizer": evaluator_tools(_passing),
+        "prompt_chain": _gates(),
+    }.get(
+        pattern,
+        _tools(many=True)
+        if pattern in ("rewoo", "reflexion", "plan_execute")
+        else None,
     )
     return Agent(pattern, tools, llm_interface=_NullLLM(), **extras.get(pattern, {}))
 

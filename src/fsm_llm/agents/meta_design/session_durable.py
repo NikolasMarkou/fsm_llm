@@ -251,7 +251,6 @@ class DurableMixin(_SessionSurface):
         for version, check in versions:
             self._remember_check(version, check)
         self._run = None
-        self._ideas = None
         self._loaded_name = saved.loaded_name
         self._last_saved = saved.last_saved
         changed = self._own_again(saved)
@@ -275,8 +274,8 @@ class DurableMixin(_SessionSurface):
         self, saved: SavedDesign, row: Any
     ) -> tuple[DraftVersion, DraftCheck]:
         # DECISION plan-2026-11-30T235344-030aea07/D-040
-        # The stored spec is kept ONLY when it compiles back to the stored artifact: the next edit,
-        # /ask and /suggest more start from the spec, while /show, /check and the page show the
+        # The stored spec is kept ONLY when it compiles back to the stored artifact: the next edit
+        # starts from the spec, while /show, /check and the page show the
         # artifact, so a file whose spec differs would edit a draft nobody was shown (and a
         # read-only document would look editable). A pair that does not match loses the spec and
         # the edit decompiles the artifact. Do NOT trust a stored spec because the artifact was

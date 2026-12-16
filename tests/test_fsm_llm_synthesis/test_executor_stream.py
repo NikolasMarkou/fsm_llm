@@ -39,7 +39,6 @@ class TestRunStream:
         assert chunks == ["What is the answer?", "Thanks", "Booked!"]
         for rig in (plain, streamed):
             assert (rig.state, rig.depth, rig.data["answer"]) == ("booked", 1, "42")
-            assert rig.names == ["obtained", "pushed", "popped"]
         assert streamed.result == plain.result
         assert streamed.library.get_record(streamed.digest).stats == {
             "runs": 1,
@@ -61,7 +60,7 @@ class TestRunStream:
     def test_nothing_runs_before_the_first_next(self, valid_fsm):
         rig = _rig(valid_fsm)
         _stream(rig)
-        assert rig.strong.requests == [] and rig.events == []
+        assert rig.strong.requests == []
 
 
 class TestClosingEarly:
@@ -77,13 +76,11 @@ class TestClosingEarly:
 
         # settle is not a closing action: nothing is popped, counted or written
         assert (rig.depth, rig.state) == (2, "done")
-        assert rig.names == ["obtained", "pushed"]
         assert "synthesis_result" not in rig.data
         assert rig.library.get_record(rig.digest).stats == {"runs": 0, "successes": 0}
         # a later run pops it, counts it once and goes on
         rig.run(20)
         assert (rig.state, rig.depth) == ("booked", 1)
-        assert rig.names == ["obtained", "pushed", "popped"]
         assert rig.result["status"] == "ok"
         assert rig.library.get_record(rig.digest).stats == {"runs": 1, "successes": 1}
 
@@ -95,7 +92,6 @@ class TestClosingEarly:
         stream.close()
 
         assert (rig.depth, rig.state) == (2, "ask")
-        assert rig.names == ["obtained", "pushed"]
 
 
 class TestConverseStream:
@@ -107,7 +103,6 @@ class TestConverseStream:
             got = list(streamed.api.converse_stream(message, streamed.conv))
             assert "".join(got) == want
             assert (streamed.state, streamed.depth) == (plain.state, plain.depth)
-        assert streamed.names == plain.names == ["obtained", "pushed", "popped"]
         assert streamed.result == plain.result
 
     def test_an_aborted_child_and_the_apology_are_streamed_too(self, valid_fsm):
@@ -118,9 +113,6 @@ class TestConverseStream:
             wants.append(plain.api.converse(message, plain.conv))
             gots.append("".join(streamed.api.converse_stream(message, streamed.conv)))
         assert gots == wants
-        assert (
-            streamed.names == plain.names == ["obtained", "pushed", "aborted", "popped"]
-        )
         assert streamed.result == plain.result
         assert (streamed.result["status"], streamed.result["reason"]) == (
             "aborted",
@@ -143,7 +135,7 @@ class TestConverseStream:
             with pytest.raises(KeyboardInterrupt):
                 rig.api.converse("hello", rig.conv)
             monkeypatch.setattr(rig.synth, "obtain", real)
-            assert rig.names == [] and "synthesis_result" not in rig.data
+            assert "synthesis_result" not in rig.data
             return rig
 
         plain, streamed = pending(), pending()
@@ -151,7 +143,6 @@ class TestConverseStream:
         got = "".join(streamed.api.converse_stream("hello", streamed.conv))
         assert got == want
         assert (streamed.state, streamed.depth) == (plain.state, plain.depth)
-        assert streamed.names == plain.names == ["obtained", "pushed"]
 
     def test_closing_early_leaves_the_child_for_the_next_call(
         self, valid_fsm, tmp_path
@@ -171,4 +162,4 @@ class TestConverseStream:
     def test_nothing_runs_before_the_first_next(self, valid_fsm):
         rig = _rig(valid_fsm)
         rig.api.converse_stream("hello", rig.conv)
-        assert rig.strong.requests == [] and rig.events == []
+        assert rig.strong.requests == []

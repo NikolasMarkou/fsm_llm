@@ -25,7 +25,7 @@ Interface contract
   frozen; ``as_dict()`` returns a deep copy with exactly the keys ``active``, ``kind``,
   ``loaded_name``, ``session_name`` (the name the session is kept under, ``None`` when it is not
   kept), ``editable``, ``editable_reason``, ``model_label``, ``banner``, ``versions``,
-  ``can_undo``, ``can_redo``, ``suggestions``, ``ideas``, ``ideas_note``, ``check``, ``diff``,
+  ``can_undo``, ``can_redo``, ``suggestions``, ``check``, ``diff``,
   ``run`` and ``progress``. Before the first build ``active`` is false, ``kind`` and ``check`` are
   ``None`` and the lists are empty. ``diff`` is ``None`` unless the call that made the snapshot
   compared two versions; ``run`` is the report of the last try while the version it ran is the
@@ -81,8 +81,6 @@ class DesignSnapshot:
     can_undo: bool = False
     can_redo: bool = False
     suggestions: list[dict[str, Any]] = field(default_factory=list)
-    ideas: list[dict[str, Any]] = field(default_factory=list)
-    ideas_note: str = ""
     check: dict[str, Any] | None = None
     diff: dict[str, Any] | None = None
     run: dict[str, Any] | None = None
@@ -104,8 +102,6 @@ class DesignSnapshot:
                 "can_undo": self.can_undo,
                 "can_redo": self.can_redo,
                 "suggestions": self.suggestions,
-                "ideas": self.ideas,
-                "ideas_note": self.ideas_note,
                 "check": self.check,
                 "diff": self.diff,
                 "run": self.run,

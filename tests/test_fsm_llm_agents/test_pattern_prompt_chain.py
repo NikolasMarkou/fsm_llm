@@ -1,7 +1,7 @@
 """The graph ``prompt_chain`` (plan 791517ca step 7, D-013).
 
 ``patterns/prompt_chain.json`` is a template with no handler: one speaking state per step, one silent
-``call`` state per gated step that applies the host's ``validation_fn`` as a tool, and ``output``. The
+``call`` state per gated step that applies the tool its ``gate`` names (``agents.host_tools``), and ``output``. The
 rules of the removed gate handler (D-038 of plan 06a5ec0a, D-012 of this plan) are held here and by the
 seven frozen cells of ``test_wave2_frozen.py``. Differences from the handler path, each pinned below:
 the function receives named keys only; a gated run keeps the engine's ``call_result``; the reply of the
@@ -11,9 +11,11 @@ state after a gate has no ``<extracted_data>`` block.
 from __future__ import annotations
 
 import json
+import threading
 from typing import Any
 
 import pytest
+from pydantic import Field
 
 from fsm_llm.agents import Agent, create_agent
 from fsm_llm.agents.constants import ContextKeys, StopReason
@@ -26,16 +28,24 @@ from fsm_llm.core.definitions.executable import InstantiationError, parse_execut
 from fsm_llm.core.verify.executable import load_executable
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run, tool_calls
+from tests.host_tools_support import gate_name, gate_tools
+
+
+class _Step(ChainStep):
+    """A step that carries the function of its gate, which the test registers as a tool."""
+
+    fn: Any = Field(default=None, exclude=True)
 
 
 def _step(n: int, gate: Any = None, **kw: Any) -> ChainStep:
-    return ChainStep(
+    return _Step(
         **{
             "step_id": f"s{n}",
             "name": f"Step {n}",
             "extraction_instructions": f"extract {n}",
             "response_instructions": f"respond {n}",
-            "validation_fn": gate,
+            "gate": gate_name(n) if gate is not None else None,
+            "fn": gate,
             **kw,
         }
     )
@@ -72,6 +82,9 @@ class _Gate:
 
 
 def _agent(chain: list[ChainStep], model: Any = None, **kw: Any) -> Agent:
+    gates = {s.gate: s.fn for s in chain if isinstance(s, _Step) and s.gate}
+    if gates:
+        kw.setdefault("tools", gate_tools(**gates))
     return Agent(
         "prompt_chain",
         model="mock-model",
@@ -445,6 +458,65 @@ class TestHandlerTimeoutOfAGate:
                     _agent([_step(0, _Gate())], handler_timeout=limit)
 
 
+class TestAGateIsANamedTool:
+    """Plan 156336e1 step 5: a gate is a tool of the agent's registry that ``ChainStep.gate`` names."""
+
+    def test_the_removed_validation_fn_is_refused_by_name(self):
+        with pytest.raises(ValueError, match="validation_fn"):
+            ChainStep(
+                step_id="s",
+                name="s",
+                extraction_instructions="e",
+                response_instructions="r",
+                validation_fn=lambda ctx: True,  # type: ignore[call-arg]
+            )
+
+    def test_the_gate_the_step_names_must_be_in_the_registry(self):
+        step = _step(0, _Gate())
+        with pytest.raises(AgentError, match=r"applies the tools \['chain_gate_0'\]"):
+            Agent(
+                "prompt_chain",
+                chain=[step],
+                tools=gate_tools(other=lambda ctx: True),
+                llm_interface=_Model(),
+            )
+        with pytest.raises(AgentError, match="registry lacks"):
+            Agent("prompt_chain", chain=[step], llm_interface=_Model())
+
+    def test_only_the_named_gates_are_reachable_from_the_run(self):
+        gate = _Gate()
+        tools = gate_tools(chain_gate_0=gate, unrelated=lambda ctx: True)
+        agent = Agent(
+            "prompt_chain",
+            chain=[_step(0, gate), _step(1)],
+            tools=tools,
+            llm_interface=_Model(),
+        )
+
+        assert [t.name for t in graph_api_kwargs(agent)["tools"].list_tools()] == [
+            "chain_gate_0"
+        ]
+
+    def test_the_timeout_of_the_gate_tool_itself_makes_a_slow_gate_a_failed_call(self):
+        release = threading.Event()
+
+        def slow(context: dict[str, Any]) -> bool:
+            release.wait(5.0)
+            return True
+
+        try:
+            result, _ = _run(
+                [_step(0, slow), _step(1)],
+                tools=gate_tools(timeout_seconds=0.1, chain_gate_0=slow),
+            )
+        finally:
+            release.set()
+
+        # a gate that does not complete records nothing and the chain goes on
+        assert result.outputs["call_result"]["reason"] == "tool_timeout"
+        assert ContextKeys.FORCED_STOP_REASON not in result.outputs
+
+
 class TestTheModelCannotReachAGate:
     @pytest.mark.parametrize("verdict", [True, False, RuntimeError("broke")])
     def test_no_request_names_the_tool_on_any_path(self, verdict):
@@ -474,7 +546,7 @@ class TestTheModelCannotReachAGate:
         first = graph_api_kwargs(agent)["tools"]
         second = graph_api_kwargs(agent)["tools"]
 
-        assert first is not second and agent.tools is None
+        assert first is not second and first is not agent.tools
         assert [t.name for t in first.list_tools()] == ["chain_gate_0", "chain_gate_2"]
         assert not any(t.requires_approval for t in first.list_tools())
         assert set(graph_api_kwargs(agent)) == {"tools"}

@@ -4,14 +4,12 @@
 then one ``advance`` when it is due); ``_build_turn`` reports the build outcome,
 ``_record_failed_build`` routes a failed build step to ``build_failed`` and ``_collect_fallback``
 is the canned reply when the reply call failed. ``_with_build_prompt`` (module level) closes
-every collect reply with ``META_BUILD_PROMPT``. ``refine`` revises a finished build; ``adopt``
-seeds a finished session from a draft.
+every collect reply with ``META_BUILD_PROMPT``. A finished build is changed by the op lane of
+``meta_design`` (``EditLane``), never by this agent.
 """
 
 from __future__ import annotations
 
-import copy
-from collections.abc import Iterable
 from typing import Any
 
 from fsm_llm import API
@@ -19,19 +17,16 @@ from fsm_llm.agents.constants import (
     META_BUILD_CALL_FAILED,
     META_BUILD_PROMPT,
     MetaBuildOutcome,
-    MetaDefaults,
     MetaErrorMessages,
 )
 from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.exceptions import BuilderError, MetaBuilderError
-from fsm_llm.agents.meta_output import format_artifact_json
 from fsm_llm.agents.meta_prompts import build_welcome_message
 from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.logging import logger
-from fsm_llm.text import safe_text
 
 from .hints import _normalize_message
-from .names import _K, _S, _TYPE_VALUES
+from .names import _K, _S
 from .results import _ACCEPTED
 from .surface import _MetaBuilderSurface
 
@@ -85,23 +80,21 @@ class SessionMixin(_MetaBuilderSurface):
     ) -> str:
         """Initialize a builder session; never builds.
 
-        ``artifact_type`` fixes the type the classification cannot change, as ``run`` does for
-        its argument; ``MetaBuilderError`` for an unknown value (nothing is started).
+        ``artifact_type`` is the caller's profile of the whole session (default ``fsm``), as for
+        ``run``; ``MetaBuilderError`` for an unknown value (nothing is started).
 
-        With a message, the first turn classifies it and returns the
-        generated collect reply, whatever the message says ("build it"
-        included); without one, the welcome text.
+        With a message, the first turn returns the generated collect reply, whatever the
+        message says ("build it" included); without one, the welcome text.
         """
         if self._api is not None:
             raise MetaBuilderError(MetaErrorMessages.CONVERSATION_ALREADY_STARTED)
         hints = self._turn_hints("", [], build_requested=False)
-        if artifact_type is not None:
-            try:
-                hints[_K.FIXED_TYPE] = ArtifactType(artifact_type).value
-            except ValueError as e:
-                raise MetaBuilderError(
-                    f"Unknown artifact type: {artifact_type!r}"
-                ) from e
+        try:
+            hints[_K.ARTIFACT_TYPE] = ArtifactType(
+                ArtifactType.FSM if artifact_type is None else artifact_type
+            ).value
+        except ValueError as e:
+            raise MetaBuilderError(f"Unknown artifact type: {artifact_type!r}") from e
         api = self._create_api()
         # The session is set only once the conversation exists: a failed
         # start leaves the object unstarted, so ``start`` can be retried.
@@ -124,191 +117,6 @@ class SessionMixin(_MetaBuilderSurface):
             )
         return self._turn(message, build_requested=None)
 
-    # DECISION plan-2026-11-28T175224-276ef57a/D-064
-    # A refine is a NEW run on a fresh API: the stored requirements, the type FIXED
-    # (`_fixed_artifact_type`), the current build as the model's OWN spec (`build_spec`; shown
-    # the compiled artifact instead, a 9b wrote its keys one state off: 3 of 6 states inconsistent
-    # against 0, see decisions) and the change as data in the build prompt,
-    # through the one `_build_loop` (its repair, seconds and outage rules). The session is swapped
-    # only when the result is accepted (valid or warning-only). Do NOT edit the meta FSM or
-    # reuse the finished conversation (`done` is terminal), do NOT put the change in the
-    # requirement text or let it pick the type, do NOT replace the artifact with a refine that
-    # failed, and do NOT skip `_build_loop` for a cheaper single call.
-    def refine(self, message: str) -> str:
-        """Change a finished build: one more build run from its stored request.
-
-        Needs a started, complete session (``MetaBuilderError`` otherwise, or for an empty change
-        or when ``max_turns`` is spent: a refine is one turn). The reply says whether the change
-        was applied. On an invalid or malformed result, a provider outage or a reply that could
-        not be assembled the session is untouched and the old artifact stands; otherwise the new
-        run replaces the session, the change joins its requirements and ``get_result`` is the
-        refined artifact.
-        """
-        self._session()
-        if not self.is_complete():
-            raise MetaBuilderError("Build is not complete; build first, then refine")
-        change = message.strip()
-        data = self._session_data()
-        artifact, kind = data.get(_K.ARTIFACT), data.get(_K.ARTIFACT_TYPE)
-        if not change or not isinstance(artifact, dict) or kind not in _TYPE_VALUES:
-            raise MetaBuilderError(
-                "Nothing to refine: give a change to a finished build"
-            )
-        self._turn_count += 1
-        if self._turn_count > self.meta_config.max_turns:
-            raise MetaBuilderError(
-                f"Maximum turns ({self.meta_config.max_turns}) exceeded"
-            )
-        requirements = list(data.get(_K.REQUIREMENTS) or [])
-        # the classifier turn and `latest_request` get the SAME defanged, capped line as the build
-        # prompt (D-064); the stored requirement stays the user's own words, as the first request
-        line = safe_text(change, MetaDefaults.REFINE_CHANGE_CHARS)
-        fresh = self._create_api()
-        problems: list[str] = []
-        new: dict[str, Any] = {}
-        try:
-            hints = self._turn_hints(line, requirements, build_requested=True)
-            hints[_K.FIXED_TYPE] = kind
-            hints[_K.REFINE_ARTIFACT] = data.get(_K.BUILD_SPEC) or format_artifact_json(
-                artifact
-            )
-            hints[_K.REFINE_CHANGE] = change
-            conversation_id, _ = fresh.start_conversation(initial_context=hints)
-            fresh.converse(line, conversation_id)  # classify -> build, as `run`
-            self._build_loop(fresh, conversation_id)
-            new = fresh.get_data(conversation_id)
-            if new.get(_K.BUILD_OUTCOME) not in _ACCEPTED:
-                problems = list(new.get(_K.VALIDATION_ERRORS) or ["no valid build"])
-        except (BuilderError, LLMResponseError) as e:
-            logger.warning(f"Refine ended without a new build: {e}")
-            problems = [str(e)]
-        except BaseException:
-            fresh.close()
-            raise
-        if problems:
-            fresh.close()
-            lines = "\n".join(f"  - {p}" for p in problems)
-            return f"The change was not applied; the build is unchanged:\n{lines}"
-        fresh.update_context(
-            conversation_id, {_K.REQUIREMENTS: [*requirements, change]}
-        )
-        old, self._api, self._conversation_id = self._api, fresh, conversation_id
-        self._result = self._result_from(fresh.get_data(conversation_id))
-        if old is not None:
-            old.close()
-        presentation = _presentation(new)
-        return (
-            f"Refine complete: the change was applied.\n\n{presentation}\n\n"
-            f"The artifact JSON has been updated."
-        )
-
-    def adopt(
-        self,
-        artifact: dict[str, Any],
-        *,
-        artifact_type: ArtifactType | str,
-        spec: str | None = None,
-        requirements: Iterable[str] = (),
-        warnings: Iterable[str] = (),
-        is_valid: bool = True,
-    ) -> None:
-        """Seed a finished session from a draft, as if a build had just completed with it.
-
-        Afterwards ``is_complete`` is true, ``get_result`` and ``get_draft`` give the draft and
-        ``refine`` revises it: from ``spec`` when one is given (the model's own spec text, the
-        same thing a build stores), else from the compiled artifact, as a build with no stored
-        spec does. ``requirements`` are the stored request lines; with none, one fixed line
-        written by code is stored (``MetaDefaults.ADOPT_REQUIREMENT``), never a user's words.
-
-        It replaces whatever session there was with a fresh one. The agent is not re-entrant, so
-        call it only when no ``send`` or ``refine`` is running. It makes no model call and
-        restarts the ``max_turns`` count at zero, so a driver that adopts before every change
-        never meets the cap.
-
-        Raises ``MetaBuilderError``, always before the session changes, for an unknown type, an
-        artifact that is not a JSON object or whose text passes ``REFINE_ARTIFACT_CHARS`` (not a
-        workflow given with its spec: a revision shows the spec), a
-        spec past that cap or more than ``ADOPT_MAX_ITEMS`` requirements or warnings. A
-        requirement or warning past ``REFINE_CHANGE_CHARS`` is cut to it.
-        """
-        # DECISION plan-2026-11-30T235344-030aea07/D-005
-        # The one seam that seeds a session from outside (undo, redo and load of the design
-        # chat). Do NOT reach into `_api` or `_session_data` from a driver, do NOT copy the
-        # body of `refine` there (a second path around `_build_loop`, D-064 of plan 276ef57a),
-        # and do NOT reuse the finished conversation (`done` is terminal): this builds a fresh
-        # `API` and writes the keys `refine` and `get_result` read. The requirements are code's
-        # line unless the caller gives its own; a loaded document never becomes a user's words.
-        try:
-            kind = ArtifactType(artifact_type)
-        except ValueError as e:
-            raise MetaBuilderError(f"Unknown artifact type: {artifact_type!r}") from e
-        if not isinstance(artifact, dict):
-            raise MetaBuilderError("The artifact to adopt must be a JSON object")
-        try:
-            text = format_artifact_json(artifact)
-        except (TypeError, ValueError) as e:
-            raise MetaBuilderError(f"The artifact to adopt is not JSON: {e}") from e
-        cap = MetaDefaults.REFINE_ARTIFACT_CHARS
-        if len(text) > cap and not (spec and kind is ArtifactType.WORKFLOW):
-            raise MetaBuilderError(
-                f"The artifact is {len(text)} characters; a revision shows at most {cap}"
-            )
-        if spec is not None and not isinstance(spec, str):
-            raise MetaBuilderError("The spec to adopt must be text")
-        if spec and len(spec) > cap:
-            raise MetaBuilderError(
-                f"The spec is {len(spec)} characters; a revision shows at most {cap}"
-            )
-        lines = {
-            name: self._adopt_lines(name, values)
-            for name, values in (("requirements", requirements), ("warnings", warnings))
-        }
-        stored = lines["requirements"] or [MetaDefaults.ADOPT_REQUIREMENT]
-        fresh = self._create_api()
-        try:
-            conversation_id, _ = fresh.start_conversation(
-                initial_context=self._turn_hints("", stored, build_requested=False)
-            )
-            fresh.update_context(
-                conversation_id,
-                {
-                    _K.ARTIFACT_TYPE: kind.value,
-                    _K.ARTIFACT: copy.deepcopy(artifact),
-                    _K.BUILD_SPEC: spec or "",
-                    _K.BUILD_OUTCOME: (
-                        MetaBuildOutcome.VALID if is_valid else MetaBuildOutcome.INVALID
-                    ),
-                    _K.VALIDATION_ERRORS: [],
-                    _K.BUILD_PROGRESS: {
-                        "percentage": 100.0,
-                        "missing": [],
-                        "warnings": lines["warnings"],
-                    },
-                },
-            )
-            result = self._result_from(fresh.get_data(conversation_id))
-        except BaseException:
-            fresh.close()
-            raise
-        old, self._api, self._conversation_id = self._api, fresh, conversation_id
-        self._result = result
-        self._turn_count = 0
-        if old is not None:
-            old.close()
-
-    @staticmethod
-    def _adopt_lines(name: str, values: Iterable[str]) -> list[str]:
-        """``values`` as a list of text lines, each cut to ``REFINE_CHANGE_CHARS``; refused when
-        one is not text or there are more than ``ADOPT_MAX_ITEMS``."""
-        items = [values] if isinstance(values, str) else list(values)
-        if len(items) > MetaDefaults.ADOPT_MAX_ITEMS:
-            raise MetaBuilderError(
-                f"Too many {name} to adopt: {len(items)} (at most {MetaDefaults.ADOPT_MAX_ITEMS})"
-            )
-        if not all(isinstance(item, str) for item in items):
-            raise MetaBuilderError(f"The {name} to adopt must be text lines")
-        return [item[: MetaDefaults.REFINE_CHANGE_CHARS] for item in items if item]
-
     def _session(self) -> tuple[API, str]:
         """The started session's API and conversation id."""
         if self._api is None or self._conversation_id is None:
@@ -323,12 +131,7 @@ class SessionMixin(_MetaBuilderSurface):
         return data
 
     def _turn(self, message: str, *, build_requested: bool | None) -> str:
-        """One user turn: ``converse``, then one ``advance`` when it is due.
-
-        The turn ends in ``classify`` after a type switch (the message-free
-        step classifies ``latest_request`` and the collect reply follows) or
-        in ``build`` (the step makes the build call).
-        """
+        """One user turn: ``converse``; a turn that ends in ``build`` makes the build call."""
         api, conversation_id = self._session()
         requirements = [*(self._session_data().get(_K.REQUIREMENTS) or []), message]
         api.update_context(
@@ -338,14 +141,10 @@ class SessionMixin(_MetaBuilderSurface):
         try:
             reply = api.converse(message, conversation_id)
             state = api.get_current_state(conversation_id)
-            if state == _S.CLASSIFY:
-                step = api.advance(conversation_id)
-                reply = step.response or ""
-                state = step.state_after
         except LLMResponseError as e:
             # The turn was rolled back; the requirement is kept in context.
             logger.warning(f"Collect reply failed, using the canned reply: {e}")
-            return self._collect_fallback(message)
+            return self._collect_fallback()
         if state == _S.COLLECT:
             # DECISION plan-2026-10-01T093600-944e2692/D-025: the build prompt
             # is appended to the reply the user gets, not to core's stored
@@ -370,7 +169,7 @@ class SessionMixin(_MetaBuilderSurface):
         # DECISION plan-2026-11-28T175224-276ef57a/D-076
         # A repair round that broke a valid build leaves the earlier build's outputs written back
         # (`_keep_build`) while the conversation sits in `build_failed`, not `done`. The session is
-        # complete for that build, as `run` and `refine` already treat it: do NOT judge completion
+        # complete for that build, as `run` already treats it: do NOT judge completion
         # by the FSM state alone (the dashboard threw the valid build away and said "Build failed"),
         # and do NOT re-run the build to reach `done`.
         if not self.is_complete() and data.get(_K.BUILD_OUTCOME) in _ACCEPTED:
@@ -427,15 +226,10 @@ class SessionMixin(_MetaBuilderSurface):
         )
         api.advance(conversation_id)
 
-    def _collect_fallback(self, message: str) -> str:
+    def _collect_fallback(self) -> str:
         """The canned collect reply used when the reply call failed."""
-        value = self._session_data().get(_K.ARTIFACT_TYPE)
-        artifact_type = (
-            ArtifactType(value)
-            if value in _TYPE_VALUES
-            else self._detect_type_fallback(message)
-        )
+        artifact_type = self._session_data().get(_K.ARTIFACT_TYPE, ArtifactType.FSM)
         return (
-            f"Got it: added to your {artifact_type.value.upper()} spec. "
+            f"Got it: added to your {ArtifactType(artifact_type).value.upper()} spec. "
             f"You can keep adding details. {META_BUILD_PROMPT}"
         )

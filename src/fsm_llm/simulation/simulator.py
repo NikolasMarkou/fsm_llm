@@ -53,8 +53,8 @@ class Budget:
 class Simulator:
     """Plays scripted users against a definition on one executor interface.
 
-    Interface contract (callers: ``synthesis.simulation.run_g6b`` and
-    ``replay_g6b``, tests): ``Simulator(executor, judge=None, *, allow_same_model=False,
+    Interface contract (callers: ``synthesis.simulation.run_g6b``,
+    tests): ``Simulator(executor, judge=None, *, allow_same_model=False,
     clock=time.monotonic)``. ``executor`` runs the procedure under test and needs a
     callable ``usage()``, else ``ValueError``. ``judge`` (default ``executor``) writes
     scenarios and must implement ``complete``, else ``ValueError``; it is read as

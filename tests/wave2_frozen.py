@@ -73,6 +73,7 @@ from fsm_llm.agents.pattern_graph import is_graph_pattern
 from tests import handler_frozen as hf
 from tests import pattern_runs as R
 from tests.agent_reads import tool_calls
+from tests.host_tools_support import gate_name, gate_tools, with_evaluator
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 PATH = (
@@ -316,7 +317,7 @@ def _evalopt(
 ) -> Callable[..., Any]:
     return lambda m, rec: Agent(
         "evaluator_optimizer",
-        evaluation_fn=_evaluator(passes_from, rec, **flags),
+        **with_evaluator(_evaluator(passes_from, rec, **flags)),
         max_refinements=max_refinements,
         **_kw(m),
     )
@@ -387,7 +388,7 @@ def _steps(
             name=f"step {i}",
             extraction_instructions=f"extract {i}",
             response_instructions=f"respond {i}",
-            validation_fn=_gate(rec, gates[i]) if i in gates else None,
+            gate=gate_name(i) if i in gates else None,
         )
         for i in range(count)
     ]
@@ -397,7 +398,12 @@ def _chain(count: int, **gates: bool | None) -> Callable[..., Any]:
     """A chain of *count* steps; ``gates`` maps ``i<n>`` to the verdict of the gate of step n."""
     by_index = {int(name[1:]): verdict for name, verdict in gates.items()}
     return lambda m, rec: Agent(
-        "prompt_chain", chain=_steps(count, by_index, rec), **_kw(m)
+        "prompt_chain",
+        chain=_steps(count, by_index, rec),
+        tools=gate_tools(
+            **{gate_name(i): _gate(rec, verdict) for i, verdict in by_index.items()}
+        ),
+        **_kw(m),
     )
 
 

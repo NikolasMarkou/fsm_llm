@@ -1,26 +1,26 @@
 """What the graph ``prompt_chain`` needs from the agent side.
 
 ``patterns/prompt_chain.json`` is a template: one speaking state per step, one silent ``call`` state
-per GATED step (it applies the host's validation function, ``pattern_callables``) and ``output``.
+per GATED step (it applies the host tool its ``gate`` names, ``host_tools``) and ``output``.
 The template holds every expression; this module gives it strings and integers only.
 
-Interface contract (callers: ``pattern_inputs.pattern_fsm``, ``pattern_callables``,
-``agents.agent.Agent``):
+Interface contract (callers: ``pattern_inputs.pattern_fsm``, ``agents.agent.Agent``):
 
 - ``chain_options(chain) -> dict``: the options of the file for a list of ``ChainStep``: ``steps``
-  (``{name, extraction_instructions, response_instructions, gated}``; a step is gated by its
-  function) and ``max_iterations`` (the run's step budget, ``FSM_BUDGET_MULTIPLIER`` per step).
+  (``{name, extraction_instructions, response_instructions, gate}``; ``gate`` is the name of the
+  tool that judges the step, ``""`` for none) and ``max_iterations`` (the run's step budget,
+  ``FSM_BUDGET_MULTIPLIER`` per step).
 - ``chain_records(steps, text=...) -> dict``: the derived options ``chain_states`` (one record per
   step), ``chain_gates`` (one per gated step) and ``chain_output`` (one). State ids and next ids are
   computed here, in Python: ``+`` of the expression language yields floats and may build no id.
   ``text(index, part, value)`` maps the operator text of step ``index`` (default: the value itself,
   which is how the defaults of the file are written). ``InstantiationError`` for no step and for a
-  step that is no ``{name, extraction_instructions, response_instructions, gated}`` object.
+  step that is no ``{name, extraction_instructions, response_instructions, gate}`` object.
 - ``chain_instance(steps) -> (derived, restore)``: the records with a placeholder for each operator
   text, and the function that puts the texts into the expanded FSM and loads it. ``restore(fsm) ->
   dict`` raises ``InstantiationError`` for texts the FSM definition refuses (too long, empty where a
   text is required).
-- ``gate_tool_name(index) -> str``: the name of the gate tool of step ``index``.
+- ``is_chain(envelope) -> bool``: the file is a chain (its constructor needs the ``chain``).
 - ``raw_context(api, conversation_id) -> dict``: a copy of the raw context data of the conversation (the one reader
   of the agents' graph modules; ``{}`` when it holds none).
 - ``keep_gate_turn(api, conversation_id)`` (before every core step) and
@@ -45,7 +45,7 @@ from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
     FSMDefinition,
 )
-from fsm_llm.core.definitions.executable import InstantiationError
+from fsm_llm.core.definitions.executable import ExecutableEnvelope, InstantiationError
 
 __all__ = [
     "CHAIN_DERIVED_OPTIONS",
@@ -53,7 +53,7 @@ __all__ = [
     "chain_instance",
     "chain_options",
     "chain_records",
-    "gate_tool_name",
+    "is_chain",
     "keep_gate_turn",
     "raw_context",
 ]
@@ -78,7 +78,7 @@ def chain_options(chain: Sequence[ChainStep]) -> dict[str, Any]:
                 "name": step.name,
                 "extraction_instructions": step.extraction_instructions,
                 "response_instructions": step.response_instructions,
-                "gated": step.validation_fn is not None,
+                "gate": step.gate or "",
             }
             for step in chain
         ],
@@ -86,18 +86,18 @@ def chain_options(chain: Sequence[ChainStep]) -> dict[str, Any]:
     }
 
 
-def gate_tool_name(index: int) -> str:
-    """The name of the gate tool (and the literal ``call`` target) of step *index*."""
-    return f"chain_gate_{index}"
+def is_chain(envelope: ExecutableEnvelope) -> bool:
+    """Whether *envelope* is a chain: its constructor needs the ``chain`` object."""
+    return "chain" in envelope.requires.callables
 
 
 def _checked(steps: object) -> list[Mapping[str, Any]]:
     if not isinstance(steps, Sequence) or isinstance(steps, str) or not steps:
         raise InstantiationError("a chain needs a step")
     for step in steps:
-        if not isinstance(step, Mapping) or not {*_TEXT_PARTS, "gated"} <= set(step):
+        if not isinstance(step, Mapping) or not {*_TEXT_PARTS, "gate"} <= set(step):
             raise InstantiationError(
-                "a chain step is {name, extraction_instructions, response_instructions, gated}"
+                "a chain step is {name, extraction_instructions, response_instructions, gate}"
             )
     return list(steps)
 
@@ -109,7 +109,7 @@ def chain_records(
     """The derived options of the file for *steps* (see the module text)."""
     chain = _checked(steps)
     count = len(chain)
-    gated = [bool(step["gated"]) for step in chain]
+    gated = [bool(step["gate"]) for step in chain]
     ids = [f"{PromptChainStates.STEP_PREFIX}{i}" for i in range(count)]
     ids.append(PromptChainStates.OUTPUT)
     names = [text(i, "name", step["name"]) for i, step in enumerate(chain)]
@@ -148,7 +148,7 @@ def chain_records(
                 {
                     "id": f"gate_{i}",
                     "label": f"Gate of step {i + 1}",
-                    "target": gate_tool_name(i),
+                    "target": str(chain[i]["gate"]),
                     "next": ids[i + 1],
                 }
             )

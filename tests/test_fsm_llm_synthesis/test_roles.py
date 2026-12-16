@@ -22,14 +22,11 @@ from fsm_llm.synthesis import (
     FSMSynthesizer,
     SynthesisPolicy,
     SynthesisRefusedError,
-    create_procedure_tools,
-    repair_procedure,
     run_gates,
 )
 from fsm_llm.synthesis.constants import CODE_JUDGE_NOT_DISTINCT as SYNTHESIS_CODE
-from fsm_llm.synthesis.simulation import replay_g6b, run_g6b
+from fsm_llm.synthesis.simulation import run_g6b
 from fsm_llm.testing import ScriptedLLM
-from fsm_llm.tools import ToolCall
 from tests.test_fsm_llm_synthesis.conftest import ScriptedRunnerLLM, good_fsm
 
 GOAL = "Collect one answer"
@@ -62,7 +59,7 @@ class TestTheCode:
 
 
 class TestWhereTheRolesAppear:
-    def test_the_report_the_compile_result_and_the_receipt_name_the_models(
+    def test_the_report_and_the_compile_result_name_the_models(
         self, valid_fsm, tmp_path
     ):
         synth = _synth(valid_fsm, tmp_path)
@@ -71,22 +68,6 @@ class TestWhereTheRolesAppear:
         assert result.roles == named
         assert result.simulation is not None
         assert result.simulation.roles == Roles(None, "runner", "judge", False)
-
-        synth = _synth(valid_fsm, tmp_path / "b")
-        tools = create_procedure_tools(synth, runner_llm=ScriptedRunnerLLM({}))
-        call = ToolCall(
-            tool_name="obtain_procedure",
-            parameters={"goal": GOAL, "return_keys": ["answer"]},
-        )
-        text = tools.execute(call).result
-        assert isinstance(text, str)
-        for line in (
-            "compiler: compiler",
-            "executor: runner",
-            "judge: judge",
-            "same_model_allowed: False",
-        ):
-            assert line in text.splitlines(), text
 
     def test_the_flag_is_in_the_report(self, valid_fsm, tmp_path):
         sim = Simulator(
@@ -104,9 +85,7 @@ class TestWhereTheRolesAppear:
         result = FSMSynthesizer(compiler).compile(GOAL, return_keys=["answer"])
         assert result.roles is None and result.simulation is None
 
-    def test_a_library_hit_has_no_roles_and_the_receipt_no_role_lines(
-        self, valid_fsm, tmp_path
-    ):
+    def test_a_library_hit_has_no_roles(self, valid_fsm, tmp_path):
         synth = _synth(valid_fsm, tmp_path)
         synth.obtain(GOAL, return_keys=["answer"])
         hit = synth.obtain(GOAL, return_keys=["answer"])
@@ -162,22 +141,6 @@ class TestTheRefusal:
             asyncio.run(build())
         assert info.value.code == CODE_JUDGE_NOT_DISTINCT
 
-    def test_repair_refuses_before_any_call(self, tmp_path):
-        synth = FSMSynthesizer(ScriptedLLM([], model="same"))
-        judge = ScriptedLLM([], model="same")
-        runner = ScriptedRunnerLLM()
-        sim = Simulator(runner, judge)
-        with pytest.raises(SynthesisRefusedError) as info:
-            repair_procedure(
-                "0" * 64,
-                [],
-                library=FSMLibrary(tmp_path / "lib"),
-                synthesizer=synth,
-                simulator=sim,
-            )
-        assert info.value.code == CODE_JUDGE_NOT_DISTINCT
-        assert judge.requests == [] and runner.call_history == []
-
 
 class TestAJudgeChangedAfterConstructionIsRefusedBeforeAnyCall:
     """Review concern 8 (probe p7): ``Simulator.executor`` and ``judge`` and ``FSMSynthesizer.llm``
@@ -206,21 +169,6 @@ class TestAJudgeChangedAfterConstructionIsRefusedBeforeAnyCall:
                 goal=GOAL,
                 inputs=("topic",),
                 return_keys=("answer",),
-                policy=SynthesisPolicy(),
-            )
-        assert info.value.code == CODE_JUDGE_NOT_DISTINCT
-        assert judge.requests == [] and runner.call_history == []
-
-    def test_replay_g6b_refuses_before_any_trial(self):
-        sim, runner, judge = self._armed()
-        with pytest.raises(SimulationError) as info:
-            replay_g6b(
-                sim,
-                self._definition(),
-                [{"kind": "happy", "turns": ["hello"]}],
-                inputs=("topic",),
-                return_keys=("answer",),
-                trials=1,
                 policy=SynthesisPolicy(),
             )
         assert info.value.code == CODE_JUDGE_NOT_DISTINCT

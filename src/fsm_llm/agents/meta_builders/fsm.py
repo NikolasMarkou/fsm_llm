@@ -10,19 +10,18 @@ from typing import Any, ClassVar
 from pydantic import ValidationError
 
 from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.definitions import ArtifactType
+from fsm_llm.agents.definitions import BuildProgress
 from fsm_llm.agents.exceptions import BuilderError
 from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.core.definitions import (
     ASCII_IDENTIFIER_PATTERN,
+    BuildError,
     FSMDefinition,
     Role,
     reachable_from,
 )
 from fsm_llm.core.definitions.role import is_role_name
 from fsm_llm.logging import logger
-
-from .base import ArtifactBuilder
 
 _KEY_NAME = re.compile(ASCII_IDENTIFIER_PATTERN)
 
@@ -155,8 +154,18 @@ def _field_extractions(
     ]
 
 
-class FSMArtifactBuilder(ArtifactBuilder):
-    """Incrementally builds an FSMDefinition."""
+class FSMArtifactBuilder:
+    """Incrementally builds an FSMDefinition.
+
+    Interface contract: every ``set_*``/``add_*``/``update_*``/``remove_*`` mutator returns
+    ``self`` (fluent) and records soft warnings, read once with ``take_warnings()``. A mutator
+    raises ``BuilderError`` at call time only for an unusable argument (empty id, unknown
+    target); this is the one carve-out from "validate in ``build()``", kept so the LLM tools
+    give per-call feedback. ``build()`` is strict: ``BuildError`` unless ``validate_complete()``
+    is empty, else a deep copy of ``to_dict()``. ``MetaBuilderAgent`` uses the non-raising
+    ``validate_complete()`` instead. A subclass need not call ``super().__init__()``: the
+    warnings list is lazy.
+    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -165,6 +174,27 @@ class FSMArtifactBuilder(ArtifactBuilder):
         self.persona: str | None = None
         self.initial_state: str | None = None
         self.states: dict[str, dict[str, Any]] = {}
+
+    # DECISION plan-2026-10-02T105536-042b086f/D-012
+    # Do NOT make this a class-level list (all instances would share it) and do NOT
+    # drop the property to require super().__init__() (the tools must work for
+    # subclasses that skip it). See decisions.md D-012.
+    @property
+    def _warnings(self) -> list[str]:
+        # Lazy so a subclass that skips ``super().__init__()`` still works. Kept
+        # per instance in ``__dict__`` (not a class-level list, which all
+        # instances would share), so deepcopy and pickle see a plain list.
+        warnings: list[str] = self.__dict__.setdefault("_warnings", [])
+        return warnings
+
+    @_warnings.setter
+    def _warnings(self, value: list[str]) -> None:
+        self.__dict__["_warnings"] = value
+
+    def take_warnings(self) -> list[str]:
+        """Return the warnings recorded since the last call, and clear them."""
+        warnings, self._warnings = self._warnings, []
+        return warnings
 
     @property
     def _extraction_text(self) -> dict[str, str]:
@@ -180,10 +210,6 @@ class FSMArtifactBuilder(ArtifactBuilder):
         build; ``to_dict`` writes them only when there are some."""
         table: dict[str, dict[str, Any]] = self.__dict__.setdefault("_role_table", {})
         return table
-
-    @property
-    def artifact_type(self) -> ArtifactType:
-        return ArtifactType.FSM
 
     # -- Mutation methods ---------------------------------------------------
 
@@ -506,6 +532,13 @@ class FSMArtifactBuilder(ArtifactBuilder):
             result["roles"] = copy.deepcopy(self.roles)
         return result
 
+    def build(self) -> dict[str, Any]:
+        """Return a deep copy of ``to_dict()``; ``BuildError`` if incomplete."""
+        errors = self.validate_complete()
+        if errors:
+            raise BuildError(f"Incomplete fsm: {'; '.join(errors)}", errors=errors)
+        return copy.deepcopy(self.to_dict())
+
     # -- Validation ---------------------------------------------------------
 
     def validate_partial(self) -> list[str]:
@@ -621,21 +654,78 @@ class FSMArtifactBuilder(ArtifactBuilder):
 
         return missing
 
+    # How many items ``get_missing_fields`` can name: the denominator of ``get_progress``.
     _TOTAL_REQUIRED: ClassVar[int] = (
         5  # name, description, initial state, a state, a terminal
     )
+
+    def get_progress(self) -> BuildProgress:
+        """Progress: ``_TOTAL_REQUIRED`` items, one short per missing field."""
+        missing = self.get_missing_fields()
+        total = self._TOTAL_REQUIRED
+        return BuildProgress(
+            total_required=total,
+            completed=total - min(len(missing), total),
+            missing=missing,
+            warnings=self.validate_partial(),
+        )
+
+    def get_summary(self, detail_level: str = "full") -> str:
+        """Human-readable summary for LLM context injection.
+
+        Args:
+            detail_level: One of ``"minimal"`` (names + counts),
+                ``"standard"`` (names + short descriptions + targets),
+                or ``"full"`` (everything including instructions); any other
+                value reads as ``"full"``.
+        """
+        if detail_level == "minimal":
+            return self._get_minimal_summary()
+        if detail_level == "standard":
+            return self._get_standard_summary()
+        return self._get_full_summary()
+
+    def _missing_line(self) -> list[str]:
+        """The ``Missing: ...`` tail of the minimal and standard summaries."""
+        missing = self.get_missing_fields()
+        return [f"Missing: {', '.join(missing)}"] if missing else []
+
+    def _still_missing_lines(self) -> list[str]:
+        """The ``Still missing:`` tail of the full summary."""
+        missing = self.get_missing_fields()
+        if not missing:
+            return []
+        return ["\nStill missing:", *(f"  - {m}" for m in missing)]
+
+    @staticmethod
+    def _node_markers(node_id: str, node: dict[str, Any], initial: str | None) -> str:
+        """``[INITIAL]`` / ``[TERMINAL]`` for a state of the graph."""
+        marker = " [INITIAL]" if node_id == initial else ""
+        return marker + (" [TERMINAL]" if not node["transitions"] else "")
 
     def _get_minimal_summary(self) -> str:
         return "\n".join(
             [
                 "=== FSM Builder Status ===",
                 f"Name: {self.name or '(not set)'} | Initial: {self.initial_state or '(not set)'}",
-                *self._graph_minimal_lines(
-                    self.states, self.initial_state, "States", "Transitions"
-                ),
+                *self._minimal_lines(),
                 *self._missing_line(),
             ]
         )
+
+    def _minimal_lines(self) -> list[str]:
+        """The state list and edge count of the minimal summary."""
+        if not self.states:
+            return ["States: none yet"]
+        labels = [
+            sid + self._node_markers(sid, s, self.initial_state)
+            for sid, s in self.states.items()
+        ]
+        edges = sum(len(s["transitions"]) for s in self.states.values())
+        return [
+            f"States ({len(self.states)}): {', '.join(labels)}",
+            f"Transitions: {edges} defined",
+        ]
 
     def _get_standard_summary(self) -> str:
         parts: list[str] = [

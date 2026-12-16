@@ -36,7 +36,7 @@ def _registry(*docs: dict[str, Any]) -> ExecutableRegistry:
     import fsm_llm.agents.executables as ae
 
     registry = ExecutableRegistry()
-    for held in (*ae.builtin_executables(), *ae.preset_executables()):
+    for held in ae.builtin_executables():
         registry.register(held)
     for doc in docs:
         registry.add_document(doc)

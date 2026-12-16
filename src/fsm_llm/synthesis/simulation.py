@@ -289,44 +289,6 @@ def _context(
     return {name: "sample" for name in inputs} | (given or {})
 
 
-def replay_g6b(
-    simulator: Simulator,
-    definition: FSMDefinition | dict[str, Any],
-    scenarios: Sequence[dict[str, Any]],
-    *,
-    inputs: Sequence[str],
-    return_keys: Sequence[str],
-    trials: int,
-    policy: SynthesisPolicy,
-) -> list[int] | None:
-    """Passes per scenario over ``trials`` trials each, on the interface of
-    ``run_g6b`` and by the same ``_passes`` rule (a scenario's ``kind`` picks it).
-
-    Interface contract (caller: ``repair_procedure``): ``scenarios`` are
-    ``{"kind", "turns"}`` dicts, already cleaned; no writer call is made. The same two
-    bounds as ``run_g6b`` (``policy``) are checked before every trial; a spent bound
-    returns ``None``, never a partial count.
-    """
-    simulator.roles()  # a judge set late is refused before any trial
-    model = _model(definition)
-    budget = simulator.budget(
-        policy.max_simulation_seconds, policy.max_simulation_calls
-    )
-    counts: list[int] = []
-    for scenario in scenarios:
-        kind = scenario["kind"]
-        passes = 0
-        for _ in range(trials):
-            trial = simulator.trial(
-                model, _context(inputs), scenario["turns"], budget=budget
-            )
-            if trial is None:
-                return None
-            passes += _passes(kind, trial, return_keys)
-        counts.append(passes)
-    return counts
-
-
 def run_g6b(
     simulator: Simulator,
     definition: FSMDefinition | dict[str, Any],
@@ -450,7 +412,7 @@ def run_g6b(
 def checked_roles(simulator: Simulator, compiler: LLMInterface) -> Roles:
     """``simulator.roles(compiler)``, the refusal as ``SynthesisRefusedError``.
 
-    Interface contract (callers: ``FSMSynthesizer``, ``repair_procedure``): raises
+    Interface contract (caller: ``FSMSynthesizer``): raises
     ``SynthesisRefusedError`` with ``code == CODE_JUDGE_NOT_DISTINCT`` and no model
     name in the message; never calls a model.
     """

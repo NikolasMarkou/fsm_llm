@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = (
@@ -378,13 +378,6 @@ def _example_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
     return cases
 
 
-class _Report(BaseModel):
-    """The ``output_schema`` of the react builder variants."""
-
-    answer: str
-    confidence: float
-
-
 def _registry() -> Any:
     from fsm_llm.agents import ToolRegistry
     from fsm_llm.tools import ToolDefinition
@@ -466,16 +459,16 @@ def _builder_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
             "Write the text.", "Check the text.", 2
         ),
         "agents/meta-builder": fd.build_meta_builder_fsm(),
-        "agents/native-fc": fd.build_native_fc_fsm(
+        "agents/native-fc": pf.build_native_fc_fsm(
             schemas, instructions="Use the tools."
         ),
-        "agents/native-fc-final": fd.build_native_fc_fsm(
+        "agents/native-fc-final": pf.build_native_fc_fsm(
             schemas, instructions="Use the tools.", force_final_tool="write_note"
         ),
-        "agents/native-fc-repair": fd.build_native_fc_fsm(
+        "agents/native-fc-repair": pf.build_native_fc_fsm(
             schemas, instructions="Use the tools.", repair=True
         ),
-        "agents/native-fc-final-repair": fd.build_native_fc_fsm(
+        "agents/native-fc-final-repair": pf.build_native_fc_fsm(
             schemas,
             instructions="Use the tools.",
             force_final_tool="write_note",

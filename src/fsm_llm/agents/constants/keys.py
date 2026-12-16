@@ -84,7 +84,7 @@ FRAMEWORK_ONLY_KEYS: tuple[str, ...] = (
 # ``timeout``, ``caching``, ``api_base``, ...) and API kwargs (``handlers``,
 # ``llm_interface``, ...) are open-ended and must keep flowing.
 MISPLACED_AGENT_KWARGS: frozenset[str] = frozenset(
-    {"hitl", "tools", "evaluation_fn", "approval_callback"}
+    {"hitl", "tools", "approval_callback"}
 )
 
 

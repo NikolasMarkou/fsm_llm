@@ -6,8 +6,8 @@ a count means the same thing in both. A reader picks ONE source: the ledger and 
 never added (one outcome event exists per call, so a sum would count twice). Tokens, calls and
 errors are counted; cost is not.
 
-Interface contract (callers: ``monitor.eventlog`` for the folds, ``engine.api.calls`` and
-``synthesis.tools`` for the watchers):
+Interface contract (callers: ``monitor.eventlog`` for the folds, and ``engine.api.calls``
+for the watchers):
     - ``usage_from_events(events) -> LLMUsage``: folds the ``llm/response`` and ``provider/error``
       events of any iterable (``log.read(id)``, ``log.query(...)``); other events are skipped
       and a ``llm/request`` is never counted. An event is one call: a response is an answered
@@ -45,9 +45,6 @@ Interface contract (callers: ``monitor.eventlog`` for the folds, ``engine.api.ca
       so a connection built lazily in the middle of the run is not lost. A *more* that raises
       adds nothing, and so does one meter that raises at read time: each is read on its own, so
       the errors of the others are still counted.
-    - ``watch_frame_signals(log, root_id, frame) -> Callable[[], FrameSignals]``: the same
-      position, and a reader of the ``FrameSignals`` of *frame* since it (one scan per call, see
-      ``runtime.signals``). No log, or a failing read: empty signals (absence proves nothing).
 
 Imports ``core``, ``llm`` and ``runtime`` modules only.
 """
@@ -71,7 +68,6 @@ from fsm_llm.llm.usage import (
 from fsm_llm.runtime.constants import USAGE_TOKEN_FIELDS, USAGE_UNATTRIBUTED_ROLE
 from fsm_llm.runtime.events import EventType
 from fsm_llm.runtime.log import EventLog
-from fsm_llm.runtime.signals import FrameSignals, frame_signals
 
 _REQUEST = EventType.LLM_REQUEST.value
 _RESPONSE = EventType.LLM_RESPONSE.value
@@ -253,37 +249,3 @@ def watch_provider_errors(
         return 0
 
     return errors
-
-
-_SIGNAL_TYPES = (
-    EventType.TURN_START,
-    EventType.TURN_END,
-    EventType.PROVIDER_ERROR,
-    EventType.EXECUTOR_RESULT,
-    EventType.EXTRACTION_MISS,
-    EventType.INTENT_OUT_OF_SCOPE,
-    EventType.LLM_RESPONSE,
-)
-
-
-def watch_frame_signals(
-    log: EventLog | None, root_id: str, frame: int
-) -> Callable[[], FrameSignals]:
-    """A reader of the signals of *frame* since now (see the module docstring)."""
-    if log is None:
-        return FrameSignals
-    try:
-        after = log_position(log, root_id)
-    except Exception:
-        return FrameSignals
-
-    def signals() -> FrameSignals:
-        try:
-            events = log.query(
-                root_id, types=_SIGNAL_TYPES, frame=frame, since_seq=after
-            )
-            return frame_signals(events, frame)
-        except Exception:
-            return FrameSignals()
-
-    return signals

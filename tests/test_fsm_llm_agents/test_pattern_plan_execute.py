@@ -413,4 +413,4 @@ class TestTheExecutableIsTheFile:
 
         assert executable.template_identity
         assert executable.requires.tools == "none" and not executable.requires.callables
-        assert "tools" in executable._row.optional
+        assert "tools" in executable.optional_callables

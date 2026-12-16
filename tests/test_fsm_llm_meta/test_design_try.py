@@ -20,6 +20,7 @@ report of a failed run into ONE change text composed by code. Run text reaches a
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -79,7 +80,7 @@ def _failed(kind: str = "fsm", status: str = "failed", **kw: Any) -> RunReport:
 def _fsm_session(
     *edits: Any, port: Any = None, **kw: Any
 ) -> tuple[DesignSession, CountingLLM, FakePort]:
-    llm = CountingLLM(intents=["fsm"], builds=[_clean(), *edits])
+    llm = CountingLLM(builds=[_clean(), *edits])
     fake = port or FakePort()
     session = DesignSession(
         llm,
@@ -94,7 +95,6 @@ def _fsm_session(
 
 def _wf_session(port: FakePort, *edits: Any) -> tuple[DesignSession, CountingLLM]:
     llm = CountingLLM(
-        intents=["workflow"],
         builds=[workflow_reply(("a", "reasoning.analytical", "input")), *edits],
     )
     session = DesignSession(
@@ -102,7 +102,7 @@ def _wf_session(port: FakePort, *edits: Any) -> tuple[DesignSession, CountingLLM
         config=MetaBuilderConfig(model="m", max_repair_rounds=0),
         run_ports={"workflow": port, "agent": port},
     )
-    session.start("a workflow with one step")
+    session.start("a workflow with one step", artifact_type="workflow")
     assert session.send("build it").kind is ReplyKind.BUILD
     return session, llm
 
@@ -171,13 +171,13 @@ class TestTryTheDraft:
 
     def test_an_agent_goes_to_the_agent_port(self):
         port = FakePort(RunReport(kind="agent", status="ok"))
-        llm = CountingLLM(intents=["agent"], builds=[agent_reply()])
+        llm = CountingLLM(builds=[agent_reply()])
         session = DesignSession(
             llm,
             config=MetaBuilderConfig(model="m", max_repair_rounds=0),
             run_ports={"agent": port},
         )
-        session.start("an agent")
+        session.start("an agent", artifact_type="agent")
         session.send("build it")
         session.try_run(inputs={"request": "x"})
         assert port.calls[0]["kind"] == "agent"
@@ -262,7 +262,7 @@ class TestThePorts:
                 made.append((a, kw))
 
         monkeypatch.setattr(session_run, "FsmTryPort", Spy)
-        llm = CountingLLM(intents=["fsm"], builds=[_clean()])
+        llm = CountingLLM(builds=[_clean()])
         session = _built(llm)
         session.try_run(["a"])
         session.try_run(["b"])
@@ -282,7 +282,6 @@ class TestThePorts:
 
         monkeypatch.setattr(session_run, "SubprocessRunPort", Spy)
         llm = CountingLLM(
-            intents=["workflow"],
             builds=[workflow_reply(("a", "reasoning.analytical", "input"))],
         )
         session = DesignSession(
@@ -292,7 +291,7 @@ class TestThePorts:
             executables_dir=tmp_path / "extra",
             env_file=tmp_path / ".env",
         )
-        session.start("a workflow")
+        session.start("a workflow", artifact_type="workflow")
         session.send("build it")
         session.try_run()
         assert made == [
@@ -446,13 +445,15 @@ class TestFixRun:
         assert "Checks after the fix:" in reply.text
         assert session.snapshot().as_dict()["run"]["status"] == "failed"
 
-    def test_a_workflow_fix_is_one_refine(self):
+    def test_a_workflow_fix_is_one_op_edit(self):
         port = FakePort(_failed("workflow"))
+        steps = [
+            {"id": "a", "run": "reasoning.analytical", "reads": ["input"]},
+            {"id": "b", "run": "reasoning.critical", "reads": ["a"]},
+        ]
         session, llm = _wf_session(
             port,
-            workflow_reply(
-                ("a", "reasoning.analytical", "input"), ("b", "reasoning.critical", "a")
-            ),
+            json.dumps({"note": "ok", "ops": [{"op": "set_steps", "steps": steps}]}),
         )
         session.try_run(inputs={"text": "x"})
         reply = session.fix_run()
@@ -678,7 +679,7 @@ class TestMutants:
         assert session.try_run().design["run"]["status"] == "error"
 
     def test_mutant_a_failed_build_is_tried(self):
-        llm = CountingLLM(intents=["fsm"], builds=[_bad()])
+        llm = CountingLLM(builds=[_bad()])
         fake = FakePort()
         session = DesignSession(
             llm,
@@ -694,7 +695,7 @@ class TestMutants:
         monkeypatch.setattr(
             session_run, "FsmTryPort", lambda *a, **k: built.append(1) or FakePort()
         )
-        session = _built(CountingLLM(intents=["fsm"], builds=[_clean()]))
+        session = _built(CountingLLM(builds=[_clean()]))
         session.try_run()
         session.try_run()
         assert built == [1]

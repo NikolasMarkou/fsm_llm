@@ -53,8 +53,8 @@ V7, judged on the content, never on a claim of the document:
   ``lifecycle`` is ``draft``.
 - The body carries no persona, template syntax, non-empty ``roles`` table, state ``role``,
   state ``origin``, ``synthesize`` state, ``model`` or ``prompt_config`` on a
-  classification entry or validation-rule ``pattern`` (a copy of what synthesis gate G5
-  refuses, which this layer may not import).
+  classification entry or validation-rule ``pattern`` (the predicates are shared with
+  synthesis gate G5, ``executable_model``).
 - Its ``set``, ``clear`` and ``call`` keys name nothing reserved, internal-prefixed,
   secret-looking or handler-only, no ``set`` reads a computed or empty name and
   ``call.inputs`` is not the string form.

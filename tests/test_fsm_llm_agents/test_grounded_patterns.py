@@ -37,6 +37,7 @@ from fsm_llm.handlers import clear_keys_on_entry
 from fsm_llm.testing import PromptGroundedLLM, state_in_prompt
 from tests.agent_reads import fsm_for_run, tool_calls, watch
 from tests.conftest import network_exempt
+from tests.host_tools_support import gate_name, gate_tools, with_evaluator
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 
 
@@ -773,7 +774,7 @@ class TestSuccessContract:
         agent = Agent(
             "evaluator_optimizer",
             max_iterations=10,
-            evaluation_fn=_failing_evaluation,
+            **with_evaluator(_failing_evaluation),
             max_refinements=1,
             llm_interface=PromptGroundedLLM(
                 facts={"generated_output": (_HAIKU, "haiku")}
@@ -790,7 +791,7 @@ class TestSuccessContract:
         agent = Agent(
             "evaluator_optimizer",
             max_iterations=10,
-            evaluation_fn=_passing_evaluation,
+            **with_evaluator(_passing_evaluation),
             max_refinements=1,
             llm_interface=PromptGroundedLLM(
                 facts={"generated_output": (_HAIKU, "haiku")}
@@ -1710,12 +1711,18 @@ class TestPromptChainLoop:
                 name=f"Stage {i}",
                 extraction_instructions=f"Extract stage {i} text.",
                 response_instructions=f"Present stage {i}.",
-                validation_fn=gates.get(i),
+                gate=gate_name(i) if i in gates else None,
             )
             for i in range(3)
         ]
         llm = _TurnAwareLLM(_chain_derived(), responses={"output": "Final note."})
-        result = Agent("prompt_chain", chain=chain, llm_interface=llm).run(_CHAIN_TASK)
+        tools = gate_tools(**{gate_name(i): fn for i, fn in gates.items()})
+        result = Agent(
+            "prompt_chain",
+            chain=chain,
+            tools=tools if gates else None,
+            llm_interface=llm,
+        ).run(_CHAIN_TASK)
         return llm, result
 
     def test_chain_results_hold_each_steps_grounded_output(self):
@@ -1881,7 +1888,7 @@ class TestEvaluatorOptimizerLoop:
         agent = Agent(
             "evaluator_optimizer",
             max_iterations=10,
-            evaluation_fn=evaluate,
+            **with_evaluator(evaluate),
             max_refinements=3,
             llm_interface=llm,
         )
@@ -1946,7 +1953,7 @@ class TestCutOffArtifactEnvelopeNeverShips:
         agent = Agent(
             "evaluator_optimizer",
             max_iterations=6,
-            evaluation_fn=evaluate,
+            **with_evaluator(evaluate),
             llm_interface=llm,
         )
         return seen, agent.run("Write a carbonara recipe as JSON")
@@ -1974,7 +1981,7 @@ class TestCutOffArtifactEnvelopeNeverShips:
         agent = Agent(
             "evaluator_optimizer",
             output_schema=Recipe,
-            evaluation_fn=lambda out, _ctx: EvaluationResult(passed=True),
+            **with_evaluator(lambda out, _ctx: EvaluationResult(passed=True)),
             llm_interface=PromptGroundedLLM(),
         )
         answer = agent._extract_answer(
@@ -2694,7 +2701,7 @@ class TestSuccessReflectsWhoConcluded:
         return Agent(
             "evaluator_optimizer",
             max_iterations=max_iterations,
-            evaluation_fn=_haiku_evaluation,
+            **with_evaluator(_haiku_evaluation),
             max_refinements=3,
             llm_interface=_TurnAwareLLM({ContextKeys.GENERATED_OUTPUT: _haiku_output}),
         ).run("Write a haiku about rain")

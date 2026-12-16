@@ -41,6 +41,7 @@ from fsm_llm.agents.pattern_graph import is_graph_pattern
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.core.verify.check import CheckReport, check_executable, check_fsm
 from fsm_llm.tools import ToolRegistry
+from tests.host_tools_support import gate_name
 
 FIXTURE = Path(__file__).parent / "fixtures" / "shipped_pattern_findings.json"
 SHIPPED = PATTERN_ORDER
@@ -107,7 +108,7 @@ def _chain(count: int, gates: tuple[int, ...] = ()) -> dict[str, Any]:
             name=f"Step {i}",
             extraction_instructions="Extract.",
             response_instructions="Say it.",
-            validation_fn=(lambda _: True) if i in gates else None,
+            gate=gate_name(i) if i in gates else None,
         )
         for i in range(count)
     ]

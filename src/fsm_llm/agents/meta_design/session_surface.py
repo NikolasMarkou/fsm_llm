@@ -21,7 +21,6 @@ if TYPE_CHECKING:
     from .checks import DraftCheck
     from .editlane import EditLane
     from .history import DraftHistory, DraftVersion
-    from .ideas import Idea
     from .progress import Progress
     from .reply import DesignReply, ReplyKind
     from .save_port import SavePort
@@ -64,7 +63,6 @@ class _SessionSurface:
         executables_dir: str | Path | None
         run_ports: dict[str, RunPort]
         save_port: SavePort | None
-        _ideas: tuple[DraftVersion, tuple[Idea, ...]] | None
         _refused: tuple[DraftVersion, tuple[str, ...]] | None
         progress: Progress
         _owned_digest: dict[tuple[str, str], str]
@@ -92,13 +90,9 @@ class _SessionSurface:
 
         def _model(self) -> LLMInterface: ...
 
-        def _fsm_spec(
+        def _spec_of(
             self, version: DraftVersion
         ) -> tuple[dict[str, Any] | None, str]: ...
-
-        def _seed_text(self, version: DraftVersion) -> tuple[str | None, str]: ...
-
-        def _ask_draft(self, version: DraftVersion) -> str: ...
 
         def _port(self, kind: str) -> RunPort: ...
 

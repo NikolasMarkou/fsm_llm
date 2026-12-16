@@ -7,9 +7,7 @@ pushed child of a host conversation.
 
 The parts: the policy (limits, the G5 gate, abort injection), the gates (G1 to G6a, and G6b
 as ``run_g6b``), the compile and repair loop with ``obtain`` and its approval gate, the
-library, run traces (``RunTrace``, ``TraceRecorder``), repair from them (``diagnose``,
-``apply_patch``, an RFC 6902 subset, ``propose_patch``, ``repair_procedure``), the
-``SynthesizeExecutor`` and the agent tools ``obtain_procedure`` and ``run_procedure``.
+library and the ``SynthesizeExecutor``.
 
 The executor is what runs a ``synthesize`` state inside the engine
 (``API(executors=...)``); an ``API`` without it refuses a definition that holds one.
@@ -25,18 +23,15 @@ from __future__ import annotations
 
 # Version info: imported via __version__.py to stay in sync
 from .__version__ import __version__  # noqa: F401
-from .diagnose import Diagnosis, diagnose
 from .dryrun import analyze_dryrun
 from .exceptions import (
     LibraryError,
-    PatchError,
     SynthesisError,
     SynthesisRefusedError,
 )
 from .executor import SynthesizeExecutor
 from .gates import GateFinding, GateReport, run_gates, verify_stored
 from .library import FSMLibrary, LibraryMatch, LibraryRecord, digest_of
-from .patch import apply_patch
 from .policy import (
     PolicyFinding,
     SynthesisPolicy,
@@ -45,7 +40,6 @@ from .policy import (
     needs_approval,
     strip_abort,
 )
-from .repair import PromotionResult, propose_patch, repair_procedure
 from .results import synthesis_run_result
 from .simulation import SimulationReport, run_g6b
 from .synthesizer import (
@@ -55,12 +49,9 @@ from .synthesizer import (
     ProcedureApprovalRequest,
     reviewer_from_hitl,
 )
-from .tools import create_procedure_tools
-from .traces import RunTrace, TraceRecorder
 
 __all__ = [
     "CompileResult",
-    "Diagnosis",
     "FSMLibrary",
     "FSMSynthesizer",
     "GateFinding",
@@ -68,28 +59,19 @@ __all__ = [
     "LibraryError",
     "LibraryMatch",
     "LibraryRecord",
-    "PatchError",
     "PolicyFinding",
     "Procedure",
     "ProcedureApprovalRequest",
-    "PromotionResult",
-    "RunTrace",
     "SimulationReport",
     "SynthesisError",
     "SynthesisPolicy",
     "SynthesisRefusedError",
     "SynthesizeExecutor",
-    "TraceRecorder",
     "analyze_dryrun",
-    "apply_patch",
     "check_policy",
-    "create_procedure_tools",
-    "diagnose",
     "digest_of",
     "inject_abort",
     "needs_approval",
-    "propose_patch",
-    "repair_procedure",
     "reviewer_from_hitl",
     "run_g6b",
     "run_gates",

@@ -1208,7 +1208,7 @@ class TestPrompt:
         assert "\n" not in between  # one line
 
     def test_the_change_is_capped(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(MetaDefaults, "REFINE_CHANGE_CHARS", 30)
+        monkeypatch.setattr(MetaDefaults, "EDIT_CHANGE_CHARS", 30)
         prompt = self._prompt("w" * 500)
         assert "w" * 31 not in prompt and "w" * 30 in prompt
 

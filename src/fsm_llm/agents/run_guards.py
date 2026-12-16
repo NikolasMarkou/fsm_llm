@@ -1,5 +1,5 @@
-"""Run-level guards of the agent patterns: a caller's evaluation gate that fails closed and the
-holder that carries a budget or timeout error out of a handler or a private primitive.
+"""Run-level guards of the agent patterns: the holder that carries a budget or timeout error out of
+a handler or a private primitive.
 
 ``run_holder(scope)`` is the one holder of a run, kept in the run's ``scope`` (a dict ``Agent.arun``
 makes per run); ``Agent._held_stop`` ends the run with it as a value (``stopped_result``).
@@ -19,11 +19,9 @@ The ``scope`` keys the run sets:
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from fsm_llm.agents.constants import StopReason
-from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.exceptions import AgentTimeoutError, BudgetExhaustedError
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.results import RunResult
@@ -36,52 +34,6 @@ RUN_SEED = "run_seed"
 RUN_DEADLINE = "run_deadline"
 RUN_REPLY = "run_reply"
 RUN_OUTPUTS = "run_outputs"
-
-
-def run_evaluation_fn(
-    evaluation_fn: Callable[..., Any], *args: Any
-) -> EvaluationResult:
-    """Run a caller's ``evaluation_fn`` so that it can only fail closed.
-
-    Interface contract (caller: the evaluator tool of ``pattern_callables``):
-        - ``evaluation_fn``: the caller's gate, called as ``evaluation_fn(*args)``
-          (the tool passes the output text and the named context keys).
-        - Returns the function's ``EvaluationResult`` unchanged; an exception,
-          or any other return value (a bool, a dict, ``None``), becomes a
-          FAILED evaluation (``passed=False``, ``score=0.0``, feedback
-          ``"Evaluation error: ..."``) and a WARNING is logged.
-        - Never raises (``Exception`` only; ``BaseException`` still passes).
-    """
-    # DECISION plan-2026-11-05T134105-5ed71cf2/D-012
-    # Do NOT let the exception or a wrong-typed return leave this function: an
-    # evaluation that fails any other way once left no verdict, and the loop took
-    # the model's own (Reflexion) or shipped the first draft (EvaluatorOptimizer),
-    # so an outage of the caller's verifier shipped an unverified answer as a
-    # success. Do NOT abort the run instead: the loop refines on a failed
-    # verdict. See decisions.md D-012.
-    try:
-        result = evaluation_fn(*args)
-    except Exception as e:
-        logger.opt(exception=True).warning(
-            "Evaluation function raised an exception: {}", e
-        )
-        return EvaluationResult(
-            passed=False, score=0.0, feedback=f"Evaluation error: {e}"
-        )
-    if not isinstance(result, EvaluationResult):
-        logger.warning(
-            "Evaluation function returned "
-            f"{type(result).__name__}, not EvaluationResult; counted as failed"
-        )
-        return EvaluationResult(
-            passed=False,
-            score=0.0,
-            feedback=(
-                "Evaluation error: evaluation_fn returned "
-                f"{type(result).__name__}, not EvaluationResult"
-            ),
-        )
-    return result
 
 
 # Errors that end a whole run even when a sub-agent raises them inside a handler (a cancelled

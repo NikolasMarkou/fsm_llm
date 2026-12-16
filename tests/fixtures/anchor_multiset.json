@@ -2964,6 +2964,136 @@
       "delta": 1,
       "reason": "plan f5f132be step 6.1 adds the anchors D-008 (declared answer key of a call) and D-009 (step tool prefix)",
       "token": "plan-2026-12-14T200021-f5f132be/D-009"
+    },
+    {
+      "delta": -1,
+      "reason": "synthesis tools deleted, plan 156336e1 step 1",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-030"
+    },
+    {
+      "delta": -1,
+      "reason": "synthesis tools deleted, plan 156336e1 step 1",
+      "token": "plan-2026-11-19T025425-51fde95b/D-027"
+    },
+    {
+      "delta": 1,
+      "reason": "create_agent anchor D-030 of plan a555dcfe replaced by D-003 of plan 156336e1 (pattern_agents namespace deleted), plan 156336e1 step 3",
+      "token": "plan-2026-12-15T161217-156336e1/D-003"
+    },
+    {
+      "delta": -1,
+      "reason": "G5 policy.py roles-set and role-set anchor of D-007 (plan 32019baf) merged into the one anchor of document_refusals in core/verify/executable_model.py, plan 156336e1 step 6",
+      "token": "plan-2026-12-04T145454-32019baf/D-007"
+    },
+    {
+      "delta": -1,
+      "reason": "meta-builder classify state deleted, plan 156336e1 step 7: D-023 and D-035 of plan 944e2692 bound the classify exit and the unknown fallback; D-017 of plan 156336e1 replaces them",
+      "token": "plan-2026-10-01T093600-944e2692/D-023"
+    },
+    {
+      "delta": -1,
+      "reason": "meta-builder classify state deleted, plan 156336e1 step 7: D-023 and D-035 of plan 944e2692 bound the classify exit and the unknown fallback; D-017 of plan 156336e1 replaces them",
+      "token": "plan-2026-10-01T093600-944e2692/D-035"
+    },
+    {
+      "delta": 1,
+      "reason": "meta-builder classify state deleted, plan 156336e1 step 7: D-023 and D-035 of plan 944e2692 bound the classify exit and the unknown fallback; D-017 of plan 156336e1 replaces them",
+      "token": "plan-2026-12-15T161217-156336e1/D-017"
+    },
+    {
+      "delta": -2,
+      "reason": "plan 156336e1 step 8 (D-019): MetaBuilderAgent.refine, MetaBuilderAgent.adopt and the refine branch of POST /api/builder/send are deleted; a change to a workflow or agent goes through the op lane, so D-064 of plan 276ef57a (two anchors: the refine, the route) and D-005 of plan 030aea07 (adopt) have no code left to guard",
+      "token": "plan-2026-11-28T175224-276ef57a/D-064"
+    },
+    {
+      "delta": -1,
+      "reason": "plan 156336e1 step 8 (D-019): MetaBuilderAgent.refine, MetaBuilderAgent.adopt and the refine branch of POST /api/builder/send are deleted; a change to a workflow or agent goes through the op lane, so D-064 of plan 276ef57a (two anchors: the refine, the route) and D-005 of plan 030aea07 (adopt) have no code left to guard",
+      "token": "plan-2026-11-30T235344-030aea07/D-005"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 156336e1 step 8 (D-019): the anchor of the document ops of the op lane (agents/meta_design/ops_documents.py)",
+      "token": "plan-2026-12-15T161217-156336e1/D-019"
+    },
+    {
+      "delta": -2,
+      "reason": "synthesis repair evidence stack deleted (repair, diagnose, traces, executor_trace, patch, library trace code), plan 156336e1 step 10",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-046"
+    },
+    {
+      "delta": -1,
+      "reason": "synthesis repair evidence stack deleted (repair, diagnose, traces, executor_trace, patch, library trace code), plan 156336e1 step 10",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-050"
+    },
+    {
+      "delta": -1,
+      "reason": "synthesis repair evidence stack deleted (repair, diagnose, traces, executor_trace, patch, library trace code), plan 156336e1 step 10",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-051"
+    },
+    {
+      "delta": -1,
+      "reason": "synthesis repair evidence stack deleted (repair, diagnose, traces, executor_trace, patch, library trace code), plan 156336e1 step 10",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-052"
+    },
+    {
+      "delta": -1,
+      "reason": "synthesis repair evidence stack deleted (repair, diagnose, traces, executor_trace, patch, library trace code), plan 156336e1 step 10",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-053"
+    },
+    {
+      "delta": -1,
+      "reason": "synthesis repair evidence stack deleted (repair, diagnose, traces, executor_trace, patch, library trace code), plan 156336e1 step 10",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-063"
+    },
+    {
+      "delta": -1,
+      "reason": "synthesis repair evidence stack deleted (repair, diagnose, traces, executor_trace, patch, library trace code), plan 156336e1 step 10",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-064"
+    },
+    {
+      "delta": -1,
+      "reason": "synthesis repair evidence stack deleted (repair, diagnose, traces, executor_trace, patch, library trace code), plan 156336e1 step 10",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-072"
+    },
+    {
+      "delta": -1,
+      "reason": "synthesis repair evidence stack deleted (repair, diagnose, traces, executor_trace, patch, library trace code), plan 156336e1 step 10",
+      "token": "plan-2026-11-25T074601-c720601d/D-016"
+    },
+    {
+      "delta": -1,
+      "reason": "synthesis/__main__.py deleted (D-056 of plan 276ef57a), plan 156336e1 step 11",
+      "token": "plan-2026-11-28T175224-276ef57a/D-056"
+    },
+    {
+      "delta": -1,
+      "reason": "step 12 of plan 156336e1 deletes /suggest more, /ask and /try auto of the design chat: D-024 (session_ideas.py), D-025 (ideas.py), D-026 (session_ask.py), D-027 (session_auto.py) and one of the two D-046 tokens (session_auto.py) of plan 030aea07 go with their code",
+      "token": "plan-2026-11-30T235344-030aea07/D-024"
+    },
+    {
+      "delta": -1,
+      "reason": "step 12 of plan 156336e1 deletes /suggest more, /ask and /try auto of the design chat: D-024 (session_ideas.py), D-025 (ideas.py), D-026 (session_ask.py), D-027 (session_auto.py) and one of the two D-046 tokens (session_auto.py) of plan 030aea07 go with their code",
+      "token": "plan-2026-11-30T235344-030aea07/D-025"
+    },
+    {
+      "delta": -1,
+      "reason": "step 12 of plan 156336e1 deletes /suggest more, /ask and /try auto of the design chat: D-024 (session_ideas.py), D-025 (ideas.py), D-026 (session_ask.py), D-027 (session_auto.py) and one of the two D-046 tokens (session_auto.py) of plan 030aea07 go with their code",
+      "token": "plan-2026-11-30T235344-030aea07/D-026"
+    },
+    {
+      "delta": -1,
+      "reason": "step 12 of plan 156336e1 deletes /suggest more, /ask and /try auto of the design chat: D-024 (session_ideas.py), D-025 (ideas.py), D-026 (session_ask.py), D-027 (session_auto.py) and one of the two D-046 tokens (session_auto.py) of plan 030aea07 go with their code",
+      "token": "plan-2026-11-30T235344-030aea07/D-027"
+    },
+    {
+      "delta": -1,
+      "reason": "step 12 of plan 156336e1 deletes /suggest more, /ask and /try auto of the design chat: D-024 (session_ideas.py), D-025 (ideas.py), D-026 (session_ask.py), D-027 (session_auto.py) and one of the two D-046 tokens (session_auto.py) of plan 030aea07 go with their code",
+      "token": "plan-2026-11-30T235344-030aea07/D-046"
+    },
+    {
+      "delta": -1,
+      "reason": "step 12.1 of plan 156336e1 deletes the event-log signals reader (runtime/signals.py, watch_frame_signals, ChildView.signals): D-012 of plan c720601d goes with frame_signals",
+      "token": "plan-2026-11-25T074601-c720601d/D-012"
     }
   ]
 }

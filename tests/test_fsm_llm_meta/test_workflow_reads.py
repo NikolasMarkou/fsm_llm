@@ -17,10 +17,10 @@ from fsm_llm.agents.meta_builder.specs import _WorkflowSpec
 from fsm_llm.agents.meta_builders.executables import (
     REQUEST_LABEL,
     Target,
+    assemble_workflow,
     check_document,
     compile_workflow,
 )
-from fsm_llm.agents.meta_builders.workflow import WorkflowArtifactBuilder
 from fsm_llm.agents.meta_prompts import _ARTIFACT_SCHEMAS, _type_example
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -183,57 +183,76 @@ class TestARunSeesTheJoinedInput:
         )
 
 
-class TestTheBuilder:
-    def _builder(self) -> WorkflowArtifactBuilder:
-        b = WorkflowArtifactBuilder([Target(i, "text", "") for i in IDS])
-        return b.set_overview("W", "d")
+def _assembled(*steps: tuple[str, str, Any]) -> tuple[list[str], Any]:
+    return assemble_workflow("W", "d", steps, [Target(i, "text", "") for i in IDS])
 
+
+class TestTheAssembly:
     def test_reads_is_stored_as_a_list(self) -> None:
-        b = self._builder().add_step("a", "summarize_text", "input")
-        b.add_step("b", "classify_urgency", ["input", "a"])
-        assert [s["reads"] for s in b.steps] == [["input"], ["input", "a"]]
+        errors, draft = _assembled(
+            ("a", "summarize_text", "input"),
+            ("b", "classify_urgency", ["input", "a"]),
+        )
+        assert errors == []
+        states = draft.document["body"]["fsm"]["states"]
+        assert _parts(_step(draft.document, "b")) == [
+            (REQUEST_LABEL, "text"),
+            ("Result of step a", "executable_a_answer"),
+        ]
+        assert states["a"]["call"]["inputs"] == {"text": {"var": "text"}}
 
     def test_a_string_is_split_at_commas_blanks_and_repeats_dropped(self) -> None:
-        b = self._builder().add_step("a", "summarize_text")
-        b.add_step("b", "classify_urgency", " input , a,, input ")
-        assert b.steps[1]["reads"] == ["input", "a"]
+        _, draft = _assembled(
+            ("a", "summarize_text", "input"),
+            ("b", "classify_urgency", " input , a,, input "),
+        )
+        assert _parts(_step(draft.document, "b")) == [
+            (REQUEST_LABEL, "text"),
+            ("Result of step a", "executable_a_answer"),
+        ]
 
     def test_nothing_listed_means_the_input(self) -> None:
-        b = self._builder().add_step("a", "summarize_text", [])
-        assert b.steps[0]["reads"] == ["input"]
+        _, draft = _assembled(("a", "summarize_text", []))
+        assert _step(draft.document, "a")["inputs"] == {"text": {"var": "text"}}
 
     def test_one_unknown_source_among_good_ones_is_refused_by_name(self) -> None:
-        from fsm_llm.agents.exceptions import BuilderError
-
-        b = self._builder().add_step("a", "summarize_text")
-        with pytest.raises(BuilderError, match="reads 'zzz'"):
-            b.add_step("b", "classify_urgency", ["input", "zzz", "a"])
-        assert [s["id"] for s in b.steps] == ["a"]
+        errors, draft = _assembled(
+            ("a", "summarize_text", "input"),
+            ("b", "classify_urgency", ["input", "zzz", "a"]),
+        )
+        assert len(errors) == 1 and "reads 'zzz'" in errors[0]
+        assert "b" not in draft.document["body"]["fsm"]["states"]
 
     def test_a_step_that_reads_itself_or_a_later_one_is_refused(self) -> None:
-        from fsm_llm.agents.exceptions import BuilderError
+        errors, _ = _assembled(
+            ("a", "summarize_text", "input"),
+            ("b", "classify_urgency", ["input", "b"]),
+        )
+        assert len(errors) == 1 and "reads 'b'" in errors[0]
 
-        b = self._builder().add_step("a", "summarize_text")
-        with pytest.raises(BuilderError):
-            b.add_step("b", "classify_urgency", ["input", "b"])
-
-    def test_removing_a_step_removes_every_step_that_reads_it_in_a_list(self) -> None:
-        b = self._builder().add_step("a", "summarize_text")
-        b.add_step("b", "classify_urgency", ["input", "a"])
-        b.add_step("c", "draft_reply", ["input"])
-        b.remove_step("a")
-        assert [s["id"] for s in b.steps] == ["c"]
+    def test_a_refused_step_takes_the_steps_that_read_it_with_it(self) -> None:
+        errors, draft = _assembled(
+            ("a", "summarize_text", "zzz"),
+            ("b", "classify_urgency", ["input", "a"]),
+            ("c", "draft_reply", ["input"]),
+        )
+        assert len(errors) == 2
+        assert "a" not in draft.document["body"]["fsm"]["states"]
+        assert "c" in draft.document["body"]["fsm"]["states"]
 
     def test_the_summary_lists_every_source(self) -> None:
-        b = self._builder().add_step("a", "summarize_text")
-        b.add_step("b", "classify_urgency", ["input", "a"])
-        assert "  - b: runs classify_urgency, reads input, a" in b.get_summary("full")
+        _, draft = _assembled(
+            ("a", "summarize_text", "input"),
+            ("b", "classify_urgency", ["input", "a"]),
+        )
+        assert "  - b: runs classify_urgency, reads input, a" in draft.review
 
     def test_a_built_joined_workflow_validates_and_compiles_the_parts(self) -> None:
-        b = self._builder().add_step("a", "summarize_text")
-        b.add_step("b", "draft_reply", ["input", "a"])
-        assert b.validate_complete() == []
-        assert _parts(_step(b.to_dict(), "b")) == [
+        errors, draft = _assembled(
+            ("a", "summarize_text", "input"), ("b", "draft_reply", ["input", "a"])
+        )
+        assert errors == [] and draft.errors == []
+        assert _parts(_step(draft.document, "b")) == [
             (REQUEST_LABEL, "text"),
             ("Result of step a", "executable_a_answer"),
         ]

@@ -20,7 +20,7 @@ import sys
 
 from pydantic import BaseModel, Field
 
-from fsm_llm.agents import Agent, EvaluationResult
+from fsm_llm.agents import Agent, EvaluationResult, ToolRegistry
 
 
 class ComponentDetail(BaseModel):
@@ -69,7 +69,7 @@ class ArchitectureReport(BaseModel):
     )
 
 
-def evaluate_architecture_report(output: str, context: dict) -> EvaluationResult:
+def evaluate_architecture_report(output: str, task: str) -> EvaluationResult:
     """Evaluate the architecture report for completeness and quality."""
     feedback_parts = []
     checks = {}
@@ -208,7 +208,11 @@ def main() -> None:
         max_iterations=10,
         temperature=0.5,
         output_schema=ArchitectureReport,
-        evaluation_fn=evaluate_architecture_report,
+        tools=ToolRegistry().register_function(
+            evaluate_architecture_report,
+            name="evaluator",
+            description="Judge the architecture report.",
+        ),
         max_refinements=2,
     )
 

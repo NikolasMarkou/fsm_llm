@@ -94,16 +94,13 @@ class TestConstantsKeepOneSource:
     def test_the_observation_entry_is_one_string_defined_in_the_tool_layer(
         self,
     ) -> None:
-        """Step 95 (D-042): the template moved down so `synthesis.tools` reads it without
+        """Step 95 (D-042): the template moved down so the tool layer reads it without
         `agents`; the agents name is the same object, the text is the one the loop stores."""
         from fsm_llm.agents.constants import outcomes
-        from fsm_llm.synthesis import tools as synthesis_tools
 
         assert agents_constants.OBSERVATION_ENTRY is tool_constants.OBSERVATION_ENTRY
         assert "OBSERVATION_ENTRY" in agents_constants.__all__
         assert not hasattr(outcomes, "OBSERVATION_ENTRY")
-        assert synthesis_tools.OBSERVATION_ENTRY is tool_constants.OBSERVATION_ENTRY
-        assert synthesis_tools.Defaults is tool_constants.Defaults
         assert tool_constants.OBSERVATION_ENTRY == (
             "[Step {step}] Tool: {tool} | Input: {input} | Result: {result}"
         )

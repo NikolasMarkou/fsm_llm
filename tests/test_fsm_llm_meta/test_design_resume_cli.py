@@ -323,7 +323,7 @@ class TestCommandsInTheChat:
 
     def test_a_chat_with_no_library_cannot_list_keep_or_resume(self, chat):
         run = chat(
-            CountingLLM(intents=["fsm"], builds=[]),
+            CountingLLM(builds=[]),
             "/sessions\n/resume x\n/save-session x\n",
         )
         code, out, _ = run("--chat")

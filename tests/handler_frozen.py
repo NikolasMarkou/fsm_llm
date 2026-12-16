@@ -101,22 +101,6 @@ def fields(result: RunResult, parsed: Any = None) -> dict[str, Any]:
     }
 
 
-def full_record(result: RunResult, parsed: Any = None) -> dict[str, Any]:
-    """``fields`` plus the tool calls and the final context (the 16 rows keep both)."""
-    return {
-        **fields(result, parsed),
-        "tool_calls": [
-            {
-                "tool_name": c.tool_name,
-                "reasoning": c.reasoning,
-                "parameters": _plain(c.parameters),
-            }
-            for c in tool_calls(result)
-        ],
-        "final_context": _plain(result.outputs),
-    }
-
-
 class Frozen(SimpleNamespace):
     """A recorded handler-path result read back with the attributes the tests used."""
 

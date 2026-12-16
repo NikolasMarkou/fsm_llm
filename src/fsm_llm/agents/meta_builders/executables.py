@@ -1,4 +1,4 @@
-"""Workflow and agent builds as executable documents.
+"""The workflow and agent profiles of the meta-builder: executable documents.
 
 A model writes a COMPACT spec and code compiles the document: a workflow is a graph of ``call``
 states that each run one executable of an allow-list and read the input or an earlier step
@@ -28,6 +28,17 @@ Interface contract:
   agent's task template is the model's text followed by ``AGENT_CLOSING``.
 - ``check_document(doc, ids, lookup=None)``: a ``CheckReport`` with ``ids`` as the allowed
   executables.
+- ``Draft(document, errors, progress, summary, review)``: one assembled build, the record the
+  judge, the review text and ``meta_design.decompile`` read for EVERY artifact type (the FSM
+  assembly fills the same record from ``FSMArtifactBuilder``). ``errors`` are what keeps the
+  document from loading (empty: it loads), ``progress`` the ``BuildProgress`` (missing fields
+  and warnings), ``summary`` the monitor's text and ``review`` the text shown on review (one
+  text for a workflow and an agent).
+- ``assemble_workflow(name, description, steps, targets)`` and ``assemble_agent(name,
+  description, extends, task_template, options, bases, lookup)``: the typed reply of the model
+  to ``(errors, Draft)``: ``errors`` name each item refused (a step or option, each named,
+  none dropped silently); the rest of the reply still assembles. They never raise for any
+  strings.
 """
 
 from __future__ import annotations
@@ -36,9 +47,12 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
+from fsm_llm.agents.definitions import BuildProgress
+from fsm_llm.agents.exceptions import BuilderError
 from fsm_llm.agents.pattern_inputs import DERIVED_OPTIONS, DERIVED_VARIABLES
-from fsm_llm.core.definitions.call_chain import ChainStep, call_chain
+from fsm_llm.core.definitions.call_chain import DONE, FAILED, ChainStep, call_chain
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
+from fsm_llm.core.fsm_library import LibraryError, safe_name
 from fsm_llm.core.verify.check import CheckReport, check_executable
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.text import safe_text
@@ -278,7 +292,7 @@ def compile_agent(
     # plan is complete, the steps were executed" in 4 of 5 9b runs (the pattern's reply reports
     # results), and with the sentence 0 of 5 (notes and pros-and-cons unchanged). Do NOT ask the
     # model to write it (it never did), do NOT put it before the model's text, do NOT append it twice
-    # (a refine compiles an already closed template again) and do NOT let it push a valid text over
+    # (a compile of an already closed template again) and do NOT let it push a valid text over
     # the 2000-character cap of the schema.
     text = task_template.rstrip()
     if (
@@ -302,4 +316,233 @@ def check_document(
         doc,
         allow={"executables": list(ids), "callables": [], "tools": []},
         bases=lookup,
+    )
+
+
+class Draft(NamedTuple):
+    """One assembled build (see the module contract)."""
+
+    document: dict[str, Any]
+    errors: list[str]
+    progress: BuildProgress
+    summary: str
+    review: str
+
+
+def _is_state_id(text: str) -> bool:
+    try:
+        return safe_name(text) == text and text.isidentifier()
+    except LibraryError:
+        return False
+
+
+def _step_name(text: str) -> str:
+    """``text`` as a step id (``safe_name`` with ``_`` for ``-``), or the stripped text when it has
+    no such form."""
+    text = text.strip()
+    try:
+        return safe_name(text).replace("-", "_")
+    except LibraryError:
+        return text
+
+
+def _step(
+    step_id: str, run: str, reads: str | Sequence[str], earlier: Sequence[str]
+) -> dict[str, Any]:
+    """The step ``{id, run, reads}`` of a reply, given the ids of the steps before it.
+
+    ``reads`` is a list (a string is split at commas); each source becomes one labelled part of
+    the step's one input, in the order given, repeats dropped, none meaning ``input``. A step id
+    is a state id: the ``safe_name`` grammar (letters, digits, ``-`` and ``_``, 1 to 64,
+    lower-cased, spaces become ``-``) with ``_`` for ``-``, starting with a letter, the same for
+    a source. The ids ``input`` (the workflow request), ``done`` and ``failed`` (the closing
+    states) are reserved. Raises ``BuilderError`` for an empty, repeated, reserved or
+    ungrammatical id, an empty ``run`` or a source that is neither ``input`` nor an earlier step.
+    """
+    # DECISION plan-2026-11-28T175224-276ef57a/D-077
+    # A step id reaches the label `Result of step <id>` of a LATER step's input (D-071), so it
+    # is a validated identifier, never model text: the `safe_name` grammar, here and nowhere
+    # else (a bracket, an angle or a sentence in an id was only defanged and capped before).
+    # Do NOT accept free text as an id, do NOT normalize some ids and not others (a source is
+    # read through the same rule), and do NOT label a step with the model's words.
+    raw, run = step_id.strip(), run.strip()
+    sources = reads.split(",") if isinstance(reads, str) else reads
+    reads = list(dict.fromkeys(_step_name(r) for r in sources if r.strip())) or [
+        "input"
+    ]
+    if not raw:
+        raise BuilderError("Step id cannot be empty", action="add_step")
+    step_id = _step_name(raw)
+    if not _is_state_id(step_id):
+        raise BuilderError(
+            f"Step id '{safe_text(raw, 40)}' is not an identifier: use 1 to 64 letters, "
+            "digits or '_', starting with a letter",
+            action="add_step",
+        )
+    if step_id in earlier or step_id in (DONE, FAILED, "input"):
+        raise BuilderError(
+            f"Step id '{step_id}' is "
+            + (
+                "reserved for a closing state"
+                if step_id in (DONE, FAILED)
+                else "reserved for the workflow request"
+                if step_id == "input"
+                else "used twice"
+            )
+            + "; give each step its own id",
+            action="add_step",
+        )
+    if not run:
+        raise BuilderError(
+            f"Step '{step_id}' names no executable in 'run'", action="add_step"
+        )
+    for source in reads:
+        if source != "input" and source not in earlier:
+            raise BuilderError(
+                f"Step '{step_id}' reads '{source}', which is not 'input' or an earlier "
+                f"step id ({', '.join(earlier) or 'no step yet'})",
+                action="add_step",
+            )
+    return {"id": step_id, "run": run, "reads": reads}
+
+
+def _draft(
+    title: str,
+    document: dict[str, Any],
+    head: Sequence[str],
+    required: int,
+    missing: list[str],
+    warnings: list[str],
+    errors: list[str],
+) -> Draft:
+    """The record of a workflow or an agent: ``head`` lines of its text under the title, then
+    the fields still ``missing`` (each one short of ``required``)."""
+    text = "\n".join(
+        [
+            f"=== {title} Builder Status ===",
+            *head,
+            *(["\nStill missing:", *(f"  - {m}" for m in missing)] if missing else []),
+        ]
+    )
+    progress = BuildProgress(
+        total_required=required,
+        completed=required - min(len(missing), required),
+        missing=missing,
+        warnings=warnings,
+    )
+    return Draft(document, errors, progress, text, text)
+
+
+def assemble_workflow(
+    name: str,
+    description: str,
+    steps: Iterable[tuple[str, str, str | Sequence[str]]],
+    targets: Iterable[Target],
+) -> tuple[list[str], Draft]:
+    """The workflow of a reply: ``steps`` are ``(id, run, reads)`` in reply order; see the
+    module contract. A step the rules refuse is named in the errors and left out."""
+    allowed = list(targets)
+    errors: list[str] = []
+    kept: list[dict[str, Any]] = []
+    for i, (step_id, run, reads) in enumerate(steps):
+        try:
+            kept.append(_step(step_id, run, reads, [s["id"] for s in kept]))
+        except BuilderError as e:
+            errors.append(f"Step #{i} '{step_id}': {e}")
+    name, description = name.strip(), description.strip()
+    document = compile_workflow(
+        name or "Unnamed Workflow",
+        description,
+        kept,
+        {t.id: t.takes for t in allowed},
+    )
+    required = [
+        *(["Workflow name is required"] if not name else []),
+        *(["At least one step is required"] if not kept else []),
+    ]
+    report = check_document(document, [t.id for t in allowed]) if kept else None
+    warnings = [
+        *(["Workflow name not set"] if not name else []),
+        *(report.warnings if report else ["No steps defined yet"]),
+    ]
+    return errors, _draft(
+        "Workflow",
+        document,
+        [
+            f"Name: {name or '(not set)'}",
+            f"Description: {description or '(not set)'}",
+            f"Steps ({len(kept)}, run in this order):",
+            *(
+                f"  - {s['id']}: runs {s['run']}, reads {', '.join(s['reads'])}"
+                for s in kept
+            ),
+        ],
+        2,  # a name, a step
+        [
+            *(["Workflow name"] if not name else []),
+            *(["At least one step"] if not kept else []),
+        ],
+        warnings,
+        required or (report.errors if report else []),
+    )
+
+
+def assemble_agent(
+    name: str,
+    description: str,
+    extends: str,
+    task_template: str,
+    options: Mapping[str, Any],
+    bases: Iterable[Target],
+    lookup: Callable[[str], Any] | None,
+) -> tuple[list[str], Draft]:
+    """The agent preset of a reply; see the module contract. A base outside the allowed ones
+    and an option with no name are named in the errors and left out."""
+    allowed = [t.id for t in bases]
+    errors: list[str] = []
+    name, description = (name or "Unnamed Agent").strip(), description.strip()
+    base = extends.strip()
+    if base and allowed and base not in allowed:
+        errors.append(f"Unknown pattern '{base}'. Valid: {', '.join(sorted(allowed))}")
+        base = ""
+    task = task_template.strip()
+    kept: dict[str, Any] = {}
+    for key, value in options.items():
+        if key.strip():
+            kept[key.strip()] = value
+        else:
+            errors.append(f"Option '{key}': Option name cannot be empty")
+    document = compile_agent(name or "Unnamed Agent", description, base, task, kept)
+    required = [
+        *(["Agent name is required"] if not name else []),
+        *(["The pattern to extend is required"] if not base else []),
+        *(
+            ["The task text is required"]
+            if not task
+            else []
+            if f"{{{{{REQUEST_PLACEHOLDER}}}}}" in task
+            else [
+                f"The task text must contain {{{{{REQUEST_PLACEHOLDER}}}}} where the user's "
+                "text goes"
+            ]
+        ),
+    ]
+    return errors, _draft(
+        "Agent",
+        document,
+        [
+            f"Name: {name or '(not set)'}",
+            f"Description: {description or '(not set)'}",
+            f"Pattern: {base or '(not set)'}",
+            f"Options: {kept or 'none'}",
+            f"Task text: {task or '(not set)'}",
+        ],
+        3,  # a name, a pattern, a task text
+        [
+            *(["Agent name"] if not name else []),
+            *(["Pattern"] if not base else []),
+            *(["Task text"] if not task else []),
+        ],
+        [] if base else ["Pattern not set"],
+        required or check_document(document, allowed, lookup).errors,
     )

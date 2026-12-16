@@ -586,8 +586,6 @@ class FSMSynthesizer:
             # a ready procedure (also when it was deprecated since the check).
             saved = library.ensure_verified(digest)
             _refuse_deprecated(saved)
-            if result.simulation is not None and result.simulation.scenarios:
-                library.add_scenarios(digest, result.simulation.scenarios)
         return Procedure(
             digest,
             result.definition,

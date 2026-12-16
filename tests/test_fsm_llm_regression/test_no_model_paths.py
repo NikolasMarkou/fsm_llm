@@ -49,7 +49,12 @@ from fsm_llm.agents import (
     create_agent,
     tool,
 )
-from fsm_llm.agents.meta_builders import AgentArtifactBuilder
+from fsm_llm.agents.meta_builders.executables import (
+    agent_bases,
+    assemble_agent,
+    bases_lookup,
+    default_registry,
+)
 from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.constants import ENV_LLM_MODEL
 from fsm_llm.core.codes import Status
@@ -62,14 +67,11 @@ from fsm_llm.monitor import InstanceManager
 from fsm_llm.monitor.definitions import StubToolConfig
 from fsm_llm.reasoning import solve
 from fsm_llm.simulation import Simulator
-from fsm_llm.synthesis import (
-    FSMSynthesizer,
-    SynthesizeExecutor,
-    create_procedure_tools,
-)
+from fsm_llm.synthesis import FSMSynthesizer, SynthesizeExecutor
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import registry_from
 from fsm_llm.workflows import Workflow
+from tests.host_tools_support import with_evaluator
 
 _FSM: dict[str, Any] = {
     "name": "NoModel",
@@ -268,9 +270,9 @@ _REQUIRED_ARGUMENTS: dict[str, dict[str, Any]] = {
         "maker_instructions": "Write.",
         "checker_instructions": "Check.",
     },
-    "evaluator_optimizer": {
-        "evaluation_fn": lambda output, context: EvaluationResult(passed=True)
-    },
+    "evaluator_optimizer": with_evaluator(
+        lambda output, context: EvaluationResult(passed=True)
+    ),
 }
 
 _TOOL_PATTERNS = frozenset(
@@ -324,14 +326,13 @@ def _synthesis_synthesizer_injected(tmp_path: Path) -> None:
     FSMSynthesizer(_double())
 
 
-def _synthesis_executor_and_tools(tmp_path: Path) -> None:
+def _synthesis_executor(tmp_path: Path) -> None:
     synthesizer = FSMSynthesizer(_double())
     API.from_definition(
         _FSM,
         llm_interface=_double(),
         executors={"synthesize": SynthesizeExecutor(synthesizer)},
     )
-    create_procedure_tools(synthesizer, runner_llm=_double())
     Simulator(_double(), allow_same_model=True)  # one double plays every role
 
 
@@ -368,12 +369,19 @@ def _meta_agent_starts(tmp_path: Path) -> None:
     assert MetaBuilderAgent(llm_interface=_double()).start()
 
 
-def _meta_artifact_builder(tmp_path: Path) -> None:
-    builder = AgentArtifactBuilder()
-    builder.set_overview("a", "an agent").set_base("plan_execute")
-    builder.set_task("plan {{request}}").set_option("max_replans", 1)
-    builder.validate_partial()
-    assert "model" not in json.dumps(builder.to_dict())
+def _meta_agent_profile(tmp_path: Path) -> None:
+    registry = default_registry()
+    _, draft = assemble_agent(
+        "a",
+        "an agent",
+        "plan_execute",
+        "plan {{request}}",
+        {"max_replans": 1},
+        agent_bases(registry),
+        bases_lookup(registry),
+    )
+    assert draft.errors == []
+    assert "model" not in json.dumps(draft.document)
 
 
 _NO_MODEL_NEEDED: dict[str, Any] = {
@@ -398,9 +406,7 @@ _NO_MODEL_NEEDED: dict[str, Any] = {
     "workflows: a flow of functions": _workflows_functions,
     "monitor: InstanceManager, attach_api": _monitor_construction,
     "synthesis: FSMSynthesizer(injected llm)": _synthesis_synthesizer_injected,
-    "synthesis: SynthesizeExecutor, create_procedure_tools, Simulator": (
-        _synthesis_executor_and_tools
-    ),
+    "synthesis: SynthesizeExecutor, Simulator": _synthesis_executor,
     "reasoning: solve(context=) on a context's double": (
         _reasoning_context_with_a_double
     ),
@@ -410,9 +416,7 @@ _NO_MODEL_NEEDED: dict[str, Any] = {
     ),
     "agents: SemanticToolRegistry(embed_fn=)": _agents_semantic_registry,
     "meta: MetaBuilderAgent(llm_interface=).start()": _meta_agent_starts,
-    "meta: AgentArtifactBuilder builds a document with no model": (
-        _meta_artifact_builder
-    ),
+    "meta: the agent profile builds a document with no model": _meta_agent_profile,
 }
 
 _PATTERNS = [
@@ -448,9 +452,12 @@ class TestNoModelNeeded:
         _NO_MODEL_NEEDED[name](tmp_path)
 
     def test_every_create_agent_pattern_has_a_row(self) -> None:
-        from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS as registered
+        from fsm_llm.agents.pattern_files import PATTERN_ORDER
 
-        assert set(_PATTERNS) == set(registered.list())
+        # the three presets run no code of their own and are covered by `test_presets.py`
+        presets = {"code-review", "summarize", "data-extraction"}
+        built_in = {*PATTERN_ORDER, "reasoning_react", "meta_builder"}
+        assert set(_PATTERNS) == built_in - presets
         for pattern in _PATTERNS:
             assert f"agents: create_agent({pattern!r}, llm_interface=)" in (
                 _NO_MODEL_NEEDED
@@ -648,11 +655,6 @@ class TestEveryCliWithoutAModel:
 
     def test_run(self, tmp_path: Path) -> None:
         proc = _child(["-m", "fsm_llm.run_cli", "react", "-i", "task=hi"], tmp_path)
-        _one_line_exit_1(proc.returncode, proc.stderr)
-
-    def test_synthesis(self, tmp_path: Path) -> None:
-        argv = ["-m", "fsm_llm.synthesis", "--goal", "g", "--return-key", "answer"]
-        proc = _child(argv, tmp_path)
         _one_line_exit_1(proc.returncode, proc.stderr)
 
     def test_eval_run(self, tmp_path: Path, capsys: pytest.CaptureFixture) -> None:

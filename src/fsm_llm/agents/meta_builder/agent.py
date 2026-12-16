@@ -76,7 +76,7 @@ def _refuse_keywords(name: str, api_kwargs: dict[str, Any]) -> None:
 class MetaBuilderAgent(
     HintsMixin, HandlersMixin, AssemblyMixin, RunMixin, SessionMixin, ResultsMixin
 ):
-    """Meta-builder: classify the artifact type, collect, then build.
+    """Meta-builder: collect the requirements of the caller's artifact type, then build.
 
     A build is one structured completion (the ``build`` state of the meta
     FSM) whose JSON spec is assembled on a fresh builder and validated in

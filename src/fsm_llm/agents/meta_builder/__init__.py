@@ -1,17 +1,17 @@
 """MetaBuilderAgent: builds an FSM, workflow or agent artifact from a description.
 
 The agent drives the meta-builder FSM (``build_meta_builder_fsm``) on a core ``API``:
-``classify`` (the artifact type, a ``classification_extractions`` call), ``collect`` (the reply
-that gathers requirements, Pass 2), ``build`` (one structured completion that returns the whole
+``start`` (silent, routes the first message), ``collect`` (the reply that gathers
+requirements, Pass 2), ``build`` (one structured completion that returns the whole
 artifact spec as JSON), ``build_failed`` and ``done``. Every model call is core's: this package
 makes no LLM call of its own.
 
 The conversation is the one source of session state: the FSM state says whether the build is
-done, and the context holds the artifact type, the requirements and every build output (the
-assembled artifact, its validation errors, progress and summary). Python keeps what an FSM cannot
-express: the keyword hints computed from each message (``build_requested``, ``type_switch``,
-``keyword_type``) and written before the turn, the handlers that write the build request and
-assemble each build reply on a fresh ``ArtifactBuilder``, the send counter behind ``max_turns``
+done, and the context holds the artifact type (the caller's, ``fsm`` by default), the requirements
+and every build output (the assembled artifact, its validation errors, progress and summary).
+Python keeps what an FSM cannot express: the keyword hint computed from each message
+(``build_requested``) and written before the turn, the handlers that write the build request and
+assemble each build reply into a ``Draft``, the send counter behind ``max_turns``
 and the canned texts (welcome, build complete, build failed, collect fallback and the build
 prompt that closes every collect reply when the model dropped it).
 
@@ -19,9 +19,9 @@ Modules:
 
 - ``agent``: ``MetaBuilderAgent`` (construction and the session attributes), composed of the six
   mixins below
-- ``hints``: ``HintsMixin``, the keyword hints, pure functions of one message
-- ``handlers``: ``HandlersMixin``, the core ``API`` over the meta FSM and its four handlers
-- ``assembly``: ``AssemblyMixin``, one build reply assembled on a fresh builder
+- ``hints``: ``HintsMixin``, the build-trigger hint, a pure function of one message
+- ``handlers``: ``HandlersMixin``, the core ``API`` over the meta FSM and its two handlers
+- ``assembly``: ``AssemblyMixin``, one build reply assembled into a ``Draft``
 - ``runs``: ``RunMixin``, ``run`` and the build step
 - ``session``: ``SessionMixin``, the turn-by-turn session and the build prompt
 - ``results``: ``ResultsMixin``, completion, the result, the monitor's state, ``run_interactive``

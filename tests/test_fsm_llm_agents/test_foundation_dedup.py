@@ -19,7 +19,6 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.core.codes import Status
 from fsm_llm.core.results import RunResult
 from fsm_llm.logging import enable_library_logging, logger
@@ -44,21 +43,7 @@ def logging_on():
         logger.disable("fsm_llm")
 
 
-class TestEvaluationFnNeverRaises:
-    """F-AB-01: the error text is data, not a format string."""
-
-    def test_braces_in_the_error_text_with_logging_on(self, logging_on):
-        from fsm_llm.agents.run_guards import run_evaluation_fn
-
-        def verifier(_ctx):
-            raise RuntimeError('verifier said {"ok": false}')
-
-        result = run_evaluation_fn(verifier, {})
-        assert isinstance(result, EvaluationResult)
-        assert result.passed is False
-        assert '{"ok": false}' in result.feedback
-        assert any('{"ok": false}' in line for line in logging_on)
-
+class TestNoExcInfo:
     def test_no_loguru_call_in_src_passes_exc_info(self):
         offenders = [
             f"{path.relative_to(SRC)}:{n}"

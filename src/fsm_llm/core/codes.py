@@ -98,8 +98,8 @@ class Reason(str, Enum):
     """Why a status is not ``ok``: the fixed reason codes.
 
     The first 15 members equal ``fsm_llm.synthesis.constants.REASONS`` in
-    order. ``NEEDS_USER_INPUT`` is the 16th: ``synthesis.tools`` writes it but
-    it is not in the pinned ``REASONS`` tuple (a bench manifest pins that
+    order. ``NEEDS_USER_INPUT`` is the 16th: the dwell rule of the run loops writes
+    it but it is not in the pinned ``REASONS`` tuple (a bench manifest pins that
     file), so a test asserts the difference rather than hiding it.
     ``CANCELLED`` is the 17th: a run ended from outside (``aborted`` with this
     reason); no synthesis string names it. ``UNKNOWN_TARGET`` is the 18th: a ``call``

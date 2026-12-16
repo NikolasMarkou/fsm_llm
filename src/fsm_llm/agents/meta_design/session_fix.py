@@ -33,7 +33,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from .auto import _BUDGET_REASON, _FIXABLE
 from .checks import plain
 from .reply import DesignReply, ReplyKind
 from .session_surface import NO_DRAFT, _SessionSurface, count
@@ -42,6 +41,10 @@ from .tryrun import RunReport
 
 __all__ = ["FIX_CARRY", "RUN_FIX_CARRY", "FixMixin", "run_change"]
 
+# the statuses ``/fix run`` may repair
+_FIXABLE = ("failed", "error", "timeout")
+# the reason of a run that ended on the try's own budget, not on a defect of the draft
+_BUDGET_REASON = "budget_spent"
 _STILL_OPEN = 3
 _HEAD_CHARS = 400
 _LISTED_CHARS = 2000
@@ -57,8 +60,7 @@ _RUN_TAIL = " Change the draft so this does not happen."
 
 def _is_own_bound(report: RunReport) -> bool:
     """True when the run ended on the try's own bound: a status ``timeout`` (a typed try, a killed
-    child, an auto try with no script that errored) or a ``failed`` run whose reason is
-    ``budget_spent``. An auto report with a script that errored is not (that one is fixed)."""
+    child) or a ``failed`` run whose reason is ``budget_spent``."""
     if report.status == "timeout":
         return True
     return report.status == "failed" and report.reason == _BUDGET_REASON
@@ -154,7 +156,7 @@ class FixMixin(_SessionSurface):
                 ReplyKind.REFUSED,
             )
         # DECISION plan-2026-11-30T235344-030aea07/D-046
-        # A run that ended because the TRY'S OWN bound was spent (a typed or auto try that hit its
+        # A run that ended because the TRY'S OWN bound was spent (a typed try that hit its
         # seconds, a workflow or agent whose child spent its budget) says nothing about the draft:
         # sending it to the model as "change the draft so this does not happen" spends an edit and
         # may damage a good draft over a budget. Refuse it plainly, with no model call. Do NOT fix

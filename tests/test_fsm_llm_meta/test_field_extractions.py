@@ -13,6 +13,7 @@ from typing import Any
 from fsm_llm import API
 from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
+from fsm_llm.agents.meta_builder.specs import _FSMSpec
 from fsm_llm.agents.meta_builders import FSMArtifactBuilder
 from fsm_llm.agents.meta_builders.fsm import (
     FIELD_EXTRACTION_CLAUSE,
@@ -21,6 +22,8 @@ from fsm_llm.agents.meta_builders.fsm import (
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.testing import ScriptedLLM
+
+from .conftest import assemble_reply
 
 CLAUSE = "Only if the user states it in this message; otherwise leave it unset."
 NULL = "If the message answers a different question, the value is null."
@@ -57,8 +60,13 @@ def _two_states(text: str | None = "Extract the email") -> str:
 
 
 def _build(text: str) -> tuple[str, list[str], FSMArtifactBuilder]:
+    """The outcome and errors of the real assembly, and the builder the same reply fills."""
+    outcome, errors, _ = assemble_reply(ArtifactType.FSM, text)
     builder = FSMArtifactBuilder()
-    outcome, errors = MetaBuilderAgent._assemble_reply(builder, ArtifactType.FSM, text)
+    if outcome != "malformed":
+        MetaBuilderAgent._assemble_fsm(
+            _FSMSpec.model_validate(json.loads(text)), builder, None
+        )
     return outcome, errors, builder
 
 

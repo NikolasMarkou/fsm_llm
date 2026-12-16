@@ -228,7 +228,6 @@ def _prompt_cases(record: dict[str, str]) -> None:
     )
 
     targets = _targets()
-    refine = ('{"name": "Old"}', "make it friendlier")
     for atype in ArtifactType:
         record[f"schema/{atype.value}"] = _safe(lambda a=atype: artifact_schema(a))
         for label, allowed in targets.items():
@@ -238,11 +237,6 @@ def _prompt_cases(record: dict[str, str]) -> None:
             record[f"prompt/{atype.value}/{label}"] = _safe(
                 lambda a=atype, t=allowed: build_artifact_prompt(a, "a bot", t)
             )
-        record[f"prompt/{atype.value}/refine"] = _safe(
-            lambda a=atype, t=targets["hand"]: build_artifact_prompt(
-                a, "a bot", t, refine
-            )
-        )
     for n, text in enumerate(
         [
             "",
@@ -275,19 +269,25 @@ def _assembly_cases(record: dict[str, str]) -> None:
     from fsm_llm.agents.constants import MetaContextKeys as K
     from fsm_llm.agents.definitions import ArtifactType
     from fsm_llm.agents.meta_builder import MetaBuilderAgent
+    from fsm_llm.agents.meta_builder.specs import _FSMSpec
+    from fsm_llm.agents.meta_builders import FSMArtifactBuilder
 
     for name, reply in _REPLIES.items():
         text = json.dumps(reply)
 
         def assemble(text: str = text) -> Any:
-            builder = MetaBuilderAgent._create_builder(ArtifactType.FSM)
-            outcome, errors = MetaBuilderAgent._assemble_reply(
-                builder, ArtifactType.FSM, text
-            )
+            outcome, errors, draft = MetaBuilderAgent._assemble(ArtifactType.FSM, text)
+            # the builder itself, assembled again, for the three summary levels (a malformed
+            # reply assembles nothing: an untouched builder)
+            builder = FSMArtifactBuilder()
+            if outcome != "malformed":
+                MetaBuilderAgent._assemble_fsm(
+                    _FSMSpec.model_validate(json.loads(text)), builder, None
+                )
             return {
                 "outcome": outcome,
-                "errors": errors,
-                "artifact": builder.to_dict(),
+                "errors": [*errors, *draft.errors],
+                "artifact": draft.document,
                 "summaries": [
                     builder.get_summary(detail_level=level)
                     for level in ("minimal", "standard", "full")
@@ -323,11 +323,10 @@ def _decompiled_cases(record: dict[str, str]) -> None:
                 found = decompile("fsm", document)
                 if not found.editable:
                     return {"refused": found.editable_reason}
-                builder = MetaBuilderAgent._create_builder(ArtifactType.FSM)
-                outcome, errors = MetaBuilderAgent._assemble_reply(
-                    builder, ArtifactType.FSM, json.dumps(found.spec)
+                outcome, errors, draft = MetaBuilderAgent._assemble(
+                    ArtifactType.FSM, json.dumps(found.spec)
                 )
-                return [outcome, errors, builder.to_dict()]
+                return [outcome, [*errors, *draft.errors], draft.document]
 
             record[f"decompiled/{folder}/{path.name}"] = _safe(again)
 
@@ -340,7 +339,7 @@ def _run_cases(record: dict[str, str]) -> None:
     for n, reply in enumerate(("plain", "gated", "roles-key")):
 
         def run(reply: str = reply) -> Any:
-            llm = ScriptedMetaLLM(intents=["fsm"], builds=[json.dumps(_REPLIES[reply])])
+            llm = ScriptedMetaLLM(builds=[json.dumps(_REPLIES[reply])])
             result = MetaBuilderAgent(
                 MetaBuilderConfig(model="m", max_repair_rounds=0), llm_interface=llm
             ).run("A bot that greets users")

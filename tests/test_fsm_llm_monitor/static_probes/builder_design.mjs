@@ -117,12 +117,11 @@ await act({ dataset: { design: 'cmd', cmd: 'diff' } });
 await act({ dataset: { design: 'cmd', cmd: 'save_session' } });
 result.commands = sent();
 result.userEcho = bubbles().includes('/fix 2') && bubbles().includes('/fix all');
-// the Try and Ask chips open the tab and prefill the input: no request
+// the Try chip opens the tab: no request
 log.commands.length = 0;
 await act({ dataset: { design: 'cmd', cmd: 'try' } });
 const tryTab = tabState().selected;
-await act({ dataset: { design: 'cmd', cmd: 'ask' } });
-result.chipsNoRequest = { requests: log.commands.length, tab: tryTab, input: el('builder-message-input').value };
+result.chipsNoRequest = { requests: log.commands.length, tab: tryTab };
 
 // --- 6b. the Diff tab compares the previous with the current version when it is opened (once per version); a diff the user asked for is not repeated
 log.commands.length = 0;
@@ -143,13 +142,13 @@ design.onAction({ dataset: { design: 'tab', tab: 'checks' } });
 // --- 7. typed slash commands
 log.commands.length = 0;
 const typed = [];
-for (const text of ['/fix 1 3', '/fix all', '/diff 1 3', '/diff', '/try a | b', '/ask why is there a phone state?', '/undo', '/redo', '/save-session', '/save-session my draft', '/goto 2', '/show', '/check', '/save', '/save my-name', '/save! my-name', '/SAVE!']) {
+for (const text of ['/fix 1 3', '/fix all', '/diff 1 3', '/diff', '/try a | b', '/undo', '/redo', '/save-session', '/save-session my draft', '/goto 2', '/show', '/check', '/save', '/save my-name', '/save! my-name', '/SAVE!']) {
     await say(text, 25); typed.push(log.commands.at(-1));
 }
 result.typed = typed.map(c => ({ command: c.command, args: c.args }));
 log.commands.length = 0;
 const bubblesBefore = el('builder-chat').html.length;
-for (const text of ['/bogus', '/fix', '/fix x', '/ask', '/diff 1', '/goto', '/help']) await say(text, 10);
+for (const text of ['/bogus', '/fix', '/fix x', '/diff 1', '/goto', '/help']) await say(text, 10);
 result.typedBad = { requests: log.commands.length, bubbles: el('builder-chat').html.length - bubblesBefore, text: bubbles().includes('Unknown command /bogus'), help: bubbles().includes('/undo, /redo'), saveHelp: bubbles().includes('/save [NAME]') && bubbles().includes('/save! [NAME]') && bubbles().includes('/save-session [NAME]') };
 
 // --- 8. diff tab: selectors, structured rows (escaped), text fallback
@@ -228,7 +227,7 @@ let finish2;
 sendReply = new Promise(r => { finish2 = r; });
 const words = {};
 await say('change it', 10);
-for (const [stage, detail] of [['edit', ''], ['write', ''], ['run', 'script 2 of 3'], ['ideas', ''], ['build', ''], ['repair', 'round 2 of 2'], ['<img src=x onerror=alert(1)>', 'x']]) {
+for (const [stage, detail] of [['edit', ''], ['run', ''], ['build', ''], ['repair', 'round 2 of 2'], ['<img src=x onerror=alert(1)>', 'x']]) {
     progressReply = { stage, detail };
     await sleep(1300);
     words[stage] = html('builder-progress-live');
@@ -250,7 +249,7 @@ progressFail = null;
 await begin(); await say('build it', 60);
 let finish4;
 sendReply = new Promise(r => { finish4 = r; });
-progressReply = { stage: 'ask', detail: '' };
+progressReply = { stage: 'judge', detail: '' };
 log.progress = 0;
 await say('change it', 10);
 await sleep(1450);
@@ -266,13 +265,13 @@ commandReply = () => ({ reply: 'ok', ...fields(), design: mk({ editable: false, 
 log.commands.length = 0;
 await say('please add a state', 20);
 const freeText = { requests: log.commands.length, bubble: bubbles().includes('read-only here') };
-await say('/fix all', 20); await say('/suggest more', 20); await say('/apply 1', 20);
+await say('/fix all', 20);
 const writes = log.commands.length;
 // undo, redo, goto call no model and the server takes them on any draft (step 14, D-013 of plan bae35b90)
 await say('/undo', 20); await say('/goto 1', 20);
 const history = log.commands.map(c => c.command);
 log.commands.length = 0;
-await say('/show', 25); await say('/check', 25); await say('/diff', 25); await say('/try x', 25); await say('/ask q', 25);
+await say('/show', 25); await say('/check', 25); await say('/diff', 25); await say('/try x', 25);
 result.readonly = {
     freeText, writes, history, reads: log.commands.map(c => c.command), notice: html('design-readonly'), noticeShown: shown('design-readonly'), placeholder: el('builder-message-input').placeholder,
     hint: el('builder-hint').textContent, editBtn: el('builder-edit-btn').style.display, chipsRow: html('builder-chips'), adopt: design.canAdopt(), chipHeader: html('design-header-chips'),
@@ -355,147 +354,6 @@ sendReply = { session_id: 's1', response: H, internal_state: { builder_progress:
 await say(H, 60);
 const ids = ['design-header-chips', 'design-readonly', 'design-banner', 'design-checks', 'design-diff-controls', 'design-diff-body', 'design-try-composer', 'design-try-report', 'design-versions', 'builder-chips', 'builder-design-cards', 'design-draft-empty', 'design-diagram-empty'];
 result.hostileAll = { bad: ids.filter(id => /<img/i.test(html(id))), chat: /<img/i.test(bubbles()), escapedSomewhere: ids.some(id => html(id).includes('&lt;img')) && bubbles().includes('&lt;img'), shown: shown('builder-workspace') };
-// --- 19. the model's more ideas (step 18): a labelled group on the Checks tab, applied only by a click, hostile text stays text
-const ideaRows = [
-    { number: 1, text: `Ask twice ${HOSTILE}`, why: `because ${HOSTILE}`, label: "Model's opinion" },
-    { number: 2, text: 'Offer a default size', why: '', label: "Model's opinion" },
-];
-await begin(); await say('build it', 60);
-design.onAction({ dataset: { design: 'tab', tab: 'checks' } });
-result.ideasNone = { html: html('design-checks'), chip: html('builder-chips').includes('data-cmd="suggest_more"'), chipOff: chipOff('suggest_more') };
-commandReply = body => ({ reply: `did ${body.command}`, design: mk({ ideas: ideaRows, ideas_note: `Opinion note ${HOSTILE}` }), ...fields() });
-log.commands.length = 0;
-await act({ dataset: { design: 'cmd', cmd: 'suggest_more' } });
-result.ideasAsk = { sent: sent(), tab: tabState().selected, echo: bubbles().includes('/suggest more'), html: html('design-checks') };
-log.commands.length = 0;
-await act({ dataset: { design: 'apply-idea', number: '2' } });
-result.ideasApply = { sent: sent(), echo: bubbles().includes('/apply 2') };
-log.commands.length = 0;
-const bubblesIdeas = el('builder-chat').html.length;
-for (const text of ['/suggest more', '/apply 1', '/suggest', '/suggest nope', '/apply', '/apply x', '/apply 0', '/apply 1 2']) await say(text, 25);
-result.ideasTyped = { sent: sent(), bubbles: el('builder-chat').html.length - bubblesIdeas, help: design.parseCommand('/help').help === true };
-result.ideasParse = { more: design.parseCommand('/suggest more'), apply: design.parseCommand('/apply 3'), bad: design.parseCommand('/apply 3 4').error, word: design.parseCommand('/suggest x').error };
-// a read-only artifact cannot ask or apply: the buttons are off and a typed /apply is refused on the page
-commandReply = () => ({ reply: 'ok', ...fields(), design: mk({ editable: false, ideas: ideaRows }) });
-await act({ dataset: { design: 'cmd', cmd: 'show' } });
-log.commands.length = 0;
-await say('/apply 1', 20); await say('/suggest more', 20);
-result.ideasReadonly = { html: html('design-checks'), sent: sent(), chipOff: chipOff('suggest_more') };
-// an old server: no ideas, no note: the group is the button and nothing else
-commandReply = () => ({ reply: 'ok', ...fields(), design: mk() });
-await begin(); await say('build it', 60);
-await act({ dataset: { design: 'cmd', cmd: 'show' } });
-result.ideasOld = html('design-checks');
-// a hostile idea label, number and text: nothing raw
-commandReply = () => ({ reply: 'ok', ...fields(), design: mk({ ideas: [{ number: HOSTILE, text: HOSTILE, why: HOSTILE, label: HOSTILE }, 'junk', { text: '' }], ideas_note: HOSTILE }) });
-await act({ dataset: { design: 'cmd', cmd: 'show' } });
-result.ideasHostile = { raw: /<img/i.test(html('design-checks')), escaped: html('design-checks').includes('&lt;img'), html: html('design-checks') };
-// --- 20. /ask (step 19): the question goes out whole, the answer is an assistant bubble, hostile text stays text, a read-only artifact may ask, an older server's 400 is an error bubble
-await begin(); await say('build it', 60);
-const reading = 'The model\'s reading of the draft (not the checker\'s verdict, and not a change):\n\nIt asks again.\n\nNothing was changed.';
-commandReply = () => ({ reply: reading, design: mk(), ...fields() });
-log.commands.length = 0;
-const sentBubbles = el('builder-chat').html.length;
-await say('/ask what happens if the user gives an invalid size?', 40);
-result.askTyped = { sent: sent(), echo: bubbles().includes('/ask what happens if the user gives an invalid size?'), reading: bubbles().includes('It asks again.') && bubbles().includes('not the checker'), added: el('builder-chat').html.length - sentBubbles, tab: tabState().selected };
-commandReply = () => ({ reply: `<img src=x onerror=alert(1)> ${HOSTILE}`, design: mk(), ...fields() });
-await say('/ask <b>x</b> why?', 40);
-result.askHostile = { raw: /<img/i.test(bubbles()), escaped: bubbles().includes('&lt;img'), sent: sent().at(-1) };
-log.commands.length = 0;
-await say('/ask', 20); await say('/ask   ', 20);
-result.askEmpty = { sent: sent(), error: bubbles().includes('Use /ask followed by your question.') };
-// the chip prefills the input and sends nothing
-log.commands.length = 0;
-await act({ dataset: { design: 'cmd', cmd: 'ask' } });
-result.askChip = { sent: sent(), value: el('builder-message-input').value };
-// a question over the server's cap: the server's refusal is shown as an error bubble, the question is not cut on the page
-commandReply = () => ({ fail: 'ask: The question is 900 characters and a question is at most 500: make it shorter.' });
-log.commands.length = 0;
-await say('/ask ' + 'q'.repeat(900), 40);
-result.askLong = { sent: sent().at(-1).args.question.length, error: bubbles().includes('at most 500') };
-// an older server that does not know ask: its 400 detail is shown, nothing else breaks
-commandReply = () => ({ fail: 'unknown command \'ask\'; the commands are show, diff' });
-await say('/ask why?', 40);
-result.askOld = { error: bubbles().includes('unknown command'), still: shown('builder-workspace') };
-// a read-only artifact may ask (a question is a read)
-commandReply = () => ({ reply: reading, ...fields(), design: mk({ editable: false }) });
-await act({ dataset: { design: 'cmd', cmd: 'show' } });
-log.commands.length = 0;
-await say('/ask what does it do?', 40);
-result.askReadonly = { sent: sent(), chipOff: chipOff('ask') };
-// --- 21. /try auto (step 20): the button and the count of an FSM, typed forms, the auto report as a summary and one transcript per script, hostile text stays text
-const autoRun = (over = {}) => ({
-    kind: 'fsm', status: 'ok', seconds: 41.5, reason: '', error: '', model: 'm/x', greeting: '', turns: [], states: ['a', 'b'], final_state: '', terminal: true, data: {}, outputs: {}, answer: '',
-    mode: 'auto', summary: `2 of 3 scripts ran in 41 s. 1 of 2 reached an ending state. Never reached by any script: z. ${HOSTILE}`, written: 3, skipped: 1, reached: ['a', 'b'], unreached: ['z', HOSTILE], endings: 1,
-    scripts: [
-        { number: 1, kind: 'normal', report: { kind: 'fsm', status: 'ok', seconds: 20, greeting: 'Hello', turns: [{ message: 'large', reply: 'Thanks', state: 'b', keys: ['size'] }], states: ['a', 'b'], final_state: 'b', terminal: true, data: { size: 'large' }, outputs: {}, answer: '', reason: '', error: '', model: 'm/x' } },
-        { number: 2, kind: 'invalid_answer', report: { kind: 'fsm', status: 'error', seconds: 21, greeting: '', turns: [{ message: HOSTILE, reply: HOSTILE, state: 'a', keys: [] }], states: ['a'], final_state: 'a', terminal: false, data: {}, outputs: {}, answer: '', reason: '', error: `boom ${HOSTILE}`, model: 'm/x' } },
-        { number: HOSTILE, kind: HOSTILE, report: null },
-    ],
-    ...over,
-});
-await begin(); await say('build it', 60);
-design.onAction({ dataset: { design: 'tab', tab: 'try' } });
-result.autoComposer = { html: html('design-try-composer'), button: html('design-try-composer').includes('data-design="try-auto"'), select: html('design-try-composer').includes('data-try="count"'), three: html('design-try-composer').includes('<option value="3" selected>') };
-log.commands.length = 0;
-await act({ dataset: { design: 'try-auto' } });
-result.autoClick = { sent: sent(), echo: bubbles().includes('/try auto 3'), tab: tabState().selected };
-design.onChange({ target: { dataset: { try: 'count' }, value: '2' } });
-for (const bad of ['0', '9', 'x', '']) design.onChange({ target: { dataset: { try: 'count' }, value: bad } });
-result.autoCount = { selected: html('design-try-composer').includes('<option value="2" selected>'), title: html('design-try-composer').includes('3 model sessions') };
-log.commands.length = 0;
-await act({ dataset: { design: 'try-auto' } });
-result.autoCountSent = sent();
-log.commands.length = 0;
-for (const text of ['/try auto', '/try auto 4', '/try AUTO 1']) await say(text, 25);
-result.autoTyped = sent();
-log.commands.length = 0;
-const errs = el('builder-chat').html.length;
-for (const text of ['/try auto 0', '/try auto 9', '/try auto x', '/try auto 2.5', '/try auto -1']) await say(text, 20);
-result.autoBad = { sent: sent(), added: el('builder-chat').html.length - errs, error: bubbles().includes('N from 1 to 5') };
-log.commands.length = 0;
-for (const text of ['/try auto banana', '/try auto 2 | next', '/try a | b', '/try']) await say(text, 20);
-result.autoNotAuto = sent();
-result.autoParse = { plain: design.parseCommand('/try auto'), n: design.parseCommand('/try auto 5'), help: design.parseCommand('/help').help === true };
-// the report: the summary above, the never reached states as chips, one transcript per script, a fix button on a failure
-commandReply = () => ({ reply: 'ran', ...fields(), design: mk({ run: autoRun({ status: 'error', error: 'Script 2: boom' }) }) });
-await act({ dataset: { design: 'try-auto' } });
-const rep = html('design-try-report');
-result.autoReport = {
-    html: rep, auto: rep.includes('dauto-summary'), scripts: (rep.match(/class="dscript"/g) || []).length, never: rep.includes('Never reached'),
-    fix: rep.includes('data-design="fix-run"'), raw: /<img/i.test(rep), escaped: rep.includes('&lt;img'), transcript: rep.includes('Thanks') && rep.includes('large'),
-};
-commandReply = () => ({ reply: 'ran', ...fields(), design: mk({ run: autoRun() }) });
-await act({ dataset: { design: 'try-auto' } });
-result.autoOk = { fix: html('design-try-report').includes('data-design="fix-run"'), status: html('design-try-report').includes('dstatus-ok') };
-// a typed report of an older server (no mode) is drawn as before; an auto report with no scripts is only its summary
-commandReply = () => ({ reply: 'ran', ...fields(), design: mk({ run }) });
-design.onInput({ target: { dataset: { try: 'msg', i: '0' }, value: 'hello' } });
-await act({ dataset: { design: 'try-run' } });
-result.autoOldReport = { auto: html('design-try-report').includes('dauto-summary'), scripts: html('design-try-report').includes('dscript') };
-commandReply = () => ({ reply: 'ran', ...fields(), design: mk({ run: autoRun({ scripts: undefined, unreached: undefined, summary: undefined }) }) });
-await act({ dataset: { design: 'try-auto' } });
-result.autoBare = { html: html('design-try-report'), scripts: html('design-try-report').includes('dscript') };
-// a workflow has no user to simulate: no button, and a stray action is refused on the page with no request
-commandReply = () => ({ reply: 'ok', ...fields({ artifact_type: 'workflow' }), design: mk({ kind: 'workflow' }) });
-await act({ dataset: { design: 'cmd', cmd: 'show' } });
-log.commands.length = 0;
-const wfBubbles = bubbles();
-await act({ dataset: { design: 'try-auto' } });
-result.autoWorkflow = { button: html('design-try-composer').includes('try-auto'), sent: sent(), refused: bubbles().includes('has no user to simulate') && bubbles() !== wfBubbles };
-// a second click while the first auto try is in flight sends nothing (one try at a time: it is many model calls)
-let releaseAuto;
-commandGate = new Promise(r => { releaseAuto = r; });
-commandReply = () => ({ reply: 'ok', ...fields(), design: mk({ run: autoRun() }) });
-await begin(); await say('build it', 60);
-log.commands.length = 0;
-design.onAction({ dataset: { design: 'try-auto' } });
-await sleep(20);
-design.onAction({ dataset: { design: 'try-auto' } });
-await sleep(20);
-result.autoBusy = { sent: sent().length };
-commandGate = null; releaseAuto(); await sleep(40);
-
 // --- 22. durable sessions (step 22): the name field, Save session with a name, the Kept as chip, the typed forms, Resume
 await begin(); await say('build it', 60);
 log.commands.length = 0;

@@ -9,7 +9,7 @@ network). The rows hold the channel from these sides:
 (b) the text rule (D-030): a stage is a word of the vocabulary and a detail of two whole numbers,
     never a message of a model or a finding;
 (c) the stage of each long call of a session, as the model sees it: collect, build, repair round k of
-    n, edit, judge, ask, ideas, run, write, run script i of n;
+    n, edit, judge, run;
 (d) a command that calls no model hears no stage, and a failed call leaves none behind;
 (e) the CLI chat prints a line per stage change only when asked to (stdin a terminal) and a scripted
     transcript is byte for byte what it was;
@@ -30,7 +30,6 @@ from fsm_llm.agents.meta_design.editlane import EditLane
 from fsm_llm.agents.meta_design.progress import LABELS, STAGES, Progress, line
 from fsm_llm.core.definitions import LLMResponseError
 
-from .test_design_auto import THREE, SeqPort, _ok
 from .test_design_chat import BUILD, Chat
 from .test_design_session import CountingLLM, _ops, say
 from .test_meta_fsm import _clean, _hollow
@@ -80,7 +79,7 @@ class WatchLLM(CountingLLM):
 def _session(
     *builds: Any, rounds: int = 0, **kw: Any
 ) -> tuple[DesignSession, WatchLLM]:
-    llm = WatchLLM(intents=["fsm"], builds=list(builds))
+    llm = WatchLLM(builds=list(builds))
     session = DesignSession(
         llm, config=MetaBuilderConfig(model="m", max_repair_rounds=rounds), **kw
     )
@@ -138,22 +137,17 @@ class TestTheHolder:
             "stage_seconds": 3.0,
         }
 
-    def test_a_script_detail_reads_script_i_of_n(self):
-        holder = Progress()
-        with holder.call("run", k=2, n=3, word="script"):
-            assert holder.current()["detail"] == "script 2 of 3"  # type: ignore[index]
-
     def test_a_nested_call_joins_the_outer_one(self):
         clock = _Clock()
         holder = Progress(clock)
         with holder.call("edit"):
             clock.now += 5
-            with holder.call("ask"):
+            with holder.call("judge"):
                 clock.now += 1
-                assert holder.current()["stage"] == "ask"  # type: ignore[index]
+                assert holder.current()["stage"] == "judge"  # type: ignore[index]
                 assert holder.current()["seconds"] == 6.0  # type: ignore[index]
             # the inner exit does not end the call or wipe its stage
-            assert holder.current()["stage"] == "ask"  # type: ignore[index]
+            assert holder.current()["stage"] == "judge"  # type: ignore[index]
         assert holder.current() is None
 
     def test_any_exit_clears_it(self):
@@ -216,10 +210,10 @@ class TestListeners:
         holder = Progress()
         got: list[Any] = []
         holder.listen(lambda s, d: got.append(holder.current()))  # the lock is not held
-        done = threading.Thread(target=lambda: holder.call("ask").__enter__())
+        done = threading.Thread(target=lambda: holder.call("judge").__enter__())
         done.start()
         done.join(5)
-        assert not done.is_alive() and got and got[0]["stage"] == "ask"
+        assert not done.is_alive() and got and got[0]["stage"] == "judge"
 
     def test_a_listener_that_raises_never_ends_the_call(self):
         holder = Progress()
@@ -242,7 +236,7 @@ class TestListeners:
             pass
         stop()
         stop()  # twice is fine
-        with holder.call("ask"):
+        with holder.call("judge"):
             pass
         assert heard == ["build"]
 
@@ -293,12 +287,6 @@ class TestAStageIsNeverFreeText:
                 with holder.call("build"), pytest.raises(ValueError):
                     holder.stage(stage)
 
-    def test_a_word_outside_the_two_is_refused(self, subtests):
-        for word in ["", "step", "round now", "[END]", None]:
-            with subtests.test(word=word):
-                with Progress().call("build"), pytest.raises(ValueError):
-                    Progress().stage("repair", k=1, n=2, word=word)
-
     def test_a_detail_is_two_whole_numbers_or_nothing(self, subtests):
         for k, n in [
             ("1", 2),
@@ -330,7 +318,7 @@ class TestAStageIsNeverFreeText:
         reply = session.send("greet")
         assert reply.kind is ReplyKind.EDIT
         flat = json.dumps(heard) + json.dumps(llm.seen, default=str)
-        assert "script" not in flat.replace("script ", "")  # the word of a detail only
+        assert "script" not in flat
         assert "\x1b" not in flat and "[END]" not in flat and "alert" not in flat
         assert {s for s, _ in heard} <= set(STAGES)
 
@@ -342,7 +330,6 @@ class TestCollectAndBuild:
     def test_the_requirement_chat_is_the_collect_stage(self):
         session, llm = _session(_clean())
         session.start(REQUEST)
-        assert llm.stages("classification") == [("collect", "")]
         assert llm.stages("reply") == [("collect", "")]
         assert session.progress.current() is None
 
@@ -426,35 +413,21 @@ class TestAnFsmEdit:
         assert watched[1]["seconds"] == 7.0  # the judge stage, 7 s into the same call
 
 
-class TestARefine:
-    def test_a_workflow_change_is_a_build_stage_through_the_agent_hook(self):
-        from .test_design_session import _wf
+class TestADocumentEdit:
+    def test_a_workflow_change_is_an_edit_stage_through_the_lane(self):
+        from .test_design_session import _wf, _wf_edit
 
-        session, llm = _session(_wf(), _wf("b"))
-        llm.intents[:] = ["workflow"]
-        session.start(REQUEST)
+        session, _ = _session(_wf(), _wf_edit("b"))
+        session.start(REQUEST, artifact_type="workflow")
         session.send("build it")
         heard = _events(session)
         reply = session.send("add a second step")
         assert reply.kind in (ReplyKind.EDIT, ReplyKind.NO_CHANGE)
-        assert heard[0] == ("edit", "") and ("build", "") in heard
+        assert heard[0] == ("edit", "")
         assert session.progress.current() is None
 
 
 class TestTheOtherModelCalls:
-    def test_a_question_is_the_ask_stage(self):
-        session, llm = _built("The bot asks for a size.")
-        reply = session.ask("what does it do?")
-        assert reply.kind is ReplyKind.COMMAND
-        assert [(s["stage"], s["detail"]) for _, s in llm.seen if s] == [("ask", "")]
-        assert session.progress.current() is None
-
-    def test_more_ideas_is_the_ideas_stage(self):
-        session, llm = _built(json.dumps({"ideas": []}))
-        session.suggest_more()
-        assert [(s["stage"], s["detail"]) for _, s in llm.seen if s] == [("ideas", "")]
-        assert session.progress.current() is None
-
     def test_a_typed_try_is_the_run_stage(self):
         seen: list[Any] = []
         session, _ = _built()
@@ -468,48 +441,6 @@ class TestTheOtherModelCalls:
         session.try_run(["large"])
         assert [(s["stage"], s["detail"]) for s in seen] == [("run", "")]
         assert session.progress.current() is None
-
-    def test_an_auto_try_writes_then_runs_each_script_of_n(self):
-        seen: list[Any] = []
-        session, llm = _built(THREE)
-
-        class Port(SeqPort):
-            def run(self, kind: str, document: Any, **kw: Any) -> RunReport:
-                seen.append(session.progress.current())
-                return super().run(kind, document, **kw)
-
-        session.run_ports["fsm"] = Port(_ok(), _ok(), _ok())
-        heard = _events(session)
-        session.try_auto(3)
-        assert [(s["stage"], s["detail"]) for _, s in llm.seen if s] == [("write", "")]
-        assert [(s["stage"], s["detail"]) for s in seen] == [
-            ("run", "script 1 of 3"),
-            ("run", "script 2 of 3"),
-            ("run", "script 3 of 3"),
-        ]
-        assert heard == [
-            ("write", ""),
-            ("run", "script 1 of 3"),
-            ("run", "script 2 of 3"),
-            ("run", "script 3 of 3"),
-        ]
-        assert session.progress.current() is None
-
-    def test_the_seconds_of_an_auto_try_run_across_its_scripts(self):
-        seen: list[float] = []
-        session, _ = _built(THREE)
-        clock = _Clock()
-        session.progress._clock = clock
-
-        class Port(SeqPort):
-            def run(self, kind: str, document: Any, **kw: Any) -> RunReport:
-                clock.now += 4
-                seen.append(session.progress.current()["seconds"])  # type: ignore[index]
-                return super().run(kind, document, **kw)
-
-        session.run_ports["fsm"] = Port(_ok(), _ok(), _ok())
-        session.try_auto(3)
-        assert seen == [4.0, 8.0, 12.0]  # one call, not three
 
 
 # --------------------------------------------------------------------------- (d) none and failures
@@ -531,25 +462,19 @@ class TestNoStageWithoutAModelCall:
         session.snapshot()
         assert heard == []
 
-    def test_an_empty_message_and_a_refused_question_open_no_call(self):
+    def test_an_empty_message_opens_no_call(self):
         session, _ = _built()
         heard = _events(session)
         session.send("   ")
-        session.ask("")
         assert heard == []
 
 
 class TestAFailedCallLeavesNoStage:
     def test_an_outage_in_each_call_clears_the_stage(self):
         down = LLMResponseError("down")
-        for call in (
-            lambda s: s.send("greet"),
-            lambda s: s.ask("what?"),
-            lambda s: s.suggest_more(),
-        ):
-            session, _ = _built(down, down)
-            call(session)
-            assert session.progress.current() is None
+        session, _ = _built(down, down)
+        session.send("greet")
+        assert session.progress.current() is None
 
     def test_a_build_that_raises_clears_the_stage(self):
         session, _ = _session(RuntimeError("provider exploded"))
@@ -598,7 +523,7 @@ class TestTheChatPrintsStages:
         session.start()
         chat = Chat(session, [REQUEST, "build it"], show_working=True)
         before = len(chat.err)
-        with session.progress.call("ask"):
+        with session.progress.call("judge"):
             pass
         assert len(chat.err) == before  # nobody is listening any more
         assert session.progress._listeners == []
@@ -628,7 +553,7 @@ class TestTheAgentHook:
     def test_a_one_shot_run_with_a_hook_calls_it_before_each_build_call(self):
         from fsm_llm.agents.meta_builder import MetaBuilderAgent
 
-        llm = CountingLLM(intents=["fsm"], builds=[_hollow(), _clean()])
+        llm = CountingLLM(builds=[_hollow(), _clean()])
         agent = MetaBuilderAgent(
             MetaBuilderConfig(model="m", max_repair_rounds=2), llm_interface=llm
         )

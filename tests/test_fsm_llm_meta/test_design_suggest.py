@@ -18,7 +18,6 @@ import pytest
 
 import fsm_llm.core.verify as verify_package
 from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.meta_builders.executables import (
     compile_agent,
     compile_workflow,
@@ -31,13 +30,14 @@ from fsm_llm.agents.meta_design import (
     check_draft,
     suggestions_from,
 )
+from fsm_llm.agents.meta_design.ops import edit_prompt
 from fsm_llm.agents.meta_design.suggest import (
     CHANGE_CHARS,
     GENERIC,
     SUGGESTION_CAP,
     TEMPLATES,
 )
-from fsm_llm.agents.meta_prompts import REPAIR_BEGIN, REPAIR_END, build_artifact_prompt
+from fsm_llm.agents.meta_prompts import REPAIR_BEGIN, REPAIR_END
 from fsm_llm.core.verify.check import (
     _VALIDATOR_CODES,
     CheckFinding,
@@ -781,8 +781,8 @@ class TestFixText:
         )
         return suggestions_from(check)
 
-    def test_the_cap_is_below_what_the_refine_prompt_accepts(self):
-        assert CHANGE_CHARS < MetaDefaults.REFINE_CHANGE_CHARS
+    def test_the_cap_is_below_what_the_edit_prompt_accepts(self):
+        assert CHANGE_CHARS < MetaDefaults.EDIT_CHANGE_CHARS
 
     def test_fix_all_with_forty_findings_is_within_the_cap(self):
         got = self._many(40)
@@ -907,14 +907,14 @@ class TestHostileText:
             )
             assert "[CHANGE REQUEST" not in text and "[CHECK REPORT" not in text
 
-    def test_the_refine_prompt_keeps_exactly_one_closing_marker(self):
+    def test_the_edit_prompt_keeps_exactly_one_closing_marker(self):
         text = change_for(self._hostile(), "all")
-        prompt = build_artifact_prompt(ArtifactType.FSM, "req", (), ("{}", text))
+        prompt = edit_prompt("{}", text)
         assert prompt.count("[CHANGE REQUEST END]") == 1
         assert prompt.count("[CHANGE REQUEST BEGIN") == 1
         assert (
             text in prompt
-        )  # the refine path takes it whole: nothing is cut or rewritten
+        )  # the edit path takes it whole: nothing is cut or rewritten
 
     def test_an_item_quotes_a_long_finding_shorter_than_the_detail_shows_it(self):
         (s,) = suggestions_from(_check(_finding("hollow-state", "a", "m" * 300)))

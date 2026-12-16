@@ -17,6 +17,7 @@ from fsm_llm.agents.exceptions import BuilderError
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.agents.meta_builder.conditions import ConditionError, compile_when
 from fsm_llm.agents.meta_builders import FSMArtifactBuilder
+from fsm_llm.agents.meta_builders.executables import Draft
 from fsm_llm.agents.meta_builders.fsm import check_context_key
 from fsm_llm.agents.meta_prompts import (
     _TYPE_EXAMPLES,
@@ -27,8 +28,7 @@ from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.expressions import evaluate_logic
 from tests.test_fsm_llm_meta.conftest import (
     agent_reply,
-    new_agent_builder,
-    new_workflow_builder,
+    assemble_reply,
     workflow_reply,
 )
 
@@ -181,7 +181,7 @@ class TestCompileWhen:
         assert MetaBuilderAgent._repair_text(data).splitlines() == [error, "other"]
 
     def test_a_workflow_is_never_repaired_with_the_fsm_check_lines(self):
-        doc = new_workflow_builder().set_overview("W", "d").to_dict()
+        doc = assemble_reply(ArtifactType.WORKFLOW, workflow_reply())[2].document
         data = {
             "validation_errors": ["At least one step is required"],
             "build_outcome": "invalid",
@@ -367,15 +367,13 @@ def _spec(states: list[dict], transitions: list[dict], **extra: Any) -> str:
     )
 
 
-def _assemble(text: str) -> tuple[str, list[str], FSMArtifactBuilder]:
-    builder = FSMArtifactBuilder()
-    outcome, errors = MetaBuilderAgent._assemble_reply(builder, ArtifactType.FSM, text)
-    return outcome, errors, builder
+def _assemble(text: str) -> tuple[str, list[str], Draft]:
+    return assemble_reply(ArtifactType.FSM, text)
 
 
 class TestAssemblyOfGatedEdges:
     def test_a_good_reply_carries_keys_texts_and_compiled_gated_edges(self):
-        outcome, errors, builder = _assemble(
+        outcome, errors, draft = _assemble(
             _spec(
                 [_state("ask", "size", "n"), _state("mid"), _state("end")],
                 [
@@ -387,7 +385,7 @@ class TestAssemblyOfGatedEdges:
             )
         )
         assert (outcome, errors) == ("valid", [])
-        ask = builder.to_dict()["states"]["ask"]
+        ask = draft.document["states"]["ask"]
         assert ask["required_context_keys"] == ["size", "n"]
         # the text rides on one entry per key; no state-level text (D-044)
         assert "extraction_instructions" not in ask
@@ -406,8 +404,8 @@ class TestAssemblyOfGatedEdges:
         ]
         assert second["conditions"][0]["logic"] == {">=": [{"var": "n"}, 2]}
         assert "conditions" not in fallback
-        assert builder.to_dict()["states"]["mid"]["transitions"][0]["priority"] == 900
-        FSMDefinition.model_validate(builder.to_dict())
+        assert draft.document["states"]["mid"]["transitions"][0]["priority"] == 900
+        FSMDefinition.model_validate(draft.document)
 
     def test_raw_logic_in_a_reply_is_ignored_not_compiled(self):
         when = {
@@ -417,39 +415,39 @@ class TestAssemblyOfGatedEdges:
             "logic": {"==": [1, 1]},
             "conditions": [{"logic": {"==": [1, 1]}}],
         }
-        outcome, errors, builder = _assemble(
+        outcome, errors, draft = _assemble(
             _spec([_state("a", "size"), _state("b")], [_edge("a", "b", when)])
         )
         assert (outcome, errors) == ("valid", [])
-        (edge,) = builder.to_dict()["states"]["a"]["transitions"]
+        (edge,) = draft.document["states"]["a"]["transitions"]
         assert edge["conditions"] == [
             {"description": "size is given", "requires_context_keys": ["size"]}
         ]
         # a raw ``logic`` or ``conditions`` on the edge itself is no gate either
-        outcome, errors, builder = _assemble(
+        outcome, errors, draft = _assemble(
             _spec(
                 [_state("a"), _state("b")],
                 [_edge("a", "b", logic={"==": [1, 1]}, conditions=[{"logic": {}}])],
             )
         )
-        (edge,) = builder.to_dict()["states"]["a"]["transitions"]
+        (edge,) = draft.document["states"]["a"]["transitions"]
         assert "conditions" not in edge
 
     def test_an_empty_when_object_is_no_gate(self):
         blank = {"key": "", "op": "", "value": ""}
-        outcome, errors, builder = _assemble(
+        outcome, errors, draft = _assemble(
             _spec([_state("a"), _state("b")], [_edge("a", "b", blank)])
         )
         assert (outcome, errors) == ("valid", [])
-        (edge,) = builder.to_dict()["states"]["a"]["transitions"]
+        (edge,) = draft.document["states"]["a"]["transitions"]
         assert edge["priority"] == 900
         assert "conditions" not in edge
 
     def test_the_example_of_the_prompt_is_a_valid_build(self):
         text = _TYPE_EXAMPLES[ArtifactType.FSM].split("Example:\n", 1)[1]
-        outcome, errors, builder = _assemble(text)
+        outcome, errors, draft = _assemble(text)
         assert (outcome, errors) == ("valid", [])
-        (edge,) = builder.to_dict()["states"]["ask_email"]["transitions"]
+        (edge,) = draft.document["states"]["ask_email"]["transitions"]
         assert edge["conditions"][0]["requires_context_keys"] == ["email"]
 
     def test_the_prompt_names_the_ungated_edge_as_the_other_branch(self):
@@ -557,7 +555,7 @@ class TestAssemblyErrorsAreNotSwallowed:
         assert any(e.startswith("Transition 'ghost' -> 'b'") for e in errors)
 
     def test_a_duplicate_state_id_is_an_error_and_the_first_state_stays(self):
-        outcome, errors, builder = _assemble(
+        outcome, errors, draft = _assemble(
             _spec(
                 [_state("a", "x"), _state("a", "y"), _state("b")],
                 [_edge("a", "b")],
@@ -565,7 +563,7 @@ class TestAssemblyErrorsAreNotSwallowed:
         )
         assert outcome == "invalid"
         assert "State 'a' is defined twice" in errors
-        assert builder.to_dict()["states"]["a"]["required_context_keys"] == ["x"]
+        assert draft.document["states"]["a"]["required_context_keys"] == ["x"]
 
     def test_an_empty_state_id_is_an_error(self):
         outcome, errors, _ = _assemble(
@@ -580,12 +578,12 @@ class TestAssemblyErrorsAreNotSwallowed:
     def test_a_bad_required_key_is_an_error_and_the_state_keeps_the_good_ones(
         self, key
     ):
-        outcome, errors, builder = _assemble(
+        outcome, errors, draft = _assemble(
             _spec([_state("a", "good", key), _state("b")], [_edge("a", "b")])
         )
         assert outcome == "invalid"
         assert any(e.startswith("State 'a' required_context_keys:") for e in errors)
-        assert builder.to_dict()["states"]["a"]["required_context_keys"] == ["good"]
+        assert draft.document["states"]["a"]["required_context_keys"] == ["good"]
 
     @pytest.mark.parametrize(
         ("when", "needle"),
@@ -603,7 +601,7 @@ class TestAssemblyErrorsAreNotSwallowed:
     def test_a_gate_that_does_not_compile_is_an_error_naming_the_edge(
         self, when, needle
     ):
-        outcome, errors, builder = _assemble(
+        outcome, errors, draft = _assemble(
             _spec([_state("a", "n"), _state("b")], [_edge("a", "b", when)])
         )
         assert outcome == "invalid"
@@ -611,7 +609,7 @@ class TestAssemblyErrorsAreNotSwallowed:
             e.startswith("Transition 'a' -> 'b':") and needle in e for e in errors
         )
         # the edge is not kept half-gated
-        assert builder.to_dict()["states"]["a"]["transitions"] == []
+        assert draft.document["states"]["a"]["transitions"] == []
 
     def test_two_edges_with_no_gate_to_different_targets_are_an_error(self):
         outcome, errors, _ = _assemble(
@@ -653,9 +651,7 @@ class TestAssemblyErrorsAreNotSwallowed:
             ("", "reasoning.critical", "s1"),
             ("s3", "reasoning.creative", "nowhere"),
         )
-        outcome, errors = MetaBuilderAgent._assemble_reply(
-            new_workflow_builder(), ArtifactType.WORKFLOW, reply
-        )
+        outcome, errors, _ = assemble_reply(ArtifactType.WORKFLOW, reply)
         assert outcome == "invalid"
         assert any(
             e.startswith("Step #1 '':") and "cannot be empty" in e for e in errors
@@ -664,23 +660,18 @@ class TestAssemblyErrorsAreNotSwallowed:
 
     def test_an_agent_option_the_base_lacks_is_an_error(self):
         reply = agent_reply("plan_execute", options={"temperature": 0.2})
-        outcome, errors = MetaBuilderAgent._assemble_reply(
-            new_agent_builder(), ArtifactType.AGENT, reply
-        )
+        outcome, errors, _ = assemble_reply(ArtifactType.AGENT, reply)
         assert outcome == "invalid"
         assert any("undeclared options" in e and "temperature" in e for e in errors)
 
     def test_an_agent_base_the_builder_refuses_is_an_error(self):
         reply = agent_reply("react")
-        outcome, errors = MetaBuilderAgent._assemble_reply(
-            new_agent_builder(), ArtifactType.AGENT, reply
-        )
+        outcome, errors, _ = assemble_reply(ArtifactType.AGENT, reply)
         assert outcome == "invalid"
         assert any(e.startswith("Unknown pattern 'react'") for e in errors)
 
     def test_run_reports_the_dropped_edge_instead_of_calling_the_build_valid(self):
         llm = ScriptedMetaLLM(
-            intents=["fsm"],
             builds=[
                 _spec([_state("a"), _state("b")], [_edge("a", "b"), _edge("a", "gone")])
             ],

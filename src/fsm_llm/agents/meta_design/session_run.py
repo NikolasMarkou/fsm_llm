@@ -75,8 +75,7 @@ class TryMixin(_SessionSurface):
         return self._reply(report.render(), kind)
 
     def _unrunnable(self, current: DraftVersion) -> DesignReply | None:
-        """The refusal for a draft the checker finds errors in (it is not run), else ``None``;
-        shared by ``try_run`` and ``try_auto``."""
+        """The refusal for a draft the checker finds errors in (it is not run), else ``None``."""
         check = self._check_of(current)
         if check.is_valid:
             return None

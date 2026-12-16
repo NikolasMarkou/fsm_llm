@@ -6,49 +6,40 @@ from typing import Any
 
 from fsm_llm.agents import meta_prompts
 from fsm_llm.agents.constants import (
-    META_ARTIFACT_TYPE_INTENTS,
     META_HANDLER_ONLY_KEYS,
-    META_UNKNOWN_ARTIFACT_TYPE,
-    META_UNKNOWN_ARTIFACT_TYPE_DESCRIPTION,
     MetaBuilderStates,
     MetaBuildOutcome,
     MetaContextKeys,
-    MetaDefaults,
 )
 
 from ._common import _by_id, _edge, _finalize_fsm, _flag_condition, _state
 
 
 def build_meta_builder_fsm() -> dict[str, Any]:
-    """Build the meta-builder FSM: classify, collect, build, build_failed, done.
+    """Build the meta-builder FSM: start, collect, build, build_failed, done.
 
     Contract: returns an FSM definition dict that loads as
     ``FSMDefinition`` (no arguments; the artifact type, requirements and
     build request live in context, never in the definition). States
     (``MetaBuilderStates``):
 
-    - ``classify`` (initial, silent): ``classification_extractions`` writes
-      ``artifact_type`` (fsm, workflow, agent; fallback ``unknown``, which
-      the driver's exit handler resolves to a type), reading
-      ``latest_request`` as its context so a message-free step classifies
-      too. ``-> build`` p10 when ``build_requested`` is True, else
+    - ``start`` (initial, silent): routes the first message, no model call.
+      ``-> build`` p10 when ``build_requested`` is True, else
       ``-> collect`` p900.
     - ``collect`` (speaking, no extraction): the reply asks for details and
       ends with the build prompt; it sees only ``artifact_type``,
-      ``requirements`` and ``validation_errors``. ``-> classify`` p10 on
-      ``type_switch``, ``-> build`` p20 on ``build_requested`` (a message
-      that does both is reclassified first, then ``classify -> build``),
-      otherwise BLOCKED (stay).
+      ``requirements`` and ``validation_errors``. ``-> build`` p20 on
+      ``build_requested``, otherwise BLOCKED (stay).
     - ``build`` (silent llm state): one structured completion over
       ``_build_messages`` with the response format in
       ``_build_response_format``, result in ``build_reply``. ``-> done`` p10
       when ``build_outcome == "valid"``, else ``-> build_failed`` p900.
-    - ``build_failed`` (silent): ``-> classify`` p10 on ``type_switch``,
-      ``-> build`` p20 on ``build_requested``, ``-> collect`` p900.
+    - ``build_failed`` (silent): ``-> build`` p20 on ``build_requested``,
+      ``-> collect`` p900.
     - ``done`` (terminal, silent).
 
-    The driver writes ``requirements``, ``latest_request``,
-    ``build_requested``, ``type_switch`` and ``keyword_type`` before each
+    The driver writes ``artifact_type`` (the caller's profile) at the start and
+    ``requirements``, ``latest_request`` and ``build_requested`` before each
     turn; handlers write the build request on ``build`` entry and
     ``build_outcome``, ``artifact``, ``validation_errors`` and
     ``review_presentation`` from ``build_reply``. All of those are
@@ -59,24 +50,27 @@ def build_meta_builder_fsm() -> dict[str, Any]:
     # Do NOT split this into per-artifact-type states (three copies of the
     # same transitions), do NOT make the build an LLM call inside a handler
     # (a second call path beside Pass 1, outside rollback and the meter), and
-    # do NOT replace the driver-computed gate keys (build_requested,
-    # type_switch) with a per-turn classifier: JsonLogic has no phrase
+    # do NOT replace the driver-computed gate key (build_requested)
+    # with a per-turn classifier: JsonLogic has no phrase
     # predicate and a classifier per turn adds the calls A-ISSUE-011 removed.
-    # The gate keys and the build verdict stay handler-only so the model
+    # The gate key and the build verdict stay handler-only so the model
     # cannot forge them. See decisions.md D-011.
+    # DECISION plan-2026-12-15T161217-156336e1/D-017
+    # The artifact type is the caller's (`start(artifact_type=)`, `--type`): there is no `classify`
+    # state and no type switch. Do NOT bring a classification back (the type of a build is the
+    # operator's choice, a keyword or a model guess flipped a session to another type), and do NOT
+    # make `start` a speaking state: a speaking initial state makes `start_conversation` call the
+    # model for a greeting, which the silent initial state of the old `classify` never did.
     states_ = MetaBuilderStates
     keys = MetaContextKeys
     build_requested = _flag_condition(
         keys.BUILD_REQUESTED, "The user asked to build the artifact now"
     )
-    type_switch = _flag_condition(
-        keys.TYPE_SWITCH, "The user asked for a different artifact type"
-    )
     states = _by_id(
         _state(
-            states_.CLASSIFY,
-            "Decide which kind of artifact the user wants",
-            "Classify the request as an FSM, a workflow or an agent",
+            states_.START,
+            "Route the first message of the session",
+            "Build right away when asked to, else collect the requirements",
             [
                 _edge(
                     states_.BUILD,
@@ -87,32 +81,6 @@ def build_meta_builder_fsm() -> dict[str, Any]:
                 _edge(states_.COLLECT, "Collect the artifact's requirements", 900),
             ],
             extraction_instructions="",
-            # DECISION plan-2026-10-01T093600-944e2692/D-035: the fallback is
-            # `unknown`, not an artifact type. Do NOT make `fsm` the fallback
-            # again: core stores the fallback at any confidence, so a vague
-            # edit ("change the tool name") classified `fsm` at 0.1 flipped an
-            # agent session to an FSM, and `fsm` meant both "an FSM" and "no
-            # idea". The classify exit handler resolves `unknown` (and a
-            # discarded low-confidence intent) to the previous type, else the
-            # keyword type. See decisions.md D-035.
-            classification_extractions=[
-                {
-                    "field_name": keys.ARTIFACT_TYPE,
-                    "intents": [
-                        {"name": name, "description": description}
-                        for name, description in (
-                            *META_ARTIFACT_TYPE_INTENTS,
-                            (
-                                META_UNKNOWN_ARTIFACT_TYPE,
-                                META_UNKNOWN_ARTIFACT_TYPE_DESCRIPTION,
-                            ),
-                        )
-                    ],
-                    "fallback_intent": META_UNKNOWN_ARTIFACT_TYPE,
-                    "confidence_threshold": MetaDefaults.TYPE_CONFIDENCE_THRESHOLD,
-                    "context_keys": [keys.LATEST_REQUEST],
-                }
-            ],
         ),
         _state(
             states_.COLLECT,
@@ -122,12 +90,6 @@ def build_meta_builder_fsm() -> dict[str, Any]:
                 "invite the user to say 'build it'"
             ),
             [
-                _edge(
-                    states_.CLASSIFY,
-                    "The user switched to another artifact type",
-                    10,
-                    type_switch,
-                ),
                 _edge(
                     states_.BUILD,
                     "The user asked to build the artifact",
@@ -180,17 +142,8 @@ def build_meta_builder_fsm() -> dict[str, Any]:
         _state(
             states_.BUILD_FAILED,
             "The last build failed validation",
-            (
-                "Route the user's next message: build again, switch the "
-                "artifact type, or collect more details"
-            ),
+            ("Route the user's next message: build again or collect more details"),
             [
-                _edge(
-                    states_.CLASSIFY,
-                    "The user switched to another artifact type",
-                    10,
-                    type_switch,
-                ),
                 _edge(
                     states_.BUILD, "The user asked to build again", 20, build_requested
                 ),
@@ -209,10 +162,10 @@ def build_meta_builder_fsm() -> dict[str, Any]:
     fsm = _finalize_fsm(
         "meta_builder",
         (
-            "Meta-builder: classify the artifact type, collect requirements, "
-            "build the artifact with one structured completion"
+            "Meta-builder: collect requirements, build the artifact of the "
+            "caller's type with one structured completion"
         ),
-        states_.CLASSIFY,
+        states_.START,
         (
             "A concise assistant that helps users design FSM-LLM artifacts: "
             "FSMs, workflows and agents"

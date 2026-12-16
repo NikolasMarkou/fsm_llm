@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 """Elaborate tests for artifact builders: edge cases, type validation,
-config validation, WorkflowArtifactBuilder ClassVar, and false-positive fixes."""
+config validation and false-positive fixes."""
 
 import copy
 import pickle
@@ -10,11 +10,7 @@ import pytest
 
 from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.exceptions import BuilderError
-from fsm_llm.agents.meta_builders import (
-    AgentArtifactBuilder,
-    FSMArtifactBuilder,
-    WorkflowArtifactBuilder,
-)
+from fsm_llm.agents.meta_builders import FSMArtifactBuilder
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
 
@@ -111,99 +107,6 @@ class TestFSMBuilderEdgeCases:
         assert t["priority"] == MetaDefaults.DEFAULT_PRIORITY
 
 
-# ---- Workflow and agent documents: edge cases --------------------------------
-
-
-class TestWorkflowBuilderEdgeCases:
-    def test_a_blank_reads_means_the_input(
-        self, workflow_builder: WorkflowArtifactBuilder
-    ):
-        workflow_builder.add_step("s1", "reasoning.analytical", "  ")
-        assert workflow_builder.steps == [
-            {"id": "s1", "run": "reasoning.analytical", "reads": ["input"]}
-        ]
-
-    def test_the_key_a_step_reads_is_codes_own_for_the_step_id(
-        self, workflow_builder: WorkflowArtifactBuilder
-    ):
-        workflow_builder.add_step("first", "reasoning.analytical")
-        workflow_builder.add_step("second", "reasoning.critical", "first")
-        states = workflow_builder.to_dict()["body"]["fsm"]["states"]
-        assert states["second"]["call"]["inputs"] == {
-            "problem_statement": {"var": "executable_first_answer"}
-        }
-        assert states["first"]["call"]["inputs"] == {
-            "problem_statement": {"var": "text"}
-        }
-
-    def test_the_closing_states_and_the_outputs_are_the_codes(
-        self, workflow_builder: WorkflowArtifactBuilder
-    ):
-        workflow_builder.add_step("a", "reasoning.analytical")
-        workflow_builder.add_step("b", "reasoning.critical", "a")
-        doc = workflow_builder.to_dict()
-        states = doc["body"]["fsm"]["states"]
-        assert states["b"]["transitions"][0]["target_state"] == "done"
-        assert states["done"]["result"] == {"status": "ok"}
-        assert states["failed"]["result"] == {"status": "failed"}
-        assert doc["contract"] == {
-            "inputs": ["text"],
-            "outputs": ["executable_b_answer"],
-        }
-        assert doc["requires"] == {
-            "tools": "none",
-            "executables": ["reasoning.analytical", "reasoning.critical"],
-        }
-
-    def test_a_builder_with_no_targets_passes_no_step(self):
-        builder = WorkflowArtifactBuilder().set_overview("W", "d")
-        builder.add_step("s1", "reasoning.analytical")
-        assert any("allow-list" in e for e in builder.validate_complete())
-
-    def test_an_empty_workflow_still_has_a_document(self):
-        doc = WorkflowArtifactBuilder().to_dict()
-        assert doc["body"]["fsm"]["initial_state"] == "done"
-        assert doc["contract"]["outputs"] == []
-
-
-class TestAgentBuilderEdgeCases:
-    def test_a_builder_with_no_bases_takes_any_name_and_the_check_refuses_it(self):
-        builder = AgentArtifactBuilder().set_overview("A", "d")
-        builder.set_base("plan_execute").set_task("go {{request}}")
-        assert builder.extends == "plan_execute"
-        assert builder.validate_complete()
-
-    def test_an_empty_base_raises(self, agent_builder: AgentArtifactBuilder):
-        with pytest.raises(BuilderError, match="Unknown pattern"):
-            agent_builder.set_base("  ")
-
-    def test_the_document_has_no_lifecycle_requires_or_model(
-        self, agent_builder: AgentArtifactBuilder
-    ):
-        agent_builder.set_overview("A b", "d").set_base("plan_execute").set_task(
-            "{{request}}"
-        )
-        doc = agent_builder.to_dict()
-        assert set(doc) == {
-            "schema",
-            "schema_version",
-            "id",
-            "name",
-            "description",
-            "contract",
-            "body",
-        }
-        assert doc["id"] == "a_b"
-
-    def test_the_options_are_shown_with_their_defaults(self):
-        from fsm_llm.agents.meta_builders.executables import agent_bases
-        from tests.test_fsm_llm_meta.conftest import meta_registry
-
-        bases = {t.id: t for t in agent_bases(meta_registry())}
-        assert bases["plan_execute"].takes == "max_replans=2"
-        assert "debate" not in bases  # its file declares variables a preset cannot fill
-
-
 class TestExceptionAttributes:
     def test_builder_error_action(self):
         e = BuilderError("test error", action="add_state")
@@ -250,7 +153,6 @@ class TestMetaBuilderConfigValidators:
     shares with AgentSettings (one function each). These tests verify enforcement."""
 
     def test_temperature_below_zero_rejected(self):
-        import pytest
 
         from fsm_llm.agents.definitions import MetaBuilderConfig
 
@@ -258,7 +160,6 @@ class TestMetaBuilderConfigValidators:
             MetaBuilderConfig(temperature=-0.1)
 
     def test_temperature_above_two_rejected(self):
-        import pytest
 
         from fsm_llm.agents.definitions import MetaBuilderConfig
 
@@ -278,7 +179,6 @@ class TestMetaBuilderConfigValidators:
         assert config.temperature == 2.0
 
     def test_max_tokens_zero_rejected(self):
-        import pytest
 
         from fsm_llm.agents.definitions import MetaBuilderConfig
 
@@ -286,7 +186,6 @@ class TestMetaBuilderConfigValidators:
             MetaBuilderConfig(max_tokens=0)
 
     def test_max_tokens_negative_rejected(self):
-        import pytest
 
         from fsm_llm.agents.definitions import MetaBuilderConfig
 

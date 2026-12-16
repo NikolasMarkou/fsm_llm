@@ -23,6 +23,7 @@ from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.tools import ToolRegistry
+from tests.host_tools_support import evaluator_tools, with_evaluator
 from tests.pattern_runs import ScriptedModel, graph_agent, graph_doc
 
 _FORGED = {
@@ -124,7 +125,9 @@ class TestConstruction:
             "user.roled",
             registry=registry,
             llm_interface=base,
-            evaluation_fn=lambda output, ctx: EvaluationResult(passed=True, score=1.0),
+            **with_evaluator(
+                lambda output, ctx: EvaluationResult(passed=True, score=1.0)
+            ),
             roles=RoleCatalog({"strong": strong}),
         )
         result = agent.run("a question")
@@ -450,7 +453,7 @@ class TestDebateMakerCheckerEvaluatorConstruction:
         Agent(
             "evaluator_optimizer",
             llm_interface=ScriptedModel(),
-            evaluation_fn=_passes,
+            **with_evaluator(_passes),
             max_refinements=0,
         )
 
@@ -459,11 +462,7 @@ class TestDebateMakerCheckerEvaluatorConstruction:
             Agent("debate", llm_interface=ScriptedModel(), num_rounds=2)  # type: ignore[call-arg]
 
     @pytest.mark.parametrize(
-        ("pattern", "missing"),
-        [
-            ("maker_checker", "maker_instructions"),
-            ("evaluator_optimizer", "evaluation_fn"),
-        ],
+        ("pattern", "missing"), [("maker_checker", "maker_instructions")]
     )
     def test_a_required_keyword_is_a_type_error(
         self, pattern: str, missing: str
@@ -471,13 +470,10 @@ class TestDebateMakerCheckerEvaluatorConstruction:
         with pytest.raises(TypeError, match=missing):
             Agent(pattern, llm_interface=ScriptedModel())
 
-    @pytest.mark.parametrize(
-        "pattern", ["debate", "maker_checker", "evaluator_optimizer"]
-    )
+    @pytest.mark.parametrize("pattern", ["debate", "maker_checker"])
     def test_a_pattern_with_no_tools_refuses_tools_and_hitl(self, pattern: str) -> None:
         extra: dict[str, Any] = {
             "maker_checker": {"maker_instructions": "m", "checker_instructions": "c"},
-            "evaluator_optimizer": {"evaluation_fn": _passes},
         }.get(pattern, {})
         with pytest.raises(TypeError, match="tools"):
             Agent(pattern, _registry([]), llm_interface=ScriptedModel(), **extra)
@@ -553,7 +549,9 @@ class TestDebateMakerCheckerEvaluatorRuns:
             return _passes(output, context)
 
         result = Agent(
-            "evaluator_optimizer", llm_interface=ScriptedModel(), evaluation_fn=judge
+            "evaluator_optimizer",
+            llm_interface=ScriptedModel(),
+            **with_evaluator(judge),
         ).run("write it")
         assert result.status is Status.OK
         assert seen, "the evaluation function was never called"
@@ -641,19 +639,25 @@ class TestPlanChainOrchestratorConstruction:
             Agent("prompt_chain", chain=[], llm_interface=ScriptedModel())
 
     def test_the_chain_fixes_its_steps_and_iterations(self) -> None:
-        from tests.pattern_runs import _chain
+        from tests.pattern_runs import _chain, _gates
 
-        agent = Agent("prompt_chain", chain=_chain(), llm_interface=ScriptedModel())
+        agent = Agent(
+            "prompt_chain",
+            chain=_chain(),
+            tools=_gates(),
+            llm_interface=ScriptedModel(),
+        )
         assert len(agent._options["steps"]) == len(_chain())
         assert agent._options["max_iterations"] > len(_chain())
 
     def test_a_derived_option_cannot_be_given_too(self) -> None:
-        from tests.pattern_runs import _chain
+        from tests.pattern_runs import _chain, _gates
 
         with pytest.raises(AgentError, match="cannot be given too"):
             Agent(
                 "prompt_chain",
                 chain=_chain(),
+                tools=_gates(),
                 options={"steps": []},
                 llm_interface=ScriptedModel(),
             )
@@ -864,7 +868,7 @@ class TestOneSettingsPathForEveryPatternFile:
             "rewoo": (True, {}),
             "plan_execute": (True, {}),
             "reflexion": (True, {}),
-            "evaluator_optimizer": (False, {"evaluation_fn": _passes}),
+            "evaluator_optimizer": (True, {}),
             "maker_checker": (
                 False,
                 {"maker_instructions": "draft", "checker_instructions": "review"},
@@ -889,9 +893,14 @@ class TestOneSettingsPathForEveryPatternFile:
         ]:
             with subtests.test(pattern=pattern):
                 tools, extra = self._needs(pattern)
+                registry = _registry([]) if tools else None
+                if (
+                    pattern == "evaluator_optimizer"
+                ):  # the registry holds the tool it names
+                    registry = evaluator_tools(_passes, registry=registry)
                 agent = Agent(
                     pattern,
-                    _registry([]) if tools else None,
+                    registry,
                     model="gpt-4",
                     max_iterations=15,
                     timeout_seconds=60.0,

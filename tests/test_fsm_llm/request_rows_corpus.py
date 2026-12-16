@@ -199,9 +199,9 @@ def _meta_row(kind: str, task: str, work_dir: Path) -> dict[str, Any]:
     def body() -> dict[str, Any]:
         agent = MetaBuilderAgent(
             MetaBuilderConfig(model="m", max_repair_rounds=0),
-            llm_interface=Recording(intents=[kind], builds=[reply]),
+            llm_interface=Recording(builds=[reply]),
         )
-        result = agent.run(task)
+        result = agent.run(task, artifact_type=kind)
         return {
             "result": {name: getattr(result, name) for name in _BUILD_FIELDS},
         }

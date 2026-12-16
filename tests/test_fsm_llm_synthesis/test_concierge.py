@@ -7,8 +7,7 @@ interface, under the pushed child too) is ``ScriptedRunnerLLM``, both from
 conftest; the network is blocked. The host is a bare ``API`` with a
 ``SynthesizeExecutor`` (no runner, plan baa37f40 step 21). Every scenario runs
 both ways a host drives a conversation: ``converse`` (user turns drive the
-child) and ``run`` (``run_until_terminal``). One more test drives the agent
-tools pair.
+child) and ``run`` (``run_until_terminal``).
 """
 
 import json
@@ -23,11 +22,8 @@ from fsm_llm.synthesis import (
     FSMSynthesizer,
     SynthesisPolicy,
     SynthesizeExecutor,
-    create_procedure_tools,
 )
-from fsm_llm.synthesis.constants import PROCEDURE_UNTRUSTED_LABEL as LABEL
 from fsm_llm.testing import ScriptedLLM
-from fsm_llm.tools import ToolCall
 from tests.test_fsm_llm_synthesis.conftest import ScriptedRunnerLLM, host_fsm
 from tests.test_fsm_llm_synthesis.rig import ExecutorDriver
 
@@ -278,34 +274,3 @@ class TestFailurePaths:
         assert rig.cheap.count("extract_field") == 0  # nothing was pushed
         assert rig.library is not None
         assert list((rig.library.root / "records").glob("*.json")) == []
-
-
-class TestTools:
-    def test_obtain_then_run_a_message_free_procedure(self, tmp_path):
-        cheap = ScriptedRunnerLLM(ANSWERS, REPLIES)
-        strong = ScriptedLLM(_good_after_bad())
-        library = FSMLibrary(tmp_path / "lib")
-        registry = create_procedure_tools(
-            FSMSynthesizer(strong, library=library), runner_llm=cheap
-        )
-
-        def call(tool: str, **params: Any) -> dict[str, str]:
-            result = registry.execute(ToolCall(tool_name=tool, parameters=params))
-            assert result.success, result.error
-            lines = str(result.result).splitlines()
-            assert lines[0] == LABEL
-            return dict(line.split(": ", 1) for line in lines[1:] if ": " in line)
-
-        receipt = call(
-            "obtain_procedure", goal=GOAL, return_keys=KEYS, inputs=["applicant"]
-        )
-        assert len(strong.requests) == 2  # the repair ran inside obtain
-        assert receipt["lifecycle"] == "verified"
-        digest = receipt["procedure_id"]
-        assert library.get_record(digest).provenance["gates_passed"][-1] == "G6a"
-
-        reply = call("run_procedure", procedure_id=digest, inputs={"applicant": "Ada"})
-        assert reply == {"procedure_id": digest, "status": "ok", **ANSWERS}
-        assert library.get_record(digest).stats == {"runs": 1, "successes": 1}
-        assert cheap.count("extract_field") >= len(KEYS)
-        assert len(strong.requests) == 2  # a run never calls the strong model

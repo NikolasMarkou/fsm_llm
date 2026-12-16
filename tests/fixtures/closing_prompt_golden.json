@@ -200,12 +200,12 @@
   "none/plain": "ab64778acfd06958ba8834b0a85114c730cb3983faf60d1388fbc3e78457c4c0"
  },
  "tests/fixtures/executables/agents/meta_builder.json": {
-  "''/json": "ea30630e2ffa53f66404d4d4cc2e2c6357cf6bba5713810a3f95cdf78e242701",
-  "''/plain": "4b07d9fa2f7c7545a53d8b8e64ccf8b738e2d18223617db7e150bab74c41d0ca",
-  "'hello'/json": "6a3f1f4ea09e9852bf75f2b38ad9e16e9d588d0ce364bf770bd73e88122ee53f",
-  "'hello'/plain": "04534c1a11e40d56c400c5dd2910c338423503e8218b1a3e4e5d0e2fc205ebd8",
-  "none/json": "4414a4903ea42687dc3b729f76f39bdd0a923a9473bcfa75ab231b5357e425af",
-  "none/plain": "87ad1aa7fda4a601333cffbdf33af7449397204a3a8ed07ceb4a91984e998cd4"
+  "''/json": "bcee748afe5848c6dcf257c6b2a0891c8b062e066bbafad5538e9abb6d833da4",
+  "''/plain": "8e521b33f8f1f81857ffa8ff900a22c04e309d83c4e689a540d861fda3720ff6",
+  "'hello'/json": "17fc42826acb3464fa7e77c3255cbffa64969a7b5b7faef99facbb3a5eb88bad",
+  "'hello'/plain": "c0ed2da00d90eec08e209946590d67b3eb06138adaf96d527f24eeb06ea30991",
+  "none/json": "28f2bc90712150cc3eec69c770b5fa0c301d0007eb55ef6635f3245c29420277",
+  "none/plain": "8a5980ad7baf807300d413b748e5d2d2667ecfffdaef4d31db746695c28f66c0"
  },
  "tests/fixtures/executables/agents/native_fc.json": {
   "''/json": "853b70aa5dcd836cd7115816e4f481fef9b3e01f245fb2a229627eb8045b0854",

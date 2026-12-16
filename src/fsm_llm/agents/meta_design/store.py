@@ -211,7 +211,7 @@ def _name_or_none(value: object) -> str | None:
 
 def _spec(value: object) -> str | None:
     """The spec text a version keeps: JSON of an object, written again by ``spec_text``; else none."""
-    if not isinstance(value, str) or len(value) > MetaDefaults.REFINE_ARTIFACT_CHARS:
+    if not isinstance(value, str) or len(value) > MetaDefaults.EDIT_ARTIFACT_CHARS:
         return None
     try:
         parsed = json.loads(value)
@@ -245,7 +245,7 @@ def _version(raw: object, expected: int | None) -> SavedVersion:
     return SavedVersion(
         number=number,
         source=str(source),
-        change=safe_text(change, MetaDefaults.REFINE_CHANGE_CHARS),
+        change=safe_text(change, MetaDefaults.EDIT_CHANGE_CHARS),
         created=_seconds(raw.get("created")),
         requirements=tuple(line for x in lines if (line := safe_text(x, _LINE_CHARS))),
         spec=_spec(raw.get("spec")),

@@ -259,10 +259,9 @@ ARM_KINDS: dict[str, tuple[str, ...]] = {
     "exec": ("workflow", "agent"),
     "exec-cli": ("workflow", "agent"),
     "exec-monitor": ("workflow", "agent"),
-    "synth-cli": ("synth",),
     "synth-monitor": ("synth",),
 }
-STEP19_ARMS = ("exec-cli", "exec-monitor", "synth-cli", "synth-monitor")
+STEP19_ARMS = ("exec-cli", "exec-monitor", "synth-monitor")
 
 
 def pack_documents() -> dict[str, dict[str, Any]]:
@@ -660,7 +659,7 @@ def _cli_conversation(
     rec: dict[str, Any], task: Task, lib: Path, model: str
 ) -> dict[str, Any]:
     """List the saved FSM, run it twice under `fsm-llm` (a session of just the first turn, then the
-    whole script plus one confirming turn) and judge it. Shared by the ``cli`` and ``synth-cli`` arms."""
+    whole script plus one confirming turn) and judge it. Used by the ``cli`` arm."""
     env = _env(model, run_temp=True)
     try:
         listing = _run([_exe("fsm-llm"), "--library", str(lib), "--list"], env, 60)
@@ -1180,7 +1179,7 @@ def run_exec(
 # ---------------------------------------------------------------------------
 # Step 19 (iteration 2): the workflow and agent arms through the CLI (`fsm-llm-meta --library`,
 # `fsm-llm-run`) and the monitor (builder routes, library routes, launch routes), and the synthesis
-# arms (`python -m fsm_llm.synthesis` then `fsm-llm`, and a monitor host FSM with a synthesize state)
+# arm (a monitor host FSM with a synthesize state)
 # ---------------------------------------------------------------------------
 
 POLL_SECONDS = 3.0
@@ -1512,71 +1511,6 @@ def _exec_monitor_session(
     return _exec_verdict(rec, task)
 
 
-def run_synth_cli(task: Task, model: str, run: int, out: Path) -> dict[str, Any]:
-    """`python -m fsm_llm.synthesis` (goal, gates, saved plain FSM), `fsm-llm-validate`, then the
-    scripted conversation of ``_cli_conversation`` under `fsm-llm --library --name`."""
-    from fsm_llm.core.fsm_library import fsm_path, load_fsm
-
-    rec = _record("synth-cli", task, model, "n/a", run)
-    rec["kind"] = "synth"
-    lib = out / "lib" / f"{_tag(model)}-synthcli-{task.name}-{run}"
-    argv = [
-        sys.executable,
-        "-m",
-        "fsm_llm.synthesis",
-        "--goal",
-        task.request,
-        "--model",
-        model,
-        "--library",
-        str(lib / "synthesis"),
-        "--save-fsm",
-        task.name,
-        "--fsm-library",
-        str(lib),
-    ]
-    for key in task.return_keys:
-        argv += ["--return-key", key]
-    t0 = time.time()
-    try:
-        p = _run(argv, _env(model, run_temp=False), BUILD_TIMEOUT)
-        rec["build_secs"] = round(time.time() - t0, 1)
-        try:
-            report = json.loads(p.stdout)
-        except ValueError:
-            return _fail(
-                rec, f"no JSON on stdout (exit {p.returncode}): {p.stderr[-300:]}"
-            )
-        rec.update(
-            valid=report.get("status") == "ok",
-            rounds=report.get("rounds"),
-            gates_passed=report.get("gates_passed"),
-            synth_usage=(report.get("usage") or {}).get("calls"),
-            errors=[str(report.get("error"))] if report.get("error") else [],
-        )
-        if not rec["valid"] or p.returncode != 0:
-            return _fail(
-                rec,
-                f"compile did not pass the gates (exit {p.returncode}): {p.stderr[-300:]}",
-            )
-        target = fsm_path(lib, task.name)
-        rec["saved"] = target.is_file()
-        if not rec["saved"]:
-            return _fail(rec, "the plain FSM was not saved")
-        rec["artifact"] = load_fsm(lib, task.name)
-        rec["digest"] = digest_of(rec["artifact"])
-        val = _run(
-            [_exe("fsm-llm-validate"), "--fsm", str(target)],
-            _env(model, run_temp=True),
-            120,
-        )
-        rec["validated"] = val.returncode == 0
-    except Unverified as e:
-        rec.update(status="unverified", reason=str(e))
-        return rec
-    return _cli_conversation(rec, task, lib, model)
-
-
 def synth_host(task: Task) -> dict[str, Any]:
     """The host FSM of the monitor arm: greet, one silent ``synthesize`` state with the task's goal,
     wrap up on ``ok`` and apologise on ``failed`` or ``aborted`` (the step 16.3 host)."""
@@ -1733,15 +1667,6 @@ def _synth_monitor_session(
     return rec
 
 
-def _arm_pass(path: str, r: dict[str, Any]) -> bool:
-    """The whole-script verdict of a step 19 row. A scripted conversation of the ``synth-cli`` arm may
-    end by the one confirming turn of the script (``_passes_with_confirmation``); every other arm
-    keeps the verdict the runner wrote."""
-    if path == "synth-cli" and r["status"] == "fail":
-        return _passes_with_confirmation(r)
-    return r["status"] == "pass"
-
-
 def summarize_arms(rows: list[dict[str, Any]]) -> str:
     """A markdown table of the step 19 arms: one row per (model, path, kind), raw counts, distinct
     documents next to the repeats of a document (the server is near-deterministic)."""
@@ -1771,7 +1696,7 @@ def summarize_arms(rows: list[dict[str, Any]]) -> str:
             f"| {cnt('saved')}/{n} | {cnt('listed')}/{n} | {cnt('validated')}/{n} "
             f"| {cnt('ran')}/{n} "
             f"| {sum(1 for r in live if r.get('run_status') == 'ok' or r.get('synthesis_status') == 'ok')}/{n} "
-            f"| {sum(1 for r in live if _arm_pass(path, r))}/{n} "
+            f"| {sum(1 for r in live if r['status'] == 'pass')}/{n} "
             f"| {len({r['digest'] for r in live if r.get('digest')})} "
             f"| {len(set(valid_digests))} "
             f"| {len(valid_digests) - len(set(valid_digests))} "
@@ -1848,8 +1773,6 @@ def _run_cell(
         return run_exec_cli(task, model, repair, run, out, seens["exec-cli"])
     if arm == "exec-monitor":
         return run_exec_monitor(task, model, run, out, seens["exec-monitor"])
-    if arm == "synth-cli":
-        return run_synth_cli(task, model, run, out)
     if arm == "synth-monitor":
         return run_synth_monitor(task, model, run, out)
     if arm == "cli":
@@ -1897,8 +1820,6 @@ def run_matrix(
             cells += [("cli", r) for r in repairs]
         if "monitor" in paths and DEFAULT_REPAIR_ROUNDS in repairs:
             cells.append(("monitor", DEFAULT_REPAIR_ROUNDS))
-        if "synth-cli" in paths:
-            cells.append(("synth-cli", None))
         if "synth-monitor" in paths:
             cells.append(("synth-monitor", None))
 
@@ -1939,7 +1860,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--paths",
         default="cli,monitor",
-        help="cli, monitor, baseline, exec, exec-cli, exec-monitor, synth-cli, synth-monitor",
+        help="cli, monitor, baseline, exec, exec-cli, exec-monitor, synth-monitor",
     )
     ap.add_argument(
         "--tasks", default=",".join(TASKS), help=f"any of: {', '.join(ALL_TASKS)}"
@@ -2338,25 +2259,6 @@ class TestStep19Arms:
             "| 2/4 | 3 | 2 | 1 | 8.0 |"
         )
         assert len(summarize_arms(rows).splitlines()) == 3
-
-    def test_a_synth_cli_row_that_ends_by_the_confirming_turn_passes(self):
-        row = {
-            "model": "m",
-            "path": "synth-cli",
-            "kind": "synth",
-            "status": "fail",
-            "valid": True,
-            "saved": True,
-            "listed": True,
-            "ran": True,
-            "turn1_ok": True,
-            "info_ok": True,
-            "extra_turns_needed": 1,
-            "digest": "x",
-        }
-        assert _arm_pass("synth-cli", row)
-        assert not _arm_pass("synth-cli", {**row, "extra_turns_needed": None})
-        assert not _arm_pass("synth-monitor", row)  # that arm keeps its own verdict
 
 
 _MODEL = os.environ.get("FSM_LLM_LIVE_BUILD_MODEL", "")

@@ -209,12 +209,13 @@ class TestTheReadmeNamesAreTrue:
     """Every name the showcase README gives is checked against the code; no number is asserted."""
 
     def test_the_agent_patterns_are_the_ones_create_agent_accepts(self, readme):
-        import fsm_llm.agents  # noqa: F401  (importing the package fills the class table)
-        from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS
+        from fsm_llm.agents.pattern_files import PATTERN_ORDER
 
         line = next(x for x in readme.splitlines() if "agent patterns (`react`" in x)
         named = set(re.findall(r"`([a-z_]+)`", line.split("agent patterns", 1)[1]))
-        assert named == set(PATTERN_AGENTS.list())
+        # the three presets are variations of `react` and the README names the others
+        presets = {"code-review", "summarize", "data-extraction"}
+        assert named == {*PATTERN_ORDER, "reasoning_react", "meta_builder"} - presets
 
     def test_the_readme_names_the_reasoning_solve(self, readme):
         import fsm_llm.reasoning

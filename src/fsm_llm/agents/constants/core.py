@@ -221,7 +221,7 @@ class Defaults(metaclass=MirroredConstants):
     # headroom so the FSM can finish its current cycle before the budget
     # check fires.
     FSM_BUDGET_MULTIPLIER = 3
-    # Native function calling (``build_native_fc_fsm``): core steps per model
+    # Native function calling (the ``native_fc`` file): core steps per model
     # loop turn (``call_model`` then ``run_tools``) and the steps allowed on
     # top of them (the forced-tool and repair turns, each with the state that
     # applies its reply). Step ceiling = per turn x max_iterations + post-loop.
@@ -293,7 +293,6 @@ class LogMessages(metaclass=MirroredConstants):
     APPROVAL_RESULT = _PolicyLogMessages.APPROVAL_RESULT
     ESCALATION = _PolicyLogMessages.ESCALATION
     PLAN_STEP = "Executing plan step {current}/{total}: {description}"
-    EVALUATION = "Evaluation {result}: score={score}"
 
 
 # The attributes each class above assigns from a lower layer are linked to it: an

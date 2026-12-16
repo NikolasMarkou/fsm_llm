@@ -21,9 +21,7 @@ conversation).
   copy of its raw context, ``ended`` (its state has no transition), ``spent`` (``"steps"`` or
   ``"seconds"`` for a spent lifetime budget, else ``None``), ``steps`` (the engine's count of
   its turns, ``None`` when unknown), ``errors`` (provider errors since the push, ``0`` unless
-  the executor sets ``watches_outage``) and ``signals`` (a frozen ``FrameSignals`` read once,
-  at the child's end, from the event log; ``None`` before the end, with the log off, and after
-  a restart or a fork that lost the reader).
+  the executor sets ``watches_outage``).
 - ``PopContext``: the root and parent ids, the parent's state and definition, the ``running``
   record and the ``ChildView``.
 """
@@ -35,7 +33,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from fsm_llm.core.definitions import FSMDefinition, State
-from fsm_llm.runtime.signals import FrameSignals
 
 from .frames import OpenFrame
 
@@ -77,7 +74,6 @@ class ChildView:
     spent: str | None
     steps: int | None
     errors: int = 0
-    signals: FrameSignals | None = None
 
 
 @dataclass(frozen=True)

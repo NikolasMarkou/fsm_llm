@@ -40,7 +40,7 @@ def _form(name: str | None) -> str:
 # behind one name pass. It fails closed: an unnamed model
 # cannot be shown distinct. A compiler equal to the executor is allowed. Roles ride
 # the report, the compile result and the receipt, NEVER ``LibraryRecord.provenance``;
-# the refusal is raised at synthesizer construction and in ``repair_procedure`` only,
+# the refusal is raised at synthesizer construction only,
 # never from ``reason_of``. Do NOT add a ``Reason`` or a policy field for it.
 def roles_of(
     compiler: LLMInterface | None,

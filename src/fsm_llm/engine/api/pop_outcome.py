@@ -75,17 +75,10 @@ def _child_view(
 ) -> ChildView:
     """The child frame as an executor may see it: copies and plain values only. The provider-error
     count comes from the reader taken at the push (``0`` for an executor that did not ask for
-    one, or after a restart that lost it). The event-log signals are read ONCE, only when the
-    child ended or spent its budget (``None`` otherwise, with the log off, and after a restart or
-    a fork that lost the reader).
+    one, or after a restart that lost it).
     """
     with api._stack_lock:
         reader = api._call_marks.errors.get(child.conversation_id)
-        watch = (
-            api._call_marks.signals.get(child.conversation_id)
-            if ended or spent is not None
-            else None
-        )
     errors = 0
     if reader is not None:
         try:
@@ -101,7 +94,6 @@ def _child_view(
         spent=spent,
         steps=api.fsm_manager.turn_budget_steps(child.conversation_id),
         errors=errors,
-        signals=None if watch is None else watch(),
     )
 
 

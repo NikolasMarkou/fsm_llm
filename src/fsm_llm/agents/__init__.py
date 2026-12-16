@@ -39,11 +39,7 @@ from fsm_llm.agents.fsm_definitions import build_meta_builder_fsm  # noqa: F401
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import ExecutableEnvelope, adapter_label
 from fsm_llm.engine.executables import ExecutableNotFoundError, ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import (
-    EXECUTABLE_KINDS,
-    EXECUTABLE_SOURCES,
-    PATTERN_AGENTS,
-)
+from fsm_llm.engine.executables.namespaces import EXECUTABLE_KINDS, EXECUTABLE_SOURCES
 from fsm_llm.policy import (
     ApprovalCallback,
     ApprovalDeniedError,
@@ -93,12 +89,7 @@ from .memory_persistence import (
 )
 from .memory_tools import create_memory_tools
 from .meta_builder import MetaBuilderAgent
-from .meta_builders import (
-    AgentArtifactBuilder,
-    ArtifactBuilder,
-    FSMArtifactBuilder,
-    WorkflowArtifactBuilder,
-)
+from .meta_builders import FSMArtifactBuilder
 from .meta_output import format_artifact_json, format_summary, save_artifact
 from .okf import (
     OKFMemoryBackend,
@@ -121,27 +112,6 @@ from .semantic_tools import SemanticToolRegistry
 from .summarization import make_observation_summarizer
 from .tool_registries import CachingToolRegistry, RetryingToolRegistry
 
-# Pattern name -> what `create_agent` calls with its keywords: the one table is the `pattern_agents`
-# namespace (plan a555dcfe D-030), filled here in this order. A file pattern is `Agent` with the
-# id bound (one object per id: a name registry refuses one object under two names);
-# `meta_builder` is code, the one id no file stands behind (plan f2de25c6 step 5.1).
-_FILES_BEFORE_CODE = (
-    "react rewoo debate plan_execute prompt_chain self_consistency orchestrator adapt "
-    "evaluator_optimizer maker_checker reflexion"
-).split()
-_FILES_AFTER_CODE = (
-    "parallel_react native_fc verified_react auto_memory reasoning_react"
-).split()
-_PATTERN_ROWS: list[tuple[str, Any]] = [
-    *((_id, partial(Agent, _id)) for _id in _FILES_BEFORE_CODE),
-    ("meta_builder", MetaBuilderAgent),
-    *((_id, partial(Agent, _id)) for _id in _FILES_AFTER_CODE),
-]
-for _name, _class in _PATTERN_ROWS:
-    PATTERN_AGENTS.register(
-        _name, _class, override=True
-    )  # override: a reload re-registers
-
 
 def create_agent(
     pattern: str = "react",
@@ -153,8 +123,9 @@ def create_agent(
     """Create an agent in one line.
 
     Args:
-        pattern: Agent pattern: "react" (default), "debate", "rewoo", ... (the ids of the
-            ``pattern_agents`` namespace), or the id of a pattern file held by ``registry``.
+        pattern: Agent pattern: "react" (default), "debate", "rewoo", ... (the ids of
+            ``PATTERN_ORDER`` of ``fsm_llm.agents.pattern_files``, ``reasoning_react`` and
+            ``meta_builder``), or the id of a pattern file held by ``registry``.
         tools: A list of ``@tool`` functions, plain functions or
             ``ToolDefinition`` objects, or a ToolRegistry.
         registry: An ``ExecutableRegistry`` holding user pattern files. A built-in id never
@@ -196,21 +167,30 @@ def create_agent(
     # is a system prompt (the removed shim): it raises below, and the caller
     # passes ``instructions=``. Keep the normalisation: "debate " and " React"
     # name a pattern. See decisions.md D-041.
-    if isinstance(pattern, str) and pattern.strip().lower() in PATTERN_AGENTS:
+    from .pattern_files import PATTERN_ORDER
+
+    builtin = (*PATTERN_ORDER, "reasoning_react", "meta_builder")
+    if isinstance(pattern, str) and pattern.strip().lower() in builtin:
         pattern = pattern.strip().lower()
 
-    # DECISION plan-2026-11-24T043150-a555dcfe/D-030
-    # One class table: `PATTERN_AGENTS`. A built-in id builds its class and the registry is NOT
-    # consulted; any other id is a pattern FILE of `registry`. Do NOT keep a second dict of ids
-    # beside the namespace, do NOT let a registry entry replace a built-in id (override is a
-    # collision, never a feature), do NOT add a rule here for a user file: its refusals are those
-    # of `Agent` (flagged tool with no gate, a gate with nobody to approve) at creation.
-    build = PATTERN_AGENTS.get(pattern) if isinstance(pattern, str) else None
+    # DECISION plan-2026-12-15T161217-156336e1/D-003 [supersedes plan-2026-11-24T043150-a555dcfe/D-030]
+    # One rule, no class table and no name registry: `meta_builder` builds `MetaBuilderAgent`, an id of
+    # `PATTERN_ORDER` or `reasoning_react` builds `Agent(id)`, and any other id is a pattern FILE of
+    # `registry`. A built-in id never consults the registry. Do NOT keep a second table of ids beside
+    # `PATTERN_ORDER` (a registry of one class was a shallow module), do NOT let a registry entry
+    # replace a built-in id (override is a collision, never a feature), do NOT add a rule here for a
+    # user file: its refusals are those of `Agent` (flagged tool with no gate, a gate with nobody to
+    # approve) at creation.
+    build: Any = None
     envelope = None
-    if build is None:
+    if pattern == "meta_builder":
+        build = MetaBuilderAgent
+    elif isinstance(pattern, str) and pattern in builtin:
+        build = partial(Agent, pattern)
+    else:
         envelope = _pattern_file(pattern, registry)
         if envelope is None:
-            known = {*PATTERN_AGENTS.list()}
+            known = {*builtin}
             if registry is not None:
                 known.update(e.id for e in registry.list(kind="pattern"))
             raise ValueError(f"Unknown pattern {pattern!r}. Available: {sorted(known)}")
@@ -248,18 +228,16 @@ def _takes_tools(
     build: Any, pattern: object, envelope: ExecutableEnvelope | None
 ) -> bool:
     """Whether ``create_agent`` hands *pattern* the tools it was given: an ``Agent`` whose file
-    claims tools (``requires.tools`` other than ``none``) or reads them in a private step
-    (``pattern_inputs.OPTIONAL_TOOLS``); ``reasoning_react`` always; never
+    takes tools (``pattern_inputs.takes_tools``); ``reasoning_react`` always; never
     ``meta_builder``."""
     if not isinstance(build, partial):
         return False
     if pattern == "reasoning_react":
         return True
     from .pattern_files import load_envelope
-    from .pattern_inputs import OPTIONAL_TOOLS
+    from .pattern_inputs import takes_tools
 
-    found = envelope or load_envelope(str(pattern))
-    return found.requires.tools != "none" or found.id in OPTIONAL_TOOLS
+    return takes_tools(envelope or load_envelope(str(pattern)))
 
 
 def _pattern_file(
@@ -278,7 +256,7 @@ def _pattern_file(
 
 
 def _builtin_executables() -> list:
-    """The ``agents`` source of ``executable_sources``: one executable per pattern.
+    """The ``agents`` source of ``executable_sources``: one executable per built-in pattern.
 
     Lazy on purpose: ``agents.executables`` is imported on the first call. Importing this package
     loads ``fsm_llm.engine.executables`` (the namespaces live there) and must not load
@@ -287,15 +265,6 @@ def _builtin_executables() -> list:
     from .executables import builtin_executables
 
     return builtin_executables()
-
-
-def _builtin_presets() -> list:
-    """The ``agent_presets`` source: the shipped presets that no agent class stands behind
-    (``code-review``, ``summarize``, ``data-extraction``). Lazy like the ``agents`` source.
-    """
-    from .executables import preset_executables
-
-    return preset_executables()
 
 
 def _pattern_adapter(envelope, **options):
@@ -309,7 +278,6 @@ def _pattern_adapter(envelope, **options):
 
 # `override=True`: re-importing the package (a reload) replaces the factory, never collides.
 EXECUTABLE_SOURCES.register("agents", _builtin_executables, override=True)
-EXECUTABLE_SOURCES.register("agent_presets", _builtin_presets, override=True)
 EXECUTABLE_KINDS.register("pattern", _pattern_adapter, override=True)
 
 __all__ = [
@@ -349,10 +317,7 @@ __all__ = [
     # Agent Skills folders
     "create_skill_tools",
     # Meta-builder
-    "ArtifactBuilder",
     "FSMArtifactBuilder",
-    "WorkflowArtifactBuilder",
-    "AgentArtifactBuilder",
     "format_artifact_json",
     "format_summary",
     "save_artifact",

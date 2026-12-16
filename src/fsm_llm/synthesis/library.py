@@ -5,9 +5,6 @@ Layout under the library root::
 
     definitions/<sha256>.json   the definition, immutable, named by its digest
     records/<sha256>.json       its ``LibraryRecord`` (lifecycle, stats, provenance)
-    traces/<sha256>.jsonl       its run traces, one value-free ``RunTrace`` row a line
-    scenarios/<sha256>.json     its stored G6b scripts (synthetic text, capped)
-    patches/<sha256>.json       the ops that repaired its parent into it
 
 The digest is the full sha256 of the same canonical dump ``API`` hashes
 (``model_dump(exclude_defaults=True)``, sorted keys); its first 8 hex digits
@@ -27,7 +24,6 @@ edges and definitions stay valid).
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import os
 import re
@@ -49,18 +45,13 @@ from fsm_llm.security import resolve_within
 from fsm_llm.tools import require_int_limit
 
 from .constants import (
-    DEFAULT_MAX_TRACES,
     LIFECYCLE_DEPRECATED,
     LIFECYCLE_DRAFT,
     LIFECYCLE_TRUSTED,
     LIFECYCLE_VERIFIED,
     LIFECYCLES,
-    MAX_SCENARIO_TURN_CHARS,
-    MAX_SCENARIO_TURNS,
-    MAX_SCENARIOS,
 )
 from .exceptions import LibraryError, SynthesisError
-from .traces import RunTrace
 
 _DIGEST_RE = re.compile(r"[0-9a-f]{64}")
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)")
@@ -76,8 +67,6 @@ def stored_goal(goal: str) -> str:
     return capped_line(goal, _GOAL_CHARS)
 
 
-_TRACE_ROW_BYTES = 8192  # a longer trace line is not one of ours
-_TRACE_READ_BYTES = 4 * 2**20  # a reader looks at the tail of a trace file only
 _PROVENANCE_KEYS = frozenset(
     {
         "synthesizing_model",
@@ -525,143 +514,6 @@ class FSMLibrary:
 
         return self._update(digest, count)
 
-    # -- traces and scenarios: evidence beside a record, not trust data ---------
-
-    def _trace_rows(self, digest: str) -> tuple[list[RunTrace], int]:
-        """``(traces, skipped)``: the valid rows of the tail of the file, oldest
-        first, and how many lines were skipped (torn, oversize, not JSON, not a
-        ``RunTrace`` row, another digest). Never raises for content."""
-        path = self._path("traces", digest, ".jsonl")
-        try:
-            with path.open("rb") as f:
-                size = f.seek(0, os.SEEK_END)
-                f.seek(max(0, size - _TRACE_READ_BYTES))
-                lines = f.read().split(b"\n")
-        except FileNotFoundError:
-            return [], 0
-        except OSError as exc:
-            raise LibraryError(f"cannot read {path.name}: {exc}") from exc
-        found, skipped = [], 0
-        for line in lines[1 if size > _TRACE_READ_BYTES else 0 :]:
-            if not line.strip():
-                continue
-            try:
-                if len(line) > _TRACE_ROW_BYTES:
-                    raise ValueError("oversize row")
-                trace = RunTrace.from_row(json.loads(line))
-                if trace.digest != digest:
-                    raise ValueError("another digest")
-            except (TypeError, ValueError, RecursionError):
-                skipped += 1
-            else:
-                found.append(trace)
-        return found, skipped
-
-    def read_traces(
-        self, digest: str, limit: int | None = None
-    ) -> tuple[tuple[RunTrace, ...], int]:
-        """``(traces, skipped)`` of *digest*, oldest first; ``limit`` keeps the
-        newest. A torn or hostile line is skipped and counted, never raised; an
-        unreadable file or a symlink is a ``LibraryError``."""
-        if limit is not None:
-            require_int_limit("limit", limit, minimum=1, error=SynthesisError)
-        found, skipped = self._trace_rows(digest)
-        return tuple(found[-limit:] if limit else found), skipped
-
-    # DECISION plan-2026-11-10T194139-2cefeb61/D-046
-    # Read the valid rows, add one, rewrite the whole file atomically under the
-    # lock. Do NOT append in place: a torn last line would fuse with the new
-    # row, and a trim needs the rewrite anyway.
-    def add_trace(
-        self, trace: RunTrace, *, max_traces: int = DEFAULT_MAX_TRACES
-    ) -> None:
-        """File *trace* under its digest, keeping the newest ``max_traces``
-        (default ``DEFAULT_MAX_TRACES``, 200), so ``TraceRecorder(library.add_trace)`` is
-        the whole wiring of a host."""
-        require_int_limit("max_traces", max_traces, minimum=1, error=SynthesisError)
-        with self._lock:
-            found, _ = self._trace_rows(trace.digest)
-            rows = [*found, trace][-max_traces:]
-            self._write(
-                self._path("traces", trace.digest, ".jsonl"),
-                "".join(json.dumps(t.to_row()) + "\n" for t in rows),
-            )
-
-    def retire_traces(self, digest: str, child: str) -> None:
-        """Consume the traces of *digest* that justified repairing it into
-        *child*: its file becomes ``traces/<digest>.<child>.jsonl`` (kept for
-        audit, never read), so the next ``read_traces`` holds only newer runs.
-        No file is no error.
-        """
-        if not _DIGEST_RE.fullmatch(child if isinstance(child, str) else ""):
-            raise LibraryError(f"invalid digest: {capped_line(repr(child), 70)}")
-        src = self._path("traces", digest, ".jsonl")
-        dst = self._path("traces", digest, f".{child}.jsonl")
-        with self._lock:
-            try:
-                os.replace(src, dst)
-            except FileNotFoundError:
-                pass
-            except OSError as exc:
-                raise LibraryError(f"cannot retire {src.name}: {exc}") from exc
-
-    @staticmethod
-    def clean_scenarios(value: object) -> list[dict[str, Any]]:
-        """The stored shape of *value*: at most ``MAX_SCENARIOS`` of
-        ``{kind, turns}``, text stripped and capped; ``ValueError`` otherwise."""
-        if not isinstance(value, (list, tuple)):
-            raise ValueError("scenarios are a list")
-        out = []
-        for item in value:
-            kind = item.get("kind") if isinstance(item, dict) else None
-            turns = item.get("turns") if isinstance(item, dict) else None
-            if (
-                not isinstance(kind, str)
-                or not isinstance(turns, (list, tuple))
-                or not all(isinstance(t, str) for t in turns)
-            ):
-                raise ValueError("a scenario is {kind: str, turns: [str]}")
-            out.append(
-                {
-                    "kind": capped_line(kind, _LABEL_CHARS),
-                    "turns": [
-                        capped_line(t, MAX_SCENARIO_TURN_CHARS)
-                        for t in turns[:MAX_SCENARIO_TURNS]
-                    ],
-                }
-            )
-        return out[:MAX_SCENARIOS]
-
-    def add_scenarios(self, digest: str, scenarios: Sequence[dict[str, Any]]) -> None:
-        """Replace the stored scripts of *digest* (``{kind, turns}`` objects:
-        synthetic G6b text, never user text); at most 6 of 12 turns of 300
-        characters, control-stripped. ``SynthesisError`` for another shape."""
-        path = self._path("scenarios", digest)
-        try:
-            clean = self.clean_scenarios(scenarios)
-        except ValueError as exc:
-            raise SynthesisError(str(exc)) from exc
-        with self._lock:
-            self._write(path, json.dumps(clean, indent=2))
-
-    def add_patch(self, digest: str, ops: Sequence[dict[str, Any]]) -> None:
-        """Store the ops that produced *digest* from its parent (atomic, the
-        canonical JSON of the ops: the text a reviewer may read later)."""
-        path = self._path("patches", digest)
-        with self._lock:
-            self._write(path, json.dumps(list(ops), sort_keys=True, indent=2))
-
-    def read_scenarios(self, digest: str) -> list[dict[str, Any]]:
-        """The stored scripts of *digest* (``[]`` when none); a corrupt file is
-        a ``LibraryError`` (they are replay input beside a trust record)."""
-        raw = self._read(self._path("scenarios", digest))
-        if raw is None:
-            return []
-        try:
-            return self.clean_scenarios(json.loads(raw))
-        except (ValueError, RecursionError) as exc:
-            raise LibraryError(f"corrupt scenarios {digest[:12]}: {exc}") from exc
-
     # -- retrieval --------------------------------------------------------
 
     def _records(self) -> list[LibraryRecord]:
@@ -676,26 +528,6 @@ class FSMLibrary:
             self.get_record(name[: -len(".json")])
             for name in sorted(n for n in names if n.endswith(".json"))
         ]
-
-    def count_lineage(self, digest: str) -> int:
-        """The repairs in the tree *digest* belongs to: every stored record, of
-        any lifecycle, except the root (the first ancestor over ``provenance``
-        ``parent`` whose parent is not stored; a cycle in corrupt data stops at
-        the first repeat). The same number whichever node asks."""
-        self._path("records", digest)  # validates the id
-        parents: dict[str, Any] = {
-            r.digest: r.provenance["parent"] for r in self._records()
-        }
-
-        def root(node: str) -> str:
-            seen = {node}
-            while parents.get(node) in parents and parents[node] not in seen:
-                node = parents[node]
-                seen.add(node)
-            return node
-
-        top = root(digest)
-        return sum(node != top and root(node) == top for node in parents)
 
     def search(
         self,

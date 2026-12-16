@@ -3,7 +3,7 @@ and the ``SynthesizeExecutor`` of plan baa37f40, a driver that is the ``API`` pl
 steps, and what a row reads back.
 
 The driver rows (``test_driver_rows.py``) say what a host sees whoever drives it: the results of a
-run, the ``synthesis_result`` the parent sees and the trace events. Since step 22 of plan baa37f40
+run and the ``synthesis_result`` the parent sees. Since step 22 of plan baa37f40
 the executor is the only driver (``ProcedureRunner``, the second driver that served as the parity
 oracle through steps 20 and 21, is gone with its rows).
 
@@ -18,7 +18,7 @@ final (and a child whose result is not yet written) (D-038 (9)).
 Interface of ``make_rig(valid_fsm, tmp_path=None, **options)``: ``valid_fsm`` is the compile the
 strong model returns (unless ``replies`` is given); ``tmp_path`` makes a library when given;
 ``extraction``, ``policy``, ``config`` (keys of the host's ``synthesize`` state), ``context``,
-``sink``, ``cheap`` (a replacement cheap model), ``event_log`` and ``host_edit`` (a callable that
+``cheap`` (a replacement cheap model), ``event_log`` and ``host_edit`` (a callable that
 edits the host definition dict before the API is built) shape the run. It returns a ``Rig``.
 """
 
@@ -26,7 +26,6 @@ import copy
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -59,7 +58,6 @@ REPLIES = {
     "booked": "Booked!",
     "apology": "Sorry",
 }
-CANARIES = ("CANARY-CONTEXT", "CANARY-USER", "CANARY-MODEL")
 
 
 class ExecutorDriver:
@@ -128,7 +126,6 @@ class Rig:
     strong: ScriptedLLM
     synth: FSMSynthesizer
     library: FSMLibrary | None
-    stream: list[tuple[str, dict[str, Any]]]
     executors: list[StateExecutor]
 
     @property
@@ -145,19 +142,6 @@ class Rig:
     def converse(self, message: str, conversation_id: str | None = None) -> str:
         """One user turn through the driver (the rig's conversation unless one is named)."""
         return self.driver.converse(conversation_id or self.conv, message)
-
-    @property
-    def events(self) -> list[tuple[str, dict[str, Any]]]:
-        """The lifecycle events; the per-step ``stepped`` ones are ``steps``."""
-        return [e for e in self.stream if e[0] != "stepped"]
-
-    @property
-    def steps(self) -> list[dict[str, Any]]:
-        return [f for name, f in self.stream if name == "stepped"]
-
-    @property
-    def names(self) -> list[str]:
-        return [name for name, _ in self.events]
 
     @property
     def state(self) -> str:
@@ -177,7 +161,16 @@ class Rig:
 
     @property
     def digest(self) -> str:
-        return next(f["digest"] for name, f in self.events if name == "obtained")
+        """The digest of the first procedure the executor obtained, else the one the result
+        names, else the library's only record (the child is on top and the table evicted)."""
+        known = list(self.executor._known)
+        if known:
+            return known[0]
+        if "synthesis_result" in self.data:
+            return self.result["procedure_id"]
+        assert self.library is not None
+        (record,) = self.library._records()
+        return record.digest
 
     def to_solve(self) -> None:
         """One message-free step: start -> solve (a synthesize state)."""
@@ -197,7 +190,6 @@ def make_rig(
     policy: SynthesisPolicy | None = None,
     config: dict[str, Any] | None = None,
     context: dict[str, Any] | None = None,
-    sink: Any = None,
     cheap: ScriptedRunnerLLM | None = None,
     event_log: EventLog | None = None,
     host_edit: Callable[[dict[str, Any]], None] | None = None,
@@ -213,9 +205,7 @@ def make_rig(
     definition = make_host(**(config or {}))
     if host_edit is not None:
         host_edit(definition)
-    stream: list[tuple[str, dict[str, Any]]] = []
-    trace = sink or (lambda e, f: stream.append((e, dict(f))))
-    executors: list[StateExecutor] = [SynthesizeExecutor(synth, trace_sink=trace)]
+    executors: list[StateExecutor] = [SynthesizeExecutor(synth)]
     api = API.from_definition(
         definition=definition,
         llm_interface=cheap,
@@ -224,7 +214,7 @@ def make_rig(
     )
     drive = ExecutorDriver(api)
     conv, _ = api.start_conversation(CONTEXT if context is None else context)
-    return Rig(api, drive, conv, cheap, strong, synth, library, stream, executors)
+    return Rig(api, drive, conv, cheap, strong, synth, library, executors)
 
 
 class Metered(ScriptedRunnerLLM):
@@ -259,16 +249,3 @@ def serve_procedure(
 ) -> None:
     """Make ``obtain`` hand back ``served`` (the compile path is tested elsewhere)."""
     monkeypatch.setattr(rig.synth, "obtain", lambda *a, **k: served)
-
-
-def named_error(name: str) -> BaseException:
-    """An exception whose class carries a provider's name, so the one classifier places it."""
-    return type(name, (Exception,), {})("down")
-
-
-def chat_reply(text: str, finish: str = "stop") -> Any:
-    """A provider reply (``choices``, ``usage``) with one assistant message and *finish*."""
-    message = SimpleNamespace(content=text, tool_calls=None, role="assistant")
-    usage = SimpleNamespace(prompt_tokens=1, completion_tokens=1, total_tokens=2)
-    choice = SimpleNamespace(message=message, finish_reason=finish)
-    return SimpleNamespace(choices=[choice], usage=usage, model="m")

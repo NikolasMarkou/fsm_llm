@@ -6,8 +6,9 @@ names ``classification_extractions``; G5 reads nothing of it.
 
 import pytest
 
+from fsm_llm.core.verify.executable_model import MODEL_SETTING_KEYS
 from fsm_llm.synthesis import SynthesisError, SynthesisPolicy, run_gates
-from fsm_llm.synthesis.policy import _CLASSIFICATION_KEYS, _MODEL_SETTING_KEYS
+from fsm_llm.synthesis.policy import _CLASSIFICATION_KEYS
 from fsm_llm.synthesis.prompts import (
     CLASSIFICATION_RULE,
     compile_messages,
@@ -83,7 +84,7 @@ class TestThePromptRule:
         keys = {"field_name", "intents", "fallback_intent", "confidence_threshold"}
         assert keys <= _CLASSIFICATION_KEYS
         assert all(k in CLASSIFICATION_RULE for k in keys)
-        assert _MODEL_SETTING_KEYS == {"model", "prompt_config"}
+        assert MODEL_SETTING_KEYS == {"model", "prompt_config"}
         assert "Never set model or prompt_config" in CLASSIFICATION_RULE
 
     def test_the_flag_must_be_a_bool(self, subtests):

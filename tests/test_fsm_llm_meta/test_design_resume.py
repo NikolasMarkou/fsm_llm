@@ -142,7 +142,7 @@ class TestSaveSession:
 
     def test_with_no_name_at_all_it_asks_for_one(self, tmp_path):
         lib = _library(tmp_path)
-        llm = CountingLLM(intents=["fsm"], builds=[])
+        llm = CountingLLM(builds=[])
         from fsm_llm.agents.definitions import MetaBuilderConfig
         from tests.test_fsm_llm_meta.test_design_session import _clean
 
@@ -164,7 +164,7 @@ class TestSaveSession:
         from fsm_llm.agents.definitions import MetaBuilderConfig
         from tests.test_fsm_llm_meta.test_design_session import _clean
 
-        llm = CountingLLM(intents=["fsm"], builds=[_clean()])
+        llm = CountingLLM(builds=[_clean()])
         session = DesignSession(
             llm,
             config=MetaBuilderConfig(model="m", max_repair_rounds=0),
@@ -197,7 +197,7 @@ class TestSaveSession:
         from fsm_llm.agents.definitions import MetaBuilderConfig
         from tests.test_fsm_llm_meta.test_design_session import _clean
 
-        llm = CountingLLM(intents=["fsm"], builds=[_clean()])
+        llm = CountingLLM(builds=[_clean()])
         session = DesignSession(
             llm, config=MetaBuilderConfig(model="m", max_repair_rounds=0)
         )
@@ -254,7 +254,7 @@ class TestSaveSession:
         lib = _library(tmp_path)
         big = _doc("pizza")
         big["states"]["start"]["description"] = "x" * (
-            MetaDefaults.REFINE_ARTIFACT_CHARS + 500
+            MetaDefaults.EDIT_ARTIFACT_CHARS + 500
         )
         _put(lib, "fsms", "big", big)
         session, _ = _open(lib)
@@ -500,7 +500,7 @@ class TestResume:
         from tests.test_fsm_llm_meta.test_design_session import _clean
 
         lib = _library(tmp_path)
-        llm = CountingLLM(intents=["fsm"], builds=[_clean(), _edit_start("A")])
+        llm = CountingLLM(builds=[_clean(), _edit_start("A")])
         session = DesignSession(
             llm,
             config=MetaBuilderConfig(model="m", max_repair_rounds=0),
@@ -528,9 +528,7 @@ class TestResume:
         assert fresh.session_name == "pizza"
         assert [v.number for v in fresh.history] == [1]
 
-    def test_a_resume_forgets_the_try_and_the_ideas_of_the_draft_it_replaced(
-        self, tmp_path
-    ):
+    def test_a_resume_forgets_the_try_of_the_draft_it_replaced(self, tmp_path):
         from fsm_llm.agents.meta_design import RunReport
 
         class Port:
@@ -979,7 +977,7 @@ class TestKinds:
         assert fresh.current.artifact == session.current.artifact  # type: ignore[union-attr]
         assert _sent(llm) == 0
 
-    def test_a_workflow_edit_after_a_resume_is_one_refine(self, tmp_path):
+    def test_a_workflow_edit_after_a_resume_is_one_op_edit(self, tmp_path):
         lib = _library(tmp_path)
         session, _ = _open(lib)
         session.load("wf")

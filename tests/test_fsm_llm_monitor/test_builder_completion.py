@@ -3,8 +3,8 @@
 Before this step ``POST /api/builder/send`` popped the session the moment the build
 completed, so ``GET /api/builder/result/{sid}`` answered 404 right after "build it".
 Now the session stays (counted against the session cap, swept by the TTL), holds no
-builder slot, and is the first thing a start drops at the cap. A message to it is a refine
-(step 18, D-064): the same busy slot, bound and release as any send.
+builder slot, and is the first thing a start drops at the cap. A message to it is a plain send:
+the same busy slot, bound and release as any send.
 
 Interface contract of the double: ``_Agent`` stands in for ``MetaBuilderAgent``; its
 ``send("build it")`` completes the build and ``get_result()`` returns a real
@@ -45,7 +45,6 @@ class _Agent:
         self.config = config
         self.done = False
         self.sent: list[str] = []
-        self.refined: list[str] = []
 
     def start(self, message):
         return "hello"
@@ -56,10 +55,6 @@ class _Agent:
             self.done = True
             return "Build complete!"
         return "ok"
-
-    def refine(self, message):
-        self.refined.append(message)
-        return "refined"
 
     def is_complete(self):
         return self.done
@@ -197,25 +192,25 @@ class TestACompletedSessionStaysReadable:
         assert client.get(f"/api/builder/result/{sid}").status_code == 404
 
 
-class _GatedRefine(_Agent):
-    """A completed build whose ``refine`` blocks until ``gate`` is set (a model call in flight)."""
+class _GatedSend(_Agent):
+    """A completed build whose ``send`` blocks until ``gate`` is set (a model call in flight)."""
 
     def __init__(self, fail: bool = False):
         super().__init__()
         self.done, self.fail = True, fail
         self.started, self.gate = threading.Event(), threading.Event()
 
-    def refine(self, message):
-        self.refined.append(message)
+    def send(self, message):
+        self.sent.append(message)
         self.started.set()
         self.gate.wait(10)
         if self.fail:
             raise RuntimeError("provider detail")
-        return "late refine"
+        return "late reply"
 
 
-async def _refine_scenario(agent, *during, timeout=None):
-    """Send to a completed session whose refine is gated; run ``during`` coroutines while it
+async def _gated_scenario(agent, *during, timeout=None):
+    """Send to a completed session whose send is gated; run ``during`` coroutines while it
     runs, then open the gate. ``(send outcome, what ``during`` saw, busy after)``."""
     from fsm_llm.monitor.definitions import BuilderSendRequest
 
@@ -244,8 +239,8 @@ async def _refine_scenario(agent, *during, timeout=None):
     return outcome, seen, set(routes_builder._builder_busy)
 
 
-class TestASendToACompletedSessionIsARefine:
-    def test_it_calls_refine_not_send_and_carries_the_result_fields(self, client):
+class TestASendToACompletedSession:
+    def test_it_is_a_send_and_carries_the_result_fields(self, client):
         sid = _built(client)
         agent = routes_builder._builder_sessions[sid][0]
         again = client.post(
@@ -253,11 +248,11 @@ class TestASendToACompletedSessionIsARefine:
         )
         assert again.status_code == 200
         body = again.json()
-        assert body["response"] == "refined" and body["is_complete"] is True
+        assert body["response"] == "ok" and body["is_complete"] is True
         assert body["artifact"] == _RESULT.model_dump()["artifact"]
-        assert agent.refined == ["more"] and agent.sent == ["build it"]
+        assert agent.sent == ["build it", "more"]
 
-    def test_the_refine_leaves_no_slot_and_the_result_readable(self, client):
+    def test_the_send_leaves_no_slot_and_the_result_readable(self, client):
         sid = _built(client)
         client.post("/api/builder/send", json={"session_id": sid, "message": "x"})
         assert routes_builder._builder_busy == set()
@@ -268,7 +263,7 @@ class TestASendToACompletedSessionIsARefine:
     ):
         from fsm_llm.monitor.definitions import BuilderSendRequest
 
-        agent = _GatedRefine()
+        agent = _GatedSend()
 
         async def second():
             with pytest.raises(HTTPException) as refused:
@@ -289,36 +284,36 @@ class TestASendToACompletedSessionIsARefine:
             return set(routes_builder._builder_busy)
 
         outcome, seen, after = asyncio.run(
-            _refine_scenario(agent, busy, second, read, evict)
+            _gated_scenario(agent, busy, second, read, evict)
         )
         assert seen[0] == {"c1"}
         assert seen[1] == (409, "Builder session is processing another message")
         assert seen[2] == {"session_id": "c1", "busy": True}
         assert seen[3] is True
-        assert outcome["response"] == "late refine" and after == set()
-        assert agent.refined == ["change"]  # the refused send never reached the agent
+        assert outcome["response"] == "late reply" and after == set()
+        assert agent.sent == ["change"]  # the refused send never reached the agent
         assert (
             routes_builder._builder_sessions["c1"][1] > 0.0
         )  # the release refreshed it
 
-    def test_a_refine_that_outlives_the_route_bound_keeps_the_slot_until_it_ends(
+    def test_a_send_that_outlives_the_route_bound_keeps_the_slot_until_it_ends(
         self, client, monkeypatch
     ):
         monkeypatch.setattr(routes_builder, "_BUILDER_OPERATION_TIMEOUT", 300.0)
-        agent = _GatedRefine()
+        agent = _GatedSend()
 
         async def held():
             return set(routes_builder._builder_busy)
 
-        outcome, seen, after = asyncio.run(_refine_scenario(agent, held, timeout=0.05))
+        outcome, seen, after = asyncio.run(_gated_scenario(agent, held, timeout=0.05))
         assert outcome.status_code == 504
         assert outcome.detail == timeout_detail(0.05, "Builder operation")
         assert (
             seen == [{"c1"}] and after == set()
         )  # released only when the thread ended
 
-    def test_a_failed_refine_is_a_generic_500_and_frees_the_slot(self, client):
-        outcome, _, after = asyncio.run(_refine_scenario(_GatedRefine(fail=True)))
+    def test_a_failed_send_is_a_generic_500_and_frees_the_slot(self, client):
+        outcome, _, after = asyncio.run(_gated_scenario(_GatedSend(fail=True)))
         assert outcome.status_code == 500
         assert outcome.detail == "Internal server error"
         assert "provider detail" not in str(outcome.detail)

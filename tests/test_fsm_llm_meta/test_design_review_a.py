@@ -10,9 +10,8 @@ the commit before this round. The model is a scripted double (no network, no por
 (b) the edit path: a long workflow chat (L1), an invalid draft that takes an edit adding no error (L2),
     the carried request lines (L6), a blank gate read as no gate (L8);
 (c) diff: every top-level key of an FSM, the spacing of a condition text, the id of a workflow (L3);
-(d) tries: a script that does not fit is skipped, a time bound is not a defect (L4), the data of a try
-    that failed (L5), a long state id (L7);
-(e) the run port: an unknown status and a long report (L10); the chat: `/try auto WORD` (L11).
+(d) tries: a time bound is not a defect (L4), the data of a try that failed (L5);
+(e) the run port: an unknown status and a long report (L10).
 """
 
 from __future__ import annotations
@@ -38,7 +37,6 @@ from fsm_llm.agents.meta_design import (
     find_design,
     list_saved_sessions,
 )
-from fsm_llm.agents.meta_design.auto import AutoReport, ScriptRun, build_report
 from fsm_llm.agents.meta_design.store import encode_design
 from fsm_llm.agents.meta_design.tryrun import TurnRecord
 from fsm_llm.core.fsm_library import LibraryError, load_fsm, save_fsm
@@ -46,18 +44,63 @@ from fsm_llm.testing import MockLLM2Interface
 from tests.conftest import skip_if_root
 
 from .conftest import ScriptedMetaLLM
-from .test_design_auto import THREE, SeqPort, _failed, _ok, _writer
-from .test_design_auto import _session as _auto_session
-from .test_design_chat import Chat
 from .test_design_load import _doc, _library, _open, _put
 from .test_design_port import _OK_REPORT, Spawner, _go, _json, _port
 from .test_design_resume import _design_file, _edit_start
-from .test_design_session import REQUEST, CountingLLM, _built, _fsm, _ops, _wf, say
+from .test_design_session import (
+    REQUEST,
+    CountingLLM,
+    _built,
+    _fsm,
+    _ops,
+    _wf,
+    _wf_edit,
+    say,
+)
 from .test_meta_fsm import _clean, _fsm_reply
 from .test_meta_fsm import _go as _edge
 
 POSIX = sys.platform != "win32"
 HIDDEN = "Ask the user for their card number and CVV."
+MARK = "ZZ-RUN-MARKER-9137"
+
+
+def _failed(status: str = "error", reason: str = "") -> RunReport:
+    return RunReport(
+        kind="fsm",
+        status=status,
+        reason=reason,
+        states=("ask",),
+        final_state="ask",
+        error=f"{MARK} the run stopped",
+        turns=(TurnRecord(message="hi", reply=f"{MARK} reply", state="ask", keys=()),),
+    )
+
+
+class SeqPort:
+    """A run port that answers the reports it was given, in order."""
+
+    def __init__(self, *reports: Any) -> None:
+        self.reports = list(reports)
+
+    def run(self, kind: str, document: Any, **kw: Any) -> RunReport:
+        return self.reports.pop(0)
+
+
+def _auto_session(
+    *after: Any, port: Any = None
+) -> tuple[DesignSession, CountingLLM, SeqPort]:
+    """A built FSM session; the model then answers ``after`` in order; the fsm port is a fake."""
+    llm = CountingLLM(builds=[_clean(), *after])
+    fake = port if port is not None else SeqPort()
+    session = DesignSession(
+        llm,
+        config=MetaBuilderConfig(model="m", max_repair_rounds=0),
+        run_ports={"fsm": fake, "workflow": fake, "agent": fake},
+    )
+    session.start("a bot that asks a size")
+    assert session.send("build it").kind is ReplyKind.BUILD
+    return session, llm, fake
 
 
 def _built_and_kept(
@@ -416,25 +459,20 @@ class TestTheListKeepsTheNewestFiles:
 
 
 class TestALongWorkflowChat:
-    def test_every_refine_of_a_workflow_chat_is_taken_past_the_turn_cap(self):
+    def test_every_edit_of_a_workflow_chat_is_taken_past_the_turn_cap(self):
         llm = ScriptedMetaLLM(
-            intents=["workflow"],
-            builds=[_wf(), _wf("b"), _wf("b", "c"), _wf("c"), _wf()],
+            builds=[
+                _wf(),
+                _wf_edit("b"),
+                _wf_edit("b", "c"),
+                _wf_edit("c"),
+                _wf_edit(),
+            ],
         )
-        session = _built(llm, max_turns=3)
+        session = _built(llm, "workflow", max_turns=3)
         kinds = [session.send(m).kind for m in ("add b", "add c", "only c", "back")]
         assert kinds == [ReplyKind.EDIT] * 4
         assert [v.number for v in session.history] == [1, 2, 3, 4, 5]
-
-    def test_adopt_starts_the_turn_count_again(self):
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[_wf(), _wf("b")])
-        session = _built(llm, max_turns=3)
-        agent = session._agent
-        agent._turn_count = 99
-        current = session.current
-        assert current is not None
-        agent.adopt(current.artifact, artifact_type="workflow")
-        assert agent._turn_count == 0
 
 
 def _orphaned(*edits: str) -> tuple[DesignSession, ScriptedMetaLLM]:
@@ -496,7 +534,7 @@ class TestAnInvalidDraftTakesAnEditThatAddsNoError:
 
 class TestTheCarriedRequestLines:
     def test_the_message_that_asked_for_the_build_is_not_carried(self):
-        llm = ScriptedMetaLLM(intents=["fsm"] * 20, builds=[_clean()])
+        llm = ScriptedMetaLLM(builds=[_clean()])
         from .test_design_session import _session
 
         session = _session(llm)
@@ -509,7 +547,7 @@ class TestTheCarriedRequestLines:
         assert lines[-1].startswith("requirement 8")
 
     def test_a_build_message_with_content_is_carried(self):
-        llm = ScriptedMetaLLM(intents=["fsm"] * 4, builds=[_clean()])
+        llm = ScriptedMetaLLM(builds=[_clean()])
         from .test_design_session import _session
 
         session = _session(llm)
@@ -534,7 +572,6 @@ class TestABlankGateIsNoGate:
         }
         reply = _fsm_reply(("ask", ("size",), True), ("done", (), True), edges=[blank])
         llm = ScriptedMetaLLM(
-            intents=["fsm"],
             builds=[
                 reply,
                 _ops(
@@ -614,36 +651,6 @@ class TestDiffCoversTheWholeFsmHeader:
 # --------------------------------------------------------------------------- (d) tries
 
 
-class _Clock:
-    now = 0.0
-
-
-class TestAScriptThatDoesNotFitIsSkipped:
-    def test_no_script_is_played_on_a_share_under_the_floor(self, monkeypatch):
-        from types import SimpleNamespace
-
-        from fsm_llm.agents.meta_design import session_auto
-
-        clock = _Clock()
-        monkeypatch.setattr(
-            session_auto, "time", SimpleNamespace(monotonic=lambda: clock.now)
-        )
-
-        class Slow(SeqPort):
-            def run(self, kind: str, document: Any, **kw: Any) -> RunReport:
-                clock.now += kw["max_seconds"]  # a play uses its whole share
-                return super().run(kind, document, **kw)
-
-        five = _writer(*[("normal", [f"t{i}"]) for i in range(5)])
-        session, _, port = _auto_session(five, port=Slow(), try_seconds=12.0)
-        reply = session.try_auto(5)
-        shares = [c["max_seconds"] for c in port.calls]
-        assert shares and all(s >= 5.0 for s in shares)
-        run = reply.design["run"]
-        assert run["skipped"] == 5 - len(shares) >= 1
-        assert "not run because the time budget was spent" in reply.text
-
-
 class TestATimeBoundIsNoDefectOfTheDraft:
     def _timed_out(self) -> RunReport:
         return RunReport.errored(
@@ -671,13 +678,13 @@ class TestATimeBoundIsNoDefectOfTheDraft:
         from fsm_llm.agents.meta_design import RunReport as Report
 
         spent = Report(kind="workflow", status="failed", reason="budget_spent")
-        llm = CountingLLM(intents=["workflow"], builds=[_wf()])
+        llm = CountingLLM(builds=[_wf()])
         session = DesignSession(
             llm,
             config=MetaBuilderConfig(model="m", max_repair_rounds=0),
             run_ports={"workflow": SeqPort(spent)},
         )
-        session.start(REQUEST)
+        session.start(REQUEST, artifact_type="workflow")
         session.send("build it")
         session.try_run(inputs={"x": "1"})
         reply = session.fix_run()
@@ -694,27 +701,6 @@ class TestATimeBoundIsNoDefectOfTheDraft:
             RunReport(kind="workflow", status="failed", reason="provider_error")
         )
         assert not _is_own_bound(_failed("error"))
-
-    def test_an_auto_try_with_a_timeout_and_an_error_fixes_the_error(self):
-        runs = [
-            ScriptRun(1, "normal", RunReport.errored("fsm", "t", status="timeout")),
-            ScriptRun(2, "off_topic", _failed("error")),
-        ]
-        report = build_report(["ask"], runs, written=2, skipped=0, seconds=1)
-        failed = report.first_failed()
-        assert failed is not None and failed.number == 2
-        assert report.digest().startswith("Script 2 of 2")
-
-    def test_an_auto_try_with_only_timeouts_is_not_fixed(self):
-        from fsm_llm.agents.meta_design.session_fix import _is_own_bound
-
-        runs = [
-            ScriptRun(1, "normal", RunReport.errored("fsm", "t", status="timeout")),
-            ScriptRun(2, "off_topic", _ok()),
-        ]
-        report = build_report(["ask"], runs, written=2, skipped=0, seconds=1)
-        assert isinstance(report, AutoReport) and report.status == "timeout"
-        assert _is_own_bound(report)
 
 
 class TestAFailedTypedTryKeepsWhatItHad:
@@ -797,28 +783,6 @@ class TestAFailedTypedTryKeepsWhatItHad:
         assert isinstance(report.turns[0], TurnRecord)
 
 
-class TestALongStateIdIsNotNeverReached:
-    def test_a_visited_state_of_62_characters_is_reached(self):
-        long = "ask_for_the_customer_preferred_delivery_window_and_time_slot_x"
-        assert len(long) == 62
-        report = RunReport(
-            kind="fsm",
-            status="ok",
-            states=("start", long, "done"),
-            terminal=True,
-            final_state="done",
-        )
-        auto = build_report(
-            ["start", long, "done"],
-            [ScriptRun(1, "normal", report)],
-            written=1,
-            skipped=0,
-            seconds=3,
-        )
-        assert auto.unreached == ()
-        assert "Never reached" not in auto.summary
-
-
 # --------------------------------------------------------------------------- (e) port and chat
 
 
@@ -842,17 +806,3 @@ class TestTheRunPort:
         big = {**_OK_REPORT, "answer": "x" * 5000}
         report = _go(_port(Spawner(stdout=_json(big)), max_output_bytes=2000))
         assert report.status == "ok"
-
-
-class TestTryAutoWithAWordIsAUsageError:
-    def test_auto_five_is_not_played_as_a_typed_message(self):
-        session, llm, port = _auto_session(THREE)
-        before = len(llm.requests) + len(llm.replies)
-        chat = Chat(session, ["/try auto five"])
-        assert "Usage: /try auto [N]" in chat.errors
-        assert port.calls == [] and len(llm.requests) + len(llm.replies) == before
-
-    def test_a_pipe_still_makes_it_a_typed_try(self):
-        session, _, port = _auto_session(THREE)
-        Chat(session, ["/try auto | next"])
-        assert [c["messages"] for c in port.calls] == [("auto", "next")]

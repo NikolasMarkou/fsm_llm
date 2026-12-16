@@ -22,7 +22,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.executables import builtin_executables, preset_executables
+from fsm_llm.agents.executables import builtin_executables
 from fsm_llm.core.definitions.executable import Capability, Contract, Requires
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.code_backed import CodeBackedExecutable
@@ -84,7 +84,7 @@ def _write(directory: Path, name: str, doc: dict[str, Any]) -> None:
 
 
 def _user_registry(directory: Path) -> ExecutableRegistry:
-    builtins = [*builtin_executables(), *preset_executables()]
+    builtins = builtin_executables()
     return load_directory_registry(directory, builtins, prog="t")  # type: ignore[arg-type]
 
 
@@ -146,7 +146,7 @@ class TestTheLaunchableRule:
             ({"inputs": ["problem"]}, False),
             ({"inputs": ["task", "extra"]}, False),
             ({"callables": ["tools", "chain"]}, False),
-            ({"callables": ["evaluation_fn"]}, False),
+            ({"callables": ["worker_factory"]}, False),
             ({"capabilities": [Capability.CONVERSATIONAL]}, False),
             ({"id": "orchestrator"}, False),
             ({"kind": "fsm"}, False),

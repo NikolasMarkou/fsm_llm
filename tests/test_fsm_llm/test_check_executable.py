@@ -196,3 +196,51 @@ class TestAPresetNeedsItsBases:
             "extends names 'summarize': not on the allow-list" in e
             for e in report.errors
         )
+
+
+class TestSharedModelOriginPredicates:
+    """The predicates V7 and synthesis gate G5 share (``core/verify/executable_model.py``)."""
+
+    def test_a_name_can_be_reserved_and_secret_looking_at_once(self) -> None:
+        from fsm_llm.core.verify.executable_model import refused_key_kinds
+
+        assert refused_key_kinds("api_key") == [("secret-key", "looks like a secret")]
+        assert refused_key_kinds("_x") == [("internal-key", "is internal")]
+        assert refused_key_kinds("_x", internal_ok=True) == []
+        assert refused_key_kinds("ok", reserved=frozenset({"ok"})) == [
+            ("reserved-key", "is reserved")
+        ]
+
+    def test_the_codes_come_in_the_order_g5_reports_them(self) -> None:
+        from fsm_llm.core.verify.executable_model import (
+            document_refusals,
+            setting_refusals,
+            state_claim_refusals,
+        )
+
+        assert document_refusals(
+            {"persona": "p", "template": {}, "roles": {"r": {}}}
+        ) == [
+            "persona-set",
+            "template-set",
+            "roles-set",
+        ]
+        assert document_refusals({"roles": {}}) == []
+        assert state_claim_refusals({"origin": "o", "role": "r"}) == [
+            "role-set",
+            "origin-set",
+        ]
+        state = {
+            "classification_extractions": [{"prompt_config": {}, "model": "m"}],
+            "field_extractions": [{"validation_rules": {"pattern": "a"}}],
+        }
+        assert list(setting_refusals(state)) == [
+            ("model-setting", "model"),
+            ("model-setting", "prompt_config"),
+            ("regex-pattern", ""),
+        ]
+
+    def test_a_tuple_valued_clear_is_read_as_a_list_by_both_gates(self) -> None:
+        from fsm_llm.core.verify.executable_model import arrival_names
+
+        assert list(arrival_names({"clear": ("api_key", "_z")})) == ["api_key", "_z"]

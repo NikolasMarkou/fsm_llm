@@ -1086,12 +1086,12 @@
               "response_instructions": {
                 "type": "string"
               },
-              "gated": {
-                "type": "boolean"
+              "gate": {
+                "type": "string"
               }
             }
           },
-          "description": "The chain, in order; a gated step has a validation function (callable validation_fns)"
+          "description": "The chain, in order; a step with a gate names the tool of the agent's registry that judges its result (empty: not gated)"
         },
         "max_iterations": {
           "type": "integer",
@@ -1103,7 +1103,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Context keys handed to each validation function beside the step result and the task (public, not secret-looking names)"
+          "description": "Context keys handed to each gate tool beside the step result and the task (public, not secret-looking names)"
         },
         "context_keys": {
           "type": "array",
@@ -1141,13 +1141,13 @@
           "name": "First step",
           "extraction_instructions": "Extract the result of the first step.",
           "response_instructions": "Report the first result.",
-          "gated": false
+          "gate": ""
         },
         {
           "name": "Second step",
           "extraction_instructions": "Extract the result of the second step.",
           "response_instructions": "Report the second result.",
-          "gated": false
+          "gate": ""
         }
       ],
       "max_iterations": 6,

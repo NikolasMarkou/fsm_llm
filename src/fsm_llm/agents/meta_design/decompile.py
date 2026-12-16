@@ -1,6 +1,6 @@
 """A saved document read back as the builder's compact spec: ``decompile(kind, document)``.
 
-A saved FSM, workflow or agent holds the COMPILED form, but the build and refine loop shows a
+A saved FSM, workflow or agent holds the COMPILED form, but the build and the edit lane show a
 model the compact spec the builder writes (``_FSMSpec``, ``_WorkflowSpec``, ``_AgentSpec`` in
 ``agents/meta_builder/specs.py``): a model shown its own spec revises it consistently, a model
 shown the compiled form does not. Editing a saved document therefore needs the way back, by code
@@ -22,29 +22,28 @@ Interface contract
   Never raises; anything unreadable is false.
 ``Decompiled``
   frozen. ``kind``; ``spec`` (a dict the spec models validate, ``{}`` when not editable, read-only);
-  ``spec_text`` (indented JSON of the spec and nothing else, what ``refine`` shows the model; ``""``
-  when not editable); ``editable``; ``editable_reason`` (``""``, else up to three reasons, each
+  ``editable``; ``editable_reason`` (``""``, else up to three reasons, each
   naming the part of the document, with every name from it defanged and capped).
 
 The round-trip rule (what ``editable`` means)
 ---------------------------------------------
 A document is editable when the spec read from it, compiled again through the REAL assembly
-(``AssemblyMixin._assemble_parts``, the path the build judge uses, no model), gives back the
+(``AssemblyMixin._assemble``, the path the build judge uses, no model), gives back the
 document, compared after normalization: what only code writes is not compared (the version, the
 wrapper text of an FSM's per-key extraction, a gate's description, the id of a workflow or agent,
 the closing sentence of an agent's task text), nor are edge whitespace of texts and the order of
 states. Everything else is: states, edges, gates, priorities, field types, every text a person or
 a model wrote and any field the builder never writes. A document that does not round trip opens
-read-only and the reason names the first part that differs, so a refine can never silently drop
+read-only and the reason names the first part that differs, so an edit can never silently drop
 it. Do NOT widen ``editable`` by dropping a field from the comparison or by guessing a field the
 spec cannot say (an edit would then change a saved document in a part nobody looked at), and do
 NOT hand-write a second compiler here: the way forward is always the real assembly.
 
 One refusal is not about content: a document (a workflow: only its spec) whose text or spec text
-is over ``MetaDefaults.REFINE_ARTIFACT_CHARS`` is not editable (the refine prompt would CUT it silently
-and the model would rewrite it with its tail missing).
+is over ``MetaDefaults.EDIT_ARTIFACT_CHARS`` is not editable (the lane refuses a spec it
+cannot show whole, so the model never edits one with its tail missing).
 
-Text of a document is untrusted: it appears only inside the JSON ``spec_text`` (newlines escaped
+Text of a document is untrusted: it appears only inside the JSON ``spec_text(spec)`` (newlines escaped
 there, U+2028, U+2029 and U+0085 too, so no string can spell a prompt fence marker on a line of its
 own) or, in a reason, through ``plain``.
 """
@@ -99,7 +98,6 @@ class Decompiled:
 
     kind: str
     spec: dict[str, Any]
-    spec_text: str
     editable: bool
     editable_reason: str
 
@@ -109,7 +107,7 @@ def _refused(kind: str, reasons: list[str]) -> Decompiled:
     if len(reasons) > _REASON_COUNT:
         shown.append(f"and {len(reasons) - _REASON_COUNT} more")
     reason = "; ".join(shown)[:_REASON_CHARS]
-    return Decompiled(kind, {}, "", False, reason or "it cannot be read")
+    return Decompiled(kind, {}, False, reason or "it cannot be read")
 
 
 @functools.cache
@@ -294,13 +292,12 @@ def _rebuild(
             workflow_targets(registry) if kind == "workflow" else agent_bases(registry)
         )
         lookup = bases_lookup(registry) if kind == "agent" else None
-    builder = AssemblyMixin._create_builder(atype, targets, lookup)
-    outcome, assembly_errors, _ = AssemblyMixin._assemble_parts(
-        builder, atype, json.dumps(spec, ensure_ascii=False), roles
+    outcome, assembly_errors, draft = AssemblyMixin._assemble(
+        atype, json.dumps(spec, ensure_ascii=False), roles, targets, lookup
     )
     if outcome == MetaBuildOutcome.MALFORMED:
         return None, list(assembly_errors)
-    return builder.to_dict(), list(assembly_errors)
+    return draft.document, list(assembly_errors)
 
 
 def spec_text(spec: dict[str, Any]) -> str:
@@ -334,7 +331,7 @@ def _decompile(
             spec = read_agent(document, {t.id for t in agent_bases(reg)}, why)
     if spec is None:
         return _refused(kind, why)
-    cap = MetaDefaults.REFINE_ARTIFACT_CHARS
+    cap = MetaDefaults.EDIT_ARTIFACT_CHARS
     # a workflow graph is many times its spec and a revision shows the spec, never the graph
     size = 0 if kind == "workflow" else len(format_artifact_json(document))
     if size > cap:
@@ -364,7 +361,7 @@ def _decompile(
     found = _difference(mine, again)
     if found:
         return _refused(kind, [_explain(found)])
-    return Decompiled(kind, spec, text, True, "")
+    return Decompiled(kind, spec, True, "")
 
 
 def decompile(

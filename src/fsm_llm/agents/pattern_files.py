@@ -7,9 +7,10 @@ as code) and hands out what an agent and a registry need.
 
 Interface contract:
 
-- ``PATTERN_ORDER``: the names of the shipped files, in the order the registry sources serve them.
-  A PRESET (a file whose body ``extends`` another) sits in the same directory and tuple; a name with
-  no agent class is served by the ``agent_presets`` source. The directory is read by name from this
+- ``PATTERN_ORDER``: the names of the shipped files, in the order the registry source serves them, and
+  the one id list of the built-in patterns (``create_agent`` and ``builtin_executables`` read it).
+  A PRESET (a file whose body ``extends`` another) sits in the same directory and tuple; the
+  ``agents`` source serves every name of it. The directory is read by name from this
   tuple, never listed, so a stray file is not served; a test holds the tuple equal to the files on
   disk.
 - ``load_document(name)``: a deep copy of the parsed document (``KeyError`` for a name not in the

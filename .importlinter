@@ -489,23 +489,18 @@ forbidden_modules =
     fsm_llm.agents.semantic_tools
     fsm_llm.agents.tool_registries
 
-# The three builders sit side by side on the abstract `ArtifactBuilder` (`base.py`): none imports
-# another, and `base` imports none of them. `executables.py` (the compiler and the allow-lists of a
-# workflow or agent build, plan 276ef57a step 14) is read by the workflow and agent builders and imports
-# none of the builders.
+# The two modules of `meta_builders` sit side by side: `fsm.py` (the FSM builder) and `executables.py`
+# (the profiles of a workflow or an agent build: the compiler, the allow-lists and the `Draft`
+# record, plan 276ef57a step 14, plan 156336e1 step 7) import neither the other.
 [importlinter:contract:agents-meta-builders-modules-are-independent]
-name = no builder module of fsm_llm.agents.meta_builders imports another builder module, and base imports none
+name = no builder module of fsm_llm.agents.meta_builders imports the other
 type = forbidden
 source_modules =
-    fsm_llm.agents.meta_builders.agent
-    fsm_llm.agents.meta_builders.base
     fsm_llm.agents.meta_builders.executables
     fsm_llm.agents.meta_builders.fsm
-    fsm_llm.agents.meta_builders.workflow
 forbidden_modules =
-    fsm_llm.agents.meta_builders.agent
+    fsm_llm.agents.meta_builders.executables
     fsm_llm.agents.meta_builders.fsm
-    fsm_llm.agents.meta_builders.workflow
 
 # Step 90 (agents/meta_builder.py became the package agents/meta_builder/, MetaBuilderAgent as mixins over
 # a shell). The meta-builder agent drives the meta FSM on a core `API` and assembles each build reply on

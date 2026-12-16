@@ -18,13 +18,7 @@ if TYPE_CHECKING:
         MetaBuilderResult,
     )
     from fsm_llm.agents.exceptions import BuilderError
-    from fsm_llm.agents.meta_builders import (
-        AgentArtifactBuilder,
-        ArtifactBuilder,
-        FSMArtifactBuilder,
-        WorkflowArtifactBuilder,
-    )
-    from fsm_llm.agents.meta_builders.executables import Target
+    from fsm_llm.agents.meta_builders.executables import Draft, Target
     from fsm_llm.core.verify.roles import RoleFacts
     from fsm_llm.engine.executables import ExecutableRegistry
 
@@ -51,9 +45,6 @@ class _MetaBuilderSurface:
         stage_hook: Callable[[int, int], None] | None
 
         # HintsMixin (hints.py)
-        @staticmethod
-        def _detect_type_fallback(text: str) -> ArtifactType: ...
-
         def _turn_hints(
             self, message: str, requirements: list[str], *, build_requested: bool | None
         ) -> dict[str, Any]: ...
@@ -67,20 +58,14 @@ class _MetaBuilderSurface:
 
         # AssemblyMixin (assembly.py)
         @classmethod
-        def _assemble_reply(
+        def _assemble(
             cls,
-            builder: ArtifactBuilder,
             artifact_type: ArtifactType,
             text: str,
             roles: RoleFacts | None = None,
-        ) -> tuple[str, list[str]]: ...
-
-        @staticmethod
-        def _create_builder(
-            artifact_type: ArtifactType,
             targets: Iterable[Target] = (),
             lookup: Callable[[str], Any] | None = None,
-        ) -> FSMArtifactBuilder | WorkflowArtifactBuilder | AgentArtifactBuilder: ...
+        ) -> tuple[str, list[str], Draft]: ...
 
         # RunMixin (runs.py)
         @staticmethod
@@ -92,8 +77,6 @@ class _MetaBuilderSurface:
         def start(self, initial_message: str = "") -> str: ...
 
         def send(self, message: str) -> str: ...
-
-        def refine(self, message: str) -> str: ...
 
         def _session_data(self) -> dict[str, Any]: ...
 

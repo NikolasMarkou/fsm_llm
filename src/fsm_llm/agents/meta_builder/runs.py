@@ -1,6 +1,6 @@
 """The single-shot API of the meta-builder agent and its build step (``RunMixin``).
 
-``run`` is one type classification and the build call. ``_advance_build`` runs the step of the
+``run`` is the build call (and its repair rounds). ``_advance_build`` runs the step of the
 ``build`` state and maps a provider outage or a failed assembly handler to ``BuilderError``.
 ``_build_loop`` is the bounded repair loop around it, shared by ``run`` and the build turn of a
 session.
@@ -62,10 +62,9 @@ class RunMixin(_MetaBuilderSurface):
     ) -> MetaBuilderResult:
         """Build an artifact from ``task`` in one go.
 
-        One type classification and the
-        build call (``artifact_type`` fixes the type the classification cannot change: core
-        classifies every turn of ``classify``, so the call is made and its answer unused); an FSM build the checks fault is repaired for up to
-        ``max_repair_rounds`` more calls (``_build_loop``). ``initial_context`` is
+        One build call (``artifact_type`` is the caller's profile, default ``fsm``); an FSM
+        build the checks fault is repaired for up to ``max_repair_rounds`` more calls
+        (``_build_loop``). ``initial_context`` is
         accepted for the agent call shape and not used. The run is complete
         afterwards, valid or not.
 
@@ -77,15 +76,16 @@ class RunMixin(_MetaBuilderSurface):
                 schema: a JSON schema, or a field of the wrong type
                 (``errors`` lists each problem).
         """
-        fixed = None if artifact_type is None else ArtifactType(artifact_type)
+        kind = ArtifactType(
+            ArtifactType.FSM if artifact_type is None else artifact_type
+        )
         logger.info(MetaLogMessages.META_STARTED.format(model=self.meta_config.model))
         api = self._create_api()
         try:
             hints = self._turn_hints(task, [task], build_requested=True)
-            if fixed is not None:
-                hints[_K.FIXED_TYPE] = fixed.value
+            hints[_K.ARTIFACT_TYPE] = kind.value
             conversation_id, _ = api.start_conversation(initial_context=hints)
-            # classify -> build (entry writes the request), then the build call.
+            # start -> build (entry writes the request), then the build call.
             api.converse(task, conversation_id)
             self._build_loop(api, conversation_id)
             data = api.get_data(conversation_id)
@@ -162,14 +162,10 @@ class RunMixin(_MetaBuilderSurface):
                     "content": repair_message(self._repair_text(data, self._roles)),
                 },
             ]
-            # Not a user turn: no type switch, and the trigger the failure edge reads.
+            # Not a user turn: the trigger the failure edge reads.
             api.update_context(
                 conversation_id,
-                {
-                    _K.REPAIR_HISTORY: history,
-                    _K.BUILD_REQUESTED: True,
-                    _K.TYPE_SWITCH: False,
-                },
+                {_K.REPAIR_HISTORY: history, _K.BUILD_REQUESTED: True},
             )
             api.advance(
                 conversation_id

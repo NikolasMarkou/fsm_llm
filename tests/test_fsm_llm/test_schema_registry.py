@@ -830,7 +830,7 @@ def _agent_definition_bodies() -> list[tuple[str, dict[str, Any]]]:
         ("evalopt", pf.build_evalopt_fsm()),
         ("maker_checker", pf.build_maker_checker_fsm("make it", "check it")),
         ("meta_builder", fd.build_meta_builder_fsm()),
-        ("native_fc", fd.build_native_fc_fsm(schemas, instructions="Use the tools.")),
+        ("native_fc", pf.build_native_fc_fsm(schemas, instructions="Use the tools.")),
     ]
 
 

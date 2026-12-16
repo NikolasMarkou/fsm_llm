@@ -44,7 +44,8 @@ To see what happened inside a run, several files watch the run through `watch(ag
 - `test_pattern_debate.py` - `debate agent` run from `patterns/debate.json` (plan a555dcfe step 17): the round cap hole, the persona texts, the registration, the budget, the three factories, the seed, the refusals, the executable row.
 - `test_pattern_maker_checker.py` - `maker_checker agent` run from `patterns/maker_checker.json` (plan a555dcfe step 16): the `cap` variant, the text variables, the registration, the five factories, the seed, the refusals, the executable row.
 - `test_pattern_evaluator_optimizer.py` - `evaluator_optimizer agent` run from `patterns/evaluator_optimizer.json` (plan a555dcfe step 18): the static file, the registration, the three factories, the seed, the refusals, the executable row.
-- `test_pattern_reflexion.py` - `reflexion agent` run from `patterns/reflexion.json` (plan a555dcfe step 10): the registration order, the three library factories, the optional `evaluation_fn`, the seed copy.
+- `test_pattern_reflexion.py` - `reflexion agent` run from `patterns/reflexion.json` (plan a555dcfe step 10): the registration order, the three library factories, the seed copy.
+- `test_builtin_pin.py` - the built-in executables a default registry serves (ids, contract, requires, capabilities, template identity, launchable rows), pinned in `fixtures/executables/builtin_pin.json` (plan 156336e1 step 3.1).
 - `test_pattern_preview.py`, `test_agent_preview_golden.py` - the preview FSM of a pattern (`PatternExecutable.preview_definition()`) and the parent goldens of the drawn graphs, the old launch classes and the visualize bytes (plan 659c07c3); `agent_preview_cells.py` writes the golden and is not collected.
 - `test_adapt.py` - adapt agent, its FSM, JSON-envelope leak fix, assess/decompose fallback edges, `output_schema` and lifecycle handlers, `operator` as a run output, subtask execution.
 - `test_auto_memory.py` - `augment_task_with_memories`, `remember_interaction`, `auto_memory agent` recall and remember.
@@ -89,7 +90,7 @@ To see what happened inside a run, several files watch the run through `watch(ag
 - `test_removed_timeout_keyword.py` - the removed `timeout_s` spelling raises on `ToolDefinition` (any unknown keyword does), `PythonToolDefinition` and `@tool`, and a tool file still using it lands in `PythonToolLoadReport.errors`.
 - `test_react.py` - react agent creation, HITL gating, concurrent runs, single-use approval, the ReAct family's shared run skeleton.
 - `test_reasoning_react.py` - reasoning_react agent export, `reason` tool (its input, a caller's own `reason`, failures).
-- `test_reflexion.py` - reflexion agent, its FSM, models, conclude needs evidence, every budget ends, a user `evaluation_fn` is called.
+- `test_reflexion.py` - reflexion agent, its FSM, models, conclude needs evidence, every budget ends.
 - `test_remote.py` - `AgentServer` API key and input size limit, `RemoteAgentTool` auth header (skipped as a module without fastapi or httpx).
 - `test_remote_agent.py` - `AgentServer` and `RemoteAgentTool` imports without the extras, `/invoke` timeout (per-test skips).
 - `test_rewoo.py` - rewoo agent, its FSM, `#E1` evidence substitution, plan execution.

@@ -40,8 +40,6 @@ class TestTheHandArmRunsEveryTaskOffline:
         )
         assert row["status"] == "ok", row
         assert row["per_key"] == dict.fromkeys(task.gold, True)
-        assert row["source"] == "library"
-        assert row["child_states"]
 
     def test_a_branch_task_that_asked_the_other_branch_is_graded_wrong(self):
         task = next(t for t in TASKS if t.id == "b1")

@@ -303,11 +303,13 @@ class TestOneShotBuild:
         from tests.test_fsm_llm_meta.conftest import workflow_reply
 
         reply = workflow_reply(("a", "reasoning.analytical", "input"), name="Flow")
-        with_flag = cli(ScriptedMetaLLM(intents=["workflow"], builds=[reply]))
-        code, out, _ = with_flag("--request", "r", "--json", "--allow-roles")
+        with_flag = cli(ScriptedMetaLLM(builds=[reply]))
+        code, out, _ = with_flag(
+            "--request", "r", "--type", "workflow", "--json", "--allow-roles"
+        )
         assert code == 0
-        plain = cli(ScriptedMetaLLM(intents=["workflow"], builds=[reply]))
-        _, out_plain, _ = plain("--request", "r", "--json")
+        plain = cli(ScriptedMetaLLM(builds=[reply]))
+        _, out_plain, _ = plain("--request", "r", "--type", "workflow", "--json")
         assert json.loads(out)["artifact"] == json.loads(out_plain)["artifact"]
 
 

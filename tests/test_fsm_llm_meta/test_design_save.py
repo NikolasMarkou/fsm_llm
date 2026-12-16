@@ -72,14 +72,14 @@ def _built(
         "workflow": workflow_reply(("a", "reasoning.analytical", "input")),
         "agent": agent_reply(),
     }[kind]
-    llm = CountingLLM(intents=[kind], builds=[first, *builds])
+    llm = CountingLLM(builds=[first, *builds])
     session = DesignSession(
         llm,
         config=MetaBuilderConfig(model="m", max_repair_rounds=0),
         library_dir=root,
         **kw,
     )
-    session.start("a bot")
+    session.start("a bot", artifact_type=kind)
     assert session.send("build it").kind is ReplyKind.BUILD
     return session, llm
 
@@ -146,7 +146,7 @@ class TestSaveIntoALibrary:
         assert adapter_label(_read(tmp_path, "executables", "planner")) == "pattern"
 
     def test_the_library_s_warnings_are_listed_at_most_three(self, tmp_path):
-        llm = CountingLLM(intents=["fsm"], builds=[_hollow()])
+        llm = CountingLLM(builds=[_hollow()])
         session = DesignSession(
             llm,
             config=MetaBuilderConfig(model="m", max_repair_rounds=0),
@@ -229,7 +229,6 @@ class TestNothingIsWrittenBeforeSave:
         _put(library, "executables", "wf", "wf")
         before = {p: p.read_bytes() for p in library.rglob("*") if p.is_file()}
         llm = CountingLLM(
-            intents=["fsm"],
             builds=[
                 _clean(),
                 _ops(say("one")),
@@ -310,7 +309,6 @@ class TestTheOverwriteRule:
     def test_a_loaded_name_can_be_replaced_and_is_the_default(self, tmp_path):
         _put(tmp_path, "fsms", "pizza")
         llm = CountingLLM(
-            intents=["fsm"],
             builds=[
                 _ops(
                     {
@@ -528,7 +526,7 @@ class TestRefusals:
         assert reply.text == "There is no draft yet: finish the build first."
 
     def test_no_library_and_no_port(self):
-        llm = CountingLLM(intents=["fsm"], builds=[_clean()])
+        llm = CountingLLM(builds=[_clean()])
         session = DesignSession(
             llm, config=MetaBuilderConfig(model="m", max_repair_rounds=0)
         )
@@ -539,7 +537,7 @@ class TestRefusals:
         assert reply.text.startswith("There is no library to save into")
 
     def test_an_invalid_first_build_has_nothing_to_save(self, tmp_path):
-        llm = CountingLLM(intents=["fsm"], builds=[_bad()])
+        llm = CountingLLM(builds=[_bad()])
         session = DesignSession(
             llm,
             config=MetaBuilderConfig(model="m", max_repair_rounds=0),
@@ -664,7 +662,6 @@ class TestThePortContract:
     ):
         # a workflow that names an executable the build was not offered is refused at save
         llm = CountingLLM(
-            intents=["workflow"],
             builds=[workflow_reply(("a", "reasoning.analytical", "input"))],
         )
         session = DesignSession(
@@ -673,7 +670,7 @@ class TestThePortContract:
             library_dir=tmp_path,
             allow_executables=["reasoning.analytical"],
         )
-        session.start("x")
+        session.start("x", artifact_type="workflow")
         session.send("build it")
         assert session.save("narrow").kind is ReplyKind.COMMAND
 

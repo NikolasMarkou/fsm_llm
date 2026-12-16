@@ -1,10 +1,8 @@
 """The generic JSON patch applier of core (plan ace7a8c8, roadmap E1.2).
 
-``apply_json_patch`` is the engine of ``synthesis.apply_patch`` with no scope:
-the scope rule enters only through the optional ``check_path`` hook. These rows
-call it with no scope, and pin what a generic caller can rely on: the hook, the
-order of refusals, the code set, and that core imports nothing of synthesis.
-``tests/test_fsm_llm_synthesis/test_patch.py`` is the scoped oracle and stays as is.
+``apply_json_patch`` edits a document from untrusted ops. These rows pin what a generic
+caller can rely on: the order of refusals, the code set, and that core imports nothing of
+synthesis.
 """
 
 from __future__ import annotations
@@ -29,7 +27,7 @@ from fsm_llm.core.definitions import (
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
 
-#: Every code core raises: the eleven of the engine and ``out-of-scope`` of the hook.
+#: Every code core raises.
 CORE_CODES = frozenset(
     {
         "too-many-ops",
@@ -41,7 +39,6 @@ CORE_CODES = frozenset(
         "op-not-allowed",
         "bad-pointer",
         "bad-index",
-        "out-of-scope",
         "no-target",
         "test-failed",
     }
@@ -52,10 +49,8 @@ def _doc() -> dict[str, Any]:
     return {"a": {"b": [1, 2, 3], "c": "x"}, "k/e": 1, "m~n": 2}
 
 
-def _apply(doc, ops, *, max_ops=50, max_chars=10_000, check_path=None):
-    return apply_json_patch(
-        doc, ops, max_ops=max_ops, max_chars=max_chars, check_path=check_path
-    )
+def _apply(doc, ops, *, max_ops=50, max_chars=10_000):
+    return apply_json_patch(doc, ops, max_ops=max_ops, max_chars=max_chars)
 
 
 def _refusal(doc, ops, **kwargs) -> JsonPatchError:
@@ -115,44 +110,6 @@ class TestGenericCall:
             MAX_POINTER_TOKEN_CHARS,
             MAX_INDEX_DIGITS,
         ) == (16, 12, 100, 9)
-
-
-class TestCheckPathHook:
-    def test_a_false_return_refuses_the_whole_patch_at_that_op(self):
-        doc = _doc()
-        ops = [
-            {"op": "replace", "path": "/a/c", "value": "y"},
-            {"op": "replace", "path": "/a/c", "value": "z"},
-            {"op": "remove", "path": "/k~1e"},
-        ]
-        seen: list[list[str]] = []
-
-        def only_under_a(tokens: list[str]) -> bool:
-            seen.append(tokens)
-            return tokens[0] == "a"
-
-        err = _refusal(doc, ops, check_path=only_under_a)
-        assert (err.code, err.op) == ("out-of-scope", 2)
-        assert seen == [["a", "c"], ["a", "c"], ["k/e"]]  # unescaped tokens, in order
-
-    def test_a_true_return_for_every_path_changes_nothing(self):
-        ops = [{"op": "replace", "path": "/a/c", "value": "y"}]
-        assert _apply(_doc(), ops, check_path=lambda _t: True) == _apply(_doc(), ops)
-
-    def test_a_malformed_pointer_outranks_the_hook_of_the_same_op(self):
-        def never(_t: list[str]) -> bool:
-            raise AssertionError("the hook sees only a well-formed pointer")
-
-        err = _refusal(_doc(), [{"op": "remove", "path": "a/b"}], check_path=never)
-        assert (err.code, err.op) == ("bad-pointer", 0)
-
-    def test_a_hook_refusal_is_reported_before_any_target_is_looked_up(self):
-        ops = [
-            {"op": "remove", "path": "/a/c/zz"},
-            {"op": "remove", "path": "/k~1e"},
-        ]
-        err = _refusal(_doc(), ops, check_path=lambda t: t[0] == "a")
-        assert (err.code, err.op) == ("out-of-scope", 1)  # no-target of op 0 is later
 
 
 class TestRefusalOrder:
@@ -221,19 +178,9 @@ class TestCodes:
             ({"l": [1]}, [{"op": "remove", "path": "/l/01"}], {}),
             ({}, [{"op": "remove", "path": "/x"}], {}),
             ({"x": 1}, [{"op": "test", "path": "/x", "value": 2}], {}),
-            (
-                {"x": 1},
-                [{"op": "remove", "path": "/x"}],
-                {"check_path": lambda _t: False},
-            ),
         ]
         seen = {_refusal(doc, ops, **kw).code for doc, ops, kw in cases}
         assert seen == CORE_CODES
-
-    def test_the_synthesis_code_set_is_the_core_set_plus_bad_scope(self):
-        from fsm_llm.synthesis.constants import PATCH_CODES
-
-        assert set(PATCH_CODES) == CORE_CODES | {"bad-scope"}
 
     def test_the_error_is_an_fsm_error_with_a_code_and_an_op_and_no_patch_text(self):
         err = _refusal({}, [{"op": "remove", "path": "/secret-token"}])
@@ -274,11 +221,3 @@ class TestPlacement:
         assert "logger" not in (_SRC / "core" / "definitions" / "patch.py").read_text(
             encoding="utf-8"
         )
-
-    def test_synthesis_reads_the_depth_limit_from_core(self):
-        from fsm_llm.core.definitions import patch as core_patch
-        from fsm_llm.synthesis import constants as synthesis_constants
-
-        assert synthesis_constants.MAX_PATCH_DEPTH is core_patch.MAX_PATCH_DEPTH
-        for name in ("PATCH_OPS", "MAX_POINTER_TOKENS", "MAX_INDEX_DIGITS"):
-            assert not hasattr(synthesis_constants, name)  # one home, no second copy

@@ -14,7 +14,7 @@ import pytest
 
 from fsm_llm import Classifier, HierarchicalClassifier, ModelNotConfiguredError
 from fsm_llm.agents import Agent, ToolRegistry, create_agent, tool
-from fsm_llm.agents.meta_builders import AgentArtifactBuilder
+from fsm_llm.agents.meta_builders.executables import assemble_agent
 from fsm_llm.constants import ENV_LLM_MODEL
 from fsm_llm.core.definitions import (
     ClassificationSchema,
@@ -132,12 +132,10 @@ class TestMetaDocumentsNameNoModel:
         doc = compile_agent("A", "d", "plan_execute", "go {{request}}", {})
         assert "model" not in str(doc)
 
-    def test_the_builder_needs_no_model_to_validate(self, unset):
-        builder = AgentArtifactBuilder().set_overview("A", "d")
-        assert (
-            builder.validate_complete()
-        )  # a name, a pattern, a task text: no model line
-        assert not any("model" in e.lower() for e in builder.validate_complete())
+    def test_the_profile_needs_no_model_to_validate(self, unset):
+        _, draft = assemble_agent("A", "d", "", "", {}, [], None)
+        assert draft.errors  # a pattern, a task text: no model line
+        assert not any("model" in e.lower() for e in draft.errors)
 
 
 class TestOtherEntryPoints:

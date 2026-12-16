@@ -19,7 +19,12 @@ from fsm_llm.agents.constants import META_NOTES
 from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
 from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
-from fsm_llm.agents.meta_builders.executables import default_registry
+from fsm_llm.agents.meta_builders.executables import (
+    agent_bases,
+    assemble_agent,
+    bases_lookup,
+    default_registry,
+)
 from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.core.executable_library import list_executables, load_executable_doc
 from fsm_llm.core.fsm_library import LibraryError, load_fsm
@@ -28,7 +33,7 @@ from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_meta.conftest import (
     ScriptedMetaLLM,
     agent_reply,
-    new_agent_builder,
+    meta_registry,
     workflow_reply,
 )
 
@@ -244,10 +249,13 @@ class TestRequestAndJson:
         assert (code, out) == (1, "")
         assert "the request is empty" in err and llm.requests == []
 
-    def test_the_type_is_fixed_by_the_flag(self, cli):
-        llm = ScriptedMetaLLM(intents=["agent"], builds=[_fsm()])
-        code, out, _ = cli(llm)("--request", "r", "--type", "fsm", "--json")
+    def test_the_type_is_the_flags_and_fsm_without_it(self, cli):
+        llm = ScriptedMetaLLM(builds=[_fsm()])
+        code, out, _ = cli(llm)("--request", "a research agent", "--json")
         assert code == 0 and json.loads(out)["artifact_type"] == "fsm"
+        llm = ScriptedMetaLLM(builds=[_WORKFLOW])
+        code, out, _ = cli(llm)("--request", "r", "--type", "workflow", "--json")
+        assert code == 0 and json.loads(out)["artifact_type"] == "workflow"
 
     def test_the_repair_rounds_flag_reaches_the_build_loop(self, cli):
         llm = ScriptedMetaLLM(builds=[_BAD_FSM, _fsm()])
@@ -451,9 +459,16 @@ class TestHonestLabels:
     def test_the_review_text_makes_no_approval_offer_and_labels_the_agent(self):
         from fsm_llm.agents.meta_prompts import build_review_presentation
 
-        builder = new_agent_builder().set_overview("A", "d").set_base("plan_execute")
-        builder.set_task("Plan: {{request}}")
-        text = build_review_presentation(builder, ArtifactType.AGENT)
+        _, draft = assemble_agent(
+            "A",
+            "d",
+            "plan_execute",
+            "Plan: {{request}}",
+            {},
+            agent_bases(meta_registry()),
+            bases_lookup(meta_registry()),
+        )
+        text = build_review_presentation(draft, ArtifactType.AGENT)
         assert "approve" not in text.lower()
         assert META_NOTES["agent"] in text
         assert "start a new build" in text
@@ -573,16 +588,14 @@ class TestLibrarySave:
         assert code == 0 and json.loads(out)["saved_to"].endswith("researcher.json")
         assert len(calls) == 1
 
-    def test_a_classified_workflow_without_type_is_saved_after_the_build(
+    def test_a_build_with_no_type_is_an_fsm_saved_to_the_fsm_folder(
         self, cli, tmp_path
     ):
-        code, out, _ = cli(ScriptedMetaLLM(intents=["workflow"], builds=[_WORKFLOW]))(
+        code, out, _ = cli(ScriptedMetaLLM(builds=[_fsm()]))(
             "--request", "r", "--library", str(tmp_path), "--name", "w", "--json"
         )
         report = json.loads(out)
-        assert code == 0 and Path(report["saved_to"]).as_posix().endswith(
-            "executables/w.json"
-        )
+        assert code == 0 and Path(report["saved_to"]).as_posix().endswith("fsms/w.json")
 
     def test_an_existing_executable_is_refused_before_the_first_call_and_overwrite_replaces(
         self, cli, tmp_path

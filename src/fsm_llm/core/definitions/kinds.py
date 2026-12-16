@@ -75,6 +75,15 @@ class ContextScope(BaseModel):
     )
 
 
+#: The framework names no result, `set`, `clear` or model-written key may use: the one set the
+#: loader (``is_public_result_key``) and the model-origin gates (V7, G5) share.
+RESERVED_KEY_NAMES = (
+    frozenset(RESERVED_CONTEXT_KEYS)
+    | RESERVED_PUBLIC_CONTEXT_KEYS
+    | {CONTEXT_KEY_AGENT_TRACE}
+)
+
+
 def is_public_result_key(key: str) -> bool:
     """Whether ``key`` is a non-blank, public, non-reserved, non-``agent_trace`` name.
 
@@ -82,11 +91,7 @@ def is_public_result_key(key: str) -> bool:
     ``set`` and ``clear`` keys of a state; ``visits`` is reserved (the visit counter).
     """
     return bool(
-        key.strip()
-        and not has_internal_prefix(key)
-        and key not in RESERVED_CONTEXT_KEYS
-        and key not in RESERVED_PUBLIC_CONTEXT_KEYS
-        and key != CONTEXT_KEY_AGENT_TRACE
+        key.strip() and not has_internal_prefix(key) and key not in RESERVED_KEY_NAMES
     )
 
 

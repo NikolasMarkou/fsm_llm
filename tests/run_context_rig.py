@@ -460,7 +460,9 @@ def agent_section(work_dir: Path) -> dict[str, Any]:
         "prompt_chain_ok": _agent_case(
             work_dir,
             "prompt_chain_ok",
-            lambda m, log: Agent("prompt_chain", chain=pr._chain(), **kw(m, log)),
+            lambda m, log: Agent(
+                "prompt_chain", chain=pr._chain(), tools=pr._gates(), **kw(m, log)
+            ),
         ),
         "parallel_react_ok": _agent_case(
             work_dir,

@@ -3,14 +3,12 @@
 Before the design session the builder ended at its first build, so the pages said so: a finished build
 "cannot take another message", the command is "one shot: it has no refine", a durable session is "a later
 step", a progress channel "does not exist yet", an unbuilt command is a 400. Each sentence became false
-as its feature landed. These rows hold three things, reading plain text and the code constants only (no
+as its feature landed. These rows hold two things, reading plain text and the code constants only (no
 model, no network, no import of the app):
 
 - the stale sentences are gone from the docs, the page, the READMEs and the docstrings that carried them
   (a row per sentence, each named by what it claimed, so a sentence that comes back fails by name);
-- every slash command of the chat and every command of the monitor route is documented;
-- the measured rate of the model's own ideas is quoted as the code constants state it, with the note that
-  it is the 27b only.
+- every slash command of the chat and every command of the monitor route is documented.
 
 Each stale-sentence row fails on a tree that still has the sentence (the commit before the one that
 removed it).
@@ -263,23 +261,7 @@ def test_every_design_route_is_in_the_api_page(subtests) -> None:
             )
 
 
-# ------------------------------------------------------------------ the measured rate
-
-
-def test_the_rate_of_the_models_ideas_is_quoted_as_the_code_states_it() -> None:
-    from fsm_llm.agents.meta_design import ideas
-
-    quoted = f"{ideas.MEASURED_USEFUL} of {ideas.MEASURED_TOTAL}"
-    assert (
-        quoted == "7 of 15"
-    )  # the probe's count; a new reading is a new decision, not an edit
-    for rel in ("docs/cli.md", "docs/api_reference.md"):
-        text = _text(rel)
-        assert quoted in text, rel
-        assert "27b" in text, rel
-    cli = _text("docs/cli.md")
-    assert f"{ideas.MEASURED_NEUTRAL} neutral" in cli
-    assert f"{ideas.MEASURED_WRONG} wrong" in cli
+# ------------------------------------------------------------------ the measured model
 
 
 def test_the_cli_page_says_the_chat_was_measured_on_one_model_only() -> None:
@@ -356,8 +338,6 @@ def test_the_carry_and_the_list_cap_are_the_numbers_of_the_code() -> None:
 def test_the_cli_page_names_the_part_a_behaviours() -> None:
     cli = _text("docs/cli.md")
     for sentence in (
-        "that do not fit are skipped and counted",
-        "`/try auto` followed by anything but one number is a usage line",
         "is refused with no model call, because a bound says nothing about a defect",
         "ignores a spacing-only difference of a condition text",
         "takes a change that adds none",
@@ -399,13 +379,6 @@ def test_the_stylesheet_has_one_token_set_as_the_docs_say() -> None:
     css = _code("src/fsm_llm/monitor/static/style.css")
     assert "prefers-color-scheme" not in css and "data-theme" not in css
     assert "the stylesheet has one token set" in _text("docs/api_reference.md")
-
-
-def test_the_rate_sentence_states_the_strict_reading_too() -> None:
-    cli = _text("docs/cli.md")
-    assert "4 of 15 useful (27 percent)" in cli
-    assert "4 of 15 useful" in _text("docs/api_reference.md")
-    assert "4 of 15 useful" in _text("src/fsm_llm/agents/meta_design/README.md")
 
 
 def test_the_page_texts_say_what_the_page_does() -> None:

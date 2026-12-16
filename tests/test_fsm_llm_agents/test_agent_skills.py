@@ -16,7 +16,6 @@ from fsm_llm.agents import __all__ as agents_all
 from fsm_llm.agents import okf as agents_okf
 from fsm_llm.agents.agent_skills import SKILL_TOOL_DESCRIPTIONS, SKILL_TOOL_PARAMETERS
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.fsm_definitions import build_native_fc_fsm
 from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
 from fsm_llm.agents.okf import _budget
 from fsm_llm.agents.plan_execute_steps import StepTools
@@ -42,6 +41,7 @@ from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolAnnotations, ToolCall
 from fsm_llm.tools.constants import Defaults as ToolDefaults
 from tests.agent_reads import tool_calls
+from tests.pattern_fsms import build_native_fc_fsm
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents.agent_preview_cells import captured_fsm
 

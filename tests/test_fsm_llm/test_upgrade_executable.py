@@ -14,7 +14,6 @@ from typing import Any
 import pytest
 
 from fsm_llm.agents import Agent
-from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions.executable import ENVELOPE_1X_REFUSAL
 from fsm_llm.core.verify import executable as loader
@@ -331,9 +330,9 @@ class TestACopyOfAShippedPatternUnderANewId:
         self, tmp_path, capsys
     ):
         document = copy.deepcopy(
-            _SHIPPED_1X["src/fsm_llm/agents/patterns/evaluator_optimizer.json"]
+            _SHIPPED_1X["src/fsm_llm/agents/patterns/self_consistency.json"]
         )
-        document["body"]["run"]["agent_type"] = "evaluator_optimizer"
+        document["body"]["run"]["agent_type"] = "self_consistency"
         document["id"] = document["name"] = "my_judge"
         path = tmp_path / "my_judge.json"
         _write(path, document)
@@ -342,9 +341,6 @@ class TestACopyOfAShippedPatternUnderANewId:
         envelope = load_directory_registry(tmp_path, [], prog="prog").get("my_judge")
         result = Agent(
             envelope.envelope,
-            evaluation_fn=lambda *a: EvaluationResult(
-                passed=True, score=1.0, feedback=""
-            ),
             llm_interface=ScriptedModel(),
             model="mock-model",
         ).run("Say something")

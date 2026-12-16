@@ -21,10 +21,10 @@ Run:
 import os
 import sys
 
-from fsm_llm.agents import Agent, EvaluationResult
+from fsm_llm.agents import Agent, EvaluationResult, ToolRegistry
 
 
-def evaluate_haiku(output: str, context: dict) -> EvaluationResult:
+def evaluate_haiku(output: str, task: str) -> EvaluationResult:
     """
     Evaluate whether the output is a valid haiku.
 
@@ -47,7 +47,7 @@ def evaluate_haiku(output: str, context: dict) -> EvaluationResult:
         feedback_parts.append("Lines should be short and poetic, not prose.")
 
     # Check it mentions the topic
-    task = context.get("task", "").lower()
+    task = task.lower()
     topic_words = [w for w in task.split() if len(w) > 3]
     output_lower = output.lower()
     topic_present = any(w in output_lower for w in topic_words)
@@ -93,7 +93,9 @@ def main() -> None:
         model=model,
         max_iterations=8,
         temperature=0.7,
-        evaluation_fn=evaluate_haiku,
+        tools=ToolRegistry().register_function(
+            evaluate_haiku, name="evaluator", description="Judge the haiku."
+        ),
         max_refinements=3,
     )
 

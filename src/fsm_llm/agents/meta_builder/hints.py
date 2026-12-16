@@ -1,9 +1,8 @@
 """Keyword hints of the meta-builder agent: pure functions of one message (``HintsMixin``).
 
 Word-boundary matching over a normalized message: whether it asks for the build
-(``_is_build_trigger``), may change the artifact type (``_is_type_switch``) and which type a
-keyword names (``_detect_type_fallback``, used when the type classification gives no type).
-``_turn_hints`` bundles them into the driver-written context of one turn.
+(``_is_build_trigger``). ``_turn_hints`` bundles it into the driver-written context of one
+turn. The artifact type is the caller's (``start(artifact_type=)``) and no keyword changes it.
 """
 
 from __future__ import annotations
@@ -17,9 +16,7 @@ from fsm_llm.agents.constants import (
     META_BUILD_NEGATIONS,
     META_BUILD_PHRASES,
     META_BUILD_TRIGGERS,
-    META_SWITCH_WORDS,
 )
-from fsm_llm.agents.definitions import ArtifactType
 
 from .names import _K
 from .surface import _MetaBuilderSurface
@@ -37,16 +34,14 @@ def _normalize_message(
     return " ".join(text.translate(table).split()).lower()
 
 
-def _words_pattern(words: Iterable[str], *, plural: bool = False) -> re.Pattern[str]:
+def _words_pattern(words: Iterable[str]) -> re.Pattern[str]:
     """A pattern matching any of ``words`` as whole words (longest first)."""
     alternatives = "|".join(
         re.escape(w) for w in sorted(set(words), key=len, reverse=True)
     )
-    suffix = "s?" if plural else ""
-    return re.compile(rf"(?<!\w)(?:{alternatives}){suffix}(?!\w)")
+    return re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)")
 
 
-_SWITCH_PATTERN = _words_pattern(META_SWITCH_WORDS)
 _BUILD_PHRASE_PATTERN = _words_pattern(META_BUILD_PHRASES)
 # A negation that governs what follows it: only filler words between it and
 # the end of the text before the phrase; "why not" is not a negation.
@@ -57,60 +52,6 @@ _GOVERNING_NEGATION = re.compile(
 _CLAUSE_BREAK = re.compile(r"[.,;:!?\n]+")
 # Closing punctuation a whole-message trigger ignores: "Done." is "done".
 _TRAILING_PUNCTUATION = ".,;:!? "
-
-# The artifact type a keyword names, longest alias first so "finite state
-# machine" wins over "state machine" and "data pipeline" over "pipeline";
-# each alias matches whole words with an optional plural "s". Used when the
-# type classification gives no type (provider failure or no intent).
-_TYPE_ALIASES: dict[str, str] = dict(
-    sorted(
-        {
-            "finite state machine": "fsm",
-            "fsm": "fsm",
-            "state machine": "fsm",
-            "state_machine": "fsm",
-            "conversational": "fsm",
-            "conversation": "fsm",
-            "help desk": "fsm",
-            "onboarding": "fsm",
-            "interview": "fsm",
-            "chat bot": "fsm",
-            "helpdesk": "fsm",
-            "chatbot": "fsm",
-            "dialogue": "fsm",
-            "dialog": "fsm",
-            "survey": "fsm",
-            "quiz": "fsm",
-            "faq": "fsm",
-            "bot": "fsm",
-            "data pipeline": "workflow",
-            "processing": "workflow",
-            "workflow": "workflow",
-            "automation": "workflow",
-            "pipeline": "workflow",
-            "sequence": "workflow",
-            "process": "workflow",
-            "steps": "workflow",
-            "batch": "workflow",
-            "flow": "workflow",
-            "etl": "workflow",
-            "agentic": "agent",
-            "research": "agent",
-            "navigate": "agent",
-            "browse": "agent",
-            "search": "agent",
-            "react": "agent",
-            "agent": "agent",
-            "tools": "agent",
-            "tool": "agent",
-        }.items(),
-        key=lambda kv: -len(kv[0]),
-    )
-)
-_TYPE_ALIAS_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
-    (_words_pattern([alias], plural=True), type_str)
-    for alias, type_str in _TYPE_ALIASES.items()
-)
 
 
 class HintsMixin(_MetaBuilderSurface):
@@ -137,24 +78,6 @@ class HintsMixin(_MetaBuilderSurface):
                     return True
         return False
 
-    @staticmethod
-    def _is_type_switch(normalized: str) -> bool:
-        """True when the normalized message may change the type."""
-        return _SWITCH_PATTERN.search(normalized) is not None
-
-    @staticmethod
-    def _detect_type_fallback(text: str) -> ArtifactType:
-        """The artifact type named by a keyword alias in ``text``, else FSM.
-
-        Used when the type classification gives no type (provider failure or
-        no intent); see ``_TYPE_ALIASES``.
-        """
-        normalized = _normalize_message(text)
-        for pattern, type_str in _TYPE_ALIAS_PATTERNS:
-            if pattern.search(normalized):
-                return ArtifactType(type_str)
-        return ArtifactType.FSM
-
     def _turn_hints(
         self, message: str, requirements: list[str], *, build_requested: bool | None
     ) -> dict[str, Any]:
@@ -170,8 +93,6 @@ class HintsMixin(_MetaBuilderSurface):
             _K.REQUIREMENTS: requirements,
             _K.LATEST_REQUEST: message,
             _K.BUILD_REQUESTED: build_requested,
-            _K.TYPE_SWITCH: self._is_type_switch(normalized),
-            _K.KEYWORD_TYPE: self._detect_type_fallback(message).value,
             # Every user turn starts a build with no repair history (D-016 of plan 276ef57a).
             _K.REPAIR_HISTORY: [],
         }

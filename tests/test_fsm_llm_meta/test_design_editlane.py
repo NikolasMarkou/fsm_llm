@@ -845,7 +845,7 @@ class TestOutcomes:
         self, monkeypatch: pytest.MonkeyPatch
     ):
         size = len(_MODULE.spec_text(_spec()))
-        monkeypatch.setattr(MetaDefaults, "REFINE_ARTIFACT_CHARS", size + 10)
+        monkeypatch.setattr(MetaDefaults, "EDIT_ARTIFACT_CHARS", size + 10)
         edit, llm = lane(reply(REASON), reply(GREET))
         result = edit.edit(_spec(), "ask the reason")
         assert "characters; at most" in _text(llm.requests[1], 2)
@@ -862,7 +862,7 @@ class TestOutcomes:
     def test_a_spec_too_long_to_show_asks_the_model_nothing(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        monkeypatch.setattr(MetaDefaults, "REFINE_ARTIFACT_CHARS", 100)
+        monkeypatch.setattr(MetaDefaults, "EDIT_ARTIFACT_CHARS", 100)
         edit, llm = lane()
         result = edit.edit(_spec(), "greet")
         assert result.outcome is EditOutcome.REFUSED
@@ -962,10 +962,10 @@ class TestInputAndErrors:
         result.spec["states"][0]["description"] = "mutated"
         assert spec["states"][0]["description"] == "Ask the name"
 
-    def test_a_kind_other_than_fsm_is_a_programmer_error(self):
+    def test_a_kind_that_is_not_a_draft_kind_is_a_programmer_error(self):
         edit, llm = lane()
-        for kind in ("workflow", "agent", "", "FSM"):
-            with pytest.raises(ValueError, match=r"MetaBuilderAgent\.refine"):
+        for kind in ("", "FSM", "pattern"):
+            with pytest.raises(ValueError, match="kind must be one of"):
                 edit.edit(_spec(), "x", kind=kind)
         assert llm.requests == []
 

@@ -33,7 +33,6 @@ from fsm_llm.core.codes import (
 from fsm_llm.core.definitions import CompletionResponse
 from fsm_llm.core.definitions import fsm as definitions
 from fsm_llm.synthesis import constants as synth_constants
-from fsm_llm.synthesis import tools as synth_tools
 
 _ENUMS = [
     Status,
@@ -148,21 +147,21 @@ class TestMembers:
 
     def test_needs_user_input_is_outside_the_pinned_reasons(self):
         # `needs_user_input` is stamped by the dwell rule of the run loops on a run
-        # that stood still, and `synthesis.tools` replies it from the `Reason` member:
-        # its private mirror `_NEEDS_USER_INPUT` went with `_stall_watch` when the
-        # stall rule moved into the engine (plan 9ee64bbc step 4). It is not in the
-        # pinned REASONS tuple (a bench manifest pins that file). If a later change
+        # that stood still (its private mirror `_NEEDS_USER_INPUT` went with
+        # `_stall_watch` when the stall rule moved into the engine, plan 9ee64bbc
+        # step 4). It is not in the pinned REASONS tuple (a bench manifest pins that file). If a later change
         # adds it there, this assertion is the notice to reconcile.
         assert Reason.NEEDS_USER_INPUT.value == "needs_user_input"
         assert Reason.from_string("needs_user_input") is Reason.NEEDS_USER_INPUT
         assert "needs_user_input" not in synth_constants.REASONS
-        tree = ast.parse(Path(synth_tools.__file__).read_text(encoding="utf-8"))
+        package = Path(synth_constants.__file__).parent
         spelled = [
-            node.lineno
-            for node in ast.walk(tree)
+            (path.name, node.lineno)
+            for path in package.glob("*.py")
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
             if isinstance(node, ast.Constant) and node.value == "needs_user_input"
         ]
-        assert spelled == []  # one spelling: the tools read the member, no mirror
+        assert spelled == []  # one spelling: the package holds no mirror of the member
 
     def test_completion_kind_members_and_values(self):
         assert [m.name for m in CompletionKind] == ["CALLS", "FINAL", "MALFORMED"]

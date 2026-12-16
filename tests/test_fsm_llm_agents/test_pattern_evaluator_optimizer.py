@@ -1,9 +1,9 @@
 """The file-backed ``evaluator_optimizer`` (plan a555dcfe step 18, D-029; plan 791517ca step 6).
 
 ``evaluator_optimizer agent`` is thin on ``Agent``: the machine is the graph template
-``patterns/evaluator_optimizer.json`` and it binds no handler. The host's ``evaluation_fn`` is a
-REQUIRED callable of the file that a graph run offers as ONE tool (``pattern_callables``), applied
-by the ``call`` state ``evaluate`` and by nothing else. ``TestTheModelCannotReachTheEvaluator`` pins
+``patterns/evaluator_optimizer.json`` and it binds no handler. The host's evaluator is a
+tool of the agent's registry that the option ``evaluator`` names (``agents.host_tools``): a graph run
+offers it, alone, as ONE tool, applied by the ``call`` state ``evaluate`` and by nothing else. ``TestTheModelCannotReachTheEvaluator`` pins
 that (S1 of the plan), ``TestWhatTheEvaluatorIsHanded`` what leaves the run, and
 ``TestTheRulesOfTheGraph`` the rules the removed handlers held, on real runs. Census rows: D1 (the
 pattern has no HITL path: ``tools=`` and ``hitl=`` are refused at construction), D4 (the seed is per
@@ -20,8 +20,7 @@ from typing import Any
 import pytest
 from pydantic import Field
 
-from fsm_llm.agents import Agent, ToolRegistry
-from fsm_llm.agents import pattern_callables as wrapper
+from fsm_llm.agents import Agent, ToolRegistry, host_tools
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import EvaluationResult
@@ -31,9 +30,10 @@ from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.kinds.call_records import MAX_RETURN_VALUE_CHARS
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run, tool_calls
+from tests.host_tools_support import EVALUATOR, evaluator_tools, with_evaluator
 from tests.wave2_frozen import WaveModel
 
-TOOL = wrapper.EVALUATION_TOOL
+TOOL = EVALUATOR
 
 
 def _pass(output: str, context: dict[str, Any]) -> EvaluationResult:
@@ -58,7 +58,7 @@ class _Judge:
         if verdict == "raise":
             raise RuntimeError("the verifier broke")
         if verdict == "bad":
-            return {"passed": True}
+            return "passed"
         return EvaluationResult(
             passed=verdict == "pass", score=0.5, feedback=f"feedback-{n}"
         )
@@ -79,7 +79,7 @@ def _model(output: Any = lambda n: f"gen-{n}", **answers: Any) -> WaveModel:
 def _agent(**kw: Any) -> Agent:
     return Agent(
         "evaluator_optimizer",
-        evaluation_fn=kw.pop("evaluation_fn", _pass),
+        **with_evaluator(kw.pop("evaluation_fn", _pass)),
         **kw.pop("config", runs._config()),
         llm_interface=kw.pop("llm", runs.ScriptedModel()),
         **kw,
@@ -98,7 +98,7 @@ def _run(
     model = model or _model()
     agent = Agent(
         "evaluator_optimizer",
-        evaluation_fn=judge,
+        **with_evaluator(judge),
         model="mock-model",
         max_iterations=max_iterations,
         llm_interface=model,
@@ -118,13 +118,14 @@ class TestEvaluatorOptimizerIsAPatternAgent:
             with subtests.test(bad=bad):
                 with pytest.raises(Exception, match="max_refinements"):
                     Agent(
-                        "evaluator_optimizer", evaluation_fn=_pass, max_refinements=bad
+                        "evaluator_optimizer",
+                        **with_evaluator(_pass),
+                        max_refinements=bad,
                     )
 
-    @pytest.mark.parametrize("name", ["tools", "hitl"])
-    def test_tools_and_hitl_are_refused_the_pattern_has_no_hitl_path(self, name):
+    def test_hitl_is_refused_the_pattern_has_no_hitl_path(self):
         with pytest.raises(TypeError, match="Agent does not accept"):
-            Agent("evaluator_optimizer", evaluation_fn=_pass, **{name: runs._hitl()})
+            Agent("evaluator_optimizer", **with_evaluator(_pass), hitl=runs._hitl())
 
     def test_the_file_defaults_are_the_defaults_of_the_package(self):
         options = pf.load_envelope("evaluator_optimizer").body.options
@@ -140,6 +141,96 @@ class TestEvaluatorOptimizerIsAPatternAgent:
         assert calls["evaluate"]["target"] == TOOL and "choose" not in calls["evaluate"]
         assert list(calls["evaluate"]["inputs"]) == ["output", "task"]
         assert "call_result" not in states["output"]["context_scope"]["read_keys"]
+
+
+class TestTheEvaluatorIsANamedTool:
+    """Plan 156336e1 step 5: the evaluator is a tool of the agent's registry that an option names."""
+
+    def test_the_removed_evaluation_fn_keyword_is_refused_by_name(self):
+        with pytest.raises(
+            AgentError, match=r"takes no evaluation_fn.*evaluator='NAME'"
+        ):
+            Agent(
+                "evaluator_optimizer",
+                evaluation_fn=_pass,
+                llm_interface=runs.ScriptedModel(),
+            )
+
+    def test_the_option_names_the_tool_and_only_that_tool_is_reachable(self):
+        registry = evaluator_tools(_pass, name="judge")
+        registry.register_function(lambda: "x", name="other", description="Other")
+        agent = Agent(
+            "evaluator_optimizer",
+            tools=registry,
+            evaluator="judge",
+            llm_interface=runs.ScriptedModel(),
+        )
+
+        run_registry = graph_api_kwargs(agent)["tools"]
+
+        assert [t.name for t in run_registry.list_tools()] == ["judge"]
+        assert (
+            fsm_for_run(agent, "t", None)["states"]["evaluate"]["call"]["target"]
+            == "judge"
+        )
+
+    def test_a_dict_of_the_declared_fields_is_a_verdict(self):
+        result, _ = _run(lambda output, context: {"passed": True, "feedback": "fine"})
+
+        assert result.success and result.outputs[ContextKeys.EVALUATION_RESULT] == {
+            "passed": True,
+            "score": 0.0,
+            "feedback": "fine",
+            "criteria_met": [],
+        }
+
+    @pytest.mark.parametrize("tools", [None, ToolRegistry()], ids=["none", "empty"])
+    def test_a_registry_that_lacks_the_named_tool_is_refused_at_construction(
+        self, tools
+    ):
+        with pytest.raises(AgentError, match=r"applies the tools \['evaluator'\]"):
+            Agent("evaluator_optimizer", tools, llm_interface=runs.ScriptedModel())
+
+    @pytest.mark.parametrize("bad", ["", None, 3, ["evaluator"]])
+    def test_an_evaluator_option_that_is_no_tool_name_is_refused(self, bad):
+        with pytest.raises(Exception, match="evaluator"):
+            Agent(
+                "evaluator_optimizer",
+                **with_evaluator(_pass),
+                evaluator=bad,
+                llm_interface=runs.ScriptedModel(),
+            )
+
+    def test_the_timeout_of_the_tool_itself_bounds_it_and_a_timeout_is_a_failed_verdict(
+        self, stuck
+    ):
+        agent = Agent(
+            "evaluator_optimizer",
+            tools=evaluator_tools(stuck, timeout_seconds=0.1),
+            model="mock-model",
+            max_refinements=1,
+            llm_interface=_model(),
+        )
+
+        result = agent.run("Find the thing")
+
+        assert not result.success and result.detail["stop_reason"] == "forced_pass"
+        entries = result.outputs[ContextKeys.AGENT_TRACE]
+        assert [(e["passed"], e["score"]) for e in entries] == [(False, 0.0)] * 2
+
+    def test_the_tool_of_the_host_keeps_its_own_timeout_over_the_handler_timeout(self):
+        registry = evaluator_tools(_pass, timeout_seconds=7.0)
+        agent = Agent(
+            "evaluator_optimizer",
+            tools=registry,
+            handler_timeout=1.0,
+            llm_interface=runs.ScriptedModel(),
+        )
+
+        assert graph_api_kwargs(agent)["tools"].get(TOOL).timeout_seconds == 7.0
+        assert (
+            registry.get(TOOL).timeout_seconds == 7.0
+        )  # the host's own copy is untouched
 
 
 class TestTheModelCannotReachTheEvaluator:
@@ -176,13 +267,13 @@ class TestTheModelCannotReachTheEvaluator:
         assert len(judge.calls) == 2 and tool_calls(result) == []
         assert result.outputs[ContextKeys.REFINEMENT_COUNT] == 1
 
-    def test_the_registry_of_the_wrapper_is_its_own_and_new_for_every_api(self):
+    def test_the_registry_of_the_run_is_its_own_and_new_for_every_api(self):
         agent = _agent()
 
         first = graph_api_kwargs(agent)["tools"]
         second = graph_api_kwargs(agent)["tools"]
 
-        assert first is not second and agent.tools is None
+        assert first is not second and first is not agent.tools
         assert [t.name for t in first.list_tools()] == [TOOL]
         assert first.get(TOOL).requires_approval is False
         assert set(graph_api_kwargs(agent)) == {"tools"}  # no approver is ever given
@@ -220,7 +311,9 @@ class TestTheModelCannotReachTheEvaluator:
         )
 
         with pytest.raises(AgentError, match="model picks a tool"):
-            wrapper.check_wrapped(with_tools, {})
+            host_tools.check_host_tools(
+                with_tools, {"evaluator": TOOL}, evaluator_tools(_pass)
+            )
 
 
 class TestWhatTheEvaluatorIsHanded:
@@ -306,7 +399,9 @@ class TestWhatTheEvaluatorIsHanded:
     def test_a_key_that_may_not_be_passed_is_refused_at_construction(self, bad):
         with pytest.raises(AgentError, match="evaluation_context_keys"):
             Agent(
-                "evaluator_optimizer", evaluation_fn=_pass, evaluation_context_keys=bad
+                "evaluator_optimizer",
+                **with_evaluator(_pass),
+                evaluation_context_keys=bad,
             )
 
     def test_a_refused_name_given_by_id_is_refused_too(self):
@@ -314,7 +409,7 @@ class TestWhatTheEvaluatorIsHanded:
             Agent(
                 pf.load_envelope("evaluator_optimizer"),
                 options={"evaluation_context_keys": ["api_key"]},
-                **{TOOL: _pass},
+                **with_evaluator(_pass),
             )
 
     def test_a_huge_verdict_is_cut_and_stays_the_verdict_it_was(self):
@@ -332,7 +427,7 @@ class TestWhatTheEvaluatorIsHanded:
         assert result.success and value["passed"] is True
         size = len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
         assert size <= MAX_RETURN_VALUE_CHARS
-        assert value["feedback"].endswith("[cut]")
+        assert value["feedback"] == '"\\' * (len(value["feedback"]) // 2)
 
 
 def _returns(call: Callable[[], Any], seconds: float = 20.0) -> Any:
@@ -400,14 +495,37 @@ class TestTheVerdictIsBounded:
     @pytest.mark.parametrize(
         "fields",
         [
+            {"feedback": "x" * 20_000},
+            {"feedback": '"\\' * 20_000},
+            {"criteria_met": ["c" * 20_000]},
+            {"criteria_met": ["c" * 100] * 500},
+            {"criteria_met": [""] * 200_000},
+        ],
+        ids=[
+            "long",
+            "escaped",
+            "one-huge-criterion",
+            "many-criteria",
+            "empty-criteria",
+        ],
+    )
+    def test_a_huge_verdict_is_cut_and_stays_the_verdict_it_was(self, fields):
+        value = _returns(lambda: host_tools._verdict({"passed": True, **fields}))
+
+        assert set(value) == _DECLARED and value["passed"] is True
+        assert _size(value) <= MAX_RETURN_VALUE_CHARS
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
             {"feedback": {"log": "x" * 20_000}},
             {"feedback": ["x" * 100] * 1_000},
             {"feedback": 10**6_000},
             {"criteria_met": {str(n): "x" * 100 for n in range(1_000)}},
             {"criteria_met": "x" * 20_000},
-            {"criteria_met": ["c" * 20_000]},
-            {"criteria_met": [""] * 200_000},
             {"criteria_met": [10**6_000, {"a": "x" * 20_000}]},
+            {"passed": "yes"},
+            {"passed": 1},
         ],
         ids=[
             "dict",
@@ -415,43 +533,45 @@ class TestTheVerdictIsBounded:
             "huge-int",
             "criteria-dict",
             "criteria-str",
-            "one-huge-criterion",
-            "many-criteria",
             "criteria-not-text",
+            "passed-text",
+            "passed-int",
         ],
     )
-    def test_a_huge_or_non_text_value_is_cut(self, fields):
-        value = _returns(
-            lambda: wrapper._bounded_verdict(_Loose(passed=True, **fields))
-        )
+    def test_a_value_of_the_wrong_type_is_a_failed_verdict(self, fields):
+        value = _returns(lambda: host_tools._verdict({"passed": True, **fields}))
 
-        assert set(value) == _DECLARED and value["passed"] is True
+        assert set(value) == _DECLARED and value["passed"] is False
+        assert value["feedback"].startswith("Evaluation error: ")
         assert _size(value) <= MAX_RETURN_VALUE_CHARS
-        assert isinstance(value["feedback"], str)
-        assert all(isinstance(entry, str) for entry in value["criteria_met"])
 
     def test_a_score_that_is_no_finite_number_is_zero(self, subtests):
         for score in [float("nan"), float("inf"), float("-inf"), 10**400, "high", None]:
             with subtests.test(score=score):
-                value = wrapper._bounded_verdict(_Loose(passed=False, score=score))
+                value = host_tools._verdict(_Loose(passed=False, score=score))
 
                 assert value["score"] == 0.0 and _size(value) <= MAX_RETURN_VALUE_CHARS
 
-    def test_only_true_is_a_pass(self):
-        verdict = EvaluationResult(passed=False)
-        verdict.passed = "no"  # type: ignore[assignment]
+    @pytest.mark.parametrize("returned", [True, "passed", None, [1], 3])
+    def test_a_return_that_is_no_mapping_is_a_failed_verdict(self, returned):
+        value = host_tools._verdict(returned)
 
-        assert wrapper._bounded_verdict(verdict)["passed"] is False
+        assert value["passed"] is False and value["score"] == 0.0
 
     def test_what_cannot_be_cut_to_size_is_the_pass_and_the_score(self, monkeypatch):
-        monkeypatch.setattr(wrapper, "MAX_RETURN_VALUE_CHARS", 10)
+        monkeypatch.setattr(host_tools, "MAX_RETURN_VALUE_CHARS", 10)
         verdict = EvaluationResult(
             passed=True, score=0.5, feedback="f" * 100, criteria_met=["c"] * 100
         )
 
-        value = _returns(lambda: wrapper._bounded_verdict(verdict))
+        value = _returns(lambda: host_tools._verdict(verdict))
 
-        assert value == {"passed": True, "score": 0.5}
+        assert value == {
+            "passed": True,
+            "score": 0.5,
+            "feedback": "",
+            "criteria_met": [],
+        }
 
 
 @pytest.fixture
@@ -507,7 +627,7 @@ class TestDuplicateExtraKeysGivenById:
             **runs._config(),
             options={"evaluation_context_keys": ["audience", "audience"]},
             llm_interface=runs.ScriptedModel(),
-            **{TOOL: judge},
+            **with_evaluator(judge),
         ).run("the task", {"audience": "kids"})
 
         assert result.success
@@ -579,23 +699,10 @@ class TestTheRulesOfTheGraph:
         entry = result.outputs[ContextKeys.AGENT_TRACE][-1]
         assert entry["passed"] is False and entry["score"] == 0.0
         assert entry["feedback"].startswith("Evaluation error: ")
-        assert result.outputs["call_result"]["status"] == "ok"
-
-    def test_a_call_that_fails_in_the_engine_takes_the_failure_edge(self, monkeypatch):
-        def broken(*args: Any) -> Any:
-            raise RuntimeError("not a verdict at all")
-
-        monkeypatch.setattr(wrapper, "run_evaluation_fn", broken)
-
-        result, _ = _run(_pass, max_refinements=1)
-        context = result.outputs
-
-        assert result.detail["stop_reason"] == "forced_pass" and not result.success
-        assert context["call_result"]["status"] == "failed"
-        assert context[ContextKeys.EVALUATION_RESULT]["passed"] is False
-        assert context[ContextKeys.REFINEMENT_FEEDBACK] == (
-            "Evaluation error: the evaluation did not complete (unexpected_error)"
-        )
+        # a raise is a call the engine ends failed; a return that is no verdict is a failed verdict of an ok call
+        expected = "failed" if verdict == "raise" else "ok"
+        assert result.outputs["call_result"]["status"] == expected
+        assert result.outputs[ContextKeys.EVALUATION_RESULT]["passed"] is False
 
     def test_a_refinement_that_produced_nothing_judges_the_old_output_again(self):
         judge = _Judge("fail", "pass")
@@ -618,11 +725,11 @@ class TestTheEvaluatorOptimizerExecutableIsTheFile:
         registry.load_sources()
         return registry.get("evaluator_optimizer")
 
-    def test_the_row_keeps_its_id_and_requires_the_evaluator(self):
+    def test_the_row_keeps_its_id_and_requires_the_tools_that_hold_the_evaluator(self):
         executable = self._exe()
 
         assert executable.template_identity
-        assert list(executable.requires.callables) == [TOOL]
+        assert list(executable.requires.callables) == ["tools"]
         assert executable.requires.tools == "none"
         assert set(executable.optional_callables) == set()
         assert executable.impl == "fsm_llm.agents.agent.Agent"

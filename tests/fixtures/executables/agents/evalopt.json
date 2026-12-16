@@ -94,7 +94,7 @@
         }
       },
       "call": {
-        "target": "evaluation_fn",
+        "target": "evaluator",
         "inputs": {
           "output": {
             "var": [

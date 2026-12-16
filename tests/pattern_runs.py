@@ -82,6 +82,7 @@ from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import hash_embed
 from fsm_llm.tools import ToolRegistry
 from tests.agent_reads import spied, tool_calls
+from tests.host_tools_support import gate_name, gate_tools, with_evaluator
 from tests.test_fsm_llm.kind_corpus import _frozen_today
 
 _TS = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?")
@@ -254,6 +255,11 @@ def _config(model: str = "mock-model", max_iterations: int = 5) -> dict[str, Any
     return {"max_iterations": max_iterations, "model": model}
 
 
+def _gates() -> ToolRegistry:
+    """The registry that holds the gate of ``_chain()``: it passes."""
+    return gate_tools(**{gate_name(0): lambda ctx: True})
+
+
 def _chain(gated: bool = True) -> list[ChainStep]:
     return [
         ChainStep(
@@ -261,7 +267,7 @@ def _chain(gated: bool = True) -> list[ChainStep]:
             name="a",
             extraction_instructions="extract a",
             response_instructions="respond a",
-            validation_fn=(lambda ctx: True) if gated else None,
+            gate=gate_name(0) if gated else None,
         ),
         ChainStep(
             step_id="b",
@@ -721,9 +727,11 @@ def agent_cases() -> dict[str, Case]:
             )
         ),
         "evaluator_optimizer": Case(
-            lambda m: Agent("evaluator_optimizer", evaluation_fn=_passing, **_kw(m))
+            lambda m: Agent("evaluator_optimizer", **with_evaluator(_passing), **_kw(m))
         ),
-        "prompt_chain": Case(lambda m: Agent("prompt_chain", chain=_chain(), **_kw(m))),
+        "prompt_chain": Case(
+            lambda m: Agent("prompt_chain", chain=_chain(), tools=_gates(), **_kw(m))
+        ),
         "prompt_chain_ungated": Case(
             lambda m: Agent("prompt_chain", chain=_chain(gated=False), **_kw(m))
         ),

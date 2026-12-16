@@ -1,5 +1,5 @@
 """Pure helpers of a synthesize run, shared by the executor and the agent tools: the result
-record, the reason codes, the round strings and the refusal a stored procedure meets
+record, the reason codes and the refusal a stored procedure meets
 before it may run.
 
 Interface contract: ``_result(status, reason, procedure)`` returns the wire dict
@@ -11,7 +11,7 @@ a result.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from typing import Any
 
 from fsm_llm.core.definitions import FSMDefinition, LLMResponseError
@@ -39,10 +39,6 @@ _ALLOWED_LIFECYCLES = {
 }
 
 
-def _no_errors() -> int:
-    return 0
-
-
 def _result(
     status: str, reason: str | None = None, procedure: Procedure | None = None
 ) -> dict[str, Any]:
@@ -67,18 +63,6 @@ def reason_of(error: Exception) -> str:
     ):
         return REASON_PROVIDER_ERROR
     return REASON_COMPILE_FAILED
-
-
-def _round_codes(error: BaseException | None) -> str | None:
-    """The failure codes of each compile round of a ``SynthesisError`` (codes
-    comma-joined, rounds semicolon-joined, cut at 200 characters), else ``None``."""
-    if not isinstance(error, SynthesisError):
-        return None
-    return _round_string(error.details.get("rounds") or ())
-
-
-def _round_string(rounds: Sequence[Sequence[Any]]) -> str:
-    return ";".join(",".join(map(str, codes)) for codes in rounds)[:200]
 
 
 def runnable_reason(

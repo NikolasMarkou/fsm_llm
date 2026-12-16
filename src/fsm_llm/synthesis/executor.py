@@ -8,16 +8,8 @@ when it ends. Register with ``API(executors={"synthesize": SynthesizeExecutor(sy
 
 Interface contract:
 
-- ``SynthesizeExecutor(synthesizer, *, trace_sink=None)``: ``synthesizer`` obtains the
-  procedures; ``kind`` is ``"synthesize"``; ``trace_sink(event, fields)`` is an optional
-  plain callable (``TypeError`` if not callable).
-- Trace events, the wire ``TraceRecorder`` reads: ``obtained``, ``pushed``, ``stepped``,
-  ``aborted``, ``popped``, ``failed``. Scalars only, never a value, user text or reply.
-  Every event has ``conv``, the conversation id of the frame that holds the synthesize
-  state. ``step`` is the engine's count of the child's turns (0 at the push and at a
-  refusal) for a run that started on a message-free step and ``None`` for one that started
-  on a user message (``RunTrace.mode``); ``stepped`` always carries the count. A sink that
-  raises is swallowed with one WARNING naming the event.
+- ``SynthesizeExecutor(synthesizer)``: ``synthesizer`` obtains the procedures; ``kind`` is
+  ``"synthesize"``.
 - Pass 1 runs ON ARRIVAL (``after_transition``/``aafter_transition``, so the user's next
   message goes to the child) and for a turn that begins in the state
   (``extract``/``aextract``); a record that already belongs to the state is left alone.
@@ -31,12 +23,10 @@ Interface contract:
   ``procedure_id`` (a lookup key only: the executor's bounded table, else the library) and
   judges it AGAIN against the state's own ``inputs``, ``return_keys`` and
   ``min_lifecycle``. ``arefusal`` returns the final record of a refusal settle decided
-  (depth, a refused push, a greeting outage). ``on_pushed`` emits ``pushed`` and notes the
-  child. ``on_child_turn`` and ``aplan_pop`` emit ``stepped``. ``aplan_pop`` reads the
-  outcome BEFORE the pop, emits ``aborted`` for a child that did not end and returns the
-  one merge (the final record, and the return keys only when the run is ok).
-  ``on_ended`` counts the run in the library (never for an outage on a run that is not
-  ok) and emits ``popped``.
+  (depth, a refused push, a greeting outage). ``on_pushed`` notes the child. ``aplan_pop``
+  reads the outcome BEFORE the pop and returns the one merge (the final record, and the
+  return keys only when the run is ok). ``on_ended`` counts the run in the library (never
+  for an outage on a run that is not ok).
 - The host drives the parent: the engine runs no parent turn after a pop and starts no
   Pass 1 for a child whose INITIAL state is a synthesize state. A host that wants the run
   to continue after the same ``converse`` calls ``advance``; ``run_until_terminal`` needs
@@ -52,7 +42,7 @@ from __future__ import annotations
 import copy
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -102,12 +92,10 @@ from .constants import (
     STATUS_OK,
 )
 from .exceptions import LibraryError, SynthesisError
-from .executor_trace import TraceEmitters
 from .library import stored_goal
 from .policy import needs_approval
 from .procedures import (
     _result,
-    _round_codes,
     reason_of,
     runnable_reason,
 )
@@ -123,12 +111,9 @@ _MAX_TRACKED = 4096
 
 @dataclass
 class _Run:
-    """One child this executor has pushed: what the pop and the trace need."""
+    """One child this executor has pushed: what the pop and the count need."""
 
     procedure: Procedure
-    config: SynthesizeConfig
-    converse: bool
-    traced: int = 0
     ok: bool = False
     outage: bool = False
 
@@ -152,7 +137,7 @@ def _bounded(table: dict[Any, Any], key: Any, value: Any, cap: int) -> None:
 # `BaseException` in Pass 1 (a cancel or an interrupt during `obtain` writes no record and counts
 # no run; a cancel also rolls the turn back whole) and do NOT import `engine.api`, `engine.turn` or the manager.
 # Everything the executor needs of the stack arrives as a plain value (`engine/kinds/requests`).
-class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
+class SynthesizeExecutor(AsyncExecutor):
     """The synthesize kind: Pass 1 obtains and requests, settle pushes and pops (see the module
     docstring for the contract)."""
 
@@ -164,25 +149,14 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
     serves_requests = True
     watches_outage = True
 
-    def __init__(
-        self,
-        synthesizer: FSMSynthesizer,
-        *,
-        trace_sink: Callable[[str, dict[str, Any]], None] | None = None,
-    ) -> None:
-        if trace_sink is not None and not callable(trace_sink):
-            raise TypeError("trace_sink must be callable")
+    def __init__(self, synthesizer: FSMSynthesizer) -> None:
         self.synthesizer = synthesizer
-        self._sink = trace_sink
         self._lock = (
             threading.Lock()
         )  # a leaf: never held across an await or a call out
         self._known: OrderedDict[str, Procedure] = OrderedDict()
         self._runs: dict[str, _Run] = {}  # child conversation id -> run
         self._depths: dict[str, int] = {}  # conversation id -> synthesis depth
-        self._by_message: dict[
-            tuple[str, str], bool
-        ] = {}  # (frame, state) -> user message
         self._planned: dict[
             tuple[str, str], Procedure
         ] = {}  # (frame, state) -> to push
@@ -251,9 +225,7 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
         data = instance.context.data
         policy = self.synthesizer.policy
         procedure: Procedure | None = None
-        error: BaseException | None = None
         reason: str | None = None
-        converse = user_message is not None
         try:
             if self._depth_of(conversation_id) >= policy.max_synthesis_depth:
                 reason = REASON_DEPTH_REFUSED
@@ -270,34 +242,19 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
                         min_lifecycle=config.min_lifecycle,
                     )
                 except (SynthesisError, ValueError) as e:
-                    reason, error = reason_of(e), e
+                    reason = reason_of(e)
                 else:
-                    self._emit_obtained(conversation_id, procedure)
                     reason = self._unrunnable(procedure, config)
                     if reason is None:
                         host = pipeline.fsm_resolver(instance.fsm_id)
                         self._remember(procedure)
-                        with self._lock:
-                            _bounded(
-                                self._by_message,
-                                (conversation_id, state.id),
-                                converse,
-                                _MAX_TRACKED,
-                            )
                         return self._request(state, config, procedure, host, data)
         except Exception as e:  # fail closed: the result must never stay `running`
             logger.warning(f"synthesis ended on an unexpected {type(e).__name__}")
-            reason, error = REASON_UNEXPECTED_ERROR, e
+            reason = REASON_UNEXPECTED_ERROR
         assert reason is not None
         return record_response(
-            config.result_key,
-            self._refusal(
-                conversation_id,
-                reason,
-                procedure,
-                error,
-                step=None if converse else 0,
-            ),
+            config.result_key, _result(STATUS_FAILED, reason, procedure)
         )
 
     def _request(
@@ -330,27 +287,6 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
             reason=None,
         )
         return response
-
-    def _refusal(
-        self,
-        conversation_id: str,
-        reason: str,
-        procedure: Procedure | None,
-        error: BaseException | None,
-        *,
-        step: int | None,
-    ) -> dict[str, Any]:
-        """The final ``failed`` record (the wire shape) and its ``failed`` event."""
-        self._emit(
-            "failed",
-            conversation_id,
-            reason=reason,
-            step=step,
-            digest=procedure.digest if procedure else None,
-            error=type(error).__name__ if error else None,
-            rounds=_round_codes(error),
-        )
-        return _result(STATUS_FAILED, reason, procedure)
 
     # --- the procedure the record names -----------------------------------------
 
@@ -451,7 +387,6 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
         reason: str | None = (
             REASON_PUSH_FAILED  # a record that names nothing this can push
         )
-        error: BaseException | None = None
         try:
             if procedure is not None:
                 reason = (
@@ -481,15 +416,15 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
                     )
         except Exception as e:  # fail closed
             logger.warning(f"synthesis ended on an unexpected {type(e).__name__}")
-            reason, error = REASON_UNEXPECTED_ERROR, e
+            reason = REASON_UNEXPECTED_ERROR
         assert reason is not None
-        return self._refusal(ctx.parent_id, reason, procedure, error, step=0)
+        return _result(STATUS_FAILED, reason, procedure)
 
     async def arefusal(self, ctx: PushContext, reason: Reason) -> Mapping[str, Any]:
         with self._lock:
             procedure = self._planned.pop((ctx.parent_id, ctx.state.id), None)
         code = reason.value if reason.value in REASONS else REASON_PUSH_FAILED
-        return self._refusal(ctx.parent_id, code, procedure, None, step=0)
+        return _result(STATUS_FAILED, code, procedure)
 
     async def on_pushed(
         self,
@@ -499,31 +434,16 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
         state: State,
         record: Mapping[str, Any],
     ) -> None:
-        config = state.synthesize
         with self._lock:
             procedure = self._planned.pop((parent_id, state.id), None)
-            converse = self._by_message.pop((parent_id, state.id), False)
-            if procedure is None or config is None:
+            if procedure is None or state.synthesize is None:
                 return
-            _bounded(
-                self._runs, child_id, _Run(procedure, config, converse), _MAX_TRACKED
-            )
+            _bounded(self._runs, child_id, _Run(procedure), _MAX_TRACKED)
             _bounded(
                 self._depths, child_id, self._depths.get(parent_id, 0) + 1, _MAX_TRACKED
             )
-        self._emit(
-            "pushed",
-            parent_id,
-            digest=procedure.digest,
-            step=None if converse else 0,
-        )
 
     # --- settle: the child's turns and its end -----------------------------------------
-
-    async def on_child_turn(self, ctx: PopContext) -> None:
-        run = self._runs.get(ctx.child.conversation_id)
-        if run is not None:
-            self._trace_steps(ctx.parent_id, run, ctx.child)
 
     async def aplan_pop(self, ctx: PopContext) -> Mapping[str, Any] | None:
         config = ctx.state.synthesize
@@ -534,26 +454,17 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
         if run is None:
             # a run this executor cannot prove after a restart: nothing merges and no run counts
             return {config.result_key: _result(STATUS_FAILED, REASON_PUSH_FAILED, None)}
-        self._trace_steps(ctx.parent_id, run, child)
         # DECISION plan-2026-11-10T194139-2cefeb61/D-044
         # Read the outcome BEFORE the child is popped and the result written: afterwards the
         # top frame is the parent, and its state says nothing of the child's edges. (The rule
         # travelled here from the deleted runner, plan baa37f40 step 22, D-041.)
-        if not child.ended:
-            self._emit(
-                "aborted",
-                ctx.parent_id,
-                digest=run.procedure.digest,
-                step=None if run.converse else child.steps,
-                **self._view(run, child, outcome=True),
-            )
         aborted = not child.ended or child.state_id == ABORT_STATE_ID
         ok = not aborted and not any(
             is_missing(child.data, key) for key in config.return_keys
         )
         # DECISION plan-2026-11-10T194139-2cefeb61/D-061
         # Core swallows an extraction error, so an outage looks like a stuck child; a run whose
-        # interface errored is `provider_error`, which `diagnose` never patches. Do NOT call it
+        # interface errored is `provider_error`, never a procedure fault. Do NOT call it
         # `budget_spent`, and do NOT let an ok run (a retried call) become a fault.
         outage = child.errors > 0
         status = STATUS_OK if ok else STATUS_ABORTED if aborted else STATUS_FAILED
@@ -586,7 +497,7 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
         pushed = self._with_persona(procedure.definition, ctx.definition.persona)
         if fsm_id_of(pushed) != ctx.child.fsm_id:
             return None
-        run = _Run(procedure, config, converse=False)
+        run = _Run(procedure)
         with self._lock:
             _bounded(self._runs, ctx.child.conversation_id, run, _MAX_TRACKED)
         return run
@@ -620,11 +531,3 @@ class SynthesizeExecutor(TraceEmitters, AsyncExecutor):
                 )
             except SynthesisError:  # the run happened; a library fault must not undo it
                 logger.warning(f"could not count the run of {procedure.digest[:12]}")
-        self._emit(
-            "popped",
-            parent_id,
-            digest=procedure.digest,
-            status=record.get("status"),
-            reason=record.get("reason"),
-            step=None if run.converse else run.traced,
-        )

@@ -38,6 +38,8 @@ from contextlib import contextmanager
 from typing import Any
 from unittest import mock
 
+from tests.host_tools_support import evaluator_tools
+
 #: old ``_AGENT_CLASSES`` name -> executable id (the 7 types of the old launch table)
 OLD_TYPES = {
     "ReactAgent": "react",
@@ -152,16 +154,16 @@ def _has_file(pattern: str) -> bool:
 
 
 def takes_tools(pattern: str) -> bool:
-    """Whether ``create_agent(pattern, tools)`` hands the tools on: the file claims some or reads them in
-    a private step (``OPTIONAL_TOOLS``); ``reasoning_react`` always; never ``meta_builder``."""
+    """Whether ``create_agent(pattern, tools)`` hands the tools on (``pattern_inputs.takes_tools``);
+    ``reasoning_react`` always; never ``meta_builder``."""
     from fsm_llm.agents.pattern_files import load_envelope
-    from fsm_llm.agents.pattern_inputs import OPTIONAL_TOOLS
+    from fsm_llm.agents.pattern_inputs import takes_tools as file_takes_tools
 
     if pattern == "reasoning_react":
         return True
     if pattern == "meta_builder":
         return False
-    return load_envelope(pattern).requires.tools != "none" or pattern in OPTIONAL_TOOLS
+    return file_takes_tools(load_envelope(pattern))
 
 
 def real_agent(pattern: str, llm: Any) -> Any:
@@ -170,10 +172,6 @@ def real_agent(pattern: str, llm: Any) -> Any:
     from fsm_llm.agents.definitions import ChainStep, EvaluationResult
 
     kwargs: dict[str, Any] = {"max_iterations": 4, "llm_interface": llm}
-    if pattern == "evaluator_optimizer":
-        kwargs["evaluation_fn"] = lambda _o, _c: EvaluationResult(
-            passed=True, score=1.0, feedback="ok"
-        )
     if pattern == "maker_checker":
         kwargs["maker_instructions"] = "Write a memo."
         kwargs["checker_instructions"] = "Check the memo."
@@ -188,6 +186,10 @@ def real_agent(pattern: str, llm: Any) -> Any:
             for i in range(2)
         ]
     tools = stub_registry() if takes_tools(pattern) else None
+    if pattern == "evaluator_optimizer":
+        tools = evaluator_tools(
+            lambda _o, _c: EvaluationResult(passed=True, score=1.0, feedback="ok")
+        )
     return create_agent(pattern, tools, **kwargs)
 
 

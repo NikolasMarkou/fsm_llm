@@ -24,18 +24,8 @@ Interface contract
   - ``fix``: exactly one of ``numbers`` (a list of positive integers), ``all`` (true) or
     ``run`` (true: the last failed test run).
   - ``try``: ``messages`` (a list of texts) and ``inputs`` (a mapping of texts to texts),
-    both optional (their size limits are the run port's, a report of status ``refused``);
-    or ``auto`` (true) with an optional ``count`` (1 to ``AUTO_MAX``): the model writes
-    that many user scripts, each is played on an FSM draft, and one report holds a
-    ``scripts`` array and a summary computed by code. ``count`` without ``auto``,
-    ``auto`` with messages or inputs and a bad ``count`` are a 400; a workflow or agent
-    draft is a refused reply.
+    both optional (their size limits are the run port's, a report of status ``refused``).
   - ``adopt``: ``document`` (a JSON object).
-  - ``suggest_more``: none. One model call; ideas beyond the checker's list, in
-    ``design.ideas``, labelled the model's opinion.
-  - ``apply_idea``: ``number`` (an idea of ``design.ideas``: one change request).
-  - ``ask``: ``question`` (at most ``ASK_QUESTION_CHARS``; missing, empty or oversized is
-    a 400). One model call, an answer labelled the model's reading, never a change.
   - ``save``: ``name`` (at most ``MAX_LIBRARY_NAME_LENGTH`` characters, optional: the name
     this session saved under, else the loaded name) and ``allow_invalid`` (a boolean,
     default false). Writes the current draft to the library through
@@ -78,8 +68,6 @@ from fsm_llm.agents.meta_design import (
     LibrarySavePort,
     SaveResult,
 )
-from fsm_llm.agents.meta_design.ask import ask_refusal
-from fsm_llm.agents.meta_design.auto import AUTO_DEFAULT, count_refusal
 from fsm_llm.agents.meta_output import format_artifact_json
 
 from ..constants import MAX_LIBRARY_NAME_LENGTH
@@ -96,9 +84,6 @@ COMMANDS = (
     "fix",
     "try",
     "adopt",
-    "suggest_more",
-    "apply_idea",
-    "ask",
     "save",
     "save_session",
 )
@@ -208,28 +193,8 @@ def _parse_fix(args: Mapping[str, Any]) -> Call:
     return lambda session: session.fix(chosen)
 
 
-def _parse_try_auto(args: Mapping[str, Any]) -> Call:
-    if args.get("messages") is not None or args.get("inputs") is not None:
-        raise _bad("try auto takes no messages or inputs: the model writes the scripts")
-    count = args.get("count")
-    if count is None:
-        number = AUTO_DEFAULT
-    else:
-        refusal = count_refusal(count)
-        if refusal:
-            raise _bad(f"try auto: {refusal}")
-        number = int(count)
-    return lambda session: session.try_auto(number)
-
-
 def _parse_try(args: Mapping[str, Any]) -> Call:
-    _only("try", args, ("messages", "inputs", "auto", "count"))
-    if args.get("auto") not in (None, False):
-        if args["auto"] is not True:
-            raise _bad("try auto must be true")
-        return _parse_try_auto(args)
-    if args.get("count") is not None:
-        raise _bad("try count is read with auto (true) only")
+    _only("try", args, ("messages", "inputs"))
     messages = args.get("messages")
     inputs = args.get("inputs")
     if messages is not None and not (
@@ -252,25 +217,6 @@ def _parse_adopt(args: Mapping[str, Any]) -> Call:
     if not isinstance(document, dict):
         raise _bad("adopt needs a document (a JSON object)")
     return lambda session: session.adopt_document(document)
-
-
-def _parse_apply_idea(args: Mapping[str, Any]) -> Call:
-    _only("apply_idea", args, ("number",))
-    value = args.get("number")
-    if value is None or not _is_count(value):
-        raise _bad("apply_idea needs number (an idea number, a positive integer)")
-    number = int(value)
-    return lambda session: session.apply_idea(number)
-
-
-def _parse_ask(args: Mapping[str, Any]) -> Call:
-    _only("ask", args, ("question",))
-    question = args.get("question")
-    refusal = ask_refusal(question)
-    if refusal:
-        raise _bad(f"ask: {refusal}")
-    asked = str(question)
-    return lambda session: session.ask(asked)
 
 
 def _name_arg(command: str, args: Mapping[str, Any]) -> str | None:
@@ -307,8 +253,6 @@ _PARSERS: dict[str, Callable[[Mapping[str, Any]], Call]] = {
     "fix": _parse_fix,
     "try": _parse_try,
     "adopt": _parse_adopt,
-    "apply_idea": _parse_apply_idea,
-    "ask": _parse_ask,
     "save": _parse_save,
     "save_session": _parse_save_session,
 }
@@ -317,7 +261,6 @@ _PLAIN_CALLS: dict[str, Call] = {
     "check": lambda session: session.check(),
     "undo": lambda session: session.undo(),
     "redo": lambda session: session.redo(),
-    "suggest_more": lambda session: session.suggest_more(),
 }
 
 

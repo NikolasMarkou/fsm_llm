@@ -1,18 +1,20 @@
 """A configured ``Agent`` as a ``call`` target: its pattern runs as a frame of the caller's stack.
 
-Host code registers ``agent.as_executable(id)`` in the registry it gives ``API(targets=)``. A
+Host code registers ``agent.as_executable(id)`` (a ``PatternExecutable``, ``agents/executables.py``) in
+the registry it gives ``API(targets=)``. A
 ``call`` state naming the id pushes the pattern's FSM as a child frame with the agent's own
 private steps, host callables, approver, upkeep and verdict, so the call's status, reason and
 answer are those of ``agent.run(task)``. One builder serves both (``Agent._prepare_run``).
 
 Interface contract:
 
-- ``AgentExecutable(agent, id)`` (built by ``Agent.as_executable``): an executable of the label
-  ``pattern`` whose ``frame_program`` is what a ``call`` pushes; its ``run`` is refused
-  (``ExecutableError``), the agent itself is run with ``agent.run``. A call passes the
-  pattern's declared inputs and nothing else (no ``initial_context``). ``AgentError`` at construction for an agent a frame cannot carry
-  (``refuse_unframeable``). It names objects of this process: it is never saved, and a
-  restart, resume or fork with its frame open ends the call ``failed/run_lost``.
+- ``refuse_unframeable(agent)``: ``AgentError`` naming every setting of an agent a frame cannot
+  carry (``PatternExecutable(id, agent=agent)`` calls it at construction).
+- ``frame_program(agent)``: the ``FrameProgram`` a ``call`` pushes: ``preview()`` is the definition of a
+  run with an empty task and ``build(inputs, llm_interface=, approver=)`` one frame with the agent's own
+  private steps, callables, approver, upkeep and verdict. A call passes the pattern's declared inputs
+  and nothing else (no ``initial_context``). The program names objects of this process: it is never
+  saved, and a restart, resume or fork with its frame open ends the call ``failed/run_lost``.
 - A frame speaks on the root ``API``'s interface, so an agent built with another interface,
   and a root ``API`` with an approver that is not the agent's own, are refused at the push.
 """
@@ -28,15 +30,10 @@ from fsm_llm.agents.agent_context import TRANSIENT_KEYS
 from fsm_llm.agents.run_guards import RUN_DEADLINE, RUN_SEED, RUN_TASK
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import AgentError, FSMDefinition
-from fsm_llm.core.definitions.executable import Capability, Contract
-from fsm_llm.core.definitions.executable_instance import identity_of, render_inputs
-from fsm_llm.core.results import Identity, RunResult
-from fsm_llm.engine.context import RunContext
+from fsm_llm.core.definitions.executable_instance import render_inputs
+from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables.adapters import definition_digest
-from fsm_llm.engine.executables.code_backed import CodeBackedExecutable
-from fsm_llm.engine.executables.protocol import ExecutableError
 from fsm_llm.engine.kinds.frames import (
-    ANSWER_OUTPUT,
     FrameEnd,
     FrameRefusedError,
     FrameResult,
@@ -46,7 +43,7 @@ from fsm_llm.engine.kinds.frames import (
 if TYPE_CHECKING:
     from fsm_llm.agents.agent import Agent, PreparedRun
 
-__all__ = ["AgentExecutable"]
+__all__ = ["frame_program", "refuse_unframeable"]
 
 _TASK = "task"
 #: The settings of an agent that live on its run's ``API``: a frame runs on the caller's.
@@ -83,42 +80,6 @@ def frame_program(agent: Agent) -> _AgentProgram:
     """The ``FrameProgram`` of *agent* (``agent.as_executable`` and the built-in patterns that
     need nothing)."""
     return _AgentProgram(agent)
-
-
-class AgentExecutable(CodeBackedExecutable):
-    """One configured agent, served under *id*. See the module docstring."""
-
-    def __init__(self, agent: Agent, id: str) -> None:
-        refuse_unframeable(agent)
-        envelope = agent.envelope
-        document = identity_of(envelope).template_identity
-        super().__init__(
-            id=id,
-            kind="pattern",
-            impl=f"{type(self).__module__}.{type(self).__qualname__}:{document}",
-            contract=Contract(
-                inputs=list(envelope.contract.inputs or [_TASK]),
-                input_templates=dict(envelope.contract.input_templates),
-                outputs=[ANSWER_OUTPUT],
-            ),
-            capabilities=tuple(
-                c for c in envelope.capabilities if c is Capability.HITL
-            ),
-        )
-        self.frame_program = frame_program(agent)
-
-    async def execute(
-        self,
-        inputs: Mapping[str, Any],
-        objects: Mapping[str, Any],
-        context: RunContext,
-        identity: Identity,
-    ) -> RunResult:
-        """Refused: the agent's limits are the ones it was built with, so a run under a
-        caller's context would ignore that context."""
-        raise ExecutableError(
-            f"executable {self.id!r} is a target of a call state; run the agent itself"
-        )
 
 
 class _Prepared(NamedTuple):

@@ -100,8 +100,7 @@ from fsm_llm.engine.kinds.targets import (
 )
 from fsm_llm.llm.failures import reason_of_llm_error
 from fsm_llm.logging import logger
-from fsm_llm.runtime.signals import FrameSignals
-from fsm_llm.runtime.usage import watch_frame_signals, watch_provider_errors
+from fsm_llm.runtime.usage import watch_provider_errors
 
 from .frames import (
     before_turn,
@@ -149,8 +148,7 @@ class CallMarks:
     no second merge. ``pushed``: child frame id to the ``ResolvedTarget`` settle pushed, the
     source of the identities of the final record (never the public record). ``errors``: child
     frame id to the reader of the provider errors made since its push, taken only for an
-    executor with ``watches_outage``. ``signals``: child frame id to the reader of its event-log
-    signals since its push, taken beside ``errors`` and only with a log; read once, at its end.
+    executor with ``watches_outage``.
     ``wake``: root ids whose mark holder must look again before it lets go (a ``settle(wake=True)``
     found the root busy: a notice or a committed turn came while the mark was held).
     """
@@ -159,7 +157,6 @@ class CallMarks:
     ending: set[str] = field(default_factory=set)
     pushed: dict[str, ResolvedTarget] = field(default_factory=dict)
     errors: dict[str, Callable[[], int]] = field(default_factory=dict)
-    signals: dict[str, Callable[[], FrameSignals]] = field(default_factory=dict)
     wake: set[str] = field(default_factory=set)
 
     def forget(self, frame_ids: Iterable[str]) -> None:
@@ -169,7 +166,6 @@ class CallMarks:
             self.wake.discard(frame_id)
             self.pushed.pop(frame_id, None)
             self.errors.pop(frame_id, None)
-            self.signals.pop(frame_id, None)
 
 
 # DECISION plan-2026-11-23T122249-baa37f40/D-023
@@ -712,11 +708,6 @@ async def _push_plan(
         if reader is not None:
             with api._stack_lock:
                 api._call_marks.errors[child_id] = reader
-        # the signals of the child, from the same push (D-012 of plan c720601d)
-        if api._event_log is not None:
-            watch = watch_frame_signals(api._event_log, root_id, depth - 1)
-            with api._stack_lock:
-                api._call_marks.signals[child_id] = watch
     await executor.on_pushed(root_id, top.conversation_id, child_id, state, record)
     return True
 

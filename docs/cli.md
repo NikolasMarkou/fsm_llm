@@ -3,14 +3,14 @@
 > Covers FSM-LLM v0.15.0
 
 The distribution installs one console script per tool, all prefixed `fsm-llm`, and the reasoning
-engine and the synthesizer have one more entry each that is run as a module. Each section gives the entry point (the
+engine has one more entry that is run as a module. Each section gives the entry point (the
 `module:function` of `[project.scripts]` in `pyproject.toml`), what it is for and its usage.
 `--help` on any of them prints every option.
 
 ## Common rules
 
 **Model.** The model is never built in. The CLIs that call one (`fsm-llm`, `fsm-llm-eval`,
-`fsm-llm-meta`, `fsm-llm-run`, `python -m fsm_llm.reasoning`, `python -m fsm_llm.synthesis`) take `--model`
+`fsm-llm-meta`, `fsm-llm-run`, `python -m fsm_llm.reasoning`) take `--model`
 (`-m` on `fsm-llm` and the module CLIs), then the process environment variable `LLM_MODEL`, then the file named by
 `--env-file`. With none of the three they exit 1 with one message on stderr
 (`ModelNotConfiguredError`), `fsm-llm-eval` included. `fsm-llm-monitor` starts without a model
@@ -18,9 +18,9 @@ and answers a launch request that names none, with no `LLM_MODEL`, with HTTP 400
 that wants a default keeps `LLM_MODEL` in its own `.env` (gitignored; `make monitor` and
 `make eval-examples` pass `--env-file .env`), never in code.
 
-**`--env-file PATH`.** Importing `fsm_llm` reads no `.env` file. The seven model CLIs
-(`fsm-llm`, `fsm-llm-eval`, `fsm-llm-meta`, `fsm-llm-run`, `fsm-llm-monitor`, `python -m fsm_llm.reasoning`,
-`python -m fsm_llm.synthesis`) take one flag, `--env-file PATH`, that loads the file into the environment first. A variable the
+**`--env-file PATH`.** Importing `fsm_llm` reads no `.env` file. The six model CLIs
+(`fsm-llm`, `fsm-llm-eval`, `fsm-llm-meta`, `fsm-llm-run`, `fsm-llm-monitor`, `python -m fsm_llm.reasoning`)
+take one flag, `--env-file PATH`, that loads the file into the environment first. A variable the
 process already has wins; a blank one counts as unset; a missing, unreadable or non-UTF-8 file is one
 stderr line and exit 1 (the line names the path and the class of failure, never a byte of the file). The CLIs that call no model (`fsm-llm-validate`, `fsm-llm-visualize`, `fsm-llm-okf`,
 `fsm-llm-skills`) do not take it.
@@ -197,7 +197,8 @@ fsm-llm-meta --resume NAME --library DIR [--overwrite] [--model M] [--env-file P
 ```
 
 - `--request TEXT` builds once from the text with no prompts (`-` reads the text from stdin).
-  `--type` fixes the artifact type so the builder does not choose it (it needs `--request`).
+  `--type` is the artifact type (`fsm` when it is not given: nothing guesses it from the request or
+  switches it later; it needs `--request`).
 - `--json` prints exactly one JSON object on stdout and sends all prose to stderr:
   `artifact_type`, `is_valid`, `runnable`, `validation_errors`, `validation_warnings`,
   `artifact`, `saved_to`, `model`, `repair_rounds_used`, `note` and `strict` (`{enabled, failed}`).
@@ -300,7 +301,7 @@ reads like a session.
 
 Flags:
 
-- `--chat` starts a new draft; `--type` fixes the artifact type of the first build.
+- `--chat` starts a new draft; `--type` is the artifact type of the session (`fsm` when not given).
 - `--edit NAME` (needs `--library`) opens the saved FSM, workflow or agent `NAME` as version 1 with no
   model call. `--type` says which folder to read when the name exists in both. A missing name, a name
   the library refuses or a file it cannot read is one stderr line and exit 1, before the prompt and
@@ -325,15 +326,11 @@ version, no draft yet) says why in one plain line and changes nothing.
 | `/diff [A B]` | What changed between two versions (default: the version before the current one and the current one). It lists the states, edges, steps or options added, removed or changed. For an FSM it compares every top-level key but `states` and `initial_state` (a new `handler_only_keys` shows), and it ignores a spacing-only difference of a condition text and the `id` of a workflow or an agent. | no |
 | `/check` | The checker's verdict on the draft: errors, warnings and info, each with its fix wording. | no |
 | `/suggest` | The checker's findings as numbered suggestions. One is made after every new version too. | no |
-| `/suggest more` | Ideas the model has beyond the checker's list, labelled its opinion (see [Measured limits](#measured-limits-of-the-design-chat)). An idea changes nothing by itself. | one |
-| `/apply N` | Makes idea `N` of the last `/suggest more` ONE change request. | one |
-| `/ask QUESTION` | The model answers a question about the draft, under the label "The model's reading of the draft (not the checker's verdict, and not a change)". It adds no version and is never carried into a later change. The question is one line of at most 500 characters (a longer one is refused, not cut); the answer is cut at 180 words, 1500 characters or 12 lines and says so when it is. | one |
 | `/fix N [N...]` or `/fix all` | Sends the chosen suggestions to the builder as ONE change whose text code composes from the findings, then states the checker's result again. | one |
 | `/undo`, `/redo`, `/goto N` | Move through the versions (at most 20 are kept, the oldest drop first). Undo and redo make no model call and survive a restart when the session is kept. | no |
 | `/versions` | Lists the versions with the current one marked: the number, where it came from (`build`, `refine`, `fix`, `idea`, `load`, `adopt`), the change, valid or not. | no |
 | `/try MSG \| MSG ...` | Runs the draft. An FSM runs in process against the messages you give (at most 12 of 2000 characters, 120 seconds). A workflow or agent runs as `/try KEY=VALUE \| KEY=VALUE` in a child process of `fsm-llm-run` (240 seconds), against a temporary copy of the library: your library is read, never written. A draft with check errors is not run. The report shows the status, the states visited, the last reply and the data. | one session |
-| `/try auto [N]` | An FSM only: the model writes `N` short user scripts (default 3, at most 5, at most 6 turns each, one of the kinds normal, invalid answer, off topic, correction, missing info) and each is played on the draft. The summary is computed by code: how many scripts reached an ending, the states visited and the states no script reached. No model judges a script. It takes `N` plus one model sessions and 210 seconds in all. A script is played only on a share of at least 5 seconds of the time left; the scripts that do not fit are skipped and counted in the summary (`3 not run because the time budget was spent`). `/try auto` followed by anything but one number is a usage line, not a typed message. | `N` plus one |
-| `/fixrun` | One change that fixes what the last `/try` showed (a run that ended failed, error or timeout). The run text reaches the model only this way, as capped, defanged data; a text a simulated user wrote is never in it. A run that ended on the try's own time bound (`timeout`, or `failed` with `budget_spent`) is refused with no model call, because a bound says nothing about a defect of the draft. | one |
+| `/fixrun` | One change that fixes what the last `/try` showed (a run that ended failed, error or timeout). The run text reaches the model only this way, as capped, defanged data. A run that ended on the try's own time bound (`timeout`, or `failed` with `budget_spent`) is refused with no model call, because a bound says nothing about a defect of the draft. | one |
 | `/load NAME [KIND]` | Opens a saved artifact as version 1 and replaces the draft. | no |
 | `/list` | The saved FSMs, workflows and agents: kind, valid or not, editable or read-only. | no |
 | `/save [NAME]`, `/save! [NAME]` | Writes the draft to the library (see [Saving](#saving)). `/save!` saves a draft that still has check errors. | no |
@@ -352,8 +349,9 @@ holds only such edges answers "No change" and names them). Every other refusal s
 unknown state, an edge to a state that does not exist, an operation outside the list; an edge with a
 different condition for an existing pair is a new edge and is added. A repair round tells the model that nothing of its last list was kept and
 asks for the whole corrected list. A new edge the model gave no
-description gets the text `Go to <state>`. A workflow or agent change is a whole-spec rewrite
-(`MetaBuilderAgent.refine`). A change that comes out equal to the draft says "no change" and adds no
+description gets the text `Go to <state>`. A workflow or agent change is the same lane over its own list of operations
+(`set_info`, `set_steps` for a workflow, `set_agent` for an agent): each sets whole fields of the compact spec and
+leaves the others as they were. A change that comes out equal to the draft says "no change" and adds no
 version; a change that is refused, invalid, unreadable or met an outage leaves the draft as it was and
 says why. The reply of a refused or invalid FSM change lists every refusal line the lane kept (at most
 20, each cut at 300 characters), how many repair rounds ran and one next step (say the change again in
@@ -364,7 +362,7 @@ follow-up such as "yes, do that" still says what "that" is, also after a second 
 that one prompt only: the change after it, accepted or giving no change, uses them up, and they are never
 stored as a requirement of the new version. `/undo`, `/redo`, `/goto`, `/load`, `/resume` or a new draft
 forgets them, they are kept in memory only (a `/resume` does not bring them back), and a change that
-`/fix`, `/fixrun` or `/apply` composed neither reads nor changes them. A repair round that lists operations and
+`/fix` or `/fixrun` composed neither reads nor changes them. A repair round that lists operations and
 changes nothing (edges the draft already has, a state written again with the values it has, a change the assembly drops such as a trailing space or a repeated required key) does not end as "No change":
 the change is reported as not applied, with the original refusal lines and the edges named beside them. The same holds
 for the first reply of a change that follows a refused one: with words held, a list that changes nothing is reported as
@@ -406,8 +404,7 @@ A model call prints `(took N s)` after it when it took a second or more. When st
 chat also prints, on stderr, `Working on it (a model call can take a minute)...` and one line each time
 the stage of the call changes, for example `  ... Writing the change, 9 s in`. The stages are
 collecting your requirements, building the draft, writing the change, repairing the draft (round k of n),
-checking the draft, running the draft (script i of n), writing user scripts, reading the draft for your
-question and thinking of more ideas; a line holds these fixed words and two numbers, never text of the
+checking the draft and running the draft; a line holds these fixed words and two numbers, never text of the
 model. A piped or scripted chat prints none of them.
 
 #### Opening a saved artifact
@@ -491,7 +488,7 @@ next change decompiles the document instead. The loaded name and the last saved 
 the library has no such entry (a save will create it) or an owned row of the file backs them; otherwise they
 are dropped and the reply names them. `/sessions` and the Resume list show the newest 100 files, by
 modified time. Resuming makes no model call.
-Not restored: the last try report, the ideas of `/suggest more` and the requirements chat that came
+Not restored: the last try report and the requirements chat that came
 before the first build. A chat that never asked to be kept is not resumable. Two processes that resume
 the same file both write it, and the last writer wins (a write is atomic, so no reader sees half a
 file). Windows is not verified for these files.
@@ -525,43 +522,8 @@ Seconds on a warm 27b, one reading each (a cold model load took 87 seconds for t
 | FSM change | 3 to 12 |
 | Workflow or agent build, then a change | 8 to 12 |
 | `/try` of an FSM, 3 to 5 messages | 18 to 35 |
-| `/try auto`, 3 scripts | 69 to 88 in all, 18 to 36 per script |
-| `/try auto`, 5 scripts | 119 and 146 in all |
-| `/ask` | 1 to 4 |
-| `/suggest more` | 6 to 10 (20 once, with long ideas); `/apply N` 4 to 11 |
 | `/fix all` on one finding | 3 to 4 |
 | show, diff, check, undo, redo, versions, save, load, resume | under a second, no model call |
-
-`/suggest more` is the model's opinion, not a finding, and it was built because the owner asked for it
-and not because it measured well. In a hand reading on the 27b, 7 of 15 such ideas were useful (a real gap
-the checker did not list and the builder can make), 6 neutral (true, trivial or already there) and 2 wrong
-(the same suggestion twice: required keys on a terminal state). That is under the 60 percent the probe had
-set, so every idea is labelled and nothing is applied without `/apply N`. The count of 7 is the generous
-reading: three of those seven add a way out of a state that stays in place by design (a gate that is not
-met keeps the conversation there), and the stricter reading of the same notes, which does not call a
-designed stay-in-state a gap, finds 4 of 15 useful (27 percent). Either way the ideas are labelled
-experimental. A later reading of 14 shown
-ideas agreed within what 14 ideas can say (6 useful, 6 neutral, 2 wrong; both wrong ones were gates
-written backwards). Code drops an idea that names a state, step or key the draft does not have, promises
-mail, SMS, a payment, a database, an outside call, a timer, a calendar or a login, repeats the checker, or
-is over 220 characters; it cannot catch the right names with the wrong logic. Workflow and agent ideas
-read better than FSM ideas in that reading.
-
-`/ask` was read on 8 questions across the three kinds: 7 correct, 1 partly (it gave the condition of a
-retry edge that has none), 0 wrong. The question is the user's own words and steers only its own
-labelled answer, and a user can make the model say anything about a draft; the label says whose words
-they are. Each question is independent and an answer is not checked by code.
-
-`/try auto`: the scripts read by hand mostly did what their kind says (8 of 9 read in full; the ninth
-stopped one message short before the program told the writer the shortest route). The invalid-answer
-scripts were always an invalid SIZE of the pizza FSM, never an invalid address or confirmation, so that
-kind is narrow. A script that stops early only means its messages ran out: "never reached" means no
-script got there, not that no user could. The scenario writer gave no usable script on 3 of its first 9
-calls and 4 of 38 direct calls (the outer brace dropped, or a runaway reply of 18 or more scripts cut at
-the token limit); a second writer call is made only when the first gave none and came back within 45
-seconds, the reply says so, and the 7 tries after that fix all wrote their scripts. A script of more than
-6 turns is dropped whole. The `/fixrun` path after an auto try that failed was not seen live, only
-covered by tests with a fake run.
 
 Limits you will meet:
 
@@ -573,8 +535,7 @@ Limits you will meet:
   with no size never moved on, and the checker called it valid. The chat lets you see it (`/try`, `/show`)
   and fix it (one change, 4 seconds). A check is not a proof of good behaviour.
 - A small model can promise what nothing does: a 27b closing reply once said a confirmation email would
-  be sent. `/ask` and `/suggest more` are read-only and labelled for that reason, and nothing here sends
-  mail.
+  be sent. Nothing here sends mail.
 - After a hand-written or older file is opened, the first `/diff` of an unrelated change can show
   `extraction_instructions: removed ...` or `field_extractions: added` on a state, because the compile
   rewrites an older saved text. It is true (the text did change), not a fault of the change you asked for.
@@ -586,7 +547,7 @@ Limits you will meet:
 - Two chats that resume or save the same name write the same file, and the last one wins.
 - The page was driven in headless Chromium at 1500 by 1000 pixels (and read at 800 pixels wide, where it
   stacks and does not overflow), one session at a time: opening a saved
-  artifact, a change with its progress line, the tabs, a try and an auto try, an ask, a kept session and
+  artifact, a change with its progress line, the tabs, a try, a kept session and
   its resume, a hostile file resumed. In the page, the Diagram scales a long chain to fit its pane (a
   wide one is about 65 percent, so its text is small), a try prints its transcript in the chat as well
   as in the Try tab (long for three scripts), and the monitor's content security policy blocks the web
@@ -718,46 +679,6 @@ interrupt exit code of the common rules above and closes the engine.
 Other options: `--context JSON`, `--output text|json|detailed`, `--save FILE`, `--verbose`,
 `--quiet`, `--list-types` and `--version`.
 
-## python -m fsm_llm.synthesis
-
-Entry point: `fsm_llm.synthesis.__main__` (run as a module: there is no console script).
-
-Asks a model to compile a goal into an FSM, judges it with the synthesis gates (G1 to G6a: load,
-structure, data flow, liveness, policy, dead edges), and prints one JSON object. Needs a model.
-
-```bash
-python -m fsm_llm.synthesis --goal "ask for a full name and an email, then confirm both" \
-    --return-key full_name --return-key email [--input KEY] [--model M] [--env-file PATH] \
-    [--library DIR] [--save-fsm NAME --fsm-library DIR [--overwrite]]
-```
-
-`--return-key` (repeat it) names the context keys the procedure must hand back, `--input` the keys
-the caller provides. `--library DIR` is the synthesis library (digest-named files, see
-[Runtime FSM Synthesis](synthesis.md)): a goal that matches a stored, re-verified procedure is
-served from it with no model call, and a new compile is stored there as `verified`. Without it
-nothing is stored.
-
-The JSON object holds `status`, `digest`, `lifecycle`, `label`, `source` (`compiled` or
-`library`), `rounds` (the failure codes of each repair round), `seconds`, `usage`,
-`gates_passed`, `definition`, `check`, `saved` and `refused`. `definition` is the plain FSM: the
-abort path the synthesizer injects is stripped, and `check` is what `check_fsm` says about that
-form (errors and warnings). The `label` is `verified, not approved, not proven correct`: the
-gates found no defect they know how to look for, a person approved nothing (this CLI never
-approves, so a compile that needs approval fails closed), and a `verified` procedure can still be
-wrong. A model that writes `{"!": [a, b]}` for "a is not b" is caught by the gates and shows as
-the round code `negation-operands`.
-
-`--save-fsm NAME --fsm-library DIR` also writes the plain FSM to the FSM library that
-`fsm-llm --library DIR --name NAME` reads. It saves only a plain FSM: the abort path strips off
-exactly, every state is a conversation state, and `check_fsm` finds no error (warnings are saved
-and returned in `saved.warnings`). A refusal prints the report with `refused` set, one stderr line
-and exit 1; an existing name is refused before the model is called unless `--overwrite` is given.
-
-Exit codes: 0 ok; 1 a compile that never passed its gates (one stderr line with the failure codes,
-never provider text, and the JSON with `status` `failed`), a refusal, a missing model or an
-unreadable library; 2 a usage error (a missing `--goal` or `--return-key`, one of `--save-fsm` and
-`--fsm-library` without the other).
-
 ## Build, save and run FSMs, workflows and agents with a local model
 
 This path needs only a local model server such as ollama: no cloud account, no hand-written JSON,
@@ -827,19 +748,7 @@ An FSM with a `call` or `synthesize` state is refused by `fsm-llm` with one `Err
 hands the chat to the child and your next messages drive it (a strategy is built for a run loop), so
 run the target with `fsm-llm-run`, or as a workflow step.
 
-### 4. Compile an FSM from a goal
-
-```bash
-python -m fsm_llm.synthesis --goal "ask for a full name and an email, then confirm both" \
-    --return-key full_name --return-key email --save-fsm contact --fsm-library ./library
-fsm-llm --library ./library --name contact
-```
-
-The gates (G1 to G6a) judge the compile and the saved FSM has the abort path stripped and passes
-`check_fsm`. A compile that fails its gates saves nothing and exits 1 with the failure codes. See
-[Runtime FSM Synthesis](synthesis.md).
-
-### 5. The dashboard
+### 4. The dashboard
 
 ```bash
 fsm-llm-monitor --library ./library
@@ -849,8 +758,7 @@ In the Builder, chat until the first build, then keep going: the page is the
 [design chat](#the-design-chat) with a workspace beside the conversation (Draft, Diagram, Diff, Checks,
 Try and Versions), command chips and the same typed `/commands`. Describe a change in the input to make
 it (the type stays, the same repair loop runs, and a draft is replaced only by a result that passes), undo
-and redo through the versions, run the draft in the Try tab (typed messages, or Auto with simulated
-users for an FSM), ask a question, and Save to library (an FSM, or a workflow or agent the build
+and redo through the versions, run the draft in the Try tab (typed messages), and Save to library (an FSM, or a workflow or agent the build
 marks `runnable`). Save to library goes through the session like `/save` does, so there is no Overwrite
 box: a name the session opened or created is replaced (unless somebody changed that entry since), any
 other saved name is refused with its name in the line, and a draft with check errors is refused with

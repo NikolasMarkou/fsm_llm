@@ -1487,7 +1487,6 @@ class TestAHandPopForgetsTheMarksSettleKept:
         api.pop_fsm(cid)  # a host pops it by hand (public API)
         assert child not in marks.pushed
         assert child not in marks.errors
-        assert child not in marks.signals
         assert child not in marks.ending
         api.end_conversation(cid)
         assert marks.pushed == {}

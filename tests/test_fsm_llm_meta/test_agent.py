@@ -20,13 +20,14 @@ from fsm_llm.agents.exceptions import (
 )
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.agents.meta_builder.hints import _normalize_message
-from fsm_llm.agents.meta_builders.executables import agent_bases, workflow_targets
+from fsm_llm.agents.meta_builders.executables import workflow_targets
 from fsm_llm.agents.meta_prompts import artifact_schema
 from fsm_llm.core.definitions import AgentError, CompletionResponse, LLMResponseError
 
 from .conftest import (
     ScriptedMetaLLM,
     agent_reply,
+    assemble_reply,
     meta_registry,
     workflow_reply,
 )
@@ -113,55 +114,6 @@ class TestMetaAgentLifecycle:
             agent.get_result()
 
 
-class TestTypeDetection:
-    """The keyword type the driver writes as ``keyword_type`` (used when the
-    classification gives no type)."""
-
-    def test_fsm_aliases(self):
-        agent = MetaBuilderAgent()
-        for text in [
-            "build a chatbot",
-            "create an FSM",
-            "conversation bot",
-            "state machine for support",
-        ]:
-            result = agent._detect_type_fallback(text)
-            assert result == ArtifactType.FSM, f"'{text}' should resolve to FSM"
-
-    def test_workflow_aliases(self):
-        agent = MetaBuilderAgent()
-        for text in [
-            "build a workflow",
-            "data pipeline",
-            "automation process",
-            "ETL steps",
-        ]:
-            result = agent._detect_type_fallback(text)
-            assert result == ArtifactType.WORKFLOW, (
-                f"'{text}' should resolve to WORKFLOW"
-            )
-
-    def test_agent_aliases(self):
-        agent = MetaBuilderAgent()
-        for text in [
-            "build an agent with tools",
-            "react pattern",
-            "research agent",
-        ]:
-            result = agent._detect_type_fallback(text)
-            assert result == ArtifactType.AGENT, f"'{text}' should resolve to AGENT"
-
-    def test_unknown_defaults_to_fsm(self):
-        agent = MetaBuilderAgent()
-        assert (
-            agent._detect_type_fallback("build something amazing") == ArtifactType.FSM
-        )
-
-    def test_just_build_defaults_to_fsm(self):
-        agent = MetaBuilderAgent()
-        assert agent._detect_type_fallback("just build it") == ArtifactType.FSM
-
-
 class TestBuildTrigger:
     """Test that build trigger phrases are detected."""
 
@@ -237,8 +189,12 @@ class TestMetaAgentImports:
 
         assert hasattr(fsm_llm.agents, "MetaBuilderAgent")
         assert hasattr(fsm_llm.agents, "FSMArtifactBuilder")
-        assert hasattr(fsm_llm.agents, "WorkflowArtifactBuilder")
-        assert hasattr(fsm_llm.agents, "AgentArtifactBuilder")
+        for gone in (
+            "ArtifactBuilder",
+            "WorkflowArtifactBuilder",
+            "AgentArtifactBuilder",
+        ):
+            assert not hasattr(fsm_llm.agents, gone), gone
         assert hasattr(fsm_llm.agents, "ArtifactType")
         assert hasattr(fsm_llm.agents, "MetaBuilderConfig")
         assert hasattr(fsm_llm.agents, "MetaBuilderResult")
@@ -283,14 +239,16 @@ class TestBuildResult:
 class TestStartSendFlow:
     """Test the turn-by-turn conversation flow."""
 
-    def test_start_with_message_detects_type(self):
+    def test_start_with_message_uses_the_callers_type(self):
         agent = MetaBuilderAgent()
         response = agent.start("build me a chatbot")
-        # The canned reply names the keyword type; the failed turn was rolled
-        # back, so the conversation has no type yet (no mirror on the agent).
+        # The canned reply names the type: the callers, fsm when none is given; the failed
+        # turn was rolled back.
         assert "FSM" in response
-        assert "artifact_type" not in agent.get_internal_state()
+        assert agent.get_internal_state()["artifact_type"] == "fsm"
         assert agent.get_internal_state()["started"] is True
+        other = MetaBuilderAgent()
+        assert "AGENT" in other.start("a chatbot", artifact_type="agent")
 
     def test_start_without_message_shows_welcome(self):
         agent = MetaBuilderAgent()
@@ -298,29 +256,6 @@ class TestStartSendFlow:
         assert "FSM" in response
         assert "Workflow" in response
         assert "Agent" in response
-
-
-class TestCreateBuilder:
-    def test_creates_fsm_builder(self):
-        from fsm_llm.agents.meta_builders import FSMArtifactBuilder
-
-        agent = MetaBuilderAgent()
-        builder = agent._create_builder(ArtifactType.FSM)
-        assert isinstance(builder, FSMArtifactBuilder)
-
-    def test_creates_workflow_builder(self):
-        from fsm_llm.agents.meta_builders import WorkflowArtifactBuilder
-
-        agent = MetaBuilderAgent()
-        builder = agent._create_builder(ArtifactType.WORKFLOW)
-        assert isinstance(builder, WorkflowArtifactBuilder)
-
-    def test_creates_agent_builder(self):
-        from fsm_llm.agents.meta_builders import AgentArtifactBuilder
-
-        agent = MetaBuilderAgent()
-        builder = agent._create_builder(ArtifactType.AGENT)
-        assert isinstance(builder, AgentArtifactBuilder)
 
 
 class TestFewShotFSMExample:
@@ -456,15 +391,13 @@ class TestWorkflowRunEnum:
 
         def _completion(**kwargs):
             sent.append(kwargs)
-            if kwargs["response_format"]["json_schema"]["name"] != "artifact_spec":
-                raise RuntimeError("classifier offline: keyword type is used")
             return _Resp()
 
         monkeypatch.setattr("fsm_llm.llm.providers.litellm.completion", _completion)
         agent = MetaBuilderAgent(
             config=MetaBuilderConfig(model="ollama_chat/qwen3.5:4b")
         )
-        result = agent.run("build a flow")
+        result = agent.run("build a flow", artifact_type="workflow")
         assert result.artifact_type == ArtifactType.WORKFLOW
         assert result.is_valid
 
@@ -528,14 +461,13 @@ class TestRunsThroughCore:
             build_response_format,
         )
 
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_FSM_SPEC])
+        llm = ScriptedMetaLLM(builds=[_FSM_SPEC])
         task = "A support bot that greets users"
         result = MetaBuilderAgent(llm_interface=llm).run(task)
 
         assert provider_calls == []
-        assert [r.call_type for r in llm.requests] == ["classification", "completion"]
+        assert [r.call_type for r in llm.requests] == ["completion"]
         assert llm.replies == []  # no state on the run path speaks
-        assert task in json.dumps(llm.requests[0].messages)
         (build,) = llm.build_requests()
         assert build.messages == [
             {"role": "user", "content": build_artifact_prompt(ArtifactType.FSM, task)}
@@ -546,7 +478,7 @@ class TestRunsThroughCore:
         assert result.artifact["name"] == "Bot"
 
     def test_session_sends_every_call_to_the_injected_interface(self, provider_calls):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_FSM_SPEC])
+        llm = ScriptedMetaLLM(builds=[_FSM_SPEC])
         agent = MetaBuilderAgent(llm_interface=llm)
 
         reply = agent.start("I want a support chatbot")
@@ -555,7 +487,7 @@ class TestRunsThroughCore:
         assert "Build complete!" in agent.send("build it")
 
         assert provider_calls == []
-        assert [r.call_type for r in llm.requests] == ["classification", "completion"]
+        assert [r.call_type for r in llm.requests] == ["completion"]
         assert len(llm.replies) == 2  # the two collect replies (Pass 2)
         assert agent.is_complete()
         assert agent.get_result().is_valid
@@ -676,11 +608,11 @@ _AGENT_MODULE_OF = {
     "ResultsMixin": "results",
 }
 _METHODS_OF = {
-    "hints": ["_is_build_trigger", "_is_type_switch", "_detect_type_fallback", "_turn_hints"],
-    "handlers": ["_create_api", "_targets_for", "_lookup", "_enter_classify", "_resolve_artifact_type", "_write_build_request", "_judge_build_reply"],
-    "assembly": ["_assemble_reply", "_assemble_parts", "_assemble_fsm", "_assemble_roles", "_state_role", "_assemble_workflow", "_assemble_agent", "_is_schema_echo", "_create_builder"],
+    "hints": ["_is_build_trigger", "_turn_hints"],
+    "handlers": ["_create_api", "_targets_for", "_lookup", "_write_build_request", "_judge_build_reply"],
+    "assembly": ["_assemble", "_draft", "_assemble_fsm", "_assemble_roles", "_state_role", "_is_schema_echo"],
     "runs": ["arun", "run", "_advance_build", "_build_loop", "_repair_text", "_keep_build"],
-    "session": ["start", "send", "refine", "adopt", "_adopt_lines", "_session", "_session_data", "_turn", "_build_turn", "_record_failed_build", "_collect_fallback"],
+    "session": ["start", "send", "_session", "_session_data", "_turn", "_build_turn", "_record_failed_build", "_collect_fallback"],
     "results": ["is_complete", "get_result", "get_draft", "get_internal_state", "run_interactive", "_result_from"],
 }  # fmt: skip
 
@@ -739,13 +671,11 @@ class TestMetaBuilderAgentPackageLayout:
         from fsm_llm.agents.meta_builder import hints, names, session, specs
 
         assert hints._normalize_message is _normalize_message
-        assert hints._TYPE_ALIASES["workflow"] == "workflow"
         assert callable(session._with_build_prompt)
         assert specs._SPEC_MODELS[ArtifactType.FSM].__name__ == "_FSMSpec"
         assert names._TYPE_VALUES == {"fsm", "workflow", "agent"}
         for name in (
             "_normalize_message",
-            "_TYPE_ALIASES",
             "_with_build_prompt",
             "_S",
             "_K",
@@ -762,7 +692,6 @@ class TestMetaBuilderAgentPackageLayout:
         root = Path(facade.__file__).parent
         for module, token in (
             ("hints", "944e2692/D-044"),
-            ("handlers", "944e2692/D-023"),
             ("handlers", "944e2692/D-035"),
             ("assembly", "26c9510a/D-001"),
             ("runs", "876e7164/D-006"),
@@ -781,18 +710,12 @@ class TestMetaBuilderAgentPackageLayout:
         logger.enable("fsm_llm")
         sink = logger.add(lambda m: names.append(m.record["name"]), level="DEBUG")
         try:
-            MetaBuilderAgent._resolve_artifact_type({})
             MetaBuilderAgent._write_build_request({"artifact_type": "fsm"})
-            MetaBuilderAgent._assemble_reply(
-                MetaBuilderAgent._create_builder(ArtifactType.FSM),
-                ArtifactType.FSM,
-                "no json at all",
-            )
+            MetaBuilderAgent._assemble(ArtifactType.FSM, "no json at all")
         finally:
             logger.remove(sink)
             logger.disable("fsm_llm")
         assert [n for n in names if n.startswith("fsm_llm.agents.")] == [
-            "fsm_llm.agents.meta_builder.handlers",
             "fsm_llm.agents.meta_builder.handlers",
             "fsm_llm.agents.meta_builder.assembly",
         ]
@@ -803,72 +726,24 @@ class TestHandlersAndAssemblyOnContexts:
     (the old suite reached them only through whole sessions): each edge below was
     found by a mutation that only the step-90 differential saw."""
 
-    def test_the_classify_entry_stashes_the_type_and_clears_the_build(self):
-        delta = MetaBuilderAgent._enter_classify(
-            {
-                "artifact_type": "workflow",
-                "artifact": {"a": 1},
-                "build_reply": {"kind": "final"},
-                "requirements": ["keep"],
-            }
-        )
-        assert delta == {
-            "artifact": None,
-            "build_reply": None,
-            "_previous_artifact_type": "workflow",
-        }
-
-    def test_the_classify_exit_prefers_the_classified_then_the_previous_then_the_keyword(
-        self,
-    ):
-        resolve = MetaBuilderAgent._resolve_artifact_type
-        assert resolve({"artifact_type": "agent"}) == {
-            "artifact_type": "agent",
-            "_previous_artifact_type": None,
-        }
-        both = {
-            "artifact_type": "unknown",
-            "_previous_artifact_type": "workflow",
-            "keyword_type": "agent",
-        }
-        assert resolve(both)["artifact_type"] == "workflow"
-        assert (
-            resolve({"keyword_type": "agent", "_previous_artifact_type": "x"})[
-                "artifact_type"
-            ]
-            == "agent"
-        )
-        assert resolve({"keyword_type": "x"})["artifact_type"] == "fsm"
-        # the stash is spent: it is cleared on every exit
-        assert resolve(both)["_previous_artifact_type"] is None
-        assert resolve({})["_previous_artifact_type"] is None
-
     def test_a_repeated_step_id_is_an_error_and_the_first_step_stays(self):
-        builder = MetaBuilderAgent._create_builder(
-            ArtifactType.WORKFLOW, workflow_targets(meta_registry())
-        )
         reply = workflow_reply(
             ("web", "reasoning.analytical", "input"),
             ("web", "reasoning.critical", "input"),
             ("read", "reasoning.creative", "web"),
         )
-        outcome, errors = MetaBuilderAgent._assemble_reply(
-            builder, ArtifactType.WORKFLOW, reply
-        )
-        assert [s["id"] for s in builder.steps] == ["web", "read"]
-        assert builder.steps[0]["run"] == "reasoning.analytical"
+        outcome, errors, draft = assemble_reply(ArtifactType.WORKFLOW, reply)
+        states = draft.document["body"]["fsm"]["states"]
+        assert [s for s in states if s not in ("done", "failed")] == ["web", "read"]
+        assert states["web"]["call"]["target"] == "reasoning.analytical"
         assert len(errors) == 1 and errors[0].startswith("Step #1 'web':")
         assert outcome == "invalid"
 
     def test_the_agent_base_is_the_replys_and_never_guessed_from_the_request(self):
-        builder = MetaBuilderAgent._create_builder(
-            ArtifactType.AGENT, agent_bases(meta_registry())
+        outcome, errors, draft = assemble_reply(
+            ArtifactType.AGENT, agent_reply("nonsense")
         )
-        reply = agent_reply("nonsense")
-        outcome, errors = MetaBuilderAgent._assemble_reply(
-            builder, ArtifactType.AGENT, reply
-        )
-        assert outcome == "invalid" and builder.extends is None
+        assert outcome == "invalid" and draft.document["body"]["extends"] == ""
         assert any("Unknown pattern 'nonsense'" in e for e in errors)
 
     def test_an_agent_spec_with_an_extends_is_never_a_schema_echo(self):
@@ -886,17 +761,14 @@ class TestHandlersAndAssemblyOnContexts:
         assert agent._session_data() == {}
 
     def test_a_field_of_the_wrong_type_is_reported_with_its_path(self):
-        builder = MetaBuilderAgent._create_builder(ArtifactType.FSM)
-        outcome, errors = MetaBuilderAgent._assemble_reply(
-            builder,
-            ArtifactType.FSM,
-            json.dumps({"name": "Bot", "states": [{"state_id": 5}]}),
+        outcome, errors, _ = assemble_reply(
+            ArtifactType.FSM, json.dumps({"name": "Bot", "states": [{"state_id": 5}]})
         )
         assert outcome == "malformed"
         assert errors == [
             "Build reply field 'states.0.state_id': Input should be a valid string"
         ]
-        outcome, errors = MetaBuilderAgent._assemble_reply(
-            builder, ArtifactType.FSM, json.dumps({"states": ["x"]})
+        outcome, errors, _ = assemble_reply(
+            ArtifactType.FSM, json.dumps({"states": ["x"]})
         )
         assert errors == ["Build reply field 'states.0': Input should be an object"]

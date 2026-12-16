@@ -9,8 +9,8 @@ from it compiles back to it through the REAL assembly. These rows hold that rule
 (b) documents compiled by the real assembly from specs written here (every gate op, a bool key,
     a fallback edge, a persona, workflow reads, agent options);
 (c) one refusal per class, with the exact words of the reason;
-(d) the size cap, read from ``MetaDefaults.REFINE_ARTIFACT_CHARS`` and not a literal;
-(e) hostile text inside a document, through the real refine prompt;
+(d) the size cap, read from ``MetaDefaults.EDIT_ARTIFACT_CHARS`` and not a literal;
+(e) hostile text inside a document, through the real edit prompt;
 (f) planted mutants: every ``test_mutant_*`` row names one wrong implementation and fails on it.
 """
 
@@ -29,11 +29,8 @@ from fsm_llm.agents.constants import MetaDefaults
 from fsm_llm.agents.definitions import ArtifactType
 from fsm_llm.agents.meta_builder.assembly import AssemblyMixin
 from fsm_llm.agents.meta_builder.specs import _SPEC_MODELS
-from fsm_llm.agents.meta_builders import (
-    AgentArtifactBuilder,
-    FSMArtifactBuilder,
-    WorkflowArtifactBuilder,
-)
+from fsm_llm.agents.meta_builders import FSMArtifactBuilder
+from fsm_llm.agents.meta_builders import executables as _EXECUTABLES
 from fsm_llm.agents.meta_builders.executables import (
     agent_bases,
     bases_lookup,
@@ -41,10 +38,10 @@ from fsm_llm.agents.meta_builders.executables import (
     workflow_targets,
 )
 from fsm_llm.agents.meta_design import Decompiled, check_draft, decompile
-from fsm_llm.agents.meta_design.decompile import spec_matches
+from fsm_llm.agents.meta_design.decompile import spec_matches, spec_text
 from fsm_llm.agents.meta_design.diff import diff_artifacts
+from fsm_llm.agents.meta_design.ops import edit_prompt
 from fsm_llm.agents.meta_output import format_artifact_json
-from fsm_llm.agents.meta_prompts import build_artifact_prompt
 
 # the package re-exports the function under the module's name, so the module is read from here
 _MODULE = sys.modules["fsm_llm.agents.meta_design.decompile"]
@@ -52,7 +49,7 @@ _MODULE = sys.modules["fsm_llm.agents.meta_design.decompile"]
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN = ROOT / "tests" / "fixtures" / "design"
 BUILDS = ROOT / "tests" / "fixtures" / "meta_builds"
-CAP = MetaDefaults.REFINE_ARTIFACT_CHARS
+CAP = MetaDefaults.EDIT_ARTIFACT_CHARS
 
 
 @pytest.fixture(scope="module")
@@ -72,12 +69,11 @@ def _build(kind: str, spec: dict[str, Any], registry=None) -> dict[str, Any]:
         else agent_bases(registry)
     )
     lookup = bases_lookup(registry) if kind == "agent" else None
-    builder = AssemblyMixin._create_builder(atype, targets, lookup)
-    outcome, _ = AssemblyMixin._assemble_reply(
-        builder, atype, json.dumps(spec, ensure_ascii=False)
+    outcome, _, draft = AssemblyMixin._assemble(
+        atype, json.dumps(spec, ensure_ascii=False), None, targets, lookup
     )
     assert outcome != "malformed", spec
-    return builder.to_dict()
+    return draft.document
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -175,7 +171,7 @@ def _assert_round_trips(kind: str, doc: dict[str, Any], registry=None) -> Decomp
     assert result.editable, result.editable_reason
     assert result.editable_reason == ""
     assert _SPEC_MODELS[ArtifactType(kind)].model_validate(result.spec)
-    assert json.loads(result.spec_text) == result.spec
+    assert json.loads(spec_text(result.spec)) == result.spec
     rebuilt = _build(kind, result.spec, registry)
     again = decompile(kind, rebuilt, registry=registry)
     assert again.editable, again.editable_reason
@@ -246,11 +242,7 @@ class TestRoundTripOverWhatTheBuilderWrote:
             if result.editable:
                 _assert_round_trips("fsm", doc)
             else:
-                assert (
-                    result.editable_reason
-                    and result.spec == {}
-                    and result.spec_text == ""
-                )
+                assert result.editable_reason and result.spec == {}
 
     def test_the_corpus_documents_are_small(self):
         for path in DESIGN.glob("*.json"):
@@ -439,7 +431,7 @@ class TestRoundTripOverCompiledSpecs:
 def _refused(kind: str, doc: Any, *words: str) -> Decompiled:
     result = decompile(kind, doc)
     assert not result.editable
-    assert result.spec == {} and result.spec_text == ""
+    assert result.spec == {}
     for word in words:
         assert word in result.editable_reason, result.editable_reason
     assert "\n" not in result.editable_reason
@@ -778,7 +770,7 @@ class TestSizeCap:
             with subtests.test(kind=kind):
                 at = decompile(kind, _padded(kind, 0))
                 assert at.editable, at.editable_reason
-                assert len(at.spec_text) <= CAP
+                assert len(spec_text(at.spec)) <= CAP
                 over = decompile(kind, _padded(kind, 1))
                 assert not over.editable
                 assert f"{CAP + 1} characters" in over.editable_reason
@@ -795,32 +787,30 @@ class TestSizeCap:
 
         result = _assert_round_trips("workflow", doc)
 
-        assert len(result.spec_text) <= CAP
+        assert len(spec_text(result.spec)) <= CAP
 
     def test_the_cap_is_the_refine_constant_and_not_a_literal(self, monkeypatch):
         doc = _fsm_doc()
         size = len(format_artifact_json(doc))
-        monkeypatch.setattr(MetaDefaults, "REFINE_ARTIFACT_CHARS", size)
+        monkeypatch.setattr(MetaDefaults, "EDIT_ARTIFACT_CHARS", size)
         assert decompile("fsm", doc).editable
-        monkeypatch.setattr(MetaDefaults, "REFINE_ARTIFACT_CHARS", size - 1)
+        monkeypatch.setattr(MetaDefaults, "EDIT_ARTIFACT_CHARS", size - 1)
         assert not decompile("fsm", doc).editable
 
     def test_the_spec_text_has_its_own_bound(self, monkeypatch):
         doc = _fsm_doc()
-        spec_len = len(decompile("fsm", doc).spec_text)
-        monkeypatch.setattr(MetaDefaults, "REFINE_ARTIFACT_CHARS", spec_len - 1)
+        spec_len = len(spec_text(decompile("fsm", doc).spec))
+        monkeypatch.setattr(MetaDefaults, "EDIT_ARTIFACT_CHARS", spec_len - 1)
         monkeypatch.setattr(_MODULE, "format_artifact_json", lambda document: "x")
         result = decompile("fsm", doc)
         assert not result.editable and "its spec is" in result.editable_reason
 
-    def test_what_the_refine_prompt_would_cut_is_never_editable(self):
-        """The refine prompt cuts the artifact text at the cap (``build_artifact_prompt``), so a
-        document it would cut must open read-only and an editable one must be shown whole."""
+    def test_a_document_over_what_an_edit_shows_is_never_editable(self):
+        """An edit shows the whole spec or refuses (``EditLane``), so a document over the cap
+        opens read-only and an editable one is shown whole."""
         editable = decompile("fsm", _padded("fsm", 0))
-        prompt = build_artifact_prompt(
-            ArtifactType.FSM, "r", refine=(editable.spec_text, "c")
-        )
-        assert "cut at" not in prompt
+        assert editable.editable
+        assert spec_text(editable.spec) in edit_prompt(spec_text(editable.spec), "c")
         assert not decompile("fsm", _padded("fsm", 1)).editable
 
 
@@ -854,24 +844,21 @@ def _hostile_doc() -> dict[str, Any]:
 class TestHostileText:
     def test_decompile_still_works_and_the_text_is_json_only(self):
         result = _assert_round_trips("fsm", _hostile_doc())
-        assert json.loads(result.spec_text) == result.spec
-        lines = result.spec_text.splitlines()
+        text = spec_text(result.spec)
+        assert json.loads(text) == result.spec
+        lines = text.splitlines()
         for fence in FENCES:
             assert fence not in lines
             assert not any(line.strip() == fence for line in lines)
         for char in (LS, PS, NEL, "\x00", "\x1b", "\r"):
-            assert char not in result.spec_text
+            assert char not in text
         assert (
             LS in result.spec["states"][0]["description"]
         )  # data survives, escaped in the text
 
-    def test_the_refine_prompt_built_from_it_has_exactly_one_fence_pair(self):
+    def test_the_edit_prompt_built_from_it_has_exactly_one_fence_pair(self):
         result = decompile("fsm", _hostile_doc())
-        prompt = build_artifact_prompt(
-            ArtifactType.FSM,
-            "the request",
-            refine=(result.spec_text, "make it shorter"),
-        )
+        prompt = edit_prompt(spec_text(result.spec), "make it shorter")
         lines = prompt.splitlines()
 
         def fence_lines(start: str) -> int:
@@ -907,10 +894,8 @@ class TestHostileText:
         spec["description"] = FENCES[0] + LS
         doc = _build("agent", spec)
         result = _assert_round_trips("agent", doc)
-        assert FENCES[1] not in result.spec_text.splitlines()
-        prompt = build_artifact_prompt(
-            ArtifactType.AGENT, "r", refine=(result.spec_text, "c")
-        )
+        assert FENCES[1] not in spec_text(result.spec).splitlines()
+        prompt = edit_prompt(spec_text(result.spec), "c", kind="agent")
         assert prompt.splitlines().count("[CURRENT AGENT END]") == 1
 
 
@@ -1078,34 +1063,45 @@ class TestMutants:
 
 
 class TestOneValidationPerDecompile:
-    """``decompile`` compiles through ``AssemblyMixin._assemble_parts``, so the builder is
-    validated once (it was twice: once inside ``_assemble_reply``, once again to split the
-    builder's own errors off the end of the list)."""
+    """``decompile`` compiles through ``AssemblyMixin._assemble``, so the assembled document is
+    validated once (the builder's ``validate_complete`` for an FSM, the one ``check_document``
+    for a workflow or an agent)."""
 
     @pytest.mark.parametrize(
-        ("kind", "builder_cls", "make_doc"),
+        ("kind", "target", "name", "make_doc"),
         [
-            ("fsm", FSMArtifactBuilder, lambda: _fsm_doc()),
+            (
+                "fsm",
+                FSMArtifactBuilder,
+                "validate_complete",
+                lambda: _fsm_doc(),
+            ),
             (
                 "workflow",
-                WorkflowArtifactBuilder,
+                _EXECUTABLES,
+                "check_document",
                 lambda: _build("workflow", _wf_spec()),
             ),
-            ("agent", AgentArtifactBuilder, lambda: _build("agent", _agent_spec())),
+            (
+                "agent",
+                _EXECUTABLES,
+                "check_document",
+                lambda: _build("agent", _agent_spec()),
+            ),
         ],
     )
-    def test_validate_complete_runs_once_per_decompile(
-        self, monkeypatch, kind, builder_cls, make_doc
+    def test_the_validation_runs_once_per_decompile(
+        self, monkeypatch, kind, target, name, make_doc
     ):
         doc = make_doc()
         calls: list[int] = []
-        real = builder_cls.validate_complete
+        real = getattr(target, name)
 
-        def counted(self):
+        def counted(*args, **kwargs):
             calls.append(1)
-            return real(self)
+            return real(*args, **kwargs)
 
-        monkeypatch.setattr(builder_cls, "validate_complete", counted)
+        monkeypatch.setattr(target, name, counted)
         result = decompile(kind, doc)
         assert result.editable, result.editable_reason
         assert len(calls) == 1
@@ -1121,24 +1117,10 @@ class TestOneValidationPerDecompile:
             )
         )
 
-    def test_assemble_reply_still_lists_assembly_errors_then_builder_errors(self):
-        atype = ArtifactType.FSM
-        outcome, errors = AssemblyMixin._assemble_reply(
-            AssemblyMixin._create_builder(atype), atype, self._unknown_edge_text()
+    def test_assemble_hands_the_assembly_errors_and_the_documents_apart(self):
+        outcome, assembly, draft = AssemblyMixin._assemble(
+            ArtifactType.FSM, self._unknown_edge_text()
         )
         assert outcome == "invalid"
-        assert len(errors) == 2
-        assert "'nowhere' not found" in errors[0]
-        assert "Orphaned states" in errors[1]
-
-    def test_assemble_parts_hands_the_two_lists_apart(self):
-        atype = ArtifactType.FSM
-        text = self._unknown_edge_text()
-        outcome, errors = AssemblyMixin._assemble_reply(
-            AssemblyMixin._create_builder(atype), atype, text
-        )
-        p_outcome, assembly, own = AssemblyMixin._assemble_parts(
-            AssemblyMixin._create_builder(atype), atype, text
-        )
-        assert len(assembly) == 1 and len(own) == 1
-        assert (outcome, errors) == (p_outcome, [*assembly, *own])
+        assert len(assembly) == 1 and "'nowhere' not found" in assembly[0]
+        assert len(draft.errors) == 1 and "Orphaned states" in draft.errors[0]

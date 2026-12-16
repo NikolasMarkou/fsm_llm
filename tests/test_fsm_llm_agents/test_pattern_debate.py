@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from fsm_llm.agents import Agent
-from fsm_llm.agents import pattern_callables as pc
+from fsm_llm.agents import debate_position as pc
 from fsm_llm.agents import pattern_files as pf
 from fsm_llm.agents import pattern_graph as pg
 from fsm_llm.agents.constants import ContextKeys

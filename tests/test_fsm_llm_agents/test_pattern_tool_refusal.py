@@ -25,6 +25,7 @@ from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
+from tests.host_tools_support import evaluator_tools
 from tests.test_fsm_llm_agents.agent_preview_cells import takes_tools
 
 _AGENTS_DIR = Path(pp.__file__).parent
@@ -277,9 +278,10 @@ class TestEveryShippedFileStillBuilds:
         tools = runs._tools() if takes_tools(pattern) else None
         kw: dict[str, Any] = {}
         if pattern == "evaluator_optimizer":
-            kw["evaluation_fn"] = lambda *a: None
+            tools = evaluator_tools(lambda *a: None)
         if pattern == "prompt_chain":
             kw["chain"] = runs._chain()
+            tools = runs._gates()
         if pattern in ("maker_checker",):
             kw.update(maker_instructions="m", checker_instructions="c")
         registry = ExecutableRegistry()

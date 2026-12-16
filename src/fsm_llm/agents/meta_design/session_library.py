@@ -41,7 +41,6 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.agents.meta_output import format_artifact_json
 from fsm_llm.core.definitions.executable import ENVELOPE_1X_REFUSAL, adapter_label
 from fsm_llm.core.executable_library import list_executables, load_executable_doc
@@ -388,16 +387,6 @@ class LibraryMixin(_SessionSurface):
             is_valid=check.is_valid,
         )
         self._remember_check(version, check)
-        try:  # the agent keeps what a later result read shows; a document over its cap still counts
-            self._agent.adopt(
-                document,
-                artifact_type=current.kind,
-                requirements=version.requirements,
-                warnings=version.warnings,
-                is_valid=version.is_valid,
-            )
-        except MetaBuilderError:
-            pass
         text = f"Version {version.number} is the draft now (your hand edit).\n"
         text += self._verdict(check)
         if not check.is_valid:

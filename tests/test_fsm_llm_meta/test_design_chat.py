@@ -90,7 +90,7 @@ def _session(llm: ScriptedMetaLLM, **kw: Any) -> DesignSession:
 
 def _fsm_session(*edits: Any, **kw: Any) -> tuple[DesignSession, CountingLLM]:
     """An opened session over a scripted model whose first build is the clean FSM."""
-    llm = CountingLLM(intents=["fsm"], builds=[_clean(), *edits])
+    llm = CountingLLM(builds=[_clean(), *edits])
     session = _session(llm, **kw)
     session.start()
     object.__setattr__(llm, "calls", 0)  # count from here: the opening is not a command
@@ -98,7 +98,7 @@ def _fsm_session(*edits: Any, **kw: Any) -> tuple[DesignSession, CountingLLM]:
 
 
 def _hollow_session(*edits: Any, **kw: Any) -> tuple[DesignSession, CountingLLM]:
-    llm = CountingLLM(intents=["fsm"], builds=[_hollow(), *edits])
+    llm = CountingLLM(builds=[_hollow(), *edits])
     session = _session(llm, **kw)
     session.start()
     return session, llm
@@ -201,17 +201,17 @@ class TestEveryCommand:
 
     def test_try_of_a_workflow_reads_key_value_inputs(self):
         port = _Port()
-        llm = CountingLLM(intents=["agent"], builds=[agent_reply()])
+        llm = CountingLLM(builds=[agent_reply()])
         session = _session(llm, run_ports={"agent": port})
-        session.start()
+        session.start(artifact_type="agent")
         Chat(session, ["an agent", "build it", "/try topic=cats and dogs | depth = 3"])
         assert port.calls[0]["inputs"] == {"topic": "cats and dogs", "depth": "3"}
 
     def test_try_of_a_workflow_refuses_a_part_without_equals(self):
         port = _Port()
-        llm = CountingLLM(intents=["agent"], builds=[agent_reply()])
+        llm = CountingLLM(builds=[agent_reply()])
         session = _session(llm, run_ports={"agent": port})
-        session.start()
+        session.start(artifact_type="agent")
         chat = Chat(session, ["an agent", "build it", "/try just words"])
         assert "Usage: /try KEY=VALUE | KEY=VALUE" in chat.errors
         assert port.calls == []
@@ -384,7 +384,7 @@ class TestLines:
         assert called == [] and llm.calls == 0
 
     def test_a_message_before_the_build_is_the_collect_chat(self):
-        llm = CountingLLM(intents=["fsm"], builds=[_clean()])
+        llm = CountingLLM(builds=[_clean()])
         session = _session(llm)
         session.start()
         chat = Chat(session, ["a bot that asks a size"])
@@ -432,7 +432,7 @@ class TestLeaving:
         assert chat.code == 130 and "Interrupted." in chat.errors
 
     def test_a_keyboard_interrupt_in_a_model_call_is_130_and_the_draft_stands(self):
-        llm = CountingLLM(intents=["fsm"], builds=[_clean(), KeyboardInterrupt()])
+        llm = CountingLLM(builds=[_clean(), KeyboardInterrupt()])
         session = _session(llm)
         session.start()
         chat = Chat(session, [*BUILD, "Ask the size", "/help"])
@@ -461,7 +461,7 @@ class TestLeaving:
 
     def test_a_loaded_document_is_not_unsaved_until_it_changes(self, tmp_path):
         _library(tmp_path, pizza="pizza")
-        llm = CountingLLM(intents=["fsm"])
+        llm = CountingLLM()
         session = _session(llm, library_dir=tmp_path)
         assert Chat(session, ["/load pizza"], library="x").err == []
 
@@ -528,7 +528,7 @@ class TestErrors:
     def test_a_model_outage_is_an_answer_not_an_error(self):
         from fsm_llm.core.definitions import LLMResponseError
 
-        llm = CountingLLM(intents=["fsm"], builds=[_clean(), LLMResponseError("down")])
+        llm = CountingLLM(builds=[_clean(), LLMResponseError("down")])
         session = _session(llm)
         session.start()
         chat = Chat(session, [*BUILD, "Ask the size"])
@@ -644,7 +644,6 @@ class TestWritesNothingBySelf:
 class TestTranscript:
     def test_collect_build_edit_undo_fix_try_save_exactly(self, tmp_path):
         llm = CountingLLM(
-            intents=["fsm"],
             builds=[
                 _hollow(),
                 _ops(say("Ask which size the customer wants")),

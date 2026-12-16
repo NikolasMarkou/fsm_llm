@@ -20,6 +20,7 @@ from pydantic import TypeAdapter
 
 from fsm_llm import RoleCatalog
 from fsm_llm.agents import ToolDefinition, ToolRegistry, create_agent
+from fsm_llm.agents.host_tools import applies_host_tools
 from fsm_llm.core.definitions.executable import Capability, scan_placeholders
 from fsm_llm.core.definitions.executable_instance import render_inputs
 from fsm_llm.core.executable_library import executables_path
@@ -80,6 +81,11 @@ def _launchable(executable: Any) -> bool:
         and set(executable.requires.callables) <= {"tools"}
         and Capability.CONVERSATIONAL not in executable.capabilities
         and executable.id not in _NOT_LAUNCHABLE
+        # a file that applies a host tool by name (an evaluator) cannot be judged by a stub tool
+        and not (
+            (envelope := getattr(executable, "envelope", None)) is not None
+            and applies_host_tools(envelope)
+        )
     )
 
 

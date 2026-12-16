@@ -1,8 +1,9 @@
 """``create_agent`` through the registry (plan a555dcfe step 19, D-030; roadmap E4.1 and E4.3).
 
 A pattern file held by an ``ExecutableRegistry`` is built by ``create_agent(id, registry=)`` as a
-``Agent``; a built-in id builds its class from the ``pattern_agents`` namespace and never
-consults the registry; the class table is one object (no private ``_PATTERNS`` anywhere in src).
+``Agent``; a built-in id (``PATTERN_ORDER``, the one id list, ``reasoning_react`` and ``meta_builder``)
+builds its class by one rule and never consults the registry (no class table, no private
+``_PATTERNS`` anywhere in src).
 The fail-closed rules are those of ``Agent`` (census D1) and are asserted here through the
 public entry. The directory part (shadowing, the shared loader) is step 20.
 """
@@ -22,10 +23,10 @@ from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import InstantiationError
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS
 from tests import executables_corpus as corpus
 from tests import pattern_runs as runs
 from tests.conftest import symlink_or_skip
+from tests.host_tools_support import with_evaluator
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "fsm_llm"
 
@@ -123,12 +124,13 @@ class TestAUserFileThroughCreateAgent:
             "user.static",
             registry,
             options={"max_refinements": 1},
-            evaluation_fn=lambda *a: None,
+            **with_evaluator(lambda *a: None),
         )
 
         assert type(agent) is Agent
         assert agent._options == {
             "max_refinements": 1,
+            "evaluator": "evaluator",
             "evaluation_context_keys": [],
         }
 
@@ -180,12 +182,13 @@ class TestFailClosedThroughTheEntry:
         assert model.log == []
 
     def test_a_tool_free_file_refuses_tools_and_takes_an_empty_list(self):
-        registry = _registry(_static_doc())
-        evaluate = {"evaluation_fn": lambda *a: None}
+        doc = pf.load_document("debate")
+        doc["id"] = "user.debate"
+        registry = _registry(doc)
 
         with pytest.raises(TypeError, match="does not take tools"):
-            _make("user.static", registry, tools=[_lookup], **evaluate)
-        agent = _make("user.static", registry, tools=[], **evaluate)
+            _make("user.debate", registry, tools=[_lookup])
+        agent = _make("user.debate", registry, tools=[])
         assert type(agent) is Agent and agent.tools is None
 
 
@@ -195,20 +198,22 @@ class TestBuiltInsAndTheTable:
             agent = _make("react", registry, tools=runs._tools())
             assert type(agent) is Agent and agent.envelope.id == "react"
 
-    def test_every_built_in_id_resolves_through_the_namespace(self):
-        for name, build in PATTERN_AGENTS.items():
-            assert PATTERN_AGENTS.resolve(name) is build
-        # a file pattern is `Agent` with its id bound (a name registry takes one object per name)
-        react = PATTERN_AGENTS.get("react")
-        assert react.func is Agent and react.args == ("react",)
-        assert len(PATTERN_AGENTS.list()) == len(set(PATTERN_AGENTS.list()))
+    def test_there_is_no_class_table_and_a_preset_is_a_built_in_id(self):
+        from fsm_llm.engine.executables import namespaces
+
+        assert not hasattr(namespaces, "PATTERN_AGENTS")
+        # an id of PATTERN_ORDER builds `Agent` with no registry, a preset included
+        agent = _make("code-review", None, tools=runs._tools())
+        assert type(agent) is Agent and agent.envelope.id == "code-review"
 
     def test_normalisation_of_a_built_in_name_is_kept_and_the_registry_is_not_read(
         self,
     ):
         registry = _registry(_static_doc())
 
-        agent = _make(" Evaluator_Optimizer ", registry, evaluation_fn=lambda *a: None)
+        agent = _make(
+            " Evaluator_Optimizer ", registry, **with_evaluator(lambda *a: None)
+        )
 
         assert type(agent) is Agent and agent.envelope.id == "evaluator_optimizer"
 
@@ -257,21 +262,6 @@ class TestOneClassTable:
                 if name == "_PATTERNS":
                     offenders.append(f"{path.relative_to(_SRC)}:{node.lineno}")
         assert offenders == []
-
-    def test_the_table_keeps_the_order_of_the_dict_it_replaced(self):
-        assert [name for name, _ in PATTERN_AGENTS.items()] == [
-            "react", "rewoo", "debate", "plan_execute", "prompt_chain",
-            "self_consistency", "orchestrator", "adapt", "evaluator_optimizer",
-            "maker_checker", "reflexion", "meta_builder", "parallel_react",
-            "native_fc", "verified_react", "auto_memory", "reasoning_react",
-        ]  # fmt: skip
-
-    def test_the_executables_follow_the_same_table(self):
-        from fsm_llm.agents.executables import builtin_executables
-
-        assert [e.id for e in builtin_executables()] == [
-            name for name, _ in PATTERN_AGENTS.items()
-        ]
 
 
 class TestTheSharedDirectoryHelper:

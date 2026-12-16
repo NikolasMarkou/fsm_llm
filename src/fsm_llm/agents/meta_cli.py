@@ -165,8 +165,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--type",
         choices=[t.value for t in ArtifactType],
-        help="the artifact type, so the builder does not choose: with --request, with "
-        "--chat (fixes the first build) or with --edit (which kind of NAME to open)",
+        help="the artifact type, fsm when not given (nothing chooses it for you): with "
+        "--request, with --chat (the type of the build) or with --edit (which kind of NAME "
+        "to open)",
     )
     parser.add_argument(
         "--json",
@@ -322,8 +323,7 @@ def _preflight(args: argparse.Namespace, reserved: list[str]) -> None:
     """Refuse before the first model call what the save would refuse after it.
 
     ``LibraryError`` for a name the library refuses, an existing name without ``--overwrite`` (the
-    FSM file for an FSM or a build whose type is not fixed, the executable file for a workflow or
-    agent) or the id of a built-in executable, ``reserved`` (a workflow or agent only).
+    FSM file for an FSM, the executable file for a workflow or agent) or the id of a built-in executable, ``reserved`` (a workflow or agent only).
     """
     if not args.library:
         return

@@ -1,6 +1,6 @@
 """``SynthesizeExecutor`` (plan baa37f40, step 20.2, D-038): what only the executor does.
 
-The rows every driver must pass (the results of a run, ``synthesis_result``, the trace events, the
+The rows every driver must pass (the results of a run, ``synthesis_result``, the
 reasons, nesting, outages) are ``test_driver_rows.py`` on the ``executor`` driver of ``rig.py``.
 This file holds what the runner never did and the census rows of the executor: a Pass 2 failure
 after a successful obtain leaves nothing pending and no run counted; the child greeting reaches
@@ -32,10 +32,8 @@ from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.kinds import ConversationExecutor, StateExecutor
 from fsm_llm.synthesis import (
     FSMSynthesizer,
-    RunTrace,
     SynthesisPolicy,
     SynthesizeExecutor,
-    TraceRecorder,
 )
 from fsm_llm.synthesis import executor as executor_module
 from fsm_llm.synthesis.gates import GATES
@@ -112,7 +110,7 @@ class TestAPassTwoFailureAfterAnObtain:
 
         assert (rig.state, rig.depth) == ("start", 1)
         assert "synthesis_result" not in rig.data
-        digest = rig.digest  # the compile did happen (the `obtained` event)
+        digest = rig.digest  # the compile did happen
         assert rig.library is not None
         assert rig.library.get_record(digest).stats == {"runs": 0, "successes": 0}
         # nothing pending: the next entry pushes nothing by itself
@@ -134,7 +132,6 @@ class TestAPassTwoFailureAfterAnObtain:
         assert (rig.state, rig.depth) == ("booked", 1)
         assert rig.result["status"] == "ok"
         assert len(rig.strong.requests) == 1  # the second obtain was a library hit
-        assert rig.names.count("obtained") == 2 and rig.names.count("pushed") == 1
         assert rig.library is not None
         assert rig.library.get_record(rig.digest).stats == {"runs": 1, "successes": 1}
 
@@ -168,7 +165,6 @@ class TestAChildEndHandlerThatRaisesAfterTheTeardown:
         except Exception:
             pass  # the run reports the end failure however the driver surfaces it
 
-        assert "popped" in rig.names
         assert rig.library is not None
         assert rig.library.get_record(rig.digest).stats == {"runs": 1, "successes": 1}
         assert len(rig.executor._runs) == 0 and len(rig.executor._depths) == 0
@@ -266,7 +262,6 @@ class TestTheCompileRunsUnderTheParentsGate:
         assert (rig.state, rig.depth) == ("start", 1)
         assert "synthesis_result" not in rig.data
         assert rig.library is not None and not list(rig.library.root.rglob("*.json"))
-        assert rig.names == []  # no `obtained`: the compile never finished
         # the gate is free and the conversation runs on: the cancel left no half run
         strong.release.set()
         assert await rig.api.aconverse("hello", rig.conv) == "What is the answer?"
@@ -290,11 +285,9 @@ class TestTheCompileRunsUnderTheParentsGate:
             rig.api.converse("hello", rig.conv)
 
         assert rig.depth == 1 and "synthesis_result" not in rig.data
-        assert rig.names == []
         monkeypatch.setattr(rig.synth, "obtain", real)
         rig.api.advance(rig.conv)  # the next turn begins in the state: Pass 1 obtains
         assert (rig.state, rig.depth) == ("ask", 2)  # the child, on top
-        assert rig.names == ["obtained", "pushed"]
 
 
 class TestTheRecordIsEvidenceNeverAnInstruction:
@@ -602,27 +595,6 @@ class TestThePersonaRule:
         assert rig.cheap.shown("generate_response", "ask").count("evil") == 0
 
 
-class TestTraceMode:
-    """``RunTrace.mode`` is ``converse`` for a run a user message started and ``run`` for one a
-    message-free step started (the ``step`` of ``pushed`` and ``failed``, D-038 (7))."""
-
-    def _traces(self, valid_fsm: dict[str, Any], how: str) -> list[RunTrace]:
-        traces: list[RunTrace] = []
-        rig = _rig(valid_fsm, sink=TraceRecorder(traces.append))
-        if how == "run":
-            rig.run(20)
-        else:
-            rig.converse("hello")
-            rig.converse("forty-two")
-        return traces
-
-    @pytest.mark.parametrize("how", ["run", "converse"])
-    def test_the_mode_and_the_step_count(self, valid_fsm, how):
-        (trace,) = self._traces(valid_fsm, how)
-        assert trace.mode == how
-        assert trace.status == "ok" and trace.steps == 1  # the child's one counted turn
-
-
 class TestTheLockRules:
     async def test_a_whole_synthesize_flow_keeps_the_lock_rules(self, valid_fsm):
         """One row beside the call one (D7): the request, the push, the child's turn and the pop
@@ -672,10 +644,6 @@ class TestTheExecutorIsAnEngineKindClient:
             True,
         )
         assert executor.cleans_extracted is False
-
-    def test_a_trace_sink_must_be_callable(self):
-        with pytest.raises(TypeError, match="callable"):
-            SynthesizeExecutor(FSMSynthesizer(ScriptedLLM([])), trace_sink="no")  # type: ignore[arg-type]
 
     def test_the_other_executors_ask_settle_for_nothing(self):
         from fsm_llm.engine.kinds import (

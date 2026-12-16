@@ -34,7 +34,7 @@ from fsm_llm.synthesis import (
     run_gates,
 )
 from fsm_llm.synthesis.procedures import reason_of
-from fsm_llm.synthesis.simulation import happy_path, replay_g6b, run_g6b
+from fsm_llm.synthesis.simulation import happy_path, run_g6b
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm_synthesis.conftest import (
     ScriptedRunnerLLM,
@@ -590,45 +590,6 @@ class TestFlakiness:
         assert passed == []
 
 
-class TestReplay:
-    """``replay_g6b``: a fixed script set, passes per scenario, no writer."""
-
-    SCRIPTS = (
-        {"kind": "happy", "turns": ["my answer is 42"]},
-        {"kind": "off_topic", "turns": ["what is the weather"]},
-    )
-
-    def _replay(self, llm: Any = None, clock: Any = None, **limits: Any):
-        llm = llm or ScriptedRunnerLLM({"answer": "42"})
-        writer = ScriptedLLM([], model="writer")  # a replay never calls the writer
-        kw = {} if clock is None else {"clock": clock}
-        sim = Simulator(llm, writer, **kw)
-        out = replay_g6b(
-            sim,
-            _injected(),
-            self.SCRIPTS,
-            inputs=("topic",),
-            return_keys=("answer",),
-            trials=3,
-            policy=SynthesisPolicy(**limits),
-        )
-        return out, llm, writer
-
-    def test_it_counts_passes_per_scenario_over_the_trials(self):
-        out, llm, writer = self._replay()
-        assert out == [3, 3] and writer.requests == []
-        assert llm.count("extract_field") >= 6
-
-    def test_a_script_kind_picks_the_pass_rule(self):
-        out, _, _ = self._replay(llm=ScriptedRunnerLLM({}))
-        # nothing is extracted: the strict happy script fails, the stay-alive passes
-        assert out == [0, 3]
-
-    def test_a_spent_bound_is_none_never_a_partial_count(self):
-        assert self._replay(clock=TestBounds.Clock(0, 1000))[0] is None
-        assert self._replay(max_simulation_calls=1)[0] is None
-
-
 class TestParityWithTheHostedChild:
     def test_the_same_model_and_turns_end_in_the_same_state_with_the_same_keys(self):
         data = _injected().model_dump(exclude_defaults=True)
@@ -664,10 +625,7 @@ class TestParityWithTheHostedChild:
         definition = _injected()
         procedure = Procedure(digest_of(definition), definition, None, "compiled")
         synth.obtain = lambda *a, **k: procedure  # type: ignore[method-assign]
-        stream: list[tuple[str, dict[str, Any]]] = []
-        executor = SynthesizeExecutor(
-            synth, trace_sink=lambda e, f: stream.append((e, dict(f)))
-        )
+        executor = SynthesizeExecutor(synth)
         api = API.from_definition(
             definition=host, llm_interface=cheap, executors={"synthesize": executor}
         )
@@ -676,7 +634,5 @@ class TestParityWithTheHostedChild:
         driver.converse(conv, "hello")  # the parent's turn: pushes the child
         driver.converse(conv, turns[0])
 
-        child_states = [f["state"] for name, f in stream if name == "stepped"]
-        assert trial.ended and trial.error is None
-        assert child_states[-1] == trial.final_state == "done"
+        assert trial.ended and trial.error is None and trial.final_state == "done"
         assert api.get_data(conv)["answer"] == trial.context["answer"] == "42"

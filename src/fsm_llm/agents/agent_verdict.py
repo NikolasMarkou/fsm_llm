@@ -23,8 +23,7 @@ from fsm_llm.agents.constants import (
     StopReason,
 )
 from fsm_llm.agents.outcome import OutcomeMixin, RunTrace
-from fsm_llm.agents.pattern_callables import GATE_CALLABLES, wrapped_callables
-from fsm_llm.agents.pattern_chain import chain_cut_off, raw_context
+from fsm_llm.agents.pattern_chain import chain_cut_off, is_chain, raw_context
 from fsm_llm.agents.pattern_graph import answer_marked_cut, carried_cut_off
 from fsm_llm.agents.pattern_judges import (
     adapt_answer,
@@ -140,7 +139,7 @@ class AgentVerdict(OutcomeMixin):
             return {}
         record = raw_context(api, conversation_id).get(CONTEXT_KEY_CUT_OFF)
         last = dict(record) if isinstance(record, dict) else {}
-        if GATE_CALLABLES in wrapped_callables(self.envelope):
+        if is_chain(self.envelope):
             return chain_cut_off(api, conversation_id, last)
         if last:
             return last

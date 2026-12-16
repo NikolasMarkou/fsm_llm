@@ -20,7 +20,6 @@ from pydantic import BaseModel
 
 from fsm_llm.agents import Agent, create_agent, pattern_primitives
 from fsm_llm.agents.constants import NativeFCContextKeys
-from fsm_llm.agents.fsm_definitions import build_native_fc_fsm
 from fsm_llm.agents.fsm_definitions.native_fc import (
     NATIVE_SYSTEM_PROMPT as _SYSTEM_PROMPT,
 )
@@ -41,6 +40,7 @@ from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolRegistry, tool
 from tests import pattern_runs as runs
 from tests.agent_reads import fsm_for_run, tool_calls
+from tests.pattern_fsms import build_native_fc_fsm
 from tests.test_fsm_llm.test_llm_state import _ScriptedLLM
 from tests.test_fsm_llm_agents import test_native_fc_golden as golden
 
@@ -285,10 +285,6 @@ class TestTheFileIsTheFullMachineWithTwoRemovals:
         fsm = build_native_fc_fsm([schema], instructions="real")
 
         assert fsm["states"]["call_model"]["llm"]["tools"] == [schema]
-
-    def test_no_tool_schema_is_a_value_error(self):
-        with pytest.raises(ValueError, match="at least one tool schema"):
-            build_native_fc_fsm([], instructions="s")
 
 
 def _call(name: str = "weather", **arguments: Any) -> Any:

@@ -33,10 +33,10 @@ Interface contract:
 - ``graph_api_kwargs(agent) -> dict``: ``tools`` and ``approver`` for what the agent has. Which
   ``tools``: for a file that applies a private primitive (``pattern_primitives``) a NEW registry of
   the primitives alone, per ``API``, bounded by the host's ``handler_timeout``; for one that wraps a
-  host callable (``pattern_callables``) a NEW registry of the wrappers alone; else the agent's
+  host tool by name (``host_tools``) a NEW registry of those tools alone; else the agent's
   registry, seen through ``ShownResults`` when the file records tool results
   (``pattern_tools.records_results``). A file that applies ``debate_position`` gets that primitive
-  added (``pattern_callables.with_position_tool``). The engine takes one tool source, so a
+  added (``debate_position.with_position_tool``). The engine takes one tool source, so a
   ``roles=`` catalog is copied with the private or shown registry in place of its own.
   ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (one value
   would silently beat the other, and a swapped approver is a security hole).
@@ -67,11 +67,10 @@ Interface contract:
   key; the first step of a run resets it. The run loop reads it back when its last turn has no record, so a cut reply
   is judged as in any agent run and an earlier turn's cut never is.
 - ``refuse_unsupported(agent)``: ``AgentError`` for what a graph run has no form for:
-  a wrapping pattern that also runs tools or a bad extra-keys option (``check_wrapped``); an
+  a pattern that applies host tools and also runs tools, a tool the registry lacks or a bad extra-keys option (``check_host_tools``); an
   ``approver`` keyword or a catalog with tools beside ``debate_position``; a file that applies a
   private primitive and also records the run's tool calls; and a host callable (``callables=``) that
-  is neither wrapped as a tool nor read by a private primitive (``worker_factory``, the ``memory`` store), such as an
-  ``evaluation_fn`` given to ``reflexion``: a graph holds no callable.
+  is not read by a private primitive (``worker_factory``, the ``memory`` store): a graph holds no callable.
 
 Not refused: structured output
 (``config.output_schema`` is the response format of the context and its field names are the derived
@@ -89,17 +88,15 @@ from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 from fsm_llm.agents.constants import ContextKeys, Defaults
-from fsm_llm.agents.outcome import caller_prompt_keys
-from fsm_llm.agents.pattern_callables import (
-    GATE_CALLABLES,
-    applies_position_tool,
-    callable_registry,
-    check_wrapped,
+from fsm_llm.agents.debate_position import applies_position_tool, with_position_tool
+from fsm_llm.agents.host_tools import (
+    check_host_tools,
+    host_tool_registry,
+    host_tools_of,
     tool_timeout,
-    with_position_tool,
-    wrapped_callables,
 )
-from fsm_llm.agents.pattern_chain import keep_gate_turn, raw_context
+from fsm_llm.agents.outcome import caller_prompt_keys
+from fsm_llm.agents.pattern_chain import is_chain, keep_gate_turn, raw_context
 from fsm_llm.agents.pattern_inputs import pattern_fsm
 from fsm_llm.agents.pattern_primitives import (
     applied_primitives,
@@ -114,7 +111,6 @@ from fsm_llm.agents.pattern_primitives import (
     with_private_steps_unasked,
 )
 from fsm_llm.agents.pattern_tools import ShownResults, records_results
-from fsm_llm.agents.tools import has_tools
 from fsm_llm.agents.verify_steps import VERIFY_RESULT_KEY
 from fsm_llm.core.definitions import (
     CONTEXT_KEY_CUT_OFF,
@@ -208,17 +204,15 @@ def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
         if getattr(roles, "tools", None) is not None:
             out["roles"] = catalog = copy.copy(roles)
             cast(Any, catalog).tools = private
-    elif wrapped_callables(agent.envelope):
-        # the wrappers' own registry, never the agent's: nothing else can name the tools
-        wrappers = callable_registry(
-            agent.envelope,
-            agent._options,
-            agent._callables,
-            timeout_seconds=agent._api_kwargs.get("handler_timeout"),
+    elif found := check_host_tools(agent.envelope, agent._options, agent.tools):
+        # the named tools' own registry, never the agent's: nothing else can name the tools
+        out["tools"] = host_tool_registry(
+            found,
+            cast(ToolRegistry, agent.tools),
+            tool_timeout(agent._api_kwargs.get("handler_timeout")),
         )
-        if has_tools(wrappers):  # a chain with no gate wraps nothing
-            out["tools"] = wrappers
-    elif agent.tools is not None:
+    elif agent.tools is not None and not is_chain(agent.envelope):
+        # a chain with no gate applies no tool: the run's API gets none of the registry
         out["tools"] = agent.tools
         if records_results(agent.envelope):
             out["tools"] = shown = ShownResults(agent.tools)
@@ -267,7 +261,7 @@ def refuse_unsupported(agent: Agent) -> None:
     """Raise ``AgentError`` for what a graph run has no form for (see the module text)."""
     # What a graph holds no form for is a host object nobody declared: the store of a memory file is
     # the exception (`primitive_callables`).
-    check_wrapped(agent.envelope, agent._options)
+    found = check_host_tools(agent.envelope, agent._options, agent.tools)
     _refuse_beside_position_tool(agent)
     primitives = applied_primitives(agent.envelope)
     if primitives and records_results(agent.envelope):
@@ -275,21 +269,15 @@ def refuse_unsupported(agent: Agent) -> None:
             f"pattern {agent.envelope.id!r} applies {list(primitives)} and also "
             "calls the run's tools: a run has one or the other"
         )
-    if primitives or wrapped_callables(agent.envelope):
+    if primitives or found:
         tool_timeout(agent._api_kwargs.get("handler_timeout"))
-    allowed = wrapped_callables(agent.envelope) | primitive_callables(agent.envelope)
-    if extra := sorted(str(n) for n in agent._callables if n not in allowed):
-        removed = (
-            "evaluation_fn was removed from the graph reflexion (the evaluate state is "
-            "the model's own); "
-            if "evaluation_fn" in extra
-            else ""
-        )
+    if extra := sorted(
+        str(n) for n in agent._callables if n not in primitive_callables(agent.envelope)
+    ):
         raise AgentError(
             f"pattern {agent.envelope.id!r} runs as a graph and takes no host callables "
-            f"(got {extra}) beyond the objects its private steps read and the callable it wraps as "
-            "a tool: a graph holds no callable. "
-            f"{removed}unset callables= (and evaluation_fn=)"
+            f"(got {extra}) beyond the objects its private steps read: a graph holds no "
+            "callable. Unset callables="
         )
 
 
@@ -427,14 +415,14 @@ def graph_upkeep(
     ``cut_observations``, and ``refusal_keeper`` when *hitl* is given; a file that applies private
     primitives gets ``drop_record_value`` and the run-ending error of a critical primitive
     (``failed_critical_call``, read from *scope*, raised after the rest); every run gets
-    ``carry_cut_off``, except a chain that applies gates (``GATE_CALLABLES``), which gets ``keep_gate_turn``
+    ``carry_cut_off``, except a chain, which gets ``keep_gate_turn``
     in its place (an ``Agent`` has no ``handler_error_mode``, so a gate that did not complete never raises
     here). The hook holds the per-conversation keepers it makes and nothing else.
     """
     records = records_results(envelope)
     primitives = (*applied_primitives(envelope), *step_primitives(envelope))
     verifies = verify_primitives(envelope)
-    gates = GATE_CALLABLES in wrapped_callables(envelope)
+    gates = is_chain(envelope)
     keepers: dict[str, Callable[[], None]] = {}
 
     def upkeep(conversation_id: str, step: int) -> None:
@@ -468,13 +456,16 @@ def graph_options(
 
     Contract (caller: ``agents.agent.Agent``): *envelope* is a graph pattern,
     *options* its resolved options, *max_iterations* the run's limit; returns a new dict, raises
-    ``AgentError`` for a bad extra-keys option (``check_wrapped``).
+    ``AgentError`` for a bad extra-keys option (``host_tools_of``).
     """
     declared = envelope.body.options_schema.properties
     out = dict(options)
     # duplicate extra keys given by id are dropped here, as the classes drop them: the template
     # would refuse to expand them
-    out.update(check_wrapped(envelope, out))
+    if (
+        found := host_tools_of(envelope, out)
+    ) is not None and found.extra_option in out:
+        out[found.extra_option] = list(found.extra)
     if "max_iterations" in declared:
         out["max_iterations"] = max_iterations
     if "max_reflections" in declared:

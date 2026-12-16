@@ -17,6 +17,7 @@ from fsm_llm.agents.tool_registries import CachingToolRegistry, RetryingToolRegi
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.testing import MockLLM2Interface
 from fsm_llm.tools import ToolRegistry, bounded_repr, check_timeout, require_int_limit
+from tests.host_tools_support import with_evaluator
 
 HUGE = 10**5000
 
@@ -84,7 +85,7 @@ _SIBLINGS = [
         "evaluator_optimizer",
         lambda **kw: Agent(
             "evaluator_optimizer",
-            evaluation_fn=lambda output, context: None,
+            **with_evaluator(lambda output, context: None),
             llm_interface=_llm(),
             **kw,
         ),
@@ -262,7 +263,7 @@ class TestStoredValues:
         assert (
             Agent(
                 "evaluator_optimizer",
-                evaluation_fn=lambda o, c: None,
+                **with_evaluator(lambda o, c: None),
                 llm_interface=_llm(),
                 max_refinements=0,
             )._options["max_refinements"]

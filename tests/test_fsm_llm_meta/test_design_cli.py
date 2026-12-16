@@ -139,9 +139,7 @@ class TestUsageErrors:
 
 class TestChat:
     def test_a_piped_session_builds_edits_and_saves(self, chat, tmp_path):
-        llm = CountingLLM(
-            intents=["fsm"], builds=[_clean(), _ops(_say("Ask which size you want"))]
-        )
+        llm = CountingLLM(builds=[_clean(), _ops(_say("Ask which size you want"))])
         run = chat(
             llm,
             "a bot that asks a size\nbuild it\nAsk which size you want\n/save bot\n/quit\n",
@@ -164,9 +162,7 @@ class TestChat:
             def isatty(self) -> bool:
                 return True
 
-        llm = CountingLLM(
-            intents=["fsm"], builds=[_clean(), _ops(_say_start("Ask which size"))]
-        )
+        llm = CountingLLM(builds=[_clean(), _ops(_say_start("Ask which size"))])
         run = chat(llm)
         monkeypatch.setattr(
             sys, "stdin", Terminal("a bot that asks a size\nbuild it\nAsk which size\n")
@@ -182,7 +178,7 @@ class TestChat:
         )  # stdout is clean
 
     def test_a_piped_chat_prints_no_stage_line(self, chat):
-        llm = CountingLLM(intents=["fsm"], builds=[_clean()])
+        llm = CountingLLM(builds=[_clean()])
         code, _, err = chat(llm, "a bot\nbuild it\n/quit\n")("--chat")
         assert code == 0
         assert (
@@ -190,7 +186,7 @@ class TestChat:
         )  # a transcript is deterministic
 
     def test_the_end_of_the_input_exits_zero_and_notes_an_unsaved_draft(self, chat):
-        run = chat(CountingLLM(intents=["fsm"], builds=[_clean()]), "x\nbuild it\n")
+        run = chat(CountingLLM(builds=[_clean()]), "x\nbuild it\n")
         code, out, err = run("--chat")
         assert code == 0
         assert err == "Unsaved draft (version 1): use /save NAME\n"
@@ -199,15 +195,13 @@ class TestChat:
     def test_without_save_nothing_is_written(self, chat, tmp_path):
         _library(tmp_path, pizza="pizza")
         before = _files(tmp_path)
-        llm = CountingLLM(intents=["fsm"], builds=[_clean()])
+        llm = CountingLLM(builds=[_clean()])
         run = chat(llm, "x\nbuild it\n/show\n/check\n/list\n/quit\n")
         assert run("--chat", "--library", str(tmp_path))[0] == 0
         assert _files(tmp_path) == before
 
     def test_a_chat_with_no_library_cannot_save(self, chat):
-        run = chat(
-            CountingLLM(intents=["fsm"], builds=[_clean()]), "x\nbuild it\n/save b\n"
-        )
+        run = chat(CountingLLM(builds=[_clean()]), "x\nbuild it\n/save b\n")
         code, out, _ = run("--chat")
         assert code == 0 and "There is no library to save into" in out
 
@@ -235,7 +229,7 @@ class TestChat:
         assert code == 1 and out == "" and "fsm-llm-meta: error:" in err
 
     def test_the_type_flag_fixes_the_first_build(self, chat, tmp_path):
-        llm = CountingLLM(intents=["fsm"], builds=[_WORKFLOW])
+        llm = CountingLLM(builds=[_WORKFLOW])
         run = chat(llm, "a flow\nbuild it\n/save w\n")
         code, _, _ = run("--chat", "--type", "workflow", "--library", str(tmp_path))
         assert code == 0
@@ -243,7 +237,7 @@ class TestChat:
         assert not (tmp_path / "fsms").exists()
 
     def test_without_the_type_flag_the_builder_chooses(self, chat, tmp_path):
-        llm = CountingLLM(intents=["fsm"], builds=[_clean()])
+        llm = CountingLLM(builds=[_clean()])
         run = chat(llm, "a bot\nbuild it\n/save w\n")
         run("--chat", "--library", str(tmp_path))
         assert (tmp_path / "fsms" / "w.json").is_file()
@@ -397,7 +391,7 @@ class TestHelpAndAdditions:
         assert "--request TEXT" in text  # the old flags are still listed
 
     def test_the_agent_start_fixes_the_type(self):
-        llm = CountingLLM(intents=["fsm"], builds=[_WORKFLOW])
+        llm = CountingLLM(builds=[_WORKFLOW])
         agent = MetaBuilderAgent(MetaBuilderConfig(model="m"), llm_interface=llm)
         agent.start(artifact_type="workflow")
         agent.send("a flow")
@@ -417,7 +411,7 @@ class TestHelpAndAdditions:
     ):
         _library(tmp_path, pizza="pizza")
         session = DesignSession(
-            CountingLLM(intents=["fsm"], builds=[_clean()]),
+            CountingLLM(builds=[_clean()]),
             config=MetaBuilderConfig(model="m", max_repair_rounds=0),
             library_dir=tmp_path,
         )
@@ -488,7 +482,7 @@ class TestMutants:
         assert code == 1 and "Design chat" not in out
 
     def test_mutant_the_type_hint_is_dropped(self, chat, tmp_path):
-        llm = CountingLLM(intents=["fsm"], builds=[_WORKFLOW])
+        llm = CountingLLM(builds=[_WORKFLOW])
         chat(llm, "a flow\nbuild it\n/save w\n")(
             "--chat", "--type", "workflow", "--library", str(tmp_path)
         )

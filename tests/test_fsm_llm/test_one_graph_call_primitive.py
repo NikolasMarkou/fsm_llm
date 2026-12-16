@@ -1065,9 +1065,9 @@ class TestArgumentObject:
             "state 's': call inputs is a string (the whole argument object): "
             "a model may not use it"
         ]
-        from fsm_llm.synthesis.policy import _arrival_key_names
+        from fsm_llm.synthesis.policy import _key_names
 
-        assert list(_arrival_key_names(state)) == ["flag"]
+        assert list(_key_names(state)) == ["flag"]
 
 
 class TestReturnedFields:

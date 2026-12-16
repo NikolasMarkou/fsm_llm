@@ -79,7 +79,6 @@ result.handEdit = {
     canAdopt: design.canAdopt(),
     undoChipOff: chipOff('undo'),
     redoChipOff: chipOff('redo'),
-    ideasChipOff: chipOff('suggest_more'),
     versionButtons: (html('design-versions').match(/data-design="goto"[^>]*>/g) ?? []).map(b => b.includes(' disabled')),
     versionsUndoOff: /data-cmd="undo" data-fk="v-undo" disabled/.test(html('design-versions')),
 };
@@ -91,7 +90,7 @@ await say('/redo', 60);
 result.redo = { commands: log.commands.map(c => c.command), drawn: drawn() };
 // the model-written changes stay refused on the page: no request, a reason
 log.commands.length = 0;
-await say('/fix all', 30); await say('/suggest more', 30); await say('please add a state', 30);
+await say('/fix all', 30); await say('please add a state', 30);
 result.modelRefused = { requests: log.commands.length, refusedBubble: bubbles().includes('read-only') };
 // a second hand edit on the draft that cannot be read back is taken
 log.commands.length = 0;

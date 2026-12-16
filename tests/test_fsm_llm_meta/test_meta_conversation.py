@@ -2,16 +2,14 @@
 
 Every test drives the real ``build_meta_builder_fsm()`` on a core ``API``
 through the public driver (``start``/``send``/``run``/``run_interactive``)
-with a scripted ``LLMInterface`` (``ScriptedMetaLLM``): classifier calls,
-the build call and the collect reply (Pass 2) are answered from queues, so
-each test states which model calls a conversation makes and what the user
-sees. The FSM state is read through the core ``API`` the agent drives.
+with a scripted ``LLMInterface`` (``ScriptedMetaLLM``): the build call and
+the collect reply (Pass 2) are answered from queues, so each test states which
+model calls a conversation makes and what the user sees. The FSM state is read through the core ``API`` the agent drives.
 
-Path under test (D-011, D-023 of plan 944e2692): ``classify -> collect``
+Path under test (D-011 of plan 944e2692, D-017 of plan 156336e1): ``start -> collect``
 (or ``-> build`` when the first message asks for it), ``collect -> build``
-on a build trigger, ``collect -> classify`` on a switch word,
-``build -> done`` on a valid artifact else ``-> build_failed``, and
-``build_failed -> build | classify | collect``.
+on a build trigger, ``build -> done`` on a valid artifact else ``-> build_failed``, and
+``build_failed -> build | collect``. The artifact type is the caller's.
 """
 
 from __future__ import annotations
@@ -27,7 +25,6 @@ from fsm_llm import API
 from fsm_llm.agents.constants import (
     META_BUILD_CALL_FAILED,
     META_BUILD_PROMPT,
-    META_UNKNOWN_ARTIFACT_TYPE,
     MetaBuilderStates,
     MetaBuildOutcome,
     MetaContextKeys,
@@ -40,10 +37,8 @@ from fsm_llm.agents.exceptions import (
 )
 from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.agents.meta_builder.session import _with_build_prompt
-from fsm_llm.agents.meta_builders import FSMArtifactBuilder
 from fsm_llm.agents.meta_builders.executables import (
     AGENT_CLOSING,
-    agent_bases,
     workflow_targets,
 )
 from fsm_llm.agents.meta_prompts import build_response_format, build_welcome_message
@@ -53,6 +48,7 @@ from .conftest import (
     SCRIPTED_REPLY,
     ScriptedMetaLLM,
     agent_reply,
+    assemble_reply,
     meta_registry,
     workflow_reply,
 )
@@ -155,10 +151,10 @@ def _build_prompt(request: Any) -> str:
 
 
 class TestInteractiveBuildPerKind:
-    """classify -> collect -> (collect) -> build -> done, for each kind."""
+    """start -> collect -> (collect) -> build -> done, for each kind."""
 
     def test_fsm(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[json.dumps(_FSM_SPEC)])
+        llm = ScriptedMetaLLM(builds=[json.dumps(_FSM_SPEC)])
         agent = MetaBuilderAgent(llm_interface=llm)
 
         assert agent.start("I want a support chatbot") == SCRIPTED_REPLY
@@ -173,8 +169,8 @@ class TestInteractiveBuildPerKind:
         assert "SupportBot" in reply  # the review presentation
         assert agent.is_complete()
         assert _state(agent) == S.DONE
-        # One classification, two collect replies, one build: nothing else.
-        assert [r.call_type for r in llm.requests] == ["classification", "completion"]
+        # Two collect replies, one build: nothing else.
+        assert [r.call_type for r in llm.requests] == ["completion"]
         assert len(llm.replies) == 2
         prompt = _build_prompt(llm.build_requests()[0])
         assert "I want a support chatbot" in prompt
@@ -192,9 +188,9 @@ class TestInteractiveBuildPerKind:
         ]
 
     def test_workflow(self):
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[json.dumps(_WORKFLOW_SPEC)])
+        llm = ScriptedMetaLLM(builds=[json.dumps(_WORKFLOW_SPEC)])
         agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("a data pipeline that loads CSV files")
+        agent.start("a data pipeline that loads CSV files", artifact_type="workflow")
         agent.send("then summarise them and wait for approval")
         assert "Build complete!" in agent.send("build it")
 
@@ -221,9 +217,12 @@ class TestInteractiveBuildPerKind:
         assert states["ideas"]["transitions"][0]["target_state"] == "done"
 
     def test_agent(self):
-        llm = ScriptedMetaLLM(intents=["agent"], builds=[json.dumps(_AGENT_SPEC)])
+        llm = ScriptedMetaLLM(builds=[json.dumps(_AGENT_SPEC)])
         agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("a research agent that answers questions from the web")
+        agent.start(
+            "a research agent that answers questions from the web",
+            artifact_type="agent",
+        )
         assert "Build complete!" in agent.send("build it")
 
         result = agent.get_result()
@@ -237,18 +236,25 @@ class TestInteractiveBuildPerKind:
             "task": f"Plan the research and answer: {{{{request}}}} {AGENT_CLOSING}"
         }
 
-    def test_start_with_the_type_name_alone(self):
-        """The monitor starts a session with the chosen type as the message."""
-        llm = ScriptedMetaLLM(intents=["workflow"])
+    def test_the_type_is_the_callers_and_a_message_never_changes_it(self):
+        llm = ScriptedMetaLLM()
         agent = MetaBuilderAgent(llm_interface=llm)
 
-        assert agent.start("workflow") == SCRIPTED_REPLY
+        assert agent.start("a research agent with web search") == SCRIPTED_REPLY
         state = agent.get_internal_state()
-        assert state["artifact_type"] == "workflow"
+        assert state["artifact_type"] == "fsm"  # nothing guesses a type from the words
         assert state["message_count"] == 1
         assert state["turn_count"] == 0  # start is not a send
         assert _state(agent) == S.COLLECT
-        assert "workflow" in json.dumps(llm.classifier_requests()[0].messages)
+        assert llm.requests == []  # the first message makes no model call but the reply
+
+    def test_start_takes_the_callers_type_and_refuses_an_unknown_one(self):
+        agent = MetaBuilderAgent(llm_interface=ScriptedMetaLLM())
+        with pytest.raises(MetaBuilderError, match="Unknown artifact type"):
+            agent.start("x", artifact_type="spreadsheet")
+        assert agent._api is None  # nothing was started
+        agent.start("x", artifact_type=ArtifactType.AGENT)
+        assert agent.get_internal_state()["artifact_type"] == "agent"
 
     def test_start_without_a_message_makes_no_model_call(self):
         llm = ScriptedMetaLLM()
@@ -257,31 +263,27 @@ class TestInteractiveBuildPerKind:
         for kind in ("FSM", "Workflow", "Agent"):
             assert kind in welcome
         assert llm.requests == [] and llm.replies == []
-        assert _state(agent) == S.CLASSIFY
+        assert _state(agent) == S.START
 
-        # The first send is then the classified message.
-        llm.intents.append("agent")
+        # The first send is then the first message.
         agent.send("a research agent")
-        assert agent.get_internal_state()["artifact_type"] == "agent"
+        assert agent.get_internal_state()["artifact_type"] == "fsm"
         assert _state(agent) == S.COLLECT
 
 
 # ---------------------------------------------------------------------------
-# The agent pattern: an enum of the build schema, not a second classifier
+# The agent pattern: an enum of the build schema
 # ---------------------------------------------------------------------------
 
 
 class TestAgentBaseFromTheBuildSchema:
-    def test_one_classifier_call_and_the_enum_in_the_request(self):
-        llm = ScriptedMetaLLM(
-            intents=["agent"], builds=[_spec(_AGENT_SPEC, options={})]
-        )
+    def test_the_enum_is_in_the_request(self):
+        llm = ScriptedMetaLLM(builds=[_spec(_AGENT_SPEC, options={})])
         result = MetaBuilderAgent(llm_interface=llm).run(
-            "an agent that plans research steps and answers"
+            "an agent that plans research steps and answers", artifact_type="agent"
         )
 
-        # Only the artifact type is classified; the base pattern rides the build.
-        assert len(llm.classifier_requests()) == 1
+        # The base pattern rides the one build call.
         (build,) = llm.build_requests()
         schema = build.response_format["json_schema"]["schema"]
         assert schema["properties"]["extends"]["enum"] == ["plan_execute"]
@@ -290,21 +292,19 @@ class TestAgentBaseFromTheBuildSchema:
         assert result.is_valid
 
     def test_a_missing_base_is_an_invalid_build_never_a_guess_from_the_request(self):
-        llm = ScriptedMetaLLM(
-            intents=["agent"], builds=[_spec(_AGENT_SPEC, extends=None)]
-        )
+        llm = ScriptedMetaLLM(builds=[_spec(_AGENT_SPEC, extends=None)])
         result = MetaBuilderAgent(llm_interface=llm).run(
-            "a debate agent for web research"
+            "a debate agent for web research", artifact_type="agent"
         )
         assert result.is_valid is False
         assert result.validation_errors.count("The pattern to extend is required") == 1
         assert not any("Unknown pattern" in e for e in result.validation_errors)
 
     def test_an_unknown_base_is_an_invalid_build_that_names_the_valid_ones(self):
-        llm = ScriptedMetaLLM(
-            intents=["agent"], builds=[_spec(_AGENT_SPEC, extends="supervisor")]
+        llm = ScriptedMetaLLM(builds=[_spec(_AGENT_SPEC, extends="supervisor")])
+        result = MetaBuilderAgent(llm_interface=llm).run(
+            "an agent for web research", artifact_type="agent"
         )
-        result = MetaBuilderAgent(llm_interface=llm).run("an agent for web research")
         assert result.is_valid is False
         assert any(
             "Unknown pattern 'supervisor'" in e and "plan_execute" in e
@@ -313,54 +313,28 @@ class TestAgentBaseFromTheBuildSchema:
 
 
 # ---------------------------------------------------------------------------
-# Type switch mid-collection
+# A switch word changes nothing (plan 156336e1 step 7, D-017)
 # ---------------------------------------------------------------------------
 
 
-class TestTypeSwitch:
-    def test_switch_reclassifies_once_and_builds_the_new_type(self):
-        llm = ScriptedMetaLLM(
-            intents=["fsm", "agent"], builds=[json.dumps(_AGENT_SPEC)]
-        )
+class TestNoTypeSwitch:
+    def test_a_switch_word_is_collected_and_the_type_stays(self):
+        llm = ScriptedMetaLLM(builds=[json.dumps(_FSM_SPEC)])
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("I want a support chatbot")
-        assert agent.get_internal_state()["artifact_type"] == "fsm"
-
         reply = agent.send("actually make it a research agent with web search")
-        # collect -> classify, then the message-free step: classify -> collect
-        # with the collect reply.
         assert reply == SCRIPTED_REPLY
         assert _state(agent) == S.COLLECT
-        assert agent.get_internal_state()["artifact_type"] == "agent"
-        classifications = llm.classifier_requests()
-        assert len(classifications) == 2
-        assert "research agent with web search" in json.dumps(
-            classifications[1].messages
-        )
+        assert agent.get_internal_state()["artifact_type"] == "fsm"
 
         assert "Build complete!" in agent.send("build it")
         (build,) = llm.build_requests()
-        assert "Design a AGENT" in _build_prompt(build)
-        assert build.response_format == build_response_format(
-            ArtifactType.AGENT, agent_bases(meta_registry())
-        )
-        assert agent.get_result().artifact_type == ArtifactType.AGENT
+        assert "Design a FSM" in _build_prompt(build)
+        assert "research agent with web search" in _build_prompt(build)
+        assert agent.get_result().artifact_type == ArtifactType.FSM
 
-    def test_a_failed_switch_classification_keeps_the_previous_type(self):
-        """D-023: ``artifact_type`` is not cleared on ``classify`` entry, so a
-        low-confidence switch keeps the type the collect reply names."""
-        llm = ScriptedMetaLLM(intents=["workflow", ("agent", 0.1)])
-        agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("a data pipeline that loads CSV files")
-        agent.send("actually, not sure what it should be")
-        assert agent.get_internal_state()["artifact_type"] == "workflow"
-        assert _state(agent) == S.COLLECT
-
-    def test_switch_after_a_failed_build_drops_the_old_errors(self):
-        llm = ScriptedMetaLLM(
-            intents=["fsm", "workflow"],
-            builds=[_spec(_FSM_SPEC, states=[], transitions=[])],
-        )
+    def test_the_failed_builds_errors_stay_for_the_next_collect_reply(self):
+        llm = ScriptedMetaLLM(builds=[_spec(_FSM_SPEC, states=[], transitions=[])])
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("I want a support chatbot")
         failed = agent.send("build it")
@@ -368,12 +342,9 @@ class TestTypeSwitch:
         assert _state(agent) == S.BUILD_FAILED
 
         agent.send("actually make it a data pipeline instead")
-        # build_failed -> classify (p20), classify entry clears the errors.
         assert _state(agent) == S.COLLECT
-        assert agent.get_internal_state()["artifact_type"] == "workflow"
-        assert K.VALIDATION_ERRORS not in _data(agent)
-        collect_prompt = llm.replies[-1].system_prompt
-        assert "At least one state is required" not in collect_prompt
+        assert agent.get_internal_state()["artifact_type"] == "fsm"
+        assert "At least one state is required" in llm.replies[-1].system_prompt
 
 
 # ---------------------------------------------------------------------------
@@ -384,7 +355,6 @@ class TestTypeSwitch:
 class TestBuildRetry:
     def test_invalid_build_then_details_then_a_valid_build(self):
         llm = ScriptedMetaLLM(
-            intents=["fsm"],
             builds=[
                 _spec(_FSM_SPEC, states=[], transitions=[]),
                 json.dumps(_FSM_SPEC),
@@ -418,7 +388,6 @@ class TestBuildRetry:
 
     def test_build_again_straight_from_build_failed(self):
         llm = ScriptedMetaLLM(
-            intents=["fsm"],
             builds=[_spec(_FSM_SPEC, name=""), json.dumps(_FSM_SPEC)],
         )
         agent = MetaBuilderAgent(llm_interface=llm)
@@ -434,14 +403,13 @@ class TestBuildRetry:
         """D-029 18.3: a retry assembles the new reply alone; nothing of the
         failed reply survives."""
         llm = ScriptedMetaLLM(
-            intents=["agent"],
             builds=[
                 _spec(_AGENT_SPEC, extends=None, name="First"),
                 _spec(_AGENT_SPEC, options={}, name="Second"),
             ],
         )
         agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("an agent for web research")
+        agent.start("an agent for web research", artifact_type="agent")
         assert "The pattern to extend is required" in agent.send("build it")
         assert "Build complete!" in agent.send("build it")
         artifact = agent.get_result().artifact
@@ -458,7 +426,7 @@ class TestBuildRetry:
 class TestOutages:
     def test_run_raises_builder_error_chained_from_core(self):
         outage = LLMResponseError("provider unreachable")
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[outage])
+        llm = ScriptedMetaLLM(builds=[outage])
         agent = MetaBuilderAgent(llm_interface=llm)
         with pytest.raises(BuilderError, match="provider unreachable") as excinfo:
             agent.run("a support chatbot")
@@ -467,7 +435,6 @@ class TestOutages:
 
     def test_send_records_the_failed_call_and_keeps_the_session_open(self):
         llm = ScriptedMetaLLM(
-            intents=["fsm"],
             builds=[LLMResponseError("provider unreachable"), json.dumps(_FSM_SPEC)],
         )
         agent = MetaBuilderAgent(llm_interface=llm)
@@ -492,11 +459,10 @@ class TestOutages:
 
     def test_collect_reply_outage_gives_the_canned_reply(self):
         llm = ScriptedMetaLLM(
-            intents=["workflow"],
             replies=[SCRIPTED_REPLY, LLMResponseError("provider unreachable")],
         )
         agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("a data pipeline that loads CSV files")
+        agent.start("a data pipeline that loads CSV files", artifact_type="workflow")
 
         reply = agent.send("it also writes a report")
         assert reply.endswith(_SENTENCE)
@@ -512,24 +478,6 @@ class TestOutages:
             "and emails it",
         ]
 
-    def test_classifier_outage_uses_the_keyword_type(self):
-        llm = ScriptedMetaLLM(
-            intents=[LLMResponseError("classifier down")],
-            builds=[json.dumps(_WORKFLOW_SPEC)],
-        )
-        agent = MetaBuilderAgent(llm_interface=llm)
-        assert agent.start("a data pipeline that loads CSV files") == SCRIPTED_REPLY
-        # classify exit filled the unset type from the keyword type.
-        assert agent.get_internal_state()["artifact_type"] == "workflow"
-        assert "Build complete!" in agent.send("build it")
-        assert agent.get_result().artifact_type == ArtifactType.WORKFLOW
-
-    def test_classifier_outage_with_no_keyword_is_an_fsm(self):
-        llm = ScriptedMetaLLM(intents=[LLMResponseError("classifier down")])
-        agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("something that helps my team")
-        assert agent.get_internal_state()["artifact_type"] == "fsm"
-
 
 # ---------------------------------------------------------------------------
 # Session lifecycle: run vs send vs run_interactive, limits
@@ -538,15 +486,13 @@ class TestOutages:
 
 class TestLifecycle:
     def test_run_builds_at_once_and_completes_even_when_invalid(self):
-        llm = ScriptedMetaLLM(
-            intents=["fsm"], builds=[_spec(_FSM_SPEC, states=[], transitions=[])]
-        )
+        llm = ScriptedMetaLLM(builds=[_spec(_FSM_SPEC, states=[], transitions=[])])
         agent = MetaBuilderAgent(llm_interface=llm)
         result = agent.run("a support chatbot, build it")
 
-        # classify -> build in one turn: no collect reply, one build call.
+        # start -> build in one turn: no collect reply, one build call.
         assert llm.replies == []
-        assert [r.call_type for r in llm.requests] == ["classification", "completion"]
+        assert [r.call_type for r in llm.requests] == ["completion"]
         assert agent.is_complete()
         assert result.is_valid is False and result.success is False
         assert "At least one state is required" in result.validation_errors
@@ -556,7 +502,7 @@ class TestLifecycle:
             agent.send("more")
 
     def test_send_after_completion_raises(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[json.dumps(_FSM_SPEC)])
+        llm = ScriptedMetaLLM(builds=[json.dumps(_FSM_SPEC)])
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("I want a support chatbot")
         agent.send("build it")
@@ -577,7 +523,7 @@ class TestLifecycle:
         assert llm.requests == []
 
     def test_max_turns(self):
-        llm = ScriptedMetaLLM(intents=["fsm"])
+        llm = ScriptedMetaLLM()
         agent = MetaBuilderAgent(
             config=MetaBuilderConfig(max_turns=2), llm_interface=llm
         )
@@ -595,7 +541,7 @@ class TestLifecycle:
         ]
 
     def test_build_trigger_needs_the_whole_message_or_a_build_phrase(self):
-        llm = ScriptedMetaLLM(intents=["fsm"])
+        llm = ScriptedMetaLLM()
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("I want a support chatbot")
         agent.send("ok so it should greet people")  # "ok" inside: no build
@@ -603,8 +549,8 @@ class TestLifecycle:
         assert llm.build_requests() == []
 
     def test_run_interactive_until_complete(self, monkeypatch, capsys):
-        llm = ScriptedMetaLLM(intents=["workflow"], builds=[json.dumps(_WORKFLOW_SPEC)])
-        inputs = iter(["a data pipeline that loads CSV files", "   ", "build it"])
+        llm = ScriptedMetaLLM(builds=[json.dumps(_FSM_SPEC)])
+        inputs = iter(["a support chatbot", "   ", "build it"])
         monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
         agent = MetaBuilderAgent(llm_interface=llm)
 
@@ -615,14 +561,14 @@ class TestLifecycle:
         assert SCRIPTED_REPLY in out
         assert "Build complete!" in out
         assert result.is_valid
-        assert result.artifact_type == ArtifactType.WORKFLOW
+        assert result.artifact_type == ArtifactType.FSM
         # The blank line was skipped: two sends, not three.
         assert result.conversation_turns == 2
 
     def test_run_interactive_eof_returns_the_unfinished_result(
         self, monkeypatch, capsys
     ):
-        llm = ScriptedMetaLLM(intents=["fsm"])
+        llm = ScriptedMetaLLM()
         inputs = iter(["I want a support chatbot"])
 
         def _input(prompt: str = "") -> str:
@@ -666,7 +612,6 @@ class TestInternalStateForTheMonitor:
 
     def test_through_a_failed_and_a_valid_build(self):
         llm = ScriptedMetaLLM(
-            intents=["fsm"],
             builds=[_spec(_FSM_SPEC, states=[], transitions=[]), json.dumps(_FSM_SPEC)],
         )
         agent = MetaBuilderAgent(llm_interface=llm)
@@ -723,7 +668,6 @@ class TestInternalStateForTheMonitor:
 class TestWorkflowRunEnumInSession:
     def test_enum_reaches_the_session_build_request(self):
         llm = ScriptedMetaLLM(
-            intents=["workflow"],
             builds=[
                 _spec(
                     _WORKFLOW_SPEC,
@@ -732,7 +676,7 @@ class TestWorkflowRunEnumInSession:
             ],
         )
         agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("a data pipeline that loads CSV files")
+        agent.start("a data pipeline that loads CSV files", artifact_type="workflow")
         reply = agent.send("build it")
 
         (build,) = llm.build_requests()
@@ -759,7 +703,7 @@ class TestCollectReplyEndsWithTheBuildPrompt:
     driver's canned collect text always did. The driver now appends it."""
 
     def test_a_reply_without_the_sentence_gets_it_once_as_a_final_line(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], replies=[_NO_PROMPT, _NO_PROMPT])
+        llm = ScriptedMetaLLM(replies=[_NO_PROMPT, _NO_PROMPT])
         agent = MetaBuilderAgent(llm_interface=llm)
         first = agent.start("I want a support chatbot")
         second = agent.send("it should greet the user first")
@@ -767,14 +711,6 @@ class TestCollectReplyEndsWithTheBuildPrompt:
             assert reply == f"{_NO_PROMPT}\n{_SENTENCE}"
             assert reply.count("build it") == 1
         assert _state(agent) == S.COLLECT
-
-    def test_the_reply_after_a_type_switch_gets_it_too(self):
-        # collect -> classify, then the message-free step's collect reply.
-        llm = ScriptedMetaLLM(intents=["fsm", "agent"], replies=[_NO_PROMPT] * 2)
-        agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("I want a support chatbot")
-        reply = agent.send("actually make it a research agent with web search")
-        assert reply == f"{_NO_PROMPT}\n{_SENTENCE}"
 
     def test_a_reply_that_already_ends_with_it_is_unchanged(self, subtests):
         for reply in [
@@ -786,14 +722,12 @@ class TestCollectReplyEndsWithTheBuildPrompt:
             "Noted. say 'build it' when you're  ready",
         ]:
             with subtests.test(reply=reply):
-                llm = ScriptedMetaLLM(intents=["fsm"], replies=[reply])
+                llm = ScriptedMetaLLM(replies=[reply])
                 agent = MetaBuilderAgent(llm_interface=llm)
                 assert agent.start("I want a support chatbot") == reply
 
     def test_never_doubled_over_a_session(self):
-        llm = ScriptedMetaLLM(
-            intents=["fsm"], replies=[_NO_PROMPT, f"Noted. {_SENTENCE}", _NO_PROMPT]
-        )
+        llm = ScriptedMetaLLM(replies=[_NO_PROMPT, f"Noted. {_SENTENCE}", _NO_PROMPT])
         agent = MetaBuilderAgent(llm_interface=llm)
         replies = [
             agent.start("I want a support chatbot"),
@@ -806,7 +740,6 @@ class TestCollectReplyEndsWithTheBuildPrompt:
 
     def test_build_failed_and_done_replies_are_untouched(self):
         llm = ScriptedMetaLLM(
-            intents=["fsm"],
             builds=[_spec(_FSM_SPEC, name=""), json.dumps(_FSM_SPEC)],
             replies=[_NO_PROMPT],
         )
@@ -826,7 +759,7 @@ class TestCollectReplyEndsWithTheBuildPrompt:
     def test_history_keeps_the_model_reply(self):
         """D-025: the appended line is driver UI text; core's history holds
         what the model wrote (no core API rewrites a stored reply)."""
-        llm = ScriptedMetaLLM(intents=["fsm"], replies=[_NO_PROMPT, _NO_PROMPT])
+        llm = ScriptedMetaLLM(replies=[_NO_PROMPT, _NO_PROMPT])
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("I want a support chatbot")
         agent.send("it should greet the user first")
@@ -856,9 +789,8 @@ _GOOD_JSON = json.dumps(_QUIZ_SPEC)
 
 
 def _assemble(text: str) -> tuple[str, list[str]]:
-    return MetaBuilderAgent._assemble_reply(
-        FSMArtifactBuilder(), ArtifactType.FSM, text
-    )
+    outcome, errors, _ = assemble_reply(ArtifactType.FSM, text)
+    return outcome, errors
 
 
 class TestBuildReplyReadsTheCoreJsonLadder:
@@ -908,7 +840,7 @@ class TestAFailedStartLeavesTheSessionUsable:
 
     def test_start_can_be_retried(self, monkeypatch):
         self._fail_once(monkeypatch)
-        agent = MetaBuilderAgent(llm_interface=ScriptedMetaLLM(intents=["fsm"]))
+        agent = MetaBuilderAgent(llm_interface=ScriptedMetaLLM())
         with pytest.raises(RuntimeError, match="boom"):
             agent.start()
         assert agent.start() == build_welcome_message()
@@ -1004,11 +936,9 @@ class TestMalformedBuildReplyIsAValidationError:
             _MALFORMED_IDS, _MALFORMED, strict=True
         ):
             with subtests.test(msg=case_id, kind=kind, reply=reply, field=field):
-                llm = ScriptedMetaLLM(
-                    intents=[kind], builds=[json.dumps(reply), _GOOD[kind]]
-                )
+                llm = ScriptedMetaLLM(builds=[json.dumps(reply), _GOOD[kind]])
                 agent = MetaBuilderAgent(llm_interface=llm)
-                agent.start("something to build")
+                agent.start("something to build", artifact_type=kind)
 
                 failed = agent.send("build it")
                 assert failed.startswith("I couldn't complete the build yet:")
@@ -1031,10 +961,10 @@ class TestMalformedBuildReplyIsAValidationError:
             _MALFORMED_IDS, _MALFORMED, strict=True
         ):
             with subtests.test(msg=case_id, kind=kind, reply=reply, field=field):
-                llm = ScriptedMetaLLM(intents=[kind], builds=[json.dumps(reply)])
+                llm = ScriptedMetaLLM(builds=[json.dumps(reply)])
                 agent = MetaBuilderAgent(llm_interface=llm)
                 with pytest.raises(MetaValidationError) as excinfo:
-                    agent.run("something to build")
+                    agent.run("something to build", artifact_type=kind)
                 assert any(f"'{field}'" in e for e in excinfo.value.errors)
                 assert not agent.is_complete()
 
@@ -1045,8 +975,8 @@ class TestMalformedBuildReplyIsAValidationError:
         def broken(*args: Any, **kwargs: Any) -> Any:
             raise RuntimeError("assembly bug")
 
-        monkeypatch.setattr(MetaBuilderAgent, "_assemble_reply", broken)
-        llm = ScriptedMetaLLM(intents=["fsm", "fsm"], builds=[_GOOD_FSM, _GOOD_FSM])
+        monkeypatch.setattr(MetaBuilderAgent, "_assemble", broken)
+        llm = ScriptedMetaLLM(builds=[_GOOD_FSM, _GOOD_FSM])
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("a quiz bot")
         reply = agent.send("build it")
@@ -1063,7 +993,7 @@ class TestMalformedBuildReplyIsAValidationError:
         bad = json.dumps(
             {"name": "B", "states": [{"state_id": "a"}], "transitions": None}
         )
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[bad])
+        llm = ScriptedMetaLLM(builds=[bad])
 
         class Injected(MetaBuilderAgent):
             def __init__(self, config: Any = None, **kw: Any) -> None:
@@ -1080,8 +1010,8 @@ class TestMalformedBuildReplyIsAValidationError:
 
 class TestNoSessionStateBesideTheFSM:
     def test_no_mirrored_fields_on_the_agent(self):
-        agent = MetaBuilderAgent(llm_interface=ScriptedMetaLLM(intents=["agent"]))
-        agent.start("a research agent")
+        agent = MetaBuilderAgent(llm_interface=ScriptedMetaLLM())
+        agent.start("a research agent", artifact_type="agent")
         for name in ("_builder", "_artifact_type", "_complete", "_build_error"):
             assert not hasattr(agent, name), name
 
@@ -1100,7 +1030,7 @@ class TestNoSessionStateBesideTheFSM:
                 "transitions": [],
             }
         )
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[bad, _GOOD_FSM])
+        llm = ScriptedMetaLLM(builds=[bad, _GOOD_FSM])
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("a quiz bot")
         assert agent.send("build it").startswith("I couldn't complete the build")
@@ -1108,7 +1038,7 @@ class TestNoSessionStateBesideTheFSM:
         assert set(agent.get_result().artifact["states"]) == {"q1", "end"}
 
     def test_completion_is_the_done_state(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_GOOD_FSM])
+        llm = ScriptedMetaLLM(builds=[_GOOD_FSM])
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("a quiz bot")
         assert not agent.is_complete()
@@ -1118,7 +1048,7 @@ class TestNoSessionStateBesideTheFSM:
         assert agent.get_internal_state()["phase"] == "complete"
 
     def test_build_outputs_live_in_context(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_GOOD_FSM])
+        llm = ScriptedMetaLLM(builds=[_GOOD_FSM])
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("a quiz bot")
         agent.send("build it")
@@ -1132,59 +1062,11 @@ class TestNoSessionStateBesideTheFSM:
         assert state["builder_progress"] == data[K.BUILD_PROGRESS]
 
 
-class TestReclassificationKeepsThePreviousType:
-    def _agent_session(self, switch_answer: Any) -> MetaBuilderAgent:
-        llm = ScriptedMetaLLM(intents=["agent", switch_answer])
-        agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("A research agent with a web search tool")
-        assert agent.get_internal_state()["artifact_type"] == "agent"
-        agent.send("Actually, change the tool name to web_lookup")
-        assert _state(agent) == S.COLLECT
-        return agent
-
-    def test_a_fallback_or_low_confidence_switch_keeps_the_type(self, subtests):
-        for switch_answer in [
-            ("fsm", 0.1),  # pass 6 P2: a low-confidence fsm flipped the type
-            ("workflow", 0.1),
-            META_UNKNOWN_ARTIFACT_TYPE,
-            ("nonsense", 0.9),  # unknown intent -> the fallback
-            LLMResponseError("classifier down"),
-        ]:
-            with subtests.test(switch_answer=switch_answer):
-                agent = self._agent_session(switch_answer)
-                assert agent.get_internal_state()["artifact_type"] == "agent"
-                assert K.PREVIOUS_ARTIFACT_TYPE not in _data(agent)
-
-    def test_a_confident_switch_changes_the_type(self):
-        agent = self._agent_session(("fsm", 0.95))
-        assert agent.get_internal_state()["artifact_type"] == "fsm"
-
-    def test_a_first_classification_without_a_type_uses_the_keyword_type(self):
-        llm = ScriptedMetaLLM(intents=[("fsm", 0.1)])
-        agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("a data pipeline that loads CSV files")
-        assert agent.get_internal_state()["artifact_type"] == "workflow"
-
-    def test_the_switch_drops_the_old_build(self):
-        llm = ScriptedMetaLLM(
-            intents=["fsm", META_UNKNOWN_ARTIFACT_TYPE],
-            builds=[json.dumps({"name": "B", "description": "d", "states": []})],
-        )
-        agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("a quiz bot")
-        agent.send("build it")
-        assert K.ARTIFACT in _data(agent)
-        agent.send("actually, add a scoring state")
-        assert agent.get_internal_state()["artifact_type"] == "fsm"
-        assert K.ARTIFACT not in _data(agent)
-        assert agent.get_internal_state()["builder_progress"] is None
-
-
 class TestStartNeverBuilds:
-    def test_start_classifies_and_collects_only(self, subtests):
+    def test_start_collects_only(self, subtests):
         for message in ["ok", "build it", "Build a quiz bot and just generate it"]:
             with subtests.test(message=message):
-                llm = ScriptedMetaLLM(intents=["fsm"], builds=[_GOOD_FSM])
+                llm = ScriptedMetaLLM(builds=[_GOOD_FSM])
                 agent = MetaBuilderAgent(llm_interface=llm)
                 reply = agent.start(message)
                 assert reply == SCRIPTED_REPLY
@@ -1203,7 +1085,7 @@ class TestStartNeverBuilds:
         import fsm_llm.agents.meta_builder as meta_module
         from fsm_llm.monitor.server import app, configure, routes_builder
 
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_GOOD_FSM])
+        llm = ScriptedMetaLLM(builds=[_GOOD_FSM])
 
         class Injected(MetaBuilderAgent):
             def __init__(self, config: Any = None, **kw: Any) -> None:
@@ -1261,25 +1143,15 @@ class TestBuildPromptNeverDoubled:
     def test_the_canned_fallback_ends_with_the_one_sentence(self):
         from fsm_llm.core.definitions import LLMResponseError
 
-        llm = ScriptedMetaLLM(intents=["workflow"], replies=[LLMResponseError("down")])
-        reply = MetaBuilderAgent(llm_interface=llm).start("a data pipeline")
-        assert reply.endswith(META_BUILD_PROMPT)
+        llm = ScriptedMetaLLM(replies=[LLMResponseError("down")])
+        reply = MetaBuilderAgent(llm_interface=llm).start(
+            "a data pipeline", artifact_type="workflow"
+        )
+        assert reply.endswith(META_BUILD_PROMPT) and "WORKFLOW" in reply
         assert reply.count("build it") == 1
-        assert "WORKFLOW" in reply
 
 
 class TestKeywordHints:
-    def test_switch_words_match_whole_words(self, subtests):
-        for message, switch in [
-            ("we exchange data with the CRM", False),
-            ("not again, add a farewell state", False),
-            ("change the name to Helper", True),
-            ("No, it should be a workflow", True),
-            ("actually make it a workflow", True),
-        ]:
-            with subtests.test(message=message, switch=switch):
-                assert MetaBuilderAgent._is_type_switch(message.lower()) is switch
-
     def test_build_trigger_with_a_negation_guard(self, subtests):
         for message, build in [
             ("don't build it yet, I want to add a scoring state", False),
@@ -1296,41 +1168,12 @@ class TestKeywordHints:
                 assert MetaBuilderAgent._is_build_trigger(normalized) is build
 
     def test_a_negated_build_phrase_in_a_session_does_not_build(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_GOOD_FSM])
+        llm = ScriptedMetaLLM(builds=[_GOOD_FSM])
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("a quiz bot")
         agent.send("Don't build it yet, I want to add a scoring state")
         assert llm.build_requests() == []
         assert _state(agent) == S.COLLECT
-
-    def test_type_aliases(self, subtests):
-        for text, kind in [
-            ("agent", ArtifactType.AGENT),
-            ("an agent", ArtifactType.AGENT),
-            ("two agents", ArtifactType.AGENT),
-            ("a workflow", ArtifactType.WORKFLOW),
-            ("a toolkit for robots", ArtifactType.FSM),  # no "tool", no "bot"
-            ("a data processing job", ArtifactType.WORKFLOW),
-        ]:
-            with subtests.test(text=text, kind=kind):
-                assert MetaBuilderAgent._detect_type_fallback(text) == kind
-
-    def test_start_agent_with_the_classifier_down_is_an_agent(self):
-        llm = ScriptedMetaLLM(intents=[LLMResponseError("classifier down")])
-        agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("agent")
-        assert agent.get_internal_state()["artifact_type"] == "agent"
-
-    def test_switch_and_build_in_one_message_builds_the_new_type(self):
-        llm = ScriptedMetaLLM(intents=["fsm", "workflow"], builds=[_GOOD_WORKFLOW])
-        agent = MetaBuilderAgent(llm_interface=llm)
-        agent.start("a quiz bot")
-        reply = agent.send("Actually, make it a workflow instead. build it")
-        assert reply.startswith("Build complete!")
-        assert agent.get_result().artifact_type == ArtifactType.WORKFLOW
-        assert len(llm.classifier_requests()) == 2
-        (build,) = llm.build_requests()
-        assert "Design a WORKFLOW" in build.messages[0]["content"]
 
 
 class TestNegationGovernsOnlyItsBuildPhrase:
@@ -1367,7 +1210,7 @@ class TestNegationGovernsOnlyItsBuildPhrase:
                 assert MetaBuilderAgent._is_build_trigger(normalized) is False
 
     def test_a_session_builds_on_a_message_with_an_earlier_negation(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_GOOD_FSM])
+        llm = ScriptedMetaLLM(builds=[_GOOD_FSM])
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("a quiz bot")
         agent.send("It's not perfect but build it")
@@ -1390,12 +1233,12 @@ def _repairing(llm: ScriptedMetaLLM, rounds: int = 2) -> MetaBuilderAgent:
 
 class TestRepairInTheSession:
     def test_a_build_turn_repairs_and_completes(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_bad(1), _clean()])
+        llm = ScriptedMetaLLM(builds=[_bad(1), _clean()])
         agent = _repairing(llm)
         agent.start("a bot that asks a size")
         assert agent.send("build it").startswith("Build complete!")
         assert _state(agent) == S.DONE
-        assert len(llm.build_requests()) == 2 and len(llm.classifier_requests()) == 1
+        assert len(llm.build_requests()) == 2
         result = agent.get_result()
         assert result.is_valid and result.repair_rounds_used == 1
         assert result.repair_seconds >= 0.0
@@ -1406,9 +1249,7 @@ class TestRepairInTheSession:
         ]
 
     def test_a_user_build_after_a_repaired_one_starts_with_no_history(self):
-        llm = ScriptedMetaLLM(
-            intents=["fsm"], builds=[_bad(1), _bad(2), _bad(3), _clean()]
-        )
+        llm = ScriptedMetaLLM(builds=[_bad(1), _bad(2), _bad(3), _clean()])
         agent = _repairing(llm)
         agent.start("a bot that asks a size")
         failed = agent.send("build it")
@@ -1423,9 +1264,7 @@ class TestRepairInTheSession:
     def test_an_outage_in_a_round_leaves_the_session_in_build_failed_with_the_last_build(
         self,
     ):
-        llm = ScriptedMetaLLM(
-            intents=["fsm"], builds=[_bad(1), LLMResponseError("down"), _clean()]
-        )
+        llm = ScriptedMetaLLM(builds=[_bad(1), LLMResponseError("down"), _clean()])
         agent = _repairing(llm)
         agent.start("a bot that asks a size")
         failed = agent.send("build it")
@@ -1436,9 +1275,7 @@ class TestRepairInTheSession:
         assert agent.send("build it").startswith("Build complete!")  # still usable
 
     def test_a_first_call_outage_is_recorded_as_before(self):
-        llm = ScriptedMetaLLM(
-            intents=["fsm"], builds=[LLMResponseError("down"), _clean()]
-        )
+        llm = ScriptedMetaLLM(builds=[LLMResponseError("down"), _clean()])
         agent = _repairing(llm)
         agent.start("a bot that asks a size")
         assert "The build call failed" in agent.send("build it")
@@ -1446,14 +1283,14 @@ class TestRepairInTheSession:
         assert agent.send("build it").startswith("Build complete!")
 
     def test_warnings_repaired_in_the_session_end_in_done(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), _clean()])
+        llm = ScriptedMetaLLM(builds=[_hollow(), _clean()])
         agent = _repairing(llm)
         agent.start("a bot that asks a size")
         assert agent.send("build it").startswith("Build complete!")
         assert agent.get_result().validation_warnings == []
 
     def test_the_monitor_view_reports_a_repaired_build_as_valid(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_hollow(), _hollow(), _hollow()])
+        llm = ScriptedMetaLLM(builds=[_hollow(), _hollow(), _hollow()])
         agent = _repairing(llm)
         agent.start("a bot that asks a size")
         agent.send("build it")

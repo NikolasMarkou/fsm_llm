@@ -21,6 +21,7 @@ from fsm_llm import API
 from fsm_llm.core.definitions import ClassificationExtractionConfig, FSMDefinition
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.core.verify.executable_model import MODEL_SETTING_KEYS
 from fsm_llm.security import is_forbidden_context_entry
 from fsm_llm.synthesis import SynthesisError, run_gates
 from fsm_llm.synthesis import policy as policy_module
@@ -56,13 +57,21 @@ class TestCharacterizeNameOnlySecretCall:
 
 class TestSynthesisPolicyLimits:
     def test_the_policy_has_no_field_nothing_reads(self):
-        """D-069: ``max_traces_per_digest`` had no reader (the ring cap is the
-        ``max_traces`` argument of ``FSMLibrary.add_trace``)."""
-        assert "max_traces_per_digest" not in {
-            f.name for f in dataclasses.fields(SynthesisPolicy)
-        }
-        with pytest.raises(TypeError):
-            SynthesisPolicy(max_traces_per_digest=5)  # type: ignore[call-arg]
+        """The six repair fields (``dwell_threshold``, ``repair_min_failures``,
+        ``max_patch_ops``, ``max_patch_chars``, ``replay_trials``,
+        ``max_repairs_per_lineage``) left with the repair stack: they are refused."""
+        names = {f.name for f in dataclasses.fields(SynthesisPolicy)}
+        for gone in (
+            "dwell_threshold",
+            "repair_min_failures",
+            "max_patch_ops",
+            "max_patch_chars",
+            "replay_trials",
+            "max_repairs_per_lineage",
+        ):
+            assert gone not in names
+            with pytest.raises(TypeError):
+                SynthesisPolicy(**{gone: 5})  # type: ignore[arg-type]
 
     def test_defaults(self):
         p = SynthesisPolicy()
@@ -105,45 +114,6 @@ class TestSynthesisPolicyLimits:
     def test_a_bad_limit_is_refused_never_clamped(self, name, bad):
         with pytest.raises(SynthesisError):
             SynthesisPolicy(**{name: bad})
-
-    def test_diagnose_limits_default_and_minimum(self):
-        p = SynthesisPolicy()
-        assert (p.dwell_threshold, p.repair_min_failures) == (3, 3)
-        assert SynthesisPolicy(dwell_threshold=2).dwell_threshold == 2
-        assert SynthesisPolicy(repair_min_failures=1).repair_min_failures == 1
-        with pytest.raises(SynthesisError, match="dwell_threshold"):
-            SynthesisPolicy(dwell_threshold=1)  # one stay is no loop
-        with pytest.raises(SynthesisError, match="repair_min_failures"):
-            SynthesisPolicy(repair_min_failures=0)
-
-    @pytest.mark.parametrize("name", ["dwell_threshold", "repair_min_failures"])
-    @pytest.mark.parametrize("bad", [True, 3.0, "5", None, -1, 10**30, float("nan")])
-    def test_a_bad_diagnose_limit_is_refused(self, name, bad):
-        with pytest.raises(SynthesisError):
-            SynthesisPolicy(**{name: bad})
-
-    def test_patch_limits_default_and_minimum(self):
-        p = SynthesisPolicy()
-        assert (p.max_patch_ops, p.max_patch_chars) == (12, 8000)
-        assert SynthesisPolicy(max_patch_ops=1).max_patch_ops == 1
-        for name in ("max_patch_ops", "max_patch_chars"):
-            with pytest.raises(SynthesisError, match=name):
-                SynthesisPolicy(**{name: 0})
-
-    @pytest.mark.parametrize("name", ["max_patch_ops", "max_patch_chars"])
-    @pytest.mark.parametrize("bad", [True, 3.0, "5", None, -1, 10**30, float("nan")])
-    def test_a_bad_patch_limit_is_refused(self, name, bad):
-        with pytest.raises(SynthesisError):
-            SynthesisPolicy(**{name: bad})
-
-    def test_promotion_limits_default_and_minimum(self):
-        p = SynthesisPolicy()
-        assert (p.replay_trials, p.max_repairs_per_lineage) == (2, 3)
-        for name in ("replay_trials", "max_repairs_per_lineage"):
-            assert SynthesisPolicy(**{name: 1}).__dict__[name] == 1
-            for bad in (0, True, 3.0, "5", None, -1, 10**30, float("nan")):
-                with pytest.raises(SynthesisError, match=name):
-                    SynthesisPolicy(**{name: bad})
 
     def test_repair_rounds_accept_zero_and_refuse_below(self):
         assert SynthesisPolicy(max_repair_rounds=0).max_repair_rounds == 0
@@ -966,7 +936,7 @@ class TestModelSettings:
     def test_the_allow_list_names_every_field_of_the_core_model(self):
         """A field added to the core model must be judged here, not inherited."""
         allowed = policy_module._CLASSIFICATION_KEYS
-        refused = policy_module._MODEL_SETTING_KEYS
+        refused = MODEL_SETTING_KEYS
         assert not allowed & refused
         assert allowed | refused == set(ClassificationExtractionConfig.model_fields)
 

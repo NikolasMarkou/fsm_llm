@@ -482,6 +482,8 @@ Exit: no shipped document binds a handler; no module under `src` names `PatternA
 
 Built 2026-12-14 (plan 2a69a4ad): a shipped pattern is a `call` target through a configured `Agent` that host code registers (`Agent.as_executable`, `docs/agents_in_fsm.md`). A document cannot yet name a built-in id with its tools: that needs 2.5 role frames or a host binding.
 
+Built 2026-12-15 (plan 156336e1, what Phase 2 left behind): `build_native_fc_fsm` is deleted (`Agent("native_fc")` builds from `patterns/native_fc.json` through `pattern_fsm`); the `pattern_agents` namespace (`PATTERN_AGENTS`) and `AgentExecutable` are gone, and one `PatternExecutable` is both a pattern file and a configured agent as a frame target (`Agent.as_executable(id)` unchanged), with `preset_executables` and the `agent_presets` source folded into the one source `agents`; `meta_builder` has its own small executable, `MetaBuilderExecutable` (`agents/meta_executable.py`); `agents/pattern_callables.py` is deleted, so `evaluation_fn=` and `ChainStep(validation_fn=)` are removed and the host's evaluator and gate are named tools of the registry given as `tools=` (`agents/host_tools.py`, options `evaluator` and `ChainStep.gate`); V7 and G5 share one set of model-origin predicates in `core/verify/executable_model.py`. Kept on purpose: `CodeBackedExecutable` (D-013 of the plan: after the fold it has three subclasses, `PatternExecutable`, `MetaBuilderExecutable` and `ToolExecutable`, and deleting it would copy its run checks into each); the Python derivation of the `prompt_chain` graph (D-015: the spike showed no integer successor id in the expander, the field text lives in core `typed_field_extraction` and the placeholder machinery keeps step text out of error messages); `worker_factory=` of `orchestrator` (D-016: a worker run through the registry swallows a run-ending stop into an error string, and that stop is a budget rule). The `evaluator_optimizer` and `prompt_chain` request bytes did not move.
+
 ### Phase 3: continuations, `wait`, `parallel`, workflows
 
 - 3.1 Suspension alone (2.7): `AdvanceResult.suspended`, the three reasons, the run loop, `RunResult(status=running)`, `Executable.resume`, `API.notify` and the two notice events.
@@ -502,6 +504,8 @@ Exit, each as a test:
 - No `ThreadPoolExecutor` in `agents`; no module under `src` names `BaseAgent`, `RunHost` or `serves_roles`; `workflows` holds only the builder.
 
 Built 2026-12-15 (plan f5f132be, 3.6): `fsm_llm.workflows.Workflow` is the builder (steps, branch, switch, assign, parallel, retry, wait, call, hand-written states, dependency waves by `after=`); the engine, the `workflow` body kind with its verifier and adapter, the monitor's workflow routes, pages and presets and `SwarmAgent` are deleted, every `call` target has the output `answer`, and `fsm-llm-validate --upgrade` converts a saved workflow of executable steps to a graph of `call` states. `workflows` is 546 lines against the target of 500. Left out: timers, a timeout on a wait, `parallel` over frames, `spawn` and `inbox` (3.3), hoisted sub-flows, scripted conversation steps, and dependency waves that run together only plain function steps.
+
+Built 2026-12-15 (plan 156336e1, what 3.5 left behind): `self_consistency`, `parallel_react`, `adapt` and `orchestrator` run as graph templates with private tools (plan e2f26d0e); the code-backed adapter stays for three users (D-013 above), and delegated mode is gone (plan 984b4c50). `spawn` and `inbox` (3.3) are not built.
 
 ### Phase 3B: coordination (2.11)
 
@@ -532,6 +536,8 @@ Exit, each as a test:
 
 Exit: the synthesis suite and the 16 reference tasks (`tests/test_fsm_llm_synthesis/reference_tasks.py`) pass; a synthesized graph holding a `call` to a primitive and a `call` to a workflow passes its gates and runs; a graph naming anything off the allow-list is refused at every depth; an evaluated graph cannot reach an executable outside the role of the `call` that evaluated it.
 
+Built 2026-12-15 (plan 156336e1, part of Phase 4 as deletions, not as documents): `synthesis/tools.py` (`create_procedure_tools`, `obtain_procedure`, `run_procedure`), the repair evidence stack (`repair_procedure`, `propose_patch`, `diagnose`, `RunTrace`, `TraceRecorder`, `apply_patch`, `executor_trace`, six `SynthesisPolicy` fields, `apply_json_patch(check_path=)`), `python -m fsm_llm.synthesis` and the event-log signals reader (`runtime.signals`, `watch_frame_signals`, `ChildView.signals`) are deleted at the owner's call: nothing in `src` called the tools and the repair stack waits for a document that replaces it. `synthesizer.py`, `executor.py`, the library and the gates stay Python: 4.1 to 4.4 are not built.
+
 ### Phase 5: the meta-builder as a program
 
 - 5.1 Move to `fsm_llm.meta` (extra, `_EXPECTED_SUBPACKAGES`, a layer row above `agents | synthesis | workflows | reasoning` and below `monitor | eval`, console script `fsm-llm-meta = "fsm_llm.meta.cli:main_cli"`).
@@ -540,6 +546,8 @@ Exit: the synthesis suite and the 16 reference tasks (`tests/test_fsm_llm_synthe
 - 5.4 The design session keeps what is session and interface (history, diff, store, chat, try, progress) and drops what the document now does (the `refine` lane, the second decompiler path).
 
 Exit: the meta corpus rows pass; `--chat`, `--edit`, `--resume` and `--request` work for the three profiles; a parent graph calls `meta.build` and reads the artifact from `returns`.
+
+Built 2026-12-15 (plan 156336e1, part of Phase 5 inside `agents`): the three artifact types are profiles of ONE builder path (`ArtifactType` is the caller's profile, default `fsm`; nothing classifies or switches it; `WorkflowArtifactBuilder`, `AgentArtifactBuilder` and `ArtifactBuilder` are deleted), the design chat has ONE edit lane for the three kinds (the op lane with the three field ops of `ops_documents.py`; `refine` and `adopt` are deleted), and `/suggest more`, `/apply N`, `/ask` and `/try auto` are deleted with their monitor routes. The move to `fsm_llm.meta`, `meta.build` as a document and the converter for design session files (5.1 to 5.3) are not built; the quality of a workflow or agent edit through the new ops on a small model is not measured (D-019).
 
 ### Phase 6: `conversation` as a derived form (go or no-go)
 

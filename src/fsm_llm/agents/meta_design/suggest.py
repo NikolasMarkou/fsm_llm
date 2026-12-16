@@ -52,9 +52,9 @@ __all__ = [
 ]
 
 SUGGESTION_CAP = 12
-# Room below the cap of one refine change (``REFINE_CHANGE_CHARS``), so the build prompt never cuts
+# Room below the cap of one edit change (``EDIT_CHANGE_CHARS``), so the build prompt never cuts
 # the text: derived, so the two cannot drift apart.
-CHANGE_CHARS = MetaDefaults.REFINE_CHANGE_CHARS - 500
+CHANGE_CHARS = MetaDefaults.EDIT_CHANGE_CHARS - 500
 _ITEM_CHARS = 300
 _TITLE_CHARS = 120
 _QUOTE_CHARS = 140  # the finding quoted inside a change

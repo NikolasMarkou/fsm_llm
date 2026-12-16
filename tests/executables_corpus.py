@@ -41,6 +41,7 @@ from fsm_llm.reasoning.strategy_files import (
 )
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_fsms as pf
+from tests.host_tools_support import gate_name
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "executables"
@@ -97,7 +98,7 @@ def _chain(*gated: bool) -> list[ChainStep]:
             name=f"step{i}",
             extraction_instructions=f"extract {i}",
             response_instructions=f"respond {i}" if i % 2 == 0 else "",
-            validation_fn=(lambda ctx: True) if gate else None,
+            gate=gate_name(i) if gate else None,
         )
         for i, gate in enumerate(gated)
     ]
@@ -165,23 +166,23 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
     # meta builder and native function calling
     "meta_builder": (lambda: fd.build_meta_builder_fsm(), True),
     "native_fc": (
-        lambda: fd.build_native_fc_fsm(_SCHEMAS, instructions="Use the tools."),
+        lambda: pf.build_native_fc_fsm(_SCHEMAS, instructions="Use the tools."),
         True,
     ),
     "native_fc_forced": (
-        lambda: fd.build_native_fc_fsm(
+        lambda: pf.build_native_fc_fsm(
             _SCHEMAS, instructions="Use the tools.", force_final_tool="record"
         ),
         True,
     ),
     "native_fc_repair": (
-        lambda: fd.build_native_fc_fsm(
+        lambda: pf.build_native_fc_fsm(
             _SCHEMAS, instructions="Use the tools.", repair=True
         ),
         True,
     ),
     "native_fc_forced_repair": (
-        lambda: fd.build_native_fc_fsm(
+        lambda: pf.build_native_fc_fsm(
             _SCHEMAS,
             instructions="Use the tools.",
             force_final_tool="record",
@@ -190,7 +191,7 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
         True,
     ),
     "native_fc_undeclared_forced": (
-        lambda: fd.build_native_fc_fsm(
+        lambda: pf.build_native_fc_fsm(
             _SCHEMAS, instructions="Use the tools.", force_final_tool="missing"
         ),
         True,

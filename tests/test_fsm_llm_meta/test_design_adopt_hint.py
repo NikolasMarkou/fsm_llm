@@ -19,7 +19,7 @@ from .test_meta_fsm import _clean
 
 
 def _built() -> DesignSession:
-    llm = ScriptedMetaLLM(intents=["fsm"], builds=[_clean()])
+    llm = ScriptedMetaLLM(builds=[_clean()])
     session = DesignSession(
         llm, config=MetaBuilderConfig(model="m", max_repair_rounds=0)
     )

@@ -11,7 +11,7 @@ The rows hold the feature from these sides:
     ``Checks after the fix: N errors, M warnings.`` and what is still open, whatever the outcome;
 (d) refusals with no model call: no draft, nothing or both chosen, an unknown number, nothing to fix,
     a read-only draft;
-(e) a workflow or agent fix goes through ``refine``, the version has source ``fix``;
+(e) a workflow or agent fix goes through the op lane, the version has source ``fix``;
 (f) an invalid first build keeps its agent path: free text after it is not a fix;
 (g) planted mutants: every ``test_mutant_*`` row names one wrong implementation and fails on it.
 """
@@ -35,7 +35,7 @@ from fsm_llm.agents.meta_design import (
 from fsm_llm.agents.meta_design import session_fix as fix_module
 from fsm_llm.agents.meta_design.session_surface import count
 
-from .conftest import ScriptedMetaLLM, agent_reply
+from .conftest import ScriptedMetaLLM
 from .test_design_session import (
     REQUEST,
     CountingLLM,
@@ -69,13 +69,13 @@ SPEAK_DONE = {
 
 def _hollow_session(*edits: Any, **config: Any) -> tuple[DesignSession, CountingLLM]:
     """A built session whose first draft has two warnings (a hollow and a silent state)."""
-    llm = CountingLLM(intents=["fsm"], builds=[_hollow(), *edits])
+    llm = CountingLLM(builds=[_hollow(), *edits])
     return _built(llm, **config), llm
 
 
 def _clean_session(*edits: Any) -> tuple[DesignSession, CountingLLM]:
     """A built session whose first draft has no finding at all."""
-    llm = CountingLLM(intents=["fsm"], builds=[_clean(), *edits])
+    llm = CountingLLM(builds=[_clean(), *edits])
     return _built(llm), llm
 
 
@@ -134,7 +134,7 @@ class TestSuggestions:
         assert count(0, "error") == "0 errors"
 
     def test_before_a_build_is_a_plain_refusal(self):
-        session = _session(CountingLLM(intents=["fsm"]))
+        session = _session(CountingLLM())
         reply = session.suggestions()
         assert reply.kind is ReplyKind.REFUSED
         assert reply.text == "There is no draft yet: finish the build first."
@@ -316,7 +316,7 @@ class TestTheReply:
 
 class TestRefusals:
     def test_no_draft_yet(self):
-        llm = CountingLLM(intents=["fsm"])
+        llm = CountingLLM()
         session = _session(llm)
         reply = session.fix(all=True)
         assert reply.kind is ReplyKind.REFUSED
@@ -396,10 +396,14 @@ class TestRefusals:
 # --------------------------------------------------------------------------- (e) workflow and agent
 
 
-class TestFixThroughRefine:
-    def test_a_loaded_agent_fix_is_one_refine_with_the_change_text(self, tmp_path):
+def _set_agent(task: str) -> str:
+    return _ops({"op": "set_agent", "extends": "plan_execute", "task_template": task})
+
+
+class TestFixOfAnAgent:
+    def test_a_loaded_agent_fix_is_one_op_edit_with_the_change_text(self, tmp_path):
         library = _damaged_agent_library(tmp_path)
-        llm = CountingLLM(builds=[agent_reply(extends="plan_execute")])
+        llm = CountingLLM(builds=[_set_agent("Plan this: {{request}}")])
         session = DesignSession(
             llm, config=MetaBuilderConfig(model="m"), library_dir=library
         )
@@ -420,9 +424,7 @@ class TestFixThroughRefine:
 
     def test_the_agent_fix_that_the_builder_judges_valid_is_a_version(self, tmp_path):
         library = _damaged_agent_library(tmp_path)
-        changed = agent_reply(
-            extends="plan_execute", task="Plan this carefully: {{request}}"
-        )
+        changed = _set_agent("Plan this carefully: {{request}}")
         llm = CountingLLM(builds=[changed])
         session = DesignSession(
             llm, config=MetaBuilderConfig(model="m"), library_dir=library
@@ -440,7 +442,7 @@ class TestFixThroughRefine:
 
 class TestAnInvalidFirstBuild:
     def test_fix_it_as_free_text_goes_to_the_agent_not_to_fix(self):
-        llm = CountingLLM(intents=["fsm"], builds=[_bad(), _clean()])
+        llm = CountingLLM(builds=[_bad(), _clean()])
         session = _session(llm)
         session.start(REQUEST)
         first = session.send("build it")
@@ -453,7 +455,7 @@ class TestAnInvalidFirstBuild:
         assert session.current is not None and session.current.source == "build"
 
     def test_fix_the_command_has_no_draft_to_work_on_then(self):
-        llm = CountingLLM(intents=["fsm"], builds=[_bad()])
+        llm = CountingLLM(builds=[_bad()])
         session = _session(llm)
         session.start(REQUEST)
         session.send("build it")
@@ -462,7 +464,7 @@ class TestAnInvalidFirstBuild:
         assert reply.kind is ReplyKind.REFUSED and llm.calls == calls
 
     def test_a_scripted_model_is_asked_for_the_build_only_through_the_agent(self):
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_bad(), _clean()])
+        llm = ScriptedMetaLLM(builds=[_bad(), _clean()])
         session = _session(llm)
         session.start(REQUEST)
         session.send("build it")

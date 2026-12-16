@@ -48,7 +48,7 @@ from .support import (
 # Builder builds run a multi-step LLM loop — needs more time
 _BUILDER_OPERATION_TIMEOUT = 300.0
 # The repair rounds of a build stop this long before the send route gives up: the loop's
-# seconds check is predictive and leaves out the classification calls of the same send, so a
+# seconds check is predictive and leaves out the collect reply of the same send, so a
 # bound equal to the route's would let a cold model end in a 504 while the worker finishes.
 _REPAIR_MARGIN_SECONDS = 60.0
 _MIN_REPAIR_SECONDS = 30.0
@@ -140,7 +140,7 @@ async def _cleanup_stale_builder_sessions() -> None:
 # (a session with a send in flight, a start in flight, an unfinished build). Do NOT pop
 # the session at completion (GET /api/builder/result answered 404 right after "build
 # it"), do NOT count a completed session as a running slot, do NOT evict a session that
-# is busy or not complete. A send to a completed agent is a refine since D-064 (it was a 409).
+# is busy or not complete.
 def _evict_completed(count: int) -> None:
     """Drop up to *count* idle completed sessions, oldest first. The caller holds the
     session lock; an idle agent is not being mutated, so ``is_complete`` is safe."""
@@ -387,10 +387,8 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
     }
 
 
-async def _claim_session(
-    session_id: str, *, design_only: bool = False
-) -> tuple[Any, bool]:
-    """Take the one slot of a session: ``(agent, complete)``.
+async def _claim_session(session_id: str, *, design_only: bool = False) -> Any:
+    """Take the one slot of a session: its agent.
 
     404 for an unknown id, 409 when a send or a command already holds the slot (the agent of a busy
     session is not asked anything), and, with ``design_only``, 400 for a session that is not a
@@ -400,7 +398,6 @@ async def _claim_session(
     async with _get_builder_lock():
         entry = _builder_sessions.get(session_id)
         busy = entry is not None and session_id in _builder_busy
-        complete = entry is not None and not busy and entry[0].is_complete() is True
         design = entry is not None and isinstance(entry[0], DesignSession)
         if entry is not None and not busy and (design or not design_only):
             _builder_busy.add(session_id)
@@ -414,7 +411,7 @@ async def _claim_session(
         raise HTTPException(
             status_code=400, detail="This builder session has no design commands"
         )
-    return entry[0], complete
+    return entry[0]
 
 
 async def _release_slot(session_id: str, agent: Any) -> None:
@@ -472,29 +469,17 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
 
     Concurrent sends to the same session are rejected (409) — the underlying
     MetaBuilderAgent is not re-entrant and a second in-flight send would corrupt
-    its state. A message to a completed build is a refine: ``agent.refine`` runs
-    in the worker thread under the same slot, bound and release (D-064). The
+    its state. The
     session of a design session is its own router: before the first build a message
-    is a turn of the chat, after it one change (an edit, or a refine for a workflow or
-    an agent), and the reply carries the ``design`` object.
+    is a turn of the chat, after it one change (an edit through the op lane), and the
+    reply carries the ``design`` object.
     """
-    agent, complete = await _claim_session(req.session_id)
+    agent = await _claim_session(req.session_id)
 
     # The worker thread cannot be stopped on timeout; the session stays busy
     # until it really finishes, so a second send can never run concurrently
     # on the non-re-entrant agent.
-    # DECISION plan-2026-11-28T175224-276ef57a/D-064
-    # A message to a COMPLETED build is a refine (it was a 409, D-025): the same busy slot is
-    # taken before the agent is asked, the same 300 s bound and the same release when the worker
-    # ends. Do NOT answer 409 for a completed session again, do NOT refine without the slot, and
-    # do NOT ask the agent whether it is complete while another send holds the session (`complete`
-    # is read before the slot is taken, never after).
-    step = (
-        agent.refine
-        if complete and not isinstance(agent, DesignSession)
-        else agent.send
-    )
-    response = await _await_slot(req.session_id, agent, step, req.message)
+    response = await _await_slot(req.session_id, agent, agent.send, req.message)
 
     try:
         if isinstance(agent, DesignSession):
@@ -511,7 +496,7 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
 @app.post("/api/builder/command", dependencies=_GATED)
 async def api_builder_command(req: BuilderCommandRequest) -> dict[str, Any]:
     """Run one design command of a builder session: ``show``, ``diff``, ``check``, ``undo``,
-    ``redo``, ``goto``, ``fix``, ``try``, ``adopt``, ``suggest_more``, ``apply_idea``, ``ask``,
+    ``redo``, ``goto``, ``fix``, ``try``, ``adopt``,
     ``save`` or ``save_session`` (``design_wire.COMMANDS``; ``save`` writes the draft to the library
     through the session and may answer ``refused`` with a ``reason``, ``save_session`` keeps the session in the library, neither calls a model).
 
@@ -520,12 +505,11 @@ async def api_builder_command(req: BuilderCommandRequest) -> dict[str, Any]:
     version, a read-only draft) is a 200 whose ``reply_kind`` is ``refused``. 400 for an unknown
     command, a bad argument or a session that is not a design session, 404 for an unknown
     session, 409 while a send or another command runs. Every command takes the same slot and
-    bound as a send: only ``fix``, ``suggest_more``, ``apply_idea`` and ``ask`` (and ``try`` of an FSM, which
-    chats with the draft; ``try`` with ``auto`` writes scripts and plays them within its own 210 s budget, so it ends
-    inside the bound) call a model.
+    bound as a send: only ``fix`` (and ``try`` of an FSM, which
+    chats with the draft) calls a model.
     """
     call = parse_command(req.command, req.args)  # a bad request takes no slot
-    agent, _ = await _claim_session(req.session_id, design_only=True)
+    agent = await _claim_session(req.session_id, design_only=True)
     reply = await _await_slot(req.session_id, agent, call, agent)
     try:
         return design_body(agent, reply, _get_builder_internal_state(agent))
@@ -542,8 +526,7 @@ async def api_builder_progress(session_id: str) -> dict[str, Any]:
 
     ``progress`` is ``null`` when the session runs no call (and always for a session that is not
     a design session), else ``{stage, detail, seconds, stage_seconds}``: a word of the fixed
-    vocabulary of ``meta_design.progress.STAGES``, a detail of the form ``round 1 of 2`` or
-    ``script 2 of 3`` (or empty) and the seconds the call and the stage have run. Nothing in it
+    vocabulary of ``meta_design.progress.STAGES``, a detail of the form ``round 1 of 2`` (or empty) and the seconds the call and the stage have run. Nothing in it
     is model text. 404 for an unknown session, as the other builder routes answer.
     """
     # DECISION plan-2026-11-30T235344-030aea07/D-032

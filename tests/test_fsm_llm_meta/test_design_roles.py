@@ -641,7 +641,7 @@ def _reply_with_roles() -> str:
 def _session(
     *edits: Any, facts: RoleFacts | None = FACTS
 ) -> tuple[DesignSession, ScriptedMetaLLM]:
-    llm = ScriptedMetaLLM(intents=["fsm"], builds=[_reply_with_roles(), *edits])
+    llm = ScriptedMetaLLM(builds=[_reply_with_roles(), *edits])
     session = DesignSession(
         llm, config=MetaBuilderConfig(model="m", max_repair_rounds=0), roles=facts
     )
@@ -835,7 +835,7 @@ class TestSave:
 
     def test_the_session_save_goes_through_the_facts(self, tmp_path):
         facts = RoleFacts(connections=("fast",), tools={}, approvals={})
-        llm = ScriptedMetaLLM(intents=["fsm"], builds=[_reply_with_roles()])
+        llm = ScriptedMetaLLM(builds=[_reply_with_roles()])
         session = DesignSession(
             llm,
             config=MetaBuilderConfig(model="m", max_repair_rounds=0),
@@ -851,7 +851,7 @@ class TestSave:
             and (tmp_path / "fsms" / "bot.json").exists()
         )
         again = DesignSession(
-            ScriptedMetaLLM(intents=["fsm"], builds=[_reply_with_roles()]),
+            ScriptedMetaLLM(builds=[_reply_with_roles()]),
             config=MetaBuilderConfig(model="m", max_repair_rounds=0),
             roles=RoleFacts(connections=("fast",), tools={}, approvals={}),
             library_dir=tmp_path / "other",
@@ -910,13 +910,7 @@ class TestTry:
         assert "'conversation' state" not in report.error
 
 
-class TestIdeasAndDurable:
-    def test_a_role_name_is_a_name_an_idea_may_be_about(self):
-        from fsm_llm.agents.meta_design.ideas import draft_names
-
-        assert "voice" in draft_names("fsm", _with_role()).names
-        assert "voice" not in draft_names("fsm", _spec()).names
-
+class TestDurable:
     def test_a_saved_session_with_roles_resumes_editable(self, tmp_path):
         session, _ = _session()
         session._library_dir = (
@@ -925,7 +919,7 @@ class TestIdeasAndDurable:
         saved = session.save_session("roled")
         assert saved.kind is ReplyKind.COMMAND, saved.text
 
-        llm = ScriptedMetaLLM(intents=["fsm"])
+        llm = ScriptedMetaLLM()
         again = DesignSession(
             llm,
             config=MetaBuilderConfig(model="m", max_repair_rounds=0),

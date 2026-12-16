@@ -94,7 +94,7 @@ class _Recorder:
 
 # ---------------------------------------------------------------------------
 # One probe per shared name: a deterministic value that depends on every reader of
-# the name (tool layer, policy layer, agents modules, synthesis tools).
+# the name (tool layer, policy layer, agents modules).
 # ---------------------------------------------------------------------------
 
 
@@ -102,7 +102,6 @@ def _probe_observation_length(mp: pytest.MonkeyPatch) -> object:
     from fsm_llm.agents.okf import _budget
     from fsm_llm.agents.recording import record_tool_step
     from fsm_llm.agents.summarization import _default_summary
-    from fsm_llm.synthesis.tools import _room
 
     delta = record_tool_step(
         {},
@@ -118,7 +117,6 @@ def _probe_observation_length(mp: pytest.MonkeyPatch) -> object:
         len(delta["observations"][0]),
         len(_default_summary(["z" * 4000])),
         _budget("t"),
-        _room("t"),
     )
 
 

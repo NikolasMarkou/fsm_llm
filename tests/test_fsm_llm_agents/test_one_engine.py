@@ -34,6 +34,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.results import RunResult
 from fsm_llm.llm import LLMInterface
+from tests.host_tools_support import with_evaluator
 
 _TYPED_VALUES: dict[str, Any] = {
     "bool": True,
@@ -137,7 +138,7 @@ def _pattern_kwargs(pattern: str) -> dict[str, Any]:
         },
         "self_consistency": {"num_samples": 2},
         "orchestrator": {},
-        "evaluator_optimizer": {"evaluation_fn": _pass},
+        "evaluator_optimizer": with_evaluator(_pass),
         "maker_checker": {
             "maker_instructions": "Write one line.",
             "checker_instructions": "Check the line.",
@@ -169,9 +170,12 @@ _PATTERNS = [
 
 class TestEveryPatternUsesItsInterface:
     def test_the_pattern_list_is_every_pattern(self):
-        from fsm_llm.engine.executables.namespaces import PATTERN_AGENTS as registered
+        from fsm_llm.agents.pattern_files import PATTERN_ORDER
 
-        assert sorted(_PATTERNS) == sorted(registered.list())
+        # the three presets run no code of their own and are covered by `test_presets.py`
+        presets = {"code-review", "summarize", "data-extraction"}
+        built_in = {*PATTERN_ORDER, "reasoning_react", "meta_builder"}
+        assert sorted(_PATTERNS) == sorted(built_in - presets)
 
     @pytest.mark.parametrize("pattern", _PATTERNS)
     def test_every_model_call_reaches_the_injected_interface(

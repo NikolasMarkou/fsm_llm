@@ -31,7 +31,7 @@ def _meta():
 
 
 def test_a_valid_artifact_is_ok_with_the_artifact_in_outputs() -> None:
-    llm = ScriptedMetaLLM(intents=["fsm"], builds=[json.dumps(_FSM_SPEC)])
+    llm = ScriptedMetaLLM(builds=[json.dumps(_FSM_SPEC)])
     exe = _meta()
     result = exe.run({"task": TASK}, context=RunContext(llm_interface=llm))
     assert result.status is Status.OK and result.success
@@ -43,13 +43,11 @@ def test_a_valid_artifact_is_ok_with_the_artifact_in_outputs() -> None:
     assert result.detail["pattern"] == "meta_builder"
     assert result.identity.template_identity == exe.template_identity
     assert result.identity.instance_identity is None
-    assert [r.call_type for r in llm.requests] == ["classification", "completion"]
+    assert [r.call_type for r in llm.requests] == ["completion"]
 
 
 def test_an_invalid_artifact_is_failed_with_the_errors_in_detail() -> None:
-    llm = ScriptedMetaLLM(
-        intents=["fsm"], builds=[_spec(_FSM_SPEC, states=[], transitions=[])]
-    )
+    llm = ScriptedMetaLLM(builds=[_spec(_FSM_SPEC, states=[], transitions=[])])
     result = _meta().run({"task": TASK}, context=RunContext(llm_interface=llm))
     assert result.status is Status.FAILED and not result.success
     assert result.detail["is_valid"] is False
@@ -57,13 +55,13 @@ def test_an_invalid_artifact_is_failed_with_the_errors_in_detail() -> None:
 
 
 def test_a_provider_outage_propagates_as_the_builders_error() -> None:
-    llm = ScriptedMetaLLM(intents=["fsm"], builds=[LLMResponseError("provider down")])
+    llm = ScriptedMetaLLM(builds=[LLMResponseError("provider down")])
     with pytest.raises(BuilderError, match="provider down"):
         _meta().run({"task": TASK}, context=RunContext(llm_interface=llm))
 
 
 def test_max_seconds_is_the_builders_timeout_and_max_steps_is_refused() -> None:
-    llm = ScriptedMetaLLM(intents=["fsm"], builds=[json.dumps(_FSM_SPEC)])
+    llm = ScriptedMetaLLM(builds=[json.dumps(_FSM_SPEC)])
     with pytest.raises(ValueError, match="max_iterations"):
         _meta().run({"task": TASK}, context=RunContext(llm_interface=llm, max_steps=3))
     assert llm.requests == []

@@ -10,25 +10,26 @@ internal, secret-looking or handler-only ``set``, ``clear`` and ``call.returns``
 quoted). Every function is pure: it reads the dicts it is given, calls no model and
 executes nothing from the document.
 
+It is also the ONE home of the predicates V7 shares with synthesis gate G5
+(``synthesis/policy.py`` imports them): ``refused_key_kinds``, ``document_refusals``,
+``state_claim_refusals``, ``setting_refusals``, ``arrival_names``, ``declared_names``,
+``MODEL_SETTING_KEYS``. A predicate answers with G5's refusal codes; V7 words its own line for
+a code and G5 its own message, and each keeps its positions (V7 the allow-lists, G5 the limits,
+shapes and name tables).
+
 Imports no engine module and no ``synthesis``; lazy like ``core.verify.executable``,
 which imports it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
-from typing import Any, Literal
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Literal
 
-from fsm_llm.constants import (
-    CONTEXT_KEY_AGENT_TRACE,
-    RESERVED_CONTEXT_KEYS,
-    RESERVED_PUBLIC_CONTEXT_KEYS,
-    has_internal_prefix,
-    is_forbidden_context_entry,
-)
+from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.core.codes import Lifecycle
-from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.core.definitions.expand import template_syntax_found
+from fsm_llm.core.definitions.kinds import RESERVED_KEY_NAMES
 from fsm_llm.core.definitions.legacy import read_older_definition
 from fsm_llm.core.definitions.transition import (
     logic_has_unresolvable_reads,
@@ -36,6 +37,9 @@ from fsm_llm.core.definitions.transition import (
 )
 from fsm_llm.core.state_kinds import raw_kinds
 from fsm_llm.text import capped_line
+
+if TYPE_CHECKING:
+    from fsm_llm.core.definitions.executable import ExecutableEnvelope
 
 _NAME_CHARS = 60  # one model-authored name inside a message
 
@@ -45,13 +49,20 @@ def _shown(value: object) -> str:
     return repr(capped_line(value, _NAME_CHARS))
 
 
+def declared_names(
+    state: dict[str, Any],
+    reader: Literal["raw_declared_tools", "raw_declared_targets"],
+) -> list[str | None]:
+    """What the kinds of a RAW state declare through the ``KindSpec`` hook *reader*: one entry
+    per name, ``None`` for a name that cannot be read (a model's dict, never a typed state)."""
+    return [name for spec in raw_kinds(state) for name in getattr(spec, reader)(state)]
+
+
 def _declared_entries(
     fsm: Mapping[str, Any],
     reader: Literal["raw_declared_tools", "raw_declared_targets"],
 ) -> list[str | None]:
-    """What the RAW states declare through the ``KindSpec`` reader named *reader*
-    (``raw_declared_tools`` or ``raw_declared_targets``): one entry per name, ``None`` for a name
-    that cannot be read."""
+    """``declared_names`` over every RAW state of the body *fsm*."""
     # The states as the loader will read them: a body that declares 4.x and holds the old
     # state field `completion` loads as `llm` (`legacy.read_older_definition`), so its tools are
     # judged here too, never skipped.
@@ -60,80 +71,153 @@ def _declared_entries(
     except ValueError:
         pass
     states = fsm.get("states")
-    entries: list[str | None] = []
-    if isinstance(states, dict):
-        for state in states.values():
-            if isinstance(state, dict):
-                for spec in raw_kinds(state):
-                    entries.extend(getattr(spec, reader)(state))
-    return entries
+    return [
+        name
+        for state in (states.values() if isinstance(states, dict) else ())
+        if isinstance(state, dict)
+        for name in declared_names(state, reader)
+    ]
 
 
-def _items(value: object) -> list[Any]:
-    return value if isinstance(value, list) else []
+def items_of(value: object) -> list[Any]:
+    """A list or tuple (a dumped definition holds tuples) as a list, else ``[]``."""
+    return list(value) if isinstance(value, (list, tuple)) else []
 
 
-# The settings a model-written body may not carry. A COPY of what synthesis gate G5 refuses
-# (``synthesis/policy.py``: ``persona-set``, ``roles-set``, ``role-set``, ``model-setting`` with
-# ``_MODEL_SETTING_KEYS``, ``regex-pattern``, ``nested-synthesize``, ``origin-set`` and ``template-set``): ``core.verify`` may not
-# import ``synthesis``. Key presence decides, as in G5; a message names the key and never its
-# value.
-_MODEL_SETTING_KEYS = ("model", "prompt_config")
+def strings_of(value: object) -> Iterator[str]:
+    """The string items of a list or tuple."""
+    return (item for item in items_of(value) if isinstance(item, str))
 
-# The names a model-written `set` or `clear` may not use, a COPY of what G5 judges for every key
-# position (`reserved-key`, `internal-key`, `secret-key`, plus `handler-only-key` for a name of
-# the document's own `handler_only_keys`): the framework keys, an internal-prefixed name, a
-# secret-looking one. One predicate each, as in G5 (`has_internal_prefix`,
-# `is_forbidden_context_entry`); never re-inline a prefix test.
-_RESERVED_KEY_NAMES = (
-    frozenset(RESERVED_CONTEXT_KEYS)
-    | RESERVED_PUBLIC_CONTEXT_KEYS
-    | {CONTEXT_KEY_AGENT_TRACE}
-)
+
+#: The keys of a classification entry that pick a model or tune its calls: always refused.
+MODEL_SETTING_KEYS = frozenset({"model", "prompt_config"})
+
+
+def refused_key_kinds(
+    name: str,
+    *,
+    reserved: frozenset[str] = RESERVED_KEY_NAMES,
+    internal_ok: bool = False,
+) -> list[tuple[str, str]]:
+    """Why a model may not use the key *name*: ``(G5 code, words)`` pairs, ``[]`` when it may:
+    ``reserved-key`` (a name of *reserved*) or else ``internal-key`` (internal prefix, unless
+    *internal_ok*), then ``secret-key`` on its own. G5 emits every pair, V7 the first."""
+    kinds: list[tuple[str, str]] = []
+    if name in reserved:
+        kinds.append(("reserved-key", "is reserved"))
+    elif has_internal_prefix(name) and not internal_ok:
+        kinds.append(("internal-key", "is internal"))
+    if is_forbidden_context_entry(name, ""):
+        kinds.append(("secret-key", "looks like a secret"))
+    return kinds
+
+
+def document_refusals(doc: Mapping[str, Any]) -> list[str]:
+    """The G5 codes of what a model may not set at the top of a body, by presence: ``persona-set``,
+    ``template-set`` (a model never writes a template) and ``roles-set``, in that order."""
+    codes = []
+    if doc.get("persona") is not None:
+        codes.append("persona-set")
+    # The expander runs on an operator-written document only (plan 984b4c50 D-007): the header
+    # or any key of its syntax is refused whatever its values. Do NOT let `unknown-key` stand in
+    # (it names the header only) and do NOT expand a document to judge it.
+    if template_syntax_found(doc):
+        codes.append("template-set")
+    # DECISION plan-2026-12-04T145454-32019baf/D-007
+    # A compile or a model-origin body never writes a role: G5 and V7 refuse the whole `roles`
+    # table and every `State.role` by presence (`roles-set`, `role-set`); the builders are
+    # operator-origin (D-018) and never pass here. Do NOT let the unknown-key rule stand in for
+    # these codes (the fields are known, so it accepts them), do NOT judge the entries one by
+    # one (only an absent, null or empty table passes) and do NOT accept a persona-only role
+    # as harmless.
+    if doc.get("roles") not in (None, {}):
+        codes.append("roles-set")
+    return codes
+
+
+def state_claim_refusals(state: Mapping[str, Any]) -> list[str]:
+    """The G5 codes of the claims a model may not make on a state, by presence: ``role-set`` and
+    ``origin-set`` (only a macro expander stamps ``origin``; it is no harmless label)."""
+    return [
+        code
+        for code, field in (("role-set", "role"), ("origin-set", "origin"))
+        if state.get(field) is not None
+    ]
+
+
+def setting_refusals(state: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
+    """``(model-setting, key)`` for each ``MODEL_SETTING_KEYS`` key of a classification entry
+    and ``(regex-pattern, "")`` for each validation rule with a pattern (ReDoS) of a RAW state."""
+    for entry in items_of(state.get("classification_extractions")):
+        if isinstance(entry, dict):
+            for key in sorted(str(k) for k in entry if k in MODEL_SETTING_KEYS):
+                yield "model-setting", key
+    for extraction in items_of(state.get("field_extractions")):
+        rules = (
+            extraction.get("validation_rules") if isinstance(extraction, dict) else None
+        )
+        if isinstance(rules, dict) and "pattern" in rules:
+            yield "regex-pattern", ""
+
+
+def expression_reads(expression: object) -> tuple[list[str], bool]:
+    """``(the sorted names a model-written expression is judged by, whether it reads a key by a
+    computed or empty name)``; ``([], False)`` for malformed logic (V3's and G1's finding)."""
+    try:
+        return (
+            sorted(logic_model_reads(expression)),
+            logic_has_unresolvable_reads(expression),
+        )
+    except (ValueError, TypeError, RecursionError):
+        return [], False
+
+
+def arrival_names(state: Mapping[str, Any], *, reads: bool = True) -> Iterator[str]:
+    """The keys a RAW state's `clear` and `set` write and, unless *reads* is false, the names
+    its `set` and `call` input expressions read (a part of the wrong shape reads as empty)."""
+    yield from strings_of(state.get("clear"))
+    assignments = state.get("set")
+    for key, expression in assignments.items() if isinstance(assignments, dict) else ():
+        yield str(key)
+        if reads:
+            yield from expression_reads(expression)[0]
+    call = state.get("call")
+    inputs = call.get("inputs") if isinstance(call, dict) else None
+    for expression in inputs.values() if isinstance(inputs, dict) and reads else ():
+        yield from expression_reads(expression)[0]
 
 
 def _arrival_key_problems(
     where: str, state: Mapping[str, Any], handler_only: frozenset[str]
 ) -> list[str]:
-    """V7: the `set`, `clear` and `call.returns` keys of a RAW state (and the names a `set`
-    expression, a `call` input expression or a returned output path reads, `logic_model_reads`)
-    that a model may not use: reserved, internal-prefixed, secret-looking or handler-only
-    names. Also the two reads whose names a document does not show: a `set` of a computed or
-    empty name (the whole context) and the string form of `call.inputs`. A message names the
-    key (capped) and never a value."""
-    names: list[str] = [n for n in _items(state.get("clear")) if isinstance(n, str)]
-    unseen: list[str] = []
+    """V7: the `set`, `clear` and `call.returns` keys of a RAW state, the names its expressions
+    and returned output paths read, and the secret-looking `call` parameters a model may not
+    use; also the two reads that show no name: a `set` of a computed or empty name and the
+    string form of `call.inputs`. A message names the key (capped) and never a value."""
     assignments = state.get("set")
-    for key, expression in assignments.items() if isinstance(assignments, dict) else ():
-        names.append(str(key))
-        try:
-            names.extend(sorted(logic_model_reads(expression)))
-            if logic_has_unresolvable_reads(expression):
-                unseen.append(
-                    f"{where}: set {_shown(key)} reads a key by a computed or empty name: "
-                    "a model may not"
-                )
-        except (ValueError, TypeError, RecursionError):
-            pass  # malformed logic is V3's finding (the body does not load)
     call = state.get("call")
     inputs = call.get("inputs") if isinstance(call, dict) else None
     returns = call.get("returns") if isinstance(call, dict) else None
-    # the loader admits an internal return key (an llm transcript); a model may not write one
-    names += [str(n) for n in returns] if isinstance(returns, dict) else []
+    problems = [
+        f"{where}: set {_shown(key)} reads a key by a computed or empty name: "
+        "a model may not"
+        for key, expression in (
+            assignments.items() if isinstance(assignments, dict) else ()
+        )
+        if expression_reads(expression)[1]
+    ]
     # DECISION plan-2026-12-08T081741-86494fb1/D-014
     # A model may not write the string form: the parameter names are those of the object, known
     # only at run time, so a secret in host context reaches the tool. Do NOT judge it by the
     # name of its key.
     if isinstance(inputs, str):
-        unseen.append(
+        problems.append(
             f"{where}: call inputs is a string (the whole argument object): "
             "a model may not use it"
         )
-    for expression in inputs.values() if isinstance(inputs, dict) else ():
-        try:  # the names a call input expression reads, as a `set` expression's
-            names.extend(sorted(logic_model_reads(expression)))
-        except (ValueError, TypeError, RecursionError):
-            pass  # malformed logic is V3's finding (the body does not load)
+    names = list(arrival_names(state))
+    # the loader admits an internal return key (an llm transcript); a model may not write one
+    names += [str(n) for n in returns] if isinstance(returns, dict) else []
     # `value.<field>` of a tool result is a path too: no secret-looking field
     for output in returns.values() if isinstance(returns, dict) else ():
         names += [
@@ -141,19 +225,10 @@ def _arrival_key_problems(
             for part in str(output).split(".")
             if is_forbidden_context_entry(part, "")
         ]
-    problems: list[str] = unseen
     for name in dict.fromkeys(names):
-        if name in _RESERVED_KEY_NAMES:
+        if kinds := refused_key_kinds(name):
             problems.append(
-                f"{where}: key {_shown(name)} is reserved: a model may not use it"
-            )
-        elif has_internal_prefix(name):
-            problems.append(
-                f"{where}: key {_shown(name)} is internal: a model may not use it"
-            )
-        elif is_forbidden_context_entry(name, ""):
-            problems.append(
-                f"{where}: key {_shown(name)} looks like a secret: a model may not use it"
+                f"{where}: key {_shown(name)} {kinds[0][1]}: a model may not use it"
             )
         elif name in handler_only:
             problems.append(
@@ -169,37 +244,29 @@ def _arrival_key_problems(
     return problems
 
 
+# What V7 says for a G5 code of ``document_refusals`` and ``state_claim_refusals``.
+_BODY_LINES = {
+    "persona-set": "body.fsm sets a persona: a model may not",
+    "template-set": "body.fsm carries template syntax: a model may not write one",
+    "roles-set": "body.fsm sets a roles table: a model may not",
+}
+_STATE_LINES = {
+    "role-set": "names a role: a model may not set one",
+    "origin-set": "sets an origin: a model may not",
+}
+
+
 def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
     """V7: the persona, roles, model settings, regex patterns, synthesize, parallel and wait
     states, `origin` and the `set` and `clear` keys of a body."""
-    problems: list[str] = []
-    if fsm.get("persona") is not None:
-        problems.append("body.fsm sets a persona: a model may not")
-    # as G5 `template-set`: a model never writes a template
-    if template_syntax_found(fsm):
-        problems.append("body.fsm carries template syntax: a model may not write one")
-    # DECISION plan-2026-12-04T145454-32019baf/D-007
-    # V7 refuses a `roles` table and a state `role` at origin "model", as G5
-    # `roles-set` and `role-set` do for a compile. Builder documents are operator-origin and never
-    # reach it (D-018). Do NOT relax it for them and do NOT judge a role by its fields: a
-    # persona-only role is refused too.
-    # the whole table, as G5 `roles-set`: only an absent, null or empty one passes
-    if fsm.get("roles") not in (None, {}):
-        problems.append("body.fsm sets a roles table: a model may not")
+    problems = [_BODY_LINES[code] for code in document_refusals(fsm)]
     states = fsm.get("states")
-    handler_only = frozenset(
-        n for n in _items(fsm.get("handler_only_keys")) if isinstance(n, str)
-    )
+    handler_only = frozenset(strings_of(fsm.get("handler_only_keys")))
     for sid, state in states.items() if isinstance(states, dict) else ():
         if not isinstance(state, dict):
             continue
         where = f"state {_shown(sid)}"
-        if state.get("role") is not None:  # as G5 `role-set`
-            problems.append(f"{where} names a role: a model may not set one")
-        if (
-            state.get("origin") is not None
-        ):  # as G5 `origin-set`: only an expander stamps it
-            problems.append(f"{where} sets an origin: a model may not")
+        problems += [f"{where} {_STATE_LINES[c]}" for c in state_claim_refusals(state)]
         problems += _arrival_key_problems(where, state, handler_only)
         if "synthesize" in state:
             problems.append(f"{where} is a synthesize state: a model may not write one")
@@ -214,26 +281,12 @@ def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
         # notices a model may wait for or what a notice may write.
         if "wait" in state:
             problems.append(f"{where} is a wait state: a model may not write one")
-        for entry in (
-            e
-            for e in _items(state.get("classification_extractions"))
-            if isinstance(e, dict)
-        ):
-            problems += [
+        for code, key in setting_refusals(state):
+            problems.append(
                 f"{where}: a classification entry sets {key}: a model may not"
-                for key in _MODEL_SETTING_KEYS
-                if key in entry
-            ]
-        for extraction in _items(state.get("field_extractions")):
-            rules = (
-                extraction.get("validation_rules")
-                if isinstance(extraction, dict)
-                else None
+                if code == "model-setting"
+                else f"{where}: a validation rule has a pattern: a model may not write a regex"
             )
-            if isinstance(rules, dict) and "pattern" in rules:
-                problems.append(
-                    f"{where}: a validation rule has a pattern: a model may not write a regex"
-                )
     return problems
 
 

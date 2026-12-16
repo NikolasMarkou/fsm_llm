@@ -812,7 +812,9 @@ class TestBuilderDesignWorkspace:
         assert out["emptyShown"] is True and "No draft yet" in out["empty"]
         assert "40% of the requirements collected" in out["empty"]
         assert "a thing &lt;i&gt;x&lt;/i&gt;" in out["empty"]  # escaped
-        assert out["chipsDisabled"] == 8  # nothing to show, diff, check or ask yet
+        assert (
+            out["chipsDisabled"] == 6
+        )  # nothing to show, diff, check, undo, redo or try yet
 
     def test_a_build_moves_the_result_panel_and_the_graph_into_the_panes(self, probe):
         out = probe("builder_design")["built"]
@@ -882,9 +884,9 @@ class TestBuilderDesignWorkspace:
         ]
         assert out["userEcho"] is True  # the chat shows what was asked
 
-    def test_the_try_and_ask_chips_open_a_tab_or_prefill_and_send_nothing(self, probe):
+    def test_the_try_chip_opens_the_tab_and_sends_nothing(self, probe):
         out = probe("builder_design")["chipsNoRequest"]
-        assert out == {"requests": 0, "tab": ["try"], "input": "/ask "}
+        assert out == {"requests": 0, "tab": ["try"]}
 
     def test_the_diff_tab_compares_the_previous_version_once_when_it_is_opened(
         self, probe
@@ -904,10 +906,6 @@ class TestBuilderDesignWorkspace:
             {"command": "diff", "args": {"a": 1, "b": 3}},
             {"command": "diff", "args": {}},
             {"command": "try", "args": {"messages": ["a", "b"]}},
-            {
-                "command": "ask",
-                "args": {"question": "why is there a phone state?"},
-            },
             {"command": "undo", "args": {}},
             {"command": "redo", "args": {}},
             {"command": "save_session", "args": {}},
@@ -924,7 +922,7 @@ class TestBuilderDesignWorkspace:
     def test_a_bad_slash_line_is_answered_in_the_chat_with_no_request(self, probe):
         out = probe("builder_design")["typedBad"]
         assert out["requests"] == 0 and out["text"] and out["help"]
-        assert out["bubbles"] == 14  # seven lines, each a user bubble and an answer
+        assert out["bubbles"] == 12  # six lines, each a user bubble and an answer
         assert out["saveHelp"] is True  # /help lists /save, /save! and /save-session
 
     def test_the_parser(self, probe):
@@ -1019,9 +1017,7 @@ class TestBuilderDesignWorkspace:
     def test_every_stage_word_is_painted_with_its_fixed_text_and_detail(self, probe):
         out = probe("builder_design")["stages"]
         assert "Writing the change" in out["edit"]
-        assert "Writing user scripts" in out["write"]
-        assert "Running the try" in out["run"] and "script 2 of 3" in out["run"]
-        assert "Thinking of more ideas" in out["ideas"]
+        assert "Running the try" in out["run"]
         assert "Building the draft" in out["build"]
         assert (
             "Repairing the draft" in out["repair"] and "round 2 of 2" in out["repair"]
@@ -1045,19 +1041,15 @@ class TestBuilderDesignWorkspace:
             or "The builder cannot edit" in out["notice"]
         )
         assert out["freeText"] == {"requests": 0, "bubble": True}
-        assert out["writes"] == 0  # /fix all, /suggest more and /apply 1 sent nothing
+        assert out["writes"] == 0  # /fix all sent nothing
         assert out["history"] == [
             "undo",
             "goto",
         ]  # no model call: the server takes them
-        assert out["reads"] == ["show", "check", "diff", "try", "ask"]
+        assert out["reads"] == ["show", "check", "diff", "try"]
         assert out["placeholder"].startswith("Read-only:")
         assert "Changes written by the builder are off" in out["hint"]
         assert out["editBtn"] != "none" and out["adopt"] is True  # Edit JSON stays
-        assert (
-            'data-cmd="suggest_more" data-fk="chip-suggest_more" disabled'
-            in (out["chipsRow"])
-        )
         assert 'data-cmd="show" data-fk="chip-show" title' in out["chipsRow"]  # enabled
 
     def test_a_reply_with_no_design_is_todays_layout(self, probe):
@@ -1145,193 +1137,6 @@ class TestBuilderDesignWorkspace:
             out["bad"] == [] and out["chat"] is False
         )  # no pane or bubble holds a raw tag
         assert out["escapedSomewhere"] is True  # and the text is there, escaped
-
-    def test_the_model_s_ideas_are_a_labelled_group_with_an_apply_button_each(
-        self, probe
-    ):
-        out = probe("builder_design")["ideasAsk"]
-        html = out["html"]
-        assert "More ideas (the model's opinion)" in html
-        assert html.count("dbadge-opinion") == 2 and "Model&#39;s opinion" in html
-        assert html.count('data-design="apply-idea"') == 2
-        assert 'data-number="1"' in html and 'data-number="2"' in html
-        assert "Ask again" in html and "Opinion note" in html
-        assert out["tab"] == ["checks"] and out["echo"] is True
-        assert out["sent"] == [{"command": "suggest_more", "args": {}, "sid": "s1"}]
-
-    def test_an_idea_is_applied_only_by_its_own_button_with_its_number(self, probe):
-        out = probe("builder_design")["ideasApply"]
-        assert out["sent"] == [
-            {"command": "apply_idea", "args": {"number": 2}, "sid": "s1"}
-        ]
-        assert out["echo"] is True
-
-    def test_the_more_ideas_chip_and_button_exist_even_with_no_ideas(self, probe):
-        none = probe("builder_design")["ideasNone"]
-        assert none["chip"] is True and none["chipOff"] is False
-        assert "More ideas" in none["html"] and "apply-idea" not in none["html"]
-        assert "dideas-note" not in none["html"]
-        assert probe("builder_design")["ideasOld"].count("apply-idea") == 0
-
-    def test_typed_suggest_more_and_apply_send_their_commands(self, probe):
-        out = probe("builder_design")
-        assert out["ideasTyped"]["sent"] == [
-            {"command": "suggest_more", "args": {}, "sid": "s1"},
-            {"command": "apply_idea", "args": {"number": 1}, "sid": "s1"},
-            {"command": "check", "args": {}, "sid": "s1"},
-        ]
-        assert out["ideasParse"]["more"] == {"command": "suggest_more", "args": {}}
-        assert out["ideasParse"]["apply"] == {
-            "command": "apply_idea",
-            "args": {"number": 3},
-        }
-        assert out["ideasParse"]["bad"] == "Use /apply N with an idea number."
-        assert out["ideasParse"]["word"] == "Use /suggest more."
-        assert out["ideasTyped"]["help"] is True
-
-    def test_a_read_only_artifact_cannot_ask_or_apply(self, probe):
-        out = probe("builder_design")["ideasReadonly"]
-        assert out["sent"] == [] and out["chipOff"] is True
-        assert (
-            out["html"].count("disabled") >= 3
-        )  # ask again, apply 1, apply 2 (and fix all)
-
-    def test_hostile_idea_text_stays_text_and_a_bad_number_is_not_shown(self, probe):
-        out = probe("builder_design")
-        assert out["ideasHostile"]["raw"] is False
-        assert (
-            "apply-idea" not in out["ideasHostile"]["html"]
-        )  # number is not a positive integer
-        shown = out["ideasAsk"]["html"]
-        assert "<img" not in shown and "&lt;img" in shown
-
-
-class TestAskOnThePage:
-    """Plan 030aea07 step 19: `/ask` was parsed and chipped before the server answered it; now the
-    page shows the answer as an assistant bubble and nothing about a question changes the draft."""
-
-    def test_a_typed_question_goes_out_whole_and_the_answer_is_a_bubble(self, probe):
-        out = probe("builder_design")["askTyped"]
-        assert out["sent"] == [
-            {
-                "command": "ask",
-                "args": {"question": "what happens if the user gives an invalid size?"},
-                "sid": "s1",
-            }
-        ]
-        assert out["echo"] is True and out["reading"] is True
-        assert out["added"] >= 2
-        assert out["tab"] == ["draft"]  # a question moves no tab
-
-    def test_hostile_answer_and_question_text_stay_text(self, probe):
-        out = probe("builder_design")["askHostile"]
-        assert out["raw"] is False and out["escaped"] is True
-        assert out["sent"]["args"] == {"question": "<b>x</b> why?"}
-
-    def test_an_empty_question_is_refused_on_the_page_with_no_request(self, probe):
-        out = probe("builder_design")["askEmpty"]
-        assert out["sent"] == [] and out["error"] is True
-
-    def test_the_chip_prefills_the_input_and_sends_nothing(self, probe):
-        out = probe("builder_design")["askChip"]
-        assert out["sent"] == [] and out["value"] == "/ask "
-
-    def test_a_long_question_is_sent_as_typed_and_the_servers_refusal_is_shown(
-        self, probe
-    ):
-        out = probe("builder_design")["askLong"]
-        assert out["sent"] == 900 and out["error"] is True
-
-    def test_an_older_server_that_does_not_know_ask_gives_an_error_bubble(self, probe):
-        out = probe("builder_design")["askOld"]
-        assert out["error"] is True and out["still"] is True
-
-    def test_a_read_only_artifact_may_ask(self, probe):
-        out = probe("builder_design")["askReadonly"]
-        assert len(out["sent"]) == 1 and out["chipOff"] is False
-
-    def test_the_page_has_no_not_built_text_for_ask(self):
-        assert "not built yet" not in _DESIGN_JS
-
-
-class TestTryAutoOnThePage:
-    """Plan 030aea07 step 20: `/try auto` on the Try tab and in the typed commands; the auto report is
-    the summary code computed and one transcript per script; hostile text stays text."""
-
-    def test_an_fsm_has_the_auto_button_and_a_count_of_one_to_five(self, probe):
-        out = probe("builder_design")["autoComposer"]
-        assert out["button"] is True and out["select"] is True and out["three"] is True
-
-    def test_the_button_sends_auto_with_the_count_and_opens_the_try_tab(self, probe):
-        out = probe("builder_design")["autoClick"]
-        assert out["sent"] == [
-            {"command": "try", "args": {"auto": True, "count": 3}, "sid": "s1"}
-        ]
-        assert out["echo"] is True and out["tab"] == ["try"]
-
-    def test_the_count_changes_only_to_a_number_from_one_to_five(self, probe):
-        probed = probe("builder_design")
-        assert probed["autoCount"] == {"selected": True, "title": True}
-        assert probed["autoCountSent"] == [
-            {"command": "try", "args": {"auto": True, "count": 2}, "sid": "s1"}
-        ]
-
-    def test_typed_forms(self, probe):
-        probed = probe("builder_design")
-        assert [c["args"] for c in probed["autoTyped"]] == [
-            {"auto": True},
-            {"auto": True, "count": 4},
-            {"auto": True, "count": 1},
-        ]
-        assert probed["autoParse"]["plain"] == {
-            "command": "try",
-            "args": {"auto": True},
-        }
-        assert probed["autoParse"]["n"]["args"] == {"auto": True, "count": 5}
-
-    def test_a_bad_count_is_refused_on_the_page_with_no_request(self, probe):
-        out = probe("builder_design")["autoBad"]
-        assert out["sent"] == [] and out["error"] is True and out["added"] >= 5
-
-    def test_auto_followed_by_other_words_is_still_a_typed_message(self, probe):
-        sent = probe("builder_design")["autoNotAuto"]
-        assert [c["args"] for c in sent] == [
-            {"messages": ["auto 2", "next"]},
-            {"messages": ["a", "b"]},
-            {},
-        ]
-
-    def test_the_report_is_a_summary_the_unreached_states_and_one_transcript_per_script(
-        self, probe
-    ):
-        out = probe("builder_design")["autoReport"]
-        assert out["auto"] is True and out["scripts"] == 3 and out["never"] is True
-        assert out["transcript"] is True and out["fix"] is True
-
-    def test_hostile_summary_state_and_script_text_stays_text(self, probe):
-        out = probe("builder_design")["autoReport"]
-        assert out["raw"] is False and out["escaped"] is True
-
-    def test_a_clean_auto_report_has_no_fix_button(self, probe):
-        out = probe("builder_design")["autoOk"]
-        assert out == {"fix": False, "status": True}
-
-    def test_a_typed_report_is_drawn_as_before_and_a_bare_auto_report_does_not_break(
-        self, probe
-    ):
-        probed = probe("builder_design")
-        assert probed["autoOldReport"] == {"auto": False, "scripts": False}
-        assert probed["autoBare"]["scripts"] is False
-        assert "dstatus-ok" in probed["autoBare"]["html"]
-
-    def test_a_workflow_has_no_button_and_a_stray_action_is_refused_with_no_request(
-        self, probe
-    ):
-        out = probe("builder_design")["autoWorkflow"]
-        assert out["button"] is False and out["sent"] == [] and out["refused"] is True
-
-    def test_a_second_click_while_one_runs_sends_nothing(self, probe):
-        assert probe("builder_design")["autoBusy"] == {"sent": 1}
 
 
 class TestChatInputAndMarkdownBlocks:
@@ -3124,7 +2929,6 @@ class TestBuilderDiagramFollows:
         assert (
             out["versionButtons"] == [False, False] and out["versionsUndoOff"] is False
         )
-        assert out["ideasChipOff"] is True  # what the model would write stays off
 
     def test_undo_and_redo_change_the_diagram_on_such_a_draft(self, probe):
         out = probe("builder_diagram_follows")

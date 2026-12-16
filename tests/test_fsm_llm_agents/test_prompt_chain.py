@@ -3,6 +3,7 @@ from __future__ import annotations
 """Tests for fsm_llm.agents.prompt_chain module."""
 
 import pytest
+from pydantic import ValidationError
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import (
@@ -22,14 +23,14 @@ from fsm_llm.llm import LLMInterface
 from tests.pattern_fsms import build_prompt_chain_fsm
 
 
-def _make_step(step_id: str, name: str, validation_fn=None) -> ChainStep:
+def _make_step(step_id: str, name: str, gate: str | None = None) -> ChainStep:
     """Helper to create a ChainStep with minimal boilerplate."""
     return ChainStep(
         step_id=step_id,
         name=name,
         extraction_instructions=f"Extract data for {name}",
         response_instructions=f"Respond for {name}",
-        validation_fn=validation_fn,
+        gate=gate,
     )
 
 
@@ -58,34 +59,32 @@ class TestChainStepModel:
         assert step.extraction_instructions == "Extract outline"
         assert step.response_instructions == "Present outline"
 
-    def test_validation_fn_default_none(self):
+    def test_gate_default_none(self):
         step = _make_step("s0", "Step 0")
-        assert step.validation_fn is None
+        assert step.gate is None
 
-    def test_with_validation_fn(self):
-        fn = lambda ctx: len(ctx.get("result", "")) > 10  # noqa: E731
+    def test_a_gate_names_a_tool(self):
         step = ChainStep(
             step_id="check",
             name="Check step",
             extraction_instructions="Extract",
             response_instructions="Respond",
-            validation_fn=fn,
+            gate="long_enough",
         )
-        assert step.validation_fn is fn
-        assert step.validation_fn({"result": "long enough text"}) is True
-        assert step.validation_fn({"result": "short"}) is False
+        assert step.gate == "long_enough"
+        assert step.model_dump()["gate"] == "long_enough"
 
-    def test_validation_fn_excluded_from_dump(self):
-        fn = lambda ctx: True  # noqa: E731
-        step = ChainStep(
-            step_id="s1",
-            name="Step 1",
-            extraction_instructions="Extract",
-            response_instructions="Respond",
-            validation_fn=fn,
-        )
-        data = step.model_dump()
-        assert "validation_fn" not in data
+    def test_the_removed_validation_fn_is_refused_by_name(self):
+        # the function of a gate is a tool of the agent's registry now; it must raise, not be dropped
+        # (a dropped gate would run the chain with no gate)
+        with pytest.raises(ValidationError, match="validation_fn"):
+            ChainStep(
+                step_id="s1",
+                name="Step 1",
+                extraction_instructions="Extract",
+                response_instructions="Respond",
+                validation_fn=lambda ctx: True,  # type: ignore[call-arg]
+            )
 
 
 # -------------------------------------------------------------------------

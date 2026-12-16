@@ -40,11 +40,6 @@ REGENERATE = (
     "from this tree; a row the freeze never ran is a test asking for something new: extend the freeze "
     "from a git archive of c691ce4c (plan 791517ca, step3-freeze.py), do not edit the file"
 )
-#: the plain run each stream row sends the requests of
-STREAM_OF = {
-    "auto_memory_stream": "auto_memory",
-    "verified_react_stream": "verified_react_retry",
-}
 
 
 @functools.cache

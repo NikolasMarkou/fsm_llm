@@ -4,11 +4,6 @@
    {
     "call": "complete",
     "label": "complete",
-    "sha256": "8cd1b16e3b4cab18df423a42991da3e0868a691dfac95617c0bd5c911fce2dec"
-   },
-   {
-    "call": "complete",
-    "label": "complete",
     "sha256": "8bfca98e9c70084d316e9469e2832b5db48b6bb44e09b741afe57ae5977ed3cb"
    }
   ],
@@ -41,11 +36,6 @@
  },
  "meta/workflow": {
   "requests": [
-   {
-    "call": "complete",
-    "label": "complete",
-    "sha256": "4f4473058a5c23474a18a08ef2da12dfa5e62668f5a1cfc4aed15ac7090286d8"
-   },
    {
     "call": "complete",
     "label": "complete",

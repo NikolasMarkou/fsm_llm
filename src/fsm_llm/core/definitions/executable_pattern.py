@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import copy
 import math
-import re
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal, Self
 
@@ -91,11 +90,9 @@ MAX_JSON_DEPTH = 24  # levels of one ``json`` entry (D-021)
 MAX_JSON_NODES = 20_000  # values of one ``json`` entry, containers included
 MAX_VARIANT_OPS = 64
 MAX_VARIANT_CHARS = 200_000
-_MAX_PROBLEMS = 10  # lines one scan reports
 _SHOWN_CHARS = 60
 
 _NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
-_OPTION_NAME = re.compile(_NAME_PATTERN)
 _Name = Annotated[str, Field(min_length=1, max_length=EXECUTABLE_NAME_MAX_LENGTH)]
 _Names = Annotated[list[_Name], Field(max_length=EXECUTABLE_MAX_ITEMS)]
 _OptionName = Annotated[str, Field(pattern=_NAME_PATTERN, max_length=64)]

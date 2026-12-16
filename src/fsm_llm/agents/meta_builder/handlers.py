@@ -1,7 +1,6 @@
 """The core ``API`` of the meta-builder agent and its four handlers (``HandlersMixin``).
 
-``_create_api`` builds the ``API`` over the meta FSM and registers: ``classify`` entry
-(``_enter_classify``) and exit (``_resolve_artifact_type``), ``build`` entry
+``_create_api`` builds the ``API`` over the meta FSM and registers: ``build`` entry
 (``_write_build_request``) and the critical ``build_reply`` judge (``_judge_build_reply``).
 """
 
@@ -40,7 +39,7 @@ from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.llm.json_extraction import extract_json_from_text
 from fsm_llm.logging import logger
 
-from .names import _K, _S, _TYPE_VALUES
+from .names import _K, _S
 from .surface import _MetaBuilderSurface
 
 
@@ -73,16 +72,6 @@ class HandlersMixin(_MetaBuilderSurface):
                 max_tokens=self.meta_config.max_tokens,
             ),
             **api_kwargs,
-        )
-        api.register_handler(
-            api.create_handler(MetaHandlerNames.CLASSIFY_ENTRY)
-            .on_state_entry(_S.CLASSIFY)
-            .do(self._enter_classify)
-        )
-        api.register_handler(
-            api.create_handler(MetaHandlerNames.CLASSIFY_EXIT)
-            .on_state_exit(_S.CLASSIFY)
-            .do(self._resolve_artifact_type)
         )
         api.register_handler(
             api.create_handler(MetaHandlerNames.BUILD_ENTRY)
@@ -125,58 +114,6 @@ class HandlersMixin(_MetaBuilderSurface):
         return bases_lookup(self._registry)
 
     @staticmethod
-    def _enter_classify(context: dict[str, Any]) -> dict[str, Any]:
-        """``classify`` entry (a type switch): stash the type, drop the build.
-
-        The old build's outputs belong to the old type. ``artifact_type`` itself stays set (a
-        clear would classify twice per switch); its value is stashed so the exit can restore it.
-        """
-        return {
-            **clear_keys_delta(META_BUILD_OUTPUT_KEYS, context),
-            _K.PREVIOUS_ARTIFACT_TYPE: context.get(_K.ARTIFACT_TYPE),
-        }
-
-    @staticmethod
-    def _resolve_artifact_type(context: dict[str, Any]) -> dict[str, Any]:
-        """``classify`` exit: the fixed type, else the classified, else the previous, else keyword.
-
-        A type the caller fixed (``run(artifact_type=)``) wins over the classification,
-        which core still makes on every turn of ``classify``. A classified ``fsm``/``workflow``/``agent``
-        wins next. Otherwise (the
-        ``unknown`` fallback, an unrecognised reply, a discarded
-        low-confidence intent, or a provider failure) the type stashed on
-        entry is kept; with none (the first classification) the driver's
-        ``keyword_type`` is used, FSM when no alias matched.
-        """
-        # DECISION plan-2026-10-01T093600-944e2692/D-023: a type switch
-        # re-enters `classify` with `artifact_type` still set. Do NOT clear
-        # `artifact_type` on entry: core classifies an unset classification
-        # field of a newly entered state in the same turn (post-transition,
-        # 8a03483a/D-006), so a clear plus the driver's `advance` (which the
-        # collect reply needs) would classify twice per switch. The one
-        # classification is the `advance`'s. A switch classification that
-        # falls back (`unknown`, D-035), is below the threshold, or fails
-        # keeps the previous type (stashed on entry). See decisions.md D-023.
-        classified = context.get(_K.ARTIFACT_TYPE)
-        fixed = context.get(_K.FIXED_TYPE)
-        if fixed in _TYPE_VALUES:
-            resolved = fixed
-        elif classified in _TYPE_VALUES:
-            resolved = classified
-        else:
-            previous = context.get(_K.PREVIOUS_ARTIFACT_TYPE)
-            keyword = context.get(_K.KEYWORD_TYPE)
-            resolved = (
-                previous
-                if previous in _TYPE_VALUES
-                else keyword
-                if keyword in _TYPE_VALUES
-                else ArtifactType.FSM.value
-            )
-            logger.debug(f"No classified artifact type; using '{resolved}'")
-        return {_K.ARTIFACT_TYPE: resolved, _K.PREVIOUS_ARTIFACT_TYPE: None}
-
-    @staticmethod
     def _write_build_request(
         context: dict[str, Any],
         targets_for: Callable[[ArtifactType], tuple[Target, ...]] = lambda _: (),
@@ -196,13 +133,6 @@ class HandlersMixin(_MetaBuilderSurface):
         artifact_type = ArtifactType(context[_K.ARTIFACT_TYPE])
         requirement = "\n".join(context.get(_K.REQUIREMENTS) or [])
         targets = targets_for(artifact_type)
-        # set only by `refine` (D-064 of plan 276ef57a)
-        change = context.get(_K.REFINE_CHANGE)
-        refine = (
-            (str(context.get(_K.REFINE_ARTIFACT) or "{}"), str(change))
-            if change
-            else None
-        )
         logger.info(
             MetaLogMessages.BUILD_STARTED.format(artifact_type=artifact_type.value)
         )
@@ -212,7 +142,7 @@ class HandlersMixin(_MetaBuilderSurface):
                 {
                     "role": "user",
                     "content": build_artifact_prompt(
-                        artifact_type, requirement, targets, refine, roles
+                        artifact_type, requirement, targets, roles
                     ),
                 },
                 *(context.get(_K.REPAIR_HISTORY) or []),
@@ -230,14 +160,14 @@ class HandlersMixin(_MetaBuilderSurface):
         lookup: Callable[[], Callable[[str], Any]] | None = None,
         roles: RoleFacts | None = None,
     ) -> dict[str, Any]:
-        """``build_reply`` committed: parse, assemble on a fresh builder, judge.
+        """``build_reply`` committed: parse, assemble into a ``Draft``, judge.
 
         Writes ``build_outcome``, ``artifact``, ``validation_errors``,
         ``build_progress``, ``build_summary`` and, for a valid build,
         ``review_presentation``. The reply is untrusted: a JSON-schema echo
         or a wrong-typed field is a ``malformed`` outcome whose errors name
         the problem; nothing in the reply can make this handler raise. A workflow or agent is
-        judged by the builder's own check of the compiled document (``validate_complete``), for
+        judged by the check of the compiled document (``draft.errors``), for
         which ``targets_for`` and ``lookup`` give the allow-list and the base patterns. ``roles``
         is the operator's facts (``None``: a reply's roles are ignored): the SAME facts go to the
         assembly and to ``check_fsm(catalog=)``, as at every other check of the build.
@@ -256,14 +186,14 @@ class HandlersMixin(_MetaBuilderSurface):
             return {}
         artifact_type = ArtifactType(context[_K.ARTIFACT_TYPE])
         text = reply.get("text")
-        builder = cls._create_builder(
+        outcome, errors, draft = cls._assemble(
             artifact_type,
+            text if isinstance(text, str) else "",
+            roles,
             targets_for(artifact_type),
             lookup() if lookup and artifact_type == ArtifactType.AGENT else None,
         )
-        outcome, errors = cls._assemble_reply(
-            builder, artifact_type, text if isinstance(text, str) else "", roles
-        )
+        errors = [*errors, *draft.errors]
         warnings: list[str] = []
         if artifact_type == ArtifactType.FSM and outcome != MetaBuildOutcome.MALFORMED:
             # The real check (loader, validator, data flow, liveness, hollow and silent
@@ -274,7 +204,7 @@ class HandlersMixin(_MetaBuilderSurface):
             # DECISION plan-2026-11-28T175224-276ef57a/D-004: `check_fsm` is the one verdict
             # (loop, save, validate route). Do NOT run the flow analyses or `FSMValidator`
             # beside it here, and do NOT turn a warning into an invalid build.
-            report = check_fsm(builder.to_dict(), catalog=roles)
+            report = check_fsm(draft.document, catalog=roles)
             warnings = report.warnings
             if outcome == MetaBuildOutcome.VALID and not report.is_valid:
                 outcome, errors = MetaBuildOutcome.INVALID, [*errors, *report.errors]
@@ -286,22 +216,22 @@ class HandlersMixin(_MetaBuilderSurface):
                 # A warning is worth a round only while the driver has one to spend:
                 # REPAIR takes the same failure edge as INVALID (D-016 of plan 276ef57a).
                 outcome = MetaBuildOutcome.REPAIR
-        progress = builder.get_progress()
+        progress = draft.progress
         valid = outcome == MetaBuildOutcome.VALID
         return {
             _K.BUILD_OUTCOME: outcome,
-            _K.ARTIFACT: builder.to_dict(),
+            _K.ARTIFACT: draft.document,
             _K.BUILD_SPEC: _spec_text(text),
             _K.VALIDATION_ERRORS: errors,
             _K.REVIEW_PRESENTATION: (
-                build_review_presentation(builder, artifact_type) if valid else None
+                build_review_presentation(draft, artifact_type) if valid else None
             ),
             _K.BUILD_PROGRESS: {
                 "percentage": progress.percentage,
                 "completed": progress.completed,
                 "total_required": progress.total_required,
-                "missing": builder.get_missing_fields(),
+                "missing": progress.missing,
                 "warnings": [*progress.warnings, *warnings],
             },
-            _K.BUILD_SUMMARY: builder.get_summary(detail_level="standard"),
+            _K.BUILD_SUMMARY: draft.summary,
         }

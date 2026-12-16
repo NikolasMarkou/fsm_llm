@@ -142,6 +142,15 @@ class TestTheDocumentsOfTheRepository:
             )
             variants["memory_verify"] = written["body"]["variants"]["memory_verify"]
 
+        if path.endswith(
+            ("patterns/evaluator_optimizer.json", "patterns/prompt_chain.json")
+        ):
+            # changed since the restamp: the host tool is named by an option, not a callable (plan 156336e1 step 5)
+            for key in ("description", "requires"):
+                converted[key] = written[key]
+            for key in ("fsm", "options_schema", "options"):
+                converted["body"][key] = written["body"][key]
+
         assert written == converted
         assert list(written)[:2] == ["schema", "schema_version"]
         assert (

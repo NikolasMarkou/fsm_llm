@@ -300,7 +300,7 @@ class TestRulesHoldToday:
 
     @pytest.mark.parametrize(
         ("name", "minimum"),
-        [("meta_builder", 4), ("native_fc_forced_repair", 2)],
+        [("meta_builder", 3), ("native_fc_forced_repair", 2)],
     )
     def test_flag_gates_compare_strictly(self, defs, name, minimum):
         assert strict_flag_problems(defs[name], minimum) == []

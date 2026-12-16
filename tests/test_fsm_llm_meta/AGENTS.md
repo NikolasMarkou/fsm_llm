@@ -8,14 +8,14 @@ Purpose: Pytest suite for the meta-builder in `fsm_llm.agents`: builders, prompt
 Covers these source modules (all under `src/fsm_llm/agents/`):
 
 - `meta_builder/` (`MetaBuilderAgent`, the driver, a package since step 90 of plan d454fd62: the shell `agent.py` over the mixins `hints.py` (keyword hints), `handlers.py`, `assembly.py`, `runs.py`, `session.py` and `results.py`; `specs.py`, `names.py`, `surface.py`)
-- `fsm_definitions/meta_builder.py` (`build_meta_builder_fsm`: `classify`, `collect`, `build`, `build_failed`, `done`)
-- `meta_builders/` (the package of `base.py`, `fsm.py`, `workflow.py`, `agent.py`; `FSMArtifactBuilder`, `WorkflowArtifactBuilder`, `AgentArtifactBuilder`)
+- `fsm_definitions/meta_builder.py` (`build_meta_builder_fsm`: `start`, `collect`, `build`, `build_failed`, `done`)
+- `meta_builders/` (the package of `fsm.py` and `executables.py`; `FSMArtifactBuilder`, and the workflow and agent profiles `assemble_workflow`, `assemble_agent` with the `Draft` record)
 - `meta_prompts.py` (`build_welcome_message`, `build_review_presentation`, `build_meta_collect_response_instructions`, `artifact_schema`, `build_response_format`, `build_artifact_prompt`)
 - `meta_output.py` (`format_artifact_json`, `format_summary`, `save_artifact`)
 - `definitions.py` (`ArtifactType`, `BuildProgress`, `MetaBuilderConfig`, `MetaBuilderResult`, `ToolCall`)
 - `exceptions.py` (`MetaBuilderError`, `BuilderError`, `MetaValidationError`, `OutputError`, `AgentError`)
 - `constants.py` (`MetaDefaults`, `MetaBuilderStates`, `MetaContextKeys`, `MetaBuildOutcome`, `META_*` keyword tables and key lists)
-- `meta_design/` (the design session: `DesignSession` and its mixins, `chat.run_chat`, the op lane, `decompile`, the run ports, the design file `store.py`, `progress`, `ideas`, `ask`, `auto`) and the `fsm-llm-meta` flags `--chat`, `--edit` and `--resume` of `meta_cli.py`
+- `meta_design/` (the design session: `DesignSession` and its mixins, `chat.run_chat`, the op lane, `decompile`, the run ports, the design file `store.py`, `progress`) and the `fsm-llm-meta` flags `--chat`, `--edit` and `--resume` of `meta_cli.py`
 - `core/design_library.py` (the plain-file store of design sessions)
 
 Not covered here: the one-shot paths of `meta_cli.py` beyond the pinned exit codes (see `test_meta_cli.py`), the monitor routes of the design session (`tests/test_fsm_llm_monitor/test_builder_design.py`, `test_builder_progress.py`, `test_builder_design_page.py`), other agent patterns, core FSM runtime (only `fsm_llm.core.definitions.FSMDefinition` is used to check that `FSMArtifactBuilder.to_dict()` output is valid).
@@ -32,9 +32,9 @@ LLM isolation methods used:
 
 | Method | Where |
 | --- | --- |
-| `ScriptedMetaLLM(intents=, builds=, replies=)` (conftest), passed as `llm_interface=`: classifier calls (`call_type == "classification"`), build calls and collect replies (Pass 2) answered from queues, every request recorded | `test_meta_conversation.py`, `test_meta_fsm.py`, most of `test_agent.py` |
+| `ScriptedMetaLLM(builds=, replies=)` (conftest), passed as `llm_interface=`: build calls and collect replies (Pass 2) answered from queues, every request recorded; the artifact type is passed to `start`/`run` (`artifact_type=`), never scripted | `test_meta_conversation.py`, `test_meta_fsm.py`, most of `test_agent.py` |
 | `monkeypatch.setattr("fsm_llm.llm.providers.litellm.completion", ...)` (core's one send binding) raising or returning a fake response | `TestLlmCallProviderFailure`, `TestWorkflowStepTypeEnum` |
-| `offline_llm` fixture (conftest): `fsm_llm.llm.providers.litellm.completion` raises `RuntimeError("offline")`, so the keyword type (`_detect_type_fallback`) and the canned collect reply are asserted with no network call | `TestTypeDetection`, `TestStartSendFlow` |
+| `offline_llm` fixture (conftest): `fsm_llm.llm.providers.litellm.completion` raises `RuntimeError("offline")`, so the canned collect reply is asserted with no network call | `TestStartSendFlow` |
 
 ## Key files
 
@@ -54,21 +54,22 @@ LLM isolation methods used:
 | `test_meta_output.py` | `save_artifact`: atomic write, failed replace keeps the old file |
 | `test_meta_cli.py` | `fsm-llm-meta` script on an unencodable stdout, domain error as one stderr line |
 | `test_meta_fsm.py` | `build_meta_builder_fsm` structure, gates, build request, run through core |
-| `test_meta_conversation.py` | Conversations by behaviour with `ScriptedMetaLLM`: each artifact kind, type switch, build retry, outages, lifecycle, monitor state, collect-reply build prompt, reply parsing, retryable start, malformed build reply, no session state beside the FSM, reclassification, `start` never builds, prompt never doubled, keyword hints, negation |
+| `test_meta_conversation.py` | Conversations by behaviour with `ScriptedMetaLLM`: each artifact kind, a switch word that changes nothing, build retry, outages, lifecycle, monitor state, collect-reply build prompt, reply parsing, retryable start, malformed build reply, no session state beside the FSM, reclassification, `start` never builds, prompt never doubled, keyword hints, negation |
+| `test_document_profiles.py` | The workflow and agent profiles: `assemble_workflow`, `assemble_agent`, the `Draft` record (step ids, reads, base, options, missing fields, summary) |
 | `test_meta_executables.py` | Workflow and agent builds as executable documents (allow-lists, flags, compiled shape, request, judge, repair, labels) |
-| `test_refine.py` | `MetaBuilderAgent.refine` (a new run from the stored request, the model's own spec, the change as data, the type fixed, the repair loop, a failed refine leaves the build) and the `--strict` report rule (plan 276ef57a step 18, D-064, D-065) |
 | `test_workflow_reads.py` | the compile of `reads` as a list: one source is read as it stands, two or more are one input of labelled parts written by code, the input name is the one the target takes, a step id in a label is defanged and fits the cap, a source that is not `input` or an earlier step is refused, and a run against recording executables sees the joined text | Rows run the real compiler, the real check and the real step |
 | `test_field_extractions.py` | A built FSM carries the extraction text as one `field_extractions` entry per key and no state-level text (D-044, D-046): the clause and the null sentence of D-069 (added also after the model's own copy of the clause), the gate keys of a keyless state, updates, a scripted engine run with no bulk call and no minted key, and the build prompt rows (the `confirmed` key of D-067, when a confirmation state is built, D-070) |
-| `test_live_build.py` | Live build check on a local model (`real_llm`, opt-in through `FSM_LLM_LIVE_BUILD_MODEL`, also a script): fixed tasks, CLI and monitor paths, a baseline arm from a `git archive`, and the `exec` path (workflow and agent tasks built, saved, loaded and run through the Python call); the judging helpers and a scripted `exec` run are unit tested with no model. The FSM table counts builds with an undeclared key and with a duplicate pair (step 12). Step 19 adds the arms `exec-cli`, `exec-monitor` (workflow and agent: build, save, validate, list, run or launch through the console scripts or a monitor over HTTP, one run per distinct document) and `synth-cli`, `synth-monitor` (two synthesis goals), a rerun of a cell whose build took over 100 s, and the column `pass with the confirmation turn`. |
+| `test_live_build.py` | Live build check on a local model (`real_llm`, opt-in through `FSM_LLM_LIVE_BUILD_MODEL`, also a script): fixed tasks, CLI and monitor paths, a baseline arm from a `git archive`, and the `exec` path (workflow and agent tasks built, saved, loaded and run through the Python call); the judging helpers and a scripted `exec` run are unit tested with no model. The FSM table counts builds with an undeclared key and with a duplicate pair (step 12). Step 19 adds the arms `exec-cli`, `exec-monitor` (workflow and agent: build, save, validate, list, run or launch through the console scripts or a monitor over HTTP, one run per distinct document) and `synth-monitor` (two synthesis goals), a rerun of a cell whose build took over 100 s, and the column `pass with the confirmation turn`. |
 | `test_design_session.py`, `test_design_history.py`, `test_design_diff.py`, `test_design_checks.py`, `test_design_suggest.py`, `test_design_show_defang.py` | The design session core and its pure parts, no real model: collect then one change per message, versions with undo, redo and goto, a change equal to the draft adds none, the diff by planted mutants, the one place a draft is judged, a suggestion for every check code (the code set is read from the checker source), the defang of a drawn draft |
 | `test_design_decompile.py`, `test_design_ops.py`, `test_design_editlane.py` | A saved document read back as the spec and the round-trip rule (read-only with a reason), the closed op list and its applier, the op lane over a scripted model (repair rounds, the order of edges inside a state) |
 | `test_design_load.py`, `test_design_save.py`, `test_design_fix.py`, `test_design_try.py`, `test_design_tryrun.py`, `test_design_port.py`, `test_design_adopt_hint.py` | `load` and `adopt_document`, `save` and its overwrite and errors rules, `suggestions` and `fix`, `try_run` and `fix_run`, `RunReport` and `FsmTryPort`, `SubprocessRunPort` over a fake child and over the real `fsm_llm.run_cli` |
-| `test_design_ideas.py`, `test_design_ask.py`, `test_design_auto.py`, `test_design_progress.py` | `suggest_more` and `apply_idea` and the idea filter, `ask`, `try_auto`, the stage holder and the stages a call reports |
+| `test_design_progress.py` | the stage holder and the stages a call reports |
 | `test_design_resume.py`, `test_design_store.py`, `test_design_chat.py`, `test_design_cli.py`, `test_design_resume_cli.py` | `save_session` and `resume`, the design file format and the plain-file store, the slash-command loop, `--chat` and `--edit`, `--resume` and the session commands over piped stdin |
+| `test_design_ops_documents.py` | The op lane of a workflow or agent edit: `set_info`, `set_steps`, `set_agent`, the table of ops per kind, the prompt and the response format of a kind, and `EditLane.edit(kind=)` (plan 156336e1 step 8) |
 | `test_design_roles.py` | Roles in the design session (plan 32019baf step 31): roles off keeps the six ops, the refusal line and the response format; the four role ops and `add_state(role=)` (each success and refusal, judged by `compile_role`, the cap, the void list); the roles-mode format and prompt; the lane; decompile and the round trip (editable only with the facts); session undo, redo and diff; show; save and try; ideas and a resumed design file |
 | `test_design_docs.py` | The sentences of the one-shot builder (cannot take another message, no refine, `resume_name` answered 400, a `progress` that is always null, an unbuilt command, the old `is_valid` description) are gone from the docs, the page and the source texts, and the measured rate is quoted as 7 of 15 with the 27b-only note |
 | `test_live_design.py`, `test_live_edit.py` | Live checks of the design chat and of the op lane against a real local model (`real_llm`, opt-in through `FSM_LLM_LIVE_DESIGN_MODEL` and `FSM_LLM_LIVE_EDIT_MODEL`, also scripts) |
-| `test_agent_adopt.py` | `MetaBuilderAgent.adopt` and `get_draft` (the seam of the design session) |
+| `test_agent_draft.py` | `MetaBuilderAgent.get_draft` (the read seam of the design session) and the `--strict` report rule (plan 276ef57a step 18, D-065) |
 | `__init__.py` | Package marker, empty |
 
 ## Public interface
@@ -80,13 +81,11 @@ Fixtures in `conftest.py` (all function-scoped):
 | Fixture | Returns |
 | --- | --- |
 | `fsm_builder` | `FSMArtifactBuilder()` (empty) |
-| `workflow_builder` | `WorkflowArtifactBuilder()` (empty) |
-| `agent_builder` | `AgentArtifactBuilder()` (empty) |
 | `populated_fsm_builder` | `FSMArtifactBuilder` with the states and transitions of the shape below |
 | `meta_config` | `MetaBuilderConfig` with test values (shape below) |
 | `offline_llm` | `None`; monkeypatches `fsm_llm.llm.providers.litellm.completion` (core's send binding, which every meta-builder call goes through) to raise at once. Apply with `@pytest.mark.usefixtures("offline_llm")` |
 
-Also in `conftest.py`: `ScriptedMetaLLM` (class, contract in its docstring) and `SCRIPTED_REPLY` (its default collect reply, ending with the build sentence).
+Also in `conftest.py`: `ScriptedMetaLLM` (class, contract in its docstring), `SCRIPTED_REPLY` (its default collect reply, ending with the build sentence) and `assemble_reply(artifact_type, text, roles=None) -> (outcome, errors, draft)` (one reply through the real assembly over the built-in allow-lists).
 
 ## Data shapes
 
@@ -105,8 +104,8 @@ Builders:
 - `update_state`: unknown fields give an "Ignoring" warning; `None` is rejected with a warning and the old value kept; non-strings are converted with a warning (`42` becomes `"42"`); unknown state raises "not found".
 - `FSMArtifactBuilder.to_dict()` sets `version == "4.4"` (the default, `SCHEMA_VERSION_DEFAULT`) and must load as `FSMDefinition(**d)`.
 - `validate_complete()` reports missing name, unreachable (orphan) states, and transitions to nonexistent states.
-- `get_summary(level)` levels: `minimal` < `standard` <= `full`; default equals `full`; only `full` includes `extraction:`; `minimal` on an empty FSM builder contains "none yet". Headers: "FSM Builder Status", "Workflow Builder Status", "Agent Builder Status".
-- `WorkflowArtifactBuilder(targets)` holds `{id, run, reads}` steps: an empty or repeated id, the ids `done` and `failed` (the closing states), an empty `run` and a `reads` that is not `input` or an earlier step raise `BuilderError`; `to_dict()` is the compiled executable document and `validate_complete()` the real check of it (an id off the allow-list is an error). `AgentArtifactBuilder(bases, lookup)` holds a name, a base, a task text with `{{request}}` and option defaults; an option the base lacks is an error of the check. The conftest has `new_workflow_builder()`, `new_agent_builder()`.
+- `get_summary(level)` levels: `minimal` < `standard` <= `full`; default equals `full`; only `full` includes `extraction:`; `minimal` on an empty FSM builder contains "none yet". Headers: "FSM Builder Status"; a workflow or agent `Draft` has one summary text, "Workflow Builder Status" or "Agent Builder Status".
+- `assemble_workflow(name, description, steps, targets)` takes `(id, run, reads)` steps: an empty or repeated id, the ids `done`, `failed` and `input`, an empty `run` and a `reads` that is not `input` or an earlier step is one named error and the step is left out; `draft.document` is the compiled executable document and `draft.errors` the real check of it (an id off the allow-list is an error). `assemble_agent(...)` takes a name, a base, a task text with `{{request}}` and option defaults; an option the base lacks is an error of the check (`test_document_profiles.py`).
 
 Definitions and exceptions:
 - `MetaBuilderConfig` defaults: `temperature 0.7`, `max_tokens 4096`, `max_turns 50`; `MetaBuilderConfig` is a standalone model (plan f2de25c6 D-016), so `max_iterations`, `instructions` and the other settings of an `Agent` it never reads raise `ValidationError` too (`test_standalone_models.py`); `build_max_iterations`, `build_timeout_seconds`, `build_temperature` and `output_path` raise `ValidationError` (`extra="forbid"`). `max_turns=0` raises "max_turns must be at least 1". Temperature must be in 0.0-2.0, `max_tokens >= 1`.
@@ -115,13 +114,12 @@ Definitions and exceptions:
 
 Agent:
 - `send` before `start` raises "not been started"; second `start` raises "already been started"; `send` after completion raises "already completed"; reaching `max_turns` raises "Maximum turns"; `get_result` before completion raises "not complete".
-- `_TYPE_ALIASES` (module constant) orders longer aliases first ("finite state machine" before "state machine", "data pipeline" before "pipeline"). Unknown text defaults to `ArtifactType.FSM`.
-- `_is_build_trigger` accepts "build it", "go", "done", "approve", "yes", "lgtm"; build phrases match on word boundaries and a governing negation ("don't build it yet") blocks them; a switch word plus a build phrase reclassifies first; `start(msg)` never builds.
+- The artifact type is the caller's (`start(artifact_type=)`, `run(artifact_type=)`), `fsm` when none is given; no keyword or model call picks or switches it.
+- `_is_build_trigger` accepts "build it", "go", "done", "approve", "yes", "lgtm"; build phrases match on word boundaries and a governing negation ("don't build it yet") blocks them; a switch word changes nothing; `start(msg)` never builds.
 - `_is_schema_echo` flags JSON-schema-shaped specs; `run` raises `MetaValidationError` matching "JSON schema" on an echo (DECISION plan_2026-05-30_26c9510a/D-001, marked STALE); any wrong-typed or null field of a build reply is a `MALFORMED` build (`send`: failed-build reply with one error per field; `run`: `MetaValidationError(errors=...)`).
 - A build-call outage raises `BuilderError` from `run`, chained from core's `LLMResponseError`, which chains the provider exception; an empty model answer is an invalid build, not an error (DECISION plan-2026-07-20T040150-876e7164/D-006, marked STALE). From `send` the outage keeps the session open with the failed-build reply. A collect-reply outage returns the canned reply ending with `META_BUILD_PROMPT`.
 - Every collect reply `start`/`send` return ends with "Say 'build it' when you're ready." exactly once (appended when the model drops it; quote and case variants count as present).
 - Workflow and agent request: `build_response_format(type, targets)` puts the ids of the allow-list in the enum of `run` (workflow) or `extends` (agent), and the enum survives into `response_format` and litellm's Ollama `format` (DECISION plan-2026-09-24T091842-c1d5bfbc/D-010); the prompt lists each target with its input.
-- A low-confidence, fallback (`unknown`) or failed reclassification keeps the previous artifact type.
 - `_result_from(data)` with no build gives `success is False`, `is_valid is False`; with a valid build, `final_context` has `artifact_json` and `artifact_type` ("fsm").
 - `get_internal_state()` keys the monitor reads (`phase`, `turn_count`, `is_complete`, `started`, `message_count`, `artifact_type`, `builder_progress`, `builder_summary`, `artifact_preview`, `validation_errors`, `is_valid`) come from the conversation context.
 - `save_artifact` writes to the resolved path (`..` segments collapsed); it does not confine the path.

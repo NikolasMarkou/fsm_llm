@@ -1,10 +1,9 @@
 """The edit path of a design session: ``EditMixin``.
 
-One free-text message after the first build is ONE change request: an FSM goes through the op lane
-(``EditLane``) on the spec of the current version, a workflow or agent through
-``MetaBuilderAgent.refine`` on an agent re-seeded with the current version (``adopt``). This module
-holds that path, the request lines a version carries (``_carry``) and the two readers of the spec
-an edit starts from (``_fsm_spec``, ``_seed_text``). The contract is in ``session.py``.
+One free-text message after the first build is ONE change request: an FSM, a workflow or an agent
+goes through the op lane (``EditLane``) on the spec of the current version. This module holds
+that path, the request lines a version carries (``_carry``) and the reader of the spec an edit
+starts from (``_spec_of``). The contract is in ``session.py``.
 """
 
 from __future__ import annotations
@@ -14,7 +13,6 @@ from collections.abc import Iterable
 from typing import Any
 
 from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.exceptions import MetaBuilderError
 from fsm_llm.core.verify.check import CheckFinding
 from fsm_llm.text import safe_text
 
@@ -44,7 +42,7 @@ KEPT_CHANGES = 7
 KEPT_REFUSALS = 3
 _JOIN = " ; "
 # what the carried lines add to a prompt, at most: the lane joins them into one requirement of
-# at most REFINE_CHANGE_CHARS (a test holds the sum below that cap)
+# at most EDIT_CHANGE_CHARS (a test holds the sum below that cap)
 MAX_REQUIREMENT_CHARS = (
     FIRST_REQUEST_CHARS + KEPT_CHANGES * CHANGE_CARRY_CHARS + KEPT_CHANGES * len(_JOIN)
 )
@@ -178,18 +176,16 @@ class EditMixin(_SessionSurface):
         # looks like a question skip the edit; a wrong guess costs only a visible "No change".
         current = self._history.current
         assert current is not None
-        change = safe_text(message, MetaDefaults.REFINE_CHANGE_CHARS)
+        change = safe_text(message, MetaDefaults.EDIT_CHANGE_CHARS)
         if not change.strip():
             return self._reply("Say what to change.", ReplyKind.NOT_APPLIED)
         with self.progress.call("edit"):
-            if current.kind == "fsm":
-                return self._edit_fsm(current, change, source, carry)
-            return self._edit_refine(current, change, source, carry)
+            return self._edit_ops(current, change, source, carry)
 
-    def _edit_fsm(
+    def _edit_ops(
         self, current: DraftVersion, change: str, source: str, carry: str | None
     ) -> DesignReply:
-        spec, why = self._fsm_spec(current)
+        spec, why = self._spec_of(current)
         if spec is None:
             return self._not_applied([why])
         config = self._agent.meta_config
@@ -197,6 +193,9 @@ class EditMixin(_SessionSurface):
         result = self._edit_lane().edit(
             spec,
             change,
+            kind=current.kind,
+            registry=self._registry,
+            only=self._only,
             requirement=_JOIN.join(_requirements(current, held)),
             max_rounds=config.max_repair_rounds,
             max_seconds=config.max_repair_seconds,
@@ -250,50 +249,6 @@ class EditMixin(_SessionSurface):
             result.already,
         )
 
-    def _edit_refine(
-        self, current: DraftVersion, change: str, source: str, carry: str | None
-    ) -> DesignReply:
-        seed, why = self._seed_text(current)
-        if seed is None:
-            return self._not_applied([why])
-        agent = self._agent
-        held = self._held(current, change, carry)
-        try:
-            agent.adopt(
-                current.artifact,
-                artifact_type=current.kind,
-                spec=seed,
-                requirements=_requirements(current, held),
-                warnings=current.warnings,
-                is_valid=current.is_valid,
-            )
-            stored = agent.get_draft()
-            assert stored is not None
-            text = agent.refine(change)
-        except MetaBuilderError as e:
-            return self._not_applied([str(e)])
-        draft = agent.get_draft()
-        assert draft is not None
-        if len(draft.requirements) != len(stored.requirements) + 1:
-            # refine keeps the session and adds the change to the requirements only when it
-            # applied: the lines after its first one are the problems it found
-            self._hold(current, change, carry)
-            return self._not_applied(text.splitlines()[1:])
-        self._spend(carry)
-        if _canon(draft.artifact) == _canon(current.artifact):
-            return self._no_change()
-        return self._accept(
-            current,
-            change,
-            draft.artifact,
-            draft.spec or None,
-            draft.warnings,
-            draft.is_valid,
-            "",
-            source,
-            carry,
-        )
-
     def _held(
         self, current: DraftVersion, change: str, carry: str | None
     ) -> tuple[str, ...]:
@@ -313,7 +268,7 @@ class EditMixin(_SessionSurface):
 
     def _hold(self, current: DraftVersion, change: str, carry: str | None) -> None:
         # DECISION plan-2026-12-02T201646-fbd481b2/D-003
-        # A change the USER typed and the lane (or a refine) refused stays in view of the next
+        # A change the USER typed and the lane refused stays in view of the next
         # change of the SAME version as that user's own words: the last KEPT_REFUSALS of them,
         # oldest dropped, in order, so a refused "yes, do that" does not hide the request it
         # answers. The list is one shot: the next user-typed change reads it, and an accepted or
@@ -420,28 +375,21 @@ class EditMixin(_SessionSurface):
         """The request lines a restored version carries (see ``_carry``)."""
         return _carry(lines)
 
-    def _fsm_spec(self, version: DraftVersion) -> tuple[dict[str, Any] | None, str]:
-        """The compact spec an FSM edit starts from: the one the build kept when the op lane
-        reads it, else the document decompiled; ``(None, reason)`` when neither is editable."""
+    def _spec_of(self, version: DraftVersion) -> tuple[dict[str, Any] | None, str]:
+        """The compact spec an edit starts from: the one the build kept when the op lane reads
+        it, else the document decompiled; ``(None, reason)`` when neither is editable."""
         if version.spec:
             try:
                 kept = json.loads(version.spec)
                 if isinstance(kept, dict):
-                    apply_ops(kept, [], self._roles)
+                    apply_ops(kept, [], self._roles, version.kind)
                     _drop_blank_whens(kept)
                     return kept, ""
             except (ValueError, TypeError):
                 pass
-        read = decompile("fsm", version.artifact, roles=self._roles)
+        read = decompile(
+            version.kind, version.artifact, registry=self._registry, roles=self._roles
+        )
         if read.editable:
             return read.spec, ""
-        return None, plain(read.editable_reason or _UNREADABLE, _PROBLEM_CHARS)
-
-    def _seed_text(self, version: DraftVersion) -> tuple[str | None, str]:
-        """The spec text a refine of a workflow or agent starts from (``adopt(spec=)``)."""
-        if version.spec:
-            return version.spec, ""
-        read = decompile(version.kind, version.artifact, registry=self._registry)
-        if read.editable:
-            return read.spec_text, ""
         return None, plain(read.editable_reason or _UNREADABLE, _PROBLEM_CHARS)

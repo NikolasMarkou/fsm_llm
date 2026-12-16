@@ -20,7 +20,7 @@ import sys
 
 from pydantic import BaseModel, Field
 
-from fsm_llm.agents import Agent, EvaluationResult
+from fsm_llm.agents import Agent, EvaluationResult, ToolRegistry
 
 
 class RecipeOutput(BaseModel):
@@ -37,7 +37,7 @@ class RecipeOutput(BaseModel):
     nutritional_notes: str = Field(description="Brief nutritional information")
 
 
-def evaluate_recipe(output: str, context: dict) -> EvaluationResult:
+def evaluate_recipe(output: str, task: str) -> EvaluationResult:
     """Evaluate recipe quality against comprehensive criteria."""
     feedback_parts = []
     checks = {}
@@ -126,7 +126,9 @@ def main() -> None:
         temperature=0.5,
         max_tokens=800,
         output_schema=RecipeOutput,
-        evaluation_fn=evaluate_recipe,
+        tools=ToolRegistry().register_function(
+            evaluate_recipe, name="evaluator", description="Judge the recipe."
+        ),
         max_refinements=2,
     )
 

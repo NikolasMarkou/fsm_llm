@@ -15,6 +15,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.llm import LLMInterface
+from tests.host_tools_support import with_evaluator
 from tests.pattern_fsms import build_evalopt_fsm
 
 
@@ -31,7 +32,7 @@ class TestEvaluatorOptimizerCreation:
     """Tests for evaluator_optimizer agent initialization."""
 
     def test_create_default_config(self):
-        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", **with_evaluator(_always_pass))
         assert agent.config.max_iterations == Defaults.MAX_ITERATIONS
         assert agent.config.temperature == Defaults.TEMPERATURE
 
@@ -189,13 +190,13 @@ class TestEvalOptAnswer:
     # D-046 (plan 07ad3f8c): ``final_answer`` is no answer source; only a
     # model bulk reply ever wrote it.
     def test_extract_answer_ignores_a_final_answer_key(self):
-        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", **with_evaluator(_always_pass))
         context = {ContextKeys.FINAL_ANSWER: "A planted final answer"}
         answer = agent._extract_answer(context, ["The reply of the final state."])
         assert answer == "The reply of the final state."
 
     def test_extract_answer_from_generated_output(self):
-        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", **with_evaluator(_always_pass))
         context = {ContextKeys.GENERATED_OUTPUT: "The generated output here"}
         answer = agent._extract_answer(
             context, ["response1"], [ContextKeys.GENERATED_OUTPUT]
@@ -203,13 +204,13 @@ class TestEvalOptAnswer:
         assert answer == "The generated output here"
 
     def test_extract_answer_fallback_to_response(self):
-        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", **with_evaluator(_always_pass))
         context = {}
         answer = agent._extract_answer(context, ["", "A valid long response here"])
         assert answer == "A valid long response here"
 
     def test_extract_answer_default(self):
-        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", **with_evaluator(_always_pass))
         answer = agent._extract_answer({}, ["", ""])
         assert "could not" in answer.lower()
 
@@ -249,7 +250,7 @@ class TestGeneratedOutputCountsAsAnAnswer:
             "evaluator_optimizer",
             max_iterations=10,
             timeout_seconds=30.0,
-            evaluation_fn=_always_pass,
+            **with_evaluator(_always_pass),
             llm_interface=_PoemLLM(generated),
         )
         return agent.run("Write a haiku about autumn")
@@ -317,7 +318,7 @@ class TestRefineProducesANewDraft:
         agent = Agent(
             "evaluator_optimizer",
             max_iterations=20,
-            evaluation_fn=_record,
+            **with_evaluator(_record),
             max_refinements=3,
             llm_interface=_VersionedLLM(),
         )
@@ -344,7 +345,7 @@ class TestBudgetForcedStopShipsAnEvaluatedOutput:
         agent = Agent(
             "evaluator_optimizer",
             max_iterations=max_iterations,
-            evaluation_fn=_record,
+            **with_evaluator(_record),
             max_refinements=100,
             llm_interface=_VersionedLLM(),
         )
@@ -380,7 +381,7 @@ class TestPreviousOutputStaysOutOfFinalContext:
         agent = Agent(
             "evaluator_optimizer",
             max_iterations=20,
-            evaluation_fn=_judge,
+            **with_evaluator(_judge),
             max_refinements=3,
             llm_interface=llm,
         )
@@ -397,20 +398,20 @@ class TestPreviousOutputStaysOutOfFinalContext:
 
 
 class TestEvaluationFnWrongType:
-    """F-AM-03 (plan 5ed71cf2): an ``evaluation_fn`` that returns a bool,
-    dict or None is a failed evaluation, not a swallowed handler error that
+    """F-AM-03 (plan 5ed71cf2): an evaluator that returns a bool,
+    a dict with no ``passed`` or None is a failed evaluation, not a swallowed handler error that
     let the first draft ship as ``answered``."""
 
     def test_the_run_records_a_failed_verdict(self, subtests):
         for case_id, bad_fn in zip(
             ["false", "true", "dict"],
-            [lambda o, c: False, lambda o, c: True, lambda o, c: {"passed": True}],
+            [lambda o, c: False, lambda o, c: True, lambda o, c: {"ok": True}],
             strict=True,
         ):
             with subtests.test(msg=case_id, bad_fn=bad_fn):
                 agent = Agent(
                     "evaluator_optimizer",
-                    evaluation_fn=bad_fn,
+                    **with_evaluator(bad_fn),
                     max_refinements=0,
                     llm_interface=_VersionedLLM(),
                 )
@@ -428,7 +429,7 @@ class TestEvaluationFnWrongType:
         agent = Agent(
             "evaluator_optimizer",
             max_iterations=20,
-            evaluation_fn=_bool_fn,
+            **with_evaluator(_bool_fn),
             max_refinements=2,
             llm_interface=_VersionedLLM(),
         )
@@ -463,7 +464,7 @@ class TestShortAnswer:
                     "evaluator_optimizer",
                     max_iterations=10,
                     timeout_seconds=30.0,
-                    evaluation_fn=_always_pass,
+                    **with_evaluator(_always_pass),
                     llm_interface=_ShortOutputLLM(generated),
                 )
                 result = agent.run("Name the capital of France")
@@ -471,7 +472,7 @@ class TestShortAnswer:
                 assert result.success is True
 
     def test_a_whitespace_artifact_falls_through_to_the_reply(self):
-        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", **with_evaluator(_always_pass))
         answer = agent._extract_answer(
             {ContextKeys.GENERATED_OUTPUT: "   "},
             ["A real reply."],
@@ -480,7 +481,7 @@ class TestShortAnswer:
         assert answer == "A real reply."
 
     def test_an_empty_run_still_ends_on_the_failure_sentence(self):
-        agent = Agent("evaluator_optimizer", evaluation_fn=_always_pass)
+        agent = Agent("evaluator_optimizer", **with_evaluator(_always_pass))
         answer = agent._extract_answer(
             {ContextKeys.GENERATED_OUTPUT: " "},
             [" ", ""],

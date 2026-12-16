@@ -51,7 +51,6 @@ class ResultsMixin(_MetaBuilderSurface):
         The artifact, the model's spec text it came from (``""`` when none is stored, as after a
         ``run`` whose session is closed), the stored requirements, the check warnings and the
         validity. Every value is a copy: changing it never changes the session. No model call.
-        Feeding it back through ``adopt`` restores the draft.
         """
         if not self.is_complete():
             return None
