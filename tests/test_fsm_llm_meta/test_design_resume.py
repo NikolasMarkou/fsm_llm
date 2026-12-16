@@ -26,11 +26,11 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.meta_design import DesignSession, ReplyKind, find_design
-from fsm_llm.agents.meta_design import session_durable as durable_module
 from fsm_llm.core.design_library import save_design
 from fsm_llm.core.fsm_library import LibraryError
+from fsm_llm.meta.constants import MetaDefaults
+from fsm_llm.meta.design import DesignSession, ReplyKind, find_design
+from fsm_llm.meta.design import session_durable as durable_module
 from tests.conftest import symlink_or_skip
 
 from .test_design_load import (
@@ -143,7 +143,7 @@ class TestSaveSession:
     def test_with_no_name_at_all_it_asks_for_one(self, tmp_path):
         lib = _library(tmp_path)
         llm = CountingLLM(builds=[])
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
         from tests.test_fsm_llm_meta.test_design_session import _clean
 
         llm.builds.append(_clean())
@@ -161,7 +161,7 @@ class TestSaveSession:
 
     def test_the_last_saved_artifact_name_is_the_next_default(self, tmp_path):
         lib = _library(tmp_path)
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
         from tests.test_fsm_llm_meta.test_design_session import _clean
 
         llm = CountingLLM(builds=[_clean()])
@@ -194,7 +194,7 @@ class TestSaveSession:
         assert "\x00" not in reply.text and "Traceback" not in reply.text
 
     def test_no_library_is_a_plain_refusal(self, tmp_path):
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
         from tests.test_fsm_llm_meta.test_design_session import _clean
 
         llm = CountingLLM(builds=[_clean()])
@@ -496,7 +496,7 @@ class TestResume:
         assert fresh.current.requirements[-1] == "make it warmer"
 
     def test_the_stored_spec_is_used_for_the_next_fsm_edit(self, tmp_path):
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
         from tests.test_fsm_llm_meta.test_design_session import _clean
 
         lib = _library(tmp_path)
@@ -529,7 +529,7 @@ class TestResume:
         assert [v.number for v in fresh.history] == [1]
 
     def test_a_resume_forgets_the_try_of_the_draft_it_replaced(self, tmp_path):
-        from fsm_llm.agents.meta_design import RunReport
+        from fsm_llm.meta.design import RunReport
 
         class Port:
             def run(self, kind, document, **kw):
@@ -559,7 +559,7 @@ class TestResume:
         assert fresh.current is not None  # the draft stands
 
     def test_resume_needs_a_library(self, tmp_path):
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
 
         session = DesignSession(
             CountingLLM(), config=MetaBuilderConfig(model="m", max_repair_rounds=0)
@@ -579,7 +579,7 @@ class TestResume:
         } == {1}
 
     def test_the_list_needs_a_library(self, tmp_path):
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
 
         session = DesignSession(
             CountingLLM(), config=MetaBuilderConfig(model="m", max_repair_rounds=0)
@@ -595,7 +595,7 @@ class TestResume:
             library_dir=lib,
             history_cap=2,
             config=__import__(
-                "fsm_llm.agents.definitions", fromlist=["MetaBuilderConfig"]
+                "fsm_llm.meta.definitions", fromlist=["MetaBuilderConfig"]
             ).MetaBuilderConfig(model="m"),
         )
         reply = small.resume("pizza")

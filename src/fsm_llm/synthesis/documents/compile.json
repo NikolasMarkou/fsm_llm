@@ -1,0 +1,1178 @@
+{
+  "template": {
+    "id": "synthesis.compile",
+    "options": {
+      "max_tokens": 8192,
+      "attempts": 4,
+      "simulate": false,
+      "sim_rounds": 2
+    }
+  },
+  "name": "SynthesisCompile",
+  "description": "Obtain a gated FSM for a goal: reuse a stored procedure, or ask a strong model, check, repair, approve and store",
+  "version": "5.0",
+  "initial_state": "reuse",
+  "states": {
+    "reuse": {
+      "id": "reuse",
+      "description": "Look for a stored procedure",
+      "purpose": "Look for a stored procedure",
+      "call": {
+        "target": "compile_reuse",
+        "inputs": {
+          "goal": {
+            "var": "goal"
+          },
+          "inputs": {
+            "var": "inputs"
+          },
+          "return_keys": {
+            "var": "return_keys"
+          },
+          "min_lifecycle": {
+            "var": "min_lifecycle"
+          }
+        },
+        "returns": {
+          "hit": "value.hit",
+          "found": "value.found",
+          "procedure_id": "value.procedure_id",
+          "version": "value.version",
+          "reference": "value.reference",
+          "refused": "value.refused"
+        },
+        "on_failure": "failed_library",
+        "result_key": "reuse_result"
+      },
+      "transitions": [
+        {
+          "target_state": "failed_library",
+          "description": "The call failed",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call failed",
+              "logic": {
+                "in": [
+                  {
+                    "var": "reuse_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              },
+              "requires_context_keys": [
+                "reuse_result"
+              ]
+            }
+          ]
+        },
+        {
+          "target_state": "refused",
+          "description": "The stored procedure may not run",
+          "priority": 5,
+          "conditions": [
+            {
+              "description": "The stored procedure may not run",
+              "logic": {
+                "==": [
+                  {
+                    "var": "reuse_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "reuse_result"
+              ]
+            },
+            {
+              "description": "The stored procedure may not run",
+              "logic": {
+                "!==": [
+                  {
+                    "var": "refused"
+                  },
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "done",
+          "description": "A stored procedure is reused",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "A stored procedure is reused",
+              "logic": {
+                "==": [
+                  {
+                    "var": "reuse_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "reuse_result"
+              ]
+            },
+            {
+              "description": "A stored procedure is reused",
+              "logic": {
+                "===": [
+                  {
+                    "var": "hit"
+                  },
+                  true
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "prompt",
+          "description": "Nothing stored fits: compile",
+          "priority": 20,
+          "conditions": [
+            {
+              "description": "Nothing stored fits: compile",
+              "logic": {
+                "==": [
+                  {
+                    "var": "reuse_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "reuse_result"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": ""
+    },
+    "prompt": {
+      "id": "prompt",
+      "description": "Build the compile request",
+      "purpose": "Build the compile request",
+      "call": {
+        "target": "compile_prompt",
+        "inputs": {
+          "goal": {
+            "var": "goal"
+          },
+          "inputs": {
+            "var": "inputs"
+          },
+          "return_keys": {
+            "var": "return_keys"
+          },
+          "reference": {
+            "var": "reference"
+          }
+        },
+        "returns": {
+          "_compile_messages": "value.messages"
+        },
+        "on_failure": "failed_compile",
+        "result_key": "prompt_result"
+      },
+      "transitions": [
+        {
+          "target_state": "failed_compile",
+          "description": "The call failed",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call failed",
+              "logic": {
+                "in": [
+                  {
+                    "var": "prompt_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              },
+              "requires_context_keys": [
+                "prompt_result"
+              ]
+            }
+          ]
+        },
+        {
+          "target_state": "write",
+          "description": "The request is built",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "The request is built",
+              "logic": {
+                "==": [
+                  {
+                    "var": "prompt_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "prompt_result"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": ""
+    },
+    "write": {
+      "id": "write",
+      "description": "The strong model writes an FSM",
+      "purpose": "Compile the goal",
+      "llm": {
+        "plain": true,
+        "max_tokens": {
+          "$": {
+            "var": "options.max_tokens"
+          }
+        },
+        "purpose": "compile",
+        "messages_key": "_compile_messages",
+        "result_key": "reply"
+      },
+      "transitions": [
+        {
+          "target_state": "judge",
+          "description": "Judge the reply",
+          "priority": 10,
+          "conditions": []
+        }
+      ],
+      "response_instructions": ""
+    },
+    "judge": {
+      "id": "judge",
+      "description": "Read the reply with the gates",
+      "purpose": "Read the reply with the gates",
+      "call": {
+        "target": "compile_judge",
+        "inputs": {
+          "messages": {
+            "var": "_compile_messages"
+          },
+          "reply": {
+            "var": "reply"
+          },
+          "cut_off": {
+            "obj": [
+              "v",
+              {
+                "var": "_cut_off"
+              }
+            ]
+          },
+          "inputs": {
+            "var": "inputs"
+          },
+          "return_keys": {
+            "var": "return_keys"
+          }
+        },
+        "returns": {
+          "_compile_messages": "value.messages",
+          "judged_ok": "value.ok",
+          "judged_codes": "value.codes",
+          "draft": "value.definition"
+        },
+        "on_failure": "failed_compile",
+        "result_key": "judge_result"
+      },
+      "transitions": [
+        {
+          "target_state": "failed_compile",
+          "description": "The call failed",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call failed",
+              "logic": {
+                "in": [
+                  {
+                    "var": "judge_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              },
+              "requires_context_keys": [
+                "judge_result"
+              ]
+            }
+          ]
+        },
+        {
+          "target_state": "simulate",
+          "description": "The gates pass and a simulation runs",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "The gates pass and a simulation runs",
+              "logic": {
+                "==": [
+                  {
+                    "var": "judge_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "judge_result"
+              ]
+            },
+            {
+              "description": "The gates pass and a simulation runs",
+              "logic": {
+                "===": [
+                  {
+                    "var": "judged_ok"
+                  },
+                  true
+                ]
+              }
+            },
+            {
+              "description": "The gates pass and a simulation runs",
+              "logic": {
+                "===": [
+                  {
+                    "$": {
+                      "var": "options.simulate"
+                    }
+                  },
+                  true
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "review",
+          "description": "The gates pass",
+          "priority": 20,
+          "conditions": [
+            {
+              "description": "The gates pass",
+              "logic": {
+                "==": [
+                  {
+                    "var": "judge_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "judge_result"
+              ]
+            },
+            {
+              "description": "The gates pass",
+              "logic": {
+                "===": [
+                  {
+                    "var": "judged_ok"
+                  },
+                  true
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "repair",
+          "description": "The gates failed and a round is left",
+          "priority": 30,
+          "conditions": [
+            {
+              "description": "The gates failed and a round is left",
+              "logic": {
+                "==": [
+                  {
+                    "var": "judge_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "judge_result"
+              ]
+            },
+            {
+              "description": "The gates failed and a round is left",
+              "logic": {
+                "<": [
+                  {
+                    "var": "visits.write"
+                  },
+                  {
+                    "$": {
+                      "var": "options.attempts"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "exhausted",
+          "description": "The gates failed and no round is left",
+          "priority": 40,
+          "conditions": [
+            {
+              "description": "The gates failed and no round is left",
+              "logic": {
+                "==": [
+                  {
+                    "var": "judge_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "judge_result"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": ""
+    },
+    "repair": {
+      "id": "repair",
+      "description": "Keep the codes of the failed round",
+      "purpose": "Ask again",
+      "set": {
+        "failed_rounds": {
+          "merge": [
+            {
+              "var": [
+                "failed_rounds",
+                []
+              ]
+            },
+            {
+              "obj": [
+                "codes",
+                {
+                  "var": "judged_codes"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "transitions": [
+        {
+          "target_state": "write",
+          "description": "Ask the strong model again",
+          "priority": 10,
+          "conditions": []
+        }
+      ],
+      "response_instructions": ""
+    },
+    "simulate": {
+      "id": "simulate",
+      "description": "Play scripted users against the draft",
+      "purpose": "Play scripted users against the draft",
+      "call": {
+        "target": "compile_simulate",
+        "inputs": {
+          "definition": {
+            "var": "draft"
+          },
+          "goal": {
+            "var": "goal"
+          },
+          "inputs": {
+            "var": "inputs"
+          },
+          "return_keys": {
+            "var": "return_keys"
+          }
+        },
+        "returns": {
+          "sim_outcome": "value.outcome",
+          "sim_reason": "value.reason",
+          "sim_findings": "value.findings"
+        },
+        "on_failure": "unsimulated",
+        "result_key": "simulate_result"
+      },
+      "transitions": [
+        {
+          "target_state": "unsimulated",
+          "description": "The call failed",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call failed",
+              "logic": {
+                "in": [
+                  {
+                    "var": "simulate_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              },
+              "requires_context_keys": [
+                "simulate_result"
+              ]
+            }
+          ]
+        },
+        {
+          "target_state": "review",
+          "description": "The draft passes",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "The draft passes",
+              "logic": {
+                "==": [
+                  {
+                    "var": "simulate_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "simulate_result"
+              ]
+            },
+            {
+              "description": "The draft passes",
+              "logic": {
+                "==": [
+                  {
+                    "var": "sim_outcome"
+                  },
+                  "passed"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "sim_repair",
+          "description": "The draft fails the simulation",
+          "priority": 20,
+          "conditions": [
+            {
+              "description": "The draft fails the simulation",
+              "logic": {
+                "==": [
+                  {
+                    "var": "simulate_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "simulate_result"
+              ]
+            },
+            {
+              "description": "The draft fails the simulation",
+              "logic": {
+                "==": [
+                  {
+                    "var": "sim_outcome"
+                  },
+                  "failed"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "unsimulated",
+          "description": "No simulation could run",
+          "priority": 30,
+          "conditions": [
+            {
+              "description": "No simulation could run",
+              "logic": {
+                "==": [
+                  {
+                    "var": "simulate_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "simulate_result"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": ""
+    },
+    "sim_repair": {
+      "id": "sim_repair",
+      "description": "Turn the simulation findings into a repair turn",
+      "purpose": "Turn the simulation findings into a repair turn",
+      "call": {
+        "target": "compile_repair",
+        "inputs": {
+          "messages": {
+            "var": "_compile_messages"
+          },
+          "reply": {
+            "var": "reply"
+          },
+          "findings": {
+            "var": "sim_findings"
+          }
+        },
+        "returns": {
+          "_compile_messages": "value.messages",
+          "judged_codes": "value.codes"
+        },
+        "on_failure": "failed_compile",
+        "result_key": "sim_repair_result"
+      },
+      "transitions": [
+        {
+          "target_state": "failed_compile",
+          "description": "The call failed",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call failed",
+              "logic": {
+                "in": [
+                  {
+                    "var": "sim_repair_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              },
+              "requires_context_keys": [
+                "sim_repair_result"
+              ]
+            }
+          ]
+        },
+        {
+          "target_state": "exhausted",
+          "description": "A bound is spent: the simulation rounds, the attempts or an incomplete run",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "A bound is spent: the simulation rounds, the attempts or an incomplete run",
+              "logic": {
+                "==": [
+                  {
+                    "var": "sim_repair_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "sim_repair_result"
+              ]
+            },
+            {
+              "description": "A bound is spent: the simulation rounds, the attempts or an incomplete run",
+              "logic": {
+                "or": [
+                  {
+                    ">=": [
+                      {
+                        "var": "visits.write"
+                      },
+                      {
+                        "$": {
+                          "var": "options.attempts"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    ">=": [
+                      {
+                        "var": "visits.simulate"
+                      },
+                      {
+                        "$": {
+                          "var": "options.sim_rounds"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "in": [
+                      "simulation-incomplete",
+                      {
+                        "var": "judged_codes"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "repair",
+          "description": "Ask again",
+          "priority": 20,
+          "conditions": [
+            {
+              "description": "Ask again",
+              "logic": {
+                "==": [
+                  {
+                    "var": "sim_repair_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "sim_repair_result"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": ""
+    },
+    "review": {
+      "id": "review",
+      "description": "Decide whether the draft needs approval",
+      "purpose": "Decide whether the draft needs approval",
+      "call": {
+        "target": "compile_review",
+        "inputs": {
+          "definition": {
+            "var": "draft"
+          },
+          "goal": {
+            "var": "goal"
+          },
+          "inputs": {
+            "var": "inputs"
+          },
+          "return_keys": {
+            "var": "return_keys"
+          }
+        },
+        "returns": {
+          "needs_approval": "value.needs",
+          "review": "value.review",
+          "review_digest": "value.digest",
+          "refused": "value.refused"
+        },
+        "on_failure": "failed_library",
+        "result_key": "review_result"
+      },
+      "transitions": [
+        {
+          "target_state": "failed_library",
+          "description": "The call failed",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call failed",
+              "logic": {
+                "in": [
+                  {
+                    "var": "review_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              },
+              "requires_context_keys": [
+                "review_result"
+              ]
+            }
+          ]
+        },
+        {
+          "target_state": "refused",
+          "description": "The draft may not be stored",
+          "priority": 5,
+          "conditions": [
+            {
+              "description": "The draft may not be stored",
+              "logic": {
+                "==": [
+                  {
+                    "var": "review_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "review_result"
+              ]
+            },
+            {
+              "description": "The draft may not be stored",
+              "logic": {
+                "!==": [
+                  {
+                    "var": "refused"
+                  },
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "approve",
+          "description": "The draft needs approval",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "The draft needs approval",
+              "logic": {
+                "==": [
+                  {
+                    "var": "review_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "review_result"
+              ]
+            },
+            {
+              "description": "The draft needs approval",
+              "logic": {
+                "===": [
+                  {
+                    "var": "needs_approval"
+                  },
+                  true
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "store",
+          "description": "No approval is needed",
+          "priority": 20,
+          "conditions": [
+            {
+              "description": "No approval is needed",
+              "logic": {
+                "==": [
+                  {
+                    "var": "review_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "review_result"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": ""
+    },
+    "approve": {
+      "id": "approve",
+      "description": "Ask the reviewer to approve the draft",
+      "purpose": "Ask the reviewer to approve the draft",
+      "call": {
+        "target": "approve_procedure",
+        "inputs": {
+          "digest": {
+            "var": "review_digest"
+          },
+          "review": {
+            "var": "review"
+          }
+        },
+        "on_failure": "unapproved",
+        "result_key": "approve_result"
+      },
+      "transitions": [
+        {
+          "target_state": "unapproved",
+          "description": "The call failed",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call failed",
+              "logic": {
+                "in": [
+                  {
+                    "var": "approve_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              },
+              "requires_context_keys": [
+                "approve_result"
+              ]
+            }
+          ]
+        },
+        {
+          "target_state": "store",
+          "description": "The reviewer approved",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "The reviewer approved",
+              "logic": {
+                "==": [
+                  {
+                    "var": "approve_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "approve_result"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": ""
+    },
+    "store": {
+      "id": "store",
+      "description": "Store the verified draft",
+      "purpose": "Store the verified draft",
+      "call": {
+        "target": "compile_store",
+        "inputs": {
+          "definition": {
+            "var": "draft"
+          },
+          "goal": {
+            "var": "goal"
+          },
+          "inputs": {
+            "var": "inputs"
+          },
+          "return_keys": {
+            "var": "return_keys"
+          },
+          "min_lifecycle": {
+            "var": "min_lifecycle"
+          }
+        },
+        "returns": {
+          "found": "value.found",
+          "procedure_id": "value.procedure_id",
+          "version": "value.version",
+          "refused": "value.refused"
+        },
+        "on_failure": "failed_library",
+        "result_key": "store_result"
+      },
+      "transitions": [
+        {
+          "target_state": "failed_library",
+          "description": "The call failed",
+          "priority": 1,
+          "conditions": [
+            {
+              "description": "The call failed",
+              "logic": {
+                "in": [
+                  {
+                    "var": "store_result.status"
+                  },
+                  [
+                    "failed",
+                    "aborted"
+                  ]
+                ]
+              },
+              "requires_context_keys": [
+                "store_result"
+              ]
+            }
+          ]
+        },
+        {
+          "target_state": "refused",
+          "description": "The procedure may not run",
+          "priority": 5,
+          "conditions": [
+            {
+              "description": "The procedure may not run",
+              "logic": {
+                "==": [
+                  {
+                    "var": "store_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "store_result"
+              ]
+            },
+            {
+              "description": "The procedure may not run",
+              "logic": {
+                "!==": [
+                  {
+                    "var": "refused"
+                  },
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "target_state": "done",
+          "description": "Stored",
+          "priority": 10,
+          "conditions": [
+            {
+              "description": "Stored",
+              "logic": {
+                "==": [
+                  {
+                    "var": "store_result.status"
+                  },
+                  "ok"
+                ]
+              },
+              "requires_context_keys": [
+                "store_result"
+              ]
+            }
+          ]
+        }
+      ],
+      "response_instructions": ""
+    },
+    "done": {
+      "id": "done",
+      "description": "A procedure that passed the gates is ready",
+      "purpose": "A procedure that passed the gates is ready",
+      "result": {
+        "status": "ok"
+      },
+      "response_instructions": ""
+    },
+    "exhausted": {
+      "id": "exhausted",
+      "description": "No round passed the gates",
+      "purpose": "No round passed the gates",
+      "result": {
+        "status": "failed",
+        "reason": "compile_failed"
+      },
+      "set": {
+        "failed_rounds": {
+          "merge": [
+            {
+              "var": [
+                "failed_rounds",
+                []
+              ]
+            },
+            {
+              "obj": [
+                "codes",
+                {
+                  "var": "judged_codes"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "response_instructions": ""
+    },
+    "failed_compile": {
+      "id": "failed_compile",
+      "description": "A step of the compile failed",
+      "purpose": "A step of the compile failed",
+      "result": {
+        "status": "failed",
+        "reason": "compile_failed"
+      },
+      "response_instructions": ""
+    },
+    "failed_library": {
+      "id": "failed_library",
+      "description": "The library failed",
+      "purpose": "The library failed",
+      "result": {
+        "status": "failed",
+        "reason": "library_error"
+      },
+      "response_instructions": ""
+    },
+    "refused": {
+      "id": "refused",
+      "description": "The procedure may not run",
+      "purpose": "The procedure may not run",
+      "result": {
+        "status": "failed",
+        "reason": "compile_failed"
+      },
+      "response_instructions": ""
+    },
+    "unapproved": {
+      "id": "unapproved",
+      "description": "The draft was not approved",
+      "purpose": "The draft was not approved",
+      "result": {
+        "status": "failed",
+        "reason": "approval_required"
+      },
+      "response_instructions": ""
+    },
+    "unsimulated": {
+      "id": "unsimulated",
+      "description": "A simulation was required and none could run",
+      "purpose": "A simulation was required and none could run",
+      "result": {
+        "status": "failed",
+        "reason": "not_simulated"
+      },
+      "response_instructions": ""
+    }
+  }
+}

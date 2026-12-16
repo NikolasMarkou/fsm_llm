@@ -27,7 +27,6 @@ import pytest
 import fsm_llm
 from fsm_llm.agents import Agent, SemanticMemoryStore
 from fsm_llm.agents.constants import StopReason
-from fsm_llm.agents.meta_builders.executables import agent_bases
 from fsm_llm.agents.pattern_graph import (
     GRAPH_STEP_MARGIN,
     GRAPH_STEPS_PER_ITERATION,
@@ -36,6 +35,7 @@ from fsm_llm.agents.pattern_graph import (
 from fsm_llm.agents.pattern_inputs import DERIVED_OPTIONS, pattern_fsm
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.meta.builders.executables import agent_bases
 from fsm_llm.tools import ToolRegistry
 from tests import pattern_runs as runs
 from tests.test_fsm_llm_agents.support import _plain_doc

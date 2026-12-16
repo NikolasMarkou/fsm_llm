@@ -9,8 +9,16 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id;
 function is private to the package). The programs of the open frames are one table of the
 manager (``_frames``), dropped with their conversations.
 
-- ``approver_of(api, conversation_id)``: whom ``settle`` asks for a frame: the program's
-  approver for a program frame, else the ``API``'s.
+- ``approvers_of(api, conversation_id, target=None)``: every approver that must grant a call of
+  the tool *target* in a frame, in the order they are asked: the program's own for a program
+  frame, else the ``API``'s, then the ones the role frames around it name (not for a program's
+  own step that runs no host tool). Empty: nobody can decide. ``approver_of(api, id, targets)``
+  is the one object a form that never asks judges them by (one with a policy first, else the
+  first).
+- ``ungrantable(api, conversation_id, target, flagged)``: whether no ask at all may let *target*
+  run in a program frame: a flagged tool of a program with no approver of its own (a role's
+  approver is not lent to it), or a step that runs host tools by itself under a role approver
+  with a policy (the policy would never see those calls).
 - ``open_frame(api, resolved, inputs, state_id) -> OpenFrame | Reason``: the inputs filtered
   as any frame input is, then ``program.build``. A ``Reason`` refuses the call with no child.
 - ``plan_frame(api, resolved, inputs, config, state_id) -> (resolved, PushPlan) | Reason``:
@@ -33,7 +41,7 @@ manager (``_frames``), dropped with their conversations.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -48,9 +56,10 @@ from fsm_llm.engine.kinds.frames import (
     FrameRefusedError,
     FrameResult,
     OpenFrame,
+    PushPlan,
+    private_steps_of,
 )
-from fsm_llm.engine.kinds.requests import PushPlan
-from fsm_llm.engine.kinds.targets import ResolvedTarget
+from fsm_llm.engine.kinds.targets import ResolvedTarget, tighter
 from fsm_llm.logging import logger
 from fsm_llm.runtime import to_jsonable
 
@@ -62,12 +71,14 @@ if TYPE_CHECKING:
 
 __all__ = [
     "approver_of",
+    "approvers_of",
     "before_turn",
     "bind_frame",
     "frame_status",
     "open_frame",
     "plan_frame",
     "popped_context",
+    "ungrantable",
 ]
 
 #: The statuses a finished frame may give its call (the edges a call state declares).
@@ -112,10 +123,66 @@ class _FrameView:
         return self._api.get_conversation_history(self._root)
 
 
-def approver_of(api: _ApiSurface, conversation_id: str) -> Any:
-    """The approver asked for a tool of the frame *conversation_id*."""
+def _role_approvers(api: _ApiSurface, conversation_id: str) -> tuple[Any, ...]:
+    """The approvers the role frames around *conversation_id* name, outermost first."""
+    ambient = api.fsm_manager._ambient.get(conversation_id)
+    return () if ambient is None else ambient.approvers
+
+
+def approvers_of(
+    api: _ApiSurface, conversation_id: str, target: str | None = None
+) -> tuple[Any, ...]:
+    """Every approver that must grant a call of *target* in the frame *conversation_id*, each
+    object once (see the module docstring)."""
     opened = api.fsm_manager._frames.get(conversation_id)
-    return api._approver if opened is None else opened.approver
+    own = api._approver if opened is None else opened.approver
+    roles = _role_approvers(api, conversation_id)
+    if target is not None and private_steps_of(opened).get(target) == frozenset():
+        roles = ()  # the program's own step, which reaches no host tool: no role is asked
+    found: list[Any] = []
+    for one in (own, *roles):
+        if one is not None and not any(one is seen for seen in found):
+            found.append(one)
+    return tuple(found)
+
+
+# DECISION plan-2026-12-16T004830-b437dce8/D-028
+# A role's approver is asked inside a program frame too, whether or not the program has an
+# approver of its own. Do NOT return no approver for a program without one (a tool the role's
+# policy gates would run unasked), do NOT let a role's yes grant a flagged tool of such a program
+# (only the program's own approver may: D-034 for the compile), and do NOT run a step that
+# dispatches host tools by itself under a role policy (the policy would be shown the step's name
+# and never the tools). See decisions.md D-028.
+def ungrantable(
+    api: _ApiSurface, conversation_id: str, target: str, flagged: bool
+) -> bool:
+    """Whether no ask may let *target* run in the frame (see the module docstring)."""
+    opened = api.fsm_manager._frames.get(conversation_id)
+    if opened is None:
+        return False
+    if flagged and opened.approver is None:
+        return True
+    return bool(private_steps_of(opened).get(target)) and any(
+        one.has_approval_policy for one in _role_approvers(api, conversation_id)
+    )
+
+
+def approver_of(
+    api: _ApiSurface,
+    conversation_id: str,
+    targets: Iterable[str | None] = (),
+) -> Any:
+    """One of ``approvers_of`` over *targets* (none given: the frame as a whole): one with a
+    policy when there is one (it may gate any call), else the first, else ``None``. For a form
+    that refuses instead of asking (``parallel``)."""
+    found: list[Any] = []
+    for target in list(targets) or [None]:
+        for one in approvers_of(api, conversation_id, target):
+            if not any(one is seen for seen in found):
+                found.append(one)
+    return next(
+        (one for one in found if one.has_approval_policy), found[0] if found else None
+    )
 
 
 def open_frame(
@@ -149,12 +216,6 @@ def open_frame(
         return Reason.PUSH_FAILED
 
 
-def _limit(own: Any, opened: Any) -> Any:
-    """The tighter of two optional limits."""
-    limits = [limit for limit in (own, opened) if limit is not None]
-    return min(limits) if limits else None
-
-
 def plan_frame(
     api: _ApiSurface,
     resolved: ResolvedTarget,
@@ -169,8 +230,8 @@ def plan_frame(
     plan = PushPlan(
         opened.definition,
         {},
-        _limit(config.max_steps, opened.max_steps),
-        _limit(config.max_seconds, opened.max_seconds),
+        tighter(config.max_steps, opened.max_steps),
+        tighter(config.max_seconds, opened.max_seconds),
         frame=opened,
     )
     recorded = replace(

@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.agents.meta_design.decompile``: no model call.
+"""Tests for ``fsm_llm.meta.design.decompile``: no model call.
 
 ``decompile`` is the compile run in reverse, and a document is editable only when the spec read
 from it compiles back to it through the REAL assembly. These rows hold that rule from five sides:
@@ -25,26 +25,26 @@ from typing import Any, ClassVar
 
 import pytest
 
-from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.definitions import ArtifactType
-from fsm_llm.agents.meta_builder.assembly import AssemblyMixin
-from fsm_llm.agents.meta_builder.specs import _SPEC_MODELS
-from fsm_llm.agents.meta_builders import FSMArtifactBuilder
-from fsm_llm.agents.meta_builders import executables as _EXECUTABLES
-from fsm_llm.agents.meta_builders.executables import (
+from fsm_llm.meta.builder.assembly import AssemblyMixin
+from fsm_llm.meta.builder.specs import _SPEC_MODELS
+from fsm_llm.meta.builders import FSMArtifactBuilder
+from fsm_llm.meta.builders import executables as _EXECUTABLES
+from fsm_llm.meta.builders.executables import (
     agent_bases,
     bases_lookup,
     default_registry,
     workflow_targets,
 )
-from fsm_llm.agents.meta_design import Decompiled, check_draft, decompile
-from fsm_llm.agents.meta_design.decompile import spec_matches, spec_text
-from fsm_llm.agents.meta_design.diff import diff_artifacts
-from fsm_llm.agents.meta_design.ops import edit_prompt
-from fsm_llm.agents.meta_output import format_artifact_json
+from fsm_llm.meta.constants import MetaDefaults
+from fsm_llm.meta.definitions import ArtifactType
+from fsm_llm.meta.design import Decompiled, check_draft, decompile
+from fsm_llm.meta.design.decompile import spec_matches, spec_text
+from fsm_llm.meta.design.diff import diff_artifacts
+from fsm_llm.meta.design.ops import edit_prompt
+from fsm_llm.meta.output import format_artifact_json
 
 # the package re-exports the function under the module's name, so the module is read from here
-_MODULE = sys.modules["fsm_llm.agents.meta_design.decompile"]
+_MODULE = sys.modules["fsm_llm.meta.design.decompile"]
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN = ROOT / "tests" / "fixtures" / "design"

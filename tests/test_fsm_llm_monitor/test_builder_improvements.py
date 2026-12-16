@@ -13,8 +13,8 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-import fsm_llm.agents.meta_builder as meta_builder
-from fsm_llm.agents.meta_builders.executables import agent_bases, default_registry
+import fsm_llm.meta.builder as meta_builder
+from fsm_llm.meta.builders.executables import agent_bases, default_registry
 from fsm_llm.monitor.constants import (
     DEFAULT_BUILDER_MAX_TOKENS,
     MAX_AGENT_ITERATIONS,

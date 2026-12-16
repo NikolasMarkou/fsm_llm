@@ -7,22 +7,14 @@ import socket
 
 import pytest
 
-from fsm_llm.agents.constants import META_BUILD_PROMPT
-from fsm_llm.agents.definitions import (
-    ArtifactType,
-    MetaBuilderConfig,
-    MetaBuilderResult,
-)
-from fsm_llm.agents.exceptions import (
-    BuilderError,
-    MetaBuilderError,
-    MetaValidationError,
-)
-from fsm_llm.agents.meta_builder import MetaBuilderAgent
-from fsm_llm.agents.meta_builder.hints import _normalize_message
-from fsm_llm.agents.meta_builders.executables import workflow_targets
-from fsm_llm.agents.meta_prompts import artifact_schema
 from fsm_llm.core.definitions import AgentError, CompletionResponse, LLMResponseError
+from fsm_llm.meta.builder import MetaBuilderAgent
+from fsm_llm.meta.builder.hints import _normalize_message
+from fsm_llm.meta.builders.executables import workflow_targets
+from fsm_llm.meta.constants import META_BUILD_PROMPT
+from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig, MetaBuilderResult
+from fsm_llm.meta.exceptions import BuilderError, MetaBuilderError, MetaValidationError
+from fsm_llm.meta.prompts import artifact_schema
 
 from .conftest import (
     ScriptedMetaLLM,
@@ -141,13 +133,13 @@ class TestInternalState:
 
 class TestMetaAgentOutput:
     def test_format_artifact_json(self):
-        from fsm_llm.agents.meta_output import format_artifact_json
+        from fsm_llm.meta.output import format_artifact_json
 
         result = format_artifact_json({"name": "test", "states": {}})
         assert '"name": "test"' in result
 
     def test_format_summary(self):
-        from fsm_llm.agents.meta_output import format_summary
+        from fsm_llm.meta.output import format_summary
 
         result = MetaBuilderResult(
             artifact_type=ArtifactType.FSM,
@@ -161,7 +153,7 @@ class TestMetaAgentOutput:
         assert "5" in summary
 
     def test_save_artifact(self, tmp_path):
-        from fsm_llm.agents.meta_output import save_artifact
+        from fsm_llm.meta.output import save_artifact
 
         artifact = {"name": "test", "states": {}}
         path = save_artifact(artifact, tmp_path / "test.json")
@@ -171,7 +163,7 @@ class TestMetaAgentOutput:
 
     def test_save_artifact_resolves_dotdot_segments(self, tmp_path):
         """save_artifact trusts its caller and writes to the resolved path."""
-        from fsm_llm.agents.meta_output import save_artifact
+        from fsm_llm.meta.output import save_artifact
 
         artifact = {"name": "test", "states": {}}
         raw = tmp_path / "a" / "b" / ".." / ".." / "out" / "test.json"
@@ -185,32 +177,30 @@ class TestMetaAgentOutput:
 
 class TestMetaAgentImports:
     def test_main_imports(self):
-        import fsm_llm.agents
+        import fsm_llm.meta
 
-        assert hasattr(fsm_llm.agents, "MetaBuilderAgent")
-        assert hasattr(fsm_llm.agents, "FSMArtifactBuilder")
+        for name in (
+            "MetaBuilderAgent",
+            "FSMArtifactBuilder",
+            "ArtifactType",
+            "MetaBuilderConfig",
+            "MetaBuilderResult",
+            "MetaBuilderError",
+        ):
+            assert name in fsm_llm.meta.__all__, name
         for gone in (
             "ArtifactBuilder",
             "WorkflowArtifactBuilder",
             "AgentArtifactBuilder",
         ):
-            assert not hasattr(fsm_llm.agents, gone), gone
-        assert hasattr(fsm_llm.agents, "ArtifactType")
-        assert hasattr(fsm_llm.agents, "MetaBuilderConfig")
-        assert hasattr(fsm_llm.agents, "MetaBuilderResult")
-        assert hasattr(fsm_llm.agents, "MetaBuilderError")
-
-    def test_version(self):
-        from fsm_llm.agents import __version__
-
-        assert isinstance(__version__, str)
+            assert not hasattr(fsm_llm.meta, gone), gone
 
 
 class TestBuildResult:
     """The result is read from the conversation's context (D-029 18.3)."""
 
     def test_build_result_from_a_valid_build(self):
-        from fsm_llm.agents.meta_builders import FSMArtifactBuilder
+        from fsm_llm.meta.builders import FSMArtifactBuilder
 
         builder = FSMArtifactBuilder()
         builder.set_overview("Bot", "A bot")
@@ -456,7 +446,7 @@ class TestRunsThroughCore:
         return calls
 
     def test_run_sends_every_call_to_the_injected_interface(self, provider_calls):
-        from fsm_llm.agents.meta_prompts import (
+        from fsm_llm.meta.prompts import (
             build_artifact_prompt,
             build_response_format,
         )
@@ -507,7 +497,7 @@ class TestRunsThroughCore:
     def test_module_has_no_direct_litellm_use(self):
         from pathlib import Path
 
-        from fsm_llm.agents import meta_builder
+        from fsm_llm.meta import builder as meta_builder
 
         # ``meta_builder`` is a package since step 90 of plan d454fd62:
         # ``inspect.getsource`` of it reads only the facade, so read every module.
@@ -528,14 +518,26 @@ class TestRunsThroughCore:
         assert not hasattr(MetaBuilderAgent, "_llm_call")
 
 
-class TestMetaBuilderThroughCreateAgent:
-    """``create_agent("meta_builder", config=)`` takes a ``MetaBuilderConfig`` (plan f2de25c6 D-016: a
-    plain ``AgentSettings`` is refused, see ``test_standalone_models.py``)."""
+class TestMetaBuilderConstruction:
+    """``MetaBuilderAgent(config=)`` takes a ``MetaBuilderConfig`` (plan f2de25c6 D-016: a plain
+    ``AgentSettings`` is refused, see ``test_standalone_models.py``). It is no agent pattern:
+    ``create_agent`` does not build it (plan b437dce8 D-017)."""
 
-    def test_create_agent_keeps_the_meta_config_and_its_defaults(self):
+    def test_create_agent_builds_no_meta_builder(self):
         from fsm_llm.agents import create_agent
 
-        agent = create_agent("meta_builder", config=MetaBuilderConfig(model="x"))
+        with pytest.raises(ValueError, match="Unknown pattern 'meta_builder'"):
+            create_agent("meta_builder", config=MetaBuilderConfig(model="x"))
+
+    def test_the_agents_package_exports_no_meta_name(self):
+        import fsm_llm.agents as agents
+        import fsm_llm.meta as meta
+
+        assert not set(meta.__all__) & set(agents.__all__)
+        assert not [n for n in meta.__all__ if hasattr(agents, n)]
+
+    def test_the_config_and_its_defaults(self):
+        agent = MetaBuilderAgent(config=MetaBuilderConfig(model="x"))
         assert isinstance(agent.meta_config, MetaBuilderConfig)
         assert agent.meta_config.model == "x"
         assert agent.meta_config.max_turns == 50
@@ -555,9 +557,7 @@ class TestMetaBuilderThroughCreateAgent:
         assert MetaBuilderAgent(config=config).meta_config is config
 
     def test_start_and_send_do_not_raise_attribute_error(self):
-        from fsm_llm.agents import create_agent
-
-        agent = create_agent("meta_builder", config=MetaBuilderConfig(model="m"))
+        agent = MetaBuilderAgent(config=MetaBuilderConfig(model="m"))
         agent.start()
         agent.send("a chatbot")
 
@@ -618,28 +618,28 @@ _METHODS_OF = {
 
 
 class TestMetaBuilderAgentPackageLayout:
-    """``agents/meta_builder.py`` is a package at the same dotted path (step 90 of
+    """``meta/builder.py`` is a package at the same dotted path (step 90 of
     plan d454fd62): ``MetaBuilderAgent`` is a shell over six mixins."""
 
     def test_the_facade_exports_exactly_the_two_public_names(self):
-        import fsm_llm.agents.meta_builder as facade
+        import fsm_llm.meta.builder as facade
 
         assert facade.__all__ == ["MetaBuilderAgent", "MetaBuilderConfig"]
         assert facade.MetaBuilderAgent is MetaBuilderAgent
         assert facade.MetaBuilderConfig is MetaBuilderConfig
         namespace: dict = {}
-        exec("from fsm_llm.agents.meta_builder import *", namespace)
+        exec("from fsm_llm.meta.builder import *", namespace)
         assert {"MetaBuilderAgent", "MetaBuilderConfig"} <= set(namespace)
         assert "_normalize_message" not in namespace
 
     def test_the_agent_is_a_shell_over_six_mixins_each_in_its_module(self):
         mro = MetaBuilderAgent.__mro__
-        assert MetaBuilderAgent.__module__ == "fsm_llm.agents.meta_builder.agent"
+        assert MetaBuilderAgent.__module__ == "fsm_llm.meta.builder.agent"
         mixins = mro[1:-2]
         assert [c.__name__ for c in mixins] == list(_AGENT_MODULE_OF)
         for cls in mixins:
             assert cls.__module__ == (
-                f"fsm_llm.agents.meta_builder.{_AGENT_MODULE_OF[cls.__name__]}"
+                f"fsm_llm.meta.builder.{_AGENT_MODULE_OF[cls.__name__]}"
             ), cls.__name__
         surface = mro[-2]
         assert surface.__name__ == "_MetaBuilderSurface"
@@ -656,9 +656,7 @@ class TestMetaBuilderAgentPackageLayout:
 
         for module, names in _METHODS_OF.items():
             mixin = next(
-                getattr(
-                    importlib.import_module(f"fsm_llm.agents.meta_builder.{module}"), c
-                )
+                getattr(importlib.import_module(f"fsm_llm.meta.builder.{module}"), c)
                 for c, m in _AGENT_MODULE_OF.items()
                 if m == module
             )
@@ -667,8 +665,8 @@ class TestMetaBuilderAgentPackageLayout:
             )
 
     def test_a_private_name_is_imported_from_its_module_not_the_facade(self):
-        import fsm_llm.agents.meta_builder as facade
-        from fsm_llm.agents.meta_builder import hints, names, session, specs
+        import fsm_llm.meta.builder as facade
+        from fsm_llm.meta.builder import hints, names, session, specs
 
         assert hints._normalize_message is _normalize_message
         assert callable(session._with_build_prompt)
@@ -687,7 +685,7 @@ class TestMetaBuilderAgentPackageLayout:
     def test_every_decision_anchor_sits_with_the_code_it_constrains(self):
         from pathlib import Path
 
-        import fsm_llm.agents.meta_builder as facade
+        import fsm_llm.meta.builder as facade
 
         root = Path(facade.__file__).parent
         for module, token in (
@@ -715,9 +713,9 @@ class TestMetaBuilderAgentPackageLayout:
         finally:
             logger.remove(sink)
             logger.disable("fsm_llm")
-        assert [n for n in names if n.startswith("fsm_llm.agents.")] == [
-            "fsm_llm.agents.meta_builder.handlers",
-            "fsm_llm.agents.meta_builder.assembly",
+        assert [n for n in names if n.startswith("fsm_llm.meta.")] == [
+            "fsm_llm.meta.builder.handlers",
+            "fsm_llm.meta.builder.assembly",
         ]
 
 

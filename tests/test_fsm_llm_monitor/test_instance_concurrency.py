@@ -26,7 +26,7 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
-import fsm_llm.agents.meta_builder as meta_builder
+import fsm_llm.meta.builder as meta_builder
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import ConversationBusyError, ModelNotConfiguredError
 from fsm_llm.core.results import RunResult
@@ -220,7 +220,7 @@ class TestAStartReservesItsSlotBeforeTheModelCall:
 
     def test_the_429_comes_before_the_501_and_the_400(self, rig, monkeypatch):
         monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 0)
-        monkeypatch.setitem(sys.modules, "fsm_llm.agents.meta_builder", None)
+        monkeypatch.setitem(sys.modules, "fsm_llm.meta.builder", None)
 
         async def main():
             with pytest.raises(HTTPException) as refused:
@@ -387,7 +387,7 @@ class TestEveryOtherExitReleasesTheSlotAtOnce:
         _run(rig, main)
 
     def test_a_missing_meta_builder_is_a_501_and_leaves_no_slot(self, rig, monkeypatch):
-        monkeypatch.setitem(sys.modules, "fsm_llm.agents.meta_builder", None)
+        monkeypatch.setitem(sys.modules, "fsm_llm.meta.builder", None)
 
         async def main():
             with pytest.raises(HTTPException) as refused:
@@ -601,7 +601,7 @@ class TestNoPathLeaksASlot:
         if path == "no_model":
             fault.setattr(routes_builder, "resolve_model", no_model)
         elif path == "no_meta_builder":
-            fault.setitem(sys.modules, "fsm_llm.agents.meta_builder", None)
+            fault.setitem(sys.modules, "fsm_llm.meta.builder", None)
         elif path == "construction":
             fault.setattr(meta_builder, "MetaBuilderAgent", Broken)
         elif path in ("timeout", "cancel", "late_failure"):

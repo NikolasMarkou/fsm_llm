@@ -1,25 +1,14 @@
 """
-Synthesis policy: the limits, the G5 policy gate and abort injection.
+Synthesis policy: the limits and the G5 policy gate.
 
 A compile is model-written JSON, so it is untrusted. This module holds the
-closed rules every compile must meet (``check_policy``, gate G5), the one
-decision about when a human must approve it (``needs_approval``), and the
-silent ``abort`` terminal (``inject_abort`` and its exact inverse ``strip_abort``;
-inert since the engine bounds the child by its frame budget, left as shipped by
-plan baa37f40 D-042). Pure functions over plain dicts: no LLM, no I/O, no
-logging. Nothing here raises on a hostile compile except ``inject_abort``,
-which is only called after the gates passed.
+closed rules every compile must meet (``check_policy``, gate G5) and the one
+decision about when a human must approve it (``needs_approval``). Pure
+functions over plain dicts: no LLM, no I/O, no logging. Nothing here raises on
+a hostile compile.
 
-# DECISION plan-2026-11-10T194139-2cefeb61/D-007
-# The abort path is the one thing a compiled procedure must not be able to
-# forge. The key lives in `handler_only_keys` (the pipeline mints no
-# extraction for it, so no model reply can set it) and the edge has priority 0
-# (compiled edges need priority 1 or more, code `priority-reserved`), so it
-# wins outright and never ties into the classifier. Do NOT gate the abort edge
-# on a state or a value a model can write, do NOT give it the same priority
-# as a compiled edge, and do NOT run G3 or G4 on the injected form (they would
-# see the abort edge as a path). The text rules are one generic walk over the
-# whole document on purpose: a per-field list would miss the next field.
+The text rules are one generic walk over the whole document on purpose: a
+per-field list would miss the next field.
 
 # DECISION plan-2026-11-10T194139-2cefeb61/D-032
 # G5 judges the RAW compile, so it must not accept what a lax load coerces and
@@ -27,7 +16,7 @@ which is only called after the gates passed.
 # ALLOW-LIST of keys (`model` and `prompt_config` are refused: a private
 # interface would send the child's calls to any provider the environment has
 # credentials for). A priority must be a real int (a lax load turns 0.0, "0",
-# False into the abort edge's 0). `validation_rules.pattern` is refused (a
+# False into 0). `validation_rules.pattern` is refused (a
 # model-written regex runs on user text: ReDoS). Do NOT turn the allow-list into
 # a deny-list, do NOT accept a "safe subset" of patterns, and do NOT read only
 # the name positions the first review found: `_key_names` is the one table.
@@ -35,7 +24,6 @@ which is only called after the gates passed.
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -61,11 +49,7 @@ from fsm_llm.core.verify.executable_model import (
 from fsm_llm.okf import capped_line, has_lone_surrogate, strip_unsafe_text
 from fsm_llm.tools import require_int_limit
 
-from .constants import (
-    ABORT_CONTEXT_KEY,
-    ABORT_STATE_ID,
-    RESULT_CONTEXT_KEY,
-)
+from .constants import RESULT_CONTEXT_KEY
 from .exceptions import SynthesisError
 
 #: Integer limits and their minimum. ``max_repair_rounds`` may be 0 (no repair).
@@ -74,7 +58,6 @@ _INT_LIMITS = {
     "max_transitions_per_state": 1,
     "max_fields_per_state": 1,
     "max_text_chars": 1,
-    "max_synthesis_depth": 1,
     "max_repair_rounds": 0,
     "max_turns": 1,
     "max_compile_tokens": 1,
@@ -87,7 +70,7 @@ _INT_LIMITS = {
 }
 
 #: Names a compile may never declare or read: the framework keys and ours.
-_RESERVED_NAMES = RESERVED_KEY_NAMES | {ABORT_CONTEXT_KEY, RESULT_CONTEXT_KEY}
+_RESERVED_NAMES = RESERVED_KEY_NAMES | {RESULT_CONTEXT_KEY}
 
 #: The keys of a ``classification_extractions`` entry a compile may use.
 _CLASSIFICATION_KEYS = frozenset(
@@ -120,9 +103,9 @@ def _rate(name: str, value: Any, *, open_low: bool = False) -> float:
 
 @dataclass(frozen=True)
 class SynthesisPolicy:
-    """The closed rules for one synthesizer.
+    """The closed rules of one synthesis registry.
 
-    Interface contract (callers: the compiler, G5, the executor, the tools):
+    Interface contract (callers: the compile tools, G5, the graph tools):
         Every integer limit must be an ``int`` (not a ``bool``, ``float`` or
         ``str``) from its minimum (1; ``max_repair_rounds`` 0) to ``2**63 - 1``.
         ``max_fields_per_state`` caps the distinct key names one state
@@ -151,7 +134,6 @@ class SynthesisPolicy:
     max_transitions_per_state: int = 6
     max_fields_per_state: int = 10
     max_text_chars: int = 600
-    max_synthesis_depth: int = 1
     max_repair_rounds: int = 3
     max_turns: int = 40
     max_compile_tokens: int = 8192
@@ -320,6 +302,8 @@ def _setting_problems(state: dict[str, Any]) -> Iterator[tuple[str, str]]:
             code,
             f"a classification entry sets {key}"
             if code == "model-setting"
+            else f"an llm state sets {key} (a compile may not tune a call)"
+            if code == "llm-setting"
             else "a validation rule has a pattern (a compile may not write a regex)",
         )
     for entry in items_of(state.get("classification_extractions")):
@@ -400,7 +384,7 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         names in a state than ``max_fields_per_state``), ``text-too-long``,
         ``unknown-key``, ``persona-set``, ``roles-set`` (a non-empty ``roles`` table of
         the definition: the whole table is refused, not its entries), ``role-set`` (a
-        state ``role``), ``reserved-state``, ``reserved-key``,
+        state ``role``), ``reserved-key``,
         ``internal-key``, ``secret-key``, ``control-text``,
         ``priority-reserved``, ``priority-type``, ``model-setting`` (a
         classification entry's ``model`` or ``prompt_config``), ``regex-pattern``,
@@ -411,8 +395,7 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         compile passes. Raw versus loaded: a lax load coerces only the
         priority, so only that is type-checked; every other rule reads a
         ``str``, list or dict, which a load never converts. Never raises,
-        never mutates ``data``. The injected abort edge adds one transition to
-        a state, so a procedure may end up one over ``max_transitions_per_state``.
+        never mutates ``data``.
     """
     out: list[PolicyFinding] = []
     seen: set[tuple[str, str, str]] = set()
@@ -457,9 +440,10 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         if not isinstance(state, dict):
             add("bad-shape", sid, f"state {_q(sid)} is not an object")
             continue
-        if ABORT_STATE_ID in (sid, state.get("id")):
-            add("reserved-state", sid, f"state id '{ABORT_STATE_ID}' is reserved")
-        unknown = sorted(str(k) for k in state if k not in State.model_fields)
+        # `synthesize` is no field of a loaded state (a derived form) and has its own code below
+        unknown = sorted(
+            str(k) for k in state if k not in State.model_fields and k != "synthesize"
+        )
         if unknown:
             add("unknown-key", sid, f"unknown state keys: {_q(', '.join(unknown))}")
         for code in sorted(_text_problems(state, policy.max_text_chars)):
@@ -475,8 +459,8 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
                     sid,
                     f"{field_name} of {_q(sid)} is not the right shape",
                 )
-        if "synthesize" in state and policy.max_synthesis_depth <= 1:
-            add("nested-synthesize", sid, "a nested synthesize is refused at depth 1")
+        if "synthesize" in state:
+            add("nested-synthesize", sid, "a compile may not write a synthesize state")
         # DECISION plan-2026-11-28T050702-8525c797/D-003: a compile may not write a `call` state
         # (or any state of a kind that names a target). The policy has no allow-list of
         # executables, so there is nothing to judge a target against, and the host's resolver
@@ -506,8 +490,6 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
                 f"{policy.max_fields_per_state} distinct fields",
             )
         for edge in _edges(state):
-            if edge.get("target_state") == ABORT_STATE_ID:
-                add("reserved-state", sid, f"an edge targets '{ABORT_STATE_ID}'")
             if "priority" in edge:  # a real int: a lax load coerces 0.0, "0", False
                 priority = edge["priority"]
                 if type(priority) is not int:
@@ -521,7 +503,7 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
                         "priority-reserved",
                         sid,
                         f"an edge of {_q(sid)} has priority {priority}; "
-                        "0 is reserved for the abort edge",
+                        "a priority is 1 or more",
                     )
         for code, text in _setting_problems(state):
             add(code, sid, f"state {_q(sid)}: {text}", text)
@@ -536,8 +518,6 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
                     sid,
                     f"synthesize on_failure of {_q(sid)} is not a state id",
                 )
-            elif on_failure == ABORT_STATE_ID:
-                add("reserved-state", sid, f"on_failure names '{ABORT_STATE_ID}'")
         llm = state.get("llm")
         if "llm" in state and not isinstance(llm, dict):
             add("bad-shape", sid, f"llm of {_q(sid)} is not an object")
@@ -572,113 +552,4 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
                 f"key {_q(name)} is handler-only: a compile may not set or clear it",
                 name,
             )
-    return out
-
-
-# --- Abort injection -----------------------------------------------------
-
-_ABORT_STATE: dict[str, Any] = {
-    "id": ABORT_STATE_ID,
-    "description": "Silent terminal state the runner reaches when it aborts a run",
-    "purpose": "End the procedure without a reply",
-    "response_instructions": "",
-}
-
-_ABORT_EDGE: dict[str, Any] = {
-    "target_state": ABORT_STATE_ID,
-    "description": "The runner aborted the procedure",
-    "priority": 0,
-    "conditions": [
-        {
-            "description": "The driver set the abort flag",
-            "requires_context_keys": [ABORT_CONTEXT_KEY],
-        }
-    ],
-}
-
-
-def _injectable(state: object) -> bool:
-    """A state object whose ``transitions`` is absent or a list of objects."""
-    edges = state.get("transitions", []) if isinstance(state, dict) else None
-    return isinstance(edges, list) and all(isinstance(e, dict) for e in edges)
-
-
-def inject_abort(data: dict[str, Any]) -> dict[str, Any]:
-    """Return a deep copy of the compile with the abort path added.
-
-    Interface contract (callers: the synthesizer after G1 to G6a passed, the
-    library when it re-checks a stored definition):
-        data: a compile that passed G5, so ``states`` is an object of objects,
-        each ``transitions`` is a list or absent, ``handler_only_keys`` is a
-        list of names or absent, and no state is called ``abort``. Anything
-        else raises ``SynthesisError`` (G5 should have caught it).
-        Returns a new dict: the silent ``abort`` terminal state, a priority-0
-        edge to it, gated on ``requires_context_keys=["procedure_abort"]`` and
-        appended as the last edge of EVERY non-terminal state, and
-        ``procedure_abort`` in ``handler_only_keys`` (once), so no model reply
-        can set it. ``data`` is never mutated. ``strip_abort`` inverts this.
-    """
-    states = data.get("states") if isinstance(data, dict) else None
-    handler_only = data.get("handler_only_keys", []) if isinstance(data, dict) else None
-    if (
-        not isinstance(states, dict)
-        or ABORT_STATE_ID in states
-        or not isinstance(handler_only, list)
-        or not all(isinstance(k, str) for k in handler_only)
-        or not all(_injectable(state) for state in states.values())
-    ):
-        raise SynthesisError("cannot inject abort into a compile that failed G5")
-    out = copy.deepcopy(data)
-    for state in out["states"].values():
-        if state.get("transitions"):
-            state["transitions"].append(copy.deepcopy(_ABORT_EDGE))
-    out["states"][ABORT_STATE_ID] = copy.deepcopy(_ABORT_STATE)
-    if ABORT_CONTEXT_KEY not in handler_only:
-        out["handler_only_keys"] = [*handler_only, ABORT_CONTEXT_KEY]
-    return out
-
-
-def strip_abort(data: object) -> dict[str, Any] | None:
-    """The exact inverse of ``inject_abort``; ``None`` for anything else.
-
-    Interface contract (callers: the library, before it re-verifies a stored
-    definition): returns a new dict equal to what ``inject_abort`` was given,
-    or ``None`` when ``data`` is not exactly the canonical injected shape: the
-    ``abort`` state altered or with transitions, the abort edge differing,
-    absent from a non-terminal state, repeated, not last or on a state that
-    had no other edge, ``procedure_abort`` not listed exactly once in
-    ``handler_only_keys``, or ``initial_state`` naming ``abort``. A
-    ``handler_only_keys`` left empty is dropped, so an explicit empty list in
-    the original reads back as an absent key (equal in the ``exclude_defaults``
-    form the library stores). Never mutates ``data``, never raises.
-    """
-    if not isinstance(data, dict) or not isinstance(data.get("states"), dict):
-        return None
-    out = copy.deepcopy(data)
-    abort = out["states"].pop(ABORT_STATE_ID, None)
-    if not isinstance(abort, dict) or out.get("initial_state") == ABORT_STATE_ID:
-        return None
-    if {
-        k: v for k, v in abort.items() if (k, v) != ("transitions", [])
-    } != _ABORT_STATE:
-        return None
-    for state in out["states"].values():
-        if not isinstance(state, dict):
-            return None
-        edges = state.get("transitions")
-        if edges is None or edges == []:
-            continue  # a terminal state carries no abort edge
-        if not isinstance(edges, list) or edges.pop() != _ABORT_EDGE or not edges:
-            return None
-        if any(
-            isinstance(e, dict) and e.get("target_state") == ABORT_STATE_ID
-            for e in edges
-        ):
-            return None
-    keys = out.get("handler_only_keys")
-    if not isinstance(keys, list) or keys.count(ABORT_CONTEXT_KEY) != 1:
-        return None
-    keys.remove(ABORT_CONTEXT_KEY)
-    if not keys:
-        del out["handler_only_keys"]
     return out

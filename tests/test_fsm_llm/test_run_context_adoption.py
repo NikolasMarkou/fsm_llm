@@ -1453,6 +1453,9 @@ class TestNoGrant:
                 "instructions",
                 "tools",
                 "api_settings",  # plan f2de25c6 step 1.1: the two API settings of an agent run
+                "depth",  # plan b437dce8 step 5: the tree objects
+                "memory",
+                "runner",
             }
         )
         assert {f.name for f in dataclasses.fields(t.ctx.derive(parent="w"))} == fields

@@ -31,7 +31,6 @@ from fsm_llm.core.definitions import (
     PromptTooLargeError,
 )
 from fsm_llm.engine.api.calls import Settled, settle
-from fsm_llm.engine.kinds import CallExecutor
 from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.handlers import HandlerTiming
 from fsm_llm.runtime import EventLog, EventType
@@ -941,75 +940,6 @@ class TestStreamsAndReplies:
         assert flow.depth() == 2
 
 
-class TestTheHookAfterAnEndThatRaisedLate:
-    """The child's END handler raised after the teardown (the merge landed, the frame is
-    gone, nothing can retry): ``on_ended`` is heard once, and the hook cannot mask the error."""
-
-    @staticmethod
-    def _hearing(fail_hook: bool = False) -> tuple[list[str], Any]:
-        heard: list[str] = []
-
-        class Hearing(CallExecutor):
-            async def on_pushed(self, root_id, parent_id, child_id, state, record):
-                heard.append("pushed")
-
-            async def on_ended(self, root_id, parent_id, child_id, state, record):
-                heard.append("ended")
-                assert record["status"] == "ok"
-                if fail_hook:
-                    raise ValueError("the hook failed")
-
-        return heard, Hearing()
-
-    @staticmethod
-    def _fail_late(flow: Any, *, after: Any = None) -> None:
-        manager = flow.api.fsm_manager
-        real_end = manager.end_conversation
-
-        def late_failure(conversation_id: str, *args: Any, **kwargs: Any) -> None:
-            real_end(conversation_id, *args, **kwargs)
-            if after is not None:
-                after()
-            raise RuntimeError("raised after the teardown")
-
-        manager.end_conversation = late_failure  # type: ignore[method-assign]
-
-    async def test_the_executor_hears_ended_once(self):
-        heard, executor = self._hearing()
-        flow = await _flow(steps=1, api_kwargs={"executors": [executor]})
-        await flow.api.aadvance(flow.cid)  # the request and the push
-        self._fail_late(flow)
-        await flow.api.aadvance(flow.cid)  # the child's last step; its pop fails late
-        assert heard == ["pushed", "ended"]
-        assert flow.depth() == 1 and flow.record() == _final("ok", None)
-
-    async def test_the_hook_that_fails_does_not_mask_the_end_error(self):
-        heard, executor = self._hearing(fail_hook=True)
-        flow = await _flow(steps=1, api_kwargs={"executors": [executor]})
-        await flow.api.aadvance(flow.cid)
-        self._fail_late(flow)
-        await flow.api.aadvance(flow.cid)
-        assert heard == ["pushed", "ended"]  # once, and the entry survived as before
-        assert flow.depth() == 1 and flow.api._call_marks.ending == set()
-
-    async def test_the_hook_runs_once_when_another_pop_took_the_frame(self):
-        """The D-012 branch of ``pop_fsm``: the frame is already off the stack when the end
-        raises, so the pop returns early; settle's one call is the only one."""
-        heard, executor = self._hearing()
-        flow = await _flow(steps=1, api_kwargs={"executors": [executor]})
-        await flow.api.aadvance(flow.cid)
-        child = flow.child_frame()
-
-        def another_pop() -> None:
-            with flow.api._stack_lock:
-                stack = flow.api.conversation_stacks[flow.cid]
-                stack[:] = [f for f in stack if f is not child]
-
-        self._fail_late(flow, after=another_pop)
-        await flow.api.aadvance(flow.cid)
-        assert heard == ["pushed", "ended"]
-
-
 class TestOnePopOneMerge:
     async def test_a_refused_end_after_the_merge_is_retried_without_a_second_merge(
         self,
@@ -1071,24 +1001,6 @@ class TestOnePopOneMerge:
         kinds = [e["type"] for e in log.read(flow.cid)]
         assert kinds.count(EventType.STACK_PUSH.value) == 1
         assert kinds.count(EventType.STACK_POP.value) == 1
-
-
-class TestTheHooks:
-    async def test_the_executor_hears_of_the_push_and_the_pop(self):
-        heard: list[tuple[str, str, str]] = []
-
-        class Hearing(CallExecutor):
-            async def on_pushed(self, root_id, parent_id, child_id, state, record):
-                heard.append(("pushed", parent_id, child_id))
-
-            async def on_ended(self, root_id, parent_id, child_id, state, record):
-                heard.append(("ended", parent_id, child_id))
-                assert record["status"] == "ok"
-
-        flow = await _flow(api_kwargs={"executors": [Hearing()]})
-        await flow.api.arun_until_terminal(flow.cid, max_steps=10)
-        assert [h[0] for h in heard] == ["pushed", "ended"]
-        assert heard[0][1] == heard[1][1] == flow.frame and heard[0][2] == heard[1][2]
 
 
 def _sequence(*, loop: bool = False) -> dict[str, Any]:
@@ -1486,7 +1398,6 @@ class TestAHandPopForgetsTheMarksSettleKept:
         assert child in marks.pushed  # precondition: settle kept the target
         api.pop_fsm(cid)  # a host pops it by hand (public API)
         assert child not in marks.pushed
-        assert child not in marks.errors
         assert child not in marks.ending
         api.end_conversation(cid)
         assert marks.pushed == {}
@@ -1570,3 +1481,45 @@ class TestExemptStatesOfARunOnAnEndedCallChild:
             )
             == ()
         )
+
+
+class TestAFramePushIsOneChildRun:
+    """``RunBudget.max_runs`` counts the frame a ``call`` state pushes, as it counts a spawned
+    run. On the parent commit no push charged the ledger."""
+
+    async def test_a_push_charges_the_ledger_of_the_context_once(self):
+        """Kills: a push that is not counted, one counted per settle round."""
+        from fsm_llm.engine.context import RunBudget, RunContext
+
+        budget = RunBudget(max_runs=5)
+        flow = await _flow(
+            arrive=True,
+            config=_call(),
+            steps=2,
+            api_kwargs={"context": RunContext(budget=budget)},
+        )
+        await flow.api.aconverse("go", flow.cid)
+        assert flow.depth() == 2 and budget.runs_started == 1
+        await flow.api.arun_until_terminal(flow.cid, max_steps=10)
+        assert flow.depth() == 1 and budget.runs_started == 1
+
+    async def test_a_spent_ledger_ends_the_call_budget_spent_and_takes_on_failure(self):
+        """Kills: a push over ``max_runs``, a refusal that raises instead of being a record, a
+        record with no ``shared_budget``, a failure edge that does not fire."""
+        from fsm_llm.engine.context import RunBudget, RunContext
+
+        budget = RunBudget(max_runs=1)
+        budget.charge_run()
+        flow = await _flow(
+            arrive=True,
+            config=_call(),
+            steps=2,
+            api_kwargs={"context": RunContext(budget=budget)},
+        )
+        await flow.api.aconverse("go", flow.cid)
+        assert flow.depth() == 1 and budget.runs_started == 1
+        record = flow.record()
+        assert (record["status"], record["reason"]) == ("failed", "budget_spent")
+        assert record["shared_budget"] == "runs"
+        await flow.api.aadvance(flow.cid)
+        assert flow.parent_state() == _call()["on_failure"]

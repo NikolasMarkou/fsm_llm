@@ -187,7 +187,7 @@ _KEYS_TEXT = "context_names"
 #: The variables of a pattern file that a standalone ``Agent`` fills itself. A pattern whose
 #: file declares any other variable (``debate``, ``maker_checker``, ``native_fc``, ``orchestrator``)
 #: has keywords of its own that build those texts: a PRESET over it raises
-#: ``InstantiationError`` at run time (read by ``meta_builders.executables.agent_bases``).
+#: ``InstantiationError`` at run time (read by ``meta.builders.executables.agent_bases``).
 DERIVED_VARIABLES = frozenset({*_TOOL_TEXTS, _KEYS_TEXT})
 
 
@@ -294,6 +294,20 @@ PATTERN_RUN_OUTPUTS: Mapping[str, frozenset[str]] = {
         }
     ),
     "self_consistency": frozenset({_K.SAMPLES, _K.AGGREGATED_ANSWER}),
+    "swarm": frozenset(
+        {
+            "handoff",
+            "swarm_agent",
+            "swarm_answer",
+            "swarm_call",
+            "swarm_context",
+            "swarm_done_hops",
+            "swarm_hops",
+            "swarm_message",
+            "swarm_next",
+            "swarm_previous",
+        }
+    ),
     # `tool_calls` is the list `select` reads: a seeded value is a set key (skip-if-set), so the
     # think extraction would be skipped and the caller's calls would run with no model choice
     "parallel_react": frozenset({_K.TOOL_CALLS}),

@@ -45,16 +45,19 @@ class FSMValidator(StructureMixin, GraphMixin):
         # state field `completion` is read as `llm` (`legacy.read_older_definition`, the one
         # reader step), so the raw rules below see the same states. A both-spellings dict is
         # kept as given and refused by the schema stage.
-        # A template document (a top-level `template` header, `core/definitions/expand.py`) is
-        # expanded first, so every rule below judges the definition that will run; a failed
+        # A template document (a top-level `template` header, `core/definitions/expand.py`) and a
+        # `synthesize` state (`core/definitions/synthesize_form.py`) are expanded first, so every rule below judges the definition that will run; a failed
         # expansion is the one error of `validate()` (`_expansion_error`).
         self._expansion_error: ValueError | None = None
-        if isinstance(fsm_data, dict) and "template" in fsm_data:
+        if isinstance(fsm_data, dict):
             try:
                 fsm_data = expand_if_template(fsm_data)
             except ValueError as error:
-                self._expansion_error = error
-                fsm_data = {k: v for k, v in fsm_data.items() if k == "name"}
+                # a synthesize state that does not expand is kept as given: the schema stage
+                # refuses it in the loader's own words
+                if "template" in fsm_data:
+                    self._expansion_error = error
+                    fsm_data = {k: v for k, v in fsm_data.items() if k == "name"}
         if isinstance(fsm_data, dict):
             try:
                 fsm_data = read_older_definition(fsm_data)
@@ -153,7 +156,7 @@ class FSMValidator(StructureMixin, GraphMixin):
             # is a diagnostic that must AGREE with it. `missing`-class failures are
             # exactly the class where they used to disagree: no entry path that
             # builds an FSMDefinition from a dict (core/loaders.py, engine/api/,
-            # agents/meta_builders/) backfills `description`/`id`, so `fsm-llm-validate`
+            # meta/builders/) backfills `description`/`id`, so `fsm-llm-validate`
             # was reporting is_valid=True for files API.from_file hard-crashes on.
             #
             # Do NOT "tidy" `missing` back out — that reopens the lie, and the

@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import copy
 
-from fsm_llm.agents.definitions import MetaBuilderConfig
-from fsm_llm.agents.meta_design import DesignSession, ReplyKind
+from fsm_llm.meta.definitions import MetaBuilderConfig
+from fsm_llm.meta.design import DesignSession, ReplyKind
 
 from .conftest import ScriptedMetaLLM
 from .test_meta_fsm import _clean

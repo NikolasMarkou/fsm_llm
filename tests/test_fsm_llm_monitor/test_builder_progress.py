@@ -18,7 +18,7 @@ import time
 from typing import Any
 from unittest import mock
 
-from fsm_llm.agents.meta_design.progress import STAGES
+from fsm_llm.meta.design.progress import STAGES
 from fsm_llm.monitor.server import routes_builder
 from tests.test_fsm_llm_meta.test_design_session import _ops, say
 from tests.test_fsm_llm_meta.test_meta_fsm import _clean, _hollow

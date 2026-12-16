@@ -8,7 +8,7 @@ requires = ["setuptools>=77,<85"]
 build-backend = "setuptools.build_meta"
 
 [project]
-version = "0.15.0"
+version = "0.16.0"
 # The PyPI distribution is `llm-fsm`: `fsm-llm` on PyPI is another project. Only this name
 # (and the `llm-fsm[extra]` self-references of `all`) changed; the import package stays
 # `fsm_llm` and the console scripts below stay `fsm-llm*` (plan d454fd62, D-020).
@@ -38,7 +38,7 @@ keywords = [
 dependencies = [
     "loguru>=0.7.3,<1",
     "litellm>=1.109.0,<2.0",
-    "pydantic>=2.0,<3",
+    "pydantic>=2.11,<3",
     "python-dotenv>=1.0.0,<2",
     # DECISION plan-2026-07-19T075908-70b6bdec/D-002
     # Do NOT remove this as an "unused" dependency: nothing in src/ imports tenacity directly.
@@ -61,6 +61,8 @@ requires-python = ">=3.11"
 workflows = []  # No additional deps
 reasoning = []       # No additional deps; included in core install
 agents = []          # No additional deps; included in core install
+# The meta-builder (fsm_llm.meta) is stdlib plus core deps and the agents package only.
+meta = []
 monitor = [
     "fastapi>=0.100.0,<1",
     "uvicorn>=0.20.0,<1",
@@ -117,6 +119,7 @@ all = [
     "llm-fsm[workflows]",
     "llm-fsm[reasoning]",
     "llm-fsm[agents]",
+    "llm-fsm[meta]",
     "llm-fsm[monitor]",
     "llm-fsm[eval]",
     "llm-fsm[synthesis]",
@@ -136,7 +139,7 @@ fsm-llm = "fsm_llm.__main__:main_cli"
 fsm-llm-visualize = "fsm_llm.core.visualize.cli:main_cli"
 fsm-llm-validate = "fsm_llm.core.verify.cli:main_cli"
 fsm-llm-monitor = "fsm_llm.monitor.__main__:main_cli"
-fsm-llm-meta = "fsm_llm.agents.meta_cli:main_cli"
+fsm-llm-meta = "fsm_llm.meta.cli:main_cli"
 fsm-llm-run = "fsm_llm.run_cli:main_cli"
 fsm-llm-eval = "fsm_llm.eval.__main__:run"
 fsm-llm-okf = "fsm_llm.okf.cli:main_cli"
@@ -147,6 +150,7 @@ fsm-llm-skills = "fsm_llm.skills.cli:main_cli"
 # `fsm_llm.reasoning`. After a change here run `pip install -e . --no-deps` again.
 [project.entry-points."fsm_llm.executable_sources"]
 reasoning = "fsm_llm.reasoning:_builtin_executables"
+meta = "fsm_llm.meta:_builtin_executables"
 
 # Docs site tooling (roadmap row 0.7; `mkdocs.yml`, `make docs`). A PEP 735 dependency GROUP,
 # not an extra, on purpose: mkdocs-material needs Python >= 3.11 and these tools are for
@@ -186,7 +190,8 @@ fsm_llm = ["py.typed"]
 "fsm_llm.monitor" = ["static/**/*", "templates/*"]
 "fsm_llm.core.definitions" = ["schemas/*.json"]
 "fsm_llm.reasoning" = ["strategies/*.json"]
-"fsm_llm.agents" = ["patterns/*.json"]
+"fsm_llm.agents" = ["patterns/*.json", "teams/*.json"]
+"fsm_llm.synthesis" = ["documents/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

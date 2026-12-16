@@ -202,7 +202,7 @@ def _safe(call: Any) -> str:
 
 
 def _targets() -> dict[str, tuple[Any, ...]]:
-    from fsm_llm.agents.meta_builders.executables import (
+    from fsm_llm.meta.builders.executables import (
         Target,
         agent_bases,
         default_registry,
@@ -219,8 +219,8 @@ def _targets() -> dict[str, tuple[Any, ...]]:
 
 
 def _prompt_cases(record: dict[str, str]) -> None:
-    from fsm_llm.agents.definitions import ArtifactType
-    from fsm_llm.agents.meta_prompts import (
+    from fsm_llm.meta.definitions import ArtifactType
+    from fsm_llm.meta.prompts import (
         artifact_schema,
         build_artifact_prompt,
         build_response_format,
@@ -248,9 +248,9 @@ def _prompt_cases(record: dict[str, str]) -> None:
 
 
 def _request_cases(record: dict[str, str]) -> None:
-    from fsm_llm.agents.constants import MetaContextKeys as K
-    from fsm_llm.agents.definitions import ArtifactType
-    from fsm_llm.agents.meta_builder import MetaBuilderAgent
+    from fsm_llm.meta.builder import MetaBuilderAgent
+    from fsm_llm.meta.constants import MetaContextKeys as K
+    from fsm_llm.meta.definitions import ArtifactType
 
     targets = _targets()
     for atype in ArtifactType:
@@ -266,11 +266,11 @@ def _request_cases(record: dict[str, str]) -> None:
 
 
 def _assembly_cases(record: dict[str, str]) -> None:
-    from fsm_llm.agents.constants import MetaContextKeys as K
-    from fsm_llm.agents.definitions import ArtifactType
-    from fsm_llm.agents.meta_builder import MetaBuilderAgent
-    from fsm_llm.agents.meta_builder.specs import _FSMSpec
-    from fsm_llm.agents.meta_builders import FSMArtifactBuilder
+    from fsm_llm.meta.builder import MetaBuilderAgent
+    from fsm_llm.meta.builder.specs import _FSMSpec
+    from fsm_llm.meta.builders import FSMArtifactBuilder
+    from fsm_llm.meta.constants import MetaContextKeys as K
+    from fsm_llm.meta.definitions import ArtifactType
 
     for name, reply in _REPLIES.items():
         text = json.dumps(reply)
@@ -307,9 +307,9 @@ def _assembly_cases(record: dict[str, str]) -> None:
 
 
 def _decompiled_cases(record: dict[str, str]) -> None:
-    from fsm_llm.agents.definitions import ArtifactType
-    from fsm_llm.agents.meta_builder import MetaBuilderAgent
-    from fsm_llm.agents.meta_design import decompile
+    from fsm_llm.meta.builder import MetaBuilderAgent
+    from fsm_llm.meta.definitions import ArtifactType
+    from fsm_llm.meta.design import decompile
 
     for folder in ("meta_builds", "design"):
         for path in sorted((ROOT / "tests" / "fixtures" / folder).glob("*.json")):
@@ -332,8 +332,8 @@ def _decompiled_cases(record: dict[str, str]) -> None:
 
 
 def _run_cases(record: dict[str, str]) -> None:
-    from fsm_llm.agents.definitions import MetaBuilderConfig
-    from fsm_llm.agents.meta_builder import MetaBuilderAgent
+    from fsm_llm.meta.builder import MetaBuilderAgent
+    from fsm_llm.meta.definitions import MetaBuilderConfig
     from tests.test_fsm_llm_meta.conftest import ScriptedMetaLLM
 
     for n, reply in enumerate(("plain", "gated", "roles-key")):
@@ -361,15 +361,15 @@ def _design_cases(record: dict[str, str]) -> None:
     edit prompt and the op refusals, the scripted op lane (the request it sends and what it
     returns) and ``show`` and ``diff`` of the three design fixtures. Only calls the PARENT of step
     31 accepts, so the golden is written from it."""
-    from fsm_llm.agents.meta_design import (
+    from fsm_llm.meta.design import (
         EditLane,
         apply_ops,
         decompile,
         diff_artifacts,
     )
-    from fsm_llm.agents.meta_design import ops as ops_module
-    from fsm_llm.agents.meta_design.decompile import spec_text
-    from fsm_llm.agents.meta_design.show import show_draft
+    from fsm_llm.meta.design import ops as ops_module
+    from fsm_llm.meta.design.decompile import spec_text
+    from fsm_llm.meta.design.show import show_draft
     from fsm_llm.testing import ScriptedLLM
 
     record["design/ops"] = _safe(lambda: list(ops_module.OPS))

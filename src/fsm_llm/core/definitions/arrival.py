@@ -54,6 +54,7 @@ from fsm_llm.constants import (
 from fsm_llm.core.codes import Reason, Status
 
 from .kinds import checked_public_names
+from .limits import SYNTHESIZE_ORIGIN
 from .transition import (
     check_logic_operators,
     logic_has_unresolvable_reads,
@@ -137,10 +138,14 @@ def arrival_state_problem(state: Any) -> str | None:
 def arrival_problem(definition: Any, result_keys: Collection[str]) -> str | None:
     """The first cross-state arrival rule *definition* breaks, else ``None``.
 
-    *result_keys* are the ``result_key`` names of the definition (``result_key_names``): a
-    ``set`` or ``clear`` may not write or drop one, because only the executor of its kind owns it.
+    *result_keys* are the ``result_key`` names of the kinds of the definition: a ``set`` or
+    ``clear`` may not write or drop one, because only the executor of its kind owns it. A state
+    emitted by the ``synthesize`` form is exempt: it writes the result key the author gave the
+    form, which another state may share.
     """
     for state in getattr(definition, "states", {}).values():
+        if getattr(state, "origin", None) == SYNTHESIZE_ORIGIN:
+            continue
         touched = [
             *(getattr(state, "set", None) or ()),
             *(getattr(state, "clear", None) or ()),

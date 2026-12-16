@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.agents.meta_design.progress`` and the stages it carries (plan 030aea07, step 21).
+"""Tests for ``fsm_llm.meta.design.progress`` and the stages it carries (plan 030aea07, step 21).
 
 The progress channel is the stage of the call a design session makes, readable by another thread
 while the call runs. The model is a scripted double that records the stage it was asked under (no
@@ -24,11 +24,11 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.definitions import MetaBuilderConfig
-from fsm_llm.agents.meta_design import DesignSession, ReplyKind, RunReport
-from fsm_llm.agents.meta_design.editlane import EditLane
-from fsm_llm.agents.meta_design.progress import LABELS, STAGES, Progress, line
 from fsm_llm.core.definitions import LLMResponseError
+from fsm_llm.meta.definitions import MetaBuilderConfig
+from fsm_llm.meta.design import DesignSession, ReplyKind, RunReport
+from fsm_llm.meta.design.editlane import EditLane
+from fsm_llm.meta.design.progress import LABELS, STAGES, Progress, line
 
 from .test_design_chat import BUILD, Chat
 from .test_design_session import CountingLLM, _ops, say
@@ -543,7 +543,7 @@ class TestTheChatPrintsStages:
 
 class TestTheAgentHook:
     def test_an_agent_has_no_hook_unless_a_session_sets_one(self):
-        from fsm_llm.agents.meta_builder import MetaBuilderAgent
+        from fsm_llm.meta.builder import MetaBuilderAgent
 
         agent = MetaBuilderAgent(
             MetaBuilderConfig(model="m"), llm_interface=CountingLLM()
@@ -551,7 +551,7 @@ class TestTheAgentHook:
         assert agent.stage_hook is None  # run() and run_interactive() are as before
 
     def test_a_one_shot_run_with_a_hook_calls_it_before_each_build_call(self):
-        from fsm_llm.agents.meta_builder import MetaBuilderAgent
+        from fsm_llm.meta.builder import MetaBuilderAgent
 
         llm = CountingLLM(builds=[_hollow(), _clean()])
         agent = MetaBuilderAgent(
@@ -565,7 +565,7 @@ class TestTheAgentHook:
 
 class TestTheEditLaneObserver:
     def test_a_lane_reports_each_round_to_its_observer_and_none_without_one(self):
-        from fsm_llm.agents.meta_design.decompile import decompile
+        from fsm_llm.meta.design.decompile import decompile
 
         session, _ = _built()
         spec = decompile("fsm", session.current.artifact).spec  # type: ignore[union-attr]

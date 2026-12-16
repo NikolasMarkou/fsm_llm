@@ -11,16 +11,16 @@ import json
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.agents.definitions import ArtifactType
-from fsm_llm.agents.meta_builder import MetaBuilderAgent
-from fsm_llm.agents.meta_builder.specs import _FSMSpec
-from fsm_llm.agents.meta_builders import FSMArtifactBuilder
-from fsm_llm.agents.meta_builders.fsm import (
+from fsm_llm.core.definitions import FSMDefinition
+from fsm_llm.core.verify.check import check_fsm
+from fsm_llm.meta.builder import MetaBuilderAgent
+from fsm_llm.meta.builder.specs import _FSMSpec
+from fsm_llm.meta.builders import FSMArtifactBuilder
+from fsm_llm.meta.builders.fsm import (
     FIELD_EXTRACTION_CLAUSE,
     FIELD_NULL_SENTENCE,
 )
-from fsm_llm.core.definitions import FSMDefinition
-from fsm_llm.core.verify.check import check_fsm
+from fsm_llm.meta.definitions import ArtifactType
 from fsm_llm.testing import ScriptedLLM
 
 from .conftest import assemble_reply
@@ -431,7 +431,7 @@ class TestAYesNoKeyIsABool:
 
 class TestThePromptTeachesTheConfirmKey:
     def test_the_fsm_prompt_names_the_key_and_the_gate_and_bans_yes_no_keys(self):
-        from fsm_llm.agents.meta_prompts import _TYPE_EXAMPLES
+        from fsm_llm.meta.prompts import _TYPE_EXAMPLES
 
         text = _TYPE_EXAMPLES[ArtifactType.FSM]
         assert "such as confirmed" in text

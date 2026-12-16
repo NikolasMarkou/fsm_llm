@@ -153,6 +153,7 @@ GRAPH_PATTERNS = (
     "self_consistency",
     "parallel_react",
     "native_fc",
+    "swarm",
 )
 
 

@@ -1035,11 +1035,6 @@ def _maximal_fsm_data():
                         "priority": 900,
                     },
                     {
-                        "target_state": "synth_turn",
-                        "description": "Fallback to the synthesize turn.",
-                        "priority": 950,
-                    },
-                    {
                         "target_state": "call_turn",
                         "description": "Fallback to the call turn.",
                         "priority": 960,
@@ -1058,6 +1053,16 @@ def _maximal_fsm_data():
                         "target_state": "wait_turn",
                         "description": "Fallback to the wait for a notice.",
                         "priority": 990,
+                    },
+                    {
+                        "target_state": "spawn_turn",
+                        "description": "Fallback to the call that starts a run.",
+                        "priority": 995,
+                    },
+                    {
+                        "target_state": "eval_turn",
+                        "description": "Fallback to the call of a graph value.",
+                        "priority": 997,
                     },
                 ],
                 "field_extractions": [
@@ -1114,40 +1119,6 @@ def _maximal_fsm_data():
                     {"target_state": "done", "description": "Always finish."}
                 ],
             },
-            # A synthesize state (plan 2cefeb61 step 1): anchors
-            # SynthesizeConfig; reached from `start` on a third edge.
-            "synth_turn": {
-                "id": "synth_turn",
-                "description": "One synthesized procedure.",
-                "purpose": "Run a procedure compiled for a goal.",
-                "response_instructions": "",
-                "synthesize": {
-                    "goal": "Greet the user by name.",
-                    "inputs": ["name"],
-                    "return_keys": ["greeting"],
-                    "on_failure": "done",
-                    "result_key": "synth_result",
-                    "min_lifecycle": "trusted",
-                },
-                "transitions": [
-                    {
-                        "target_state": "done",
-                        "description": "Finish once the procedure settled.",
-                        "conditions": [
-                            {
-                                "description": "A result exists.",
-                                "requires_context_keys": ["synth_result"],
-                                "logic": {
-                                    "in": [
-                                        {"var": "synth_result.status"},
-                                        ["ok", "failed", "aborted"],
-                                    ]
-                                },
-                            }
-                        ],
-                    }
-                ],
-            },
             # A call state (plan baa37f40 step 7): anchors CallStateConfig, CallChoose
             # and CallTargetsFrom; reached from `start` on a fourth edge.
             "call_turn": {
@@ -1200,6 +1171,24 @@ def _maximal_fsm_data():
                     "branches": [
                         {"target": "tool.alpha", "inputs": ["name"]},
                         {"target": "tool.beta", "inputs": {"who": {"var": "name"}}},
+                        {
+                            "graph": {
+                                "fsm": {
+                                    "name": "inner",
+                                    "description": "An inline graph.",
+                                    "initial_state": "only",
+                                    "states": {
+                                        "only": {
+                                            "id": "only",
+                                            "description": "The one state.",
+                                            "purpose": "End at once.",
+                                        }
+                                    },
+                                },
+                                "outputs": ["inner_key"],
+                            },
+                            "inputs": ["name"],
+                        },
                     ],
                     "max_concurrency": 3,
                     "returns": {"fan_hits": "value"},
@@ -1217,6 +1206,70 @@ def _maximal_fsm_data():
                                 "logic": {
                                     "in": [
                                         {"var": "fan_result.status"},
+                                        ["ok", "failed", "aborted"],
+                                    ]
+                                },
+                            }
+                        ],
+                    }
+                ],
+            },
+            # A spawning call (plan b437dce8 step 11): anchors SpawnInboxEntry.
+            "spawn_turn": {
+                "id": "spawn_turn",
+                "description": "A call that starts a run.",
+                "purpose": "Start a run with a preloaded notice.",
+                "response_instructions": "",
+                "call": {
+                    "target": "strategy.alpha",
+                    "spawn": True,
+                    "as": "scout",
+                    "handle_key": "scout_run",
+                    "inbox": [{"notice": "go", "payload": {"v": 1}}],
+                    "on_failure": "done",
+                    "result_key": "spawn_turn_result",
+                },
+                "transitions": [
+                    {
+                        "target_state": "done",
+                        "description": "Finish once the run was accepted.",
+                        "conditions": [
+                            {
+                                "description": "A result exists.",
+                                "requires_context_keys": ["spawn_turn_result"],
+                                "logic": {
+                                    "in": [
+                                        {"var": "spawn_turn_result.status"},
+                                        ["ok", "failed", "aborted"],
+                                    ]
+                                },
+                            }
+                        ],
+                    }
+                ],
+            },
+            # A call of a graph value (plan b437dce8 step 21): anchors CallEval.
+            "eval_turn": {
+                "id": "eval_turn",
+                "description": "A call of a graph that is a value.",
+                "purpose": "Run the graph held in the context.",
+                "response_instructions": "",
+                "call": {
+                    "eval": {"graph": {"var": "procedure"}, "allow": ["tool.alpha"]},
+                    "on_failure": "done",
+                    "result_key": "eval_turn_result",
+                },
+                "transitions": [
+                    {
+                        "target_state": "done",
+                        "description": "Finish once the graph ran.",
+                        "conditions": [
+                            {
+                                "description": "A result exists.",
+                                "requires_context_keys": ["eval_turn_result"],
+                                "logic": {
+                                    "in": [
+                                        {"var": "eval_turn_result.status"},
                                         ["ok", "failed", "aborted"],
                                     ]
                                 },
@@ -1330,13 +1383,15 @@ _MODEL_ANCHORS = {
         0,
     ),
     "LLMStateConfig": ("states", "tool_turn", "llm"),
-    "SynthesizeConfig": ("states", "synth_turn", "synthesize"),
     "CallStateConfig": ("states", "call_turn", "call"),
     "CallChoose": ("states", "call_turn", "call", "choose"),
     "CallTargetsFrom": ("states", "call_turn", "call", "choose", "targets_from"),
     "ParallelStateConfig": ("states", "fan_turn", "parallel"),
-    "CallApplication": ("states", "fan_turn", "parallel", "branches", 0),
+    "ParallelBranch": ("states", "fan_turn", "parallel", "branches", 0),
+    "InlineGraph": ("states", "fan_turn", "parallel", "branches", 2, "graph"),
     "ParallelMap": ("states", "map_turn", "parallel", "map"),
+    "SpawnInboxEntry": ("states", "spawn_turn", "call", "inbox", 0),
+    "CallEval": ("states", "eval_turn", "call", "eval"),
     "WaitStateConfig": ("states", "wait_turn", "wait"),
     "Role": ("roles", "speaker"),
     "StateResult": ("states", "done", "result"),
@@ -1408,17 +1463,6 @@ _VALIDATOR_VIOLATIONS = {
         ("states", "tool_turn", "completion"),
         {"response_format_key": "_k"},
     ),
-    # Plan 2cefeb61 step 1: `SynthesizeConfig` refuses a non-public key name
-    # (`_validate_key_names`) and a blank goal (`_validate_config`), both
-    # ValueError -> value_error.
-    ("SynthesizeConfig", "_validate_key_names"): (
-        ("states", "synth_turn", "synthesize", "inputs"),
-        ["_internal_only"],
-    ),
-    ("SynthesizeConfig", "_validate_config"): (
-        ("states", "synth_turn", "synthesize", "goal"),
-        "   ",
-    ),
     # Plan baa37f40 step 7 (D-015): the call models refuse a non-public key name, a
     # non-mapping `returns`, a non-number budget, a result key that is an input, a
     # non-public choose key, a closed list that is not a list and a fallback outside it.
@@ -1453,13 +1497,31 @@ _VALIDATOR_VIOLATIONS = {
     # Plan e2f26d0e step 9.1: one application (a branch or a map: exactly one of target and
     # choose, key-name inputs), the map's list key, and the parallel config (public returns, a
     # result key that is none of its returns).
-    ("CallApplication", "_validate_inputs"): (
+    ("ParallelBranch", "_validate_inputs"): (
         ("states", "fan_turn", "parallel", "branches", 0, "inputs"),
         ["_internal_only"],
     ),
-    ("CallApplication", "_validate_application"): (
+    ("ParallelBranch", "_validate_application"): (
         ("states", "fan_turn", "parallel", "branches", 0, "target"),
         None,
+    ),
+    # Plan b437dce8 step 13: the outputs of an inline graph are public key names.
+    ("InlineGraph", "_validate_outputs"): (
+        ("states", "fan_turn", "parallel", "branches", 2, "graph", "outputs"),
+        ["_internal_only"],
+    ),
+    # Plan b437dce8 step 21: the graph expression of an eval and its closed list of names.
+    ("CallEval", "_validate_graph"): (
+        ("states", "eval_turn", "call", "eval", "graph"),
+        {},
+    ),
+    ("CallEval", "_validate_allow"): (
+        ("states", "eval_turn", "call", "eval", "allow"),
+        "not_a_list",
+    ),
+    ("SpawnInboxEntry", "_validate_payload"): (
+        ("states", "spawn_turn", "call", "inbox", 0, "payload"),
+        "x" * 200_000,
     ),
     ("CallStateConfig", "_validate_application"): (
         ("states", "call_turn", "call", "choose"),
@@ -1481,6 +1543,11 @@ _VALIDATOR_VIOLATIONS = {
         ("states", "fan_turn", "parallel", "returns"),
         {"_internal_only": "value"},
     ),
+    # Plan b437dce8 step 8: a join is `all`, `any` or `{"quorum": n}`.
+    ("ParallelStateConfig", "_validate_join"): (
+        ("states", "fan_turn", "parallel", "join"),
+        "sometimes",
+    ),
     ("ParallelStateConfig", "_validate_config"): (
         ("states", "fan_turn", "parallel", "result_key"),
         "fan_hits",
@@ -1490,6 +1557,10 @@ _VALIDATOR_VIOLATIONS = {
     ("WaitStateConfig", "_validate_correlation_key"): (
         ("states", "wait_turn", "wait", "correlation_key"),
         "_internal_only",
+    ),
+    ("WaitStateConfig", "_validate_mode"): (
+        ("states", "wait_turn", "wait", "mode"),
+        "sometimes",
     ),
     ("WaitStateConfig", "_validate_returns"): (
         ("states", "wait_turn", "wait", "returns"),
@@ -3862,8 +3933,8 @@ class TestValidatorWarnsOnCompletionStates:
         }
         result = FSMValidator(fsm).validate()
         assert any(
-            f"'a' {channel} names '{key}', a key only handlers or the synthesize "
-            "executor write" in w
+            f"'a' {channel} names '{key}', a key only handlers or a synthesize state "
+            "write" in w
             for w in result.warnings
         )
 

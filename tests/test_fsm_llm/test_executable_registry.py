@@ -919,7 +919,7 @@ class TestSources:
             "import sys, fsm_llm.engine.executables\n"
             "bad = [m for m in sys.modules if m.split('.')[:2] in ("
             "['fsm_llm', 'agents'], ['fsm_llm', 'reasoning'], ['fsm_llm', 'workflows'], "
-            "['fsm_llm', 'synthesis'], ['fsm_llm', 'monitor'], ['fsm_llm', 'eval'], "
+            "['fsm_llm', 'synthesis'], ['fsm_llm', 'meta'], ['fsm_llm', 'monitor'], ['fsm_llm', 'eval'], "
             "['fsm_llm', 'testing'])]\n"
             "print(bad)\n"
         )

@@ -70,7 +70,7 @@ _DESCRIPTION_CHARS = 200
 class LibraryFailure(FSMError):
     """Root of the two library errors: ``LibraryError`` below (the library of FSMs and executables
     a person named, with a ``code``) and ``fsm_llm.synthesis.LibraryError`` (the procedure library
-    of the synthesizer, no code). They are different classes with different payloads and the same
+    of ``fsm_llm.synthesis``, no code). They are different classes with different payloads and the same
     short name: catch this root to catch both on purpose, and never one for the other."""
 
 

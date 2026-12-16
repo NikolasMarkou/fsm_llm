@@ -26,12 +26,10 @@ from fsm_llm.core.codes import (
     Reason,
     Status,
     ToolErrorCode,
-    approval_code,
     status_of_stop_reason,
     status_of_tool_status,
 )
-from fsm_llm.core.definitions import CompletionResponse
-from fsm_llm.core.definitions import fsm as definitions
+from fsm_llm.core.definitions import CompletionResponse, synthesize_form
 from fsm_llm.synthesis import constants as synth_constants
 
 _ENUMS = [
@@ -75,31 +73,33 @@ class TestMembers:
             "abstained",
         ]
 
-    def test_reason_values_are_the_pinned_tuple_then_the_added_members(self):
-        values = [m.value for m in Reason]
-        assert len(values) == 25
-        assert values[:15] == list(synth_constants.REASONS)
-        assert values[15] == "needs_user_input"
-        assert values[16] == "cancelled"
-        assert values[17] == "unknown_target"
-        assert values[18] == "run_lost"
-        assert values[19] == "prompt_too_large"
-        assert values[20] == "malformed_output"
-        assert values[21] == "tool_timeout"  # plan 31d45e86 step 7
-        assert values[22] == "branch_failed"  # plan e2f26d0e step 9.1
-        assert values[23] == "awaiting_notice"  # plan 9ee64bbc step 2
-        assert values[24] == "awaiting_approval"  # plan 9ee64bbc step 2
-
-    def test_the_two_waits_are_outside_the_pinned_reasons(self):
-        # `awaiting_notice` and `awaiting_approval` (plan 9ee64bbc step 2): a run that stopped
-        # without ending, waiting for a notice or for the host's approver. The 24th and 25th
-        # members; no synthesis string names them, so the pinned tuple stays 15 long.
-        assert Reason.AWAITING_NOTICE.value == "awaiting_notice"
-        assert Reason.AWAITING_APPROVAL.value == "awaiting_approval"
-        assert "awaiting_notice" not in synth_constants.REASONS
-        assert "awaiting_approval" not in synth_constants.REASONS
-        assert Reason.from_string("awaiting_notice") is Reason.AWAITING_NOTICE
-        assert Reason.from_string("awaiting_approval") is Reason.AWAITING_APPROVAL
+    def test_reason_values(self):
+        assert [m.value for m in Reason] == [
+            "inputs_missing",
+            "return_keys_missing",
+            "provider_error",
+            "library_error",
+            "compile_failed",
+            "push_failed",
+            "approval_required",
+            "approval_denied",
+            "depth_refused",
+            "completion_unsupported",
+            "lifecycle_too_low",
+            "not_simulated",
+            "budget_spent",
+            "unexpected_error",
+            "needs_user_input",
+            "cancelled",
+            "unknown_target",
+            "run_lost",
+            "prompt_too_large",
+            "malformed_output",
+            "tool_timeout",
+            "branch_failed",
+            "awaiting_notice",
+            "awaiting_approval",
+        ]
 
     def test_the_suspension_reasons_are_the_three_waits(self):
         # The reasons a run may stop on without ending (plan 9ee64bbc step 2): a frozen set of
@@ -115,53 +115,6 @@ class TestMembers:
         assert "awaiting_notice" in suspensions
         assert Reason.CANCELLED not in suspensions
         assert Reason.BUDGET_SPENT not in suspensions
-
-    def test_prompt_too_large_is_outside_the_pinned_reasons(self):
-        # `prompt_too_large` (plan 276ef57a D-048): a request refused for an over-cap prompt, which
-        # a run used to report as `provider_error`. The 20th member; no synthesis string names it.
-        assert Reason.PROMPT_TOO_LARGE.value == "prompt_too_large"
-        assert "prompt_too_large" not in synth_constants.REASONS
-        assert Reason.from_string("prompt_too_large") is Reason.PROMPT_TOO_LARGE
-
-    def test_unknown_target_is_outside_the_pinned_reasons(self):
-        # `unknown_target` is the call kind's vocabulary (roadmap E3.1): the 18th member, no
-        # synthesis string names it, so the pinned tuple stays 15 long.
-        assert Reason.UNKNOWN_TARGET.value == "unknown_target"
-        assert "unknown_target" not in synth_constants.REASONS
-        assert Reason.from_string("unknown_target") is Reason.UNKNOWN_TARGET
-
-    def test_run_lost_is_outside_the_pinned_reasons(self):
-        # `run_lost` is the delegated mode of `call` (roadmap E3.2, plan baa37f40 K7.1): a run
-        # the host never saw (a crash, a restore, a fork inside the window) ends `failed` with
-        # it. The 19th member; no synthesis string names it.
-        assert Reason.RUN_LOST.value == "run_lost"
-        assert "run_lost" not in synth_constants.REASONS
-        assert Reason.from_string("run_lost") is Reason.RUN_LOST
-
-    def test_cancelled_is_outside_the_pinned_reasons(self):
-        # `cancelled` is run-level vocabulary (roadmap 0.16, 4.8): no synthesis
-        # string names it, so the pinned tuple stays 15 long.
-        assert Reason.CANCELLED.value == "cancelled"
-        assert "cancelled" not in synth_constants.REASONS
-        assert Reason.from_string("cancelled") is Reason.CANCELLED
-
-    def test_needs_user_input_is_outside_the_pinned_reasons(self):
-        # `needs_user_input` is stamped by the dwell rule of the run loops on a run
-        # that stood still (its private mirror `_NEEDS_USER_INPUT` went with
-        # `_stall_watch` when the stall rule moved into the engine, plan 9ee64bbc
-        # step 4). It is not in the pinned REASONS tuple (a bench manifest pins that file). If a later change
-        # adds it there, this assertion is the notice to reconcile.
-        assert Reason.NEEDS_USER_INPUT.value == "needs_user_input"
-        assert Reason.from_string("needs_user_input") is Reason.NEEDS_USER_INPUT
-        assert "needs_user_input" not in synth_constants.REASONS
-        package = Path(synth_constants.__file__).parent
-        spelled = [
-            (path.name, node.lineno)
-            for path in package.glob("*.py")
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-            if isinstance(node, ast.Constant) and node.value == "needs_user_input"
-        ]
-        assert spelled == []  # one spelling: the package holds no mirror of the member
 
     def test_completion_kind_members_and_values(self):
         assert [m.name for m in CompletionKind] == ["CALLS", "FINAL", "MALFORMED"]
@@ -295,12 +248,6 @@ class TestDropIn:
 
 
 class TestAgainstThePinnedVocabularies:
-    def test_status_equals_the_synthesis_status_constants(self):
-        assert Status.OK == synth_constants.STATUS_OK
-        assert Status.FAILED == synth_constants.STATUS_FAILED
-        assert Status.ABORTED == synth_constants.STATUS_ABORTED
-        assert Status.RUNNING == synth_constants.STATUS_RUNNING
-
     def test_lifecycle_starts_with_the_synthesis_lifecycles_in_order(self):
         values = [m.value for m in Lifecycle]
         assert values[:4] == list(synth_constants.LIFECYCLES)
@@ -311,26 +258,17 @@ class TestAgainstThePinnedVocabularies:
         annotation = CompletionResponse.model_fields["kind"].annotation
         assert [m.value for m in CompletionKind] == list(get_args(annotation))
 
-    def test_the_synthesize_kind_samples_are_the_status_strings(self):
-        """The samples live in the `state_kinds` leaf, which cannot import
-        `codes.Status`; the loader's name for them is the same tuple, and the
-        one status the hook compares against is the enum's value."""
-        from fsm_llm.core import kind_call, state_kinds
-
-        assert definitions._SYNTHESIZE_SAMPLES is state_kinds.SYNTHESIZE_SAMPLES
-        assert kind_call._RUNNING == Status.RUNNING.value
-
     def test_synthesize_samples_use_status_values(self):
         statuses = {
             sample["status"]
-            for _, sample in definitions._SYNTHESIZE_SAMPLES
+            for _, sample in synthesize_form._SAMPLES
             if sample is not None
         }
         assert statuses == {"running", "failed", "aborted"}
         assert all(Status.from_string(s) in Status for s in statuses)
         reasons = {
             sample["reason"]
-            for _, sample in definitions._SYNTHESIZE_SAMPLES
+            for _, sample in synthesize_form._SAMPLES
             if sample is not None and "reason" in sample
         }
         assert all(Reason.from_string(r) in Reason for r in reasons)
@@ -463,26 +401,6 @@ class TestStatusOfToolStatus:
             status_of_tool_status(bad)
 
 
-class TestApprovalCode:
-    @pytest.mark.parametrize(
-        "approved, errored, expected",
-        [
-            (True, False, (Status.OK, None)),
-            (False, False, (Status.FAILED, Reason.APPROVAL_DENIED)),
-            (None, False, (Status.FAILED, Reason.APPROVAL_REQUIRED)),
-            (True, True, (Status.FAILED, Reason.REVIEWER_ERROR)),
-            (False, True, (Status.FAILED, Reason.REVIEWER_ERROR)),
-            (None, True, (Status.FAILED, Reason.REVIEWER_ERROR)),
-        ],
-    )
-    def test_table(self, approved, errored, expected):
-        assert approval_code(approved, errored=errored) == expected
-
-    def test_errored_is_keyword_only(self):
-        with pytest.raises(TypeError):
-            approval_code(True, True)  # type: ignore[misc]
-
-
 class TestSource:
     """``codes.py`` stays stdlib-only and never formats a member into text."""
 
@@ -542,7 +460,6 @@ class TestSource:
                 "SUSPENSION_REASONS",
                 "Status",
                 "ToolErrorCode",
-                "approval_code",
                 "current_message_source",
                 "message_source",
                 "status_of_stop_reason",

@@ -18,12 +18,12 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.run_guards import ending_error_of
-from fsm_llm.core.results import RunResult
 from fsm_llm.logging import logger
 from fsm_llm.tools.timeouts import call_abandoned
 
 if TYPE_CHECKING:
+    from fsm_llm.core.results import RunResult
+
     from .run_guards import RunEndingErrorHolder
 
 __all__ = ["delegate_to_workers"]
@@ -71,15 +71,11 @@ def delegate_to_workers(
                 # DECISION plan-2026-12-09T152531-f2de25c6/D-051
                 # A worker built the documented way (`Agent(...).run`) returns its stop as a VALUE
                 # (`aborted/cancelled`, `aborted/budget_spent`), where the class raised it; it ends the round as
-                # the raise did: the stop goes into the holder and no further worker starts, exactly as
-                # `adapt_subtasks` does. Do NOT read only `answer` and `success` of a result here, and do NOT
-                # take a `max_iterations` forced stop for a stop (`ending_error_of` is None for it).
-                if (
-                    isinstance(worker_result, RunResult)
-                    and (stop := ending_error_of(worker_result)) is not None
-                    and holder.capture(stop)
-                ):
-                    logger.warning(f"Worker ended the run: {stop}")
+                # the raise did: the stop goes into the holder and no further worker starts (`capture_stop_of`,
+                # the one rule, shared with `adapt_subtasks`). Do NOT read only `answer` and `success` of a
+                # result here, and do NOT take a `max_iterations` forced stop for a stop (it is none there).
+                if holder.capture_stop_of(worker_result):
+                    logger.warning(f"Worker ended the run: {holder.error}")
                     break
                 new_results.append(
                     {

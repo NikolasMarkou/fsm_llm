@@ -12,17 +12,11 @@ Kinds and their executors:
   (``parallel.py``).
 - ``wait``: no model call; Pass 1 (or the arrival) writes the ``running`` record that ``settle``
   ends when a matching notice is queued (``wait.py``, ``engine/api/notices.py``).
-- ``synthesize``: no executor here. Its spec sets ``requires_executor``, so an engine with no
-  executor of that kind refuses a definition holding such a state with
-  ``MissingExecutorError``. A host passes ``fsm_llm.synthesis.SynthesizeExecutor`` through
-  ``API(executors=...)``; it is not in the module table because an engine layer may not import
-  the synthesis subpackage.
 
 Modules: ``base.py`` (``StateExecutor``), ``services.py`` (``_PipelineServices``, what an
 executor may ask of the pipeline), ``registry.py`` (the module table and the lookup),
 ``records.py`` (records and digests the turn pipeline also reads), ``call_records.py``,
-``call_inputs.py``, ``requests.py`` (the plain values ``settle`` and an executor that sets
-``serves_requests`` exchange), ``targets.py`` and ``primitives.py`` (the seams through which a
+``call_inputs.py``, ``frames.py`` (frame programs and the push plan), ``targets.py`` and ``primitives.py`` (the seams through which a
 ``call`` state reaches a registry or a tool source it may not import).
 
 Interface contract:

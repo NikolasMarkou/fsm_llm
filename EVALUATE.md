@@ -586,4 +586,12 @@ Quick reference for all evaluation runs. The raw run directories (`scorecard.md`
 - **Changed examples**: `agents/hierarchical_orchestrator` 4 -> 2 (the model cut its reply off at its length limit on a long analysis, `F-MODEL`); `agents/orchestrator_specialist` 2 -> 1 (it still reads `detail["iterations_used"]`, absent on a budget stop); `intermediate/book_recommendation` and `agents/investment_portfolio` as before or within one point. The nine workflow examples, rewritten on the builder, score 100% (`workflows` 32/32).
 - The commits after `66ee34f3` (`e996f189`, `f8fb38b9`) change failure reasons, the `answer` output rule and one test; the examples do not reach them.
 
+### Run 015 -- 2026-12-16 (release 0.16.0, the One Graph remainder)
+
+- **Model**: `ollama_chat/frob/ternary-bonsai-2.5` | **Commit**: `0775eef5` | **Workers**: 1 | **Timeout**: 120 s default | **Wall time**: 7428.6 s
+- **Health Score**: 389/420 = 92.6% as run, on 105 examples. On the 103 examples shared with the baseline run of the same day and settings (`3a62d53d`, the commit before this work, 384/412 = 93.2%): 381/412 = 92.5% as run.
+- **Changed examples**: one, `advanced/budget_review` 4 -> 1. It was the first example of the run and its first model call timed out at 120 s while Ollama loaded the model; run again alone on the warm server it scores 4. With that score the 103 shared examples total 384/412 = 93.2%, equal to the baseline.
+- **New examples**: `agents/team_blackboard` 4, `agents/team_contract_net` 4.
+- The commits after `0775eef5` keep the tool identity digest independent of the package version and touch comments and the gate script.
+
 _New evaluation runs should be appended above this line._

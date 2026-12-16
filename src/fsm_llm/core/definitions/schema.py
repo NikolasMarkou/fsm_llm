@@ -67,7 +67,6 @@ _TABLE: dict[str, dict[str, str]] = {
             "extraction_confidence_threshold transition_classification "
             "field_extractions classification_extractions context_scope"
         ),
-        "4.2": "synthesize",
         "4.3": "call",
         "4.4": "role",
         "5.0": "set clear say result origin llm parallel wait",
@@ -99,9 +98,7 @@ _TABLE: dict[str, dict[str, str]] = {
         "4.1": (
             "tools tool_choice response_format_key instructions messages_key result_key"
         ),
-    },
-    "SynthesizeConfig": {
-        "4.2": "goal inputs return_keys on_failure result_key min_lifecycle",
+        "5.0": "plain max_tokens purpose",
     },
     # `CallStateConfig.inputs` (introduced 4.3 as a list of key names) also accepts a mapping
     # `{parameter: JsonLogic expression}` and a string (the key of the argument object) since
@@ -113,19 +110,30 @@ _TABLE: dict[str, dict[str, str]] = {
         "4.3": (
             "target choose inputs returns on_failure result_key max_steps max_seconds"
         ),
+        "5.0": "preserve_history spawn inbox member handle_key eval",
     },
+    # `call.eval` holds these (plan b437dce8 step 21); 5.0 whole, like the form
+    "CallEval": {"5.0": "graph allow"},
+    # `call.inbox` holds these (spawn only; plan b437dce8 step 11); 5.0 whole, like the form
+    "SpawnInboxEntry": {"5.0": "notice payload"},
     "CallChoose": {"4.3": "key targets targets_from fallback"},
     "CallTargetsFrom": {"4.3": "capability"},
-    # `parallel` is a 5.0 field (unreleased, so no `fsm_id` moves): the shared base of a call and a
-    # branch holds the three fields a call has had since 4.3, and the new models are 5.0 whole.
-    "CallApplication": {"5.0": "target choose inputs"},
-    "ParallelMap": {"5.0": "target choose inputs over"},
+    # `parallel` is a 5.0 field (unreleased, so no `fsm_id` moves) and its models are 5.0 whole.
+    "ParallelMap": {"5.0": "target choose inputs over role"},
+    # a branch of a parallel state: a call application, or an inline graph, with a role
+    "ParallelBranch": {"5.0": "target choose inputs graph role"},
+    "InlineGraph": {"5.0": "fsm outputs"},
     "ParallelStateConfig": {
-        "5.0": "branches map max_concurrency returns on_failure result_key"
+        "5.0": (
+            "branches map max_concurrency join aggregate returns on_failure result_key"
+        ),
     },
     # `wait` is a 5.0 field (unreleased, so no `fsm_id` moves) and its model is 5.0 whole.
     "WaitStateConfig": {
-        "5.0": "notice correlation_key returns on_failure result_key",
+        "5.0": (
+            "notice notices mode correlation_key returns on_failure timeout_seconds "
+            "on_timeout result_key"
+        ),
     },
     "Role": {
         "4.4": "persona instructions model tools approval context_scope max_seconds",

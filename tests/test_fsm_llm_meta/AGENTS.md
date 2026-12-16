@@ -1,24 +1,24 @@
 # test_fsm_llm_meta
 
 Path: `tests/test_fsm_llm_meta`
-Purpose: Pytest suite for the meta-builder in `fsm_llm.agents`: builders, prompts, definitions, output helpers, the meta FSM (`build_meta_builder_fsm`) and `MetaBuilderAgent`, which drives that FSM through core.
+Purpose: Pytest suite for the meta-builder, `fsm_llm.meta`: builders, prompts, definitions, output helpers, the meta FSM (`build_meta_builder_fsm`) and `MetaBuilderAgent`, which drives that FSM through core.
 
 ## Scope
 
-Covers these source modules (all under `src/fsm_llm/agents/`):
+Covers these source modules (all under `src/fsm_llm/meta/`):
 
-- `meta_builder/` (`MetaBuilderAgent`, the driver, a package since step 90 of plan d454fd62: the shell `agent.py` over the mixins `hints.py` (keyword hints), `handlers.py`, `assembly.py`, `runs.py`, `session.py` and `results.py`; `specs.py`, `names.py`, `surface.py`)
-- `fsm_definitions/meta_builder.py` (`build_meta_builder_fsm`: `start`, `collect`, `build`, `build_failed`, `done`)
-- `meta_builders/` (the package of `fsm.py` and `executables.py`; `FSMArtifactBuilder`, and the workflow and agent profiles `assemble_workflow`, `assemble_agent` with the `Draft` record)
-- `meta_prompts.py` (`build_welcome_message`, `build_review_presentation`, `build_meta_collect_response_instructions`, `artifact_schema`, `build_response_format`, `build_artifact_prompt`)
-- `meta_output.py` (`format_artifact_json`, `format_summary`, `save_artifact`)
+- `builder/` (`MetaBuilderAgent`, the driver, a package since step 90 of plan d454fd62: the shell `agent.py` over the mixins `hints.py` (keyword hints), `handlers.py`, `assembly.py`, `runs.py`, `session.py` and `results.py`; `specs.py`, `names.py`, `surface.py`)
+- `definition.py` (`build_meta_builder_fsm`: `start`, `collect`, `build`, `build_failed`, `done`)
+- `builders/` (the package of `fsm.py` and `executables.py`; `FSMArtifactBuilder`, and the workflow and agent profiles `assemble_workflow`, `assemble_agent` with the `Draft` record)
+- `prompts.py` (`build_welcome_message`, `build_review_presentation`, `build_meta_collect_response_instructions`, `artifact_schema`, `build_response_format`, `build_artifact_prompt`)
+- `output.py` (`format_artifact_json`, `format_summary`, `save_artifact`)
 - `definitions.py` (`ArtifactType`, `BuildProgress`, `MetaBuilderConfig`, `MetaBuilderResult`, `ToolCall`)
 - `exceptions.py` (`MetaBuilderError`, `BuilderError`, `MetaValidationError`, `OutputError`, `AgentError`)
 - `constants.py` (`MetaDefaults`, `MetaBuilderStates`, `MetaContextKeys`, `MetaBuildOutcome`, `META_*` keyword tables and key lists)
-- `meta_design/` (the design session: `DesignSession` and its mixins, `chat.run_chat`, the op lane, `decompile`, the run ports, the design file `store.py`, `progress`) and the `fsm-llm-meta` flags `--chat`, `--edit` and `--resume` of `meta_cli.py`
+- `design/` (the design session: `DesignSession` and its mixins, `chat.run_chat`, the op lane, `decompile`, the run ports, the design file `store.py`, `progress`) and the `fsm-llm-meta` flags `--chat`, `--edit` and `--resume` of `meta_cli.py`
 - `core/design_library.py` (the plain-file store of design sessions)
 
-Not covered here: the one-shot paths of `meta_cli.py` beyond the pinned exit codes (see `test_meta_cli.py`), the monitor routes of the design session (`tests/test_fsm_llm_monitor/test_builder_design.py`, `test_builder_progress.py`, `test_builder_design_page.py`), other agent patterns, core FSM runtime (only `fsm_llm.core.definitions.FSMDefinition` is used to check that `FSMArtifactBuilder.to_dict()` output is valid).
+Not covered here: the one-shot paths of `cli.py` beyond the pinned exit codes (see `test_meta_cli.py`), the monitor routes of the design session (`tests/test_fsm_llm_monitor/test_builder_design.py`, `test_builder_progress.py`, `test_builder_design_page.py`), other agent patterns, core FSM runtime (only `fsm_llm.core.definitions.FSMDefinition` is used to check that `FSMArtifactBuilder.to_dict()` output is valid).
 
 ## Architecture
 
@@ -44,7 +44,7 @@ LLM isolation methods used:
 | `test_agent.py` | `MetaBuilderAgent` behavior; carries DECISION references |
 | `test_builders.py` | Builder core behavior |
 | `test_builders_elaborate.py` | Builder edge cases, exceptions, config validators |
-| `test_builder_roles.py` | The safety core of a model-written role (`meta_builder/roles.py`) and the G5 and V7 regression rows |
+| `test_builder_roles.py` | The safety core of a model-written role (`meta/builder/roles.py`) and the G5 and V7 regression rows |
 | `test_builder_roles_build.py` | Roles ON in a build: schema, prompt, builder, assembly, scripted end to end, the five `check_fsm` sites |
 | `test_builder_prompt_bytes.py` | Roles OFF is byte-identical to the parent, the builder surfaces and, from step 31, the design session ones: ops, edit prompt, refusals, lane request, show, diff (`builder_bytes_corpus.py` against `tests/fixtures/builder_prompt_bytes.json`) |
 | `test_meta_cli_roles.py` | `--allow-roles` and `--role-catalog FILE` of `fsm-llm-meta` (plan 32019baf step 30): the flags, a bad file as one stderr line and exit 1 with no content, a one-shot build with roles on and off, `--strict` on a role warning |
@@ -123,11 +123,11 @@ Agent:
 - `_result_from(data)` with no build gives `success is False`, `is_valid is False`; with a valid build, `final_context` has `artifact_json` and `artifact_type` ("fsm").
 - `get_internal_state()` keys the monitor reads (`phase`, `turn_count`, `is_complete`, `started`, `message_count`, `artifact_type`, `builder_progress`, `builder_summary`, `artifact_preview`, `validation_errors`, `is_valid`) come from the conversation context.
 - `save_artifact` writes to the resolved path (`..` segments collapsed); it does not confine the path.
-- `fsm_llm.agents` exports `MetaBuilderAgent`, the builders, `ArtifactType`, `MetaBuilderConfig`, `MetaBuilderResult`, `MetaBuilderError`, `__version__`.
+- `fsm_llm.meta` exports `MetaBuilderAgent`, the builder, `ArtifactType`, `MetaBuilderConfig`, `MetaBuilderResult`, `MetaBuilderError`; `fsm_llm.agents` exports none of them.
 
 ## Dependencies
 
-- Internal: `fsm_llm.agents` (modules listed in Scope), `fsm_llm.core.definitions` (`FSMDefinition`, `CompletionRequest`, `CompletionResponse`, request models), `fsm_llm.llm.LLMInterface`, core `API`.
+- Internal: `fsm_llm.meta` (modules listed in Scope), `fsm_llm.agents`, `fsm_llm.core.definitions` (`FSMDefinition`, `CompletionRequest`, `CompletionResponse`, request models), `fsm_llm.llm.LLMInterface`, core `API`.
 - External: `pytest`; `litellm` only for `litellm.llms.ollama.chat.transformation.OllamaChatConfig` in `TestWorkflowStepTypeEnum` (the meta-builder itself never imports litellm).
 
 ## Failure modes

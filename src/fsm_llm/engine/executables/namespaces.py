@@ -13,9 +13,10 @@ Interface contract:
 - ``adapter_for(kind)`` returns the factory ``factory(envelope, **options) -> Executable`` of
   the kind, loading the entry-point group on a miss, or raises ``ExecutableKindError`` naming the
   kind and the known ones.
-- No namespace has an entry in ``pyproject.toml``: a source registers by an explicit
-  ``EXECUTABLE_SOURCES.register(name, factory)`` call. The registries are plain module constants,
-  listed by the namespace test of ``tests/test_fsm_llm/test_names.py``.
+- A source registers by an explicit ``EXECUTABLE_SOURCES.register(name, factory)`` call when its
+  package is imported; ``pyproject.toml`` also declares the sources ``reasoning`` and ``meta`` as
+  entry points of the group, and no entry of ``fsm_llm.executable_kinds``. The registries are plain
+  module constants, listed by the namespace test of ``tests/test_fsm_llm/test_names.py``.
 """
 
 from __future__ import annotations

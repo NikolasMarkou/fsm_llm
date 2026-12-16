@@ -167,7 +167,7 @@ class TestThePackageShipsTheDirectory:
         config = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
         data = config["tool"]["setuptools"]["package-data"]
 
-        assert data["fsm_llm.agents"] == ["patterns/*.json"]
+        assert data["fsm_llm.agents"] == ["patterns/*.json", "teams/*.json"]
 
     def test_the_wheel_expectation_lists_it_too(self):
         text = (REPO / "tests" / "test_packaging.py").read_text(encoding="utf-8")

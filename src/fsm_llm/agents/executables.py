@@ -1,8 +1,7 @@
 """The agent patterns as executables a registry serves as kind ``pattern``.
 
 ``builtin_executables()`` serves one executable per id of ``PATTERN_ORDER`` (the one id list: never
-copy it here), ``reasoning_react`` (the ``react`` file with a ``reason`` tool) and ``meta_builder``
-(``MetaBuilderExecutable``, the one executable that is code). ``pattern_adapter`` is the
+copy it here) and ``reasoning_react`` (the ``react`` file with a ``reason`` tool). ``pattern_adapter`` is the
 ``pattern`` kind of ``executable_kinds``, so a registry loads a user pattern file the same way.
 ``fsm_llm.agents`` registers both, so ``ExecutableRegistry().load_sources()`` serves the
 patterns by id without the engine importing this package.
@@ -45,7 +44,7 @@ Interface contract:
   shared ledger) and ``RunContext.instructions`` as its ``instructions``. ``tools`` and
   ``hitl`` come from ``RunContext.callables``. The shared run steps (the checks of a task, the stop
   to a value, the result) are the module functions ``checked_task`` and ``run_agent``, which
-  ``MetaBuilderExecutable`` uses too.
+  ``fsm_llm.meta.executable`` uses too.
 - ``RunContext.instructions`` (operator text) becomes the agent's ``instructions``. Over 2000 characters
   raises ``ValidationError`` before any model call.
 - Result: the agent's ``RunResult`` with ``detail["pattern"]`` and the identity of the call
@@ -354,11 +353,6 @@ def pattern_adapter(
 
 
 def builtin_executables() -> list[CodeBackedExecutable]:
-    """One executable per built-in pattern: the shipped files in ``PATTERN_ORDER`` (presets included),
-    ``reasoning_react`` and ``meta_builder`` (the one that is code)."""
-    from fsm_llm.agents.meta_executable import MetaBuilderExecutable
-
-    return [
-        *(PatternExecutable(name) for name in (*PATTERN_ORDER, _REASONING_REACT)),
-        MetaBuilderExecutable(),
-    ]
+    """One executable per built-in pattern: the shipped files in ``PATTERN_ORDER`` (presets included)
+    and ``reasoning_react``."""
+    return [PatternExecutable(name) for name in (*PATTERN_ORDER, _REASONING_REACT)]

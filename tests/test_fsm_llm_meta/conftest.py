@@ -6,17 +6,6 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.definitions import ArtifactType, MetaBuilderConfig
-from fsm_llm.agents.meta_builder.assembly import AssemblyMixin
-from fsm_llm.agents.meta_builders import FSMArtifactBuilder
-from fsm_llm.agents.meta_builders.executables import (
-    Draft,
-    agent_bases,
-    bases_lookup,
-    default_registry,
-    workflow_targets,
-)
 from fsm_llm.core.definitions import (
     CompletionRequest,
     CompletionResponse,
@@ -26,6 +15,17 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import LLMInterface
+from fsm_llm.meta.builder.assembly import AssemblyMixin
+from fsm_llm.meta.builders import FSMArtifactBuilder
+from fsm_llm.meta.builders.executables import (
+    Draft,
+    agent_bases,
+    bases_lookup,
+    default_registry,
+    workflow_targets,
+)
+from fsm_llm.meta.constants import MetaDefaults
+from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig
 from tests.conftest import block_network
 
 SCRIPTED_REPLY = "Noted. Say 'build it' when you're ready."

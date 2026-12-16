@@ -28,7 +28,7 @@ Interface contract:
   case-insensitive).
 - ``describe_tool(definition) -> ToolShape``: the ONE reading of a ``ToolDefinition`` as an
   executable contract. The template identity is the ``canonical_digest`` of the definition's
-  claims and the ``fsm_llm`` version, never of the function.
+  claims and the fixed ``IDENTITY_FORMAT``, never of the function or the package version.
 - ``primitive_of(tools, name) -> ResolvedPrimitive | None``: ``None`` for a name the source
   lacks or a tool that cannot be an id; never raises for a miss.
 - ``ToolTargets(tools)``: the resolver of a bare ``API(tools=)``. ``resolve_target`` is always
@@ -46,6 +46,11 @@ Interface contract:
   place.
 - ``frame_targets(tools)``: the resolver of a program frame (``kinds/frames.py``): its own
   tools are its only targets.
+- ``narrow_scope(resolver, tools, allow, *, frames=False)``: the ``(resolver, tools)`` of a frame
+  bound to the names of *allow*: primitives outside *allow* resolve to nothing and the source
+  holds only the names of *allow* it already held, so the result is never wider than what it
+  narrows (an empty *allow* gives no tool). Frame targets are narrowed too only with ``frames``:
+  an evaluated graph's allow-list bounds executables, a role's ``tools`` do not.
 - ``targets_with_tools(targets, tools)``: ``targets`` when set, else ``ToolTargets(tools)``
   when *tools* is set, else ``None``.
 - ``resolve_primitive(resolver, tools, name, *, conversation_id=None)``: the answer of the
@@ -101,6 +106,7 @@ __all__ = [
     "describe_tool",
     "frame_targets",
     "mount_problems",
+    "narrow_scope",
     "needs_approval",
     "primitive_input_problem",
     "primitive_of",
@@ -235,8 +241,10 @@ def _jsonable(value: Any) -> Any:
 def describe_tool(definition: Any) -> ToolShape:
     """The contract and identity of a tool definition (the one reading, see the module docstring)."""
     # the digest recipe is a lazy core module: nothing at `import fsm_llm` loads it
-    from fsm_llm.__version__ import __version__
-    from fsm_llm.core.definitions.executable_instance import canonical_digest
+    from fsm_llm.core.definitions.executable_instance import (
+        IDENTITY_FORMAT,
+        canonical_digest,
+    )
 
     schema = definition.parameter_schema
     properties = schema.get("properties") if isinstance(schema, Mapping) else None
@@ -259,7 +267,7 @@ def describe_tool(definition: Any) -> ToolShape:
             "annotations": dump(mode="json") if dump is not None else {},
             "requires_approval": bool(definition.requires_approval),
             "timeout_seconds": definition.timeout_seconds,
-            "fsm_llm": __version__,
+            "fsm_llm": IDENTITY_FORMAT,
         }
     )
     return ToolShape(
@@ -330,6 +338,53 @@ def frame_targets(tools: ToolSource | None) -> TargetResolver:
     """The resolver of a frame that names its own *tools* and nothing else."""
     resolver: TargetResolver = _NoTargets() if tools is None else ToolTargets(tools)
     return resolver
+
+
+class _NarrowedTargets:
+    """A resolver that answers only the primitives of *allow*; frames pass through unless it
+    narrows them too."""
+
+    def __init__(
+        self, inner: TargetResolver | None, allow: frozenset[str], frames: bool
+    ) -> None:
+        self._inner = inner
+        self._allow = allow
+        self._frames = frames
+
+    def resolve_target(
+        self, target_id: str, *, conversation_id: str | None = None
+    ) -> ResolvedTarget | None:
+        if self._inner is None or (self._frames and target_id not in self._allow):
+            return None
+        return self._inner.resolve_target(target_id, conversation_id=conversation_id)
+
+    def resolve_primitive(
+        self, target_id: str, *, conversation_id: str | None = None
+    ) -> ResolvedPrimitive | None:
+        if target_id not in self._allow or not is_primitive_resolver(self._inner):
+            return None
+        return self._inner.resolve_primitive(target_id, conversation_id=conversation_id)
+
+    def non_frame_kind(self, target_id: str) -> str | None:
+        method = getattr(type(self._inner), "non_frame_kind", None)
+        return method(self._inner, target_id) if callable(method) else None
+
+
+def narrow_scope(
+    resolver: TargetResolver | None,
+    tools: ToolSource | None,
+    allow: frozenset[str],
+    *,
+    frames: bool = False,
+) -> tuple[TargetResolver | None, ToolSource | None]:
+    """The resolver and tool source of a frame narrowed to the names of *allow*."""
+    source = tool_source(resolver, tools)
+    narrowed = (
+        None
+        if source is None
+        else source.subset([n for n in sorted(allow) if n in source])
+    )
+    return _NarrowedTargets(resolver, allow, frames), narrowed
 
 
 def targets_with_tools(

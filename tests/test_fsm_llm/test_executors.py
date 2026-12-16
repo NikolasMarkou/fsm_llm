@@ -4,7 +4,7 @@ Row 0.14: the turn pipeline has no kind-specific branch. At the one Pass-1 seam
 it asks ``fsm_llm.engine.kinds.executor_for(state)`` for the executor of the
 state's kind. These tests pin the AST ban (no kind config read in the engine
 files, and since step 80 no conversation extraction config read in
-``engine/turn/``), the executor table (``synthesize`` is passive: the conversation
+``engine/turn/``), the executor table (an unregistered kind is passive: the conversation
 executor), the three hooks (``extract``, ``cleans_extracted``,
 ``after_transition``) and the dispatch through a real turn. The byte equality of
 every request and result is held by ``test_kind_equality.py`` and
@@ -22,7 +22,7 @@ import pytest
 
 import fsm_llm
 from fsm_llm.core import state_kinds as sk
-from fsm_llm.core.definitions import DataExtractionResponse, MissingExecutorError
+from fsm_llm.core.definitions import DataExtractionResponse
 from fsm_llm.engine import kinds
 from fsm_llm.engine.kinds import registry as ex
 from fsm_llm.testing import final_reply
@@ -93,7 +93,6 @@ def _kind_config_mentions(source: str) -> list[str]:
 
 
 _COMPLETION = {"tools": [{"type": "function", "function": {"name": "f"}}]}
-_SYNTHESIZE = {"goal": "g", "return_keys": ["k"], "on_failure": "t"}
 
 
 class TestNoKindBranchInTheEngine:
@@ -401,15 +400,6 @@ class TestExecutorTable:
         assert type(ex.executor_for(_plain_state())) is ex.ConversationExecutor
         assert type(ex.executor_for(_plain_state(llm=_COMPLETION))) is ex.LLMExecutor
 
-    def test_synthesize_needs_an_executor_of_its_own(self):
-        """D-041 of plan baa37f40 (supersedes D-002 of plan 2cefeb61): a bare engine no longer
-        runs a synthesize state as conversation (it BLOCKED forever); it names what is missing."""
-        state = _plain_state(synthesize=_SYNTHESIZE)
-        assert sk.kind_of(state).name == "synthesize"
-        assert sk.kind_of(state).requires_executor is True
-        with pytest.raises(MissingExecutorError, match="synthesize"):
-            ex.executor_for(state)
-
     def test_cleans_extracted_is_false_only_for_completion(self):
         assert ex.ConversationExecutor().cleans_extracted is True
         assert ex.LLMExecutor().cleans_extracted is False
@@ -417,7 +407,7 @@ class TestExecutorTable:
     def test_a_kind_without_an_executor_runs_as_conversation(self, monkeypatch):
         marker = sk.KindSpec(name="marker", config_field="marker")
         monkeypatch.setattr(sk, "KINDS", (*sk.KINDS, marker))
-        state = SimpleNamespace(llm=None, synthesize=None, marker={"x": 1})
+        state = SimpleNamespace(llm=None, marker={"x": 1})
         assert sk.kind_of(state).name == "marker"
         assert type(ex.executor_for(state)) is ex.ConversationExecutor
 
@@ -425,7 +415,7 @@ class TestExecutorTable:
         monkeypatch.setattr(ex, "_EXECUTORS", copy_of_table())
         marker = sk.KindSpec(name="marker", config_field="marker")
         monkeypatch.setattr(sk, "KINDS", (*sk.KINDS, marker))
-        state = SimpleNamespace(llm=None, synthesize=None, marker={"x": 1})
+        state = SimpleNamespace(llm=None, marker={"x": 1})
         mine = ex.StateExecutor()
         ex.register_executor("marker", mine)
         assert ex.executor_for(state) is mine

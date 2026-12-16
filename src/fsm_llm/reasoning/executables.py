@@ -94,6 +94,8 @@ class _SolveRun(FsmInstance):
         finish: Any = None,
         seconds_exempt_states: Collection[str] = (),
         resumable: bool = False,
+        handle: str | None = None,
+        on_start: Any = None,
     ) -> RunResult:
         if (
             seed is not None
@@ -101,10 +103,13 @@ class _SolveRun(FsmInstance):
             or finish is not None
             or seconds_exempt_states
             or resumable
+            or handle is not None
+            or on_start is not None
         ):
             raise TypeError(
                 "reasoning.solve runs through asolve and takes no seed, setup or finish seam, "
-                "no seconds_exempt_states and is never resumable (it owns no continuation)"
+                "no seconds_exempt_states, no handle or on_start and is never resumable (it "
+                "owns no continuation)"
             )
         owner = self.executable
         check_input_keys(owner.id, inputs, (*owner.contract.inputs, *_OPTIONAL))

@@ -56,6 +56,7 @@ from typing import Any
 
 from fsm_llm.constants import (
     CONTEXT_KEY_VISITS_INTERNAL,
+    CONTEXT_KEY_WAIT_ARRIVALS,
     DEFAULT_COMPLETION_MESSAGES_KEY,
 )
 from fsm_llm.core.definitions import FSMDefinition, FSMError
@@ -69,6 +70,7 @@ from fsm_llm.runtime.stores import FrameProjection, fold_stack, turn_cut
 from fsm_llm.runtime.stores.session import public_context
 
 from .budget import budget_kwargs
+from .eval_run import restore_scope
 from .events import event_scope, record_forked, record_restored_frame, record_resumed
 from .helpers import (
     _require_classifier_interface,
@@ -78,8 +80,10 @@ from .helpers import (
 )
 from .ledger import register_pending_push, release_pending_push
 from .notices import rebuilt_inbox, restore_inbox
+from .role_frames import restore_ambient
 from .stack import FSMStackFrame
 from .surface import _ApiSurface
+from .team_memory import copy_team_memory
 
 
 @dataclass(frozen=True)
@@ -123,6 +127,17 @@ def _frame_internal(
         counts = checked_visits(carried[CONTEXT_KEY_VISITS_INTERNAL], definition.states)
         if counts:
             internal[CONTEXT_KEY_VISITS_INTERNAL] = counts
+    # The arrivals of a several-notice wait, likewise a framework key: only for a state of this
+    # definition, and read back as evidence (`notices._Arrivals.of` drops any other entry).
+    key = CONTEXT_KEY_WAIT_ARRIVALS
+    kept = carried.get(key) if key in declared else None
+    if (
+        isinstance(kept, dict)
+        and isinstance(kept.get("entries"), list)
+        and isinstance(kept.get("state"), str)
+        and kept["state"] in definition.states
+    ):
+        internal[key] = {"state": kept["state"], "entries": kept["entries"]}
     return internal
 
 
@@ -174,7 +189,7 @@ class ForkMixin(_ApiSurface):
     def event_log(self) -> EventLog | None:
         """The event log this ``API`` writes (``None`` when it was built without one).
 
-        Read-only. It is how a consumer above the engine (the synthesis executor) reads the log of
+        Read-only. It is how a consumer above the engine reads the log of
         a conversation through ``fsm_llm.runtime.usage`` without building a second one.
         """
         return self._event_log
@@ -229,7 +244,9 @@ class ForkMixin(_ApiSurface):
             for frame in prepared:
                 self._add_restored_frame(new_id, frame)
 
-        return self._restore_conversation(state, record), state
+        new_id = self._restore_conversation(state, record)
+        copy_team_memory(log, conversation_id, new_id)
+        return new_id, state
 
     def resume(self, conversation_id: str) -> tuple[str, SessionState]:
         """Continue *conversation_id* on its own log after a crash or a close.
@@ -378,6 +395,11 @@ class ForkMixin(_ApiSurface):
                 # pass `run_end_handlers=False` for an Exception, and do NOT change the default
                 # of `_rollback_push`: `push_fsm` keeps running END handlers on its own failure.
                 self._rollback_push(pending, child_id, run_end_handlers=not interrupted)
+        # the ambient role is derived AGAIN from the call state below the frame, never read from
+        # the log (a frame is never rebuilt wider than the role that pushed it), and the bound of
+        # an evaluated graph the same way, from the value below the frame
+        restore_ambient(self, root_id, child_id)
+        restore_scope(self, root_id, child_id)
         if keep_id:
             return
         record_restored_frame(

@@ -161,8 +161,8 @@ an and beside a test of the same key. A state with no \
 transitions is terminal. Use no other fields.
 
 RULES (a checker rejects the FSM and sends you the failures):
-- Never set persona, handler_only_keys, llm or synthesize. No state is \
-named abort. Never use the names procedure_abort or synthesis_result, a name \
+- Never set persona, handler_only_keys, llm or synthesize. \
+Never use the name synthesis_result, a name \
 starting with an underscore, system_ or internal_, or a name that looks like a \
 secret (password, token, api key).
 - At most {policy.max_states} states, {policy.max_transitions_per_state} \
@@ -228,10 +228,9 @@ def reference_block(record: dict[str, Any]) -> str | None:
     ``REFERENCE_BEGIN`` and ``REFERENCE_END`` lines; ``None`` when its compact
     JSON is over ``REFERENCE_CHARS`` (a cut record is not JSON).
 
-    Interface contract: ``record`` a JSON-serialisable dict (a stored definition
-    without its abort path); never raises for one. ``ensure_ascii`` keeps the text
-    one ASCII line (control characters and U+2028 are ``\u`` escapes), so no
-    record can spell a marker line; the fence delimiter is longer than any run of
+    Interface contract: ``record`` a JSON-serialisable dict (a stored definition);
+    never raises for one. ``ensure_ascii`` keeps the text one ASCII line (control
+    characters and U+2028 are ``\u`` escapes), so no record can spell a marker line; the fence delimiter is longer than any run of
     backticks in it. The ``[ ] < >`` characters are NOT defanged: a model copies
     operators from this text, look-alikes included.
     """

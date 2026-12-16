@@ -1644,3 +1644,15 @@ def _isolated(
     if stdout is not None:
         assert done.stdout.strip() == stdout
     return done
+
+
+def executor_table_without(kind: str):
+    """A copy of the module table of state executors that holds no executor of *kind*."""
+    from fsm_llm.core.names import NameRegistry
+    from fsm_llm.engine.kinds import registry as ex
+
+    table: NameRegistry = NameRegistry("state_kinds")
+    for name, executor in ex._EXECUTORS.items():
+        if name != kind:
+            table.register(name, executor)
+    return table

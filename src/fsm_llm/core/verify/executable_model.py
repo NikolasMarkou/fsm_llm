@@ -4,11 +4,15 @@
 a model wrote: claims it may not make (``requires``, lifecycle), tools and call targets
 off the allow-list, and the settings of a body it may not carry (persona, roles, model
 settings, regex patterns, synthesize, parallel and wait states, ``origin``, reserved,
-internal, secret-looking or handler-only ``set``, ``clear`` and ``call.returns`` keys).
+internal, secret-looking or handler-only ``set``, ``clear`` and ``call.returns`` keys, and a
+``call`` that evaluates a graph).
 ``_declared_entries`` reads the tool names or call targets the RAW states declare, and
 ``_shown`` renders one model-authored name for a message (capped, control-stripped,
 quoted). Every function is pure: it reads the dicts it is given, calls no model and
 executes nothing from the document.
+
+The policy gate of a graph that is a VALUE (``call.eval``) is ``eval_gate.py``, built on the
+predicates below.
 
 It is also the ONE home of the predicates V7 shares with synthesis gate G5
 (``synthesis/policy.py`` imports them): ``refused_key_kinds``, ``document_refusals``,
@@ -92,6 +96,14 @@ def strings_of(value: object) -> Iterator[str]:
 #: The keys of a classification entry that pick a model or tune its calls: always refused.
 MODEL_SETTING_KEYS = frozenset({"model", "prompt_config"})
 
+#: The keys of an `llm` state that tune its call or label it (plan b437dce8 step 23): a plain
+#: turn, a token limit and a purpose label are the operator's, refused by presence at model origin.
+# DECISION plan-2026-12-16T004830-b437dce8/D-030
+# These three exist for the compile document, which an operator writes. Do NOT let a model write
+# one (a token limit and a log label are settings) and do NOT refuse them in G5 alone: V7 reads
+# this same tuple through `setting_refusals`. See decisions.md D-030.
+LLM_SETTING_KEYS = ("plain", "max_tokens", "purpose")
+
 
 def refused_key_kinds(
     name: str,
@@ -146,8 +158,14 @@ def state_claim_refusals(state: Mapping[str, Any]) -> list[str]:
 
 
 def setting_refusals(state: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
-    """``(model-setting, key)`` for each ``MODEL_SETTING_KEYS`` key of a classification entry
-    and ``(regex-pattern, "")`` for each validation rule with a pattern (ReDoS) of a RAW state."""
+    """``(model-setting, key)`` for each ``MODEL_SETTING_KEYS`` key of a classification entry,
+    ``(llm-setting, key)`` for each ``LLM_SETTING_KEYS`` key of the ``llm`` object and
+    ``(regex-pattern, "")`` for each validation rule with a pattern (ReDoS) of a RAW state."""
+    llm = state.get("llm")
+    if isinstance(llm, dict):
+        for key in LLM_SETTING_KEYS:
+            if key in llm:
+                yield "llm-setting", key
     for entry in items_of(state.get("classification_extractions")):
         if isinstance(entry, dict):
             for key in sorted(str(k) for k in entry if k in MODEL_SETTING_KEYS):
@@ -281,10 +299,31 @@ def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
         # notices a model may wait for or what a notice may write.
         if "wait" in state:
             problems.append(f"{where} is a wait state: a model may not write one")
+        # plan b437dce8 step 9: a call target of a model document is judged by the allow-list, but
+        # the caller's history is a setting nothing judges: refused by presence
+        call = state.get("call")
+        if isinstance(call, dict) and "eval" in call:
+            problems.append(
+                f"{where}: call sets eval: a model may not evaluate a graph"
+            )
+        if isinstance(call, dict) and "preserve_history" in call:
+            problems.append(
+                f"{where}: call sets preserve_history: a model may not hand over history"
+            )
+        # plan b437dce8 step 11: a spawn starts a run that outlives the turn, and its inbox, roster
+        # name and handle key are settings of that run: none is a model's to write
+        for spawn_field in ("spawn", "inbox", "as", "handle_key"):
+            if isinstance(call, dict) and spawn_field in call:
+                problems.append(
+                    f"{where}: call sets {spawn_field}: a model may not start a "
+                    "run of its own"
+                )
         for code, key in setting_refusals(state):
             problems.append(
                 f"{where}: a classification entry sets {key}: a model may not"
                 if code == "model-setting"
+                else f"{where}: an llm state sets {key}: a model may not"
+                if code == "llm-setting"
                 else f"{where}: a validation rule has a pattern: a model may not write a regex"
             )
     return problems

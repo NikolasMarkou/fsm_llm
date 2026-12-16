@@ -12,11 +12,11 @@ import json
 
 import pytest
 
-from fsm_llm.agents.exceptions import BuilderError
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import LLMResponseError
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.meta.exceptions import BuilderError
 
 from .conftest import ScriptedMetaLLM
 from .test_meta_conversation import _FSM_SPEC, _spec

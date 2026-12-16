@@ -22,6 +22,7 @@ from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.logging import logger
 
 from .budget import budget_kwargs
+from .eval_run import bind_pushed, unbind_pushed
 from .events import (
     child_event_scope,
     record_context_update,
@@ -104,6 +105,10 @@ class StackMixin(PushSupportMixin):
         max_seconds: float | None = None,
     ) -> str:
         """Push new FSM onto conversation stack with enhanced context management.
+
+        ``preserve_history=True`` starts the new frame with the current frame's exchanges as its
+        own conversation history (its prompts render them, under its history cap) and makes the
+        pop add ``_sub_conversation_summary`` to the frame below.
 
         ``max_steps`` and ``max_seconds`` are the lifetime turn budget of the NEW frame (its
         own manager conversation, never shared with the parent), instead of the ``API``
@@ -190,6 +195,7 @@ class StackMixin(PushSupportMixin):
 
         pending_id = None
         new_conversation_id = None
+        bound_id = None
         push_succeeded = False
         try:
             processed_fsm_def, processed_fsm_id = self.process_fsm_definition(
@@ -216,6 +222,9 @@ class StackMixin(PushSupportMixin):
                 inherit_context,
                 child_definition=processed_fsm_def,
             )
+            if child_id is None:
+                # a child of an evaluated or a role frame starts inside its bound
+                child_id = bound_id = bind_pushed(self, current_fsm_id)
 
             response: str
             with child_event_scope(self, conversation_id):
@@ -286,6 +295,8 @@ class StackMixin(PushSupportMixin):
             raise _unexpected_error(e, "Error pushing FSM", "Failed to push FSM") from e
         finally:
             if not push_succeeded:
+                if bound_id is not None:
+                    unbind_pushed(self, bound_id)
                 try:
                     self._rollback_push(pending_id, new_conversation_id)
                 except Exception as rollback_err:

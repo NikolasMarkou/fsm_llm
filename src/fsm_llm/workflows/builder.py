@@ -27,9 +27,12 @@ Interface contract:
 - ``parallel(id, parts, next, on_error)``: *parts* are ``(id, fn, takes, gives[,
   timeout_seconds])``, run at once; each part's keys are merged when all succeeded, and a
   part that returns no key of its ``gives`` fails the step, as it does a ``step``.
-- ``wait(id, notice, correlation_key, gives, next, on_error)``: suspends until
-  ``API.notify``; ``gives`` maps a context key to ``value`` or ``value.<field>``. The
-  correlation key is handler-only, so no step gives it: give another key and ``assign`` it.
+- ``wait(id, notice, correlation_key, gives, next, on_error, timeout_seconds, on_timeout)``:
+  suspends until ``API.notify``; ``gives`` maps a context key to ``value`` or
+  ``value.<field>``. The correlation key is handler-only, so no step gives it: give another key
+  and ``assign`` it. ``timeout_seconds`` and ``on_timeout`` (both or neither: a step id) end the
+  wait ``failed/budget_spent`` once that long passed, checked when the run is touched (a
+  notify, a run loop, ``Runner.expire``), and go to ``on_timeout`` instead of ``on_error``.
 - ``call(id, target, takes, gives, next, on_error, retries)``: a ``call`` to an executable of
   the host's registry (``API(targets=)``) or a tool (``API(tools=)``); ``gives`` maps a
   context key to an output of the target. A pattern that holds a tool is asked under the
@@ -87,6 +90,9 @@ RETRY_PRIORITY = 10
 WHEN_PRIORITY = 100
 ONWARD_PRIORITY = 800
 ERROR_PRIORITY = 900
+# A spent wait deadline goes to `on_timeout` before the way onward and the failure edge, which
+# the same record (`failed/budget_spent`) also passes.
+TIMEOUT_PRIORITY = 50
 # DECISION plan-2026-12-14T200021-f5f132be/D-009
 # Do NOT register a step function under its bare id: a `call` resolves a FRAME before a tool,
 # with no collision error, so a step named like a target of the host's registry (`debate`,
@@ -284,12 +290,19 @@ class Workflow:
         gives: Mapping[str, str] | None = None,
         next: str | None = None,
         on_error: str = FAILED,
+        timeout_seconds: float | None = None,
+        on_timeout: str | None = None,
         after: Sequence[str] = (),
     ) -> Workflow:
+        timeout = {"timeout_seconds": timeout_seconds, "on_timeout": on_timeout}
         return self._add(
             id,
             kind="wait",
-            wait={"notice": notice, "correlation_key": correlation_key},
+            wait={
+                "notice": notice,
+                "correlation_key": correlation_key,
+                **{k: v for k, v in timeout.items() if v is not None},
+            },
             returns=dict(gives or {}),
             next=next,
             on_error=on_error,
@@ -480,6 +493,12 @@ class Workflow:
             if retries := step.get("retries"):
                 self._retry(id, retries, failed, edges, more, state)
             state[step["kind"]] = self._form(step, result, error)
+            if step["kind"] == "wait" and "on_timeout" in step["wait"]:
+                spent = {"==": [{"var": f"{result}.reason"}, Reason.BUDGET_SPENT.value]}
+                timed_out = {"and": [failed, spent]}
+                edges.append(
+                    edge(step["wait"]["on_timeout"], TIMEOUT_PRIORITY, timed_out)
+                )
             edges.append(edge(error, ERROR_PRIORITY, failed))
         for position, (logic, target) in enumerate(step.get("when", ())):
             guard = logic if succeeded is None else {"and": [succeeded, logic]}

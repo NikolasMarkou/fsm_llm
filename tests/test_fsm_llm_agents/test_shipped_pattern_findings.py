@@ -61,6 +61,7 @@ REACT_FAMILY = (
     "data-extraction",
 )
 GRAPHS = (
+    "swarm",
     "native_fc",
     *REACT_FAMILY,
     "reflexion",

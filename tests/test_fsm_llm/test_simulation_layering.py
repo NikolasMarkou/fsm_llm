@@ -24,6 +24,7 @@ CONSUMERS = {
     "__main__",
     "agents",
     "eval",
+    "meta",
     "monitor",
     "reasoning",
     "run_cli",

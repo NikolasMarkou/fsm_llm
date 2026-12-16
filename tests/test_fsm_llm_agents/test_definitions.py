@@ -245,7 +245,7 @@ class TestAgentSettingsNumericFields:
             _agent(model=blank)
 
     def test_meta_builder_config_inherits_the_rules(self):
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
 
         with pytest.raises(ValueError):
             MetaBuilderConfig(timeout_seconds=float("nan"))
@@ -289,7 +289,7 @@ class TestAgentSettingsIntegerBound:
     def test_meta_builder_config_keeps_the_bound(self):
         """``MetaBuilderConfig`` shares the module function of the bound (plan f2de25c6 D-036); it has
         no ``max_iterations`` any more (D-035), so ``max_tokens`` is its one int limit."""
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
 
         with pytest.raises(ValueError, match="must be at most"):
             MetaBuilderConfig(model="m", max_tokens=10**5000)

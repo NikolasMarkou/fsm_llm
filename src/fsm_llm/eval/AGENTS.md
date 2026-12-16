@@ -8,7 +8,7 @@ Purpose: Evaluation tooling inside the core `fsm_llm` package: the examples eval
 Two evaluation kinds behind one CLI, sharing config, records, the statistics of `fsm_llm.simulation` and the run-directory rule:
 
 - `examples`: one subprocess per example script, heuristic scoring, the output layout of the historical `scripts/eval.py` (that script has been removed from the repo; this package replaces it).
-- `run`: in-process conversations through `fsm_llm.API`, pass/fail per trial, Wilson intervals.
+- `run`: in-process conversations through `fsm_llm.API`, or single runs of an executable through the `Executable` protocol, pass/fail per trial, Wilson intervals.
 
 The `eval` extra in `pyproject.toml` is `[]` (nothing beyond core deps). Version comes from `fsm_llm.__version__`.
 
@@ -29,6 +29,8 @@ flowchart TD
     cs --> st[simulation.stats: pass_rate]
     cs --> pl[simulation.play: the turn loop]
     pl --> api[fsm_llm.API]
+    cs --> xe[executables: run_executable]
+    xe --> ex2[engine.executables: registry, Executable.run]
 ```
 
 Examples run: `discover_examples(config)` -> `create_output_dir` (`open_run_dir`, git hash of the examples tree's parent) -> `run_interruptible` over `config.workers` threads, each driving one subprocess (`run_example`, scored once with `classify_result`) -> log written as each finishes (`write_example_log`) -> results sorted by name -> `write_scorecard` (`scorecard.md` + `results.json`).
@@ -46,6 +48,7 @@ Scoring (`classify_result`, checked in order): score 0 when `exit_code == -1`, o
 | `examples.py` | `ExampleTarget`, `ExampleResult`, `ExampleReport`, `discover_examples`, `get_timeout`, `run_example`, `run_examples`, `write_example_log`, `write_scorecard`, `create_output_dir`, `health_score` | D-003 anchor on timeout precedence |
 | `scoring.py` | `classify_result(result) -> (score, failures)` | moved verbatim from `scripts/eval.py` at commit `0facf56`; golden parity table in `tests/test_fsm_llm_eval/test_scoring.py` |
 | `cases.py` | `Expectations`, `ConversationCase`, `TrialResult`, `CaseReport`, `load_cases`, `check_expectations`, `run_case_trial`, `run_cases`, `run_dataset`, `write_case_report` | D-004 anchors on `run_cases` and `Expectations._at_least_one_check`; `run_case_trial` plays its turns through `fsm_llm.simulation.driver.play` and then checks the expectations (the loop is not here) |
+| `executables.py` | `resolve_executable(name)`, `run_executable(case, config, factory, stop)` | the executable side of a case: ids from `ExecutableRegistry.load_sources()` (entry points, no import of `agents` or `reasoning`), a `.json` name is an envelope file added to that registry; one `Executable.run` under a `RunContext` |
 | `records.py` | `append_row`, `read_rows`, `write_json`, `utc_now`, `git_commit`, `git_short_hash`, `model_slug`, `make_run_dir`, `open_run_dir` | run dirs never reused |
 | (no `stats.py`) | `pass_rate`, `wilson_ci` re-exported from `fsm_llm.simulation.stats` | the statistics moved to the layer package `fsm_llm.simulation` (plan c720601d, roadmap 6.6); `fsm_llm.eval.stats` no longer exists (BREAKING in `CHANGELOG.md`); `below_percent`, the exact `--fail-under` test, is imported from there by `__main__.py` |
 | `_pool.py` | `run_interruptible(work, items, workers, on_done) -> bool`, `sigterm_as_interrupt()`, `run_tracked(args, *, cwd, env, input, timeout)`, `PoolInterrupted` | returns `True` when interrupted; SIGTERM raises `KeyboardInterrupt` for the run only (main thread, not over `SIG_IGN`), the old handler is restored. `run_tracked` is `subprocess.run` (captured utf-8 text, the same `TimeoutExpired` partial output) over `Popen`: on POSIX each child starts in its own session, a timeout kills its process group, and inside a `run_interruptible` worker the child is registered with that run's `_ChildScope`, which an interrupt terminates (SIGTERM to the group, `CHILD_TERMINATE_GRACE_SECONDS` = 2.0, then SIGKILL; D-028 of plan 0068b055). A child spawned after the interrupt is refused with `PoolInterrupted`. The registry is per `run_interruptible` call (a thread-local), never a module global |
@@ -82,9 +85,10 @@ Python:
 
 ## Data shapes
 
-- Dataset: a JSON list of cases, a JSON object `{"config": {...}, "cases": [...]}` (no other top-level keys), or `.jsonl` (one case per line, blank lines skipped, no embedded config). Case: `id` (unique, non-empty), `fsm` (path relative to the dataset file, or an inline definition dict; after loading, a string is an absolute path), `initial_context` (`{}`), `turns` (at least one user message), `expect`, `description` (`""`). Unknown keys are rejected.
+- Dataset: a JSON list of cases, a JSON object `{"config": {...}, "cases": [...]}` (no other top-level keys), or `.jsonl` (one case per line, blank lines skipped, no embedded config). Case: `id` (unique, non-empty), exactly one of `fsm` and `executable`, `expect`, `description` (`""`). An `fsm` case (path relative to the dataset file, or an inline definition dict; after loading, a string is an absolute path) has `initial_context` (`{}`) and `turns` (at least one user message). An `executable` case (a registry id, or a `.json` envelope path relative to the dataset file; resolved at load) has `inputs` (`{}`) and `max_seconds` (default 900), and no `turns` or `initial_context`. Unknown keys are rejected.
 - `expect` (at least one check; only declared checks run): `final_state` (state after the last turn sent), `visited_states` (each was current after start or after a turn, any order), `context` (exact values in `get_data`), `context_keys` (present and not null), `responses_contain` (case-insensitive substring in at least one response, greeting included), `ended` (bool).
 - Unsent turns (the conversation ended before the last turn) fail the trial unless `expect.ended` is declared.
+- For an executable case `context`/`context_keys` read `RunResult.outputs`, `responses_contain` the answer, and `status` (executable cases only) the run's status; a status that is not `ok` fails the trial unless `expect.status` is declared. `final_state`, `visited_states` and `ended` are refused at load. Its row also holds `status` and `reason`; a conversation row has neither key.
 - Example discovery: `EXAMPLE_SCRIPT_NAMES = ("run.py", "run_manual.py")`, all `run.py` first then all `run_manual.py`, each sorted by path; scripts fewer than two directories deep are skipped. Name `<category>/<dir>` plus `_manual` for `run_manual.py`. `interactive` = source contains `input(` (informational). Subprocess env: a copy plus `LLM_MODEL=<model>` and `PYTHONDONTWRITEBYTECODE=1`; cwd is the parent of `examples_dir`.
 - Examples run dir `<output_root>/<YYYY-MM-DD_HH-MM>_<git-short-hash>_<model-slug>[_N]/`: `scorecard.md` (Scores, Summary, Timing with "Total wall time" = real elapsed and "Total example time" = sum of durations), `results.json` (`date, git_commit, model, health_score, total_examples, distribution, results[{name, category, score, failures, duration, exit_code, timed_out}]` plus `wall_time_s, workers, default_timeout, evaluator, interrupted`), `logs/<category>/<category>_<name>.log` (`run_examples` creates `logs/` before the first example starts, so an interrupted run leaves the directory the closing banner names).
 - Cases run dir (same naming): `rows.jsonl` (one `TrialResult.to_row()` per trial: `case_id, trial, passed, failures, error, final_state, visited_states, responses, context, ended, turns_sent, duration`; non-JSON context values go through `redacting_json_default`), `results.json` (`date, git_commit, model, dataset, evaluator, config, overall, cases[{id, description, k, n, rate, wilson_ci, first_failure, failure_counts}], wall_time_s, interrupted`), `summary.md`.
@@ -103,7 +107,7 @@ Python:
 - An empty `expect` is rejected even when Python `checks` are passed (D-004).
 - Case trials stay on threads in one process; do not move them to a subprocess per trial (D-004).
 - `fsm_llm/__init__.py` never imports this subpackage.
-- One case trial = one fresh `API`, closed in `finally`; trial exceptions are data (`error` set), never a crashed run.
+- One case trial = one fresh `API`, closed in `finally`, or one fresh registry and `Executable.run`; trial exceptions are data (`error` set), never a crashed run.
 - `on_done` callbacks in `run_interruptible` run on the calling thread, so `results`/`trials` lists need no lock.
 
 ## Dependencies

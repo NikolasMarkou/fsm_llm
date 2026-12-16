@@ -2712,28 +2712,20 @@
    {
     "call": "complete",
     "label": "complete",
-    "sha256": "975d35aeae51d35974efab9f638b8f1d55a092c0cfdf4783361ac98f6441150e"
+    "sha256": "a7cca7e8daac57bc5075e48a838290456d303381d6b3868d8431741f9093bcd5"
    },
    {
     "call": "complete",
     "label": "complete",
-    "sha256": "31bf33c0f602e81cf4dae2b8eaffec3d56dff19d7c9151d8122a8a94b31808ad"
+    "sha256": "1f4f15d1e3928bbf2292d0f8cfde9e9af6d8d4a9430260eff68681ab318ec853"
    }
   ],
   "result": {
    "definition": {
     "description": "Collect one answer",
-    "handler_only_keys": [
-     "procedure_abort"
-    ],
     "initial_state": "ask",
     "name": "Collect",
     "states": {
-     "abort": {
-      "description": "Silent terminal state the runner reaches when it aborts a run",
-      "purpose": "End the procedure without a reply",
-      "response_instructions": ""
-     },
      "ask": {
       "description": "ask for the answer",
       "field_extractions": [
@@ -2758,19 +2750,6 @@
         "description": "answer given",
         "priority": 1,
         "target_state": "done"
-       },
-       {
-        "conditions": [
-         {
-          "description": "The driver set the abort flag",
-          "requires_context_keys": [
-           "procedure_abort"
-          ]
-         }
-        ],
-        "description": "The runner aborted the procedure",
-        "priority": 0,
-        "target_state": "abort"
        }
       ]
      },

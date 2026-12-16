@@ -88,6 +88,8 @@ class AgentRunContext:
     _context: RunContext | None
     _api_kwargs: dict[str, Any]
     envelope: ExecutableEnvelope
+    #: The registry the run's ``API`` resolves ``call`` targets in (the members of a swarm).
+    _targets: Any
 
     def _refuse_prompt_cache_with_injected_interface(self) -> None:
         """``AgentError`` when ``enable_prompt_cache`` meets an injected ``llm_interface``."""
@@ -145,6 +147,7 @@ class AgentRunContext:
             cancel=host.cancel if host is not None else CancelToken(),
             budget=host.budget if host is not None else None,
             tools=tools,
+            registry=self._targets,
             api_settings=settings or None,
         )
 

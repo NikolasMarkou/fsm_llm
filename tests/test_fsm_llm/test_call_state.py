@@ -181,7 +181,7 @@ class TestCallLoads:
         state = FSMDefinition(**_parent()).states["work"]
         assert state.kind == "call"
         assert kind_of(state) is get_kind("call")
-        assert KINDS[3].name == "call"
+        assert KINDS[2].name == "call"
 
     def test_choose_key_may_be_a_handler_only_key(self):
         """D-015 (3): the orchestrator's choice key is written by a handler."""
@@ -440,7 +440,7 @@ class TestCallStateRules:
             with subtests.test(
                 msg=str((lambda c: next(iter(c)))(conflict)), conflict=conflict
             ):
-                with pytest.raises(ValidationError, match="call state cannot also"):
+                with pytest.raises(ValidationError, match="state cannot also"):
                     FSMDefinition(**_parent(**conflict))
 
     def test_needs_transitions(self):

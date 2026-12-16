@@ -50,7 +50,7 @@ To see what happened inside a run, several files watch the run through `watch(ag
 - `test_adapt.py` - adapt agent, its FSM, JSON-envelope leak fix, assess/decompose fallback edges, `output_schema` and lifecycle handlers, `operator` as a run output, subtask execution.
 - `test_auto_memory.py` - `augment_task_with_memories`, `remember_interaction`, `auto_memory agent` recall and remember.
 - `test_auto_memory_coherence.py` - the `respond` action, recall score threshold, conclude prompt wording.
-- `test_cli_entrypoints.py` - `fsm-llm-meta` (`meta_cli.main_cli`) and `python -m fsm_llm.agents`.
+- `test_cli_entrypoints.py` - `fsm-llm-meta` (`fsm_llm.meta.cli.main_cli`) and `python -m fsm_llm.agents`.
 - `test_completion_guard.py` - `Agent._completion_is_real` and `_has_execution_evidence`.
 - `test_constants.py` - constants classes are strings, unique and format correctly.
 - `test_debate.py` - debate agent, its FSM, typed `consensus_reached`, limiter boundary, the base answer lookup.

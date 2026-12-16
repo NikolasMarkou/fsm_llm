@@ -314,3 +314,19 @@ async def api_eventlog_timeline(
         f"read event log {conversation_id}",
         "event log read timed out",
     )
+
+
+# --- REST API: the runs of the event log (read only) ---
+
+
+@app.get("/api/runs", dependencies=_GATED)
+async def api_runs() -> dict[str, Any]:
+    """The runs the event log holds: status, what each waits for, links, notice counts."""
+    log = get_manager().event_log
+    if log is None:
+        raise HTTPException(status_code=404, detail="no event log")
+    return await _bounded(
+        asyncio.to_thread(eventlog.runs, log),
+        "read the runs of the event log",
+        "event log read timed out",
+    )

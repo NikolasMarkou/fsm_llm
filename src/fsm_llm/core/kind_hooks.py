@@ -1,4 +1,4 @@
-"""The ``KindSpec`` hooks that read no registry: the defaults, the shared ``on_failure`` rule and a ``synthesize`` hook.
+"""The ``KindSpec`` hooks that read no registry: the defaults and the shared ``on_failure`` rule.
 
 A sibling leaf of ``kind_call`` and ``kind_llm``: it imports only the standard library,
 never ``fsm_llm``, never logs and never raises on a loaded state. Only ``state_kinds``
@@ -11,10 +11,9 @@ Interface contract (all private to ``state_kinds``; a state is read by ``getattr
 - ``_mentioned_keys(state)`` and ``_typed_keys(state)``: the default ``mentioned_keys`` and
   ``typed_keys`` (contract in ``state_kinds``).
 - ``_result_key_of(config_field)``: the hook reading ``<config_field>.result_key``.
-- ``_synthesize_raw_result_key(state, services)``: a ``synthesize`` hook that needs no
-  registry (the others stay in ``state_kinds``).
-- ``_on_failure_check(config_field)``: the ``check_state`` of ``synthesize``, ``call``,
-  ``parallel`` and ``wait``: ``on_failure`` must be a transition target.
+- ``_on_failure_check(config_field, *edges)``: the ``check_state`` of ``call``,
+  ``parallel`` and ``wait``: ``on_failure`` (or each set field named in *edges*, a wait's
+  ``on_timeout``) must be a transition target.
 """
 
 from __future__ import annotations
@@ -76,13 +75,6 @@ def _no_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
     return None
 
 
-def _synthesize_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
-    key: str = (
-        state["synthesize"].get("result_key") or services.default_synthesis_result_key
-    )
-    return key
-
-
 def _no_declared_tools(state: Any) -> tuple[str, ...]:
     return ()
 
@@ -103,18 +95,22 @@ def _no_state_problem(state: Any) -> str | None:
     return None
 
 
-def _on_failure_check(config_field: str) -> Callable[[Any], str | None]:
-    """The ``check_state`` of a result-key kind: its ``on_failure`` is one of the state's
-    transition targets (a terminal state has none). The message is wire text, one wording per
-    kind (``synthesize``, ``call``, ``parallel``, ``wait``)."""
+def _on_failure_check(config_field: str, *edges: str) -> Callable[[Any], str | None]:
+    """The ``check_state`` of a result-key kind: its ``on_failure`` (and each other field named
+    in *edges* that is set: a wait's ``on_timeout``) is one of the state's transition targets (a
+    terminal state has none). The message is wire text, one wording per kind (``synthesize``,
+    ``call``, ``parallel``, ``wait``)."""
+    fields = edges or ("on_failure",)
 
     def check(state: Any) -> str | None:
-        on_failure = getattr(state, config_field).on_failure
-        if on_failure not in {t.target_state for t in state.transitions or []}:
-            return (
-                f"{config_field} on_failure {on_failure!r} must be one of the state's "
-                "transition targets (a terminal state has none)"
-            )
+        targets = {t.target_state for t in state.transitions or []}
+        for field in fields:
+            target = getattr(getattr(state, config_field), field)
+            if target is not None and target not in targets:
+                return (
+                    f"{config_field} {field} {target!r} must be one of the state's "
+                    "transition targets (a terminal state has none)"
+                )
         return None
 
     return check

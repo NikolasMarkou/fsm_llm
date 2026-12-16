@@ -525,8 +525,8 @@ class TestTheMonitorRegistryRules:
     def test_source_of_names_the_file_and_is_none_for_a_registered_entry(
         self, tmp_path: Path
     ) -> None:
-        from fsm_llm.agents.meta_builders.executables import default_registry
         from fsm_llm.engine.executables.directory import load_directory_registry
+        from fsm_llm.meta.builders.executables import default_registry
 
         folder = tmp_path / "own"
         folder.mkdir()

@@ -27,6 +27,16 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from fsm_llm.agents.agent_context import TRANSIENT_KEYS
+from fsm_llm.agents.debate_position import POSITION_TOOL, applies_position_tool
+from fsm_llm.agents.pattern_primitives import (
+    CHECK_TOOL,
+    DELEGATE_TOOL,
+    NATIVE_FORCED_TOOL,
+    NATIVE_TURN_TOOL,
+    PLAN_TOOL,
+    applied_primitives,
+    step_primitives,
+)
 from fsm_llm.agents.run_guards import RUN_DEADLINE, RUN_SEED, RUN_TASK
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import AgentError, FSMDefinition
@@ -46,6 +56,11 @@ if TYPE_CHECKING:
 __all__ = ["frame_program", "refuse_unframeable"]
 
 _TASK = "task"
+#: The private steps whose body runs the agent's tools (or its workers) by itself. A role's
+#: ``tools`` and ``approval`` cannot see inside them, so the engine bounds the step instead.
+_DISPATCHING_STEPS = frozenset(
+    {CHECK_TOOL, DELEGATE_TOOL, NATIVE_FORCED_TOOL, NATIVE_TURN_TOOL, PLAN_TOOL}
+)
 #: The settings of an agent that live on its run's ``API``: a frame runs on the caller's.
 _API_SETTINGS = (
     "auto_summarize_after",
@@ -80,6 +95,21 @@ def frame_program(agent: Agent) -> _AgentProgram:
     """The ``FrameProgram`` of *agent* (``agent.as_executable`` and the built-in patterns that
     need nothing)."""
     return _AgentProgram(agent)
+
+
+def _private_steps(agent: Agent) -> dict[str, frozenset[str]]:
+    """The ``private_steps`` of a frame of *agent*: its own steps, each with the host tool names
+    it runs by itself."""
+    envelope = agent.envelope
+    held = agent.tools.list_tools() if agent.tools is not None else []
+    host = frozenset(tool.name for tool in held)
+    steps = {
+        name: host if name in _DISPATCHING_STEPS else frozenset()
+        for name in (*applied_primitives(envelope), *step_primitives(envelope))
+    }
+    if applies_position_tool(envelope):
+        steps[POSITION_TOOL] = frozenset()
+    return steps
 
 
 class _Prepared(NamedTuple):
@@ -163,6 +193,7 @@ class _AgentFrame:
         self.definition: FSMDefinition = plan.definition
         self.instance_identity = definition_digest(plan.definition)
         self.tools = plan.graph_kwargs.get("tools")
+        self.private_steps = _private_steps(attempt)
         self.approver = plan.graph_kwargs.get("approver")
         self.seed: Mapping[str, Any] = plan.seed
         self.max_steps: int | None = plan.ceiling

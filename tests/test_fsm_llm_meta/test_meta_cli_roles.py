@@ -17,9 +17,9 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import meta_cli
-from fsm_llm.agents.meta_builder import MetaBuilderAgent
 from fsm_llm.core.verify.roles import RoleFacts
+from fsm_llm.meta import cli as meta_cli
+from fsm_llm.meta.builder import MetaBuilderAgent
 from tests.test_fsm_llm_meta.conftest import ScriptedMetaLLM
 
 _MODEL = "test/model"
@@ -144,7 +144,7 @@ class TestFlags:
     def test_allow_roles_alone_is_no_host_catalog_so_a_connection_is_not_judged(self):
         """Step 39.9 (C-04): a hand-written FSM whose role names a connection is valid and
         saveable under the flag, as without it; a role file (a host catalog) still judges it."""
-        from fsm_llm.agents.meta_design import check_draft
+        from fsm_llm.meta.design import check_draft
 
         document = {
             "name": "Bot",
@@ -349,7 +349,7 @@ class TestChat:
 
     @pytest.fixture
     def sessions(self, monkeypatch):
-        from fsm_llm.agents.meta_design import DesignSession
+        from fsm_llm.meta.design import DesignSession
 
         seen: list[dict[str, Any]] = []
         llm = ScriptedMetaLLM()

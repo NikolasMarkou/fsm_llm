@@ -196,7 +196,6 @@ class TestSettersAtTheRealCallSites:
 
     def test_the_scope_wraps_the_model_call_it_names(self, subtests) -> None:
         for path, purpose, callee in [
-            ("synthesis/synthesizer.py", "COMPILE", "complete"),
             ("simulation/scenarios.py", "SIMULATE", "complete"),
             ("engine/turn/transitions.py", "TIE_BREAK", "classify"),
         ]:

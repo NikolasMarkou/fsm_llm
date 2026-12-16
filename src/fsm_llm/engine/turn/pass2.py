@@ -150,7 +150,7 @@ class Pass2Mixin(_PipelineSurface):
         # its request), so the consumer's own code never runs inside it.
         llm = self.llm_for(instance, current_state)
         async with AsyncExitStack() as opened:
-            with role_scope(current_state.role):
+            with role_scope(self.role_label(instance, current_state)):
                 call = await opened.enter_async_context(
                     allm_call(llm, "response_stream", request, stream=True)
                 )
@@ -160,7 +160,7 @@ class Pass2Mixin(_PipelineSurface):
                 ) as stream:
                     chunk_iter = stream.__aiter__()
                     while True:
-                        with role_scope(current_state.role):
+                        with role_scope(self.role_label(instance, current_state)):
                             try:
                                 chunk = await chunk_iter.__anext__()
                             except StopAsyncIteration:
@@ -238,7 +238,7 @@ class Pass2Mixin(_PipelineSurface):
         # The state's role model when it names one, else the conversation's interface itself
         # (plan 32019baf, step 10).
         llm = self.llm_for(instance, current_state)
-        with role_scope(current_state.role):
+        with role_scope(self.role_label(instance, current_state)):
             async with allm_call(llm, "greeting", request) as call:
                 response: ResponseGenerationResponse = await acall(
                     llm, "generate_response", request
@@ -305,7 +305,7 @@ class Pass2Mixin(_PipelineSurface):
         # The state's role model when it names one, else the conversation's interface itself
         # (plan 32019baf, step 10).
         llm = self.llm_for(instance, current_state)
-        with role_scope(current_state.role):
+        with role_scope(self.role_label(instance, current_state)):
             async with allm_call(llm, "response_generation", request) as call:
                 response: ResponseGenerationResponse = await acall(
                     llm, "generate_response", request

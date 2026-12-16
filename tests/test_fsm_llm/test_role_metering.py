@@ -1,12 +1,9 @@
 """Metering of role connections (plan 32019baf, step 13).
 
 A role that names a model is served by a connection of the host's ``RoleCatalog``: a second
-interface with its own meter. Three readers must see it and one must not:
+interface with its own meter. Two readers must see it and one must not:
 
 - ``RoleCatalog.usage()`` reports it (and ``built_interfaces()`` lists it, once per object);
-- the outage watch of ``settle`` (``runtime.usage.watch_provider_errors(..., more=)``) counts the
-  errors of the role interfaces beside the API's own, so a provider outage on a role connection
-  is an outage;
 - the usage fold of the event log (``usage_by_role``) groups a call by the ``role`` label of its
   ``llm/request`` (these rows fold hand-built events; the label of a real log is proven in
   ``test_event_log_role.py``);
@@ -28,7 +25,6 @@ from fsm_llm.runtime.usage import (
     usage_by_purpose,
     usage_by_role,
     usage_from_events,
-    watch_provider_errors,
 )
 from fsm_llm.testing import ScriptedLLM
 
@@ -171,129 +167,6 @@ class TestBuiltInterfaces:
 
     def test_an_empty_catalog_lists_nothing(self) -> None:
         assert RoleCatalog().built_interfaces() == ()
-
-
-class TestTheOutageWatchCoversRoleInterfaces:
-    def test_an_error_on_a_role_connection_is_counted(self) -> None:
-        base, role_llm = ScriptedLLM(), ScriptedLLM()
-        catalog = RoleCatalog({"w": role_llm})
-        read = watch_provider_errors(
-            base, None, "root", 0, more=catalog.built_interfaces
-        )
-        assert read() == 0
-        _fail(role_llm)
-        assert read() == 1
-        _fail(base)
-        assert read() == 2
-
-    def test_without_the_catalog_the_role_error_is_missed(self) -> None:
-        base, role_llm = ScriptedLLM(), ScriptedLLM()
-        read = watch_provider_errors(base, None, "root", 0)
-        _fail(role_llm)
-        assert read() == 0  # the documented limit the catalog argument removes
-
-    def test_errors_from_before_the_position_are_not_counted(self) -> None:
-        base, role_llm = ScriptedLLM(), ScriptedLLM()
-        _fail(role_llm)
-        _fail(role_llm)
-        catalog = RoleCatalog({"w": role_llm})
-        read = watch_provider_errors(
-            base, None, "root", 0, more=catalog.built_interfaces
-        )
-        assert read() == 0
-        _fail(role_llm)
-        assert read() == 1
-
-    def test_a_reset_of_a_role_meter_in_the_middle_loses_nothing(self) -> None:
-        base, role_llm = ScriptedLLM(), ScriptedLLM()
-        catalog = RoleCatalog({"w": role_llm})
-        read = watch_provider_errors(
-            base, None, "root", 0, more=catalog.built_interfaces
-        )
-        _fail(role_llm)
-        role_llm.reset_usage()
-        _fail(role_llm)
-        assert read() == 2
-
-    def test_one_object_under_two_names_or_also_the_base_counts_once(self) -> None:
-        base, role_llm = ScriptedLLM(), ScriptedLLM()
-        catalog = RoleCatalog({"a": role_llm, "b": role_llm, "c": base})
-        read = watch_provider_errors(
-            base, None, "root", 0, more=catalog.built_interfaces
-        )
-        _fail(role_llm)
-        _fail(base)
-        assert read() == 2
-
-    def test_a_connection_built_after_the_position_counts_from_zero(self) -> None:
-        base, made = ScriptedLLM(), []
-
-        def factory() -> ScriptedLLM:
-            made.append(ScriptedLLM())
-            return made[0]
-
-        catalog = RoleCatalog({"w": factory})
-        read = watch_provider_errors(
-            base, None, "root", 0, more=catalog.built_interfaces
-        )
-        assert read() == 0  # nothing built yet
-        catalog.interface("w")  # built by the first use inside the run
-        _fail(made[0])
-        assert read() == 1
-
-    def test_a_connection_with_its_own_usage_is_read_by_its_own_count(self) -> None:
-        base, duck = ScriptedLLM(), _Duck()
-        duck.errors = 4
-        read = watch_provider_errors(base, None, "root", 0, more=lambda: [duck])
-        assert read() == 0
-        duck.errors = 6
-        assert read() == 2
-
-    def test_a_connection_with_no_meter_adds_nothing_and_breaks_nothing(self) -> None:
-        base = ScriptedLLM()
-        read = watch_provider_errors(base, None, "root", 0, more=lambda: [object()])
-        _fail(base)
-        assert read() == 1
-
-    def test_a_role_meter_that_raises_at_read_time_adds_zero_and_the_rest_count(
-        self,
-    ) -> None:
-        """B-06: each meter is read on its own. Kills: one ``try`` around the sum (the own
-        interface's 3 errors read as 0 when a role connection's ``usage()`` failed)."""
-
-        class Flaky(_Duck):
-            broken = False
-
-            def usage(self) -> LLMUsage:
-                if self.broken:
-                    raise RuntimeError("meter unavailable")
-                return super().usage()
-
-        own, flaky, fine = _Duck(), Flaky(), _Duck()
-        read = watch_provider_errors(own, None, "root", 0, more=lambda: [flaky, fine])
-        own.errors, fine.errors = 3, 2
-        flaky.broken = True
-        assert read() == 5
-        flaky.broken = False
-        flaky.errors = 1
-        assert read() == 6  # it counts again once its meter can be read
-
-    def test_a_catalog_that_raises_adds_nothing(self) -> None:
-        base = ScriptedLLM()
-
-        def broken() -> list[object]:
-            raise RuntimeError("no")
-
-        read = watch_provider_errors(base, None, "root", 0, more=broken)
-        _fail(base)
-        assert read() == 1
-
-    def test_no_more_is_the_old_behaviour(self) -> None:
-        duck = _Duck()
-        read = watch_provider_errors(duck, None, "root", 0)
-        duck.errors = 3
-        assert read() == 3
-        assert watch_provider_errors(object(), None, "root", 0)() == 0
 
 
 def _fsm() -> dict[str, Any]:

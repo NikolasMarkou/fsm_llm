@@ -3,7 +3,7 @@
 The meta-builder judge and its repair loop, the library save and the monitor validate route
 need the same answer to "is this FSM sound". It composes the loader (``FSMDefinition``),
 ``FSMValidator``, the data-flow and liveness analyses of ``flow``, the model-free rules of
-this module and the role rules of ``roles``. These checks stay outside
+this module, the role rules of ``roles`` and the team rules of ``team``. These checks stay outside
 ``FSMValidator.validate()``, which is never stricter than the loader. ``check_executable``
 gives an executable document the same report shape.
 """
@@ -46,6 +46,9 @@ _FLOW_ERRORS = frozenset(
         "permanent-tie",
     }
 )
+# The errors a hand-written FSM is stored with: the flow defects and the one team error, which
+# the loader accepts.
+_CHECK_ONLY_ERRORS = _FLOW_ERRORS | {"team-unknown-member"}
 # A warning that is shown and never asked of the model again (a long path is a design note;
 # a required key that no edge gates on is not a defect: the engine extracts the keys of the
 # outgoing edges, and a model keeps its design, so a round on it is spent for nothing; a
@@ -65,7 +68,7 @@ _REPAIR_PART_CHARS = 300
 # The longest repair line ``repair_text`` can write: the code and the state (each kept to the
 # default 300 of ``safe_text``), the message and the fix (``_REPAIR_PART_CHARS`` each) and the
 # 8 characters of ``" [", "]: ", " (", ")"``. A reader that sanitises a line again
-# (``meta_prompts.repair_message``) caps it at this, so it cannot cut what ``repair_text`` kept.
+# (``meta.prompts.repair_message``) caps it at this, so it cannot cut what ``repair_text`` kept.
 REPAIR_LINE_CHARS = 2 * SAFE_TEXT_CHARS + 2 * _REPAIR_PART_CHARS + 8
 # What a repair line adds for a core message that names the defect and not the fix.
 _FIXES = (
@@ -136,7 +139,7 @@ class CheckReport:
         return [
             f.message
             for f in self.findings
-            if f.severity == "error" and f.code not in _FLOW_ERRORS
+            if f.severity == "error" and f.code not in _CHECK_ONLY_ERRORS
         ]
 
     @property
@@ -183,7 +186,7 @@ class CheckReport:
                 *(
                     f.message
                     for f in extra
-                    if f.severity == "warning" or f.code in _FLOW_ERRORS
+                    if f.severity == "warning" or f.code in _CHECK_ONLY_ERRORS
                 ),
             ],
             "info": list(self.info),
@@ -534,6 +537,8 @@ def check_fsm(
         - ``redundant-gate``: an edge with a condition and another to the SAME target with
           none, nothing able to win between them.
         - ``unused-role``: a ``roles`` entry no state names.
+        - the team rules of ``team.py``: ``team-unknown-member`` (an error that is no load
+          error), ``wait-unsent-notice`` and ``spawn-unjoined``.
 
         A bare existence gate (keys, no ``logic``) counts as a gate.
 
@@ -555,6 +560,7 @@ def check_fsm(
     """
     # lazy: `roles.py` takes `CheckFinding` from this module, so the import cannot sit at the top
     from .roles import catalog_findings, read_facts, unused_role_findings
+    from .team import team_findings
 
     facts = read_facts(catalog) if catalog is not None else None
 
@@ -609,6 +615,7 @@ def check_fsm(
         extra += _narration(definition)
         extra += _redundant_gates(definition)
         extra += unused_role_findings(definition)
+        extra += team_findings(definition)
         if facts is not None:
             extra += catalog_findings(definition, facts)
     hollow = {f.state for f in extra if f.code == "hollow-state"}
@@ -633,19 +640,24 @@ def check_fsm(
 _TAG_LINE = re.compile(r"\[(\w+)\] (.*)", re.DOTALL)
 
 
-def _catalog_body_findings(
-    envelope: Any, facts: Any, rules: Callable[[Any, Any], list[CheckFinding]]
-) -> list[CheckFinding]:
-    """The catalog rules over the FSM body of a loaded envelope: ``[]`` for a body
-    that is not a mapping and a body (a pattern template) that does not load as an FSM."""
+def _body_findings(envelope: Any, facts: Any) -> list[CheckFinding]:
+    """The team rules and, given ``facts``, the catalog rules over the FSM body of a loaded
+    envelope: ``[]`` for a body that is not a mapping and a body (a pattern template) that
+    does not load as an FSM."""
+    from .roles import catalog_findings
+    from .team import team_findings
+
     body = getattr(getattr(envelope, "body", None), "fsm", None)
-    if not isinstance(body, dict) or not body.get("roles"):
+    if not isinstance(body, dict):
         return []
     try:
         definition = FSMDefinition(**body)
     except Exception:  # a template with holes or variables: nothing to judge
         return []
-    return rules(definition, facts)
+    found = team_findings(definition)
+    if facts is not None:
+        found += catalog_findings(definition, facts)
+    return found
 
 
 # DECISION plan-2026-11-28T175224-276ef57a/D-037
@@ -666,17 +678,17 @@ def check_executable(
     ``allow``, ``bases``, ``resolver`` and ``origin`` are its arguments (``origin="model"`` applies
     V7; a preset needs ``bases``). One finding per verdict line: ``code`` is the load
     step (``schema``, ``body``, ``variables``, ``inputs``, ``contract``, ``names``, ``model``),
-    ``state`` is ``""``; ``repair_text`` is the text ``check_fsm`` gives. ``catalog`` is the
-    one of ``check_fsm`` (``None`` changes nothing): given one, an envelope whose FSM body loads
-    and declares ``roles`` also gets the role catalog rules of ``roles.py`` over that body, each
-    finding with its own code (``role-...``) and ``state``. The ``unused-role`` rule is not run
-    here, as no other rule of ``check_fsm`` is. A pattern body that is a template (it does not
+    ``state`` is ``""``; ``repair_text`` is the text ``check_fsm`` gives. An envelope whose FSM
+    body loads also gets the team rules of ``team.py`` over that body, and, given a
+    ``catalog`` (the one of ``check_fsm``), the role catalog rules of ``roles.py``, each finding
+    with its own code and ``state``. The ``unused-role`` rule is not run here, as no other rule
+    of ``check_fsm`` is. A pattern body that is a template (it does not
     load as an FSM) has no roles to judge. Never raises for a bad document, but a
     MALFORMED ``catalog`` (a host bug) raises ``ValueError`` first; lazy: the load sequence is
     imported inside the call.
     """
     from .executable import load_executable
-    from .roles import catalog_findings, read_facts
+    from .roles import read_facts
 
     facts = read_facts(catalog) if catalog is not None else None
     envelope, result = load_executable(
@@ -694,6 +706,6 @@ def check_executable(
                     tag[2] if tag else line,
                 )
             )
-    if facts is not None and envelope is not None and not result.errors:
-        found += _catalog_body_findings(envelope, facts, catalog_findings)
+    if envelope is not None and not result.errors:
+        found += _body_findings(envelope, facts)
     return CheckReport(result.fsm_name, tuple(found), tuple(result.info))

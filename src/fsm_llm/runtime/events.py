@@ -81,7 +81,7 @@ class EventType(str, Enum):
     RUN_END = "run/end"
     # The notice pair (plan 9ee64bbc step 10, D-032; ``NON_MOVING_TYPES`` of the stack fold):
     # ``notice/send`` (frame 0, a checkpoint written before the notice can be taken) carries
-    # ``notice``, ``source`` (``user``: the host that called ``API.notify``), ``payload_chars``
+    # ``notice``, ``source`` (the ``source`` the host gave ``API.notify``, ``user`` by default), ``payload_chars``
     # and, at level ``values`` only, ``payload_ref`` (the payload and the correlation as one
     # blob); ``notice/deliver`` (at the frame of the wait that took it, after its final record)
     # carries ``notice``, ``send_seq`` and ``state``. A send no deliver names is UNDELIVERED and

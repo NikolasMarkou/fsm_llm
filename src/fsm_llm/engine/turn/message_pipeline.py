@@ -39,16 +39,17 @@ from fsm_llm.core.state_kinds import StateKindName, kind_of
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds import ExecutorsArg, check_executors
-from fsm_llm.engine.kinds.frames import OpenFrame
+from fsm_llm.engine.kinds.frames import OpenFrame, admitted
 from fsm_llm.engine.kinds.primitives import (
     ToolSource,
     check_tools,
     frame_targets,
+    narrow_scope,
     targets_with_tools,
     tools_for,
 )
-from fsm_llm.engine.kinds.targets import TargetResolver, check_targets
-from fsm_llm.engine.roles import RoleCatalog, check_roles
+from fsm_llm.engine.kinds.targets import EvalScope, TargetResolver, check_targets
+from fsm_llm.engine.roles import AmbientRole, RoleCatalog, check_roles
 from fsm_llm.handlers import HandlerSystem, HandlerTiming
 from fsm_llm.llm import LLMInterface
 from fsm_llm.logging import logger
@@ -122,14 +123,53 @@ class MessagePipeline(
         # The program frames by conversation id (plan 2026-12-14-2a69a4ad): the ONE table of
         # what a frame carries. `FSMManager` drops an entry with its conversation.
         self.frames: dict[str, OpenFrame] = {}
+        # The ambient role of a frame pushed by a `call` state that wears a role, by conversation
+        # id (the one table, like `frames`; `FSMManager` drops an entry with its conversation).
+        # Empty for every definition with no role on a call: the hot paths test it first.
+        self.ambient: dict[str, AmbientRole] = {}
+        # The bound of a frame that runs an evaluated graph value or was pushed from inside one,
+        # by conversation id (the one table, dropped with its conversation like `ambient`).
+        self.eval_scopes: dict[str, EvalScope] = {}
 
     def scope_for(self, conversation_id: str) -> tuple[Any, ToolSource | None]:
         """The resolver and the tool source of the states of *conversation_id*: a program
-        frame's own tools and no other target, else the pipeline's."""
+        frame's own tools and no other target, else the pipeline's; narrowed to the tool names of
+        the ambient role of the frame when it names some, and to the allow-list (tools AND
+        executables) of the evaluated graph the frame runs under (never widened). Both bound the
+        HOST tools: a program's own step stays when every host tool it runs is allowed."""
         frame = self.frames.get(conversation_id)
         if frame is None:
-            return self.target_resolver, self.tools
-        return frame_targets(frame.tools), frame.tools
+            scope = self.target_resolver, self.tools
+        else:
+            scope = frame_targets(frame.tools), frame.tools
+        ambient = self.ambient.get(conversation_id) if self.ambient else None
+        if ambient is not None and ambient.tools is not None:
+            scope = narrow_scope(*scope, admitted(frame, ambient.tools))
+        bound = self.eval_scopes.get(conversation_id) if self.eval_scopes else None
+        if bound is not None:
+            scope = narrow_scope(*scope, admitted(frame, bound.allow), frames=True)
+        return scope
+
+    def ambient_of(self, instance: FSMInstance) -> AmbientRole | None:
+        """The ambient role of the frame *instance* runs in, or ``None`` (a root, a frame of a
+        call that wears no role, every definition with no role: one empty-dict test)."""
+        if not self.ambient:
+            return None
+        frame_id = instance.context.data.get("_conversation_id")
+        return self.ambient.get(frame_id) if isinstance(frame_id, str) else None
+
+    def role_label(self, instance: FSMInstance, state: State) -> str | None:
+        """The role NAME that labels the model calls of *state*: its own role, else the name of
+        the ambient role of its frame (a label and a record, never an input of a decision)."""
+        if state.role is not None:
+            return state.role
+        ambient = self.ambient_of(instance)
+        if ambient is None or kind_of(state).name not in (
+            StateKindName.CONVERSATION.value,
+            StateKindName.LLM.value,
+        ):
+            return None
+        return ambient.name
 
     def get_state(
         self, instance: FSMInstance, conversation_id: str | None = None
@@ -166,24 +206,37 @@ class MessagePipeline(
         if it does, ``FSMError`` names the state and the role and nothing falls back silently.
         """
         name = state.role
-        if name is None:
+        ambient = self.ambient_of(instance)
+        if name is None and ambient is None:
             return None
         # DECISION plan-2026-12-04T145454-32019baf/D-030
         # only a `conversation` state wears a role in the pipeline (finding B-02).
-        # A `call` state's role was served by the delegated run (Tier B, removed); applying its persona or
-        # model to the reply the call state speaks itself would put the role on the parent's own reply
-        # as well. Do NOT widen this test to `call`.
+        # A `call` state's role is the ambient role of the frame it pushes (below), never the
+        # reply the call state speaks itself: applying its persona or model to that reply would
+        # put the role on the parent's own reply as well. Do NOT widen this test to `call`.
         if kind_of(state).name != StateKindName.CONVERSATION.value:
             # a `call` state's role is never the reply it speaks itself: that reply stays on the conversation's interface, with no role text
             return None
-        role = self.fsm_resolver(instance.fsm_id).roles.get(name)
-        if role is None:
-            raise FSMError(
-                f"state '{state.id}' names role '{name}', which the roles table of FSM "
-                f"'{instance.fsm_id}' does not hold",
-                {"state_id": state.id, "role": name},
-            )
-        return role
+        own: Role | None = None
+        if name is not None:
+            own = self.fsm_resolver(instance.fsm_id).roles.get(name)
+            if own is None:
+                raise FSMError(
+                    f"state '{state.id}' names role '{name}', which the roles table of FSM "
+                    f"'{instance.fsm_id}' does not hold",
+                    {"state_id": state.id, "role": name},
+                )
+        # DECISION plan-2026-12-16T004830-b437dce8/D-028
+        # A frame pushed by a `call` state that wears a role carries that role as its AMBIENT role:
+        # a conversation state with no role of its own speaks with it, one with a role of its own
+        # keeps its own persona, instructions and connection (field by field, own first) and takes
+        # only what it leaves unset. The table read for `own` stays the frame's OWN definition: a
+        # child never reads its parent's roles table. Do NOT return the ambient role for a state
+        # of another kind and do NOT build it here from a record: it was derived from the
+        # parent's call state when the frame was pushed or restored (`engine/api/role_frames.py`).
+        if ambient is None:
+            return own
+        return ambient.overlay(own)
 
     def llm_for(self, instance: FSMInstance, state: State) -> LLMInterface:
         """The interface that serves the EXTRACTION and REPLY calls of *state* (field and bulk
@@ -206,15 +259,54 @@ class MessagePipeline(
         # unless a classification entry names its own model. Do NOT route `Classifier` through
         # `llm_for`, and do NOT wrap `self.llm_interface` here: a role-free state gets the same object.
         role = self.role_for(instance, state)
-        if role is None or role.model is None:
-            return self.llm_interface
-        if self.role_catalog is None:
+        model = None if role is None else role.model
+        if role is None and kind_of(state).name == StateKindName.LLM.value:
+            # an llm state wears no role; the ambient role of its frame gives the connection
+            ambient = self.ambient_of(instance)
+            model = None if ambient is None else ambient.model
+        if model is None:
+            return self.frame_interface(instance)
+        catalog = self._catalog_for(instance, state, model)
+        if catalog is None:
             raise FSMError(
-                f"state '{state.id}' wears role '{state.role}', which names the connection "
-                f"'{role.model}', and this pipeline has no role catalog",
-                {"state_id": state.id, "role": state.role, "connection": role.model},
+                f"state '{state.id}' wears role '{self.role_label(instance, state)}', which "
+                f"names the connection '{model}', and this pipeline has no role catalog",
+                {
+                    "state_id": state.id,
+                    "role": self.role_label(instance, state),
+                    "connection": model,
+                },
             )
-        return self.role_catalog.interface(role.model)
+        return catalog.interface(model)
+
+    def _catalog_for(
+        self, instance: FSMInstance, state: State, model: str
+    ) -> RoleCatalog | None:
+        """The catalog that serves the connection *model* for *state*: the pipeline's own, except
+        for a connection that came from an ambient role that brings its catalog (a spawned run
+        wears a role of its spawner). A connection the state's own role names stays the pipeline's."""
+        ambient = self.ambient_of(instance)
+        if ambient is None or ambient.catalog is None or ambient.model != model:
+            return self.role_catalog
+        name = state.role
+        if name is not None:
+            own = self.fsm_resolver(instance.fsm_id).roles.get(name)
+            if own is not None and own.model is not None:
+                return self.role_catalog
+        catalog: RoleCatalog = ambient.catalog
+        return catalog
+
+    def frame_interface(self, instance: FSMInstance) -> LLMInterface:
+        """The interface of the program frame *instance* runs in when its program brings one
+        (``OpenFrame.llm_interface``), else ``self.llm_interface`` itself."""
+        frames = getattr(
+            self, "frames", None
+        )  # a pipeline a test built with no __init__
+        if not frames:
+            return self.llm_interface
+        frame = frames.get(instance.context.data.get("_conversation_id") or "")
+        own: LLMInterface | None = getattr(frame, "llm_interface", None)
+        return self.llm_interface if own is None else own
 
     # ----------------------------------------------------------
     # Handler execution bridge

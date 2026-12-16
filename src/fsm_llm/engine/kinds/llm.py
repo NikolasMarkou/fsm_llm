@@ -7,6 +7,7 @@ Interface contract: ``StateExecutor`` (the package docstring of ``fsm_llm.engine
 from __future__ import annotations
 
 import copy
+from contextlib import nullcontext
 from typing import Any
 
 from pydantic import ValidationError
@@ -27,6 +28,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.definitions.results import form_record
 from fsm_llm.llm import LLMInterface, check_tool_transcript
+from fsm_llm.llm.purpose import purpose_scope, role_scope
 from fsm_llm.logging import logger
 from fsm_llm.runtime import allm_call
 
@@ -66,15 +68,19 @@ class LLMExecutor(AsyncExtractExecutor):
                 f"LLMExecutor.extract needs a state with an llm "
                 f"config; state '{state.id}' has none"
             )
-        response: DataExtractionResponse = await acall(
-            self,
-            "turn",
-            # Not `llm_for`: an llm state takes no role (the loader refuses it).
-            pipeline.llm_interface,
-            instance,
-            state.llm,
-            conversation_id,
-        )
+        # An llm state wears no role of its own (the loader refuses it), but the frame it runs
+        # in may carry an AMBIENT role (a `call` that wears one): then `llm_for` gives the role's
+        # connection and the label names the role. With none it is `pipeline.llm_interface`
+        # itself and no label, so a definition with no role sends the same bytes.
+        with role_scope(pipeline.role_label(instance, state)):
+            response: DataExtractionResponse = await acall(
+                self,
+                "turn",
+                pipeline.llm_for(instance, state),
+                instance,
+                state.llm,
+                conversation_id,
+            )
         instance.last_extraction_response = response
         return response
 
@@ -179,6 +185,7 @@ class LLMExecutor(AsyncExtractExecutor):
                 tools=config.tools,
                 tool_choice=tool_choice,
                 response_format=response_format,
+                max_tokens=config.max_tokens,
             )
         except ValidationError as e:
             raise LLMResponseError(
@@ -186,9 +193,15 @@ class LLMExecutor(AsyncExtractExecutor):
                 f"first: {e.errors()[0]['msg']}"
             ) from e
         try:
-            async with allm_call(llm_interface, "completion", request) as call:
-                reply = await acall(llm_interface, "complete", request)
-                await call.aresponse(reply)
+            # the label is a ContextVar the log reads, never a request field (D-011 of 3f4530d3)
+            with (
+                nullcontext()
+                if config.purpose is None
+                else purpose_scope(config.purpose)
+            ):
+                async with allm_call(llm_interface, "completion", request) as call:
+                    reply = await acall(llm_interface, "complete", request)
+                    await call.aresponse(reply)
         except NotImplementedError as e:
             raise LLMResponseError(
                 f"{type(llm_interface).__name__} does not implement "

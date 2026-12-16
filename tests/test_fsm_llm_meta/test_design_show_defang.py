@@ -1,6 +1,6 @@
 """``show_draft`` of an FSM defangs the document before it draws it (plan 030aea07, step 14).
 
-The module contract of ``meta_design.show`` says every name and text of the document is control-stripped
+The module contract of ``meta.design.show`` says every name and text of the document is control-stripped
 and defanged before it is echoed. The first version defanged the workflow and agent drawings and only
 control-stripped the FSM diagram, so a purpose or a description of a saved FSM reached a reply with its
 angle brackets (found by a monitor route row, ``test_builder_design.py``). The rows hold: no
@@ -14,7 +14,7 @@ import copy
 import json
 from pathlib import Path
 
-from fsm_llm.agents.meta_design import show_draft
+from fsm_llm.meta.design import show_draft
 
 DESIGN = Path(__file__).resolve().parents[1] / "fixtures" / "design"
 

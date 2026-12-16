@@ -163,9 +163,8 @@ def _require_state_executors(
     state whose kind has ``KindSpec.requires_executor`` set, asks ``executor_for``, the one
     lookup rule, which raises ``MissingExecutorError`` naming the state id, the kind and the
     remedy when neither the map nor the module table holds an executor of the kind. Returns
-    ``None`` otherwise; ``synthesize`` and ``wait`` are the built-in kinds that set the flag, so
-    an ``API`` with no executor of such a kind refuses a definition holding a state of it (a bare
-    ``API`` always refuses a synthesize state: the module table holds no executor of it).
+    ``None`` otherwise; an ``API`` with no executor of a kind that sets the flag refuses a
+    definition holding a state of it.
     Checked once per definition (construction, push, the frames of fork and resume) beside
     ``_require_classifier_interface``, instead of failing at the first turn; a bare
     ``FSMManager`` has no such site and fails at its first Pass 1 through ``executor_for``.
@@ -256,11 +255,13 @@ def _require_role_catalog(fsm_def: FSMDefinition, roles: RoleCatalog | None) -> 
 def _require_role_targets(
     fsm_def: FSMDefinition, targets: TargetResolver | None
 ) -> None:
-    """Refuse a role on a ``call`` state one of whose declared targets resolves to anything.
+    """Refuse a role on a ``call`` state one of whose declared targets resolves as a ``pattern``.
 
-    No call target serves a role, so a frame and a pattern target under a role are
-    all refused (``missing="role_target"``). A target that resolves to nothing is not judged (the
-    call ends ``failed/unknown_target`` at run time).
+    A FRAME target serves a role as the ambient role of the pushed frame (``role_frames.py``) or,
+    for a ``spawn``, of the spawned run (the ``Runner`` derives it), so neither is refused. A
+    code-backed ``pattern`` has nothing to carry one (``missing="role_target"``).
+    A target that resolves to nothing is not judged (the call ends ``failed/unknown_target`` at
+    run time) and a tool target under a role ends ``failed/push_failed`` in Pass 1.
     """
     if targets is None:
         return  # `_require_target_resolver` refuses the call state first
@@ -276,18 +277,18 @@ def _require_role_targets(
         for target in declared:
             if target is None:
                 continue
-            resolves_as = None
-            if targets.resolve_target(target) is not None:
-                resolves_as = "frame"
-            else:
-                resolves_as = non_frame_kind(targets, target)
+            resolves_as = (
+                None
+                if targets.resolve_target(target) is not None
+                else non_frame_kind(targets, target)
+            )
             if resolves_as is not None:
                 raise _role_refusal(
                     fsm_def,
                     state.role,
                     f"State '{state.id}' wears role '{state.role}' and calls target "
-                    f"'{target}', which resolves as a {resolves_as}: no call target serves a "
-                    "role (delegated mode was removed and role frames do not exist yet)",
+                    f"'{target}', which resolves as a {resolves_as}: only a frame "
+                    "carries a role (a code-backed target has none)",
                     {
                         "missing": "role_target",
                         "name": target,
@@ -311,8 +312,7 @@ def _require_roles(
     ``core.verify.roles.catalog_findings`` over ``roles.facts()``, the SAME rules ``check_fsm``
     reports, first in table order (``connection``, ``tool``, ``approval``, ``approval_for_tool``);
     (4) a state of a kind that resolves a target, wearing a role, one of whose declared
-    targets resolves as a frame or a ``pattern`` (``missing="role_target"``): no
-    call target serves a role. A persona-only role needs no catalog. A target that resolves
+    targets resolves as a ``pattern`` (``missing="role_target"``): only a frame carries a role. A persona-only role needs no catalog. A target that resolves
     to nothing is not judged (the call ends ``failed/unknown_target`` at run time). Called
     beside ``_require_target_resolver`` at its four sites (construction, ``push_fsm``, the frames
     of ``fork`` and ``resume``) and after it, so a call state with no resolver is refused as

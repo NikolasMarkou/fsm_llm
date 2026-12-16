@@ -26,6 +26,19 @@ implementation outside tests, ``fsm_llm.agents.frames``):
   frame (``engine/api/frames.py``); every conversation id it is given means the frame.
 - ``FrameResult``: ``status``, ``reason``, ``answer`` and ``outputs`` (what the call's
   ``returns`` read; ``answer`` is one of them).
+- ``OpenFrame.llm_interface`` (optional): the interface the frame's conversation and llm
+  states speak on; a run without the attribute, or with ``None``, speaks on the root ``API``'s.
+- ``OpenFrame.private_steps`` (optional): the names of ``tools`` that are the program's own
+  steps and not tools of the host, each mapped to the host tool names that step runs by itself
+  (empty: it runs none). A name the mapping lacks is a host tool. Read through
+  ``private_steps_of``; ``admitted(frame, allow)`` is an allow-list of host tool names plus the
+  steps of *frame* that run nothing outside it (a role or an evaluated graph bounds host tools,
+  never a step that reaches none).
+- ``PushPlan``: what ``settle`` pushes for any frame: the definition, ONLY the inputs the child
+  may see, the frame budget (``None`` for none), ``outputs`` (the child keys that carry its
+  declared outputs) and ``declared_inputs`` (the names it declares to take). The child is handed
+  no output that is not also a declared input (``call_inputs.filter_caller_inputs``). ``frame``
+  is one run of a program target: its tools and seed go with the push.
 """
 
 from __future__ import annotations
@@ -47,6 +60,9 @@ __all__ = [
     "FrameResult",
     "FrameView",
     "OpenFrame",
+    "PushPlan",
+    "admitted",
+    "private_steps_of",
 ]
 
 #: The output of a program frame that holds its answer.
@@ -135,3 +151,28 @@ class FrameProgram(Protocol):
     def build(
         self, inputs: Mapping[str, Any], *, llm_interface: Any, approver: Any
     ) -> OpenFrame: ...
+
+
+def private_steps_of(frame: object) -> Mapping[str, frozenset[str]]:
+    """The program's own steps of *frame* (see the module docstring); empty for no frame."""
+    steps = getattr(frame, "private_steps", None)
+    return steps if isinstance(steps, Mapping) else {}
+
+
+def admitted(frame: object, allow: frozenset[str]) -> frozenset[str]:
+    """*allow* plus the program's own steps of *frame* that run no host tool outside *allow*."""
+    steps = private_steps_of(frame)
+    return allow | {name for name, runs in steps.items() if runs <= allow}
+
+
+@dataclass(frozen=True)
+class PushPlan:
+    """What settle pushes: the definition, the child's only keys, the budget."""
+
+    definition: FSMDefinition
+    inputs: Mapping[str, Any]
+    max_steps: int | None = None
+    max_seconds: float | None = None
+    outputs: tuple[str, ...] = ()
+    declared_inputs: tuple[str, ...] = ()
+    frame: OpenFrame | None = None

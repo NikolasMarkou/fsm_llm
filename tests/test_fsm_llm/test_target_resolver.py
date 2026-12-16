@@ -213,7 +213,6 @@ class TestAnApiNeedsAResolverForACallState:
     def test_the_flag_is_data_on_the_call_spec_only(self):
         assert [s.name for s in KINDS if s.requires_targets] == ["call"]
         assert get_kind("call").requires_targets is True
-        assert get_kind("synthesize").requires_targets is False
 
     def test_construction_without_a_resolver_names_state_kind_and_resolver(self):
         with pytest.raises(MissingExecutorError) as refused:
@@ -298,13 +297,17 @@ class TestTheRunContextCarriesTheResolver:
         names = [f.name for f in dataclasses.fields(RunContext)]
         # `budget` (the run ledger, plan 7efd5cb4 D-004) and `instructions` (the role text of a
         # delegated call, plan 32019baf step 15) and `tools` (the tool source, plan 31d45e86
-        # step 6) and `api_settings` (plan f2de25c6 step 1.1) are the fields added after it
-        assert names[-5:] == [
+        # step 6) and `api_settings` (plan f2de25c6 step 1.1) and the tree fields `depth`,
+        # `memory` and `runner` (plan b437dce8 step 5) are the fields added after it
+        assert names[-8:] == [
             "registry",
             "budget",
             "instructions",
             "tools",
             "api_settings",
+            "depth",
+            "memory",
+            "runner",
         ]
         assert RunContext().registry is None
 

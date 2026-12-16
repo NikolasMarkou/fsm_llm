@@ -111,7 +111,7 @@ class TestCorpusCoverage:
             for record in _BASELINE["cases"].values()
             for kind in record.get("state_kinds", {}).values()
         }
-        assert kinds == {"llm", "synthesize"}
+        assert kinds == {"llm"}  # a synthesize state is loaded as call states
         refused = [r for r in _BASELINE["cases"].values() if r["loads"] is False]
         assert len(refused) >= 10
         assert all(r["load_errors"] for r in refused)

@@ -27,17 +27,13 @@ from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.exceptions import AgentTimeoutError
-from fsm_llm.agents.run_guards import (
-    RUN_DEADLINE,
-    RUN_SEED,
-    ending_error_of,
-    stopped_result,
-)
-from fsm_llm.core.results import RunResult
+from fsm_llm.agents.run_guards import RUN_DEADLINE, RUN_SEED, stopped_result
 from fsm_llm.logging import logger
 from fsm_llm.tools.timeouts import call_abandoned
 
 if TYPE_CHECKING:
+    from fsm_llm.core.results import RunResult
+
     from .agent import Agent
     from .run_guards import RunEndingErrorHolder
 
@@ -79,11 +75,7 @@ def adapt_subtasks(
         try:
             sub = run_subtask(text, depth)
             entry.update(answer=sub.answer or "", success=sub.success)
-            if (
-                isinstance(sub, RunResult)
-                and (stop := ending_error_of(sub)) is not None
-                and holder.capture(stop)
-            ):
+            if holder.capture_stop_of(sub):
                 # an ``Agent`` sub-run ends as a value; the parent keeps the rule of the class: the stop
                 # goes into the holder and no further subtask starts (D-024)
                 results.append(entry)

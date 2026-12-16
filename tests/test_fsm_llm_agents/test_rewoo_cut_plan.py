@@ -22,7 +22,7 @@ from tests.agent_reads import fsm_for_run
 
 CUT_ANSWER = (
     "The plan was cut off at max_tokens before it was complete, so no tool ran. "
-    "Raise AgentConfig.max_tokens (or LLM_MAX_TOKENS) or give the agent a smaller task."
+    "Raise the max_tokens setting of the agent (or LLM_MAX_TOKENS) or give the agent a smaller task."
 )
 
 

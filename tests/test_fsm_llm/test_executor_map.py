@@ -40,6 +40,7 @@ from fsm_llm.engine.turn.message_pipeline import MessagePipeline
 from fsm_llm.testing import MockLLM2Interface
 from tests.test_fsm_llm.support import executor_table_copy as copy_of_table
 from tests.test_fsm_llm.support import executor_table_snapshot as snapshot
+from tests.test_fsm_llm.support import executor_table_without
 
 _KIND = "reply_marker"
 
@@ -402,30 +403,37 @@ class _RecordingConversation(ex.ConversationExecutor):
         return super().extract(pipeline, instance, user_message, conversation_id, state)
 
 
-def _synthesize_state() -> State:
+def _flagged_state() -> State:
     return State(
         id="solve",
         description="d",
         purpose="p",
-        synthesize={"goal": "g", "return_keys": ["k"], "on_failure": "t"},
+        wait={"notice": "go_on", "on_failure": "t"},
         transitions=[{"target_state": "t", "description": "go"}],
     )
+
+
+def _without_the_wait_executor(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ex, "_EXECUTORS", executor_table_without("wait"))
 
 
 class TestPassiveKindsRunAsTheInstancesConversation:
     """Review gate 1, concern 11: a kind with no executor of its own and no
     ``requires_executor`` flag (a runtime kind nobody registered) runs as
     ``conversation``, so an ``executors={"conversation": X}`` override reaches it too.
-    ``synthesize`` is no passive kind since plan baa37f40 D-041: it needs an executor of its
+    ``wait`` is no passive kind (plan 9ee64bbc D-027): it needs an executor of its
     own name and the conversation entry never stands in for it. Resolution order: the
     per-instance map for the kind, the module table for the kind, the per-instance
     ``conversation`` entry, the module ``conversation`` entry (a flagged kind stops after
     the first two)."""
 
-    def test_a_synthesize_state_is_not_covered_by_the_conversation_entry(self):
+    def test_a_flagged_state_is_not_covered_by_the_conversation_entry(
+        self, monkeypatch
+    ):
+        _without_the_wait_executor(monkeypatch)
         with pytest.raises(MissingExecutorError):
             ex.executor_for(
-                _synthesize_state(), {"conversation": ex.ConversationExecutor()}
+                _flagged_state(), {"conversation": ex.ConversationExecutor()}
             )
 
     def test_an_unregistered_runtime_kind_follows_it_too(self, marker_kind):
@@ -439,8 +447,10 @@ class TestPassiveKindsRunAsTheInstancesConversation:
     ):
         module_conversation = ex._EXECUTORS.resolve("conversation")
         assert ex.executor_for(_definition().states["marker"]) is module_conversation
-        with pytest.raises(MissingExecutorError):
-            ex.executor_for(_synthesize_state())
+        with pytest.MonkeyPatch.context() as patch:
+            _without_the_wait_executor(patch)
+            with pytest.raises(MissingExecutorError):
+                ex.executor_for(_flagged_state())
 
     def test_a_map_without_conversation_does_not_hide_the_module_entry(
         self, marker_kind
@@ -452,28 +462,27 @@ class TestPassiveKindsRunAsTheInstancesConversation:
 
     def test_the_per_api_entry_of_the_kind_itself_still_wins(self):
         own, conversation = ex.ConversationExecutor(), ex.ConversationExecutor()
-        mapping = {"synthesize": own, "conversation": conversation}
-        assert ex.executor_for(_synthesize_state(), mapping) is own
+        mapping = {"wait": own, "conversation": conversation}
+        assert ex.executor_for(_flagged_state(), mapping) is own
 
     def test_a_module_executor_of_the_kind_beats_the_per_api_conversation_entry(
         self, monkeypatch
     ):
-        monkeypatch.setattr(ex, "_EXECUTORS", copy_of_table())
+        _without_the_wait_executor(monkeypatch)
         registered = ex.ConversationExecutor()
-        ex.register_executor("synthesize", registered)
+        ex.register_executor("wait", registered)
         mine = ex.ConversationExecutor()
-        assert (
-            ex.executor_for(_synthesize_state(), {"conversation": mine}) is registered
-        )
+        assert ex.executor_for(_flagged_state(), {"conversation": mine}) is registered
 
-    def test_a_conversation_override_alone_does_not_build_an_api_for_a_synthesize_host(
-        self,
+    def test_a_conversation_override_alone_does_not_build_an_api_for_a_wait_host(
+        self, monkeypatch
     ):
-        from tests.test_fsm_llm.kind_corpus import _synth_fsm
+        from tests.test_fsm_llm.test_required_executor import _parent
 
+        _without_the_wait_executor(monkeypatch)
         with pytest.raises(MissingExecutorError):
             API.from_definition(
-                _synth_fsm(),
+                _parent(),
                 llm_interface=_llm(),
                 executors={"conversation": _RecordingConversation()},
             )

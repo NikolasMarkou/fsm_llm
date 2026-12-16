@@ -32,6 +32,7 @@ Test doubles and fixtures:
 | File | Covers |
 | --- | --- |
 | `test_cases.py` | `load_cases`, `check_expectations`, `run_case_trial`, `run_cases`, `run_dataset`, `run` subcommand, checks hook, interrupt, `--fail-under` boundary |
+| `test_executable_cases.py` | executable cases: `Executable.run` under a `RunContext`, status/output/answer checks, load refusals, `simulation.play` over an executable-built `API` |
 | `test_cli.py` | `main_cli`/`build_parser` for `examples`: exit codes, `--list`, config errors, runs, `--fail-under`, Ctrl-C |
 | `test_config.py` | `EvalConfig`, `merge_config`, `load_config`, `resolve_model`, reserved `llm_kwargs` |
 | `test_example_inputs.py` | every `EXAMPLE_INPUTS` script pinned against its example's source: only an example that reads stdin has one, no trailing `quit` for the `meta/build_*` scripts, `agents/react_hitl_combined` names the gated `publish_report` tool |

@@ -284,6 +284,10 @@ class TestEveryShippedFileStillBuilds:
             tools = runs._gates()
         if pattern in ("maker_checker",):
             kw.update(maker_instructions="m", checker_instructions="c")
+        if pattern == "swarm":
+            kw.update(
+                targets=ExecutableRegistry(), members=[{"name": "m", "target": "m"}]
+            )
         registry = ExecutableRegistry()
         registry.load_sources()
         agent = create_agent(

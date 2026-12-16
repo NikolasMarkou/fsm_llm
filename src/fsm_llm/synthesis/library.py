@@ -27,7 +27,6 @@ import hashlib
 import math
 import os
 import re
-import tempfile
 import threading
 from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime
@@ -36,12 +35,12 @@ from typing import Any, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from fsm_llm.core import fsm_library as store
 from fsm_llm.core.definitions import FSMDefinition, definition_canonical
 from fsm_llm.core.state_kinds import declared_tool_names
 from fsm_llm.llm import EmbedTextsFn, cosine_similarity
 from fsm_llm.logging import logger
 from fsm_llm.okf import capped_line, iso_utc
-from fsm_llm.security import resolve_within
 from fsm_llm.tools import require_int_limit
 
 from .constants import (
@@ -222,14 +221,9 @@ class FSMLibrary:
 
     def _confined(self, rel: str) -> Path:
         try:
-            if (self.root / rel).is_symlink():
-                raise LibraryError(f"library refuses a symlink: {rel}")
-            found = resolve_within(self.root, rel)
-        except (OSError, RuntimeError, ValueError) as exc:
-            raise LibraryError(f"cannot resolve {rel}: {type(exc).__name__}") from exc
-        if found is None:
-            raise LibraryError(f"library path escapes the root: {rel}")
-        return found
+            return store._confined(self.root, rel)
+        except store.LibraryError as exc:
+            raise LibraryError(str(exc)) from exc
 
     def _path(self, kind: str, digest: str, suffix: str = ".json") -> Path:
         if not (isinstance(digest, str) and _DIGEST_RE.fullmatch(digest)):
@@ -245,31 +239,17 @@ class FSMLibrary:
         except OSError as exc:
             raise LibraryError(f"cannot read {path.name}: {exc}") from exc
 
-    # DECISION plan-2026-11-10T194139-2cefeb61/D-008
-    # This atomic write is a copy of `FileSessionStore.save` on purpose: the
-    # D-011 (a02151fe) and D-004 (876e7164) anchors forbid sharing one helper
-    # without a maintainer call. Keep the `finally` (not `except OSError`: that
-    # leaks the temp file on every other exit) and do NOT write a record or
-    # definition in place: a crash would leave a torn trust file, which is
-    # refused as corrupt forever.
+    # DECISION plan-2026-12-16T004830-b437dce8/D-035
+    # Confinement and the atomic write are the ones of `core.fsm_library`, the store every library
+    # shares (this supersedes the separate copy of plan 2cefeb61 D-008). Do NOT write a record or
+    # definition in place (a crash would leave a torn trust file, refused as corrupt forever), do
+    # NOT drop the 0600 mode and do NOT let the core error class out: this library raises its
+    # own `LibraryError`. See decisions.md D-035.
     def _write(self, path: Path, text: str) -> None:
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(text)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp_name, str(path))
-            finally:
-                if os.path.exists(tmp_name):
-                    try:
-                        os.unlink(tmp_name)
-                    except OSError:
-                        pass
-        except OSError as exc:
-            raise LibraryError(f"cannot write {path.name}: {exc}") from exc
+            store._create(path, text, overwrite=True, what="a procedure", mode=0o600)
+        except store.LibraryError as exc:
+            raise LibraryError(str(exc)) from exc
 
     def _read_record(self, digest: str) -> LibraryRecord | None:
         raw = self._read(self._path("records", digest))
@@ -516,18 +496,27 @@ class FSMLibrary:
 
     # -- retrieval --------------------------------------------------------
 
-    def _records(self) -> list[LibraryRecord]:
-        """Every stored record, by file name; a corrupt one is a ``LibraryError``."""
+    def _records(
+        self, skip: Callable[[str], None] | None = None
+    ) -> list[LibraryRecord]:
+        """Every stored record, by file name. A corrupt one is a ``LibraryError``, or, with
+        *skip*, left out after *skip* is called with its digest."""
         try:
             names = os.listdir(self._confined("records"))
         except FileNotFoundError:
             return []
         except OSError as exc:
             raise LibraryError(f"cannot list the library: {exc}") from exc
-        return [
-            self.get_record(name[: -len(".json")])
-            for name in sorted(n for n in names if n.endswith(".json"))
-        ]
+        records = []
+        for name in sorted(n for n in names if n.endswith(".json")):
+            digest = name[: -len(".json")]
+            try:
+                records.append(self.get_record(digest))
+            except LibraryError:
+                if skip is None:
+                    raise
+                skip(digest)
+        return records
 
     def search(
         self,

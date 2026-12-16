@@ -1,4 +1,4 @@
-"""Usage as a projection of the event log, and the readers of what a frame's calls did.
+"""Usage as a projection of the event log.
 
 The meter of an interface (``fsm_llm.llm.usage``) and the events of a log are two records of the
 same calls. They fold through ONE function and ONE record shape (``UsageRecord``, ``fold``), so
@@ -6,8 +6,7 @@ a count means the same thing in both. A reader picks ONE source: the ledger and 
 never added (one outcome event exists per call, so a sum would count twice). Tokens, calls and
 errors are counted; cost is not.
 
-Interface contract (callers: ``monitor.eventlog`` for the folds, and ``engine.api.calls``
-for the watchers):
+Interface contract (caller: ``monitor.eventlog``):
     - ``usage_from_events(events) -> LLMUsage``: folds the ``llm/response`` and ``provider/error``
       events of any iterable (``log.read(id)``, ``log.query(...)``); other events are skipped
       and a ``llm/request`` is never counted. An event is one call: a response is an answered
@@ -29,45 +28,22 @@ for the watchers):
       is not a role name (``is_role_name``) fall in ``USAGE_UNATTRIBUTED_ROLE`` (``"-"``);
       every event lands in exactly one bucket, so the sums equal ``usage_from_events``. The
       label is a record of the role scope (``llm.purpose.role_scope``) and decides nothing.
-    - ``log_position(log, root_id) -> int``: the last ``seq`` of the tree (0 for none).
-    - ``provider_errors_since(log, root_id, frame, after_seq) -> int``: the ``provider/error``
-      events of that frame with ``seq > after_seq``. ``seq`` is the order, never a time.
-    - ``watch_provider_errors(interface, log, root_id, frame, *, more=None) -> Callable[[], int]``:
-      takes a position NOW and returns a reader of the provider errors made since. It answers
-      from the event log when *log* is given (the errors of *frame*, whatever interface made
-      the call). With no log, or a log that cannot be read, it answers from the meters: each
-      interface's ledger (a position that survives ``reset_usage()``), else the
-      ``usage().errors`` of its own ``usage()``. With neither it reads 0 (a limit: no meter and
-      no log). *more* is a zero-argument callable that returns the OTHER interfaces a frame may
-      call (the role connections of the host's catalog): it is called at the position and again
-      at each read, and the meters of *interface* and of every distinct (by ``id``) interface it
-      returns are summed. An interface that first appears after the position counts from zero,
-      so a connection built lazily in the middle of the run is not lost. A *more* that raises
-      adds nothing, and so does one meter that raises at read time: each is read on its own, so
-      the errors of the others are still counted.
 
 Imports ``core``, ``llm`` and ``runtime`` modules only.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
 from fsm_llm.core.codes import Purpose
 from fsm_llm.core.definitions import LLMCallCounts, LLMUsage
 from fsm_llm.core.definitions.role import is_role_name
 from fsm_llm.llm.purpose import purpose_of
-from fsm_llm.llm.usage import (
-    UsageRecord,
-    fold,
-    ledger_mark,
-    ledger_since,
-    usage_kind,
-)
+from fsm_llm.llm.usage import UsageRecord, fold, usage_kind
 from fsm_llm.runtime.constants import USAGE_TOKEN_FIELDS, USAGE_UNATTRIBUTED_ROLE
 from fsm_llm.runtime.events import EventType
-from fsm_llm.runtime.log import EventLog
 
 _REQUEST = EventType.LLM_REQUEST.value
 _RESPONSE = EventType.LLM_RESPONSE.value
@@ -140,112 +116,3 @@ def usage_by_purpose(events: Iterable[Mapping[str, Any]]) -> dict[str, LLMCallCo
 def usage_by_role(events: Iterable[Mapping[str, Any]]) -> dict[str, LLMCallCounts]:
     """The calls, errors and tokens of *events* per role label (see the module docstring)."""
     return dict(fold(_records(events, by_role=True)).by_kind)
-
-
-def log_position(log: EventLog, root_id: str) -> int:
-    """The last ``seq`` of the tree *root_id* (0 for an empty or missing log)."""
-    last = 0
-    for event in log.read(root_id):
-        last = event["seq"]
-    return last
-
-
-def provider_errors_since(
-    log: EventLog, root_id: str, frame: int, after_seq: int
-) -> int:
-    """How many ``provider/error`` events *frame* of the tree wrote after ``seq`` *after_seq*."""
-    return sum(
-        1
-        for _ in log.query(
-            root_id, types=[EventType.PROVIDER_ERROR], frame=frame, since_seq=after_seq
-        )
-    )
-
-
-def _own_errors(interface: object) -> int:
-    """The ``errors`` of an interface's own ``usage()`` (any failure is the caller's to catch)."""
-    return int(interface.usage().errors)  # type: ignore[attr-defined]
-
-
-def _meter_reader(
-    interface: object, *, fresh: bool = False
-) -> Callable[[], int] | None:
-    """A reader of the errors *interface* counts from now (or from zero when *fresh*), by its
-    ledger, else by its own ``usage()``; ``None`` when it has no meter that can be read."""
-    try:
-        mark = ledger_mark(interface)
-        if mark is not None:
-            start = {} if fresh else mark
-            return lambda: ledger_since(interface, start).errors
-        before = _own_errors(
-            interface
-        )  # raises for an interface with no usable usage()
-        base = 0 if fresh else before
-        return lambda: max(_own_errors(interface) - base, 0)
-    except Exception:
-        return None
-
-
-def watch_provider_errors(
-    interface: object,
-    log: EventLog | None,
-    root_id: str,
-    frame: int,
-    *,
-    more: Callable[[], Iterable[object]] | None = None,
-) -> Callable[[], int]:
-    """A reader of the provider errors made since now (see the module docstring)."""
-    readers: list[Callable[[], int]] = []
-    if log is not None:
-        try:
-            after = log_position(log, root_id)
-            readers.append(lambda: provider_errors_since(log, root_id, frame, after))
-        except Exception:
-            pass  # a source that cannot start is skipped; the next one answers
-
-    def interfaces() -> list[object]:
-        found: dict[int, object] = {id(interface): interface}
-        if more is not None:
-            try:
-                for other in more():
-                    found.setdefault(id(other), other)
-            except Exception:
-                pass  # a catalog that cannot be listed adds nothing
-        return list(found.values())
-
-    meters: dict[int, Callable[[], int] | None] = {}
-    for one in interfaces():
-        meters[id(one)] = _meter_reader(one)
-    if any(read is not None for read in meters.values()) or more is not None:
-
-        def metered() -> int:
-            total = 0
-            for one in interfaces():
-                if (
-                    id(one) not in meters
-                ):  # first seen after the position: counts from zero
-                    meters[id(one)] = _meter_reader(one, fresh=True)
-                read = meters[id(one)]
-                if read is None:
-                    continue
-                # DECISION plan-2026-12-04T145454-32019baf/D-030
-                # each meter is read in its OWN try (B-06). A role catalog adds interfaces
-                # to the watch, and one broken `usage()` must add 0, not lose the errors of the others or drop
-                # the whole count to the next reader. Do NOT wrap the loop in one try.
-                try:
-                    total += read()
-                except Exception:
-                    pass  # one meter that cannot be read adds 0; the others still count
-            return total
-
-        readers.append(metered)
-
-    def errors() -> int:
-        for read in readers:
-            try:
-                return read()
-            except Exception:
-                continue  # fall back one level
-        return 0
-
-    return errors

@@ -10,7 +10,7 @@ stdlib helpers and its recorded blocks were deleted. What stays is what an offli
 - ``User``: the scripted user (a rule table, no model).
 - ``grade`` (with ``holds``, ``squash``, ``NEGATORS``): one grader for the values a run returned.
 - ``drive_fsm``: arms S (a compiled child) and H (a hand-written child) on one host, one
-  bare ``API`` with a ``SynthesizeExecutor`` and one library, user turn by user turn.
+  bare ``API`` with a ``SynthesisRegistry`` and one library, user turn by user turn.
 
 Interface of ``drive_fsm(arm, task, lib_dir, llms)``: ``arm`` is ``SYNTH`` or ``HAND``;
 ``llms`` maps ``compile``, ``sim`` (arm S only) and ``run`` to ``LLMInterface`` objects;
@@ -202,14 +202,13 @@ def grade(task: Task, values: dict[str, Any] | None, late: list[str], used: int)
 def drive_fsm(
     arm: str, task: Task, lib_dir: Path, llms: dict[str, Any]
 ) -> dict[str, Any]:
-    """Arms S and H on one host, one bare ``API`` with a ``SynthesizeExecutor``, one library
+    """Arms S and H on one host, one bare ``API`` with a ``SynthesisRegistry``, one library
     path: user turns until the conversation ends or ``MAX_USER_TURNS``. Returns the row's FSM
     fields."""
     import fsm_llm.synthesis as syn
     from fsm_llm import API
     from fsm_llm.simulation import Simulator
     from fsm_llm.synthesis.gates import GATES
-    from tests.test_fsm_llm_synthesis.rig import ExecutorDriver
 
     hand = arm == HAND
     policy = syn.SynthesisPolicy(**POLICY, require_simulation=not hand)
@@ -224,16 +223,15 @@ def drive_fsm(
         )
         library.put(gates.definition, goal=task.goal, inputs_required=(), return_keys=keys, synthesizing_model="hand-written", gates_passed=GATES, lifecycle="verified")  # fmt: skip
     sim = None if hand else Simulator(llms["sim"], llms["compile"], allow_same_model=True)  # fmt: skip
-    synth = syn.FSMSynthesizer(llms["compile"], policy=policy, library=library, simulator=sim)  # fmt: skip
+    registry = syn.SynthesisRegistry(llms["compile"], policy=policy, library=library, simulator=sim)  # fmt: skip
     host = host_definition(task)
-    executor = syn.SynthesizeExecutor(synth)
-    api = API.from_definition(definition=host, llm_interface=llms["run"], executors={"synthesize": executor})  # fmt: skip
-    driver = ExecutorDriver(api)
+    api = API.from_definition(definition=host, llm_interface=llms["run"], **registry.api_options())  # fmt: skip
     conv, _ = api.start_conversation()
     user, said, turns = User(task.users), OPENER, []
     try:
         for _ in range(MAX_USER_TURNS):
-            reply = driver.converse(conv, said)
+            replies = [api.converse(said, conv), *registry.drive(api, conv)]
+            reply = "\n".join(r for r in replies if r)
             turns.append([said[:300], reply[:300]])
             if api.has_conversation_ended(conv):
                 break

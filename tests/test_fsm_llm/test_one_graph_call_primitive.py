@@ -269,19 +269,19 @@ class TestOrdering:
 
     async def test_pass_one_writes_a_request_and_runs_nothing(self):
         """Settle is what runs the tool: with settle off, the turn leaves a running record."""
-        from fsm_llm.engine.api import calls
+        from fsm_llm.engine.api import call_push
 
         api, cid, frame = await _api()
-        original = calls.settle_primitive
+        original = call_push.settle_primitive
 
         async def never(*args: Any, **kwargs: Any) -> bool:
             return False
 
-        calls.settle_primitive = never  # type: ignore[assignment]
+        call_push.settle_primitive = never  # type: ignore[assignment]
         try:
             await api.aadvance(cid)
         finally:
-            calls.settle_primitive = original  # type: ignore[assignment]
+            call_push.settle_primitive = original  # type: ignore[assignment]
         record = _record(api, frame)
         assert CALLS == []
         assert record["status"] == "running" and record["mode"] == "primitive"
@@ -973,12 +973,12 @@ class TestArgumentObject:
             records.append(update.get("call_result"))
             original(conversation_id, update)
 
-        from fsm_llm.engine.api import calls
+        from fsm_llm.engine.api import call_push
 
         async def never(*args: Any, **kwargs: Any) -> bool:
             return False
 
-        with patch.object(calls, "settle_primitive", never):
+        with patch.object(call_push, "settle_primitive", never):
             await api.aadvance(cid)
         assert _record(api, frame)["request"]["inputs"] == {
             "user": "ada",

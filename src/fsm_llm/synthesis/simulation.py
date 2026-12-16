@@ -46,8 +46,6 @@ from fsm_llm.simulation import (
 from fsm_llm.text import safe_text
 
 from .constants import (
-    ABORT_CONTEXT_KEY,
-    ABORT_STATE_ID,
     CODE_SIMULATION_INCOMPLETE,
     GATE_SIMULATION,
     GENERATED_KINDS,
@@ -90,7 +88,7 @@ class SimulationReport:
     replay set), ``generated`` how many of them ran, ``happy`` and ``overall``
     ``pass_rate`` dicts over the trials that finished, ``calls`` the
     interface's call count during the run. ``roles`` names the executor and the judge
-    (the compiler is known to the caller: ``CompileResult.roles``).
+    (the compiler is known to the caller).
     """
 
     findings: tuple[GateFinding, ...]
@@ -114,8 +112,8 @@ def _route(
     definition: FSMDefinition, fire: dict[str, dict[int, dict[str, Any] | None]]
 ) -> list[tuple[str, int]] | None:
     """A shortest path of ``(state id, edge index)`` from the initial state to a
-    terminal over the edges that can fire, lowest priority number first, never
-    into the abort state. ``None`` when there is none."""
+    terminal over the edges that can fire, lowest priority number first.
+    ``None`` when there is none."""
     paths: dict[str, list[tuple[str, int]]] = {definition.initial_state: []}
     queue = deque(paths)
     while queue:
@@ -125,7 +123,7 @@ def _route(
             return paths[sid]
         for i in sorted(fire.get(sid, {}), key=lambda n: edges[n].priority):
             target = edges[i].target_state
-            if target not in paths and target != ABORT_STATE_ID:
+            if target not in paths:
                 paths[target] = [*paths[sid], (sid, i)]
                 queue.append(target)
     return None
@@ -253,16 +251,11 @@ def happy_path(
 def _passes(kind: str, trial: Trial, return_keys: Sequence[str]) -> bool:
     """Whether one trial meets its kind's expectations (gate-owned).
 
-    Every kind: no error, no ``procedure_abort`` in the context, not in the abort
-    state. ``happy`` and ``correction`` must also have ended with every return
+    Every kind: no error. ``happy`` and ``correction`` must also have ended with every return
     key present; the others only need that, if they ended.
     """
     context = trial.context
-    if (
-        _error(trial) is not None
-        or trial.final_state == ABORT_STATE_ID
-        or ABORT_CONTEXT_KEY in context
-    ):
+    if _error(trial) is not None:
         return False
     done = not any(is_missing(context, key) for key in return_keys)
     return (trial.ended and done) if kind in _STRICT else (not trial.ended or done)
@@ -300,8 +293,8 @@ def run_g6b(
 ) -> SimulationReport:
     """Gate G6b: play scripted users against ``definition`` on ``simulator``.
 
-    Interface contract (callers: the synthesizer's compile loop, repair, tests):
-        ``definition`` is the abort-injected procedure, a dict or an ``FSMDefinition``
+    Interface contract (callers: the compile tools, ``graph_simulate``, tests):
+        ``definition`` is the procedure, a dict or an ``FSMDefinition``
         (``ValidationError`` if it does not load), never mutated. ``inputs`` get the
         string ``"sample"`` (the happy path gives an input its own value when an edge
         reads it). The goal and key names go to the writer (``simulator.judge``),
@@ -412,7 +405,7 @@ def run_g6b(
 def checked_roles(simulator: Simulator, compiler: LLMInterface) -> Roles:
     """``simulator.roles(compiler)``, the refusal as ``SynthesisRefusedError``.
 
-    Interface contract (caller: ``FSMSynthesizer``): raises
+    Interface contract (caller: ``host.SynthesisRegistry``): raises
     ``SynthesisRefusedError`` with ``code == CODE_JUDGE_NOT_DISTINCT`` and no model
     name in the message; never calls a model.
     """

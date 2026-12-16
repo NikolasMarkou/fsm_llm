@@ -1,10 +1,12 @@
 """
-Conversation-case evaluation: scripted multi-turn conversations with pass/fail
-expectations, repeated trials, and Wilson confidence intervals.
+Dataset-case evaluation: scripted multi-turn conversations, and single runs of an
+executable, with pass/fail expectations, repeated trials, and Wilson confidence intervals.
 
 A dataset is a JSON list of cases, a JSON object ``{"config": {...}, "cases":
-[...]}``, or a ``.jsonl`` file with one case per line. Each case names an FSM
-(a path relative to the dataset file, or an inline definition), an optional
+[...]}``, or a ``.jsonl`` file with one case per line. A case names either an
+``executable`` (a registry id or an envelope file, run once with its ``inputs``
+through the ``Executable`` protocol) or an ``fsm``. A case with an FSM
+(a path relative to the dataset file, or an inline definition) has an optional
 ``initial_context``, the user ``turns`` to send, and ``expect``: any of
 ``final_state``, ``visited_states``, ``context``, ``context_keys``,
 ``responses_contain`` and ``ended``. Every case runs ``config.trials`` times
@@ -27,7 +29,8 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from fsm_llm.context.filtering import redacting_json_default
-from fsm_llm.core.definitions import ModelNotConfiguredError
+from fsm_llm.core.codes import Status
+from fsm_llm.core.definitions import FSMError, ModelNotConfiguredError
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.llm import LLMInterface, resolve_model
 from fsm_llm.simulation.driver import play
@@ -42,6 +45,7 @@ from .constants import (
     ROWS_FILENAME,
 )
 from .exceptions import EvalConfigError, EvalDatasetError
+from .executables import is_document_path, resolve_executable, run_executable
 from .records import append_row, git_short_hash, open_run_dir, utc_now, write_json
 
 #: Builds a fresh LLM interface for one trial (offline tests, custom providers).
@@ -65,6 +69,12 @@ class Expectations(BaseModel):
     - ``responses_contain``: each substring appears, case-insensitively, in at
       least one response (the start response included).
     - ``ended``: whether the conversation reached a terminal state.
+    - ``status``: the status the run of an executable ended with.
+
+    For an executable case ``context`` and ``context_keys`` read the run's
+    outputs and ``responses_contain`` its answer; ``final_state``,
+    ``visited_states`` and ``ended`` do not apply, and ``status`` applies to
+    nothing else.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -75,6 +85,7 @@ class Expectations(BaseModel):
     context_keys: list[str] | None = None
     responses_contain: list[str] | None = None
     ended: bool | None = None
+    status: Status | None = None
 
     @model_validator(mode="after")
     def _at_least_one_check(self) -> Expectations:
@@ -88,19 +99,58 @@ class Expectations(BaseModel):
 
 
 class ConversationCase(BaseModel):
-    """One scripted conversation: the FSM, the user turns, and the expectations.
+    """One case: a scripted conversation with an FSM, or one run of an executable.
 
-    After :func:`load_cases`, a string ``fsm`` is an absolute file path.
+    Exactly one of ``fsm`` (with ``turns`` and an optional ``initial_context``)
+    and ``executable`` (with optional ``inputs`` and ``max_seconds``) is set. After
+    :func:`load_cases`, a string ``fsm`` and an ``executable`` that names an
+    envelope file are absolute file paths.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1)
-    fsm: str | dict[str, Any]
+    fsm: str | dict[str, Any] | None = None
+    executable: str | None = Field(default=None, min_length=1)
     initial_context: dict[str, Any] = Field(default_factory=dict)
-    turns: list[str] = Field(min_length=1)
+    turns: list[str] = Field(default_factory=list)
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    max_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     expect: Expectations
     description: str = ""
+
+    @model_validator(mode="after")
+    def _one_subject(self) -> ConversationCase:
+        if (self.fsm is None) == (self.executable is None):
+            raise ValueError("a case names exactly one of fsm and executable")
+        if self.executable is None:
+            if not self.turns:
+                raise ValueError("turns: an fsm case needs at least one user message")
+            if self.inputs or self.max_seconds is not None:
+                raise ValueError("inputs and max_seconds belong to an executable case")
+            if self.expect.status is not None:
+                raise ValueError(
+                    "expect.status is the status of an executable's run; an fsm case "
+                    "checks ended or final_state"
+                )
+            return self
+        if self.turns or self.initial_context:
+            raise ValueError(
+                "an executable runs once from its inputs: it takes no turns and no "
+                "initial_context (put the values in inputs)"
+            )
+        unsupported = [
+            f"expect.{name}"
+            for name in ("final_state", "visited_states", "ended")
+            if getattr(self.expect, name) is not None
+        ]
+        if unsupported:
+            raise ValueError(
+                f"{', '.join(unsupported)} cannot be checked for an executable: a run "
+                "reports a result, not the states of a conversation (use status, "
+                "context, context_keys or responses_contain)"
+            )
+        return self
 
 
 @dataclass
@@ -119,6 +169,8 @@ class TrialResult:
     ended: bool = False
     turns_sent: int = 0
     duration: float = 0.0
+    status: str | None = None  # an executable's run only; then so is ``reason``
+    reason: str | None = None
 
     def first_failure(self) -> str:
         """The error, else the first failed check, else ``""``."""
@@ -129,6 +181,8 @@ class TrialResult:
     def to_row(self) -> dict[str, Any]:
         """JSON-ready row; non-JSON context values become placeholders."""
         row = asdict(self)
+        if self.status is None:  # a conversation row keeps its keys
+            del row["status"], row["reason"]
         row["duration"] = round(self.duration, 3)
         row["context"] = json.loads(
             json.dumps(self.context, default=redacting_json_default)
@@ -150,11 +204,23 @@ class CaseReport:
 
 
 def _case_from(raw: Any, where: str, base_dir: Path) -> ConversationCase:
-    """Validate one raw case and resolve its FSM path against ``base_dir``."""
+    """Validate one raw case and resolve what it names against ``base_dir``."""
     try:
         case = ConversationCase.model_validate(raw)
     except ValidationError as exc:
         raise EvalDatasetError(f"invalid case ({where}): {exc}") from exc
+    if case.executable is not None:
+        name = case.executable
+        if is_document_path(name):
+            name = str((base_dir / name).resolve())
+        try:
+            resolve_executable(name)
+        except (FSMError, OSError, ValueError) as exc:
+            raise EvalDatasetError(
+                f"case {case.id!r} ({where}): cannot load executable {name!r}: {exc}",
+                details={"case": case.id, "executable": name},
+            ) from exc
+        case = case.model_copy(update={"executable": name})
     if isinstance(case.fsm, str):
         fsm_path = (base_dir / case.fsm).resolve()
         if not fsm_path.is_file():
@@ -210,13 +276,16 @@ def load_cases(path: str | Path) -> tuple[list[ConversationCase], dict[str, Any]
           embedded config); other files hold a JSON list of cases or an
           object ``{"config": {...}, "cases": [...]}``.
         - A string ``fsm`` is resolved against the dataset's directory and must
-          exist; the returned case holds the absolute path.
+          exist; the returned case holds the absolute path. An ``executable`` is
+          resolved here too (a ``.json`` name as such a path, else a registry id)
+          and must load.
         - ``embedded_config`` is a config layer (validated here) for
           :func:`fsm_llm.eval.config.merge_config`; ``{}`` when absent.
         - Raises ``EvalDatasetError`` for a missing, non-UTF-8 or malformed
           file, an
-          invalid case (unknown key, no turns, no expectation), a missing FSM
-          file, duplicate ids, or zero cases; ``EvalConfigError`` for a bad
+          invalid case (unknown key, no turns, no expectation, an expectation its
+          kind of case cannot check), a missing FSM file, an executable that does
+          not load, duplicate ids, or zero cases; ``EvalConfigError`` for a bad
           embedded config.
     """
     dataset = Path(path)
@@ -275,7 +344,31 @@ def check_expectations(expect: Expectations, trial: TrialResult) -> list[str]:
             failures.append(f"responses_contain: {text!r} not in any response")
     if expect.ended is not None and trial.ended != expect.ended:
         failures.append(f"ended: expected {expect.ended}, got {trial.ended}")
+    if expect.status is not None and trial.status != expect.status.value:
+        failures.append(
+            f"status: expected {expect.status.value!r}, got {trial.status!r}"
+            + (f" ({trial.reason})" if trial.reason else "")
+        )
     return failures
+
+
+def _incomplete(case: ConversationCase, trial: TrialResult) -> list[str]:
+    """The failure of a trial that did not get through, unless the case expects that."""
+    if case.executable is not None:
+        if case.expect.status is None and trial.status != Status.OK.value:
+            why = f" ({trial.reason})" if trial.reason else ""
+            return [
+                f"status: the run ended {trial.status}{why} "
+                "(declare expect.status to allow it)"
+            ]
+        return []
+    unsent = len(case.turns) - trial.turns_sent
+    if unsent and case.expect.ended is None:
+        return [
+            f"turns: conversation ended with {unsent} of {len(case.turns)} "
+            "turns unsent (declare expect.ended to allow it)"
+        ]
+    return []
 
 
 def _run_model_label(
@@ -328,39 +421,22 @@ def _llm_kwargs(
     return kwargs
 
 
-def run_case_trial(
+def _converse(
     case: ConversationCase,
     config: EvalConfig,
     trial: int,
-    llm_interface_factory: LLMInterfaceFactory | None = None,
-    *,
-    checks: Sequence[TrialCheck] = (),
-    stop: Callable[[], bool] | None = None,
-) -> TrialResult:
-    """Run one trial of ``case`` and check its expectations. Never raises.
-
-    Interface contract (callers: :func:`run_cases`, tests):
-        - Builds a fresh ``API`` per trial: ``llm_interface=factory()`` when a
-          factory is given, else ``model=resolve_model(config)``, the set
-          ``temperature``/``max_tokens`` and ``config.llm_kwargs``.
-        - Sends the turns in order and stops early once the conversation has
-          ended (a terminal state accepts no more turns); ``turns_sent``
-          records how many were sent. Unsent turns are a failure unless the
-          case declares ``expect.ended``. ``stop`` (default none) is called
-          before every turn: a true result ends the trial there, like an
-          ended conversation.
-        - ``failures`` = the ``expect`` checks, then each of ``checks`` called
-          with the finished trial.
-        - Any exception (bad FSM, LLM down, a raising factory or check) gives a
-          failed trial with ``error`` set; the API is closed in every case.
-    """
-    start = time.monotonic()
+    llm_interface_factory: LLMInterfaceFactory | None,
+    stop: Callable[[], bool] | None,
+) -> tuple[TrialResult, str | None]:
+    """One played conversation as an unchecked trial, and its close error."""
+    fsm = case.fsm
+    assert fsm is not None  # ConversationCase: exactly one of fsm and executable
 
     def make_api() -> API:
         kwargs = _llm_kwargs(config, llm_interface_factory)
-        if isinstance(case.fsm, str):
-            return API.from_file(case.fsm, **kwargs)
-        return API.from_definition(case.fsm, **kwargs)
+        if isinstance(fsm, str):
+            return API.from_file(fsm, **kwargs)
+        return API.from_definition(fsm, **kwargs)
 
     played = play(make_api, case.initial_context, case.turns, stop=stop)
     result = TrialResult(
@@ -375,23 +451,62 @@ def run_case_trial(
         ended=played.ended,
         turns_sent=played.turns_sent,
     )
-    if played.error is None:
+    return result, played.close_error
+
+
+def run_case_trial(
+    case: ConversationCase,
+    config: EvalConfig,
+    trial: int,
+    llm_interface_factory: LLMInterfaceFactory | None = None,
+    *,
+    checks: Sequence[TrialCheck] = (),
+    stop: Callable[[], bool] | None = None,
+) -> TrialResult:
+    """Run one trial of ``case`` and check its expectations. Never raises.
+
+    Interface contract (callers: :func:`run_cases`, tests):
+        - An ``fsm`` case builds a fresh ``API`` per trial: ``llm_interface=factory()``
+          when a factory is given, else ``model=resolve_model(config)``, the set
+          ``temperature``/``max_tokens`` and ``config.llm_kwargs``.
+        - It sends the turns in order and stops early once the conversation has
+          ended (a terminal state accepts no more turns); ``turns_sent``
+          records how many were sent. Unsent turns are a failure unless the
+          case declares ``expect.ended``. ``stop`` (default none) is called
+          before every turn: a true result ends the trial there, like an
+          ended conversation.
+        - An ``executable`` case runs once through ``Executable.run``
+          (:func:`fsm_llm.eval.executables.run_executable`): ``context`` holds the
+          outputs, ``responses`` the answer, ``status``/``reason`` the outcome. A
+          status that is not ``ok`` is a failure unless the case declares
+          ``expect.status``. ``stop`` is called once, before the run: a true
+          result gives an ``error`` and no run.
+        - ``failures`` = the ``expect`` checks, then each of ``checks`` called
+          with the finished trial.
+        - Any exception (bad FSM, LLM down, a raising factory or check) gives a
+          failed trial with ``error`` set; the API is closed in every case.
+    """
+    start = time.monotonic()
+    close_error: str | None = None
+    if case.executable is not None:
+        ran = run_executable(case, config, llm_interface_factory, stop)
+        result = TrialResult(case_id=case.id, trial=trial, passed=False, **ran)
+    else:
+        result, close_error = _converse(
+            case, config, trial, llm_interface_factory, stop
+        )
+    if result.error is None:
         try:
             result.failures = check_expectations(case.expect, result)
-            unsent = len(case.turns) - result.turns_sent
-            if unsent and case.expect.ended is None:
-                result.failures.append(
-                    f"turns: conversation ended with {unsent} of {len(case.turns)} "
-                    "turns unsent (declare expect.ended to allow it)"
-                )
+            result.failures.extend(_incomplete(case, result))
             for check in checks:
                 result.failures.extend(check(result))
             result.passed = not result.failures
         except Exception as exc:  # a raising check is a trial error, not a crash
             result.error = f"{type(exc).__name__}: {exc}"
             result.passed = False
-    if played.close_error:
-        result.error = result.error or played.close_error
+    if close_error:
+        result.error = result.error or close_error
         result.passed = False
     result.duration = time.monotonic() - start
     return result

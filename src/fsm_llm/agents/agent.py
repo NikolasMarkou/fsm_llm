@@ -11,7 +11,7 @@ starts no thread: the engine body is the only runner.
 The patterns it runs: the GRAPH patterns of the files
 ``react``, ``reflexion``, ``rewoo``, ``debate``, ``maker_checker``, ``evaluator_optimizer``,
 ``plan_execute``, ``prompt_chain``, ``orchestrator``, ``adapt``, ``self_consistency`` and
-``parallel_react``, ``native_fc`` (provider-native function calling: its three private primitives, the system
+``parallel_react``, ``swarm``, ``native_fc`` (provider-native function calling: its three private primitives, the system
 message, the transcript seed), ``reasoning_react`` (the react file with a ``reason`` tool, the keywords
 ``reasoning_model`` and ``reasoning_registry``) and the react presets ``verified_react``, ``auto_memory``, ``code-review``, ``summarize``
 and ``data-extraction`` (and a user file that needs no more than they do): the private primitives
@@ -32,7 +32,8 @@ Interface contract:
   ``max_rounds=2``, ``max_revisions=3``) and the pattern's own keywords (``pattern_inputs``:
   ``proposer_persona``, ``critic_persona`` and ``judge_persona`` of ``debate``, ``maker_instructions``
   and ``checker_instructions`` of ``maker_checker``, ``chain`` of ``prompt_chain``, ``worker_factory`` of ``orchestrator``, ``num_samples`` and
-  ``aggregation_fn`` of ``self_consistency``, ``memory`` (a new ``SemanticMemoryStore`` when none is given)
+  ``aggregation_fn`` of ``self_consistency``, ``targets`` and ``memory`` of ``swarm`` (the registry of the
+  members and the ``WorkingMemory`` its two run facts go to, ``swarm_steps``), ``memory`` (a new ``SemanticMemoryStore`` when none is given)
   and ``enable_respond`` of a file that takes the memory steps, ``system_policy`` of ``native_fc``);
   ``verification_fn`` is read by the ``verify`` state of a file that takes a verifier (``verify_steps``), ``reflect_every_n`` selects the ``reflect``
   variant of a file that has one (the ``react`` family: a reflection note every that many think turns),
@@ -134,6 +135,12 @@ from fsm_llm.agents.run_guards import (
     stopped_result,
 )
 from fsm_llm.agents.settings import AgentSettings
+from fsm_llm.agents.swarm_steps import (
+    is_swarm,
+    pop_swarm_keywords,
+    swarm_run_objects,
+    swarm_upkeep,
+)
 from fsm_llm.agents.tools import refuse_execute_without_gated
 from fsm_llm.aio import run_sync
 from fsm_llm.core.definitions import AgentError
@@ -259,6 +266,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
                 f"pattern {envelope.id!r} asks no approval: a HumanInTheLoop given to "
                 "it could never be consulted"
             )
+        targets, memory = pop_swarm_keywords(envelope, pattern_kwargs)
         given, extras = pattern_keywords(envelope, pattern_kwargs, options or {})
         refuse_reserved_options(envelope, given)
         declared = body.options_schema.properties
@@ -282,6 +290,9 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             "event_log": event_log,
         }
         self._context = adopt_context(self, context, adopted)
+        self._targets, self._team_memory = swarm_run_objects(
+            envelope, self._options, targets, memory, self._context
+        )
         if self._context is not None and self._context.tools is not None:
             raise AgentError(
                 "Agent takes its tools from tools=, not from context.tools: one source only"
@@ -583,7 +594,10 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             for handler in self._api_kwargs.get("handlers", ()):
                 api.register_handler(handler)
             self._register_lifecycle_handlers(api, agent_type)
-        return graph_upkeep(api, self.envelope, hitl=self.hitl, scope=self._scope)
+        hook = graph_upkeep(api, self.envelope, hitl=self.hitl, scope=self._scope)
+        if is_swarm(self.envelope):
+            return swarm_upkeep(api, hook, self._team_memory)
+        return hook
 
     async def _arun_attempt(
         self, task: str, initial_context: dict[str, Any] | None

@@ -9,7 +9,9 @@ as a thin wrapper) and leaves one hook, ``execute``. Rows use a tiny subclass an
 from __future__ import annotations
 
 import ast
+import importlib.util
 import inspect
+import sys
 import textwrap
 from itertools import pairwise
 from pathlib import Path
@@ -17,7 +19,6 @@ from typing import Any
 
 import pytest
 
-import fsm_llm
 from fsm_llm.core.codes import Lifecycle, Reason, Status
 from fsm_llm.core.definitions.executable import (
     Capability,
@@ -26,7 +27,10 @@ from fsm_llm.core.definitions.executable import (
     InstantiationError,
     Requires,
 )
-from fsm_llm.core.definitions.executable_instance import canonical_digest
+from fsm_llm.core.definitions.executable_instance import (
+    IDENTITY_FORMAT,
+    canonical_digest,
+)
 from fsm_llm.core.names import NameRegistry
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.context import RunContext
@@ -90,7 +94,7 @@ class TestTheHeader:
                 "version": "1",
                 "impl": "tests.probe.Probe",
                 "contract": _Probe().contract.model_dump(mode="json"),
-                "fsm_llm": fsm_llm.__version__,
+                "fsm_llm": IDENTITY_FORMAT,
                 "requires": Requires(callables=["tools"]).model_dump(mode="json"),
             }
         )
@@ -109,6 +113,49 @@ class TestTheHeader:
 
     def test_the_template_identity_is_stable_across_instances(self) -> None:
         assert _Probe().template_identity == _Probe().template_identity
+
+
+class TestAReleaseMovesNoIdentity:
+    """A call record shows a template identity to the model, so the package version is no part of
+    it: a release alone must not change request bytes."""
+
+    def test_a_primitive(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from fsm_llm.engine.kinds.primitives import describe_tool
+        from fsm_llm.tools import ToolRegistry
+
+        tools = ToolRegistry()
+        tools.register_function(lambda a: a, name="echo", description="Echo")
+        before = describe_tool(tools.get("echo")).template_identity
+        monkeypatch.setattr(sys.modules["fsm_llm.__version__"], "__version__", "99.0.0")
+        assert describe_tool(tools.get("echo")).template_identity == before
+
+    def test_a_code_backed_executable(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def build() -> str:
+            # a fresh copy of the module, so a value it reads at import is read now
+            name = "fsm_llm.engine.executables._code_backed_under_another_release"
+            assert module.__file__ is not None
+            spec = importlib.util.spec_from_file_location(name, module.__file__)
+            assert spec is not None and spec.loader is not None
+            fresh = importlib.util.module_from_spec(spec)
+            monkeypatch.setitem(sys.modules, name, fresh)
+            spec.loader.exec_module(fresh)
+
+            class Probe(fresh.CodeBackedExecutable):
+                async def execute(self, *_: Any) -> Any:
+                    raise NotImplementedError
+
+            probe = Probe(
+                id="probe",
+                kind="pattern",
+                impl="tests.probe.Probe",
+                contract=Contract(inputs=["task"]),
+            )
+            return str(probe.template_identity)
+
+        before = build()
+        version = sys.modules["fsm_llm.__version__"]
+        monkeypatch.setattr(version, "__version__", "99.0.0")
+        assert build() == before
 
 
 class TestInstantiate:

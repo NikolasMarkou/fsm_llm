@@ -80,7 +80,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fsm_llm.aio import run_sync
-from fsm_llm.constants import CONTEXT_KEY_VISITS_INTERNAL
+from fsm_llm.constants import CONTEXT_KEY_VISITS_INTERNAL, CONTEXT_KEY_WAIT_ARRIVALS
 from fsm_llm.core.codes import current_message_source
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.core.definitions.arrival import definition_counts_visits
@@ -136,8 +136,8 @@ class TurnHandle:
 
 def declared_internal_keys(definition: FSMDefinition) -> tuple[str, ...]:
     """The internal context keys the log and a restore may carry for *definition*: the
-    transcript and response format keys of its llm states, and the visit counter when the
-    definition counts visits.
+    transcript and response format keys of its llm states, the visit counter when the
+    definition counts visits, and the long arrivals of a several-notice wait when it has one.
 
     Read through the kind registry (``kind_of(state).config_field``), so the engine never
     names a kind config. Order is the definition's, duplicates dropped; empty for a definition
@@ -165,6 +165,12 @@ def declared_internal_keys(definition: FSMDefinition) -> tuple[str, ...]:
     # blobs, as they were. A restore re-checks its shape (`arrival.checked_visits`).
     if definition_counts_visits(definition):
         names.append(CONTEXT_KEY_VISITS_INTERNAL)
+    # the arrivals a several-notice wait keeps whole (`engine/api/notices.py`): a framework key
+    if any(
+        getattr(getattr(state, "wait", None), "is_multi", False)
+        for state in definition.states.values()
+    ):
+        names.append(CONTEXT_KEY_WAIT_ARRIVALS)
     return tuple(names)
 
 

@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.agents.meta_design.session``: the design session core (plan 030aea07, step 10).
+"""Tests for ``fsm_llm.meta.design.session``: the design session core (plan 030aea07, step 10).
 
 A ``DesignSession`` wraps one ``MetaBuilderAgent``: collect before the first accepted build, one
 change per message after it (an FSM, a workflow or an agent through the op lane),
@@ -27,25 +27,25 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.definitions import MetaBuilderConfig
-from fsm_llm.agents.exceptions import MetaBuilderError
-from fsm_llm.agents.meta_design import (
+from fsm_llm.core.definitions import LLMResponseError
+from fsm_llm.meta.constants import MetaDefaults
+from fsm_llm.meta.definitions import MetaBuilderConfig
+from fsm_llm.meta.design import (
     DesignReply,
     DesignSession,
     DesignSnapshot,
     ReplyKind,
     show_draft,
 )
-from fsm_llm.agents.meta_design.decompile import spec_text
-from fsm_llm.agents.meta_design.session import (
+from fsm_llm.meta.design.decompile import spec_text
+from fsm_llm.meta.design.session import (
     CHANGE_CARRY_CHARS,
     FIRST_REQUEST_CHARS,
     KEPT_CHANGES,
     MAX_REQUIREMENT_CHARS,
 )
-from fsm_llm.agents.meta_design.show import MAX_SHOW_CHARS
-from fsm_llm.core.definitions import LLMResponseError
+from fsm_llm.meta.design.show import MAX_SHOW_CHARS
+from fsm_llm.meta.exceptions import MetaBuilderError
 
 from .conftest import ScriptedMetaLLM, agent_reply, workflow_reply
 from .test_meta_fsm import _bad, _clean, _fsm_reply, _go, _hollow
@@ -739,7 +739,7 @@ class TestNoChangeAndNotApplied:
         assert all(len(line) <= 310 for line in lines)
 
     def test_the_lines_shown_are_the_lanes_own_cap(self):
-        from fsm_llm.agents.meta_design import editlane, session_edit
+        from fsm_llm.meta.design import editlane, session_edit
 
         assert session_edit._PROBLEMS == editlane.MAX_ERRORS == 20
         many = _ops(*[{"op": "remove_state", "state_id": f"n{i}"} for i in range(24)])
@@ -888,7 +888,7 @@ class TestRefusedChangeIsCarried:
         )  # it is the change block
 
     def test_only_the_last_three_refusals_are_kept_in_order(self):
-        from fsm_llm.agents.meta_design.session_edit import KEPT_REFUSALS
+        from fsm_llm.meta.design.session_edit import KEPT_REFUSALS
 
         assert KEPT_REFUSALS == 3
         session, llm = _fsm(*[self._refused()] * 4, _ops(say("Welcome")))

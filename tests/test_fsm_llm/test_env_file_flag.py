@@ -97,7 +97,7 @@ def _install_probe(cli: str, monkeypatch) -> None:
 
         monkeypatch.setattr(mod, "create_run_dir", create_run_dir)
     elif cli == "meta":
-        import fsm_llm.agents.meta_cli as mod
+        import fsm_llm.meta.cli as mod
 
         class Agent:
             def __init__(self, config=None, **kwargs):
@@ -145,7 +145,7 @@ def _call(cli: str, args: list[str], monkeypatch, capsys, *, probe: bool = False
 
             code = mod.main_cli(["run", str(_DATASET), *args])
         elif cli == "meta":
-            import fsm_llm.agents.meta_cli as mod
+            import fsm_llm.meta.cli as mod
 
             code = mod.main(args)
         elif cli == "fsm-llm":
@@ -507,9 +507,9 @@ class TestNoModelClisHaveNoFlag:
         )
         assert users == [
             "__main__.py",
-            "agents/meta_cli.py",
             "cli_support.py",
             "eval/__main__.py",
+            "meta/cli.py",
             "monitor/__main__.py",
             "reasoning/__main__.py",
             "run_cli.py",
@@ -569,7 +569,7 @@ cli.main_cli()
 _REAL = {
     "reasoning": ["-m", "fsm_llm.reasoning", "a problem"],
     "eval": ["-m", "fsm_llm.eval", "run", str(_DATASET)],
-    "meta": ["-m", "fsm_llm.agents.meta_cli"],
+    "meta": ["-m", "fsm_llm.meta.cli"],
     "monitor": ["-m", "fsm_llm.monitor", "--no-browser"],
 }
 

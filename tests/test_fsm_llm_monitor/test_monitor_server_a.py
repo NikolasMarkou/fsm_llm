@@ -17,8 +17,8 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.meta_builders.executables import compile_agent
 from fsm_llm.engine.executables import ExecutableNotFoundError
+from fsm_llm.meta.builders.executables import compile_agent
 from fsm_llm.monitor.definitions import StubToolConfig
 from fsm_llm.monitor.instance_manager import agent as agent_mod
 from tests.test_fsm_llm_monitor.support import QuickAgent, _manager
@@ -150,7 +150,7 @@ class TestAttachLibraryAloneServesItsExecutables:
         assert mgr.executable_registry().get(name).id == name
 
     def test_an_attached_registry_is_never_dropped(self, tmp_path):
-        from fsm_llm.agents.meta_builders.executables import default_registry
+        from fsm_llm.meta.builders.executables import default_registry
 
         mgr = _manager()
         registry = default_registry()

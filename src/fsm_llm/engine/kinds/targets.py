@@ -47,19 +47,28 @@ Primitive targets (a tool of a ``ToolRegistry``) are a SEPARATE answer, not a se
   ``is_primitive_resolver(obj)`` is the class-level test (a mock is none). The rest of the
   seam is ``engine.kinds.primitives``.
 
+Evaluated graphs:
+
+- ``EvalScope(allow, depth, digest=None, lost=False)``: the bound of a frame that runs a graph
+  value and of every frame below it. The pipeline keeps one per such frame and narrows its
+  resolver and tool source to ``allow``.
+
 Refused targets:
 
 - A code-backed ``pattern`` has no FSM body to push, so a ``call`` state naming
   one ends ``failed/push_failed``. Run it through ``Executable.run``, ``fsm-llm-run`` or the
   agents. ``non_frame_kind(resolver, target_id)`` names such a kind.
 - ``RoleBinding(name, role)`` and ``role_binding(state, table)``: the role a ``call`` state
-  wears. No call target serves a role, so such a call is refused (``failed/push_failed``).
+  wears. A FRAME target serves it as the ambient role of the pushed frame
+  (``engine.roles.ambient_role``, ``docs/agents_in_fsm.md``); a tool (primitive) does not, so such
+  a call is refused (``failed/push_failed``). ``tighter(own, other)``: the smaller of two optional
+  limits (``None`` is no limit), the one rule by which a role narrows a budget and never widens it.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol, TypeGuard, runtime_checkable
 
@@ -69,8 +78,10 @@ if TYPE_CHECKING:  # `frames` imports this module through `primitives`
     from .frames import FrameProgram
 
 __all__ = [
+    "EvalScope",
     "TARGET_MODE_FRAME",
     "TARGET_MODE_PRIMITIVE",
+    "TARGET_MODE_SPAWN",
     "PrimitiveResolver",
     "ResolvedPrimitive",
     "ResolvedTarget",
@@ -80,12 +91,16 @@ __all__ = [
     "is_primitive_resolver",
     "non_frame_kind",
     "role_binding",
+    "tighter",
 ]
 
 #: The one mode of a resolved target: a child FSM pushed as a frame of the parent's stack.
 TARGET_MODE_FRAME = "frame"
 #: The mode of a primitive target: a tool applied in place, with no frame and no run (plan 31d45e86).
 TARGET_MODE_PRIMITIVE = "primitive"
+#: The mode of a spawning call (``call.spawn``, plan b437dce8 step 11): the target runs as a run of its
+#: own under the ``Runner`` and the parent moves on; ``spawn_run.py`` applies it.
+TARGET_MODE_SPAWN = "spawn"
 
 
 @dataclass(frozen=True)
@@ -191,6 +206,27 @@ def check_targets(targets: Any) -> TargetResolver | None:
 
 
 @dataclass(frozen=True)
+class EvalScope:
+    """What a frame under an evaluated graph may reach (``engine/api/eval_run.py``).
+
+    ``allow`` is the closed set of tool and executable names the frame resolves and ``depth`` how
+    many evaluated graphs are nested around and including it. ``digest`` is the digest of the
+    graph value for the evaluated frame itself and ``None`` for a frame pushed from inside one.
+    ``lost`` marks a frame a restore rebuilt that the value in the parent's context no longer
+    proves: it resolves nothing and ``settle`` pops it ``failed/run_lost``.
+    """
+
+    allow: frozenset[str]
+    depth: int
+    digest: str | None = None
+    lost: bool = False
+
+    def inherited(self) -> EvalScope:
+        """The scope of a frame pushed from inside this one: the same bound, no digest."""
+        return replace(self, digest=None)
+
+
+@dataclass(frozen=True)
 class RoleBinding:
     """The role a ``call`` state wears: its name in the roles table and the ``Role`` itself."""
 
@@ -216,3 +252,10 @@ def role_binding(state: State, roles: Mapping[str, Role]) -> RoleBinding | None:
             {"state_id": state.id, "role": name},
         )
     return RoleBinding(name, role)
+
+
+def tighter(own: Any, other: Any) -> Any:
+    """The smaller of two optional limits; ``None`` is no limit (so one set value wins, and two
+    ``None`` stay ``None``). A role may only make a budget smaller, never larger."""
+    limits = [limit for limit in (own, other) if limit is not None]
+    return min(limits) if limits else None

@@ -132,7 +132,7 @@ class ConversationBulkMixin(_ConversationSurface):
                 user_message=user_message,
                 prompt_context=prompt_context,
             )
-            with role_scope(state.role):
+            with role_scope(self._services.role_label(instance, state)):
                 async with allm_call(llm, "data_extraction", request) as call:
                     response = await acall(llm, "extract_bulk_data", request)
                     await call.aresponse(response)

@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.agents.meta_design.editlane``: the op lane over a scripted model.
+"""Tests for ``fsm_llm.meta.design.editlane``: the op lane over a scripted model.
 
 ``EditLane.edit`` asks the model for an op list, applies it, judges the result as a build is judged
 (the real assembly and ``check_fsm``) and repairs at most twice. The model is a ``ScriptedLLM``
@@ -23,21 +23,21 @@ from typing import Any, ClassVar
 
 import pytest
 
-from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.meta_design import (
+from fsm_llm.core.definitions import CompletionResponse, LLMResponseError
+from fsm_llm.meta.constants import MetaDefaults
+from fsm_llm.meta.design import (
     EditLane,
     EditOutcome,
     EditResult,
     check_draft,
 )
-from fsm_llm.agents.meta_design.ops import RESPONSE_FORMAT
-from fsm_llm.agents.meta_prompts import REPAIR_BEGIN, REPAIR_END
-from fsm_llm.core.definitions import CompletionResponse, LLMResponseError
+from fsm_llm.meta.design.ops import RESPONSE_FORMAT
+from fsm_llm.meta.prompts import REPAIR_BEGIN, REPAIR_END
 from fsm_llm.testing import ScriptedLLM
 
 # read at import: the meta conftest sets the rounds to 0 for the rows written for one build call
 PRODUCT_ROUNDS = MetaDefaults.MAX_REPAIR_ROUNDS
-_MODULE = sys.modules["fsm_llm.agents.meta_design.editlane"]
+_MODULE = sys.modules["fsm_llm.meta.design.editlane"]
 
 CLEAN: dict[str, Any] = {
     "name": "Booker",
@@ -328,7 +328,7 @@ class TestRepair:
         assert "complete corrected JSON object" not in repair
 
     def test_the_build_repair_message_keeps_its_own_ending(self):
-        from fsm_llm.agents.meta_prompts import repair_message
+        from fsm_llm.meta.prompts import repair_message
 
         text = repair_message("line one")
         assert text.endswith(

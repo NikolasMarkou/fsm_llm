@@ -62,7 +62,7 @@ V7, judged on the content, never on a claim of the document:
   write ``requires.tools`` ``"none"`` (that would replace its base's claim).
 - A graph body may carry no ``variants``, declared options or ``agent.context_seed``.
 
-V7 is not gate G5: text length, unknown keys, priorities and the abort edge stay G5's.
+V7 is not gate G5: text length, unknown keys and priorities stay G5's.
 Lifecycle, capabilities and contract are CLAIMS of the document, never authorization.
 
 Model-authored text (names, keys, state ids) is capped and control-stripped before it

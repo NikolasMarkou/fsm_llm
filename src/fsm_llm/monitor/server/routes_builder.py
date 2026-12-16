@@ -12,8 +12,11 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from fsm_llm.agents.meta_builder.agent import MetaBuilderAgent as _RealMetaBuilderAgent
-from fsm_llm.agents.meta_design import (
+from fsm_llm.core.definitions import ModelNotConfiguredError
+from fsm_llm.llm import resolve_model
+from fsm_llm.logging import logger
+from fsm_llm.meta.builder.agent import MetaBuilderAgent as _RealMetaBuilderAgent
+from fsm_llm.meta.design import (
     DesignSession,
     ReplyKind,
     SavedDesign,
@@ -21,9 +24,6 @@ from fsm_llm.agents.meta_design import (
     find_saved,
     list_saved_sessions,
 )
-from fsm_llm.core.definitions import ModelNotConfiguredError
-from fsm_llm.llm import resolve_model
-from fsm_llm.logging import logger
 
 from ..constants import MAX_ABANDONED_BUILDERS, MAX_BUILDER_SESSIONS
 from ..definitions import (
@@ -157,10 +157,10 @@ def _evict_completed(count: int) -> None:
 def _build_start_agent(req: BuilderStartRequest) -> Any:
     """The meta-agent a start runs: HTTP 501 without the extension, 400 with no model."""
     try:
-        from fsm_llm.agents.meta_builder import (
+        from fsm_llm.meta.builder import (
             MetaBuilderAgent as MetaAgent,
         )
-        from fsm_llm.agents.meta_builder import (
+        from fsm_llm.meta.builder import (
             MetaBuilderConfig as MetaAgentConfig,
         )
     except ImportError:
@@ -526,7 +526,7 @@ async def api_builder_progress(session_id: str) -> dict[str, Any]:
 
     ``progress`` is ``null`` when the session runs no call (and always for a session that is not
     a design session), else ``{stage, detail, seconds, stage_seconds}``: a word of the fixed
-    vocabulary of ``meta_design.progress.STAGES``, a detail of the form ``round 1 of 2`` (or empty) and the seconds the call and the stage have run. Nothing in it
+    vocabulary of ``meta.design.progress.STAGES``, a detail of the form ``round 1 of 2`` (or empty) and the seconds the call and the stage have run. Nothing in it
     is model text. 404 for an unknown session, as the other builder routes answer.
     """
     # DECISION plan-2026-11-30T235344-030aea07/D-032

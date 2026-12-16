@@ -18,6 +18,8 @@ from fsm_llm.constants import (
     MAX_CONTEXT_FILTER_NODES,
     has_internal_prefix,
     is_forbidden_context_entry,
+    is_spawned_handle,
+    without_spawned_handles,
 )
 from fsm_llm.context.filtering import redact_non_json_leaf
 from fsm_llm.core.definitions import FSMInstance
@@ -529,7 +531,7 @@ class BasePromptBuilder:
                 )
             return _OVER_BUDGET
         if not isinstance(value, (dict, list, tuple)):
-            return redact_non_json_leaf(value)
+            return without_spawned_handles(redact_non_json_leaf(value))
         if depth > MAX_CONTEXT_FILTER_DEPTH:
             logger.warning(
                 f"Context value dropped from prompt: nested deeper than "
@@ -548,6 +550,8 @@ class BasePromptBuilder:
             # the same leak as `{"user": {"password": "x"}}`.
             kept = []
             for item in value:
+                if is_spawned_handle(item):
+                    continue
                 cleaned = self._filter_context_value(item, depth + 1, active, budget)
                 if cleaned is _OVER_BUDGET:
                     break
@@ -565,9 +569,15 @@ class BasePromptBuilder:
         budget: list[int],
     ) -> dict[str, Any]:
         """Apply the key filter to one mapping level, then recurse into values."""
+        # DECISION plan-2026-12-16T004830-b437dce8/D-012
+        # No model sees the id of a spawned run. Do NOT hide it by key name (the id sits in a spawn
+        # and a parallel record, under the author's own `handle_key`, in a `call_done` payload and
+        # in whatever a `set` or `returns` copied) and do NOT drop it from the records (the settle
+        # retry, the join and a wait's correlation read it): an entry that IS such an id is left
+        # out here, one inside a longer text is replaced at the leaf. See decisions.md D-012.
         filtered: dict[str, Any] = {}
         for key, value in source.items():
-            if self._is_forbidden_context_key(key, value):
+            if self._is_forbidden_context_key(key, value) or is_spawned_handle(value):
                 continue
             cleaned = self._filter_context_value(value, depth + 1, active, budget)
             if cleaned is _OVER_BUDGET:

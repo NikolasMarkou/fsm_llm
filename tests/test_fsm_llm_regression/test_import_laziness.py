@@ -61,9 +61,10 @@ EAGER = frozenset(
         "security",
     }
 )
-#: The seven extras-backed subpackages: never loaded by `import fsm_llm`.
+#: The extras-backed subpackages: never loaded by `import fsm_llm`.
 SUBPACKAGES = (
     "agents",
+    "meta",
     "reasoning",
     "workflows",
     "monitor",
@@ -309,8 +310,8 @@ def synthesis_modules() -> list[str]:
 class TestImportSynthesisLoadsNoAgents:
     """`import fsm_llm.synthesis` loads no `fsm_llm.agents` module (plan c720601d, P7.4a).
 
-    The two edges that loaded the agents package were `synthesis.library` and
-    `synthesis.synthesizer` importing `EmbedTextsFn` and `cosine_similarity` from
+    The two edges that loaded the agents package were `synthesis.library` and the
+    synthesizer of the time importing `EmbedTextsFn` and `cosine_similarity` from
     `agents.semantic_tools`; both names live in `fsm_llm.llm` now, so the pattern runtimes
     (`agents`, and `reasoning` behind `agents.reasoning_react`) stay out of a synthesis import.
     Precondition: this pins the module set of one fresh `python -I` process; a host that imports
@@ -331,7 +332,9 @@ class TestImportSynthesisLoadsNoAgents:
     ) -> None:
         names = first_level(synthesis_modules)
 
-        assert not names & {"agents", "reasoning", "workflows", "monitor"}, names
+        assert not names & {"agents", "meta", "reasoning", "workflows", "monitor"}, (
+            names
+        )
 
 
 class TestImportSimulationLoadsCoreAndKernelOnly:
@@ -344,6 +347,7 @@ class TestImportSimulationLoadsCoreAndKernelOnly:
             "eval",
             "synthesis",
             "agents",
+            "meta",
             "workflows",
             "reasoning",
             "monitor",

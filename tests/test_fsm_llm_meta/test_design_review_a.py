@@ -27,8 +27,9 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.definitions import MetaBuilderConfig
-from fsm_llm.agents.meta_design import (
+from fsm_llm.core.fsm_library import LibraryError, load_fsm, save_fsm
+from fsm_llm.meta.definitions import MetaBuilderConfig
+from fsm_llm.meta.design import (
     DesignSession,
     FsmTryPort,
     ReplyKind,
@@ -37,9 +38,8 @@ from fsm_llm.agents.meta_design import (
     find_design,
     list_saved_sessions,
 )
-from fsm_llm.agents.meta_design.store import encode_design
-from fsm_llm.agents.meta_design.tryrun import TurnRecord
-from fsm_llm.core.fsm_library import LibraryError, load_fsm, save_fsm
+from fsm_llm.meta.design.store import encode_design
+from fsm_llm.meta.design.tryrun import TurnRecord
 from fsm_llm.testing import MockLLM2Interface
 from tests.conftest import skip_if_root
 
@@ -171,7 +171,7 @@ class TestAStoredSpecIsKeptOnlyWhenItIsTheArtifacts:
         assert fresh.current is not None and fresh.current.spec is None
 
     def test_spec_matches_is_false_for_garbage_and_never_raises(self):
-        from fsm_llm.agents.meta_design.decompile import spec_matches
+        from fsm_llm.meta.design.decompile import spec_matches
 
         doc = json.loads(_clean())
         for junk in (None, 5, "{", "[]", {"states": 1}, {}):
@@ -675,7 +675,7 @@ class TestATimeBoundIsNoDefectOfTheDraft:
         assert session.fix_run().kind is ReplyKind.EDIT
 
     def test_a_workflow_that_spent_its_budget_is_not_fixed(self):
-        from fsm_llm.agents.meta_design import RunReport as Report
+        from fsm_llm.meta.design import RunReport as Report
 
         spent = Report(kind="workflow", status="failed", reason="budget_spent")
         llm = CountingLLM(builds=[_wf()])
@@ -691,7 +691,7 @@ class TestATimeBoundIsNoDefectOfTheDraft:
         assert reply.kind is ReplyKind.REFUSED and reply.reason == "bound"
 
     def test_the_two_bounds_are_the_only_ones(self):
-        from fsm_llm.agents.meta_design.session_fix import _is_own_bound
+        from fsm_llm.meta.design.session_fix import _is_own_bound
 
         assert _is_own_bound(self._timed_out())
         assert _is_own_bound(

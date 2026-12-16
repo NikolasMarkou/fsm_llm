@@ -18,6 +18,7 @@ here, so a patch or a private-name import aims at the defining module.
 from __future__ import annotations
 
 from .arrival import StateResult
+from .call_eval import CallEval
 from .classification import (
     ClassificationExtractionConfig,
     ClassificationPromptConfig,
@@ -87,8 +88,6 @@ from .kinds import (
     CallTargetsFrom,
     ContextScope,
     LLMStateConfig,
-    ParallelMap,
-    ParallelStateConfig,
     SynthesizeConfig,
     is_public_result_key,
 )
@@ -104,7 +103,9 @@ from .limits import (
     RESPONSE_TEXT_MAX_LENGTH,
     SYNTHESIZE_GOAL_MAX_LENGTH,
     SYNTHESIZE_KEY_MAX_LENGTH,
+    SYNTHESIZE_ORIGIN,
 )
+from .parallel import InlineGraph, ParallelBranch, ParallelMap, ParallelStateConfig
 from .pass_models import (
     PROMPT_MAX_CHARS,
     USER_MESSAGE_MAX_CHARS,
@@ -153,6 +154,7 @@ __all__ = [
     "CONVERSATION_SUMMARY_MAX_CHARS",
     "CallApplication",
     "CallChoose",
+    "CallEval",
     "CallStateConfig",
     "CallTargetsFrom",
     "ClassificationError",
@@ -164,6 +166,8 @@ __all__ = [
     "CompletionRequest",
     "CompletionResponse",
     "LLMStateConfig",
+    "InlineGraph",
+    "ParallelBranch",
     "ParallelMap",
     "ParallelStateConfig",
     "ContextScope",
@@ -214,6 +218,7 @@ __all__ = [
     "RunBudgetExceededError",
     "SYNTHESIZE_GOAL_MAX_LENGTH",
     "SYNTHESIZE_KEY_MAX_LENGTH",
+    "SYNTHESIZE_ORIGIN",
     "SkillError",
     "State",
     "StateNotFoundError",

@@ -19,14 +19,14 @@ from fsm_llm.constants import (
     MESSAGE_TRUNCATION_SUFFIX,
     has_internal_prefix,
 )
-from fsm_llm.core.state_kinds import SYNTHESIZE_SAMPLES, definition_problem, kind_of
+from fsm_llm.core.state_kinds import definition_problem, kind_of
 from fsm_llm.logging import logger
 
 from .arrival import arrival_problem
 from .classification import ClassificationResult
 from .kinds import transcript_return_problem
 from .legacy import read_older_definition
-from .limits import CONVERSATION_SUMMARY_MAX_CHARS
+from .limits import CONVERSATION_SUMMARY_MAX_CHARS, SYNTHESIZE_ORIGIN
 from .pass_models import DataExtractionResponse, ResponseGenerationResponse
 from .role import Role, role_problem
 from .schema import SCHEMA_VERSION_DEFAULT, newer_fields
@@ -34,20 +34,31 @@ from .state import State
 from .transition import logic_referenced_keys
 
 
-def result_key_names(definition: FSMDefinition) -> frozenset[str]:
-    """The ``result_key`` of every state whose kind has one (llm, synthesize, call): the keys
-    no extraction channel may write, classification included. Only the executor of the
-    state's kind writes its key.
-
-    Read from the kind registry (``KindSpec.result_key``), never from a branch on the kind
-    configs. Takes a loaded definition, returns a new frozenset (empty for a definition with no
-    such state), never raises.
-    """
+def _kind_result_keys(definition: FSMDefinition) -> frozenset[str]:
+    """The ``result_key`` of every state whose kind has one (llm, call, parallel, wait), read
+    from the kind registry (``KindSpec.result_key``), never from a branch on the kind configs."""
     return frozenset(
         key
         for state in definition.states.values()
         if (key := kind_of(state).result_key(state)) is not None
     )
+
+
+def result_key_names(definition: FSMDefinition) -> frozenset[str]:
+    """The keys that hold the outcome of a form: the ``result_key`` of every state whose kind
+    has one, and what a ``synthesize`` form writes on arrival (the author's ``result_key``).
+    No extraction channel may write one, classification included.
+
+    Takes a loaded definition, returns a new frozenset (empty for a definition with no such
+    state), never raises.
+    """
+    written_by_a_form = {
+        key
+        for state in definition.states.values()
+        if state.origin == SYNTHESIZE_ORIGIN
+        for key in state.set or ()
+    }
+    return _kind_result_keys(definition) | written_by_a_form
 
 
 def handler_only_names(definition: FSMDefinition) -> frozenset[str]:
@@ -101,12 +112,6 @@ def orphaned_states_message(orphans: Iterable[str]) -> str:
 # The three messages above are the structure defects of `FSMDefinition` that
 # `FSMValidator` also finds on the raw dicts; one wording lets the validator
 # report each defect once (it skips a message a `Schema:` error already says).
-
-
-# The sample results a synthesize state's edges are run on (D-035) are the data
-# of the synthesize kind (`state_kinds.SYNTHESIZE_SAMPLES`); the name stays for
-# `test_codes`, which pins their strings against `codes.Status` and `Reason`.
-_SYNTHESIZE_SAMPLES = SYNTHESIZE_SAMPLES
 
 
 # Definition objects whose schema-version findings were already logged
@@ -216,7 +221,19 @@ class FSMDefinition(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _read_older_shape(cls, data: Any) -> Any:
-        return read_older_definition(data) if isinstance(data, dict) else data
+        if not isinstance(data, dict):
+            return data
+        data = read_older_definition(data)
+        states = data.get("states")
+        if isinstance(states, dict) and any(
+            isinstance(state, dict) and "synthesize" in state
+            for state in states.values()
+        ):
+            # the derived form: a synthesize state is call states before anything is validated
+            from .synthesize_form import expand_synthesize_states
+
+            data = expand_synthesize_states(data)
+        return data
 
     @model_validator(mode="after")
     def validate_fsm_structure(self) -> FSMDefinition:
@@ -268,9 +285,9 @@ class FSMDefinition(BaseModel):
         if not reachable_terminals:
             raise ValueError("No terminal states are reachable from initial state")
 
-        self._check_synthesize_states()
+        self._check_kind_rules()
         problem = arrival_problem(
-            self, result_key_names(self)
+            self, _kind_result_keys(self)
         ) or transcript_return_problem(self.states)
         if problem is not None:
             raise ValueError(problem)
@@ -308,14 +325,14 @@ class FSMDefinition(BaseModel):
         logger.debug(f"FSM '{self.name}' validation successful")
         return self
 
-    # The edge rules of a synthesize state stay in the LOADER (they need the whole
+    # The edge rules of a result-key state stay in the LOADER (they need the whole
     # FSM and `FSMValidator` may never be stricter than the loader: do NOT move
-    # this call to core/verify/). They are the `check_definition` hook of the
-    # synthesize kind in state_kinds.py; its D-034/D-035 anchor says what the
+    # this call to core/verify/). They are the `check_definition` hook of each
+    # kind in state_kinds.py; `kind_call`'s D-034/D-035 anchor says what the
     # rules must keep. The real evaluator and `logic_referenced_keys` are handed
     # in because that leaf module cannot import them.
-    def _check_synthesize_states(self) -> None:
-        """Cross-state rules of the state kinds (a synthesize state's edges and
+    def _check_kind_rules(self) -> None:
+        """Cross-state rules of the state kinds (a call state's edges and
         host keys), each asked of the kind registry; see
         ``state_kinds.definition_problem``."""
         from fsm_llm.core.transition_evaluator import (

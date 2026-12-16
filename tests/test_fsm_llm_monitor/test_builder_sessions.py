@@ -24,8 +24,8 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.meta_design import session_durable
 from fsm_llm.core.design_library import save_design
+from fsm_llm.meta.design import session_durable
 from fsm_llm.monitor.server import routes_builder
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_meta.test_design_session import _ops
@@ -528,7 +528,7 @@ class TestRefusedResumes:
             raise RecursionError("too deep")
 
         monkeypatch.setattr(session_durable.DurableMixin, "_judge", boom, raising=False)
-        from fsm_llm.agents.meta_design import DesignSession
+        from fsm_llm.meta.design import DesignSession
 
         monkeypatch.setattr(DesignSession, "_judge", boom)
         resp = _resume(rig)

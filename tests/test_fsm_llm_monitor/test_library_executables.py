@@ -23,17 +23,17 @@ from typing import Any, ClassVar
 import pytest
 from fastapi.testclient import TestClient
 
-import fsm_llm.agents.meta_builder as meta_builder
+import fsm_llm.meta.builder as meta_builder
 from fsm_llm.agents import pattern_files as pf
-from fsm_llm.agents.meta_builders.executables import (
-    compile_agent,
-    compile_workflow,
-    default_registry,
-)
 from fsm_llm.core.codes import Status
 from fsm_llm.core.executable_library import executables_path
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.executables.directory import load_directory_registry
+from fsm_llm.meta.builders.executables import (
+    compile_agent,
+    compile_workflow,
+    default_registry,
+)
 from fsm_llm.monitor.definitions import SaveLibraryRequest, ValidateFSMRequest
 from fsm_llm.monitor.instance_manager import agent as agent_mod
 from fsm_llm.monitor.server import app, configure, get_manager

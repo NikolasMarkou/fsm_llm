@@ -141,9 +141,19 @@ SUBPACKAGES: frozenset[str] = _ON_DISK_PACKAGES - LAYER_PACKAGES
 #: The four former sibling packages that now live under `fsm_llm`, plus `eval`
 #: (added in plan-2026-09-29T061903-581c2634) and `synthesis`
 #: (added in plan-2026-11-10T194139-2cefeb61) and `testing`
-#: (added in plan-2026-11-12T073150-d454fd62).
+#: (added in plan-2026-11-12T073150-d454fd62) and `meta`, split out of `agents`
+#: (plan-2026-12-16T004830-b437dce8).
 _EXPECTED_SUBPACKAGES = frozenset(
-    {"agents", "reasoning", "workflows", "monitor", "eval", "synthesis", "testing"}
+    {
+        "agents",
+        "reasoning",
+        "workflows",
+        "meta",
+        "monitor",
+        "eval",
+        "synthesis",
+        "testing",
+    }
 )
 
 #: Matches a package name wherever one is spelled out in a build file.
@@ -936,6 +946,8 @@ _WHEEL_DATA_GLOBS = (
     "core/definitions/schemas/*.json",
     "reasoning/strategies/*.json",
     "agents/patterns/*.json",
+    "agents/teams/*.json",
+    "synthesis/documents/*.json",
 )
 
 #: Repo-root files setuptools reads while building (readme, license, manifest).

@@ -38,8 +38,8 @@ never named; the run side refuses the same shape); warnings ``role-side-effect-u
 and ``role-taint``. A ``policy`` approval is host-decided: it is never proof of cover, and on
 tools the role lists it may ask for less than the host's own gate, so the checker only
 warns. A tool with ``read_only`` ``None`` is UNANNOTATED, not side-effecting, and is worded
-so. ``role-taint`` follows DIRECT edges only (from a call state whose role holds an
-open-world tool to a call state that reads one of its returned keys and whose role holds a
+so. ``role-taint`` follows DIRECT edges only (from a call state that applies an open-world
+tool, or whose role holds one, to a call state that reads one of its returned keys and whose role holds a
 tool that is not read-only): a longer path is not followed, so its absence is no proof; it
 is a note in ``check._NOT_REPAIRED``.
 """
@@ -59,6 +59,7 @@ from fsm_llm.core.definitions.role import (
     ROLE_APPROVAL_MODE_POLICY,
     ROLE_NAME_PATTERN,
     ROLE_TOOL_NAME_PATTERN,
+    worn_roles,
 )
 from fsm_llm.core.state_kinds import kind_of
 
@@ -97,10 +98,9 @@ def unused_role_findings(definition: Any) -> list[CheckFinding]:
     roles = getattr(definition, "roles", None) or {}
     if not roles:
         return []
-    named = {
-        getattr(state, "role", None)
-        for state in getattr(definition, "states", {}).values()
-    }
+    states = list(getattr(definition, "states", {}).values())
+    named = {getattr(state, "role", None) for state in states}
+    named.update(name for state in states for name, _ in worn_roles(state))
     return [
         CheckFinding(
             "warning",
@@ -465,15 +465,39 @@ def _held(role: Any, facts: RoleFacts) -> list[tuple[str, ToolFacts]]:
     ]
 
 
+def _taint_sources(
+    definition: Any, roles: Mapping[str, Any], facts: RoleFacts
+) -> dict[str, tuple[str, Any]]:
+    """``{state id: (open-world tool, call config)}`` of the call states whose returns are text
+    from outside: the state applies such a tool itself (``team_recall``), or wears a role that
+    holds one."""
+    sources: dict[str, tuple[str, Any]] = {}
+    worn = _call_states(definition, roles)
+    for sid, state in getattr(definition, "states", {}).items():
+        spec = kind_of(state)
+        if spec.name != "call":
+            continue
+        config = getattr(state, str(spec.config_field))
+        own = facts.tools.get(config.target) if config.target else None
+        if own is not None and own.open_world is True:
+            sources[sid] = (config.target, config)
+        elif sid in worn:
+            reaching = [
+                n for n, t in _held(worn[sid][0], facts) if t.open_world is True
+            ]
+            if reaching:
+                sources[sid] = (reaching[0], config)
+    return sources
+
+
 def _taint_findings(definition: Any, facts: RoleFacts) -> list[CheckFinding]:
     roles = getattr(definition, "roles", None) or {}
     calls = _call_states(definition, roles)
     states = getattr(definition, "states", {})
     found: list[CheckFinding] = []
-    for source, (source_role, source_call) in calls.items():
-        reaching = [n for n, t in _held(source_role, facts) if t.open_world is True]
-        if not reaching:
-            continue
+    for source, (reaching, source_call) in _taint_sources(
+        definition, roles, facts
+    ).items():
         targets = dict.fromkeys(
             edge.target_state
             for edge in getattr(states[source], "transitions", None) or []
@@ -497,7 +521,7 @@ def _taint_findings(definition: Any, facts: RoleFacts) -> list[CheckFinding]:
                     "warning",
                     "role-taint",
                     target,
-                    f"state '{source}' runs with open-world tool '{reaching[0]}' and "
+                    f"state '{source}' runs with open-world tool '{reaching}' and "
                     f"returns {keys}, which state '{target}' takes as input while its role "
                     f"holds {held}: text from outside can steer "
                     "that tool (direct edges only, a longer path is not checked)",

@@ -1,0 +1,508 @@
+{
+  "schema": "fsm-llm/executable",
+  "schema_version": "2.0",
+  "id": "swarm",
+  "name": "swarm",
+  "description": "Swarm agent: named members work on one task in turn and hand it to each other",
+  "contract": {
+    "inputs": [
+      "task"
+    ],
+    "outputs": []
+  },
+  "requires": {
+    "tools": "none",
+    "callables": [
+      "targets"
+    ]
+  },
+  "capabilities": [],
+  "lifecycle": "builtin",
+  "variables": [],
+  "body": {
+    "fsm": {
+      "template": {
+        "id": "swarm_graph"
+      },
+      "name": "swarm_agent",
+      "description": "Members of a closed list hand one task to each other",
+      "initial_state": "pick",
+      "roles": {
+        "$each": {
+          "over": {
+            "filter": [
+              {
+                "var": "options.members"
+              },
+              {
+                "var": "role"
+              }
+            ]
+          },
+          "as": "m",
+          "do": {
+            "$key": {
+              "var": "m.name"
+            },
+            "$value": {
+              "$": {
+                "var": "m.role"
+              }
+            }
+          }
+        }
+      },
+      "handler_only_keys": [
+        "swarm_agent",
+        "swarm_hops",
+        "swarm_done_hops",
+        "swarm_next",
+        "swarm_message",
+        "swarm_context",
+        "swarm_previous"
+      ],
+      "states": {
+        "pick": {
+          "id": "pick",
+          "description": "Choose the member that works next",
+          "purpose": "Route the task to one member of the closed list",
+          "response_instructions": "",
+          "set": {
+            "swarm_hops": {
+              "var": [
+                "visits.pick",
+                0
+              ]
+            },
+            "swarm_next": {
+              "if": [
+                {
+                  "==": [
+                    {
+                      "var": [
+                        "visits.pick",
+                        0
+                      ]
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$": {
+                    "if": [
+                      {
+                        "var": "options.entry"
+                      },
+                      {
+                        "var": "options.entry"
+                      },
+                      {
+                        "var": "options.members.0.name"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "var": [
+                    "handoff.next_agent",
+                    null
+                  ]
+                }
+              ]
+            },
+            "swarm_message": {
+              "if": [
+                {
+                  "var": [
+                    "handoff.message",
+                    null
+                  ]
+                },
+                {
+                  "var": [
+                    "handoff.message",
+                    null
+                  ]
+                },
+                {
+                  "var": [
+                    "swarm_answer",
+                    ""
+                  ]
+                }
+              ]
+            },
+            "swarm_context": {
+              "if": [
+                {
+                  "var": [
+                    "handoff.context",
+                    null
+                  ]
+                },
+                {
+                  "var": [
+                    "handoff.context",
+                    null
+                  ]
+                },
+                {
+                  "obj": []
+                }
+              ]
+            },
+            "swarm_previous": {
+              "var": [
+                "swarm_agent",
+                ""
+              ]
+            },
+            "handoff": null
+          },
+          "transitions": [
+            {
+              "target_state": "over_limit",
+              "description": "One handoff more than max_handoffs was asked for",
+              "priority": 10,
+              "conditions": [
+                {
+                  "description": "One handoff more than max_handoffs was asked for",
+                  "logic": {
+                    ">": [
+                      {
+                        "var": "swarm_hops"
+                      },
+                      {
+                        "$": {
+                          "var": "options.max_handoffs"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "$each": {
+                "over": {
+                  "var": "options.members"
+                },
+                "as": "m",
+                "do": {
+                  "target_state": {
+                    "$": {
+                      "cat": [
+                        "member_",
+                        {
+                          "var": "m.name"
+                        }
+                      ]
+                    }
+                  },
+                  "description": "The member named works next",
+                  "priority": 100,
+                  "conditions": [
+                    {
+                      "description": "The member named works next",
+                      "logic": {
+                        "===": [
+                          {
+                            "var": "swarm_next"
+                          },
+                          {
+                            "$": {
+                              "var": "m.name"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "target_state": "unknown_member",
+              "description": "No member has the name handed over",
+              "priority": 900
+            }
+          ]
+        },
+        "$each": {
+          "over": {
+            "var": "options.members"
+          },
+          "as": "m",
+          "do": {
+            "$key": {
+              "cat": [
+                "member_",
+                {
+                  "var": "m.name"
+                }
+              ]
+            },
+            "$value": {
+              "id": {
+                "$": {
+                  "cat": [
+                    "member_",
+                    {
+                      "var": "m.name"
+                    }
+                  ]
+                }
+              },
+              "description": "One member works on the task",
+              "purpose": "Run the member and read who works next",
+              "response_instructions": "",
+              "$each": {
+                "over": {
+                  "if": [
+                    {
+                      "var": "m.role"
+                    },
+                    [
+                      1
+                    ],
+                    []
+                  ]
+                },
+                "as": "worn",
+                "do": {
+                  "$key": "role",
+                  "$value": {
+                    "$": {
+                      "var": "m.name"
+                    }
+                  }
+                }
+              },
+              "clear": [
+                "handoff"
+              ],
+              "set": {
+                "swarm_agent": {
+                  "$": {
+                    "var": "m.name"
+                  }
+                },
+                "swarm_done_hops": {
+                  "var": "swarm_hops"
+                }
+              },
+              "call": {
+                "target": {
+                  "$": {
+                    "var": "m.target"
+                  }
+                },
+                "inputs": {
+                  "task": {
+                    "var": "task"
+                  },
+                  "handoff_message": {
+                    "var": [
+                      "swarm_message",
+                      ""
+                    ]
+                  },
+                  "previous_agent": {
+                    "var": [
+                      "swarm_previous",
+                      ""
+                    ]
+                  },
+                  "previous_answer": {
+                    "var": [
+                      "swarm_answer",
+                      ""
+                    ]
+                  },
+                  "handoff_context": {
+                    "var": "swarm_context"
+                  }
+                },
+                "returns": {
+                  "swarm_answer": "answer",
+                  "handoff": "handoff"
+                },
+                "result_key": "swarm_call",
+                "on_failure": "member_failed"
+              },
+              "transitions": [
+                {
+                  "target_state": "pick",
+                  "description": "The member handed the task over",
+                  "priority": 100,
+                  "conditions": [
+                    {
+                      "description": "The member handed the task over",
+                      "logic": {
+                        "and": [
+                          {
+                            "==": [
+                              {
+                                "var": "swarm_call.status"
+                              },
+                              "ok"
+                            ]
+                          },
+                          {
+                            "!!": [
+                              {
+                                "var": [
+                                  "handoff.next_agent",
+                                  null
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "target_state": "done",
+                  "description": "The member finished the task",
+                  "priority": 100,
+                  "conditions": [
+                    {
+                      "description": "The member finished the task",
+                      "logic": {
+                        "and": [
+                          {
+                            "==": [
+                              {
+                                "var": "swarm_call.status"
+                              },
+                              "ok"
+                            ]
+                          },
+                          {
+                            "!": [
+                              {
+                                "!!": [
+                                  {
+                                    "var": [
+                                      "handoff.next_agent",
+                                      null
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "target_state": "member_failed",
+                  "description": "The member did not end with a result",
+                  "priority": 100,
+                  "conditions": [
+                    {
+                      "description": "The member did not end with a result",
+                      "logic": {
+                        "in": [
+                          {
+                            "var": "swarm_call.status"
+                          },
+                          [
+                            "failed",
+                            "aborted"
+                          ]
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "done": {
+          "id": "done",
+          "description": "A member finished the task",
+          "purpose": "A member finished the task",
+          "response_instructions": "",
+          "result": {
+            "status": "ok"
+          },
+          "transitions": []
+        },
+        "member_failed": {
+          "id": "member_failed",
+          "description": "A member did not end with a result",
+          "purpose": "A member did not end with a result",
+          "response_instructions": "",
+          "result": {
+            "status": "failed"
+          },
+          "transitions": []
+        },
+        "over_limit": {
+          "id": "over_limit",
+          "description": "The members handed the task over too often",
+          "purpose": "The members handed the task over too often",
+          "response_instructions": "",
+          "result": {
+            "status": "failed",
+            "reason": "budget_spent"
+          },
+          "transitions": []
+        },
+        "unknown_member": {
+          "id": "unknown_member",
+          "description": "A member handed the task to a name that is no member",
+          "purpose": "A member handed the task to a name that is no member",
+          "response_instructions": "",
+          "result": {
+            "status": "failed",
+            "reason": "unknown_target"
+          },
+          "transitions": []
+        }
+      }
+    },
+    "options_schema": {
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "json"
+          },
+          "maxItems": 32
+        },
+        "entry": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "max_handoffs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      }
+    },
+    "options": {
+      "members": [
+        {
+          "name": "assistant",
+          "target": "assistant"
+        }
+      ],
+      "entry": "",
+      "max_handoffs": 5
+    },
+    "agent": {
+      "answer_keys": [
+        "swarm_answer"
+      ],
+      "step_budget": 40
+    }
+  }
+}

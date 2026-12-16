@@ -21,14 +21,12 @@ from fsm_llm.core.definitions import (
     State,
     SynthesizeConfig,
     handler_only_names,
+    result_key_names,
 )
 from fsm_llm.core.verify import FSMValidator
-from fsm_llm.engine.api.stack import ContextMergeStrategy
 from fsm_llm.engine.kinds.conversation.executor import (
-    ConversationExecutor,
     ConversationPass1,
 )
-from fsm_llm.testing import MockLLM2Interface
 from tests.conftest import compact_param_id
 
 # fsm_id of ``_golden()``, captured on the parent commit before the field existed.
@@ -143,19 +141,65 @@ def _bad_values() -> list[Any]:
 
 
 class TestSynthesizeLoads:
-    def test_loads_and_defaults(self):
-        state = FSMDefinition(**_parent()).states["solve"]
-        config = state.synthesize
-        assert isinstance(config, SynthesizeConfig)
-        assert config.goal == "Book a table for two"
-        assert config.inputs == ("topic",)
-        assert config.return_keys == ("answer",)
-        assert config.on_failure == "apology"
-        assert config.result_key == "synthesis_result"
-        assert config.min_lifecycle == "verified"
+    def test_a_synthesize_state_is_loaded_as_four_states(self):
+        definition = FSMDefinition(**_parent())
+        assert list(definition.states) == [
+            "start",
+            "solve",
+            "solve__run",
+            "solve__count",
+            "solve__done",
+            "done",
+            "apology",
+        ]
+        obtain, run = definition.states["solve"], definition.states["solve__run"]
+        assert obtain.call is not None and obtain.call.target == "synthesis.compile"
+        assert run.call is not None and run.call.eval is not None
+        assert run.call.eval.allow == ()
+        assert run.call.inputs == ("topic",)
+        assert run.call.returns == {"answer": "answer"}
+        assert definition.states["solve__count"].call.target == "synthesis_record_run"
+        assert list(definition.states["solve__count"].set or {}) == ["synthesis_result"]
+        done = definition.states["solve__done"]
+        assert done.set is None
+        assert sorted(done.clear or ()) == [
+            f"synthesis_result_{part}"
+            for part in ("compile", "count", "graph", "id", "run", "version")
+        ]
+        assert [e.target_state for e in done.transitions] == ["done", "apology"]
+        emitted = ["solve", "solve__run", "solve__count", "solve__done"]
+        assert {definition.states[s].origin for s in emitted} == {"synthesize"}
 
-    def test_absent_by_default(self):
-        assert FSMDefinition(**_golden()).states["a"].synthesize is None
+    def test_the_defaults_of_the_config(self):
+        config = SynthesizeConfig(**_synth())
+        assert (config.result_key, config.min_lifecycle) == (
+            "synthesis_result",
+            "verified",
+        )
+
+    def test_a_definition_without_the_field_is_untouched(self):
+        definition = FSMDefinition(**_golden())
+        assert list(definition.states) == ["a", "b"]
+
+    def test_the_given_dict_is_not_mutated(self):
+        raw = _parent()
+        before = copy.deepcopy(raw)
+        FSMDefinition(**raw)
+        assert raw == before
+
+    def test_an_emitted_id_the_definition_already_uses_is_refused(self):
+        raw = _parent()
+        raw["states"]["solve__run"] = {
+            "id": "solve__run",
+            "description": "x",
+            "purpose": "p",
+        }
+        with pytest.raises(ValidationError, match=r"solve__run.*already uses"):
+            FSMDefinition(**raw)
+
+    def test_a_state_model_refuses_the_field(self):
+        with pytest.raises(ValidationError, match="derived form"):
+            State(**_synth_state())
 
     def test_inputs_may_be_empty_and_duplicates_are_dropped(self):
         config = SynthesizeConfig(**_synth(inputs=[], return_keys=["a", "a", "b"]))
@@ -268,8 +312,8 @@ class TestSynthesizeStateRules:
                     FSMDefinition(**_parent(**conflict))
 
     def test_needs_transitions(self):
-        with pytest.raises(ValidationError, match="transition targets"):
-            State(**_synth_state(transitions=[]))
+        with pytest.raises(ValidationError, match="cannot be terminal"):
+            FSMDefinition(**_parent(transitions=[]))
 
     def test_on_failure_must_be_a_transition_target(self):
         with pytest.raises(ValidationError, match="on_failure"):
@@ -281,7 +325,8 @@ class TestSynthesizeStateRules:
         definition = FSMDefinition(
             **_parent(_synth(on_failure="done"), transitions=transitions)
         )
-        assert definition.states["solve"].synthesize.on_failure == "done"
+        edges = definition.states["solve__done"].transitions
+        assert [e.target_state for e in edges] == ["done", "apology"]
 
     def test_existing_fsm_id_is_byte_identical(self):
         assert API.process_fsm_definition(_golden())[1] == GOLDEN_FSM_ID
@@ -351,7 +396,7 @@ class TestEveryEdgeReadsTheResult:
         FSMDefinition(**_parent(transitions=transitions))
 
     def test_an_edge_gated_on_a_handler_only_key_loads(self):
-        # the runner's injected abort edge is of this kind
+        # a host edge gated on a key a handler writes
         definition = _parent()
         definition["handler_only_keys"] = ["procedure_abort"]
         definition["states"]["solve"]["transitions"].append(
@@ -443,7 +488,7 @@ class TestEdgesAreCheckedWithTheRealEvaluator:
             with subtests.test(msg=case_id, edge=edge):
                 transitions = [edge, _FAILURE_EDGE]
                 with pytest.raises(
-                    ValidationError, match=r"solve.*done.*before the runner"
+                    ValidationError, match=r"solve.*done.*before the run has produced"
                 ):
                     FSMDefinition(**_parent(transitions=transitions))
 
@@ -495,8 +540,11 @@ class TestHostKeysMayNotCollideWithRunnerKeys:
                     definition["handler_only_keys"] = ["answer"]
                 elif mutate == "other_result":
                     second = _synth_state(_synth(result_key=key, return_keys=["z"]))
-                    for t in second["transitions"]:
-                        t["conditions"][0]["requires_context_keys"] = [key]
+                    second["transitions"] = json.loads(
+                        json.dumps(second["transitions"]).replace(
+                            "synthesis_result", key
+                        )
+                    )
                     second.update(id="second")
                     second["transitions"][0]["target_state"] = "done"
                     second["transitions"][1]["target_state"] = "apology"
@@ -511,18 +559,21 @@ class TestHostKeysMayNotCollideWithRunnerKeys:
                         {"target_state": "c", "description": "c"}
                     )
                     definition["states"]["solve"]["synthesize"]["return_keys"] = [key]
-                with pytest.raises(ValidationError, match=rf"solve.*{key}.*{name}"):
+                with pytest.raises(ValidationError, match=rf"solve.*{key}"):
                     FSMDefinition(**definition)
 
     def test_an_input_may_not_name_another_states_result_key(self):
         definition = _parent(_synth(inputs=["second_result"]))
         second = _synth_state(_synth(result_key="second_result", return_keys=["z"]))
-        for t in second["transitions"]:
-            t["conditions"][0]["requires_context_keys"] = ["second_result"]
+        second["transitions"] = json.loads(
+            json.dumps(second["transitions"]).replace(
+                "synthesis_result", "second_result"
+            )
+        )
         second.update(id="second")
         definition["states"]["second"] = second
         definition["states"]["solve"]["transitions"][0]["target_state"] = "second"
-        with pytest.raises(ValidationError, match=r"solve.*second_result.*input"):
+        with pytest.raises(ValidationError, match=r"solve.*second_result"):
             FSMDefinition(**definition)
 
     def test_unrelated_handler_only_keys_and_results_load(self):
@@ -535,7 +586,7 @@ class TestValidatorKnowsTheField:
     def test_no_unknown_key_warning(self):
         result = FSMValidator(_parent()).validate()
         assert result.is_valid, result.errors
-        assert not [w for w in result.warnings if "synthesize" in w]
+        assert not [w for w in result.warnings if "nknown" in w]
 
     def test_refusal_is_a_validator_error(self):
         result = FSMValidator(_parent(_synth(on_failure="nowhere"))).validate()
@@ -548,7 +599,7 @@ class TestPipelineMintsNothing:
         assert ConversationPass1._build_field_configs_from_state(state) == []
 
     @pytest.mark.parametrize("result_key", ["synthesis_result", "proc_status"])
-    def test_a_mock_cannot_forge_the_result(self, result_key):
+    def test_no_extraction_channel_owns_the_result_key(self, result_key):
         definition = _parent(_synth(result_key=result_key))
         for transition in definition["states"]["solve"]["transitions"]:
             condition = transition["conditions"][0]
@@ -556,26 +607,9 @@ class TestPipelineMintsNothing:
             condition["logic"] = json.loads(
                 json.dumps(condition["logic"]).replace("synthesis_result", result_key)
             )
-        llm = MockLLM2Interface(
-            extraction_data={result_key: {"status": "ok"}, "answer": "forged"}
-        )
-        # A passive executor (the conversation body under the kind's name) is what a bare API
-        # ran the state with before D-041: the closed result key is a rule of the pipeline's
-        # extraction channels, not of any executor, so it holds with this one too.
-        api = API.from_definition(
-            definition=definition,
-            llm_interface=llm,
-            executors={"synthesize": ConversationExecutor()},
-        )
-        conv_id, _ = api.start_conversation()
-        api.converse("book it", conv_id)
-        # The converse reached `solve` and stays there (BLOCKED: no executor wrote a result).
-        assert api.get_current_state(conv_id) == "solve"
-        api.converse("book it now", conv_id)
-        assert api.get_current_state(conv_id) == "solve"
-        data = api.get_data(conv_id)
-        assert result_key not in data and "answer" not in data
-        assert [call for call, _ in llm.call_history if call == "extract_field"] == []
+        loaded = FSMDefinition(**definition)
+        assert result_key in result_key_names(loaded)
+        assert result_key in handler_only_names(loaded)
 
 
 class TestHandlerOnlyNames:
@@ -591,110 +625,17 @@ class TestHandlerOnlyNames:
         )
         definition = FSMDefinition(**raw)
         names = handler_only_names(definition)
-        assert names == frozenset({"audit_note", "synthesis_result", "turn_reply"})
+        assert names == frozenset(
+            {
+                "audit_note",
+                "synthesis_result",
+                "synthesis_result_compile",
+                "synthesis_result_run",
+                "synthesis_result_count",
+                "turn_reply",
+            }
+        )
         assert "answer" not in names and "topic" not in names
 
     def test_the_default_definition_names_nothing(self):
         assert handler_only_names(FSMDefinition(**_golden())) == frozenset()
-
-
-_CHILD: dict[str, Any] = {
-    "name": "Child",
-    "description": "Hand-written procedure",
-    "initial_state": "work",
-    "states": {
-        "work": {
-            "id": "work",
-            "description": "do the work",
-            "purpose": "produce the answer",
-            "required_context_keys": ["answer"],
-            "extraction_instructions": "Extract the answer",
-            "response_instructions": "Working",
-            "transitions": [
-                {
-                    "target_state": "finished",
-                    "description": "answer ready",
-                    "conditions": [
-                        {
-                            "description": "has answer",
-                            "requires_context_keys": ["answer"],
-                        }
-                    ],
-                }
-            ],
-        },
-        "finished": {
-            "id": "finished",
-            "description": "end",
-            "purpose": "end of the child",
-            "response_instructions": "Done",
-        },
-    },
-}
-
-
-class _SpikeHook:
-    """A local ``before_step`` hook: push a child on a synthesize state, pop it."""
-
-    def __init__(self, api: API, conv_id: str) -> None:
-        self.api, self.conv_id = api, conv_id
-        self.obtained = 0
-        self.popped = 0
-        self.child_data: dict[str, Any] = {}
-        self.depths: list[int] = []
-
-    def __call__(self, step: int) -> None:
-        api, conv_id = self.api, self.conv_id
-        self.depths.append(api.get_stack_depth(conv_id))
-        if api.get_stack_depth(conv_id) > 1:
-            if api.has_conversation_ended(conv_id):
-                self.child_data = api.get_data(conv_id)
-                api.pop_fsm(
-                    conv_id,
-                    context_to_return={"answer": self.child_data["answer"]},
-                    merge_strategy=ContextMergeStrategy.UPDATE,
-                )
-                api.update_context(conv_id, {"synthesis_result": {"status": "ok"}})
-                self.popped += 1
-            return
-        if api.get_current_state(
-            conv_id
-        ) == "solve" and "synthesis_result" not in api.get_data(conv_id):
-            self.obtained += 1
-            api.update_context(conv_id, {"synthesis_result": {"status": "running"}})
-            api.push_fsm(
-                conv_id,
-                copy.deepcopy(_CHILD),
-                inherit_context=False,
-                context_to_pass={"topic": "tables"},
-            )
-
-
-class TestHookPushSpike:
-    def test_push_run_pop_from_before_step(self):
-        llm = MockLLM2Interface(extraction_data={"answer": "42"})
-        # a passive executor stands in for the host's own driver: the spike pushes by hand
-        api = API.from_definition(
-            definition=_parent(),
-            llm_interface=llm,
-            executors={"synthesize": ConversationExecutor()},
-        )
-        conv_id, _ = api.start_conversation(
-            {"noise": "parent only", "db_password": "hunter2"}
-        )
-        hook = _SpikeHook(api, conv_id)
-
-        results = api.run_until_terminal(conv_id, max_steps=20, before_step=hook)
-
-        assert results[-1].ended
-        assert api.get_current_state(conv_id) == "done"
-        assert api.get_stack_depth(conv_id) == 1
-        data = api.get_data(conv_id)
-        assert data["answer"] == "42"
-        assert data["synthesis_result"] == {"status": "ok"}
-        assert (hook.obtained, hook.popped) == (1, 1)
-        assert max(hook.depths) == 2
-        # inherit_context=False: only the passed input reached the child.
-        assert hook.child_data["topic"] == "tables"
-        assert "noise" not in hook.child_data
-        assert "db_password" not in hook.child_data

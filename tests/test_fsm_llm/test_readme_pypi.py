@@ -215,7 +215,7 @@ class TestTheReadmeNamesAreTrue:
         named = set(re.findall(r"`([a-z_]+)`", line.split("agent patterns", 1)[1]))
         # the three presets are variations of `react` and the README names the others
         presets = {"code-review", "summarize", "data-extraction"}
-        assert named == {*PATTERN_ORDER, "reasoning_react", "meta_builder"} - presets
+        assert named == {*PATTERN_ORDER, "reasoning_react"} - presets
 
     def test_the_readme_names_the_reasoning_solve(self, readme):
         import fsm_llm.reasoning

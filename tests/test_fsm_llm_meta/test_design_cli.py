@@ -26,11 +26,11 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import meta_cli
-from fsm_llm.agents.definitions import MetaBuilderConfig
-from fsm_llm.agents.exceptions import MetaBuilderError
-from fsm_llm.agents.meta_builder import MetaBuilderAgent
-from fsm_llm.agents.meta_design import DesignSession, ReplyKind
+from fsm_llm.meta import cli as meta_cli
+from fsm_llm.meta.builder import MetaBuilderAgent
+from fsm_llm.meta.definitions import MetaBuilderConfig
+from fsm_llm.meta.design import DesignSession, ReplyKind
+from fsm_llm.meta.exceptions import MetaBuilderError
 
 from .conftest import ScriptedMetaLLM, workflow_reply
 from .test_design_chat import GREETING_FSM, _files, _library

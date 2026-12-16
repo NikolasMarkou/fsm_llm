@@ -119,7 +119,7 @@ def awaits_approval(record: Any, state_id: str) -> bool:
     )
 
 
-#: What ``settle`` calls to write the final record of a call it cannot run (``calls._refuse``).
+#: What ``settle`` calls to write the final record of a call it cannot run (``call_push._refuse``).
 _Refuse = Callable[..., Awaitable[None]]
 
 
@@ -185,7 +185,7 @@ async def settle_primitive(
     if state.role is not None:
         return await end(
             Reason.PUSH_FAILED
-        )  # a role is served by no call target (no role frames yet)
+        )  # a role on a call to a tool is refused (a role is carried by a frame only)
     if target is None or primitive is None:
         return await end(Reason.UNKNOWN_TARGET)
     source = tool_source(resolver, tools)

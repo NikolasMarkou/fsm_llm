@@ -32,10 +32,6 @@ from functools import partial
 from typing import Any
 
 from fsm_llm.agents.constants import StopReason
-
-# The package of the FSM builders loads first: the pattern modules read its helpers, and it reaches
-# them back through the meta-builder, a cycle that only this order resolves.
-from fsm_llm.agents.fsm_definitions import build_meta_builder_fsm  # noqa: F401
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import ExecutableEnvelope, adapter_label
 from fsm_llm.engine.executables import ExecutableNotFoundError, ExecutableRegistry
@@ -63,24 +59,10 @@ from fsm_llm.tools import (
 from .__version__ import __version__
 from .agent import Agent
 from .agent_skills import create_skill_tools
+from .aggregation import create_aggregation_tools
 from .auto_memory_steps import augment_task_with_memories, remember_interaction
-from .definitions import (
-    ArtifactType,
-    BuildProgress,
-    ChainStep,
-    EvaluationResult,
-    MetaBuilderConfig,
-    MetaBuilderResult,
-    MetaDraft,
-)
-from .exceptions import (
-    AgentTimeoutError,
-    BudgetExhaustedError,
-    BuilderError,
-    MetaBuilderError,
-    MetaValidationError,
-    OutputError,
-)
+from .definitions import ChainStep, EvaluationResult
+from .exceptions import AgentTimeoutError, BudgetExhaustedError
 from .mcp import MCPToolProvider
 from .memory_persistence import (
     MemorySessionStore,
@@ -88,9 +70,6 @@ from .memory_persistence import (
     save_working_memory,
 )
 from .memory_tools import create_memory_tools
-from .meta_builder import MetaBuilderAgent
-from .meta_builders import FSMArtifactBuilder
-from .meta_output import format_artifact_json, format_summary, save_artifact
 from .okf import (
     OKFMemoryBackend,
     create_okf_tools,
@@ -110,6 +89,7 @@ from .semantic_memory import (
 )
 from .semantic_tools import SemanticToolRegistry
 from .summarization import make_observation_summarizer
+from .team_documents import add_team_executables
 from .tool_registries import CachingToolRegistry, RetryingToolRegistry
 
 
@@ -124,8 +104,8 @@ def create_agent(
 
     Args:
         pattern: Agent pattern: "react" (default), "debate", "rewoo", ... (the ids of
-            ``PATTERN_ORDER`` of ``fsm_llm.agents.pattern_files``, ``reasoning_react`` and
-            ``meta_builder``), or the id of a pattern file held by ``registry``.
+            ``PATTERN_ORDER`` of ``fsm_llm.agents.pattern_files`` and ``reasoning_react``), or
+            the id of a pattern file held by ``registry``.
         tools: A list of ``@tool`` functions, plain functions or
             ``ToolDefinition`` objects, or a ToolRegistry.
         registry: An ``ExecutableRegistry`` holding user pattern files. A built-in id never
@@ -134,8 +114,7 @@ def create_agent(
             executable of it and builds an ``Agent`` over its file, which refuses an
             unapprovable flagged tool at creation like ``react`` does.
         **settings: The keywords of ``Agent`` (``hitl``, ``llm_interface``, ``model``,
-            ``max_iterations``, ``instructions``, the options of the file, ...), or those of
-            ``MetaBuilderAgent`` for the id that is code. There is no
+            ``max_iterations``, ``instructions``, the options of the file, ...). There is no
             ``config=`` and no ``system_prompt=``: a keyword the pattern does not take is a
             ``TypeError`` naming it.
 
@@ -146,8 +125,8 @@ def create_agent(
         TypeError: ``tools`` given to a pattern that takes none, or a keyword it does not take.
 
     Returns:
-        An ``Agent`` for every file pattern (``run`` returns a core ``RunResult``) and a
-        ``MetaBuilderAgent`` for ``meta_builder``.
+        An ``Agent`` (``run`` returns a core ``RunResult``). The meta-builder is no agent pattern:
+        it is ``fsm_llm.meta.MetaBuilderAgent``.
 
     Example::
 
@@ -169,12 +148,12 @@ def create_agent(
     # name a pattern. See decisions.md D-041.
     from .pattern_files import PATTERN_ORDER
 
-    builtin = (*PATTERN_ORDER, "reasoning_react", "meta_builder")
+    builtin = (*PATTERN_ORDER, "reasoning_react")
     if isinstance(pattern, str) and pattern.strip().lower() in builtin:
         pattern = pattern.strip().lower()
 
     # DECISION plan-2026-12-15T161217-156336e1/D-003 [supersedes plan-2026-11-24T043150-a555dcfe/D-030]
-    # One rule, no class table and no name registry: `meta_builder` builds `MetaBuilderAgent`, an id of
+    # One rule, no class table and no name registry: an id of
     # `PATTERN_ORDER` or `reasoning_react` builds `Agent(id)`, and any other id is a pattern FILE of
     # `registry`. A built-in id never consults the registry. Do NOT keep a second table of ids beside
     # `PATTERN_ORDER` (a registry of one class was a shallow module), do NOT let a registry entry
@@ -183,9 +162,7 @@ def create_agent(
     # approve) at creation.
     build: Any = None
     envelope = None
-    if pattern == "meta_builder":
-        build = MetaBuilderAgent
-    elif isinstance(pattern, str) and pattern in builtin:
+    if isinstance(pattern, str) and pattern in builtin:
         build = partial(Agent, pattern)
     else:
         envelope = _pattern_file(pattern, registry)
@@ -206,32 +183,20 @@ def create_agent(
     # inject `tools` into every pattern: a tool-less pattern (debate, self_consistency, ...)
     # forwarded it to litellm (PAT-12).
     if tool_registry is not None and "tools" not in settings:
-        if _takes_tools(build, pattern, envelope):
+        if _takes_tools(pattern, envelope):
             settings["tools"] = tool_registry
         elif len(tool_registry):  # an empty list is no tools given (F-AP-14)
             raise TypeError(
-                f"Pattern '{pattern}' ({_built_name(build)}) does not take tools; "
+                f"Pattern '{pattern}' (Agent) does not take tools; "
                 f"remove the tools argument"
             )
 
     return build(**settings)
 
 
-def _built_name(build: Any) -> str:
-    """The name of what ``create_agent`` builds for a pattern: ``Agent`` for a file, else its class."""
-    return (
-        "Agent" if isinstance(build, partial) else getattr(build, "__name__", "agent")
-    )
-
-
-def _takes_tools(
-    build: Any, pattern: object, envelope: ExecutableEnvelope | None
-) -> bool:
-    """Whether ``create_agent`` hands *pattern* the tools it was given: an ``Agent`` whose file
-    takes tools (``pattern_inputs.takes_tools``); ``reasoning_react`` always; never
-    ``meta_builder``."""
-    if not isinstance(build, partial):
-        return False
+def _takes_tools(pattern: object, envelope: ExecutableEnvelope | None) -> bool:
+    """Whether ``create_agent`` hands *pattern* the tools it was given: its file takes tools
+    (``pattern_inputs.takes_tools``); ``reasoning_react`` always."""
     if pattern == "reasoning_react":
         return True
     from .pattern_files import load_envelope
@@ -283,7 +248,6 @@ EXECUTABLE_KINDS.register("pattern", _pattern_adapter, override=True)
 __all__ = [
     # Main classes
     "Agent",
-    "MetaBuilderAgent",
     "make_observation_summarizer",
     "ToolRegistry",
     "SemanticToolRegistry",
@@ -299,7 +263,9 @@ __all__ = [
     "PythonToolDefinition",
     "PythonToolLoader",
     "PythonToolLoadReport",
+    "add_team_executables",
     "create_agent",
+    "create_aggregation_tools",
     "create_memory_tools",
     "MemorySessionStore",
     "save_working_memory",
@@ -316,22 +282,12 @@ __all__ = [
     "export_semantic_memory",
     # Agent Skills folders
     "create_skill_tools",
-    # Meta-builder
-    "FSMArtifactBuilder",
-    "format_artifact_json",
-    "format_summary",
-    "save_artifact",
     # Models
     "ToolDefinition",
     "ToolAnnotations",
     "ToolCall",
     "ToolResult",
     "StopReason",
-    "ArtifactType",
-    "BuildProgress",
-    "MetaBuilderConfig",
-    "MetaBuilderResult",
-    "MetaDraft",
     "ApprovalRequest",
     "ChainStep",
     "EvaluationResult",
@@ -341,10 +297,6 @@ __all__ = [
     "EscalationCallback",
     # Exceptions
     "AgentError",
-    "MetaBuilderError",
-    "BuilderError",
-    "MetaValidationError",
-    "OutputError",
     "ToolExecutionError",
     "ToolNotFoundError",
     "BudgetExhaustedError",

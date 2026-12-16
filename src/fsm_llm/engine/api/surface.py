@@ -108,6 +108,7 @@ class _ApiSurface:
             new_fsm_definition: FSMDefinition,
             context_to_pass: dict[str, Any] | None = None,
             *,
+            preserve_history: bool = False,
             inherit_context: bool = True,
             max_steps: int | None = None,
             max_seconds: float | None = None,

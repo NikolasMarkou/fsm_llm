@@ -6,11 +6,11 @@ Tests reachability validation and result building.
 
 from __future__ import annotations
 
-from fsm_llm.agents.definitions import ArtifactType
-from fsm_llm.agents.meta_builder import MetaBuilderAgent
-from fsm_llm.agents.meta_builders import FSMArtifactBuilder
-from fsm_llm.agents.meta_builders.executables import assemble_workflow, workflow_targets
-from fsm_llm.agents.meta_prompts import build_welcome_message
+from fsm_llm.meta.builder import MetaBuilderAgent
+from fsm_llm.meta.builders import FSMArtifactBuilder
+from fsm_llm.meta.builders.executables import assemble_workflow, workflow_targets
+from fsm_llm.meta.definitions import ArtifactType
+from fsm_llm.meta.prompts import build_welcome_message
 from tests.test_fsm_llm_meta.conftest import meta_registry
 
 # ---------------------------------------------------------------------------

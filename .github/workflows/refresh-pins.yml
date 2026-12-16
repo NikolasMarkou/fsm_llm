@@ -126,7 +126,7 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip
           # The same line as every job of python-package.yml (a test compares them).
-          pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,monitor,eval,synthesis,testing,mcp,otel,a2a]"
+          pip install -c constraints.txt -e ".[dev,workflows,reasoning,agents,meta,monitor,eval,synthesis,testing,mcp,otel,a2a]"
       - name: Audit for suspicious .pth files
         if: steps.refresh.outputs.changed == 'true'
         run: python scripts/audit_pth.py

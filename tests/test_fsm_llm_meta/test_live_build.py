@@ -1032,8 +1032,8 @@ def _build_exec(
     task: Task, model: str, repair: int, registry: Any
 ) -> tuple[Any, float]:
     """One build through ``MetaBuilderAgent`` and its seconds; ``BuilderError`` propagates."""
-    from fsm_llm.agents.definitions import MetaBuilderConfig
-    from fsm_llm.agents.meta_builder import MetaBuilderAgent
+    from fsm_llm.meta.builder import MetaBuilderAgent
+    from fsm_llm.meta.definitions import MetaBuilderConfig
 
     config = MetaBuilderConfig(
         model=model, max_repair_rounds=repair, timeout_seconds=900
@@ -1058,18 +1058,18 @@ def run_exec(
     ``seen`` maps a document digest to the run fields of its first run: a repeat of the same
     document is not run again (the result is copied and ``run_reused`` is set).
     """
-    from fsm_llm.agents.exceptions import MetaBuilderError
-    from fsm_llm.agents.meta_builders.executables import (
-        agent_bases,
-        bases_lookup,
-        default_registry,
-        workflow_targets,
-    )
     from fsm_llm.core.executable_library import save_executable
     from fsm_llm.core.fsm_library import LibraryError
     from fsm_llm.engine.context import RunContext
     from fsm_llm.engine.executables.directory import load_directory_registry
     from fsm_llm.llm.providers.litellm import LiteLLMInterface
+    from fsm_llm.meta.builders.executables import (
+        agent_bases,
+        bases_lookup,
+        default_registry,
+        workflow_targets,
+    )
+    from fsm_llm.meta.exceptions import MetaBuilderError
 
     rec = _record("exec", task, model, repair, run)
     rec["kind"] = task.kind
@@ -2049,11 +2049,11 @@ class TestExecHarness:
         assert set(ALL_TASKS) == set(TASKS) | set(EXEC_TASKS) | set(SYNTH_TASKS)
 
     def test_the_pack_documents_load_and_are_workflow_targets(self, tmp_path):
-        from fsm_llm.agents.meta_builders.executables import (
+        from fsm_llm.engine.executables.directory import load_directory_registry
+        from fsm_llm.meta.builders.executables import (
             default_registry,
             workflow_targets,
         )
-        from fsm_llm.engine.executables.directory import load_directory_registry
 
         for doc_id, doc in pack_documents().items():
             (tmp_path / f"{doc_id}.json").write_text(json.dumps(doc), encoding="utf-8")
@@ -2105,8 +2105,8 @@ class TestExecHarness:
     def test_a_scripted_run_builds_saves_loads_and_runs_once_per_document(
         self, monkeypatch, tmp_path
     ):
-        from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
-        from fsm_llm.agents.meta_builders.executables import compile_workflow
+        from fsm_llm.meta.builders.executables import compile_workflow
+        from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
         from fsm_llm.testing import ScriptedLLM
 
         steps = [
@@ -2149,7 +2149,7 @@ class TestExecHarness:
     def test_an_invalid_build_is_a_failed_row_with_its_findings(
         self, monkeypatch, tmp_path
     ):
-        from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
+        from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
 
         bad = MetaBuilderResult(
             artifact_type=ArtifactType.AGENT,
@@ -2166,7 +2166,7 @@ class TestExecHarness:
         assert "Unknown pattern 'react'" in rec["reason"]
 
     def test_two_slow_builds_are_unverified_not_failed(self, monkeypatch, tmp_path):
-        from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
+        from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
 
         built = MetaBuilderResult(
             artifact_type=ArtifactType.AGENT, artifact={"name": "x"}, artifact_json="{}"

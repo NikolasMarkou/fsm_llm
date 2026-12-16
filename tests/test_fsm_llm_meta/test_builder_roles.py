@@ -1,6 +1,6 @@
 """The safety core of a model-written role (plan 32019baf step 28, D-018, D-019).
 
-``agents/meta_builder/roles.py`` is the one place where model-proposed role text becomes a role of
+``meta/builder/roles.py`` is the one place where model-proposed role text becomes a role of
 the document. Every refusal is an error line and never a silent repair; the operator gate (the
 facts) and the unchanged G5 and V7 are proven here, the compile of a build reply is step 29's.
 """
@@ -12,18 +12,18 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.exceptions import BuilderError
-from fsm_llm.agents.meta_builder.roles import (
+from fsm_llm.core.definitions import FSMDefinition, Role
+from fsm_llm.core.verify.check import check_fsm
+from fsm_llm.core.verify.executable import load_executable
+from fsm_llm.core.verify.roles import RoleFacts
+from fsm_llm.meta.builder.roles import (
     ROLE_SPEC_FIELDS,
     check_role_name,
     compile_role,
     compile_roles,
 )
-from fsm_llm.core.definitions import FSMDefinition, Role
-from fsm_llm.core.verify.check import check_fsm
-from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.core.verify.roles import RoleFacts
+from fsm_llm.meta.constants import MetaDefaults
+from fsm_llm.meta.exceptions import BuilderError
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 from tests.test_fsm_llm_synthesis.conftest import good_fsm
 

@@ -36,17 +36,27 @@ The run's record (plan 9ee64bbc step 7, D-024, D-026; callers: ``adapters``, and
   the run is held by another leg or process) or "has ended" as ``ExecutableError``; nothing
   written then.
 - ``has_ended(log, handle) -> bool``: the log holds a ``run/end`` for *handle*.
+- The marks of a SPAWNED run (plan b437dce8 step 20; a ``decision`` event at the run's top frame,
+  so the stack fold does not move): ``record_mark(api, handle, kind)`` appends one (best effort,
+  one WARNING), ``WAITS_FOR_USER`` by a leg that stops to wait for a user message and
+  ``SPAWN_ABANDONED`` by a child whose spawner was already told it did not start. The readers take
+  the events of the run: ``waits_for_user(events)`` (the mark, and no ``turn/start`` after it) and
+  ``was_abandoned(events)``.
 
 The seams of a leg (a pure move out of ``adapters.py``, D-046: it was at the size headroom; each
 contract is in its docstring): ``_before_step``, ``_send``, ``_release``, ``_keeps`` and
 ``_cancel_view``.
+
+A run its spawner reads off a site (``runner_sites.py``) carries it on its context: ``wear(api,
+handle, context)`` installs the ambient role of such a context on the run's ``API`` before its
+conversation exists, and ``site_fields(context)`` is what its ``run/start`` adds.
 """
 
 from __future__ import annotations
 
 import asyncio
 import sys
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -64,13 +74,22 @@ from fsm_llm.engine.api import API
 from fsm_llm.engine.api.events import close_run, record_run_end
 from fsm_llm.engine.context import RunContext
 from fsm_llm.logging import logger
-from fsm_llm.runtime import EventLog, LogLockedError
+from fsm_llm.runtime import (
+    EventLog,
+    EventType,
+    LogLockedError,
+    RedactionKind,
+    filter_context,
+    to_jsonable,
+)
 from fsm_llm.runtime.checkpoint import run_marks
 
 if TYPE_CHECKING:
     from .adapters import FinishSeam, FsmInstance, GraphExecutable
 
 __all__ = [
+    "SPAWN_ABANDONED",
+    "WAITS_FOR_USER",
     "RunHeldError",
     "RunOutcomeMixin",
     "close_lost",
@@ -78,12 +97,72 @@ __all__ = [
     "held",
     "open_run",
     "record_end",
+    "record_mark",
     "run_log_of",
     "taken",
+    "site_fields",
+    "waits_for_user",
+    "was_abandoned",
+    "wear",
 ]
 
 #: The errors in flight a ``run/end`` records as ``aborted/cancelled``.
 _CANCELS = (asyncio.CancelledError, KeyboardInterrupt, SystemExit)
+#: The ``kind`` of the ``decision`` a spawned run logs when a leg of it waits for a user message.
+WAITS_FOR_USER = "needs_user_input"
+#: The ``kind`` of the ``decision`` a spawned run logs when it started after its spawner gave up.
+SPAWN_ABANDONED = "spawn_abandoned"
+
+
+def record_mark(api: API, handle: str, kind: str) -> None:
+    """Append the ``decision`` *kind* to the log of the held run *handle*, at its top frame.
+
+    Contract: best effort (a failure is one WARNING and never raises an ``Exception``); a no-op
+    with the log off. At the top frame, so the depth-indexed stack fold reads no pop into it."""
+    log = api.event_log
+    if log is None:
+        return
+    try:
+        frame = api.get_stack_depth(handle) - 1
+        log.append(handle, EventType.DECISION, frame=frame, kind=kind)
+    except Exception as error:
+        logger.warning(
+            f"run {handle}: its {kind} mark is not recorded ({type(error).__name__})"
+        )
+
+
+def wear(api: API, handle: str, context: RunContext | None) -> None:
+    """Give the root conversation *handle* of *api* the ambient role *context* carries, if any.
+    Before the conversation starts or is taken back: its greeting and its frames read it."""
+    ambient = getattr(context, "ambient", None)
+    if ambient is not None:
+        api.fsm_manager._ambient[handle] = ambient
+
+
+def site_fields(context: RunContext) -> dict[str, Any]:
+    """The ``site`` a run's ``run/start`` records, when its context carries one."""
+    site = getattr(context, "spawn_site", None)
+    return {} if site is None else {"site": site}
+
+
+def _is_mark(event: Mapping[str, Any], kind: str) -> bool:
+    return event.get("type") == EventType.DECISION.value and event.get("kind") == kind
+
+
+def waits_for_user(events: Iterable[Mapping[str, Any]]) -> bool:
+    """True when the last leg of the run of *events* stopped to wait for a user message."""
+    waiting = False
+    for event in events:
+        if _is_mark(event, WAITS_FOR_USER):
+            waiting = True
+        elif event.get("type") == EventType.TURN_START.value:
+            waiting = False
+    return waiting
+
+
+def was_abandoned(events: Iterable[Mapping[str, Any]]) -> bool:
+    """True when the run of *events* started after its spawner was told it did not."""
+    return any(_is_mark(event, SPAWN_ABANDONED) for event in events)
 
 
 class RunOutcomeMixin:
@@ -268,12 +347,18 @@ def record_end(
     target: str,
     identity: Identity,
     outcome: RunResult | None,
+    *,
+    with_outputs: bool = False,
 ) -> None:
     """Write the ``run/end`` of a held run that ends here (inline, best effort: never raises).
 
     Contract: called from the ``finally`` of ``FsmInstance._drive`` only, before the
     conversation is ended. The status and reason are the outcome's; with none, the error in
     flight decides (``aborted/cancelled`` for a cancel or an interrupt, else ``failed``).
+    *with_outputs* (a run another run spawned, plan b437dce8 step 11) adds ``outputs_ref``: the
+    declared outputs of the outcome as ONE blob through the log's own filters (internal-prefixed
+    keys dropped, secret-looking values redacted), so the host can hand them to the spawner
+    after a restart; a blob that cannot be written is one WARNING and the line goes without it.
     """
     if api is None or conversation_id is None:
         return
@@ -283,14 +368,27 @@ def record_end(
         status, reason = Status.ABORTED, Reason.CANCELLED
     else:
         status, reason = Status.FAILED, None
+    refs: dict[str, Any] = {}
+    log = api.event_log
+    if with_outputs and outcome is not None and outcome.outputs and log is not None:
+        if log.stores_values:
+            try:
+                body = filter_context({"outputs": to_jsonable(outcome.outputs)})
+                refs["outputs_ref"] = log.put_json(body, kind=RedactionKind.DELTA)
+            except Exception as error:
+                logger.warning(
+                    f"run {conversation_id}: its outputs are not recorded in run/end "
+                    f"({type(error).__name__})"
+                )
     record_run_end(
-        api.event_log,
+        log,
         conversation_id,
         target=target,
         status=status.value,
         reason=None if reason is None else reason.value,
         template_identity=identity.template_identity,
         instance_identity=identity.instance_identity,
+        **refs,
     )
 
 
@@ -415,12 +513,16 @@ def _keeps(is_held: bool, api: API | None) -> bool:
 # would charge the ledger beside `before_step`): the approval gate and the run loop's probe then see
 # a cancel, so it outranks the approver's yes (D-033). Do NOT pass the whole context, and do NOT give
 # the view to a take-back that only reads or delivers (the `Runner`: a cancel there would end a wait).
+# The ledger rides as `run_ledger`, a name only `call_push` reads, to count a pushed child run
+# (`max_runs`): never a step.
 # The view of a HELD leg also says so, and the token then finalizes no record (`holds_run`, D-049).
 def _cancel_view(context: RunContext, is_held: bool = False) -> RunContext:
-    """*context* with its token only: no model, log, targets, tools, ledger or limit; with *is_held*
+    """*context* with its token only: no model, log, targets, tools, step ledger or limit. Its ledger
+    is carried as ``run_ledger`` (child runs only, read by ``engine.api.call_push``); with *is_held*
     (a leg of a resumable run) it also carries ``held``, read by name by ``holds_run``."""
     unseen: dict[str, Any] = dict.fromkeys(_UNSEEN)
     view = replace(context, **unseen)
+    object.__setattr__(view, "run_ledger", context.budget)
     if is_held:  # frozen: the one write, never a public field
         object.__setattr__(view, "held", True)
     return view

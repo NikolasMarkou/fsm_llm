@@ -658,15 +658,15 @@ class TestSynthesizeAndCallStatesAreRefusedClearly:
             assert python_advice not in text
         assert get_manager().list_instances(None) == []
 
-    def test_the_same_refusal_from_a_library_name(self, client):
-        # A `synthesize` FSM launches under `--library` since 16.3 (D-035: its rows are in
-        # `test_library_synthesis.py`); a `call` state stays refused by name too (D-034).
+    def test_a_saved_fsm_with_a_call_state_launches_from_its_library(self, client):
+        # `synthesize` (D-035) and, since plan b437dce8 step 31, `call` run under `--library`;
+        # without a registry both stay refused (the row above, on the bare client).
         saved = _save(client, "caller", _kind_fsm("call"))
         assert saved.status_code == 200
         resp = client.post(
             "/api/fsm/launch", json={"library_name": "caller", "model": "m"}
         )
-        assert resp.status_code == 400 and "'call' state" in _detail(resp)
+        assert resp.status_code == 200, resp.text
 
 
 class TestCliFlag:

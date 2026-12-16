@@ -14,8 +14,13 @@ reads the declared ``inputs`` (``call_inputs.py``) and writes ONE extracted key,
 
 The mode of a request:
 
+- ``frame`` with no target: the state evaluates a graph value (``call.eval``); ``settle`` judges
+  and pushes it (``engine/api/eval_run.py``).
 - ``frame``: the target has an FSM body. ``settle`` (``engine/api/calls.py``) pushes the child,
   pops it and merges ``returns``.
+- ``spawn`` (``call.spawn``, plan b437dce8 step 11): a frame target that starts as a run of its
+  own under the ``Runner``; ``settle`` applies it (``engine/api/spawn_run.py``) and writes the
+  final record the parent moves on from.
 - ``primitive``: no frame answers the name and the pipeline's resolver or tool source does
   (``resolve_primitive``). Pass 1 runs NOTHING; ``settle`` applies the tool after the commit
   (``engine/api/primitive_run.py``), once the host's approver granted a call that needs it
@@ -23,7 +28,10 @@ The mode of a request:
 
 Refused here: a code-backed ``pattern`` (it has no frame to push and nothing
 runs it from a call state: ``failed/push_failed`` with a WARNING naming the target and its
-kind) and a state that wears a ROLE (no call target serves one: ``failed/push_failed``).
+kind) and a state that wears a ROLE when its target is a tool (a primitive has no frame to
+carry the role: ``failed/push_failed``). A role on a call to a FRAME is served: the frame is
+pushed with the ambient role (``engine/api/role_frames.py``), which ``settle`` derives again from
+the parent's own state; the record never carries it.
 
 The executor makes no model call, holds no stack and imports neither ``engine.api``,
 ``engine.turn`` nor ``engine.fsm``: a record written in Pass 1 rolls back with the turn like
@@ -41,7 +49,7 @@ Interface contract:
   resolver. A pipeline with no resolver raises ``MissingExecutorError``; a state with no
   ``call`` config raises ``FSMError``.
 - ``write_call_request(result_key, *, state_id, target, resolved, inputs, max_steps,
-  max_seconds)``: the frame request (``SynthesizeExecutor`` writes its request through it
+  max_seconds)``: the frame request (the executor writes its request through it
   too). ``write_primitive_request(result_key, *, state_id, target, primitive, inputs)``: the
   primitive request (no instance identity, no budgets). Both return a
   ``DataExtractionResponse`` with confidence 1.0 and exactly the result key.
@@ -100,11 +108,13 @@ from .services import _PipelineServices
 from .targets import (
     TARGET_MODE_FRAME,
     TARGET_MODE_PRIMITIVE,
+    TARGET_MODE_SPAWN,
     ResolvedPrimitive,
     ResolvedTarget,
     RoleBinding,
     non_frame_kind,
     role_binding,
+    tighter,
 )
 
 #: A declared input whose JSON text is longer than this is recorded as a one-line marker (the
@@ -157,17 +167,19 @@ def write_call_request(
     inputs: Mapping[str, Any],
     max_steps: int | None,
     max_seconds: float | None,
+    mode: str = TARGET_MODE_FRAME,
 ) -> DataExtractionResponse:
     """The ``running`` request record of a call, as the one extracted key ``result_key``.
 
-    ``state_id`` is the id of the call state, stamped as ``state`` (``record_belongs``)."""
+    ``state_id`` is the id of the call state, stamped as ``state`` (``record_belongs``).
+    ``mode`` is ``frame`` (the child is pushed) or, for a spawning call, ``spawn``."""
     record = form_record(
         state_id,
         Status.RUNNING,
         target=target,
         template_identity=resolved.template_identity,
         instance_identity=resolved.instance_identity,
-        mode=TARGET_MODE_FRAME,
+        mode=mode,
         request=_request_body(target, inputs, max_steps, max_seconds),
     )
     # a frame whose program is lost with the process is told apart by this, not by
@@ -196,6 +208,21 @@ def write_primitive_request(
         instance_identity=None,
         mode=TARGET_MODE_PRIMITIVE,
         request=_request_body(target, inputs, None, None),
+    )
+    return record_response(result_key, record)
+
+
+def write_eval_request(result_key: str, *, state_id: str) -> DataExtractionResponse:
+    """The ``running`` request of a call that evaluates a graph value (``mode: frame``), as the one
+    extracted key ``result_key``. It names no target and holds nothing of the graph or the inputs:
+    ``settle`` reads both from the context and adds the digest of the value when it pushes."""
+    record = form_record(
+        state_id,
+        Status.RUNNING,
+        target=None,
+        template_identity=None,
+        instance_identity=None,
+        mode=TARGET_MODE_FRAME,
     )
     return record_response(result_key, record)
 
@@ -318,6 +345,12 @@ class CallExecutor(AsyncExecutor):
                 kind="call",
             )
         key = config.result_key
+        if config.eval is not None:
+            # a graph value: nothing to resolve here. `settle` reads and judges it after the
+            # commit (`engine/api/eval_run.py`); Pass 1 only asks
+            if call_inputs(config, data) is None:
+                return refuse(key, Reason.INPUTS_MISSING, state_id=state.id)
+            return write_eval_request(key, state_id=state.id)
         target = chosen_target(config, data)
         if target is None:
             return refuse(key, Reason.UNKNOWN_TARGET, state_id=state.id)
@@ -362,12 +395,13 @@ class CallExecutor(AsyncExecutor):
                 "(delegated mode was removed); run it outside the FSM (an agent, or fsm-llm-run)"
             )
             return refuse(key, Reason.PUSH_FAILED, state_id=state.id, target=target)
-        if binding is not None:
-            # a role was served by a delegated pattern only (Tier B, removed with delegated mode):
-            # a frame is never pushed with the role dropped
+        _record_resolve(target, resolved, binding)
+        if config.spawn and resolved.program is not None:
+            # a configured agent is a frame with a program that lives in this process only: a
+            # spawned run is its own root, rebuilt from its log, so it has no such state
             logger.warning(
-                f"Call state {state.id!r} wears role {binding.name!r}, which no call target "
-                "serves (role frames do not exist yet)"
+                f"Call state {state.id!r}: {target!r} is a configured agent frame, which "
+                "a spawn cannot run (a spawned run is rebuilt from its event log)"
             )
             return refuse(
                 key,
@@ -376,7 +410,6 @@ class CallExecutor(AsyncExecutor):
                 target=target,
                 resolved=resolved,
             )
-        _record_resolve(target, resolved, binding)
         inputs = call_inputs(config, data)
         if inputs is None:
             return refuse(
@@ -393,7 +426,12 @@ class CallExecutor(AsyncExecutor):
             resolved=resolved,
             inputs=inputs,
             max_steps=config.max_steps,
-            max_seconds=config.max_seconds,
+            # a role on the call only narrows the frame budget (`settle` applies the same rule)
+            max_seconds=tighter(
+                config.max_seconds,
+                None if binding is None else binding.role.max_seconds,
+            ),
+            mode=TARGET_MODE_SPAWN if config.spawn else TARGET_MODE_FRAME,
         )
 
     @staticmethod
@@ -409,7 +447,8 @@ class CallExecutor(AsyncExecutor):
         """The decision of a call whose target is a TOOL: a refusal, or the ``running`` request of
         ``mode: primitive`` that ``settle`` applies after the commit (Pass 1 runs nothing).
 
-        Refused here, with the FINAL record: a role on the state (``push_failed``), no source to run
+        Refused here, with the FINAL record: a role on the state or ``preserve_history`` on it
+        (``push_failed``), no source to run
         the tool on (``unknown_target``), and an input that is missing or does not fit the tool's
         parameter schema (``inputs_missing``). Approval is NOT decided here: a tool that requires it
         writes the same request, and ``settle`` asks the host's approver before the tool starts
@@ -424,6 +463,22 @@ class CallExecutor(AsyncExecutor):
 
         _record_resolve(target, primitive, binding)
         if binding is not None:
+            return refused(Reason.PUSH_FAILED)
+        if config.preserve_history:
+            # a tool has no conversation history to give; the loader cannot know the target is
+            # a tool (resolution is at run time), so the refusal is here, never a silent drop
+            logger.warning(
+                f"Call state {state.id!r} sets preserve_history but {target!r} is a tool, "
+                "which has no history to receive"
+            )
+            return refused(Reason.PUSH_FAILED)
+        if config.spawn:
+            # a tool is applied in place and is no run to start (the loader cannot tell: the
+            # target is resolved at run time)
+            logger.warning(
+                f"Call state {state.id!r} spawns but {target!r} is a tool, which is no "
+                "run to host"
+            )
             return refused(Reason.PUSH_FAILED)
         if source is None:
             return refused(Reason.UNKNOWN_TARGET)

@@ -14,49 +14,7 @@ from fsm_llm.simulation.exceptions import (
 )
 
 # --- Reserved names (a compiled procedure may never declare or write these) ---
-ABORT_STATE_ID = "abort"
-ABORT_CONTEXT_KEY = "procedure_abort"
 RESULT_CONTEXT_KEY = DEFAULT_SYNTHESIS_RESULT_KEY  # "synthesis_result"
-
-# --- Run status: the ``status`` field of the result the executor writes ---
-STATUS_OK = "ok"
-STATUS_FAILED = "failed"
-STATUS_ABORTED = "aborted"
-STATUS_RUNNING = "running"
-
-# --- Reason codes: the ``reason`` field; fixed so edges and tests can branch ---
-REASON_INPUTS_MISSING = "inputs_missing"
-REASON_RETURN_KEYS_MISSING = "return_keys_missing"
-REASON_PROVIDER_ERROR = "provider_error"
-REASON_LIBRARY_ERROR = "library_error"
-REASON_COMPILE_FAILED = "compile_failed"
-REASON_PUSH_FAILED = "push_failed"
-REASON_APPROVAL_REQUIRED = "approval_required"
-REASON_APPROVAL_DENIED = "approval_denied"
-REASON_REVIEWER_ERROR = "reviewer_error"
-REASON_DEPTH_REFUSED = "depth_refused"
-REASON_COMPLETION_UNSUPPORTED = "completion_unsupported"
-REASON_LIFECYCLE_TOO_LOW = "lifecycle_too_low"
-REASON_NOT_SIMULATED = "not_simulated"
-REASON_BUDGET_SPENT = "budget_spent"
-REASON_UNEXPECTED_ERROR = "unexpected_error"  # a fault outside the mapped ones
-REASONS = (
-    REASON_INPUTS_MISSING,
-    REASON_RETURN_KEYS_MISSING,
-    REASON_PROVIDER_ERROR,
-    REASON_LIBRARY_ERROR,
-    REASON_COMPILE_FAILED,
-    REASON_PUSH_FAILED,
-    REASON_APPROVAL_REQUIRED,
-    REASON_APPROVAL_DENIED,
-    REASON_REVIEWER_ERROR,
-    REASON_DEPTH_REFUSED,
-    REASON_COMPLETION_UNSUPPORTED,
-    REASON_LIFECYCLE_TOO_LOW,
-    REASON_NOT_SIMULATED,
-    REASON_BUDGET_SPENT,
-    REASON_UNEXPECTED_ERROR,
-)
 
 # --- Scenarios (stored G6b scripts): the most, turns each and characters a turn ---
 MAX_SCENARIOS = 6
@@ -75,6 +33,14 @@ GENERATED_KINDS = ("missing_info", "correction", "off_topic", "adversarial")
 MAX_ASSIGNMENTS = 2048
 # --- the best-effort witness search: assignments tried over ALL edges of one definition ---
 MAX_FALLBACK_ASSIGNMENTS = 2 * MAX_ASSIGNMENTS
+
+# --- Graph and library primitives (primitives.py): what a call may carry in and out ---
+GRAPH_MAX_CHARS = 200_000  # a definition a primitive takes or returns, as JSON text
+GRAPH_MAX_FINDINGS = 20  # findings in one result (the rest are counted in ``more``)
+GRAPH_FINDING_CHARS = 300  # characters of one finding's message and of its repair line
+GRAPH_MAX_NAMES = 64  # key names one ``inputs`` or ``return_keys`` argument may list
+GRAPH_MAX_MATCHES = 10  # hits one ``library_search`` returns
+GRAPH_MAX_GOAL_CHARS = 2_000  # a goal text a primitive reads (the rest is cut)
 
 # --- Library lifecycle, in order: draft -> verified -> trusted -> deprecated ---
 LIFECYCLE_DRAFT = "draft"

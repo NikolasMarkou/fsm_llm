@@ -1,6 +1,6 @@
 # FSM-LLM
 
-> Covers FSM-LLM v0.15.0
+> Covers FSM-LLM v0.16.0
 
 Stateful conversational AI: you describe a conversation as a finite state machine in JSON, and a language model does the language work inside each state.
 
@@ -102,6 +102,7 @@ Each subpackage is imported by name (`from fsm_llm.agents import create_agent`);
 | `fsm_llm.monitor` | A FastAPI dashboard and OpenTelemetry export | [monitor](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/monitor/README.md) |
 | `fsm_llm.eval` | An examples scorer and scripted conversation evals | [eval](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/eval/README.md) |
 | `fsm_llm.synthesis` | A model compiles a goal into an FSM that gates judge | [synthesis](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/synthesis/README.md) |
+| `fsm_llm.meta` | The meta-builder: designs an FSM, a workflow or an agent from a chat or one request | [meta](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/meta/README.md) |
 | `fsm_llm.testing` | Test doubles, a scripted user and assertions | [testing](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/testing/README.md) |
 
 ## Project

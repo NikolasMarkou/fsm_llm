@@ -28,16 +28,16 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.definitions import MetaBuilderConfig
-from fsm_llm.agents.meta_design import (
+from fsm_llm.core.fsm_library import MAX_FSM_BYTES
+from fsm_llm.meta.constants import MetaDefaults
+from fsm_llm.meta.definitions import MetaBuilderConfig
+from fsm_llm.meta.design import (
     DesignSession,
     ReplyKind,
     decompile,
     session_library,
 )
-from fsm_llm.agents.meta_design.decompile import spec_text
-from fsm_llm.core.fsm_library import MAX_FSM_BYTES
+from fsm_llm.meta.design.decompile import spec_text
 from tests.conftest import symlink_or_skip
 
 from .test_design_session import CountingLLM, _ops, _prompt, say
@@ -153,7 +153,7 @@ class TestLoadTheFixtures:
         assert reply.design["loaded_name"] == "wf"
 
     def test_a_load_forgets_the_run_of_the_earlier_draft(self, tmp_path):
-        from fsm_llm.agents.meta_design import RunReport
+        from fsm_llm.meta.design import RunReport
 
         class Port:
             def run(self, kind, document, **kw):
@@ -394,7 +394,7 @@ class TestReadOnly:
 
     @pytest.mark.parametrize(("name", "word"), READ_ONLY)
     def test_the_commands_that_need_no_edit_still_work(self, tmp_path, name, word):
-        from fsm_llm.agents.meta_design import RunReport
+        from fsm_llm.meta.design import RunReport
 
         class Port:
             def run(self, kind, document, **kw):

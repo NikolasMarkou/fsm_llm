@@ -261,7 +261,6 @@ class TestRoleMarks:
         [
             ({}, "conversation"),
             ({"llm": {"response_format_key": "_k"}}, "llm"),
-            ({"synthesize": {"goal": "g", "return_keys": ["k"]}}, "synthesize"),
             ({"call": {"target": "react"}}, "call"),
         ],
     )

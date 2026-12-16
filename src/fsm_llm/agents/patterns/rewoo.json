@@ -195,7 +195,7 @@
             "plan_cut_off": true,
             "forced_stop_reason": "truncated"
           },
-          "say": "The plan was cut off at max_tokens before it was complete, so no tool ran. Raise AgentConfig.max_tokens (or LLM_MAX_TOKENS) or give the agent a smaller task.",
+          "say": "The plan was cut off at max_tokens before it was complete, so no tool ran. Raise the max_tokens setting of the agent (or LLM_MAX_TOKENS) or give the agent a smaller task.",
           "result": {
             "status": "failed"
           }

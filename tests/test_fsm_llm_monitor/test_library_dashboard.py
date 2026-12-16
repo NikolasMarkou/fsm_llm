@@ -16,8 +16,8 @@ from typing import ClassVar
 import pytest
 from fastapi.testclient import TestClient
 
-import fsm_llm.agents.meta_builder as meta_builder
-from fsm_llm.agents import ArtifactType, MetaBuilderResult
+import fsm_llm.meta.builder as meta_builder
+from fsm_llm.meta import ArtifactType, MetaBuilderResult
 from fsm_llm.monitor.server import app, configure
 from tests.test_fsm_llm_monitor.support import _manager
 from tests.test_fsm_llm_monitor.test_builder_completion import _Agent, _reset

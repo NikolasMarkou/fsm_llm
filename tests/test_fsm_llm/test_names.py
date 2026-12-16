@@ -477,7 +477,7 @@ NAMESPACES: dict[str, tuple[str, str, str]] = {
 #: ``_EXECUTORS``, the ninth, is on the registry above. A NEW table is refused: a module-level dict
 #: that a ``register*`` function mutates is not in this table, so the scan below fails.
 KNOWN_PRIVATE_TABLES: dict[str, tuple[str, str]] = {
-    "_ARTIFACT_SCHEMAS": ("agents/meta_prompts.py", "E4.6"),
+    "_ARTIFACT_SCHEMAS": ("meta/prompts.py", "E4.6"),
 }
 
 _MUTATORS = {"update", "setdefault", "pop", "popitem", "clear", "__setitem__"}

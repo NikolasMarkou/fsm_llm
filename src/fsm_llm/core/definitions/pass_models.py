@@ -5,9 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
+from fsm_llm.constants import (
+    has_internal_prefix,
+    is_forbidden_context_entry,
+    without_spawned_handles,
+)
 
 from .errors import PromptTooLargeError
 from .extraction import FieldType
@@ -298,6 +302,12 @@ class FieldExtractionRequest(_PromptRequest):
         default=None,
         description="Dynamic context to guide extraction",
     )
+
+    @field_validator("context")
+    @classmethod
+    def _no_spawned_run_ids(cls, value: dict[str, Any] | None) -> Any:
+        # an interface may render this mapping itself, so it carries what a prompt may show
+        return value if value is None else without_spawned_handles(value)
 
     validation_rules: dict[str, Any] | None = Field(
         default=None,

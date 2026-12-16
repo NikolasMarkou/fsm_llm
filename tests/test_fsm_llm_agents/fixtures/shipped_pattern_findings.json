@@ -343,6 +343,15 @@
    "warning validator-warning": "conclude"
   }
  },
+ "swarm": {
+  "default": {
+   "error undeclared-input": "member_assistant:swarm_answer pick:handoff pick:swarm_agent pick:swarm_answer",
+   "warning silent-state": "done member_failed over_limit pick unknown_member"
+  },
+  "document": {
+   "warning contract/undeclared-input": "member_assistant:swarm_answer pick:handoff pick:swarm_agent pick:swarm_answer"
+  }
+ },
  "verified_react": {
   "approval": {
    "error undeclared-input": "conclude:forced_stop_reason denied:refused_actions no_tool:no_tool_streak verify:forced_stop_reason",

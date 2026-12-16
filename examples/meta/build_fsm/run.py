@@ -40,7 +40,7 @@ def main():
     print("=" * 60)
 
     try:
-        from fsm_llm.agents import MetaBuilderAgent, MetaBuilderConfig
+        from fsm_llm.meta import MetaBuilderAgent, MetaBuilderConfig
     except ImportError:
         print("Error: fsm_llm.agents not installed.")
         print("Install with: pip install -e '.[agents]'")
@@ -76,7 +76,7 @@ def main():
         # Optionally save to file
         output_path = os.environ.get("OUTPUT_PATH")
         if output_path:
-            from fsm_llm.agents import save_artifact
+            from fsm_llm.meta import save_artifact
 
             try:
                 path = save_artifact(result.artifact, output_path)

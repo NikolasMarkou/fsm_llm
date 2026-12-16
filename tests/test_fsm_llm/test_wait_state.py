@@ -250,7 +250,8 @@ class TestRefusals:
         ids=["llm", "synthesize", "call", "parallel"],
     )
     def test_a_state_cannot_hold_a_wait_and_another_form(self, field, value):
-        with pytest.raises(ValueError, match="wait state cannot also declare"):
+        # a synthesize state is refused by its own form, the others by the wait kind
+        with pytest.raises(ValueError, match="state cannot also declare"):
             FSMDefinition(**_definition(**{field: value}))
 
     @pytest.mark.parametrize(

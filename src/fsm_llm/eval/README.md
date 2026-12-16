@@ -34,6 +34,7 @@ The examples score is a heuristic: it reads the example's exit code, timing and 
 - `examples.py` - finds, runs and reports example scripts.
 - `scoring.py` - the 0-4 heuristic that reads an example's output.
 - `cases.py` - conversation datasets, one trial of one case, whole runs and their reports.
+- `executables.py` - the run of a case that names an executable instead of an FSM.
 - `records.py` - append-only JSONL rows, JSON output, run-directory names.
 - There is no `stats.py`: the Wilson interval, `pass_rate` and the exact `--fail-under` comparison live in `fsm_llm.simulation.stats`, and `fsm_llm.eval` re-exports `pass_rate` and `wilson_ci`.
 - `_pool.py` - the thread pool both runners use, with Ctrl-C handling.
@@ -84,6 +85,21 @@ python -m fsm_llm.eval run cases.json     # same command without the console scr
 ```
 
 A case has an `id` (unique), `fsm` (a path relative to the dataset file, or an inline FSM definition), `turns` (at least one user message), `expect`, and optionally `initial_context` and `description`. `expect` accepts `final_state`, `visited_states`, `context` (exact values), `context_keys` (present and not null), `responses_contain` (case-insensitive, the start reply included) and `ended`; it must declare at least one. A dataset can also be a plain JSON list of cases, or a `.jsonl` file with one case per line (no embedded `config` then). `--fail-under PCT` on `fsm-llm-eval run` is compared with the overall pass rate over all trials.
+
+A case can name an `executable` instead of an `fsm`: a built-in id from the executable registry (an agent pattern or preset, a `reasoning.*` strategy) or an envelope file, a name ending in `.json`, relative to the dataset file. It takes `inputs` instead of `turns` and an optional `max_seconds` (default 900), and each trial is one run through `Executable.run`:
+
+```json
+[
+  {
+    "id": "six_by_seven",
+    "executable": "reasoning.simple_calculator",
+    "inputs": {"problem_statement": "What is 6 times 7?"},
+    "expect": {"status": "ok", "context": {"calculation_result": 42}}
+  }
+]
+```
+
+For such a case `expect.status` is the status the run ended with, `context` and `context_keys` read the run's outputs and `responses_contain` reads its answer. A run that does not end `ok` fails the trial unless `status` is declared. `final_state`, `visited_states`, `ended`, `turns` and `initial_context` belong to conversations and are refused when the dataset is loaded, as is an executable that does not load. The run gets no tools, approver or event log, so an executable that needs them does not get through, and of the `API` settings in `llm_kwargs` it takes `max_history_size`, `transition_config` and `handler_timeout`. A trial's row also holds `status` and `reason`.
 
 LLM settings beyond model, temperature and max tokens go in `llm_kwargs` in a config file or the dataset's `config`; they are passed to `fsm_llm.API` (the FSM, `model`, `temperature`, `max_tokens`, `llm_interface`, `handlers`, `transition_config` and `session_store` cannot be set there; for example `{"llm_kwargs": {"api_base": "http://localhost:11434", "max_history_size": 10}}`). `results.json` records their keys, never their values.
 

@@ -27,16 +27,16 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.definitions import MetaBuilderConfig
-from fsm_llm.agents.meta_design import (
+from fsm_llm.core.definitions.executable import adapter_label
+from fsm_llm.core.fsm_library import LibraryError
+from fsm_llm.meta.definitions import MetaBuilderConfig
+from fsm_llm.meta.design import (
     DesignSession,
     LibrarySavePort,
     ReplyKind,
     SaveResult,
     library_folder,
 )
-from fsm_llm.core.definitions.executable import adapter_label
-from fsm_llm.core.fsm_library import LibraryError
 
 from .conftest import agent_reply, workflow_reply
 from .test_design_session import CountingLLM, _ops, say
@@ -44,7 +44,7 @@ from .test_meta_fsm import _bad, _clean, _hollow
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN = ROOT / "tests" / "fixtures" / "design"
-SRC = ROOT / "src" / "fsm_llm" / "agents" / "meta_design"
+SRC = ROOT / "src" / "fsm_llm" / "meta" / "design"
 
 
 def _files(root: Path) -> list[str]:

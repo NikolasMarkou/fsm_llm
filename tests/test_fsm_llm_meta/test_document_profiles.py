@@ -10,7 +10,8 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.meta_builders.executables import (
+from fsm_llm.core.definitions.executable import adapter_label
+from fsm_llm.meta.builders.executables import (
     AGENT_CLOSING,
     Draft,
     agent_bases,
@@ -19,7 +20,6 @@ from fsm_llm.agents.meta_builders.executables import (
     bases_lookup,
     workflow_targets,
 )
-from fsm_llm.core.definitions.executable import adapter_label
 from tests.test_fsm_llm_meta.conftest import meta_registry
 
 ANALYTICAL, CRITICAL, CREATIVE = (

@@ -459,7 +459,7 @@ class TestSafety:
         elsewhere.write_bytes(path.read_bytes())
         path.unlink()
         symlink_or_skip(path, elsewhere)
-        with pytest.raises(LibraryError, match="symlink"):
+        with pytest.raises(LibraryError, match="refuses a link"):
             lib.get_record(rec.digest)
 
     def test_a_directory_symlinked_outside_the_root_is_refused(

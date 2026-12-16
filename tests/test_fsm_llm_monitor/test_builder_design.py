@@ -37,10 +37,10 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-import fsm_llm.agents.meta_builder as meta_builder
-from fsm_llm.agents.meta_builder.agent import MetaBuilderAgent as RealAgent
-from fsm_llm.agents.meta_design import RunReport
-from fsm_llm.agents.meta_design import session as session_module
+import fsm_llm.meta.builder as meta_builder
+from fsm_llm.meta.builder.agent import MetaBuilderAgent as RealAgent
+from fsm_llm.meta.design import RunReport
+from fsm_llm.meta.design import session as session_module
 from fsm_llm.monitor.definitions import BuilderCommandRequest
 from fsm_llm.monitor.server import app, configure, routes_builder
 from tests.test_fsm_llm_meta.test_design_session import CountingLLM, _ops, say
@@ -190,7 +190,7 @@ class TestStartFromTheLibrary:
         assert rig.llm.calls == 0
 
     def test_the_stored_session_is_a_design_session(self, rig):
-        from fsm_llm.agents.meta_design import DesignSession
+        from fsm_llm.meta.design import DesignSession
 
         sid = rig.open_saved("pizza")
         assert isinstance(rig.session(sid), DesignSession)

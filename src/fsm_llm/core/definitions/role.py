@@ -16,9 +16,12 @@ Interface contract:
   written), ``tools`` distinct tool names (``ROLE_TOOL_NAME_PATTERN``, the charset of a
   registered tool), ``approval`` an approval NAME, ``context_scope`` a ``ContextScope``,
   ``max_seconds`` a finite number above zero.
+- ``worn_roles(state)``: ``((name, where), ...)`` of the roles the branches of a ``parallel``
+  state wear (``where`` names the branch); empty for every other state.
 - ``role_problem(definition)``: the one loader rule over a loaded ``FSMDefinition``: the
   first defect as a message, else ``None``. It refuses a role name that is not an ASCII
-  identifier, a state that names an unknown role, a role on a kind that takes none
+  identifier, a state or a parallel branch that names an unknown role, a branch role that sets
+  a field a ``call`` state does not take, a role on a kind that takes none
   (``KindSpec.role_fields`` empty) and a role that sets a field the kind of a state wearing
   it does not take (so a role shared by two kinds may set only the fields both take).
   ``FSMDefinition`` raises it as a ``ValueError``, so ``FSMValidator`` reports the same
@@ -41,7 +44,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from fsm_llm.constants import MAX_PERSONA_LENGTH
-from fsm_llm.core.state_kinds import kind_of
+from fsm_llm.core.state_kinds import get_kind, kind_of
 
 from .kinds import ContextScope, _positive_number
 from .limits import _ASCII_IDENTIFIER, EXECUTABLE_MAX_ITEMS
@@ -59,6 +62,7 @@ __all__ = [
     "is_role_name",
     "role_digest",
     "role_problem",
+    "worn_roles",
 ]
 
 #: A connection or approval name: a letter first, then letters, digits, ``_``, ``.`` and ``-``,
@@ -206,6 +210,44 @@ def catalog_need(
     return None
 
 
+def worn_roles(state: Any) -> tuple[tuple[str, str], ...]:
+    """The roles the branches of *state* wear (see the module contract). Never raises on a
+    loaded state."""
+    parallel = getattr(state, "parallel", None)
+    if parallel is None:
+        return ()
+    branches = [
+        (f"branch {index}", branch)
+        for index, branch in enumerate(parallel.branches or ())
+    ]
+    if parallel.map is not None:
+        branches.append(("the map", parallel.map))
+    return tuple(
+        (branch.role, where) for where, branch in branches if branch.role is not None
+    )
+
+
+def _branch_role_problem(state: Any, roles: Any) -> str | None:
+    """The first defect of a role a branch of *state* wears: its run takes the fields of a
+    ``call`` state's role."""
+    takes = get_kind("call").role_fields
+    for name, where in worn_roles(state):
+        role = roles.get(name)
+        if role is None:
+            return f"State '{state.id}': {where}: role {name!r} is not defined in roles"
+        refused = [
+            field
+            for field in type(role).model_fields
+            if getattr(role, field) is not None and field not in takes
+        ]
+        if refused:
+            return (
+                f"State '{state.id}': {where}: role {name!r} sets {refused}, which a branch "
+                f"does not take (it takes {list(takes)})"
+            )
+    return None
+
+
 def role_problem(definition: Any) -> str | None:
     """The first role defect of *definition*, as a message, else ``None``.
 
@@ -220,6 +262,9 @@ def role_problem(definition: Any) -> str | None:
                 f"{ROLE_ID_MAX_LENGTH} characters"
             )
     for state in getattr(definition, "states", {}).values():
+        problem = _branch_role_problem(state, roles)
+        if problem is not None:
+            return problem
         name = getattr(state, "role", None)
         if name is None:
             continue

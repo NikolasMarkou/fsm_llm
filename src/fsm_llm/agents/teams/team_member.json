@@ -1,0 +1,352 @@
+{
+  "schema": "fsm-llm/executable",
+  "schema_version": "2.0",
+  "id": "agents.team_member",
+  "description": "One member of agents.team: claims and does the entries of a shared todo list",
+  "contract": {
+    "inputs": [
+      "goal",
+      "todo"
+    ],
+    "outputs": [
+      "taken"
+    ]
+  },
+  "body": {
+    "fsm": {
+      "name": "team_member",
+      "description": "One member of a team: it takes the entries of a shared todo list that nobody else has taken and does them",
+      "initial_state": "begin",
+      "persona": "A careful member of a small team",
+      "states": {
+        "begin": {
+          "id": "begin",
+          "description": "Start with the whole todo list",
+          "purpose": "Start with the whole todo list",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "next",
+              "description": "Look at the list",
+              "priority": 100
+            }
+          ],
+          "set": {
+            "todo_left": {
+              "var": "todo"
+            },
+            "taken": []
+          }
+        },
+        "next": {
+          "id": "next",
+          "description": "Look at the next entry of the list",
+          "purpose": "Look at the next entry of the list",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "claim",
+              "description": "An entry is left",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "An entry is left",
+                  "logic": {
+                    "!!": [
+                      {
+                        "var": "current"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "done",
+              "description": "No entry is left",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "No entry is left",
+                  "logic": {
+                    "!": [
+                      {
+                        "!!": [
+                          {
+                            "var": "current"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "set": {
+            "current": {
+              "var": [
+                "todo_left.0",
+                ""
+              ]
+            },
+            "claim": null
+          }
+        },
+        "claim": {
+          "id": "claim",
+          "description": "Take the entry, unless another member has it",
+          "purpose": "Take the entry, unless another member has it",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "drop",
+              "description": "The team answered",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The team answered",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "claim_result.status"
+                      },
+                      [
+                        "ok",
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "call": {
+            "target": "team_claim",
+            "inputs": {
+              "entry": {
+                "var": "current"
+              }
+            },
+            "returns": {
+              "claim": "value"
+            },
+            "result_key": "claim_result",
+            "on_failure": "drop"
+          }
+        },
+        "drop": {
+          "id": "drop",
+          "description": "Take the entry off the list",
+          "purpose": "Take the entry off the list",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "work",
+              "description": "This member has the entry",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "This member has the entry",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "claim.claimed"
+                      },
+                      true
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "next",
+              "description": "Another member has the entry",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "Another member has the entry",
+                  "logic": {
+                    "!=": [
+                      {
+                        "var": "claim.claimed"
+                      },
+                      true
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "set": {
+            "rest": {
+              "reduce": [
+                {
+                  "var": "todo_left"
+                },
+                {
+                  "if": [
+                    {
+                      "var": "accumulator.seen"
+                    },
+                    {
+                      "obj": [
+                        "seen",
+                        true,
+                        "out",
+                        {
+                          "merge": [
+                            {
+                              "var": "accumulator.out"
+                            },
+                            {
+                              "var": "current"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "obj": [
+                        "seen",
+                        true,
+                        "out",
+                        []
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "obj": [
+                    "seen",
+                    false,
+                    "out",
+                    []
+                  ]
+                }
+              ]
+            },
+            "todo_left": {
+              "var": "rest.out"
+            },
+            "taken": {
+              "if": [
+                {
+                  "var": "claim.claimed"
+                },
+                {
+                  "merge": [
+                    {
+                      "var": "taken"
+                    },
+                    {
+                      "var": "current"
+                    }
+                  ]
+                },
+                {
+                  "var": "taken"
+                }
+              ]
+            }
+          }
+        },
+        "work": {
+          "id": "work",
+          "description": "Do the entry",
+          "purpose": "Do the entry",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "save",
+              "description": "There is a result",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "There is a result",
+                  "logic": {
+                    "has_context": "result"
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "next",
+              "description": "No result came",
+              "priority": 900
+            }
+          ],
+          "clear": [
+            "result"
+          ],
+          "field_extractions": [
+            {
+              "field_name": "result",
+              "field_type": "str",
+              "required": true,
+              "context_keys": [
+                "goal",
+                "current"
+              ],
+              "extraction_instructions": "Do the entry in 'current' of the team's todo list, for the goal in 'goal'. This value does not exist yet: do not look for it in the messages or the context, write it yourself now, in at most three sentences, and never return null."
+            }
+          ]
+        },
+        "save": {
+          "id": "save",
+          "description": "Put the result into the team memory",
+          "purpose": "Put the result into the team memory",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "next",
+              "description": "On to the next entry",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "On to the next entry",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "save_result.status"
+                      },
+                      [
+                        "ok",
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "call": {
+            "target": "team_remember",
+            "inputs": {
+              "entry": {
+                "var": "current"
+              },
+              "value": {
+                "var": "result"
+              }
+            },
+            "result_key": "save_result",
+            "on_failure": "next"
+          }
+        },
+        "done": {
+          "id": "done",
+          "description": "Every entry is taken",
+          "purpose": "Every entry is taken",
+          "response_instructions": "",
+          "transitions": [],
+          "result": {
+            "status": "ok"
+          }
+        }
+      }
+    }
+  }
+}

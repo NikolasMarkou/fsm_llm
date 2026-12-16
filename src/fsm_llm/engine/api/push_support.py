@@ -53,10 +53,10 @@ class PushSupportMixin(_ApiSurface):
     ) -> dict[str, Any]:
         """Build initial context for pushed FSM from inheritance and passed context.
 
-        The inherited part never carries the ``result_key`` of a completion or
-        synthesize state of ``child_definition``: that key belongs to the
-        child's own calls or run. ``context_to_pass`` is applied after and may
-        set it.
+        The inherited part never carries the ``result_key`` of a state of
+        ``child_definition`` whose kind owns it (``KindSpec.inherits_result_on_push``
+        is false): that key belongs to the child's own calls or runs.
+        ``context_to_pass`` is applied after and may set it.
         """
         initial_context: dict[str, Any] = {}
 
@@ -72,15 +72,11 @@ class PushSupportMixin(_ApiSurface):
             # call (skip-if-set) and "answer" with the parent's reply. Do NOT
             # inherit a key a child llm state owns (D-021), and do NOT
             # drop it from an explicit `context_to_pass`. See D-029.
-            # DECISION plan-2026-11-12T073150-d454fd62/D-022: the same drop for
-            # a synthesize state's result key, for a different reason. A child
-            # pushed here with `inherit_context=True` routed on the parent's
-            # stale `synthesis_result` (its edges must read that key) before
-            # any run wrote one. It is NOT that a runner skips the child: the
-            # runner pushes its own children with `inherit_context=False` and
-            # never serves a child pushed by a user. Do NOT restore that
-            # "skips its own run" reason, and do NOT drop the key from an
-            # explicit `context_to_pass`.
+            # DECISION plan-2026-11-12T073150-d454fd62/D-022 [SUPERSEDED BY D-034 of plan b437dce8]
+            # `synthesize` is no kind now: the form writes its `synthesis_result` on arrival,
+            # before any edge reads it, so a stale inherited one routes nothing and nothing is
+            # dropped for it here. The loop drops what a KIND owns; do NOT add a second rule
+            # by state origin.
             for state in child_definition.states.values():
                 spec = kind_of(state)
                 if not spec.inherits_result_on_push:

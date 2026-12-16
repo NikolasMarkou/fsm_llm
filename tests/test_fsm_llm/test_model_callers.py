@@ -14,7 +14,6 @@ import pytest
 
 from fsm_llm import Classifier, HierarchicalClassifier, ModelNotConfiguredError
 from fsm_llm.agents import Agent, ToolRegistry, create_agent, tool
-from fsm_llm.agents.meta_builders.executables import assemble_agent
 from fsm_llm.constants import ENV_LLM_MODEL
 from fsm_llm.core.definitions import (
     ClassificationSchema,
@@ -22,6 +21,7 @@ from fsm_llm.core.definitions import (
     IntentDefinition,
 )
 from fsm_llm.llm import CompletionRequest, CompletionResponse
+from fsm_llm.meta.builders.executables import assemble_agent
 from fsm_llm.testing import MockLLM2Interface
 
 
@@ -127,7 +127,7 @@ class TestMetaDocumentsNameNoModel:
     """The agent artifact is a preset document: it has no model field to leave unset."""
 
     def test_an_agent_document_is_built_and_checked_with_no_model(self, unset):
-        from fsm_llm.agents.meta_builders.executables import compile_agent
+        from fsm_llm.meta.builders.executables import compile_agent
 
         doc = compile_agent("A", "d", "plan_execute", "go {{request}}", {})
         assert "model" not in str(doc)
@@ -140,6 +140,6 @@ class TestMetaDocumentsNameNoModel:
 
 class TestOtherEntryPoints:
     def test_the_meta_builder_agent_with_a_double_needs_no_model(self, unset):
-        from fsm_llm.agents import MetaBuilderAgent
+        from fsm_llm.meta import MetaBuilderAgent
 
         assert MetaBuilderAgent(llm_interface=_Double()).meta_config.model

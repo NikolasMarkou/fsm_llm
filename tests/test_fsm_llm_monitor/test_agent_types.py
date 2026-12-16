@@ -55,6 +55,7 @@ NOT_LAUNCHABLE = [
     "meta_builder",
     "orchestrator",
     "prompt_chain",
+    "swarm",
 ]
 ROW_FIELDS = {
     "id",
@@ -114,7 +115,7 @@ class TestTheLaunchableRule:
         rows = _manager().agent_types()
         assert _ids(rows, launchable=True) == LAUNCHABLE
 
-    def test_the_six_exclusions_are_listed_and_not_launchable(self):
+    def test_the_exclusions_are_listed_and_not_launchable(self):
         rows = _manager().agent_types()
         assert _ids(rows, launchable=False) == NOT_LAUNCHABLE
 

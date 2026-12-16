@@ -465,7 +465,7 @@ class TestOutputsOfAnAgentRunKeepNoSecret:
         )
         assert result.status is Status.OK
         assert result.outputs["city"] == "Paris"
-        report = _report(executable, result, "mock", 0.1)
+        report = _report(executable.id, executable.kind, result, "mock", 0.1)
         text = _dump(report) + _show(report)
         for secret in ("SECRET123456789", "hunter2", "api_key", "db_password"):
             assert secret not in text

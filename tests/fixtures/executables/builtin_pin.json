@@ -211,6 +211,17 @@
   },
   {
    "drawable": true,
+   "id": "swarm",
+   "launchable": false,
+   "library": false,
+   "name": "swarm",
+   "needs_roles": false,
+   "needs_tools": false,
+   "takes_tools": false,
+   "tool_names": []
+  },
+  {
+   "drawable": true,
    "id": "verified_react",
    "launchable": true,
    "library": false,
@@ -251,6 +262,7 @@
   "rewoo",
   "self_consistency",
   "summarize",
+  "swarm",
   "verified_react"
  ],
  "patterns": [
@@ -439,7 +451,7 @@
     "executables": [],
     "tools": "none"
    },
-   "template_identity": "158b1db73943c1b2a89128348145b0563abfc615923d093887addef8e6e2cf7c"
+   "template_identity": "09349f17805bf8270db65378a0641f9525778b1f77bdd06cccc93c909b0bae9d"
   },
   {
    "capabilities": [
@@ -639,7 +651,7 @@
     "executables": [],
     "tools": "some"
    },
-   "template_identity": "27befe74864d858584839d10fa7a74f461173eab066b137529f0822aadfbbb25"
+   "template_identity": "c5c514669f88d78bc805806311390f141c76d6736af62db967495fb868a1daa9"
   },
   {
    "capabilities": [],
@@ -687,6 +699,27 @@
     "tools": "some"
    },
    "template_identity": "06ba24ab87efa54d62df3799d0d749a1cae6fd7dc3842224351984df87dcfc49"
+  },
+  {
+   "capabilities": [],
+   "contract": {
+    "handler_only_keys": [],
+    "input_templates": {},
+    "inputs": [
+     "task"
+    ],
+    "outputs": []
+   },
+   "id": "swarm",
+   "launchable": false,
+   "requires": {
+    "callables": [
+     "targets"
+    ],
+    "executables": [],
+    "tools": "none"
+   },
+   "template_identity": "e833c0faadbd623275b350240ac5b5acbfc270d64beb3bb7ff063c6826137962"
   },
   {
    "capabilities": [

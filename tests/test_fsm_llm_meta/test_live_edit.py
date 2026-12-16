@@ -27,7 +27,7 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.meta_design import EditLane, EditOutcome, decompile
+from fsm_llm.meta.design import EditLane, EditOutcome, decompile
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN = ROOT / "tests" / "fixtures" / "design"

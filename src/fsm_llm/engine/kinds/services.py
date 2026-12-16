@@ -67,6 +67,10 @@ class _PipelineServices(Protocol):
     # executor reads it for the `context_scope` its calls pass to `_apply_context_scope`.
     def role_for(self, instance: FSMInstance, state: State) -> Role | None: ...
 
+    # The role NAME that labels the model calls of a state: its own, else the ambient role of its
+    # frame (a record in the event log, never an input of a decision).
+    def role_label(self, instance: FSMInstance, state: State) -> str | None: ...
+
     @staticmethod
     def _apply_context_scope(
         context: dict[str, Any],

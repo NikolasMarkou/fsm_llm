@@ -88,6 +88,14 @@ __all__ = [
     "variable_problems",
 ]
 
+# DECISION plan-2026-12-16T004830-b437dce8/D-040
+# The ``fsm_llm`` entry of a tool's and a code-backed executable's template-identity payload. A call
+# record shows that identity to the model, so do NOT hash ``__version__`` here or in either recipe:
+# a release alone would change request bytes. Bump it only when the identity rule itself changes,
+# never at a release. The value is the release the rule dates from, so recorded identities hold.
+# See decisions.md D-040.
+IDENTITY_FORMAT = "0.15.0"
+
 
 class TemplateExpansionError(InstantiationError):
     """The template body of a pattern did not expand; ``code`` is one of ``EXPANSION_CODES``.

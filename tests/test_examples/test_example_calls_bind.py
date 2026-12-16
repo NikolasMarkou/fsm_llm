@@ -41,10 +41,11 @@ from typing import Any
 import pytest
 
 from fsm_llm import API
-from fsm_llm.agents import Agent, MetaBuilderAgent, create_agent
+from fsm_llm.agents import Agent, create_agent
 from fsm_llm.agents.pattern_files import PATTERN_ORDER
 from fsm_llm.constants import RESERVED_LLM_CALL_KWARGS
 from fsm_llm.core.definitions import AgentError
+from fsm_llm.meta import MetaBuilderAgent
 
 pytestmark = pytest.mark.examples
 

@@ -30,10 +30,10 @@ class TestAConfigModelWithoutEnv:
         assert agent.config.model == "ollama_chat/qwen3.5:4b"
 
     def test_meta_builder_takes_the_model_too(self):
-        from fsm_llm.agents import MetaBuilderConfig
+        from fsm_llm.meta import MetaBuilderAgent, MetaBuilderConfig
 
-        agent = create_agent(
-            "meta_builder", config=MetaBuilderConfig(model="ollama_chat/qwen3.5:4b")
+        agent = MetaBuilderAgent(
+            config=MetaBuilderConfig(model="ollama_chat/qwen3.5:4b")
         )
         assert agent.meta_config.model == "ollama_chat/qwen3.5:4b"
 

@@ -1,6 +1,7 @@
 """Shared fixtures of the synthesis suite: no network, a valid compile and the
 cheap-model doubles (the strong model is ``fsm_llm.testing.ScriptedLLM``)."""
 
+import copy
 import re
 from typing import Any
 
@@ -182,6 +183,14 @@ def good_fsm() -> dict[str, Any]:
             },
         },
     }
+
+
+def two_defects(fsm: dict[str, Any]) -> dict[str, Any]:
+    """Fails G5 (persona) and G5 (priority 0) together: one repair covers both."""
+    bad = copy.deepcopy(fsm)
+    bad["persona"] = "a pirate"
+    bad["states"]["ask"]["transitions"][0]["priority"] = 0
+    return bad
 
 
 def stuck_fsm() -> dict[str, Any]:

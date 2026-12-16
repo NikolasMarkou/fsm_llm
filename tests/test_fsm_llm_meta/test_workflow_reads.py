@@ -12,18 +12,18 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.definitions import ArtifactType
-from fsm_llm.agents.meta_builder.specs import _WorkflowSpec
-from fsm_llm.agents.meta_builders.executables import (
+from fsm_llm.engine.context import RunContext
+from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.meta.builder.specs import _WorkflowSpec
+from fsm_llm.meta.builders.executables import (
     REQUEST_LABEL,
     Target,
     assemble_workflow,
     check_document,
     compile_workflow,
 )
-from fsm_llm.agents.meta_prompts import _ARTIFACT_SCHEMAS, _type_example
-from fsm_llm.engine.context import RunContext
-from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.meta.definitions import ArtifactType
+from fsm_llm.meta.prompts import _ARTIFACT_SCHEMAS, _type_example
 from fsm_llm.testing import ScriptedLLM
 
 TAKES = {"summarize_text": "text", "classify_urgency": "text", "draft_reply": "text"}
@@ -309,8 +309,8 @@ def test_a_converted_workflow_with_a_hyphen_id_is_read_by_the_design_chat(
 ) -> None:
     import json
 
-    from fsm_llm.agents.meta_design.decompile_read import read_workflow
     from fsm_llm.core.verify.upgrade import upgrade_executable_file
+    from fsm_llm.meta.design.decompile_read import read_workflow
 
     def step(target: str, after: str, **more: Any) -> dict[str, Any]:
         return {

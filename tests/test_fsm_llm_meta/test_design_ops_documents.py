@@ -1,4 +1,4 @@
-"""Tests for ``meta_design.ops_documents``: the op lane of a workflow or agent edit.
+"""Tests for ``meta.design.ops_documents``: the op lane of a workflow or agent edit.
 
 The rows hold the lane from four sides:
 
@@ -17,11 +17,11 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.meta_builders.executables import Target
-from fsm_llm.agents.meta_design import EditLane, EditOutcome, apply_ops, decompile
-from fsm_llm.agents.meta_design.decompile import spec_text
-from fsm_llm.agents.meta_design.ops import MAX_OPS, edit_prompt
-from fsm_llm.agents.meta_design.ops_documents import MAX_STEPS, response_format
+from fsm_llm.meta.builders.executables import Target
+from fsm_llm.meta.design import EditLane, EditOutcome, apply_ops, decompile
+from fsm_llm.meta.design.decompile import spec_text
+from fsm_llm.meta.design.ops import MAX_OPS, edit_prompt
+from fsm_llm.meta.design.ops_documents import MAX_STEPS, response_format
 from fsm_llm.testing import ScriptedLLM
 
 WORKFLOW: dict[str, Any] = {

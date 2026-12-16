@@ -1,6 +1,6 @@
 # test_fsm_llm_meta
 
-Pytest suite for the meta-builder in the `fsm-llm` repository: the part of `fsm_llm.agents` that turns a conversation or a text spec into an FSM, workflow, or agent definition. It lives at `tests/test_fsm_llm_meta/`.
+Pytest suite for the meta-builder in the `fsm-llm` repository: the part of `fsm_llm.meta` that turns a conversation or a text spec into an FSM, workflow, or agent definition. It lives at `tests/test_fsm_llm_meta/`.
 
 ## What it is for
 
@@ -18,7 +18,7 @@ flowchart LR
     agent[test_agent.py, test_meta_conversation.py, test_integration.py] --> M[MetaBuilderAgent on the meta FSM]
     fsm[test_meta_fsm.py] --> F[build_meta_builder_fsm]
     out[test_meta_output.py, test_meta_cli.py] --> O[save_artifact, fsm-llm-meta]
-    prompts[test_prompts.py] --> P[meta_prompts]
+    prompts[test_prompts.py] --> P[meta.prompts]
     defs[test_definitions.py] --> D[ArtifactType, BuildProgress, MetaBuilderConfig, MetaBuilderResult]
 ```
 
@@ -34,7 +34,7 @@ flowchart LR
 - `test_meta_cli_roles.py` - the `fsm-llm-meta` flags `--allow-roles` and `--role-catalog FILE` (plan 32019baf, step 30): parse, one-line refusal of a bad file, one-shot build on and off, `--strict` on a role warning.
 - `test_integration.py` - reachability errors, workflow transitions, `final_context` on the result, type alias ordering.
 - `test_definitions.py` - `ArtifactType`, `BuildProgress`, `MetaBuilderConfig`, `MetaBuilderResult`.
-- `test_prompts.py` - welcome, review and collect-turn messages from `fsm_llm.agents.meta_prompts`.
+- `test_prompts.py` - welcome, review and collect-turn messages from `fsm_llm.meta.prompts`.
 - `test_meta_output.py` - `save_artifact`: an atomic write, a failed replace keeps the old file, an unserialisable artifact creates no directory.
 - `test_meta_cli.py` - the `fsm-llm-meta` script run in process on an ASCII terminal: the artifact printed with escapes, a domain error as one stderr line and exit 1.
 - `test_meta_executables.py` - workflow and agent builds as executable documents: the allow-lists and the `--executables` and `--allow-executable` flags, the compiled shape, the request that carries the allow-list, the real check as the judge, the repair loop and the labels.
@@ -42,7 +42,7 @@ flowchart LR
 - `test_field_extractions.py` - the emitted shape of a built FSM: one `field_extractions` entry per key (the model's text, the fixed clause and the sentence that a message answering another question gives null, both added by code), no state-level `extraction_instructions` where the state has keys or gated edges, `update_state` re-deriving the entries, and a scripted engine run that makes no bulk call and mints no key no state declares.
 - `test_live_build.py` - the live check of the FSM build path (and, path `exec`, of the workflow and agent builds) against a real local model (`real_llm`, skipped unless `FSM_LLM_LIVE_BUILD_MODEL` names a model; also a script with `--runs`, `--model`, `--repair-rounds`, `--paths cli,monitor,baseline,exec,exec-cli,exec-monitor,synth-monitor`, `--out`, `--summarize`): three fixed tasks built by `fsm-llm-meta` or through a `fsm-llm-monitor --library` subprocess, saved, listed, run with scripted turns and judged on the context values; the judging helpers run in the default suite with no model. The FSM table also counts the builds whose final data holds a public key no state declares and the builds that store one value under two keys (`invented_keys`, `duplicate_keys`; step 12 of plan 276ef57a). The step 19 arms (iteration 2) run a workflow or agent task through `fsm-llm-meta --library`, `fsm-llm-validate`, `fsm-llm-run --list` and `fsm-llm-run` (`exec-cli`) or through the builder, library, validate and launch routes of a monitor (`exec-monitor`), and a synthesis goal through a host FSM with a `synthesize` state on a monitor (`synth-monitor`); a run is made once per distinct document of an arm (a repeat copies it), a build over 100 s is UNVERIFIED and run once more, and the whole script of a conversation is the information turns plus one confirming turn (`pass with the confirmation turn`; `full pass` is the stricter rule of step 9). `--summarize` prints a table per arm family.
 - `test_agent_draft.py` - `MetaBuilderAgent.get_draft` and the `--strict` report rule.
-- `test_design_*.py` - the design session of the meta-builder (`fsm_llm.agents.meta_design`): versions and undo, the diff, the checker and suggestions, the op lane, saved artifacts opened for editing, try, progress, the slash-command chat and `--chat`, `--edit`, `--resume`, kept sessions and, with the operator's role facts, the role operations (`test_design_roles.py`). Every model is a scripted double; `test_design_docs.py` pins that the one-shot sentences are gone from the docs.
+- `test_design_*.py` - the design session of the meta-builder (`fsm_llm.meta.design`): versions and undo, the diff, the checker and suggestions, the op lane, saved artifacts opened for editing, try, progress, the slash-command chat and `--chat`, `--edit`, `--resume`, kept sessions and, with the operator's role facts, the role operations (`test_design_roles.py`). Every model is a scripted double; `test_design_docs.py` pins that the one-shot sentences are gone from the docs.
 - `test_live_design.py`, `test_live_edit.py` - live checks on a real local model, opt-in (`real_llm`).
 - `__init__.py` - empty package marker.
 

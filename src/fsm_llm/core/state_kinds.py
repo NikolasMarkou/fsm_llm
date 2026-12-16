@@ -13,7 +13,8 @@ test ``state.llm`` or ``state.synthesize`` themselves (an AST test bans it).
 
 A leaf core module: it imports only the standard library and its sibling leaves
 ``kind_call`` (the ``call`` and ``parallel`` hooks and the edge rule the result-key kinds share),
-``kind_llm`` and ``kind_hooks`` (the hook defaults), never logs and never raises on a loaded
+``kind_llm``, ``kind_hooks`` (the hook defaults) and ``state_kinds_forms`` (``RawLintServices``
+and the synthesize samples), never logs and never raises on a loaded
 state. A state is read through ``getattr`` (its kind config by field name), so there is no
 ``State`` import and ``definitions`` can import this module. ``fsm_llm/__init__.py`` does not
 import it; the registry is internal.
@@ -141,13 +142,11 @@ from typing import Any, TypeVar
 from fsm_llm.core.kind_call import (
     CALL_SAMPLES,
     PARALLEL_SAMPLES,
-    WAIT_SAMPLES,
     call_check_definition,
     call_lint_raw,
     call_raw_declared_targets,
     call_raw_result_key,
     call_read_keys,
-    check_result_edges,
     parallel_check_definition,
     parallel_raw_declared_targets,
     parallel_raw_result_key,
@@ -156,6 +155,7 @@ from fsm_llm.core.kind_call import (
     wait_raw_declared_targets,
     wait_raw_result_key,
     wait_read_keys,
+    wait_samples,
 )
 from fsm_llm.core.kind_hooks import (
     _mentioned_keys,
@@ -172,7 +172,6 @@ from fsm_llm.core.kind_hooks import (
     _no_state_problem,
     _on_failure_check,
     _result_key_of,
-    _synthesize_raw_result_key,
     _typed_keys,
 )
 from fsm_llm.core.kind_llm import (
@@ -182,6 +181,9 @@ from fsm_llm.core.kind_llm import (
     _llm_raw_declared_tools,
     _llm_raw_result_key,
 )
+from fsm_llm.core.state_kinds_forms import (
+    RawLintServices,
+)
 
 __all__ = [
     "CALL",
@@ -189,8 +191,6 @@ __all__ = [
     "CONVERSATION",
     "KINDS",
     "PARALLEL",
-    "SYNTHESIZE",
-    "SYNTHESIZE_SAMPLES",
     "WAIT",
     "StateKindName",
     "KindSpec",
@@ -216,7 +216,6 @@ class StateKindName(str, Enum):
 
     CONVERSATION = "conversation"
     LLM = "llm"
-    SYNTHESIZE = "synthesize"
     CALL = "call"
     PARALLEL = "parallel"
     WAIT = "wait"
@@ -287,25 +286,11 @@ def _produced_keys(
     return frozenset(keys | {own}) if own else frozenset(keys)
 
 
-@dataclass(frozen=True)
-class RawLintServices:
-    """What a raw lint needs and this leaf may not import (see the module
-    contract). Built once per validation by ``validator``."""
-
-    result_kinds: tuple[str, ...]
-    default_result_key: str
-    string_literals: Callable[[Any], set[str]]
-    default_synthesis_result_key: str = "synthesis_result"
-    default_call_result_key: str = "call_result"
-    default_parallel_result_key: str = "parallel_result"
-    default_wait_result_key: str = "wait_result"
-
-
 def _produced_with_returns(
     config_field: str,
 ) -> Callable[..., frozenset[str]]:
     """``produced_keys`` of a call or parallel state: the default (its result key) plus the
-    parent keys its ``returns`` can write (a coarse "can write": the guaranteed tier of G3 still
+    parent keys its ``returns`` (and a spawn's ``handle_key``) can write (a coarse "can write": the guaranteed tier of G3 still
     needs an edge that requires the key)."""
 
     def produced(
@@ -313,29 +298,16 @@ def _produced_with_returns(
         handler_only: frozenset[str],
         result_names: frozenset[str] | None = None,
     ) -> frozenset[str]:
-        returns = getattr(state, config_field).returns
-        return _produced_keys(state, handler_only, result_names) | frozenset(returns)
+        config = getattr(state, config_field)
+        # a spawning call also writes the child's handle to its `handle_key`
+        handle = getattr(config, "handle_key", None)
+        return (
+            _produced_keys(state, handler_only, result_names)
+            | frozenset(config.returns)
+            | ({handle} if handle else frozenset())
+        )
 
     return produced
-
-
-# Sample results the loader runs a synthesize state's edges on (D-035). Shaped as
-# the executor writes the result key (`status`, `procedure_id`, `version`, `reason`;
-# producer: `fsm_llm.synthesis.procedures._result`, which core may not import). `None`
-# is "no result yet". The strings are the wire values of `codes.Status` and
-# `codes.Reason`: this leaf cannot import `codes`, so `test_codes` pins them
-# against the enums (and `kind_call._RUNNING`). `definitions._SYNTHESIZE_SAMPLES` is
-# this tuple under the name `test_codes` reads.
-SYNTHESIZE_SAMPLES: tuple[tuple[str, dict[str, Any] | None], ...] = (
-    ("absent", None),
-    ("running", {"status": "running"}),
-    ("failed", {"status": "failed", "reason": "compile_failed"}),
-    ("aborted", {"status": "aborted", "reason": "budget_spent"}),
-)
-
-
-def _synthesize_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
-    return SYNTHESIZE_SAMPLES
 
 
 def owned_result_keys(states: Iterable[Any]) -> dict[str, str]:
@@ -350,33 +322,6 @@ def owned_result_keys(states: Iterable[Any]) -> dict[str, str]:
         for state in states
         if kind_of(state) is spec and (key := spec.result_key(state)) is not None
     }
-
-
-def _synthesize_check_definition(
-    definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
-) -> str | None:
-    """Cross-state rules of a synthesize state: ``kind_call.check_result_edges`` in the
-    synthesize wording.
-    """
-    config = state.synthesize
-    return check_result_edges(
-        definition,
-        state,
-        evaluator,
-        logic_keys,
-        kind="synthesize",
-        # the loader's refusal text, recorded in the kind-equality baseline: "the runner" now
-        # names the kind's driver, the executor (plan baa37f40 D-041); do not reword it
-        producer="the runner",
-        outcome="the procedure",
-        result_key=config.result_key,
-        on_failure=config.on_failure,
-        inputs=config.inputs,
-        return_names=config.return_keys,
-        return_entry="return_keys",
-        samples=SYNTHESIZE.sample_results(state),
-        owned=lambda: owned_result_keys(getattr(definition, "states", {}).values()),
-    )
 
 
 def _call_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
@@ -414,7 +359,7 @@ def _parallel_check_definition(
 
 
 def _wait_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
-    return WAIT_SAMPLES
+    return wait_samples(state)
 
 
 # DECISION plan-2026-12-11T071623-9ee64bbc/D-043
@@ -536,30 +481,6 @@ LLM = KindSpec(
     supported_in_procedure=False,
 )
 
-SYNTHESIZE = KindSpec(
-    name=StateKindName.SYNTHESIZE.value,
-    config_field="synthesize",
-    result_key=_result_key_of("synthesize"),
-    # DECISION plan-2026-11-12T073150-d454fd62/D-022: a child pushed with
-    # `inherit_context=True` routed on the parent's stale `synthesis_result`
-    # (its edges must read that key) before any run wrote one, so the key is
-    # dropped on push like the llm one. The executor is not the reason: it
-    # pushes its own children with `inherit_context=False` and never serves a
-    # user-pushed child. The rule is anchored in `API._build_push_context`.
-    inherits_result_on_push=False,
-    forbidden_declarations=("llm", *_EXTRACTION_DECLARATIONS),
-    dryrun_judged=False,
-    check_state=_on_failure_check("synthesize"),
-    sample_results=_synthesize_samples,
-    check_definition=_synthesize_check_definition,
-    raw_result_key=_synthesize_raw_result_key,
-    # Plan baa37f40 D-041 (supersedes D-002 of plan 2cefeb61; anchored at `executor_for`): the
-    # kind has no passive meaning. Do NOT clear this flag to let a bare engine run the state as
-    # conversation (it BLOCKED forever and wrote nothing): the engine refuses it with
-    # `MissingExecutorError`. The loader and `FSMValidator` stay pure and never stricter.
-    requires_executor=True,
-)
-
 # Plan baa37f40 D-015 (roadmap E3.1): the `call` kind. The engine writes its result key
 # (a record with a `status`); the edges are judged by the same rule as a synthesize
 # state's, in the call wording. `requires_targets` is True (D-021): the target is resolved
@@ -569,7 +490,7 @@ CALL = KindSpec(
     config_field="call",
     result_key=_result_key_of("call"),
     inherits_result_on_push=False,
-    forbidden_declarations=("llm", "synthesize", *_EXTRACTION_DECLARATIONS),
+    forbidden_declarations=("llm", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
     check_state=_on_failure_check("call"),
     sample_results=_call_samples,
@@ -600,7 +521,7 @@ PARALLEL = KindSpec(
     config_field="parallel",
     result_key=_result_key_of("parallel"),
     inherits_result_on_push=False,
-    forbidden_declarations=("llm", "synthesize", "call", *_EXTRACTION_DECLARATIONS),
+    forbidden_declarations=("llm", "call", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
     check_state=_on_failure_check("parallel"),
     sample_results=_parallel_samples,
@@ -627,13 +548,12 @@ WAIT = KindSpec(
     inherits_result_on_push=False,
     forbidden_declarations=(
         "llm",
-        "synthesize",
         "call",
         "parallel",
         *_EXTRACTION_DECLARATIONS,
     ),
     dryrun_judged=False,
-    check_state=_on_failure_check("wait"),
+    check_state=_on_failure_check("wait", "on_failure", "on_timeout"),
     sample_results=_wait_samples,
     check_definition=_wait_check_definition,
     produced_keys=_produced_with_returns("wait"),
@@ -644,7 +564,7 @@ WAIT = KindSpec(
     requires_executor=True,
 )
 
-KINDS: tuple[KindSpec, ...] = (CONVERSATION, LLM, SYNTHESIZE, CALL, PARALLEL, WAIT)
+KINDS: tuple[KindSpec, ...] = (CONVERSATION, LLM, CALL, PARALLEL, WAIT)
 
 
 def get_kind(name: str) -> KindSpec:

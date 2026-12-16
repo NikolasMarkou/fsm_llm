@@ -28,7 +28,7 @@ import pytest
 from fsm_llm import API
 from fsm_llm.aio import run_sync
 from fsm_llm.constants import MAX_NOTICE_PAYLOAD_CHARS
-from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.codes import MessageSource, Reason, Status
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.core.definitions.executable import ExecutableError
 from fsm_llm.core.results import RunResult
@@ -55,6 +55,7 @@ from tests.test_fsm_llm.test_event_log_census import Census
 from tests.test_fsm_llm.test_event_log_crash import _Crash
 from tests.test_fsm_llm.test_executable_adapters import _doc
 from tests.test_fsm_llm.test_wait_engine import _definition
+from tests.test_fsm_llm.test_wait_multi import _definition as _several_definition
 
 _ENVELOPE = {"v", "seq", "ts", "conversation_id", "frame", "type", "lvl"}
 
@@ -387,6 +388,7 @@ class TestTheInboxComesBack:
                     "notice": "paid",
                     "payload": {"receipt": "R-4"},
                     "correlation": 7,
+                    "source": MessageSource.USER,
                     "seq": send["seq"],
                 }
             ]
@@ -875,6 +877,157 @@ class TestEveryDeathOffset:
         assert (
             outcomes[types.index("run/end")] == "kept"
         )  # a body that ended, closed by the leg
+
+
+def _pair() -> dict[str, Any]:
+    """``hold`` waits for ``a`` and ``b`` (mode ``all``) and returns the list as ``got``."""
+    return _several_definition(notices=["a", "b"], returns={"got": "value"})
+
+
+def _pair_exe() -> GraphExecutable:
+    return _executable(_pair(), ("got",))
+
+
+def _pair_play(log: EventLog) -> RunResult:
+    """Two legs of a resumable run over one log. Leg 1: the host sends ``a`` before the first
+    step, the wait takes it (the ``running`` record holds it) and the run stops, open. Leg 2: a
+    host on the log takes the run back, sends ``b`` (the record turns ``ok``) and lets go; the
+    executable runs on to its end. Every write is one event of the golden."""
+    sent: list[bool] = []
+
+    def setup(api: API) -> Any:
+        def hook(conversation_id: str, step: int) -> None:
+            if not sent:
+                sent.append(True)
+                api.notify(conversation_id, "a", {"n": 1})
+
+        return hook
+
+    first = (
+        _pair_exe()
+        .instantiate()
+        .run({}, context=_context(log), setup=setup, resumable=True)
+    )
+    assert (first.status, first.reason) == (Status.RUNNING, Reason.AWAITING_NOTICE)
+    handle = first.handle
+    assert handle is not None
+    host = _api(log, _pair())
+    host.resume(handle)
+    host.notify(handle, "b", {"n": 2})
+    host.detach(handle)
+    host.close()
+    return _pair_exe().resume(handle, context=_context(log))
+
+
+def _pair_golden(root: Path) -> list[dict[str, Any]]:
+    crash = _Crash(None)
+    with EventLog(root) as log, mock.patch.object(jsonl, "_write", crash):
+        result = _pair_play(log)
+        assert result.status is Status.OK and result.handle is not None
+        assert result.outputs == {
+            "got": [
+                {"notice": "a", "payload": {"n": 1}},
+                {"notice": "b", "payload": {"n": 2}},
+            ]
+        }
+        events = list(log.read(result.handle))
+    assert len(events) == crash.writes
+    return events
+
+
+def _check_pair_death(
+    root: Path, golden: list[dict[str, Any]], survive: int, torn: bool
+) -> str:
+    """Kill the two-leg run after *survive* events, recover as a host does and finish the run:
+    never a lost notice, never a duplicate entry. Returns ``unstarted``, ``kept`` (every send
+    delivered at the end) or ``at_least_once`` (the one send a final record left undelivered)."""
+    crash = _Crash(survive, torn)
+    with EventLog(root) as log, mock.patch.object(jsonl, "_write", crash):
+        with pytest.raises(_Dead):
+            _pair_play(log)
+    assert crash.dead
+    where = f"death at event {survive + 1} (torn={torn})"
+    with EventLog(root) as log:
+        (cid,) = log.conversation_ids()
+        prefix = list(log.read(cid))
+        assert [e["type"] for e in prefix] == [e["type"] for e in golden[:survive]], (
+            where
+        )
+        if run_marks(prefix)[0] is None:  # the run never started: nothing to resume
+            with pytest.raises(ExecutableError):
+                _pair_exe().resume(cid, context=_context(log))
+            return "unstarted"
+        sent = [e for e in prefix if e["type"] == "notice/send"]
+        taken = {e["send_seq"] for e in prefix if e["type"] == "notice/deliver"}
+        llm = ScriptedLLM([])
+        api = API.from_definition(_pair(), llm_interface=llm, event_log=log)
+        api.resume(cid)
+        inbox = [e["seq"] for e in api._inbox.get(cid) or ()]
+        before = _record(api, cid)
+        assert inbox == [e["seq"] for e in sent if e["seq"] not in taken], where
+        assert llm.call_history == [], where  # a resume calls no model
+        for name, payload in (("a", {"n": 1}), ("b", {"n": 2})):
+            if name not in {e["notice"] for e in sent}:
+                api.notify(
+                    cid, name, payload
+                )  # a send that was never durable: sent again
+        api.detach(cid)
+        api.close()
+        leg = _pair_exe().resume(cid, context=_context(log))
+        assert leg.status is Status.OK, where
+        got = (leg.outputs or {})["got"]
+        assert sorted(e["notice"] for e in got) == ["a", "b"], (
+            where
+        )  # each exactly once
+        assert {e["notice"]: e["payload"] for e in got} == {
+            "a": {"n": 1},
+            "b": {"n": 2},
+        }, where
+        sends = _of(log, cid, EventType.NOTICE_SEND)
+        delivered = {d["send_seq"] for d in _of(log, cid, EventType.NOTICE_DELIVER)}
+        residual = [s["seq"] for s in sends if s["seq"] not in delivered]
+        if before is None or before["status"] == "running":
+            # a send the record already holds (or one still to be taken) is delivered by the leg
+            assert residual == [], where
+            return "kept"
+        assert len(residual) <= 1, where
+        return "at_least_once" if residual else "kept"
+
+
+class TestEveryDeathOffsetOfASeveralNoticeWait:
+    @pytest.mark.parametrize("torn", [False, True], ids=["whole", "torn"])
+    def test_a_two_notice_run_dies_at_every_event(
+        self, tmp_path: Path, torn: bool
+    ) -> None:
+        """The sweep of a two-notice ``all`` wait over two legs: a partial record, then the final
+        one. Kills: a deliver written before its record, a partial record that does not hold the
+        arrival, a send a crash gave back that is collected twice (a duplicate entry) or never
+        consumed (the offset between the partial record and its deliver would leave ``a``
+        undelivered), a notice lost between its send and its record."""
+        golden = _pair_golden(tmp_path / "golden")
+        types = [e["type"] for e in golden]
+        wanted = [
+            "run/start",
+            "notice/send",
+            "notice/deliver",
+            "notice/send",
+            "notice/deliver",
+            "run/end",
+        ]
+        wanted_at = [i for i, t in enumerate(types) if t in wanted]
+        assert [
+            types[i] for i in wanted_at
+        ] == wanted  # non-vacuity: the order the sweep covers
+        outcomes = [
+            _check_pair_death(tmp_path / f"k{k}", golden, k, torn)
+            for k in range(len(golden))
+        ]
+        # exactly one offset delivers again: between the final record and the deliver of ``b``
+        assert outcomes.count("at_least_once") == 1
+        assert outcomes[wanted_at[4]] == "at_least_once"
+        # the offset between the partial record and the deliver of ``a`` leaves nothing behind
+        assert outcomes[wanted_at[2]] == "kept"
+        assert outcomes[wanted_at[0]] == "unstarted"
 
 
 def test_the_fold_pairs_a_deliver_with_its_send_only() -> None:

@@ -402,7 +402,7 @@ class TestTheWiring:
             manager.advance(cid)  # start -> work arrives; the other begins in work
 
     def test_the_two_shared_bodies_return_one_key(self):
-        """``write_call_request`` and ``refuse`` are what ``SynthesizeExecutor`` reuses (step
+        """``write_call_request`` and ``refuse`` are the shared record writers (step
         20): each returns a response with exactly the result key."""
         resolved = ResolvedTarget(
             FSMDefinition(**_child()), "template", "instance", TARGET_MODE_FRAME

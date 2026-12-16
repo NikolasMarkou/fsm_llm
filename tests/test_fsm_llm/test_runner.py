@@ -1354,15 +1354,18 @@ class TestADeterministicStopEndsTheRun:
 
 
 def test_the_unreadable_log_of_a_held_run_is_a_warning_not_silence(tmp_path):
-    """Review R18: ``_ended`` answers False for a log it cannot read (the run stays indexed) and
-    says so once. Kills: a bare ``except: return False`` with no trace."""
+    """Review R18: ``_leg_over`` answers False for a log it cannot read (the run stays indexed)
+    and says so once. Kills: a bare ``except: return False`` with no trace."""
     from unittest.mock import patch
 
-    from fsm_llm.engine.executables import runner as runner_module
+    from fsm_llm.engine.executables import runner_ends
 
-    with patch.object(runner_module, "has_ended", side_effect=OSError("disk")):
-        with patch.object(runner_module, "logger") as logged:
-            assert runner_module._ended(None, "handle-1") is False
+    with EventLog(tmp_path) as log:
+        runner = _runner(_registry(_pay()), log)
+        with patch.object(log, "read", side_effect=OSError("disk")):
+            with patch.object(runner_ends, "logger") as logged:
+                assert runner._leg_over("handle-1") is False
+        runner.close()
     (call,) = logged.warning.call_args_list
     assert "handle-1" in call.args[0] and "OSError" in call.args[0]
 

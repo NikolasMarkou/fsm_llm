@@ -19,9 +19,7 @@ class MakerCheckerStates:
     """States in the Maker-Checker agent FSM."""
 
     MAKE = "make"
-    CHECK = "check"
     REVISE = "revise"
-    OUTPUT = "output"
 
 
 class PromptChainStates:
@@ -100,8 +98,6 @@ class NativeLoopEnd:
     MALFORMED = "malformed"
     # ``max_iterations`` tool turns ran without a final turn.
     EXHAUSTED = "exhausted"
-
-    ALL: tuple[str, ...] = (FINAL, MALFORMED, EXHAUSTED)
 
 
 # Keys a native run owns, which a caller's context never seeds. The result keys

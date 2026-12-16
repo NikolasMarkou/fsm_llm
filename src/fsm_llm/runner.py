@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import sys
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from .cli_support import escape_unencodable_output, load_env_file
 from .constants import (
@@ -18,10 +20,15 @@ from .constants import (
 )
 from .context.filtering import redacting_json_default
 from .core.definitions import MissingExecutorError
+from .core.fsm_library import LibraryError
 from .core.redaction import redact_context
+from .engine.api.chat_calls import finish_calls
 from .engine.api.conversation import API
 from .llm import DEFAULT_MAX_TOKENS, resolve_model
 from .logging import logger, setup_file_logging
+
+if TYPE_CHECKING:
+    from .engine.executables import ExecutableRegistry
 
 # --------------------------------------------------------------
 
@@ -40,11 +47,35 @@ def _report_failure(e: Exception) -> int:
     return CLI_EXIT_FAILURE
 
 
+def _targets(executables: str | None, library: str | None) -> ExecutableRegistry | None:
+    """The registry the ``call`` states of the chat resolve in, or ``None`` when none was given.
+
+    Interface contract: with ``--executables DIR`` or ``--library DIR`` it is the built-ins plus
+    the documents of DIR and of ``<library>/executables`` (what ``fsm-llm-run`` builds). A missing
+    ``--executables`` directory is ``FileNotFoundError``, a symlinked library folder
+    ``LibraryError``. Imported here: a chat with no ``call`` state loads none of it.
+    """
+    if executables is None and library is None:
+        return None
+    from .core.executable_library import executables_dir
+    from .engine.executables.directory import load_directory_registry
+    from .meta.builders.executables import default_registry
+
+    folders = [Path(executables)] if executables is not None else []
+    saved = executables_dir(Path(library)) if library is not None else None
+    if saved is not None:
+        folders.append(saved)
+    builtins = default_registry()
+    if not folders:
+        return builtins
+    return load_directory_registry(folders, builtins.list(), prog="fsm-llm")
+
+
 _RUN_INSTEAD = {
     "call": "a call hands the conversation to the child, so your next messages would "
-    "drive it; run a strategy or an agent with fsm-llm-run",
-    "synthesize": "it needs a SynthesizeExecutor; run it from Python with "
-    "API(executors=...) or in fsm-llm-monitor --library",
+    "drive it; run a strategy or an agent with fsm-llm-run (a synthesize state, which loads "
+    "as call states, runs from Python with fsm_llm.synthesis.SynthesisRegistry or in "
+    "fsm-llm-monitor --library)",
 }
 
 
@@ -74,6 +105,8 @@ def main(
     *,
     model=None,
     env_file=None,
+    executables=None,
+    library=None,
 ):
     """
     Run an interactive FSM conversation from the CLI.
@@ -83,7 +116,9 @@ def main(
 
     Interface contract: *model* is the ``--model`` flag (``None``: use env
     ``LLM_MODEL``); *env_file* is the ``--env-file`` path (``None``: read no
-    file). The model is *model*, then the process environment (which an
+    file). *executables* and *library* are the ``--executables`` and ``--library``
+    directories: with either, a definition with a ``call`` state runs (``_targets``);
+    with neither it is refused in one line. The model is *model*, then the process environment (which an
     *env_file* fills only where the process has no value; a blank value
     counts as none), else
     ``ModelNotConfiguredError``. Raises ``FileNotFoundError`` for a missing,
@@ -147,22 +182,32 @@ def main(
     )
 
     # Create the API instance using the public interface
+    settings: dict[str, Any] = {
+        "model": llm_model,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "max_history_size": max_history_size,
+        "max_message_length": max_message_length,
+    }
     try:
-        fsm = API.from_file(
-            fsm_source,
-            model=llm_model,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            max_history_size=max_history_size,
-            max_message_length=max_message_length,
-        )
+        fsm = API.from_file(fsm_source, **settings)
     except MissingExecutorError as e:
         # DECISION plan-2026-11-28T175224-276ef57a/D-034
-        # `fsm-llm` registers no executor and no target resolver: say so in one line, with
-        # what to run instead. Do NOT wire `targets=` here (a frame call hands the chat to
-        # the child and the user's next messages drive a strategy built for a run loop).
-        print(f"Error: {_refusal(e)}", file=sys.stderr)
-        return CLI_EXIT_FAILURE
+        # `fsm-llm` registers no executor, and no target resolver unless the user named where
+        # the targets are: without one, say so in one line, with what to run instead. Do NOT
+        # wire `targets=` without `finish_calls` below (a frame left to `converse` alone takes
+        # the chat over: one step of a strategy per message).
+        try:
+            targets = _targets(executables, library) if e.kind == "call" else None
+            if targets is None:
+                raise
+            fsm = API.from_file(fsm_source, targets=targets, **settings)
+        except MissingExecutorError as refused:
+            print(f"Error: {_refusal(refused)}", file=sys.stderr)
+            return CLI_EXIT_FAILURE
+        except LibraryError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return CLI_EXIT_FAILURE
 
     logger.info(f"Starting conversation with FSM: {fsm_source}")
     logger.info("Type 'exit' to end the conversation.")
@@ -185,6 +230,7 @@ def main(
     # conversation exists yet, so there is nothing to end.
     try:
         conversation_id, response = fsm.start_conversation()
+        response = finish_calls(fsm, conversation_id, response)
     except Exception as e:
         return _report_failure(e)
 
@@ -213,6 +259,7 @@ def main(
                 response = fsm.converse(
                     user_message=user_input, conversation_id=conversation_id
                 )
+                response = finish_calls(fsm, conversation_id, response)
                 if response:
                     logger.info(f"System: {response}")
                     print(f"System: {response}")

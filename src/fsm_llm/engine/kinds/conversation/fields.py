@@ -256,7 +256,7 @@ class ConversationFieldsMixin(_ConversationSurface):
                 if memo is not None and memo_key in memo:
                     response = memo[memo_key]
                 else:
-                    with role_scope(current_state.role):
+                    with role_scope(self._services.role_label(instance, current_state)):
                         async with allm_call(llm, "field_extraction", request) as call:
                             response = await acall(llm, "extract_field", request)
                             await call.aresponse(response)

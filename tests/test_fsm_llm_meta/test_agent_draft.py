@@ -11,9 +11,9 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from fsm_llm.agents import MetaDraft
-from fsm_llm.agents.definitions import ArtifactType, MetaBuilderConfig
-from fsm_llm.agents.meta_builder import MetaBuilderAgent
+from fsm_llm.meta import MetaDraft
+from fsm_llm.meta.builder import MetaBuilderAgent
+from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig
 
 from .conftest import ScriptedMetaLLM
 from .test_meta_fsm import _clean, _hollow
@@ -86,7 +86,7 @@ class TestGetDraft:
 
 class TestStrictInTheReport:
     def test_the_report_names_strict_and_whether_it_failed(self):
-        from fsm_llm.agents.meta_output import build_report, strict_failed
+        from fsm_llm.meta.output import build_report, strict_failed
 
         llm = ScriptedMetaLLM(builds=[_hollow()])
         result = _agent(llm).run("a bot with two states")

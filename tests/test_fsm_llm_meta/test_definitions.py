@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm.agents.definitions import (
+from fsm_llm.meta.definitions import (
     ArtifactType,
     BuildProgress,
     MetaBuilderConfig,

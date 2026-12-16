@@ -27,7 +27,7 @@ from fsm_llm.core.definitions.schema import (
     SCHEMA_VERSION_DEFAULT,
     newer_fields,
 )
-from fsm_llm.core.state_kinds import CALL, CONVERSATION, KINDS, LLM, SYNTHESIZE
+from fsm_llm.core.state_kinds import CALL, CONVERSATION, KINDS, LLM
 from fsm_llm.core.verify import FSMValidator, upgrade_fsm_file
 
 _ROLE_FIELDS = set(Role.model_fields)
@@ -268,7 +268,6 @@ class TestKindRoleFields:
             "max_seconds",
         )
         assert LLM.role_fields == ()
-        assert SYNTHESIZE.role_fields == ()
 
     def test_every_listed_field_is_a_role_field_and_every_role_field_is_taken(self):
         listed = {name for spec in KINDS for name in spec.role_fields}

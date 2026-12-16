@@ -9,8 +9,8 @@ pin the refusal and the boundaries the removed suites guarded that still exist:
 1. a pattern target, a ``choose`` that picks one and a role on any of them end
    ``failed/push_failed`` in Pass 1, the same turn takes ``on_failure``, and nothing starts (no
    thread, no ``run/*`` event, no ``handle`` or ``deadline`` in the record, no executable run);
-2. a role on a call state is refused at ``API`` construction when a declared target resolves, and
-   never reaches the reply the call state speaks itself (``role_for`` stays ``None``);
+2. a role on a call state is refused at ``API`` construction when a declared target resolves as a
+   pattern, and never reaches the reply the call state speaks itself (``role_for`` stays ``None``);
 3. no approval grant crosses: a forged ``_approval_granted`` in the parent's context reaches no
    run, because no run exists, and a forged ``delegated`` record or a forged frame request on a
    role state starts and pushes nothing (``failed/unknown_target`` and ``failed/push_failed``);
@@ -167,11 +167,12 @@ class TestACallToACodeBackedTargetIsRefused:
         assert raised.value.details["resolves_as"] == "pattern"
         assert _Stub.ran == []
 
-    def test_a_role_on_a_frame_that_appears_after_construction_ends_push_failed(
+    def test_a_role_on_a_frame_that_appears_after_construction_pushes_it(
         self, tmp_path
     ) -> None:
-        """Not judged at construction (nothing resolved then); Pass 1 refuses the role anyway:
-        a frame is never pushed with the role dropped."""
+        """Not judged at construction (nothing resolved then). Pass 1 no longer refuses a role on
+        a frame (role frames, plan b437dce8 step 12): the frame is pushed under the role and the
+        call ends with the child's own outcome, not ``push_failed``."""
         registry = ExecutableRegistry()
         config = _call(target=_FRAME, inputs=["topic"], returns={"answer": "result"})
         _Stub.ran.clear()
@@ -187,13 +188,8 @@ class TestACallToACodeBackedTargetIsRefused:
             frame = api.conversation_stacks[cid][0].conversation_id
             api.run_until_terminal(cid, max_steps=10)
             record = api.fsm_manager.copy_raw_context_data(frame)["call_result"]
-            assert (record["status"], record["reason"]) == (
-                "failed",
-                Reason.PUSH_FAILED.value,
-            )
-            assert api.get_current_state(cid) == "apology"
-            assert api.get_stack_depth(cid) == 1
-            assert not [e for e in log.read(cid) if e["type"].startswith("stack/push")]
+            assert record["reason"] != Reason.PUSH_FAILED.value
+            assert [e for e in log.read(cid) if e["type"].startswith("stack/push")]
             api.close()
 
 
@@ -253,8 +249,9 @@ class TestNoGrantAndNoRunCrossTheBoundary:
     def test_a_forged_frame_request_on_a_role_state_is_never_pushed(
         self, tmp_path
     ) -> None:
-        """A role is served by no call target: a forged `running` frame request on a state that
-        wears one is refused `push_failed`, the role is never dropped to push the frame."""
+        """A forged `running` frame request on a role state selects nothing: the target is read
+        from the parent's own state (this one resolves to nothing, so `unknown_target`), and a
+        resolvable target would be pushed under the role of the state, never without it."""
         registry = ExecutableRegistry()
         child = FSMDefinition(**_parent())  # any body: it must never be pushed
         assert child is not None

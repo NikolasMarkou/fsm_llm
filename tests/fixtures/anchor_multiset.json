@@ -3094,6 +3094,166 @@
       "delta": -1,
       "reason": "step 12.1 of plan 156336e1 deletes the event-log signals reader (runtime/signals.py, watch_frame_signals, ChildView.signals): D-012 of plan c720601d goes with frame_signals",
       "token": "plan-2026-11-25T074601-c720601d/D-012"
+    },
+    {
+      "delta": -1,
+      "reason": "plan b437dce8 step 4 (D-005): the abort path was retired, so the D-007 anchor of plan 2cefeb61 (the inert abort injection in synthesis/policy.py) is deleted with its code",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-007"
+    },
+    {
+      "delta": 1,
+      "reason": "plan b437dce8 step 10 (D-016) adds the anchor of the run-notice rule (label and approval refusal) in engine/api/notices.py",
+      "token": "plan-2026-12-16T004830-b437dce8/D-016"
+    },
+    {
+      "delta": 1,
+      "reason": "plan b437dce8 step 22 (D-029) adds the anchor of the graph and library primitives (library_put is unflagged unless the host asks, never sets trusted) in synthesis/primitives.py",
+      "token": "plan-2026-12-16T004830-b437dce8/D-029"
+    },
+    {
+      "delta": 2,
+      "reason": "plan b437dce8 step 11: D-001 anchors at settle_spawn (engine/api/spawn_run.py) and at Runner.aspawn (engine/executables/runner_children.py)",
+      "token": "plan-2026-12-16T004830-b437dce8/D-001"
+    },
+    {
+      "delta": 3,
+      "reason": "plan b437dce8 step 12 (D-028): role frames: the anchors of the ambient role in engine/turn/message_pipeline.py (role_for), engine/api/call_push.py (the role read from the parent's call state at the push) and engine/api/primitive_approval.py (a role's approver is asked in addition to the API's)",
+      "token": "plan-2026-12-16T004830-b437dce8/D-028"
+    },
+    {
+      "delta": 1,
+      "reason": "plan b437dce8 step 23 (D-030): the anchor at LLM_SETTING_KEYS in core/verify/executable_model.py: the three llm call settings are refused at model origin by G5 and V7 through one tuple",
+      "token": "plan-2026-12-16T004830-b437dce8/D-030"
+    },
+    {
+      "delta": 2,
+      "reason": "plan b437dce8 step 21: D-014 anchored at the eval gate and at the restore of an evaluated frame's bound",
+      "token": "plan-2026-12-16T004830-b437dce8/D-014"
+    },
+    {
+      "delta": 1,
+      "reason": "plan b437dce8 step 13: the D-002 anchor at parallel_spawn.settle_runs",
+      "token": "plan-2026-12-16T004830-b437dce8/D-002"
+    },
+    {
+      "delta": -1,
+      "reason": "plan b437dce8 step 24: synthesize becomes a derived form. Deleted with synthesizer.py and executor.py: the anchors of the classes (2cefeb61 D-029, D-044, D-061 pop rules, ace7a8c8 D-066, D-068 async twins, baa37f40 D-038, D-045); 2cefeb61 D-005, D-028, D-033, D-048 moved to synthesis/compile_primitives.py; 2cefeb61 D-002 went with State.synthesize; 5a6a1f80 D-015 and 32019baf D-030 sites in the deleted outage watch (runtime/usage.py, call_push.py) are gone. New: b437dce8 D-034 (compile_primitives.py, host.py)",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-002"
+    },
+    {
+      "delta": -1,
+      "reason": "plan b437dce8 step 24: synthesize becomes a derived form. Deleted with synthesizer.py and executor.py: the anchors of the classes (2cefeb61 D-029, D-044, D-061 pop rules, ace7a8c8 D-066, D-068 async twins, baa37f40 D-038, D-045); 2cefeb61 D-005, D-028, D-033, D-048 moved to synthesis/compile_primitives.py; 2cefeb61 D-002 went with State.synthesize; 5a6a1f80 D-015 and 32019baf D-030 sites in the deleted outage watch (runtime/usage.py, call_push.py) are gone. New: b437dce8 D-034 (compile_primitives.py, host.py)",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-029"
+    },
+    {
+      "delta": -1,
+      "reason": "plan b437dce8 step 24: synthesize becomes a derived form. Deleted with synthesizer.py and executor.py: the anchors of the classes (2cefeb61 D-029, D-044, D-061 pop rules, ace7a8c8 D-066, D-068 async twins, baa37f40 D-038, D-045); 2cefeb61 D-005, D-028, D-033, D-048 moved to synthesis/compile_primitives.py; 2cefeb61 D-002 went with State.synthesize; 5a6a1f80 D-015 and 32019baf D-030 sites in the deleted outage watch (runtime/usage.py, call_push.py) are gone. New: b437dce8 D-034 (compile_primitives.py, host.py)",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-044"
+    },
+    {
+      "delta": -1,
+      "reason": "plan b437dce8 step 24: synthesize becomes a derived form. Deleted with synthesizer.py and executor.py: the anchors of the classes (2cefeb61 D-029, D-044, D-061 pop rules, ace7a8c8 D-066, D-068 async twins, baa37f40 D-038, D-045); 2cefeb61 D-005, D-028, D-033, D-048 moved to synthesis/compile_primitives.py; 2cefeb61 D-002 went with State.synthesize; 5a6a1f80 D-015 and 32019baf D-030 sites in the deleted outage watch (runtime/usage.py, call_push.py) are gone. New: b437dce8 D-034 (compile_primitives.py, host.py)",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-061"
+    },
+    {
+      "delta": -1,
+      "reason": "plan b437dce8 step 24: synthesize becomes a derived form. Deleted with synthesizer.py and executor.py: the anchors of the classes (2cefeb61 D-029, D-044, D-061 pop rules, ace7a8c8 D-066, D-068 async twins, baa37f40 D-038, D-045); 2cefeb61 D-005, D-028, D-033, D-048 moved to synthesis/compile_primitives.py; 2cefeb61 D-002 went with State.synthesize; 5a6a1f80 D-015 and 32019baf D-030 sites in the deleted outage watch (runtime/usage.py, call_push.py) are gone. New: b437dce8 D-034 (compile_primitives.py, host.py)",
+      "token": "plan-2026-11-12T073150-d454fd62/D-022"
+    },
+    {
+      "delta": -1,
+      "reason": "plan b437dce8 step 24: synthesize becomes a derived form. Deleted with synthesizer.py and executor.py: the anchors of the classes (2cefeb61 D-029, D-044, D-061 pop rules, ace7a8c8 D-066, D-068 async twins, baa37f40 D-038, D-045); 2cefeb61 D-005, D-028, D-033, D-048 moved to synthesis/compile_primitives.py; 2cefeb61 D-002 went with State.synthesize; 5a6a1f80 D-015 and 32019baf D-030 sites in the deleted outage watch (runtime/usage.py, call_push.py) are gone. New: b437dce8 D-034 (compile_primitives.py, host.py)",
+      "token": "plan-2026-11-18T071726-5a6a1f80/D-015"
+    },
+    {
+      "delta": -1,
+      "reason": "plan b437dce8 step 24: synthesize becomes a derived form. Deleted with synthesizer.py and executor.py: the anchors of the classes (2cefeb61 D-029, D-044, D-061 pop rules, ace7a8c8 D-066, D-068 async twins, baa37f40 D-038, D-045); 2cefeb61 D-005, D-028, D-033, D-048 moved to synthesis/compile_primitives.py; 2cefeb61 D-002 went with State.synthesize; 5a6a1f80 D-015 and 32019baf D-030 sites in the deleted outage watch (runtime/usage.py, call_push.py) are gone. New: b437dce8 D-034 (compile_primitives.py, host.py)",
+      "token": "plan-2026-11-20T055240-ace7a8c8/D-066"
+    },
+    {
+      "delta": -1,
+      "reason": "plan b437dce8 step 24: synthesize becomes a derived form. Deleted with synthesizer.py and executor.py: the anchors of the classes (2cefeb61 D-029, D-044, D-061 pop rules, ace7a8c8 D-066, D-068 async twins, baa37f40 D-038, D-045); 2cefeb61 D-005, D-028, D-033, D-048 moved to synthesis/compile_primitives.py; 2cefeb61 D-002 went with State.synthesize; 5a6a1f80 D-015 and 32019baf D-030 sites in the deleted outage watch (runtime/usage.py, call_push.py) are gone. New: b437dce8 D-034 (compile_primitives.py, host.py)",
+      "token": "plan-2026-11-20T055240-ace7a8c8/D-068"
+    },
+    {
+      "delta": -1,
+      "reason": "plan b437dce8 step 24: synthesize becomes a derived form. Deleted with synthesizer.py and executor.py: the anchors of the classes (2cefeb61 D-029, D-044, D-061 pop rules, ace7a8c8 D-066, D-068 async twins, baa37f40 D-038, D-045); 2cefeb61 D-005, D-028, D-033, D-048 moved to synthesis/compile_primitives.py; 2cefeb61 D-002 went with State.synthesize; 5a6a1f80 D-015 and 32019baf D-030 sites in the deleted outage watch (runtime/usage.py, call_push.py) are gone. New: b437dce8 D-034 (compile_primitives.py, host.py)",
+      "token": "plan-2026-11-23T122249-baa37f40/D-038"
+    },
+    {
+      "delta": -1,
+      "reason": "plan b437dce8 step 24: synthesize becomes a derived form. Deleted with synthesizer.py and executor.py: the anchors of the classes (2cefeb61 D-029, D-044, D-061 pop rules, ace7a8c8 D-066, D-068 async twins, baa37f40 D-038, D-045); 2cefeb61 D-005, D-028, D-033, D-048 moved to synthesis/compile_primitives.py; 2cefeb61 D-002 went with State.synthesize; 5a6a1f80 D-015 and 32019baf D-030 sites in the deleted outage watch (runtime/usage.py, call_push.py) are gone. New: b437dce8 D-034 (compile_primitives.py, host.py)",
+      "token": "plan-2026-11-23T122249-baa37f40/D-045"
+    },
+    {
+      "delta": -1,
+      "reason": "plan b437dce8 step 24: synthesize becomes a derived form. Deleted with synthesizer.py and executor.py: the anchors of the classes (2cefeb61 D-029, D-044, D-061 pop rules, ace7a8c8 D-066, D-068 async twins, baa37f40 D-038, D-045); 2cefeb61 D-005, D-028, D-033, D-048 moved to synthesis/compile_primitives.py; 2cefeb61 D-002 went with State.synthesize; 5a6a1f80 D-015 and 32019baf D-030 sites in the deleted outage watch (runtime/usage.py, call_push.py) are gone. New: b437dce8 D-034 (compile_primitives.py, host.py)",
+      "token": "plan-2026-12-04T145454-32019baf/D-030"
+    },
+    {
+      "delta": 2,
+      "reason": "plan b437dce8 step 24: synthesize becomes a derived form. Deleted with synthesizer.py and executor.py: the anchors of the classes (2cefeb61 D-029, D-044, D-061 pop rules, ace7a8c8 D-066, D-068 async twins, baa37f40 D-038, D-045); 2cefeb61 D-005, D-028, D-033, D-048 moved to synthesis/compile_primitives.py; 2cefeb61 D-002 went with State.synthesize; 5a6a1f80 D-015 and 32019baf D-030 sites in the deleted outage watch (runtime/usage.py, call_push.py) are gone. New: b437dce8 D-034 (compile_primitives.py, host.py)",
+      "token": "plan-2026-12-16T004830-b437dce8/D-033"
+    },
+    {
+      "delta": -2,
+      "reason": "plan b437dce8 step 24: the new anchor of the compile approval and pre-request refusals is D-034 (D-033 was taken by step 28)",
+      "token": "plan-2026-12-16T004830-b437dce8/D-033"
+    },
+    {
+      "delta": 2,
+      "reason": "plan b437dce8 step 24: the new anchor of the compile approval and pre-request refusals is D-034 (D-033 was taken by step 28)",
+      "token": "plan-2026-12-16T004830-b437dce8/D-034"
+    },
+    {
+      "delta": -1,
+      "reason": "plan b437dce8 step 25: the separate atomic write of synthesis/library.py (2cefeb61 D-008) is replaced by the shared store helper of core.fsm_library; new anchor b437dce8 D-035 (library.py _write, procedures.py procedure_source)",
+      "token": "plan-2026-11-10T194139-2cefeb61/D-008"
+    },
+    {
+      "delta": 2,
+      "reason": "plan b437dce8 step 25: the separate atomic write of synthesis/library.py (2cefeb61 D-008) is replaced by the shared store helper of core.fsm_library; new anchor b437dce8 D-035 (library.py _write, procedures.py procedure_source)",
+      "token": "plan-2026-12-16T004830-b437dce8/D-035"
+    },
+    {
+      "delta": 1,
+      "reason": "plan b437dce8 step 14: the D-012 anchor at team.team_tools",
+      "token": "plan-2026-12-16T004830-b437dce8/D-012"
+    },
+    {
+      "delta": 1,
+      "reason": "plan b437dce8 step 17: the D-038 anchor of the swarm pattern (swarm_steps.py)",
+      "token": "plan-2026-12-16T004830-b437dce8/D-038"
+    },
+    {
+      "delta": 1,
+      "reason": "plan b437dce8 step 26: anchors of D-028 (role approver in agent frames), D-014 (bound of a host-pushed frame) and D-034 (the value a synthesize run state may evaluate)",
+      "token": "plan-2026-12-16T004830-b437dce8/D-014"
+    },
+    {
+      "delta": 1,
+      "reason": "plan b437dce8 step 26: anchors of D-028 (role approver in agent frames), D-014 (bound of a host-pushed frame) and D-034 (the value a synthesize run state may evaluate)",
+      "token": "plan-2026-12-16T004830-b437dce8/D-028"
+    },
+    {
+      "delta": 1,
+      "reason": "plan b437dce8 step 26: anchors of D-028 (role approver in agent frames), D-014 (bound of a host-pushed frame) and D-034 (the value a synthesize run state may evaluate)",
+      "token": "plan-2026-12-16T004830-b437dce8/D-034"
+    },
+    {
+      "delta": 1,
+      "reason": "step 20 fix round 2: D-001 anchor at the end of spawned runs (runner_ends), D-012 anchors at team_cancel and at the prompt filter of spawned run ids",
+      "token": "plan-2026-12-16T004830-b437dce8/D-001"
+    },
+    {
+      "delta": 2,
+      "reason": "step 20 fix round 2: D-001 anchor at the end of spawned runs (runner_ends), D-012 anchors at team_cancel and at the prompt filter of spawned run ids",
+      "token": "plan-2026-12-16T004830-b437dce8/D-012"
+    },
+    {
+      "delta": 1,
+      "reason": "D-040 of plan b437dce8: new anchor on IDENTITY_FORMAT, the fixed value both template-identity recipes hash instead of the package version",
+      "token": "plan-2026-12-16T004830-b437dce8/D-040"
     }
   ]
 }

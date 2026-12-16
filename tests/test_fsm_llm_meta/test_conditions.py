@@ -11,21 +11,21 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.constants import META_WHEN_OPS
-from fsm_llm.agents.definitions import ArtifactType
-from fsm_llm.agents.exceptions import BuilderError
-from fsm_llm.agents.meta_builder import MetaBuilderAgent
-from fsm_llm.agents.meta_builder.conditions import ConditionError, compile_when
-from fsm_llm.agents.meta_builders import FSMArtifactBuilder
-from fsm_llm.agents.meta_builders.executables import Draft
-from fsm_llm.agents.meta_builders.fsm import check_context_key
-from fsm_llm.agents.meta_prompts import (
+from fsm_llm.core.definitions import FSMDefinition
+from fsm_llm.core.expressions import evaluate_logic
+from fsm_llm.meta.builder import MetaBuilderAgent
+from fsm_llm.meta.builder.conditions import ConditionError, compile_when
+from fsm_llm.meta.builders import FSMArtifactBuilder
+from fsm_llm.meta.builders.executables import Draft
+from fsm_llm.meta.builders.fsm import check_context_key
+from fsm_llm.meta.constants import META_WHEN_OPS
+from fsm_llm.meta.definitions import ArtifactType
+from fsm_llm.meta.exceptions import BuilderError
+from fsm_llm.meta.prompts import (
     _TYPE_EXAMPLES,
     artifact_schema,
     build_artifact_prompt,
 )
-from fsm_llm.core.definitions import FSMDefinition
-from fsm_llm.core.expressions import evaluate_logic
 from tests.test_fsm_llm_meta.conftest import (
     agent_reply,
     assemble_reply,

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from fsm_llm.agents.exceptions import BuilderError
-from fsm_llm.agents.meta_builders import FSMArtifactBuilder
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
+from fsm_llm.meta.builders import FSMArtifactBuilder
+from fsm_llm.meta.exceptions import BuilderError
 
 # ===================================================================
 # FSMArtifactBuilder Tests
@@ -384,7 +384,7 @@ class TestStrictBuild:
 class TestBuilderErrorHierarchy:
     def test_is_both_build_error_and_meta_builder_error(self):
         from fsm_llm import BuildError
-        from fsm_llm.agents.exceptions import MetaBuilderError
+        from fsm_llm.meta.exceptions import MetaBuilderError
 
         err = BuilderError("boom", action="add_state", details={"k": 1})
         assert isinstance(err, BuildError)
@@ -432,21 +432,19 @@ class TestFSMBuilderReportsAnOrphanOnce:
 
 
 class TestMetaBuildersPackageLayout:
-    """``agents/meta_builders`` is a package: one builder class and the document profiles."""
+    """``meta/builders`` is a package: one builder class and the document profiles."""
 
     def test_the_facade_names_exactly_the_one_builder_class(self):
-        import fsm_llm.agents.meta_builders as package
+        import fsm_llm.meta.builders as package
 
         assert package.__all__ == ["FSMArtifactBuilder"]
-        assert (
-            package.FSMArtifactBuilder.__module__ == "fsm_llm.agents.meta_builders.fsm"
-        )
+        assert package.FSMArtifactBuilder.__module__ == "fsm_llm.meta.builders.fsm"
         assert FSMArtifactBuilder.__mro__[1] is object  # no abstract base
 
     def test_the_anchors_stay_in_their_modules(self):
         from pathlib import Path
 
-        import fsm_llm.agents.meta_builders.fsm as fsm_module
+        import fsm_llm.meta.builders.fsm as fsm_module
 
         # the anchor of the call-time refusals and the lazy warnings anchor sit in the FSM
         # module, the compile and the step id anchors in the module of the document profiles
@@ -474,10 +472,10 @@ class TestMetaBuildersPackageLayout:
         finally:
             logger.remove(sink)
             logger.disable("fsm_llm")
-        assert names == ["fsm_llm.agents.meta_builders.fsm"] * 4
+        assert names == ["fsm_llm.meta.builders.fsm"] * 4
 
     def test_the_old_module_attributes_are_not_on_the_package(self):
-        import fsm_llm.agents.meta_builders as package
+        import fsm_llm.meta.builders as package
 
         for name in ("logger", "MetaDefaults", "BuildError", "FSMDefinition", "copy"):
             assert not hasattr(package, name), name

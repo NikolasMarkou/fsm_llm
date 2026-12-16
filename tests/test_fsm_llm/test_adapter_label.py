@@ -19,7 +19,7 @@ _SRC = Path(ex.__file__).resolve().parents[2]
 _MAY_READ_KIND = {
     "core/definitions/executable.py",
     "core/verify/upgrade.py",
-    "agents/meta_design/store.py",
+    "meta/design/store.py",
 }
 _DOCUMENT_NAMES = {"data", "doc", "document", "envelope"}
 

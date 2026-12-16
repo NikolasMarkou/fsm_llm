@@ -42,7 +42,17 @@ def golden() -> dict[str, Any]:
 
 
 def _all() -> dict[str, Any]:
-    return {e.id: e for e in builtin_executables()}
+    from fsm_llm.meta.executable import MetaBuilderExecutable
+
+    return {e.id: e for e in (*builtin_executables(), MetaBuilderExecutable())}
+
+
+#: Ids shipped after the golden was written from its parent commit: they draw, and have no cell.
+_NEWER = frozenset({"swarm"})
+
+
+def _golden_ids() -> dict[str, Any]:
+    return {name: exe for name, exe in _all().items() if name not in _NEWER}
 
 
 def _graph(definition: dict[str, Any]) -> dict[str, Any]:
@@ -50,13 +60,13 @@ def _graph(definition: dict[str, Any]) -> dict[str, Any]:
 
 
 class TestEveryIdDraws:
-    def test_the_set_is_the_18_ids_and_the_3_presets(self):
-        assert len(_all()) == 20
+    def test_the_set_is_the_19_ids_and_the_3_presets(self):
+        assert len(_all()) == 21
 
     def test_every_id_returns_a_dict(self):
         previews = {name: exe.preview_definition() for name, exe in _all().items()}
 
-        assert len(previews) == 20
+        assert len(previews) == 21
         assert all(isinstance(p, dict) for p in previews.values())
 
     def test_each_preview_loads_through_fsm_definition(self):
@@ -70,8 +80,8 @@ class TestEveryIdDraws:
             assert any(n.is_terminal for n in graph.nodes), name
 
     def test_the_graph_equals_the_parent_golden_for_every_id(self, golden):
-        assert set(golden) == set(_all())
-        for name, exe in _all().items():
+        assert set(golden) == set(_golden_ids())
+        for name, exe in _golden_ids().items():
             definition = exe.preview_definition()
             cell = golden[name]
             if cell["route"] == "none":
@@ -80,12 +90,12 @@ class TestEveryIdDraws:
                 assert _graph(definition) == cell["graph"], name
 
     def test_the_route_of_each_id_is_the_golden_route(self, golden):
-        for name, exe in _all().items():
+        for name, exe in _golden_ids().items():
             expected = "file" if getattr(exe, "envelope", None) else "builder"
             assert golden[name]["route"] == expected, name
 
     def test_the_placeholders_are_the_variables_in_angle_brackets(self, golden):
-        for name, exe in _all().items():
+        for name, exe in _golden_ids().items():
             if getattr(exe, "envelope", None) is None:
                 continue
             text = json.dumps(exe.preview_definition(), sort_keys=True)
@@ -94,7 +104,7 @@ class TestEveryIdDraws:
 
     def test_a_default_run_fsm_equals_the_preview_for_every_comparable_id(self, golden):
         compared = 0
-        for name, exe in _all().items():
+        for name, exe in _golden_ids().items():
             real = golden[name]["real"]
             if real is None or name == "native_fc":
                 continue
@@ -156,7 +166,7 @@ class TestNothingIsExecuted:
         ):
             definitions = [e.preview_definition() for e in _all().values()]
 
-        assert sum(d is not None for d in definitions) == 20
+        assert sum(d is not None for d in definitions) == 21
 
     def test_a_file_executable_reads_no_file_again(self):
         files = [e for e in _all().values() if getattr(e, "envelope", None)]
@@ -173,7 +183,7 @@ class TestNothingIsExecuted:
         ):
             assert all(e.preview_definition() for e in files)
 
-        assert len(files) == 18
+        assert len(files) == 19
         assert reads == []
 
     def test_the_builder_that_needs_a_registry_gets_one_stub_tool(self):

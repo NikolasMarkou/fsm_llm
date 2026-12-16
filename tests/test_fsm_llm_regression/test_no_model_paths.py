@@ -44,30 +44,31 @@ from fsm_llm.agents import (
     Agent,
     ChainStep,
     EvaluationResult,
-    MetaBuilderAgent,
     SemanticToolRegistry,
     create_agent,
     tool,
-)
-from fsm_llm.agents.meta_builders.executables import (
-    agent_bases,
-    assemble_agent,
-    bases_lookup,
-    default_registry,
 )
 from fsm_llm.agents.pattern_files import load_envelope
 from fsm_llm.constants import ENV_LLM_MODEL
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import ClassificationSchema, IntentDefinition
 from fsm_llm.engine.context import RunContext
+from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.eval import ConversationCase, EvalConfig, run_cases, run_dataset
 from fsm_llm.eval import __main__ as eval_cli
 from fsm_llm.llm import interface_model, resolve_model
+from fsm_llm.meta import MetaBuilderAgent
+from fsm_llm.meta.builders.executables import (
+    agent_bases,
+    assemble_agent,
+    bases_lookup,
+    default_registry,
+)
 from fsm_llm.monitor import InstanceManager
 from fsm_llm.monitor.definitions import StubToolConfig
 from fsm_llm.reasoning import solve
 from fsm_llm.simulation import Simulator
-from fsm_llm.synthesis import FSMSynthesizer, SynthesizeExecutor
+from fsm_llm.synthesis import SynthesisRegistry
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import registry_from
 from fsm_llm.workflows import Workflow
@@ -273,6 +274,10 @@ _REQUIRED_ARGUMENTS: dict[str, dict[str, Any]] = {
     "evaluator_optimizer": with_evaluator(
         lambda output, context: EvaluationResult(passed=True)
     ),
+    "swarm": {
+        "targets": ExecutableRegistry(),
+        "members": [{"name": "member", "target": "member"}],
+    },
 }
 
 _TOOL_PATTERNS = frozenset(
@@ -322,16 +327,13 @@ def _monitor_construction(tmp_path: Path) -> None:
     manager.attach_api(API.from_definition(_FSM, llm_interface=_double()))
 
 
-def _synthesis_synthesizer_injected(tmp_path: Path) -> None:
-    FSMSynthesizer(_double())
+def _synthesis_registry_injected(tmp_path: Path) -> None:
+    SynthesisRegistry(_double())
 
 
-def _synthesis_executor(tmp_path: Path) -> None:
-    synthesizer = FSMSynthesizer(_double())
+def _synthesis_registry_on_an_api(tmp_path: Path) -> None:
     API.from_definition(
-        _FSM,
-        llm_interface=_double(),
-        executors={"synthesize": SynthesizeExecutor(synthesizer)},
+        _FSM, llm_interface=_double(), **SynthesisRegistry(_double()).api_options()
     )
     Simulator(_double(), allow_same_model=True)  # one double plays every role
 
@@ -405,8 +407,8 @@ _NO_MODEL_NEEDED: dict[str, Any] = {
     "reasoning: solve(llm_interface=)": _reasoning_solve_injected,
     "workflows: a flow of functions": _workflows_functions,
     "monitor: InstanceManager, attach_api": _monitor_construction,
-    "synthesis: FSMSynthesizer(injected llm)": _synthesis_synthesizer_injected,
-    "synthesis: SynthesizeExecutor, Simulator": _synthesis_executor,
+    "synthesis: SynthesisRegistry(injected llm)": _synthesis_registry_injected,
+    "synthesis: SynthesisRegistry on an API, Simulator": _synthesis_registry_on_an_api,
     "reasoning: solve(context=) on a context's double": (
         _reasoning_context_with_a_double
     ),
@@ -431,12 +433,12 @@ _PATTERNS = [
     "evaluator_optimizer",
     "maker_checker",
     "reflexion",
-    "meta_builder",
     "parallel_react",
     "native_fc",
     "verified_react",
     "auto_memory",
     "reasoning_react",
+    "swarm",
 ]
 for _pattern in _PATTERNS:
     _NO_MODEL_NEEDED[f"agents: create_agent({_pattern!r}, llm_interface=)"] = (
@@ -456,7 +458,7 @@ class TestNoModelNeeded:
 
         # the three presets run no code of their own and are covered by `test_presets.py`
         presets = {"code-review", "summarize", "data-extraction"}
-        built_in = {*PATTERN_ORDER, "reasoning_react", "meta_builder"}
+        built_in = {*PATTERN_ORDER, "reasoning_react"}
         assert set(_PATTERNS) == built_in - presets
         for pattern in _PATTERNS:
             assert f"agents: create_agent({pattern!r}, llm_interface=)" in (
@@ -515,7 +517,7 @@ def _need_api_context_without_interface(tmp_path: Path) -> None:
 
 
 def _need_synthesizer_by_model(tmp_path: Path) -> None:
-    FSMSynthesizer(model=resolve_model())
+    SynthesisRegistry(model=resolve_model())
 
 
 def _need_eval_run_cases(tmp_path: Path) -> None:
@@ -558,7 +560,7 @@ _MODEL_REQUIRED: dict[str, Any] = {
     "core: API(context=RunContext()) names no interface": (
         _need_api_context_without_interface
     ),
-    "synthesis: FSMSynthesizer(model=resolve_model())": _need_synthesizer_by_model,
+    "synthesis: SynthesisRegistry(model=resolve_model())": _need_synthesizer_by_model,
     "eval: run_cases without a factory": _need_eval_run_cases,
     "eval: run_dataset without a factory": _need_eval_run_dataset,
     "monitor: InstanceManager.launch_fsm": _need_monitor_launch_fsm,
@@ -650,7 +652,7 @@ class TestEveryCliWithoutAModel:
         _one_line_exit_1(proc.returncode, proc.stderr)
 
     def test_meta(self, tmp_path: Path) -> None:
-        proc = _child(["-m", "fsm_llm.agents.meta_cli"], tmp_path)
+        proc = _child(["-m", "fsm_llm.meta.cli"], tmp_path)
         _one_line_exit_1(proc.returncode, proc.stderr)
 
     def test_run(self, tmp_path: Path) -> None:
@@ -732,7 +734,7 @@ class TestMonitorRoutes:
     def test_builder_start_is_400_and_builds_no_agent(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import fsm_llm.agents.meta_builder as meta
+        import fsm_llm.meta.builder as meta
 
         built: list[object] = []
         monkeypatch.setattr(

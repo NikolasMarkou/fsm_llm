@@ -20,8 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from fsm_llm.agents import meta_cli
 from fsm_llm.core.design_library import save_design
+from fsm_llm.meta import cli as meta_cli
 
 from .conftest import ScriptedMetaLLM
 from .test_design_chat import _files, _library

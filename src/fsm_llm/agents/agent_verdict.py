@@ -35,6 +35,7 @@ from fsm_llm.agents.pattern_judges import (
     native_answer,
     native_clean,
 )
+from fsm_llm.agents.swarm_steps import swarm_end
 from fsm_llm.constants import is_forbidden_context_entry
 from fsm_llm.core.codes import status_of_stop_reason
 from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF
@@ -92,7 +93,10 @@ class AgentVerdict(OutcomeMixin):
                 f"Agent '{agent_type}' ended without success ({stop_reason.value}); "
                 "shipping its last answer."
             )
-        status, reason = status_of_stop_reason(stop_reason.value)
+        declared = swarm_end(self.envelope, api, final_state, data) if ended else None
+        if declared is not None:
+            stop_reason = StopReason.NO_RESULT
+        status, reason = declared or status_of_stop_reason(stop_reason.value)
         outputs = self._public_outputs(final_context)
         return result.model_copy(
             update={

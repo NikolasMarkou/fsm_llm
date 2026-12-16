@@ -1,4 +1,4 @@
-"""The records of a ``call`` (and ``synthesize``) state: shape, ownership, refusal and commit.
+"""The records of a ``call`` state: shape, ownership, refusal and commit.
 
 ``call.py`` (``CallExecutor``) decides WHAT a call state writes; this module builds, judges
 and commits the record. Import these names from here, never through ``call.py``.
@@ -24,7 +24,7 @@ Interface contract:
 - ``_identities(resolved)``: the ``template_identity`` and ``instance_identity`` keys of a
   record; private to the ``engine.kinds`` package.
 - ``record_response``, ``final_record``, ``refuse``, ``commit_arrival``, ``chosen_target``:
-  the builders and the commit shared by ``CallExecutor``, ``SynthesizeExecutor`` and
+  the builders and the commit shared by ``CallExecutor``, ``ParallelExecutor`` and
   ``settle``; each docstring states its contract.
 """
 
@@ -290,8 +290,8 @@ def record_response(
 ) -> DataExtractionResponse:
     """A record as the one extracted key ``result_key`` (confidence 1.0).
 
-    Contract: the wrapper every call-shaped record and every synthesize record shares
-    (``write_call_request``, ``refuse``, ``SynthesizeExecutor``); it copies nothing and checks
+    Contract: the wrapper every call-shaped record shares
+    (``write_call_request``, ``refuse``); it copies nothing and checks
     nothing, so the caller hands it a record it built."""
     return DataExtractionResponse(extracted_data={result_key: record}, confidence=1.0)
 
@@ -356,7 +356,7 @@ def commit_arrival(
     Contract: the post-transition commit shape: ``committed`` (the extracted data of the
     decision, the one result key) is written to the context, then the CONTEXT_UPDATE handlers
     run for those keys; a handler that fails undoes only them (one WARNING naming the state).
-    Shared by ``CallExecutor`` and ``SynthesizeExecutor``; the source state's
+    Shared by the executors of the result-key kinds; the source state's
     ``extraction_response`` is not touched.
     """
     commit_with_key_rollback(

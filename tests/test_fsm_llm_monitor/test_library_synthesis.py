@@ -1,14 +1,14 @@
 """Plan 276ef57a iteration 2, step 16.3 (D-035, D-034, D-062): the monitor launches a host FSM with a
 ``synthesize`` state under ``--library``, and refuses a ``call`` state with the reason.
 
-With a library attached the launch registers ONE ``SynthesizeExecutor`` built in server code: the
+With a library attached the launch registers ONE ``SynthesisRegistry`` built in server code: the
 launch model, an ``FSMLibrary`` at ``DIR/synthesis``, the default policy with ``max_synthesis_seconds``
 under the route cap, no reviewer, no simulator. Nothing of it comes from a request. With no library the
 old refusal stays; a ``call`` state is refused with why and what to run instead. After a message the
 monitor advances a host that sits on a settled synthesize state, so one message reaches the wrap-up.
 
 Interface contract of the doubles: ``_Seams`` replaces ``API.from_definition`` of the launch (the cheap
-model is a ``ScriptedRunnerLLM``, ``executors=`` passes through) and ``FSMSynthesizer`` of the launch
+model is a ``ScriptedRunnerLLM``, ``targets=`` and ``tools=`` pass through) and ``SynthesisRegistry`` of the launch
 (the strong model is a ``ScriptedLLM``; the arguments the launch gave are kept in ``built``). No model,
 no network.
 """
@@ -32,8 +32,8 @@ from fsm_llm.monitor.server.support import (
     _LLM_OPERATION_TIMEOUT,
     _raise_http,
 )
-from fsm_llm.synthesis import FSMSynthesizer
 from fsm_llm.synthesis import LibraryError as SynthesisLibraryError
+from fsm_llm.synthesis import SynthesisRegistry
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm_monitor.test_library_routes import _kind_fsm, _serve
 from tests.test_fsm_llm_synthesis.conftest import ScriptedRunnerLLM, good_fsm
@@ -45,7 +45,7 @@ _HOST = make_host()
 
 
 class _Seams:
-    """What the launch built: the arguments of its ``FSMSynthesizer`` and the two doubles."""
+    """What the launch built: the arguments of its ``SynthesisRegistry`` and the two doubles."""
 
     def __init__(self, compile_replies: list[Any]) -> None:
         self.built: list[dict[str, Any]] = []
@@ -61,12 +61,12 @@ def seams(monkeypatch):
 
     def from_definition(definition, **kwargs):
         seams.api_kwargs.append(kwargs)
-        executors = kwargs.get("executors")
-        return real_from(definition, llm_interface=seams.cheap, executors=executors)
+        options = {k: kwargs[k] for k in ("targets", "tools") if k in kwargs}
+        return real_from(definition, llm_interface=seams.cheap, **options)
 
-    def synthesizer(**kwargs):
+    def registry(**kwargs):
         seams.built.append(kwargs)
-        return FSMSynthesizer(
+        return SynthesisRegistry(
             seams.strong,
             policy=kwargs.get("policy"),
             library=kwargs.get("library"),
@@ -77,7 +77,7 @@ def seams(monkeypatch):
     monkeypatch.setattr(fsm_mod.API, "from_definition", from_definition)
     # `_build_api` imports the synthesis package when a host first needs it (D-079): the lookup
     # is then the package attribute
-    monkeypatch.setattr(synthesis_pkg, "FSMSynthesizer", synthesizer)
+    monkeypatch.setattr(synthesis_pkg, "SynthesisRegistry", registry)
     return seams
 
 
@@ -162,7 +162,7 @@ class TestWhatTheLaunchBuilds:
         (kwargs,) = seams.built
         return kwargs
 
-    def test_the_synthesizer_runs_on_the_launch_model(self, client, seams, monkeypatch):
+    def test_the_compile_runs_on_the_launch_model(self, client, seams, monkeypatch):
         monkeypatch.setenv("LLM_MODEL", "env-model")
         assert self._built(client, seams)["model"] == "launch-model"
 
@@ -205,7 +205,7 @@ class TestWhatTheLaunchBuilds:
         assert kwargs["library"].root == (tmp_path / "lib" / "synthesis").resolve()
         assert not (tmp_path / "elsewhere").exists()
 
-    def test_a_host_with_no_synthesize_state_builds_no_synthesizer(self, client, seams):
+    def test_a_host_with_no_synthesize_state_builds_no_registry(self, client, seams):
         plain = {
             "name": "P",
             "description": "d",
@@ -221,11 +221,11 @@ class TestWhatTheLaunchBuilds:
         }
         assert _launch(client, plain).status_code == 200
         assert seams.built == []
-        assert seams.api_kwargs[0].get("executors") is None
+        assert seams.api_kwargs[0].get("targets") is None
 
 
 class TestWithoutALibrary:
-    def test_the_old_refusal_stays_and_no_synthesizer_is_built(self, seams):
+    def test_the_old_refusal_stays_and_no_registry_is_built(self, seams):
         client = _serve()
         resp = _launch(client)
         assert resp.status_code == 400
@@ -236,12 +236,12 @@ class TestWithoutALibrary:
         assert seams.built == [] and get_manager().list_instances(None) == []
 
 
-class TestACallStateIsRefusedWithTheReason:
-    @pytest.mark.parametrize("library", [False, True])
-    def test_the_400_names_the_state_the_reason_and_the_remedy(
-        self, tmp_path, seams, library
-    ):
-        client = _serve(tmp_path / "lib" if library else None)
+class TestACallStateIsRefusedWithoutARegistry:
+    """With no library and no ``--executables`` there is nowhere to resolve a target (plan
+    b437dce8 step 31: with one, the state runs, ``test_runs_view.py``)."""
+
+    def test_the_400_names_the_state_the_reason_and_the_remedy(self, seams):
+        client = _serve()
         resp = _launch(client, _kind_fsm("call"))
         assert resp.status_code == 400
         text = resp.json()["detail"]
@@ -250,7 +250,7 @@ class TestACallStateIsRefusedWithTheReason:
         assert "run loop" in text and "fsm-llm-run" in text
         assert seams.built == [] and get_manager().list_instances(None) == []
 
-    def test_a_host_with_both_kinds_is_refused_as_a_call(self, client, seams):
+    def test_a_host_with_both_kinds_launches_under_a_library(self, client, seams):
         host = json.loads(json.dumps(_HOST))
         caller = json.loads(json.dumps(_kind_fsm("call")["states"]["work"]))
         caller["id"] = "caller"
@@ -264,9 +264,8 @@ class TestACallStateIsRefusedWithTheReason:
             {"target_state": "caller", "description": "call", "priority": 5}
         )
         resp = _launch(client, host)
-        assert resp.status_code == 400, resp.text
-        assert "'call' state ('caller')" in resp.json()["detail"]
-        assert get_manager().list_instances(None) == []
+        assert resp.status_code == 200, resp.text
+        assert len(get_manager().list_instances(None)) == 1
 
 
 class TestTheSynthesisLibraryErrorIsMapped:
@@ -327,7 +326,7 @@ class TestTheSynthesisLibraryErrorIsMapped:
 
 
 class TestTheStepOnAfterAMessage:
-    def test_the_synthesize_states_and_their_result_keys_are_read_at_launch(
+    def test_a_synthesize_state_with_its_own_result_key_is_driven_to_the_wrap_up(
         self, client, seams
     ):
         host = json.loads(json.dumps(_HOST))
@@ -339,44 +338,22 @@ class TestTheStepOnAfterAMessage:
                     json.dumps(cond["logic"]).replace("synthesis_result", "made")
                 )
         iid = _launch(client, host).json()["instance_id"]
-        assert get_manager()._get_fsm(iid).synthesize_keys == {"solve": "made"}
+        assert get_manager()._get_fsm(iid).synthesis is not None
         _, turns = _chat(client, iid, "hi", "42")
         assert turns[1]["response"] == "Thanks\nBooked!"  # the custom key was read
 
     def test_a_host_with_no_synthesize_state_is_answered_untouched(self):
         api = MagicMock()
-        inst = SimpleNamespace(api=api, synthesize_keys={})
+        inst = SimpleNamespace(api=api, synthesis=None)
         assert fsm_mod._step_on(inst, "c", "reply") == "reply"
         assert fsm_mod._step_on(inst, "c", "") == ""
         assert api.mock_calls == []  # not one read of the conversation
 
-    def test_the_step_on_is_bounded_and_stops_on_a_pushed_frame(self):
-        api = MagicMock()
-        api.has_conversation_ended.return_value = False
-        api.get_stack_depth.return_value = 1
-        api.get_current_state.return_value = "solve"
-        api.get_data.return_value = {"synthesis_result": {"status": "ok"}}
-        api.advance.return_value.response = "more"
-        inst = SimpleNamespace(api=api, synthesize_keys={"solve": "synthesis_result"})
-        assert fsm_mod._step_on(inst, "c", "r") == "\n".join(
-            ["r", "more", "more", "more"]
-        )
-        api.get_stack_depth.return_value = (
-            2  # a child frame is on top: not the host's turn
-        )
-        api.advance.reset_mock()
+    def test_the_replies_of_the_drive_follow_the_response(self):
+        api, registry = MagicMock(), MagicMock()
+        registry.drive.return_value = ["more", "done"]
+        inst = SimpleNamespace(api=api, synthesis=registry)
+        assert fsm_mod._step_on(inst, "c", "r") == "r\nmore\ndone"
+        registry.drive.assert_called_once_with(api, "c")
+        registry.drive.return_value = []
         assert fsm_mod._step_on(inst, "c", "r") == "r"
-        api.advance.assert_not_called()
-
-    @pytest.mark.parametrize("status", ["running", None])
-    def test_a_result_that_is_not_final_is_not_stepped_on(self, status):
-        api = MagicMock()
-        api.has_conversation_ended.return_value = False
-        api.get_stack_depth.return_value = 1
-        api.get_current_state.return_value = "solve"
-        api.get_data.return_value = (
-            {"synthesis_result": {"status": status}} if status else {}
-        )
-        inst = SimpleNamespace(api=api, synthesize_keys={"solve": "synthesis_result"})
-        assert fsm_mod._step_on(inst, "c", "r") == "r"
-        api.advance.assert_not_called()

@@ -1,5 +1,10 @@
 """The parallel part of ``settle``: apply every branch of a ``parallel`` state after the turn.
 
+A state whose branches are tools is applied here, in one settle. A state with a branch that is a
+RUN (a graph target or an inline graph) is handed to ``parallel_spawn.py``, which starts the runs
+and joins their ``call_done`` notices over several settles; it shares ``run_aggregate`` and
+``conclude`` with this module.
+
 The parallel executor (``engine/kinds/parallel.py``) DECIDES in Pass 1 or on arrival: it writes
 a ``running`` record of ``mode: parallel`` as handler-only turn data, which rolls back with the
 turn, and runs nothing. ``settle`` (``calls.py``) hands that record to this module after the
@@ -30,21 +35,35 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
      one ``ToolSource.execute`` under the turn scope of the root (``event_scope``), so the tool
      seam writes ``tool/call`` and ``tool/result`` for each. The tool's own ``timeout_seconds``
      is the only bound. The cancel token is read before each branch starts: a branch that never
-     started is ``failed/cancelled``.
+     started is ``failed/cancelled``. With a ``join`` of ``any`` or ``{"quorum": n}`` the same
+     predicate also reads the ``JoinTally`` the branches report to: once the join is met no branch
+     starts, and a branch that never started is ``aborted/cancelled`` (plan b437dce8 step 8). A
+     branch that had started runs to its end and its entry is recorded as it came: a thread is
+     never interrupted (the cancel hazard of ``aoffload``).
   7. When the frame is no longer the top of the stack or no longer in this state, nothing is
      written (a tool that pushed a frame or ended the conversation).
-  8. ONE ``update_context`` writes the final record and the declared ``returns``. The record
+  8. With an ``aggregate`` tool (resolved with the branches: one that is no tool ends the state
+     ``failed/unknown_target`` before anything runs, and it is a flagged tool or an approver with a
+     policy that refuses the state as for a branch) the tool runs ONCE after the join, on one worker
+     hop, with the whole list of entries as its one parameter ``entries``, unless the cancel token
+     is set (then its entry is ``failed/cancelled``). It writes no second marker: the one
+     ``started`` marker covers it, so a death during it ends ``run_lost`` and it never runs again.
+  9. ONE ``update_context`` writes the final record and the declared ``returns``. The record
      holds ``value``, one entry ``{status, reason, value}`` per branch in order (``bounded_value``
-     cuts the whole list: prompts show it), ``status`` ``ok`` only when every entry is ``ok``,
-     else ``failed`` with reason ``branch_failed``. The value of each entry is bounded BEFORE the
-     join, and only when the whole list is over ``MAX_PRIMITIVE_RETURN_CHARS`` (a list that fits
-     is returned byte for byte): each branch then has an equal share of the cap
+     cuts the whole list: prompts show it), ``status`` ``ok`` only when the join is met (the
+     default ``all``: every entry ``ok``; ``any``: one; a quorum: ``n``), else ``failed`` with reason
+     ``branch_failed``, and, with an aggregate, ``aggregate``: its entry (its value cut for prompts).
+     A failed aggregate on a met join gives the reason of the failed tool. The value of each entry is
+     bounded BEFORE the join, and only when the whole list is over ``MAX_PRIMITIVE_RETURN_CHARS`` (a
+     list that fits is returned byte for byte): each branch then has an equal share of the cap
      (``branch_value_limit``) and its value is cut to fit it (``fitted_value``), so the list always
      fits the cap and is always merged (D-049). A cut entry carries ``truncated: true`` and so
-     does the final record (D-053): a cut value never reads as an unchanged ``ok``. ``returns`` maps a parent key to
-     the output ``value``, the WHOLE list of entries, and it is merged even when a branch failed,
-     so the next state decides what a partial result is worth. The exception text of a tool
-     never reaches the record.
+     does the final record (D-053): a cut value never reads as an unchanged ``ok``. ``returns`` maps
+     a parent key to the output ``value`` (the WHOLE list of entries) or to ``aggregate`` and
+     ``aggregate.<field>`` (the whole value of the aggregate tool, a key of it, only when it
+     succeeded), and it is merged even when a branch failed, so the next state decides what a
+     partial result is worth. A return that cannot be given (a ``null`` from an aggregate that
+     succeeded included) ends the state ``failed/return_keys_missing``, as for a primitive call. The exception text of a tool never reaches the record.
 - A ``CancelledError`` (or any ``BaseException``) while the branches run propagates and leaves
   the record ``running`` with the marker: the next entry ends it ``failed/run_lost``, running
   branches finish on their threads and a late result is dropped. A branch that raises a
@@ -53,13 +72,14 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from fsm_llm.aio import NOT_RUN, aoffload_all
+from fsm_llm.aio import NOT_RUN, aoffload, aoffload_all
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import ParallelStateConfig, State
+from fsm_llm.core.definitions.limits import PARALLEL_AGGREGATE_PARAMETER
 from fsm_llm.core.definitions.results import form_record
 from fsm_llm.engine.kinds.call_records import (
     MAX_PRIMITIVE_RETURN_CHARS,
@@ -73,14 +93,17 @@ from fsm_llm.engine.kinds.call_records import (
 from fsm_llm.engine.kinds.parallel import (
     PARALLEL_MODE,
     Branch,
+    JoinTally,
     Plan,
     branch_plan,
 )
 from fsm_llm.engine.kinds.primitives import needs_approval
 from fsm_llm.logging import logger
+from fsm_llm.runtime import to_jsonable
 
 from .events import event_scope
 from .frames import approver_of
+from .parallel_spawn import is_run_fan_out, settle_runs
 from .primitive_approval import cancelled, holds_run
 from .primitive_run import STARTED, failure_reason, frame_is_top, returned
 
@@ -88,19 +111,23 @@ if TYPE_CHECKING:
     from .stack import FSMStackFrame
     from .surface import _ApiSurface
 
-__all__ = ["settle_parallel"]
+__all__ = ["conclude", "run_aggregate", "settle_parallel"]
 
 
-def _entry(branch: Branch, outcome: Any, limit: int) -> dict[str, Any]:
+def _entry(
+    branch: Branch, outcome: Any, limit: int, *, dropped: bool = False
+) -> dict[str, Any]:
     """The ``{status, reason, value}`` entry of a branch; *outcome* is ``NOT_RUN`` for a branch
-    that never started; its value fits *limit* characters of JSON (``fitted_value``) and, when
+    that never started (``failed/cancelled``; ``aborted/cancelled`` when *dropped*: the join was
+    met first); its value fits *limit* characters of JSON (``fitted_value``) and, when
     that cut it, the entry also carries ``truncated: true`` (an entry that was not cut has no
     such key)."""
     cut = False
     if branch.reason is not None:
         status, reason, value = Status.FAILED, branch.reason, None
     elif outcome is NOT_RUN:
-        status, reason, value = Status.FAILED, Reason.CANCELLED, None
+        status = Status.ABORTED if dropped else Status.FAILED
+        reason, value = Reason.CANCELLED, None
     elif outcome.success:
         status, reason = Status.OK, None
         value, cut = fitted_value(outcome.result, limit)
@@ -116,14 +143,22 @@ def _entry(branch: Branch, outcome: Any, limit: int) -> dict[str, Any]:
     return entry
 
 
-def _entries(plan: Plan, outcomes: Sequence[Any]) -> list[dict[str, Any]]:
-    """One entry per branch of *plan* (*outcomes* holds one result per branch that started, in
-    order). The whole list first; when it is over the cap of a merged return, each value is cut to
-    its equal share of the cap (D-049, D-053)."""
+def _entries(
+    plan: Plan, outcomes: Sequence[Any], *, dropped: bool = False
+) -> list[dict[str, Any]]:
+    """One entry per branch of *plan* (*outcomes* holds one result per branch that could run, in
+    order; *dropped*: a branch that never started lost to the join). The whole list first; when it
+    is over the cap of a merged return, each value is cut to its equal share of the cap (D-049,
+    D-053)."""
     for limit in (MAX_PRIMITIVE_RETURN_CHARS, branch_value_limit(len(plan.branches))):
         results = iter(outcomes)
         entries = [
-            _entry(b, NOT_RUN if b.reason is not None else next(results), limit)
+            _entry(
+                b,
+                NOT_RUN if b.reason is not None else next(results),
+                limit,
+                dropped=dropped,
+            )
             for b in plan.branches
         ]
         if within_return_cap(entries):
@@ -155,6 +190,10 @@ async def settle_parallel(
     top = frames[-1]
     key = config.result_key
     record: Any = data.get(key)
+    if is_running_in_mode(record, state.id, PARALLEL_MODE) and is_run_fan_out(
+        api, top, record, config, data
+    ):
+        return await settle_runs(api, root_id, frames, state, config, data)
 
     def end(reason: Reason) -> bool:
         api.update_context(root_id, {key: form_record(state.id, Status.FAILED, reason)})
@@ -174,7 +213,8 @@ async def settle_parallel(
     )
     if isinstance(plan, Reason):
         return end(plan)
-    if _needs_approval(approver_of(api, top.conversation_id), plan):
+    named = [b.target for b in (*plan.branches, plan.aggregate) if b is not None]
+    if _needs_approval(approver_of(api, top.conversation_id, named), plan):
         return end(Reason.APPROVAL_REQUIRED)  # the form never asks
     # no marker: nothing started; a held leg leaves the state as it is (D-049)
     if cancelled(api):
@@ -182,46 +222,168 @@ async def settle_parallel(
 
     from fsm_llm.tools import ToolCall  # lazy: `import fsm_llm` loads no tool layer
 
-    calls = [
+    calls: list[Callable[[], Any]] = [
         partial(plan.source.execute, ToolCall(tool_name=b.target, parameters=b.inputs))
         for b in plan.branches
         if b.target is not None and b.inputs is not None and b.reason is None
     ]
+    join = JoinTally(config.needed(len(calls)) if config.stops_early else None)
+    if (
+        config.stops_early
+    ):  # each branch reports its end, so a met join stops the launching
+        calls = [_reporting(call, join) for call in calls]
     # the marker, then the branches: no await in between
     api.update_context(root_id, {key: {**record, STARTED: True}})
     with event_scope(api, root_id):
         outcomes = await aoffload_all(
-            calls, limit=config.max_concurrency, cancelled=lambda: cancelled(api)
+            calls,
+            limit=config.max_concurrency,
+            cancelled=lambda: cancelled(api) or join.met,
         )
-    if not frame_is_top(api, root_id, top, state.id):
+
+    def moved_on() -> bool:
+        if frame_is_top(api, root_id, top, state.id):
+            return False
         logger.warning(
             f"Parallel state {state.id!r}: the conversation moved on while its branches "
             "ran; the result is not written"
         )
+        return True
+
+    if moved_on():
         return False
 
-    entries = _entries(plan, outcomes)
+    entries = _entries(plan, outcomes, dropped=join.met)
     for branch, entry in zip(plan.branches, entries, strict=True):
         if entry["status"] != Status.OK.value:
             logger.warning(
                 f"Parallel state {state.id!r}: branch {branch.target!r} failed "
                 f"({entry['reason']})"
             )
-    merged = returned(state.id, "the branches", config.returns, entries)
-    status, reason = Status.OK, None
-    if merged is None:
-        status, reason = Status.FAILED, Reason.RETURN_KEYS_MISSING
-    elif any(entry["status"] != Status.OK.value for entry in entries):
-        status, reason = Status.FAILED, Reason.BRANCH_FAILED
-    extra: dict[str, Any] = {"mode": PARALLEL_MODE}
-    if any(entry.get("truncated") for entry in entries):
-        extra["truncated"] = True  # a value was cut: the entry says which
-    final = form_record(state.id, status, reason, value=bounded_value(entries), **extra)
-    api.update_context(root_id, {**(merged or {}), key: final})
+    aggregate: dict[str, Any] | None = None
+    aggregated: tuple[Any] | None = None  # the value of an aggregate that succeeded
+    if plan.aggregate is not None:
+        ran = await run_aggregate(api, root_id, plan, entries, moved_on)
+        if ran is None:
+            return False
+        aggregate, aggregated = ran
+    merged, final = conclude(state.id, config, entries, aggregate, aggregated)
+    api.update_context(root_id, {**merged, key: final})
     return True
 
 
-def _needs_approval(approver: Any, plan: Plan) -> bool:
+async def run_aggregate(
+    api: _ApiSurface,
+    root_id: str,
+    plan: Plan,
+    entries: list[dict[str, Any]],
+    moved_on: Callable[[], bool],
+) -> tuple[dict[str, Any], tuple[Any] | None] | None:
+    """Run the ``aggregate`` tool of *plan* once over the joined *entries*.
+
+    Contract: *plan* holds the resolved aggregate (``plan.aggregate`` set). Returns ``(entry,
+    value)``: the ``{status, reason, value}`` entry of the tool and, only when it succeeded, its
+    whole value as a one-tuple (a set cancel token runs nothing: ``failed/cancelled``); ``None``
+    when *moved_on* says the conversation moved on while the tool ran (nothing may be written).
+    """
+    from fsm_llm.tools import ToolCall  # lazy: `import fsm_llm` loads no tool layer
+
+    branch = plan.aggregate
+    assert branch is not None and branch.target is not None
+    call = partial(
+        plan.source.execute,
+        ToolCall(
+            tool_name=branch.target,
+            parameters={PARALLEL_AGGREGATE_PARAMETER: to_jsonable(entries)},
+        ),
+    )
+    outcome: Any = NOT_RUN
+    if not cancelled(api):
+        with event_scope(api, root_id):
+            outcome = await aoffload(call)
+        if moved_on():
+            return None
+    entry = _entry(branch, outcome, MAX_PRIMITIVE_RETURN_CHARS)
+    # the whole value, `None` included: `returns` is not cut like the record
+    value = (outcome.result,) if entry["status"] == Status.OK.value else None
+    return entry, value
+
+
+def conclude(
+    state_id: str,
+    config: ParallelStateConfig,
+    entries: list[dict[str, Any]],
+    aggregate: dict[str, Any] | None,
+    aggregated: tuple[Any] | None,
+    *,
+    cancel: bool = False,
+    **keys: Any,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The one end of a fan-out: ``(merged, final)``, what the ``returns`` merge into the parent
+    and the final record of *state_id*.
+
+    Contract: *entries* is one entry per branch in order; *aggregate* and *aggregated* are what
+    ``run_aggregate`` gave (both ``None`` with no aggregate). The status is ``ok`` only when the
+    join of *config* is met and the aggregate succeeded, *cancel* ends it ``failed/cancelled``;
+    *keys* are extra keys of the record, after ``mode``.
+    """
+    ok_count = sum(entry["status"] == Status.OK.value for entry in entries)
+    merged = _returns(state_id, config, entries, aggregated)
+    status, reason = Status.OK, None
+    if cancel:
+        status, reason = Status.FAILED, Reason.CANCELLED
+    elif merged is None:
+        status, reason = Status.FAILED, Reason.RETURN_KEYS_MISSING
+    elif ok_count < config.needed(len(entries)):
+        status, reason = Status.FAILED, Reason.BRANCH_FAILED
+    elif aggregate is not None and aggregate["status"] != Status.OK.value:
+        status, reason = Status.FAILED, Reason(aggregate["reason"])
+    extra: dict[str, Any] = {"mode": PARALLEL_MODE, **keys}
+    if any(entry.get("truncated") for entry in entries):
+        extra["truncated"] = True  # a value was cut: the entry says which
+    if aggregate is not None:
+        extra["aggregate"] = {**aggregate, "value": bounded_value(aggregate["value"])}
+    final = form_record(state_id, status, reason, value=bounded_value(entries), **extra)
+    return merged or {}, final
+
+
+def _reporting(call: Callable[[], Any], join: JoinTally) -> Callable[[], Any]:
+    """*call* that tells *join* how it ended (an exception passes through unrecorded)."""
+
+    def run() -> Any:
+        outcome = call()
+        if getattr(outcome, "success", False):
+            join.record()
+        return outcome
+
+    return run
+
+
+def _returns(
+    state_id: str,
+    config: ParallelStateConfig,
+    entries: list[dict[str, Any]],
+    aggregated: tuple[Any] | None,
+) -> dict[str, Any] | None:
+    """What the declared ``returns`` merge into the parent, or ``None`` when one cannot be given
+    (nothing is merged then). ``value`` reads the entries; ``aggregate`` and ``aggregate.<field>``
+    read *aggregated*: the whole value of an aggregate tool that succeeded, as a one-tuple (so a
+    ``null`` value is judged like any other), or ``None`` for one that did not run or failed
+    (it gives none of them, its own reason is the state's)."""
+    own = {k: o for k, o in config.returns.items() if o == "value"}
+    merged = returned(state_id, "the branches", own, entries)
+    theirs = {
+        k: "value" + o[len("aggregate") :]
+        for k, o in config.returns.items()
+        if o != "value"
+    }
+    if merged is None or not theirs or aggregated is None:
+        return merged
+    more = returned(state_id, config.aggregate or "aggregate", theirs, aggregated[0])
+    return None if more is None else {**merged, **more}
+
+
+def _needs_approval(approver: Any, plan: Plan) -> bool:  # also read by `parallel_spawn`
     """Whether any call of the fan-out may need an approval: a flagged tool, or an approver
     whose policy may gate any call (the form never asks, so it refuses)."""
     if approver is not None and approver.has_approval_policy:
@@ -230,5 +392,5 @@ def _needs_approval(approver: Any, plan: Plan) -> bool:
         b.target is not None
         and b.primitive is not None
         and needs_approval(plan.source, b.target, b.primitive)
-        for b in plan.branches
+        for b in (*plan.branches, *((plan.aggregate,) if plan.aggregate else ()))
     )

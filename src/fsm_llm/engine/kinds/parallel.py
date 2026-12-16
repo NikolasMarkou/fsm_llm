@@ -1,6 +1,7 @@
 """``ParallelExecutor``: the parallel kind. Pass 1 decides, ``settle`` applies.
 
-A state with ``State.parallel`` applies several tools at once and joins them in one record.
+A state with ``State.parallel`` applies several tools at once, or starts several runs, and joins
+them in one record.
 Pass 1 (and the arrival in the state) only DECIDES, as the call kind does: it refuses the whole
 state with a FINAL ``failed`` record when no tool source exists or a ``map`` has no list (or a
 list over ``PARALLEL_MAX_BRANCHES``), else it writes the ``running`` record
@@ -12,11 +13,21 @@ context with ``branch_plan``, the one derivation, and decides there.
 Interface contract:
 
 - ``PARALLEL_MODE``: the ``mode`` of the running record.
-- ``parallel_problem(config, data, source)``: the reason the WHOLE state cannot run (no tool
-  ``source``: ``unknown_target``; a ``map`` whose ``over`` key is no list or holds more than
-  ``PARALLEL_MAX_BRANCHES`` items: ``inputs_missing``), else ``None``. Never raises.
+- ``parallel_problem(config, data, source, *, runs=False)``: the reason the WHOLE state cannot
+  run (no tool ``source`` and not *runs*: ``unknown_target``; a ``map`` whose ``over`` key is no
+  list or holds more than ``PARALLEL_MAX_BRANCHES`` items: ``inputs_missing``), else ``None``.
+  Never raises.
+- ``applications(config, data)``: ``(application, view, chooser)`` per branch in order: the branch
+  or the ``map``, the data its inputs read and the mapping its ``choose`` reads its key from. Only
+  for a state with no ``parallel_problem`` of its ``map``.
+- ``has_run_branch(config, data, resolver, conversation_id)``: whether any branch starts a RUN:
+  an inline ``graph``, or a chosen target *resolver* answers with a frame. ``False`` for a
+  ``map`` with no usable list. Never raises.
 - ``branch_plan(config, data, resolver, tools, *, conversation_id)``: a ``Plan`` (the tool
-  ``source`` and one ``Branch`` per branch, in order) or the ``Reason`` of ``parallel_problem``.
+  ``source``, one ``Branch`` per branch in order and, when the state declares an ``aggregate``,
+  that tool as a ``Branch`` with no inputs: they are the entries, known after the join) or the
+  ``Reason`` of ``parallel_problem``; an ``aggregate`` that is no tool (a name that is no tool,
+  two things of one name or a frame) is ``unknown_target`` for the WHOLE state, so no branch runs.
   A ``Branch`` holds the resolved ``target``, its ``primitive``, its ``inputs`` (private deep
   copies) and, when it cannot run, ``reason`` (``unknown_target`` for no target, a name that is
   no tool, two things of one name or a frame; ``inputs_missing`` for a missing input or one the
@@ -29,6 +40,7 @@ Interface contract:
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -44,6 +56,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.definitions.limits import PARALLEL_ITEM_NAME, PARALLEL_MAX_BRANCHES
 from fsm_llm.core.definitions.results import form_record
+from fsm_llm.core.names import NameCollisionError
 
 from .base import AsyncExecutor
 from .call_inputs import call_inputs
@@ -60,9 +73,12 @@ from .targets import ResolvedPrimitive, TargetResolver
 __all__ = [
     "PARALLEL_MODE",
     "Branch",
+    "JoinTally",
     "ParallelExecutor",
     "Plan",
+    "applications",
     "branch_plan",
+    "has_run_branch",
     "parallel_problem",
 ]
 
@@ -82,17 +98,47 @@ class Branch:
 
 @dataclass(frozen=True)
 class Plan:
-    """The tool ``source`` the branches run on and the branches, in declared order."""
+    """The tool ``source`` the branches run on, the branches in declared order and the resolved
+    ``aggregate`` tool (``None`` when the state declares none)."""
 
     source: ToolSource
     branches: list[Branch]
+    aggregate: Branch | None = None
+
+
+class JoinTally:
+    """Counts the ``ok`` outcomes of a fan-out and says when its join is met.
+
+    Interface contract: ``JoinTally(needed)`` with ``needed`` the number of ``ok`` outcomes that
+    meet the join (``None``: never met early, the ``all`` join); ``record()`` is called by each
+    branch that ended ``ok``, from any thread; ``met`` is true once ``needed`` were recorded.
+    Thread safe; never raises.
+    """
+
+    def __init__(self, needed: int | None) -> None:
+        self._needed = needed
+        self._ok = 0
+        self._lock = threading.Lock()
+
+    def record(self) -> None:
+        with self._lock:
+            self._ok += 1
+
+    @property
+    def met(self) -> bool:
+        with self._lock:
+            return self._needed is not None and self._ok >= self._needed
 
 
 def parallel_problem(
-    config: ParallelStateConfig, data: Mapping[str, Any], source: ToolSource | None
+    config: ParallelStateConfig,
+    data: Mapping[str, Any],
+    source: ToolSource | None,
+    *,
+    runs: bool = False,
 ) -> Reason | None:
     """Why the whole state cannot run, or ``None`` (see the module contract)."""
-    if source is None:
+    if source is None and not runs:
         return Reason.UNKNOWN_TARGET
     if config.map is not None:
         items = data.get(config.map.over)
@@ -101,7 +147,7 @@ def parallel_problem(
     return None
 
 
-def _applications(
+def applications(
     config: ParallelStateConfig, data: Mapping[str, Any]
 ) -> list[tuple[CallApplication, Mapping[str, Any], Mapping[str, Any]]]:
     """Each call with the data its inputs read and the mapping its ``choose`` key is read from."""
@@ -115,6 +161,29 @@ def _applications(
         )
         for item in data[config.map.over]
     ]
+
+
+def has_run_branch(
+    config: ParallelStateConfig,
+    data: Mapping[str, Any],
+    resolver: TargetResolver | None,
+    conversation_id: str,
+) -> bool:
+    """Whether any branch of the state starts a run (see the module contract)."""
+    if parallel_problem(config, data, None, runs=True) is not None:
+        return False
+    for application, _view, chooser in applications(config, data):
+        if getattr(application, "graph", None) is not None:
+            return True
+        target = chosen_target(application, chooser)
+        if resolver is None or target is None:
+            continue
+        try:
+            if resolver.resolve_target(target, conversation_id=conversation_id):
+                return True
+        except NameCollisionError:  # one name, two things: a failed entry, never a run
+            continue
+    return False
 
 
 def branch_plan(
@@ -133,7 +202,7 @@ def branch_plan(
     if problem is not None:
         return problem
     branches = []
-    for application, view, chooser in _applications(config, data):
+    for application, view, chooser in applications(config, data):
         target = chosen_target(application, chooser)
         primitive = (
             None
@@ -150,7 +219,15 @@ def branch_plan(
             branches.append(Branch(target, primitive, None, Reason.INPUTS_MISSING))
         else:
             branches.append(Branch(target, primitive, inputs))
-    return Plan(source, branches)
+    aggregate = None
+    if config.aggregate is not None:
+        found = primitive_or_none(
+            resolver, tools, config.aggregate, conversation_id=conversation_id
+        )
+        if found is None:
+            return Reason.UNKNOWN_TARGET
+        aggregate = Branch(config.aggregate, found, None)
+    return Plan(source, branches, aggregate)
 
 
 class ParallelExecutor(AsyncExecutor):
@@ -213,8 +290,10 @@ def _decide(
     config: ParallelStateConfig,
     conversation_id: str,
 ) -> DataExtractionResponse:
-    source = tool_source(*pipeline.scope_for(conversation_id))
-    problem = parallel_problem(config, data, source)
+    resolver, tools = pipeline.scope_for(conversation_id)
+    source = tool_source(resolver, tools)
+    runs = source is None and has_run_branch(config, data, resolver, conversation_id)
+    problem = parallel_problem(config, data, source, runs=runs)
     status, reason = (
         (Status.RUNNING, None) if problem is None else (Status.FAILED, problem)
     )

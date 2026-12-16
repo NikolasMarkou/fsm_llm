@@ -165,6 +165,7 @@ _ROUTES = [
     ("DELETE", "/api/instances/{instance_id}"),
     ("GET", "/api/eventlog"),
     ("GET", "/api/eventlog/{conversation_id}"),
+    ("GET", "/api/runs"),
     ("POST", "/api/fsm/launch"),
     ("POST", "/api/fsm/{instance_id}/start"),
     ("POST", "/api/fsm/{instance_id}/converse"),
@@ -214,7 +215,7 @@ _ROUTE_HOMES = (
     ["fastapi"] * 4
     + ["starlette"]
     + ["application"] * 3
-    + ["routes_monitoring"] * 19
+    + ["routes_monitoring"] * 20
     + ["routes_fsm"] * 9
     + ["routes_agent"] * 5
     + ["routes_visualize"] * 6

@@ -51,7 +51,7 @@ _STALE = [
         id="cli-doc-dashboard-never-in-a-browser",
     ),
     pytest.param(
-        "src/fsm_llm/agents/meta_design/AGENTS.md",
+        "src/fsm_llm/meta/design/AGENTS.md",
         "`/goto` (when the version moved)",
         id="meta-design-agents-goto-clears-only-when-moved",
     ),
@@ -91,7 +91,7 @@ _STALE = [
         id="route-doc-unbuilt-command",
     ),
     pytest.param(
-        "src/fsm_llm/agents/definitions.py",
+        "src/fsm_llm/meta/definitions.py",
         "NOT directly loadable",
         id="result-model-is-valid-description",
     ),
@@ -106,7 +106,7 @@ _STALE = [
         id="agents-agents-design-row-unfinished",
     ),
     pytest.param(
-        "src/fsm_llm/agents/meta_design/__init__.py",
+        "src/fsm_llm/meta/design/__init__.py",
         "Later steps extend the static",
         id="design-package-unfinished",
     ),
@@ -165,7 +165,7 @@ def test_a_docs_page_names_no_plan() -> None:
 
 
 def test_every_slash_command_of_the_chat_is_in_the_cli_page() -> None:
-    from fsm_llm.agents.meta_design.chat import COMMANDS
+    from fsm_llm.meta.design.chat import COMMANDS
 
     page = _text("docs/cli.md")
     missing = [
@@ -203,7 +203,7 @@ def test_every_reason_a_reply_can_carry_is_documented() -> None:
     import re
 
     reasons: set[str] = set()
-    for path in (ROOT / "src/fsm_llm/agents/meta_design").glob("*.py"):
+    for path in (ROOT / "src/fsm_llm/meta/design").glob("*.py"):
         reasons |= set(re.findall(r'reason="([a-z_]+)"', path.read_text("utf-8")))
     reasons.discard("")
     assert reasons == {"invalid", "exists", "changed", "bound"}
@@ -233,8 +233,8 @@ def test_the_design_file_mode_and_the_secret_note_match_the_code() -> None:
 
 
 def test_the_carry_and_the_list_cap_are_the_numbers_of_the_code() -> None:
-    from fsm_llm.agents.meta_design.session_edit import KEPT_CHANGES
     from fsm_llm.core.design_library import MAX_DESIGNS_LISTED
+    from fsm_llm.meta.design.session_edit import KEPT_CHANGES
 
     assert KEPT_CHANGES == 7 and MAX_DESIGNS_LISTED == 100
     cli = _text("docs/cli.md")
@@ -271,7 +271,7 @@ def test_the_session_contract_names_the_no_op_list_exception() -> None:
     """Plan fbd481b2 step 8.1 (pass 3, concern 7): the module contract said the next attempt
     "spends them (accepted, or no change)" with no word of the exception that AGENTS.md and docs/cli.md
     carry."""
-    text = _text("src/fsm_llm/agents/meta_design/session.py")
+    text = _text("src/fsm_llm/meta/design/session.py")
     assert "NON-EMPTY list that changes nothing" in text
     assert "the held words stay" in text
 
@@ -279,6 +279,6 @@ def test_the_session_contract_names_the_no_op_list_exception() -> None:
 def test_the_meta_design_agents_page_states_no_line_count() -> None:
     """The repo forbids stating a count of lines (the module size guard is a limit, not a figure):
     the page named two modules and their sizes, and the sizes went stale in one plan."""
-    text = _text("src/fsm_llm/agents/meta_design/AGENTS.md")
+    text = _text("src/fsm_llm/meta/design/AGENTS.md")
     assert "is 574 lines" not in text and "555, the largest" not in text
     assert "no count is kept here" in text

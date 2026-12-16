@@ -1,6 +1,6 @@
 """Smoke tests for the fsm_llm.agents CLI entry points.
 
-Covers ``fsm_llm.agents.meta_cli.main_cli`` (the ``fsm-llm-meta`` script)
+Covers ``fsm_llm.meta.cli.main_cli`` (the ``fsm-llm-meta`` script)
 with ``MetaBuilderAgent`` replaced by a fake, so no LLM is ever called, and
 ``python -m fsm_llm.agents`` (``fsm_llm.agents.__main__.main``).
 """
@@ -12,10 +12,10 @@ import json
 import pytest
 
 from fsm_llm.agents import __main__ as agents_main
-from fsm_llm.agents import meta_cli
 from fsm_llm.agents.__version__ import __version__
-from fsm_llm.agents.definitions import MetaBuilderResult
-from fsm_llm.agents.exceptions import MetaBuilderError
+from fsm_llm.meta import cli as meta_cli
+from fsm_llm.meta.definitions import MetaBuilderResult
+from fsm_llm.meta.exceptions import MetaBuilderError
 
 _ARTIFACT = {"name": "Bot", "initial_state": "start", "states": {}}
 

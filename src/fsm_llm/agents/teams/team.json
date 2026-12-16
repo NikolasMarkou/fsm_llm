@@ -1,0 +1,483 @@
+{
+  "schema": "fsm-llm/executable",
+  "schema_version": "2.0",
+  "id": "agents.team",
+  "description": "A supervisor that spawns three members on a shared todo list, joins them and cancels stragglers (run it on a Runner with team=True)",
+  "contract": {
+    "inputs": [
+      "goal",
+      "todo"
+    ],
+    "outputs": [
+      "answer"
+    ]
+  },
+  "body": {
+    "fsm": {
+      "name": "team",
+      "description": "A supervisor that starts three members on one todo list, waits for them and reports",
+      "initial_state": "spawn_one",
+      "persona": "The lead of a small team",
+      "states": {
+        "spawn_one": {
+          "id": "spawn_one",
+          "description": "Start the member one",
+          "purpose": "Start the member one",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "spawn_two",
+              "description": "The member runs",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The member runs",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "start_one.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "cancel_one",
+              "description": "The member did not start",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The member did not start",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "start_one.status"
+                      },
+                      [
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "call": {
+            "target": "agents.team_member",
+            "spawn": true,
+            "as": "one",
+            "inputs": {
+              "goal": {
+                "var": "goal"
+              },
+              "todo": {
+                "var": "todo"
+              }
+            },
+            "result_key": "start_one",
+            "on_failure": "cancel_one"
+          }
+        },
+        "spawn_two": {
+          "id": "spawn_two",
+          "description": "Start the member two",
+          "purpose": "Start the member two",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "spawn_three",
+              "description": "The member runs",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The member runs",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "start_two.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "cancel_one",
+              "description": "The member did not start",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The member did not start",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "start_two.status"
+                      },
+                      [
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "call": {
+            "target": "agents.team_member",
+            "spawn": true,
+            "as": "two",
+            "inputs": {
+              "goal": {
+                "var": "goal"
+              },
+              "todo": {
+                "var": "todo"
+              }
+            },
+            "result_key": "start_two",
+            "on_failure": "cancel_one"
+          }
+        },
+        "spawn_three": {
+          "id": "spawn_three",
+          "description": "Start the member three",
+          "purpose": "Start the member three",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "join",
+              "description": "The member runs",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The member runs",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "start_three.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "cancel_one",
+              "description": "The member did not start",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "The member did not start",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "start_three.status"
+                      },
+                      [
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "call": {
+            "target": "agents.team_member",
+            "spawn": true,
+            "as": "three",
+            "inputs": {
+              "goal": {
+                "var": "goal"
+              },
+              "todo": {
+                "var": "todo"
+              }
+            },
+            "result_key": "start_three",
+            "on_failure": "cancel_one"
+          }
+        },
+        "join": {
+          "id": "join",
+          "description": "Wait for a member to end",
+          "purpose": "Wait for a member to end",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "count",
+              "description": "A member ended",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "A member ended",
+                  "logic": {
+                    "==": [
+                      {
+                        "var": "join_result.status"
+                      },
+                      "ok"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "cancel_one",
+              "description": "No member ended in time, or the wait was stopped",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "No member ended in time, or the wait was stopped",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "join_result.status"
+                      },
+                      [
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "wait": {
+            "notice": "call_done",
+            "returns": {
+              "last_end": "value"
+            },
+            "timeout_seconds": 900.0,
+            "on_timeout": "cancel_one",
+            "on_failure": "cancel_one",
+            "result_key": "join_result"
+          }
+        },
+        "count": {
+          "id": "count",
+          "description": "Write down how the member ended",
+          "purpose": "Write down how the member ended",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "report",
+              "description": "Every member ended",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "Every member ended",
+                  "logic": {
+                    ">=": [
+                      {
+                        "var": "joined"
+                      },
+                      3
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "target_state": "join",
+              "description": "A member still runs",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "A member still runs",
+                  "logic": {
+                    "<": [
+                      {
+                        "var": "joined"
+                      },
+                      3
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "set": {
+            "joined": {
+              "var": [
+                "visits.join",
+                0
+              ]
+            },
+            "ends": {
+              "merge": [
+                {
+                  "var": [
+                    "ends",
+                    []
+                  ]
+                },
+                {
+                  "var": "last_end"
+                }
+              ]
+            }
+          }
+        },
+        "cancel_one": {
+          "id": "cancel_one",
+          "description": "Stop the member one if it still runs",
+          "purpose": "Stop the member one if it still runs",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "cancel_two",
+              "description": "On to the next member",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "On to the next member",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "stop_one.status"
+                      },
+                      [
+                        "ok",
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "call": {
+            "target": "team_cancel",
+            "inputs": {
+              "member": "one"
+            },
+            "result_key": "stop_one",
+            "on_failure": "cancel_two"
+          }
+        },
+        "cancel_two": {
+          "id": "cancel_two",
+          "description": "Stop the member two if it still runs",
+          "purpose": "Stop the member two if it still runs",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "cancel_three",
+              "description": "On to the next member",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "On to the next member",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "stop_two.status"
+                      },
+                      [
+                        "ok",
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "call": {
+            "target": "team_cancel",
+            "inputs": {
+              "member": "two"
+            },
+            "result_key": "stop_two",
+            "on_failure": "cancel_three"
+          }
+        },
+        "cancel_three": {
+          "id": "cancel_three",
+          "description": "Stop the member three if it still runs",
+          "purpose": "Stop the member three if it still runs",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "report",
+              "description": "On to the next member",
+              "priority": 100,
+              "conditions": [
+                {
+                  "description": "On to the next member",
+                  "logic": {
+                    "in": [
+                      {
+                        "var": "stop_three.status"
+                      },
+                      [
+                        "ok",
+                        "failed",
+                        "aborted"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "call": {
+            "target": "team_cancel",
+            "inputs": {
+              "member": "three"
+            },
+            "result_key": "stop_three",
+            "on_failure": "report"
+          }
+        },
+        "report": {
+          "id": "report",
+          "description": "Say what the team did",
+          "purpose": "Say what the team did",
+          "response_instructions": "",
+          "transitions": [
+            {
+              "target_state": "done",
+              "description": "The report is written",
+              "priority": 100
+            }
+          ],
+          "field_extractions": [
+            {
+              "field_name": "answer",
+              "field_type": "str",
+              "required": true,
+              "context_keys": [
+                "goal",
+                "todo",
+                "ends"
+              ],
+              "extraction_instructions": "Write the report of the team for the goal in 'goal': which entries of 'todo' the members took (the 'taken' lists in 'ends') and which member runs did not end ok. This value does not exist yet: write it yourself now, in a few sentences, and never return null."
+            }
+          ]
+        },
+        "done": {
+          "id": "done",
+          "description": "The team is done",
+          "purpose": "The team is done",
+          "response_instructions": "",
+          "transitions": [],
+          "result": {
+            "status": "ok"
+          }
+        }
+      }
+    }
+  }
+}

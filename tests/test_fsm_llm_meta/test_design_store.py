@@ -1,4 +1,4 @@
-"""Tests for the design session file: ``core.design_library`` and ``meta_design.store`` (plan 030aea07, step 22).
+"""Tests for the design session file: ``core.design_library`` and ``meta.design.store`` (plan 030aea07, step 22).
 
 The file is DATA FROM DISK, as a library document is. The rows hold, no model and no network:
 
@@ -26,15 +26,6 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.meta_design import DraftHistory, DraftVersion
-from fsm_llm.agents.meta_design.store import (
-    DESIGN_FORMAT,
-    FORMAT_VERSION,
-    decode_design,
-    encode_design,
-    find_design,
-    list_saved_sessions,
-)
 from fsm_llm.core import design_library
 from fsm_llm.core.design_library import (
     MAX_DESIGN_BYTES,
@@ -44,6 +35,15 @@ from fsm_llm.core.design_library import (
     save_design,
 )
 from fsm_llm.core.fsm_library import LibraryError, load_fsm
+from fsm_llm.meta.design import DraftHistory, DraftVersion
+from fsm_llm.meta.design.store import (
+    DESIGN_FORMAT,
+    FORMAT_VERSION,
+    decode_design,
+    encode_design,
+    find_design,
+    list_saved_sessions,
+)
 from tests.conftest import symlink_or_skip
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -405,7 +405,7 @@ class TestStrictRefusals:
     def test_a_recursion_error_inside_the_decode_is_one_plain_refusal(
         self, monkeypatch
     ):
-        from fsm_llm.agents.meta_design import store as store_module
+        from fsm_llm.meta.design import store as store_module
 
         def deep(document: Any, name: str, cap: int) -> Any:
             raise RecursionError("too deep")

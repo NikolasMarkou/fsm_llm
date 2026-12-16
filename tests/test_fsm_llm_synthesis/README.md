@@ -4,34 +4,34 @@ The pytest suite for `fsm_llm.synthesis`, the runtime FSM synthesis package of t
 
 ## What it is for
 
-`fsm_llm.synthesis` has a model write a finite state machine (FSM) for a goal, judges it with gates, stores it in a library and runs it as a child of a host conversation. A wrong judgement is costly: a procedure that passes the gates is reused by many conversations. These tests check each gate against hand-built procedures that are good, stuck, forged or hostile, the library and its lifecycle, the runner, the traces, the diagnosis and the repair loop, and the goal fence. No test calls a real model and none opens a network connection.
+`fsm_llm.synthesis` has a model write a finite state machine (FSM) for a goal, judges it with gates, stores it in a library and runs it as a child of a host conversation. A wrong judgement is costly: a procedure that passes the gates is reused by many conversations. These tests check each gate against hand-built procedures that are good, stuck, forged or hostile, the library and its lifecycle, the compile document with its repair loop, a `synthesize` state on a host, the graph and library tools, and the goal fence. No test calls a real model and none opens a network connection.
 
 ## How it works
 
 - The strong model is `fsm_llm.testing.ScriptedLLM`: it answers `complete` from a queue of replies, keeps every request, and raises `UnscriptedCallError` on an exhausted queue. It is metered; a test that needs a model with no meter sets `llm.usage = None`.
 - The cheap model that runs the host and the pushed child is `ScriptedRunnerLLM` (a subclass of `fsm_llm.testing.MockLLM2Interface`, kept apart from `ScriptedLLM` because it has no bulk extraction and no `complete`): it extracts a fixed dict, writes a reply per state, and has a `usage()` meter that a simulator can read. `ByTurn` is the honest variant: it extracts a key only if the user's turn says `<key> is <value>`.
-- Most tests run on REAL `API`, `FSMLibrary`, `SynthesizeExecutor` and `Simulator` objects, so a claim such as "a model cannot forge `procedure_abort`" is proven through the real pipeline.
+- Most tests run on REAL `API`, `FSMLibrary`, `SynthesisRegistry` and `Simulator` objects, so a claim such as "a stored procedure with the removed abort state is not reused" is proven through the real pipeline.
 - An autouse fixture blocks every IPv4 and IPv6 connect for the test (`tests.conftest.block_network`), loopback included, because a live model is a local Ollama. The `foreign_calls` fixture also fails a test that builds a `LiteLLMInterface` or makes a provider call.
 
 ## Files
 
 - `__init__.py` - package marker.
 - `conftest.py` - the network block, `foreign_calls`, `ScriptedRunnerLLM`, `ByTurn`, and the FSM builders `good_fsm`, `stuck_fsm`, `valid_fsm`, `host_fsm`.
-- `test_policy.py` - `SynthesisPolicy`, G5 (`check_policy`, `needs_approval`), abort injection and stripping.
+- `test_policy.py` - `SynthesisPolicy`, G5 (`check_policy`, `needs_approval`).
 - `test_gates.py` - gate order, `GateReport`, the repair text, `verify_stored`.
 - `test_dryrun.py` - G6a: the fixture table of reported and silent edges, the search against a brute-force oracle, and a speed bound.
 - `test_simulation.py` - G6b: the verdict rule over trial results, stuck and forged procedures.
 - `test_happy_path.py` - the G6b happy path built from the definition, with an honest executor.
-- `test_synthesizer.py` - the compile and repair loop, the strong-model contract, the goal fence, approval.
-- `test_role_outage.py` - the outage watch of `settle` counts the role connections of the host's catalog.
+- `test_synthesizer.py` - a compile through `SynthesisRegistry.obtain`: the repair loop, the strong-model contract, the goal fence, approval, reuse.
+- `test_synthesize_host.py` - a `synthesize` state inside a running conversation: what the host sees and what is refused.
+- `test_graph_primitives.py` - the six graph and library tools a `call` state applies.
+- `test_procedure_source.py` - stored procedures served to an `ExecutableRegistry`.
+- `test_near_miss.py` - the stored near miss shown in a compile request as data.
+- `test_fallback_witness.py` - the best-effort witness for the happy path of G6b.
+- `test_prompts_classification.py` - the classification rule of the compile prompt.
 - `test_library.py` - the content-addressed store, the lifecycle edge table, atomic writes, corruption handling, signature-first search, lineage.
-- `rig.py` - the rig of the driver rows (an `API` with `SynthesizeExecutor` registered, `ExecutorDriver`, the doubles).
-- `test_driver_rows.py` - what a host sees of a run on a host FSM with a `synthesize` state, both `run` and `converse`, and every failure the parent can see.
-- `test_executor.py` - what only `SynthesizeExecutor` does and its census rows: a Pass 2 failure after an obtain leaves nothing pending and counts no run, the child greeting and the next message, the compile under the parent's turn gate, a cancel during `obtain`, a forged record pushes nothing, the child sees the declared inputs only, the persona rule, the layering.
-- `test_executor_stream.py` - the `synthesize` kind on core's streams (`run_until_terminal_stream`, `converse_stream`): the text and end state of the plain call, the arguments, and the rule of a stream closed early.
-- `test_executor_bounds.py` - the rows of the deleted runner file that carried an engine invariant, on the executor (the engine bounds the child, a refused start is the same turn's failure edge, a settled result is never obtained twice).
-- `test_pushed_child_result.py` - a pushed child owns its synthesis result.
-- `test_concierge.py` - the whole pattern end to end, offline.
+- `rig.py` - the rig of the host rows (an `API` with a `SynthesisRegistry`, the doubles).
+- `reference_tasks.py`, `test_reference_tasks.py` - the reference tasks of the retired synthesis bench and their user-turn loop, offline.
 - `test_roles.py` - the roles of a simulated compile and where the judge refusal is raised.
 
 ## How to use it

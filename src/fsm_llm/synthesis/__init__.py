@@ -1,16 +1,18 @@
 """FSM-LLM Synthesis
 =================
 
-Runtime synthesis of conversation procedures: a strong model compiles a goal into a
-finite state machine, gates check it, a library stores it, and a cheap model runs it as a
-pushed child of a host conversation.
+Runtime synthesis of conversation procedures: a strong model compiles a goal into a finite
+state machine, gates check it, a library stores it, and the host conversation runs it as an
+evaluated graph.
 
-The parts: the policy (limits, the G5 gate, abort injection), the gates (G1 to G6a, and G6b
-as ``run_g6b``), the compile and repair loop with ``obtain`` and its approval gate, the
-library and the ``SynthesizeExecutor``.
+A host writes a state with a ``synthesize`` field. Core loads it as ``call`` states, and
+``SynthesisRegistry`` serves what they name: the compile, which is a document
+(``documents/compile.json``) run as a frame, and the run count of the library.
+``SynthesisRegistry.obtain`` runs the same compile with no host conversation.
 
-The executor is what runs a ``synthesize`` state inside the engine
-(``API(executors=...)``); an ``API`` without it refuses a definition that holds one.
+The parts under it: the policy (limits, the G5 gate), the gates (G1 to G6a, and G6b as
+``run_g6b``), the prompts and the reply judge, the library, and the graph and library
+primitives (``create_graph_tools``: six tools a ``call`` state applies in place).
 
 Import it by name, ``from fsm_llm.synthesis import SynthesisError``;
 ``import fsm_llm`` never loads it.
@@ -29,53 +31,42 @@ from .exceptions import (
     SynthesisError,
     SynthesisRefusedError,
 )
-from .executor import SynthesizeExecutor
 from .gates import GateFinding, GateReport, run_gates, verify_stored
+from .host import Obtained, SynthesisRegistry
 from .library import FSMLibrary, LibraryMatch, LibraryRecord, digest_of
 from .policy import (
     PolicyFinding,
     SynthesisPolicy,
     check_policy,
-    inject_abort,
     needs_approval,
-    strip_abort,
 )
+from .primitives import create_graph_tools
+from .procedures import procedure_source
 from .results import synthesis_run_result
 from .simulation import SimulationReport, run_g6b
-from .synthesizer import (
-    CompileResult,
-    FSMSynthesizer,
-    Procedure,
-    ProcedureApprovalRequest,
-    reviewer_from_hitl,
-)
 
 __all__ = [
-    "CompileResult",
     "FSMLibrary",
-    "FSMSynthesizer",
     "GateFinding",
     "GateReport",
     "LibraryError",
     "LibraryMatch",
     "LibraryRecord",
+    "Obtained",
     "PolicyFinding",
-    "Procedure",
-    "ProcedureApprovalRequest",
     "SimulationReport",
     "SynthesisError",
     "SynthesisPolicy",
     "SynthesisRefusedError",
-    "SynthesizeExecutor",
+    "SynthesisRegistry",
     "analyze_dryrun",
     "check_policy",
+    "create_graph_tools",
     "digest_of",
-    "inject_abort",
     "needs_approval",
-    "reviewer_from_hitl",
+    "procedure_source",
     "run_g6b",
     "run_gates",
-    "strip_abort",
     "synthesis_run_result",
     "verify_stored",
 ]

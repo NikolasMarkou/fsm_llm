@@ -15,7 +15,7 @@ import pytest
 
 from fsm_llm.core.definitions import FieldExtractionResponse, FSMDefinition
 from fsm_llm.simulation import Simulator
-from fsm_llm.synthesis import SynthesisPolicy, inject_abort, run_gates, simulation
+from fsm_llm.synthesis import SynthesisPolicy, run_gates, simulation
 from fsm_llm.synthesis.dryrun import edge_witnesses
 from fsm_llm.synthesis.simulation import run_g6b
 from fsm_llm.testing import ScriptedLLM
@@ -512,12 +512,9 @@ class TestKeysAStateMintsWithoutAFieldExtraction:
         assert report.passed, report.repair_text()
         assert report.happy["k"] == 2
 
-    def test_a_stuck_procedure_says_the_minted_key_but_never_an_input_or_the_abort_key(
-        self,
-    ):
+    def test_a_stuck_procedure_says_the_minted_key_but_never_an_input(self):
         """No edge can fire, so there is no route: the fallback text says every
-        declared key. The abort edge requires ``procedure_abort`` and an input is
-        given by the caller: neither is something a user can say."""
+        declared key but an input, which the caller gives and no user can say."""
         never = {
             "and": [
                 {"==": [{"var": "answer"}, "a"]},
@@ -534,7 +531,7 @@ class TestKeysAStateMintsWithoutAFieldExtraction:
             ),
             done=_step("done"),
         )
-        definition = FSMDefinition(**inject_abort(fsm))
+        definition = FSMDefinition(**fsm)
         turns, given = simulation.happy_path(definition, 12, ("seats",))
         assert given == {} and set(turns) == {"answer is sample"}
 
@@ -562,14 +559,14 @@ class TestAnIntegerNoSpeechCanHold:
         assert simulation._sayable("x") == "x"
 
     def test_compile_answers_with_a_typed_error_never_a_value_error(self):
-        from fsm_llm.synthesis import FSMSynthesizer, SynthesisError
+        from fsm_llm.synthesis import SynthesisError, SynthesisRegistry
 
         text = json.dumps(self._huge(4300))
         sim = Simulator(ByTurn(), NoWriter())
-        synth = FSMSynthesizer(
+        synth = SynthesisRegistry(
             ScriptedLLM([text] * 4, model="compiler"),
             policy=SynthesisPolicy(),
             simulator=sim,
         )
         with pytest.raises(SynthesisError):
-            synth.compile("collect a number", return_keys=["n"])
+            synth.obtain("collect a number", return_keys=["n"])

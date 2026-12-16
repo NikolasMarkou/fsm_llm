@@ -1,4 +1,4 @@
-"""``fsm_llm.agents.meta_output.save_artifact``.
+"""``fsm_llm.meta.output.save_artifact``.
 
 Atomic writes: a failed write keeps the old file whole.
 """
@@ -9,8 +9,8 @@ import json
 
 import pytest
 
-from fsm_llm.agents.exceptions import OutputError
-from fsm_llm.agents.meta_output import save_artifact
+from fsm_llm.meta.exceptions import OutputError
+from fsm_llm.meta.output import save_artifact
 
 
 class TestSaveArtifactIsAtomic:

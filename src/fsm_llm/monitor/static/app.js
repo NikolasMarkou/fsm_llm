@@ -18,6 +18,7 @@ import * as control from './pages/control.js';
 import * as visualizer from './pages/visualizer.js';
 import * as logs from './pages/logs.js';
 import * as eventlog from './pages/eventlog.js';
+import * as runs from './pages/runs.js';
 import * as settings from './pages/settings.js';
 import * as builder from './pages/builder.js';
 import * as design from './pages/builder_design.js';
@@ -30,7 +31,7 @@ const VALID_PAGES = ['dashboard', 'control', 'visualizer', 'logs', 'builder', 'k
 // Data (re)load hooks run when a page is shown or a new API key is saved.
 const PAGE_REFRESH = {
     dashboard: () => { dashboard.loadDashboardConfig(); dashboard.refreshActivityTable(); },
-    logs: () => { logs.onShowLogs(); eventlog.loadEventLogs(); },
+    logs: () => { logs.onShowLogs(); runs.loadRuns(); eventlog.loadEventLogs(); },
     settings: () => settings.loadSettings(),
     control: () => control.refreshControlCenter(),
     builder: () => builder.onShowBuilder(),
@@ -203,6 +204,7 @@ const ACTIONS = {
     // Logs
     'toggle-log-pill':   (el) => logs.toggleLogPill(el),
     'refresh-logs':      () => logs.refreshLogs(),
+    'refresh-runs':      () => runs.loadRuns(),
     'refresh-eventlog':  () => eventlog.loadEventLogs(),
     'open-eventlog':     (el) => eventlog.openEventLog(el.dataset.convId),
     'eventlog-more':     () => eventlog.loadMoreEventLog(),

@@ -275,7 +275,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if args.list:
         print(f"Loaded {len(cases)} cases from {args.dataset}:\n")
         for case in cases:
-            print(f"  {case.id:45s} [{len(case.turns)} turns] {case.description}")
+            what = (
+                f"{len(case.turns)} turns" if case.executable is None else "executable"
+            )
+            print(f"  {case.id:45s} [{what}] {case.description}")
         return CLI_EXIT_OK
 
     model = resolve_model(config.model)

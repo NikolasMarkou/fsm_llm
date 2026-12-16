@@ -513,7 +513,7 @@ class TestRegisterAgent:
         """Step 9.4 (D-053, concern 11 of the review): ``MetaBuilderAgent.run`` returns a ``MetaBuilderResult``,
         which projects onto the envelope with ``run_result()``; the registry reads it that way (it must not
         import ``agents``, so it asks for the method), and an invalid artifact is a failed call."""
-        from fsm_llm.agents import MetaBuilderResult
+        from fsm_llm.meta import MetaBuilderResult
 
         def agent(valid):
             class Builder:

@@ -7,9 +7,7 @@ never from here.
 """
 
 from ._loop import loop_field_context_keys
-from .meta_builder import build_meta_builder_fsm
 
 __all__ = [
-    "build_meta_builder_fsm",
     "loop_field_context_keys",
 ]

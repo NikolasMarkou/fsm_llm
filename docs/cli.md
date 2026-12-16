@@ -1,6 +1,6 @@
 # Command line
 
-> Covers FSM-LLM v0.15.0
+> Covers FSM-LLM v0.16.0
 
 The distribution installs one console script per tool, all prefixed `fsm-llm`, and the reasoning
 engine has one more entry that is run as a module. Each section gives the entry point (the
@@ -58,11 +58,25 @@ load, or `--list` or `--name` without `--library` is one `Error:` line on stderr
 usage error (exit 2): `--library` with neither `--list` nor `--name`, `--list` together with
 `--name`, and `--fsm` together with either.
 
+**Call states.** An FSM with a `call` state runs when the command is told where the targets are:
+`--executables DIR` (the executable documents of DIR, beside the built-ins) or `--library DIR --name
+NAME` (`DIR/executables`):
+
+```bash
+fsm-llm --fsm host.json --executables ./executables
+```
+
+The child of a call runs by itself and the caller answers in the same turn. A child that stops for
+you (a state it cannot leave without your answer) says so and takes your next messages until it
+ends; finding that out costs the child a few model calls, because the engine decides it by three
+steps that changed nothing. With neither flag the FSM is refused in one `Error:` line.
+
 **Roles.** `fsm-llm` has no role catalog. An FSM whose roles carry only `persona`, `instructions` or
 `context_scope` runs as it is. A role that names a connection (`model`) is refused with one `Error:`
 line (exit 1, no traceback) that names the role, the state and the connection and says to run it
-from Python with `API(roles=RoleCatalog(...))`; a `call` or `synthesize` state keeps the refusal
-above, with its own text, even when the state wears a role.
+from Python with `API(roles=RoleCatalog(...))`; a `synthesize` state, and a `call` state with
+neither `--executables` nor `--library`, is refused with its own text even when the state wears a
+role.
 
 ## fsm-llm-validate
 
@@ -119,8 +133,15 @@ mutating and sensitive routes; `--otel` exports monitor events as OpenTelemetry 
 
 ```bash
 fsm-llm-monitor [--host HOST] [--port PORT] [--no-browser] [--api-key KEY] [--otel] [--env-file PATH]
-                [--executables DIR] [--library DIR] [--okf DIR] [--skills DIR] [--roles FILE]
+                [--executables DIR] [--library DIR] [--event-log DIR] [--okf DIR] [--skills DIR] [--roles FILE]
 ```
+
+`--event-log DIR` opens an event log read only (what `fsm-llm-run --event-log DIR` writes, or an
+`API(event_log=DIR)`). The Logs page then shows two panels: **Runs** (each run of the log with its
+status, what it waits for, the runs it spawned, the notices sent and delivered by name, the names of
+its team members and of its memory keys) and **Event log** (the events of one log). Neither shows a
+prompt, a reply, a notice payload or a memory value, and neither writes anything: notify and resume
+a run with `fsm-llm-run`. `GET /api/runs` answers 404 `no event log` without the flag.
 
 `--library DIR` serves the library (`DIR/fsms/<name>.json` and `DIR/executables/<name>.json`, the
 one `fsm-llm --library`, `fsm-llm-meta --library` and `fsm-llm-run --library` use): the dashboard can
@@ -175,7 +196,7 @@ Also `--info` and `--version`, which print and exit.
 
 ## fsm-llm-meta
 
-Entry point: `fsm_llm.agents.meta_cli:main_cli`.
+Entry point: `fsm_llm.meta.cli:main_cli`.
 
 A builder that produces an FSM, workflow or agent definition as a JSON artifact: a conversation
 (say "build it" when ready) that ends at the first build, one build from a request with no terminal,
@@ -566,8 +587,12 @@ Needs a model, named as in the common rules.
 
 ```bash
 fsm-llm-run ID [--library DIR] [--input KEY=VALUE ...] [--json] [--model M] [--env-file PATH]
-               [--max-seconds N]
+               [--max-seconds N] [--event-log DIR]
 fsm-llm-run --list --library DIR
+fsm-llm-run --event-log DIR --resume HANDLE [--message TEXT] [--library DIR]
+fsm-llm-run --event-log DIR --notify HANDLE NOTICE [--payload JSON] [--correlation V] [--library DIR]
+fsm-llm-run --event-log DIR --list-waiting [--library DIR]
+fsm-llm-run --event-log DIR --expire [--library DIR]
 ```
 
 - `--library DIR` adds the documents of `DIR/executables` to the built-ins (a library without that
@@ -593,7 +618,7 @@ fsm-llm-run --list --library DIR
   spends the budget ends `aborted` with the reason `budget_spent` (exit 1), and a prompt over the
   30000 character cap of core ends it `failed` with `prompt_too_large`. A body that waits for a
   user message (three steps in a row that change nothing) ends `aborted` with `needs_user_input`
-  (exit 1): the command keeps no event log, so nothing resumes such a run.
+  (exit 1): without `--event-log` the command keeps nothing, so nothing resumes such a run.
 - Output: the status line (`id (kind): status (reason) in N s with MODEL`), then one `key: value` line
   per declared output and the answer. With `--json` stdout is exactly one JSON object (`id`, `kind`,
   `model`, `seconds`, then `status`, `reason`, `outputs`, `answer`, `detail`, `identity`, `handle`) and
@@ -605,15 +630,74 @@ for, so it is reported with no model set), a refused input, a model that is not 
 that cannot be read (a run needs it to exist; `--list` does not); 2 for a usage error (no `ID`, `--list` without
 `--library`, a malformed or repeated `--input`); Ctrl-C is as in the common rules.
 
+### Runs that wait: `--event-log DIR`
+
+With `--event-log DIR` the run is hosted by a `Runner` ([executables](executables.md)) over an event
+log in `DIR`. A run that stops at a `wait` state or for a user message is no failure any more: it is
+kept in the log and a later invocation, in another process, continues it. The log stores values
+(prompts, replies, notice payloads), so keep `DIR` as private as a session directory. Only a first
+run (`ID --event-log DIR`) creates `DIR`.
+
+```bash
+fsm-llm-run order_flow --library ./library --event-log ./runs
+# order_flow (fsm): running (awaiting_notice) in 2.1 s with <model>
+# handle: 0f6d2c0e-...
+# waiting for: paid
+fsm-llm-run --event-log ./runs --library ./library --list-waiting
+fsm-llm-run --event-log ./runs --library ./library --notify 0f6d2c0e-... paid --payload '{"receipt": "R-1"}'
+```
+
+- A run that is still open prints `handle: H` and, for a wait, `waiting for: NAMES`. With `--json` the
+  object is the one above with `status` `running`, the `reason` (`awaiting_notice`,
+  `needs_user_input`, `awaiting_approval`), the `handle` and `waiting_for`, a list of notice names.
+- `--resume HANDLE` gives the run one leg. `--message TEXT` is the user's message to it, for a run
+  that waits for one. A run that waits for the approver of the program that started it is refused:
+  this command has no approver.
+- `--notify HANDLE NOTICE` gives the run one notice. `--payload` is one JSON value (text that is not
+  JSON is a usage error). `--correlation V` is matched as text, or as an integer when the run waits
+  for that integer. A wait that takes the notice continues the run in the same invocation; otherwise
+  the notice is kept for a later wait and the report says `"detail": {"queued": NOTICE}`.
+- `--list-waiting` prints the open runs as one JSON array of `{handle, id, reason, notices,
+  correlation}`. It needs no model and gives no run a step.
+- `--expire` ends the waits whose `timeout_seconds` has passed and continues those runs onto their
+  `on_timeout` edge; nothing else watches a deadline, so run it from cron or by hand. `--json` prints
+  `{"expired": [...]}`, one object per swept run.
+- The executable of a run must be in the registry of the invocation: pass the same `--library DIR`. A
+  run whose document is gone or changed is named on stderr and left open in the log.
+- A run that spawns (`"spawn": true` on a `call` state) works here: the command waits, up to
+  `--max-seconds`, for the spawned runs before it exits, and `--resume`, `--notify` and `--expire`
+  continue open spawned runs of the log and deliver the `call_done` notices they owe. A run such a
+  delivery wakes continues in that invocation too, under the command's own registry, which has no
+  approver: a woken run that reaches a tool that needs approval takes its `on_failure` edge.
+
+Exit codes with `--event-log`: 0 for `ok` and for `running` (read `status` to tell a finished run
+from a waiting one), 1 for any other status, an unknown handle or a run that cannot be opened, 2 for
+a usage error.
+
 ## fsm-llm-eval
 
 Entry point: `fsm_llm.eval.__main__:run`.
 
 Two commands. `examples` runs the repository examples and scores each 0 to 4; `run` plays
-scripted conversations against an FSM, N trials each, and reports pass rates with Wilson
-confidence intervals. Both need a model and write their results under `evaluation/`. Settings
-precedence is defaults, then the dataset `config`, then `--config FILE`, then flags. With one
-model server slot use `--workers 1`.
+scripted conversations against an FSM, or runs an executable, N trials each, and reports pass
+rates with Wilson confidence intervals. Both need a model and write their results under
+`evaluation/`. Settings precedence is defaults, then the dataset `config`, then `--config FILE`,
+then flags. With one model server slot use `--workers 1`.
+
+A case of a `run` dataset names either an `fsm` (with `turns`) or an `executable`: a built-in id
+(as `fsm-llm-run` takes it, matched exactly) or an envelope file ending in `.json`, relative to
+the dataset file. Each trial is one `Executable.run` of it with the case's `inputs`, the run's
+model and `max_seconds` (default 900) as its time budget, with no tools, approver or event log.
+`expect` then takes `status` (`ok`, `failed`, `aborted`, ...), `context` and `context_keys` (read
+from the run's outputs) and `responses_contain` (read from its answer); a run that does not end
+`ok` fails the trial unless `status` is declared. `final_state`, `visited_states`, `ended` and
+`turns` belong to conversations and are refused when the dataset is loaded.
+
+```json
+[{"id": "six_by_seven", "executable": "reasoning.simple_calculator",
+  "inputs": {"problem_statement": "What is 6 times 7?"},
+  "expect": {"status": "ok", "context": {"calculation_result": 42}}}]
+```
 
 ```bash
 fsm-llm-eval examples [--category C] [--fail-under PCT] [--env-file PATH]
@@ -774,7 +858,9 @@ library work is on a monitor started with `--library`. A send or a command while
 lists the library: an FSM opens a conversation, an agent runs with the text you give as its task, a workflow
 has no Launch button (run it with `fsm-llm-run`), and each row has Validate. A host FSM with a
 `synthesize` state launches only under `--library` (its procedures are compiled and stored under
-`DIR/synthesis`, with no reviewer); an FSM with a `call` state is refused with the reason. The routes
+`DIR/synthesis`, with no reviewer); an FSM with a `call` state launches with `--library` or
+`--executables` (its targets are resolved there, and it runs as under `fsm-llm` above) and is refused
+with the reason without them. The routes
 are in the [monitor README](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/monitor/README.md).
 
 ### What to expect

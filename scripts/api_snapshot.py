@@ -63,6 +63,7 @@ MODULES = (
     "fsm_llm.core.definitions.schema",
     "fsm_llm.agents",
     "fsm_llm.eval",
+    "fsm_llm.meta",
     "fsm_llm.monitor",
     "fsm_llm.reasoning",
     "fsm_llm.simulation",

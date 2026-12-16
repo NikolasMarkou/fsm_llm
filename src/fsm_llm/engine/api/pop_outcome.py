@@ -8,8 +8,6 @@ Interface contract (every function is private to the package, called only by ``c
 - ``_pushed_target(api, child, parent, target) -> ResolvedTarget | None``: what settle pushed
   as ``child`` (the mark kept at the push, else the target derived again from the parent),
   ``None`` when it cannot be proven.
-- ``_child_view(api, child, state_id, *, ended, spent) -> ChildView``: the child frame as an
-  executor may see it (copies and plain values only).
 - ``_outcome(...) -> dict[str, Any]``: the context the pop merges into the parent (the returns
   only on ``ok``, and the final record under the result key). The status is that of the
   child's terminal ``result`` when it declares ``failed`` or ``aborted``.
@@ -36,7 +34,6 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.definitions.results import last_failure_reason
 from fsm_llm.engine.kinds.call_records import chosen_target, final_record
 from fsm_llm.engine.kinds.frames import ANSWER_OUTPUT
-from fsm_llm.engine.kinds.requests import ChildView
 from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.logging import logger
 
@@ -65,38 +62,6 @@ def _pushed_target(
     return None
 
 
-def _child_view(
-    api: _ApiSurface,
-    child: FSMStackFrame,
-    state_id: str,
-    *,
-    ended: bool,
-    spent: str | None,
-) -> ChildView:
-    """The child frame as an executor may see it: copies and plain values only. The provider-error
-    count comes from the reader taken at the push (``0`` for an executor that did not ask for
-    one, or after a restart that lost it).
-    """
-    with api._stack_lock:
-        reader = api._call_marks.errors.get(child.conversation_id)
-    errors = 0
-    if reader is not None:
-        try:
-            errors = reader()
-        except Exception:  # the reader falls back by itself; a fault here is no outage
-            errors = 0
-    return ChildView(
-        conversation_id=child.conversation_id,
-        fsm_id=child.fsm_id,
-        state_id=state_id,
-        data=api.fsm_manager.copy_raw_context_data(child.conversation_id) or {},
-        ended=ended,
-        spent=spent,
-        steps=api.fsm_manager.turn_budget_steps(child.conversation_id),
-        errors=errors,
-    )
-
-
 def _outcome(
     api: _ApiSurface,
     child: FSMStackFrame,
@@ -107,11 +72,13 @@ def _outcome(
     *,
     ended: bool,
     parent_definition: FSMDefinition,
+    evaluated: bool = False,
 ) -> dict[str, Any]:
     """What the pop merges into the parent: the declared returns (only on ``ok``) and the final
     record under the result key. The target is re-derived from the parent's own state and the
     identities are those of what was pushed (``pushed``, ``None`` when unproven), never the
-    record's."""
+    record's. ``evaluated`` says the child is a graph value: it has no target and no output map
+    of its own, so only the declared returns are merged."""
     target = chosen_target(config, parent_data)
     template = None if pushed is None else pushed.template_identity
     instance = None if pushed is None else pushed.instance_identity
@@ -169,7 +136,7 @@ def _outcome(
             handler_only_names(parent_definition),
             _handler_written(child.fsm_definition),
         )
-    elif pushed is None:
+    elif pushed is None and not evaluated:
         logger.warning(
             f"Call state '{state_id}' ended a child whose target cannot be proven (no mark "
             "and the registry answers another definition): its own output map is unknown, "

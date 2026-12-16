@@ -62,13 +62,13 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from fsm_llm.agents.meta_design import (
+from fsm_llm.meta.design import (
     DesignReply,
     DesignSession,
     LibrarySavePort,
     SaveResult,
 )
-from fsm_llm.agents.meta_output import format_artifact_json
+from fsm_llm.meta.output import format_artifact_json
 
 from ..constants import MAX_LIBRARY_NAME_LENGTH
 

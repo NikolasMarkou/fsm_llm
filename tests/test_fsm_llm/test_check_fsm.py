@@ -1251,7 +1251,7 @@ class TestRedundantGate:
                 # line with the default 300 cap and cut what repair_text kept (ids of 20 to 35
                 # characters lost the "no longer collected" clause, ids of 50 never named the target).
                 # The row reads the text the model gets, not the report's.
-                from fsm_llm.agents.meta_prompts import repair_message
+                from fsm_llm.meta.prompts import repair_message
 
                 source, target = "s" * size, "t" * size
                 report = check_fsm(
@@ -1284,7 +1284,7 @@ class TestRedundantGate:
                 # The narration-state note is never sent for repair (_NOT_REPAIRED); a reader that
                 # writes its line the same way (a caller composing repair lines from the finding)
                 # gets it whole through repair_message too.
-                from fsm_llm.agents.meta_prompts import repair_message
+                from fsm_llm.meta.prompts import repair_message
 
                 source, target = "s" * size, "t" * size
                 report = check_fsm(

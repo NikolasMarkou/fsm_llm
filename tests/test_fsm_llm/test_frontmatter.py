@@ -705,7 +705,7 @@ class TestLayering:
             "['fsm_llm', 'cli_support'], "
             "['fsm_llm', 'agents'], "
             "['fsm_llm', 'reasoning'], "
-            "['fsm_llm', 'workflows'], ['fsm_llm', 'monitor'], ['fsm_llm', 'eval'], "
+            "['fsm_llm', 'workflows'], ['fsm_llm', 'meta'], ['fsm_llm', 'monitor'], ['fsm_llm', 'eval'], "
             "['fsm_llm', 'synthesis'], ['fsm_llm', 'testing'])]\n"
             "assert not bad, bad\n"
             "assert 'fsm_llm.engine.okf_bridge' not in sys.modules\n"

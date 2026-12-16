@@ -1,7 +1,7 @@
 """Roles in a build, ON (plan 32019baf, step 29, D-018, D-019).
 
 With the operator's names-only facts the FSM build may define roles and state roles: the schema
-and the prompt offer them, the assembly compiles them through ``meta_builder/roles.py``, the SAME
+and the prompt offer them, the assembly compiles them through ``meta/builder/roles.py``, the SAME
 facts go to every ``check_fsm(catalog=)`` and the repair loop sees every refusal. With ``roles=None``
 nothing changes (the byte differential is ``test_builder_prompt_bytes.py``).
 """
@@ -14,26 +14,26 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.constants import MetaContextKeys as K
-from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.definitions import ArtifactType, MetaBuilderConfig
-from fsm_llm.agents.exceptions import BuilderError
-from fsm_llm.agents.meta_builder import MetaBuilderAgent
-from fsm_llm.agents.meta_builder.runs import RunMixin
-from fsm_llm.agents.meta_builders import FSMArtifactBuilder
-from fsm_llm.agents.meta_design import check_draft
-from fsm_llm.agents.meta_design.editlane import EditLane
-from fsm_llm.agents.meta_prompts import (
-    ROLE_RULES,
-    artifact_schema,
-    build_artifact_prompt,
-    build_response_format,
-)
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.limits import ASCII_IDENTIFIER_PATTERN
 from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.core.verify.roles import RoleFacts
+from fsm_llm.meta.builder import MetaBuilderAgent
+from fsm_llm.meta.builder.runs import RunMixin
+from fsm_llm.meta.builders import FSMArtifactBuilder
+from fsm_llm.meta.constants import MetaContextKeys as K
+from fsm_llm.meta.constants import MetaDefaults
+from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig
+from fsm_llm.meta.design import check_draft
+from fsm_llm.meta.design.editlane import EditLane
+from fsm_llm.meta.exceptions import BuilderError
+from fsm_llm.meta.prompts import (
+    ROLE_RULES,
+    artifact_schema,
+    build_artifact_prompt,
+    build_response_format,
+)
 from fsm_llm.synthesis.policy import SynthesisPolicy, check_policy
 
 from .conftest import ScriptedMetaLLM, assemble_reply
@@ -581,11 +581,11 @@ class TestTheFiveCheckSitesTakeTheSameFacts:
 
     def _spy(self, monkeypatch, module: str) -> _Spy:
         spy = _Spy(check_fsm)
-        monkeypatch.setattr(f"fsm_llm.agents.{module}.check_fsm", spy)
+        monkeypatch.setattr(f"fsm_llm.meta.{module}.check_fsm", spy)
         return spy
 
     def test_the_build_judge(self, monkeypatch):
-        spy = self._spy(monkeypatch, "meta_builder.handlers")
+        spy = self._spy(monkeypatch, "builder.handlers")
         context = {
             K.BUILD_REPLY: {"kind": "final", "text": json.dumps(REPLY), "calls": []},
             K.ARTIFACT_TYPE: "fsm",
@@ -596,7 +596,7 @@ class TestTheFiveCheckSitesTakeTheSameFacts:
         assert spy.catalogs == [FACTS]
 
     def test_the_repair_text(self, monkeypatch):
-        spy = self._spy(monkeypatch, "meta_builder.runs")
+        spy = self._spy(monkeypatch, "builder.runs")
         data = {
             K.ARTIFACT: _ghost(),
             K.ARTIFACT_TYPE: "fsm",
@@ -610,7 +610,7 @@ class TestTheFiveCheckSitesTakeTheSameFacts:
         assert "role-connection-unknown" not in RunMixin._repair_text(data)
 
     def test_the_edit_lane_baseline_and_introduced(self, monkeypatch):
-        spy = self._spy(monkeypatch, "meta_design.editlane")
+        spy = self._spy(monkeypatch, "design.editlane")
         spec = {
             "name": "Bot",
             "description": "d",
@@ -670,7 +670,7 @@ class TestTheFiveCheckSitesTakeTheSameFacts:
         assert EditLane(object())._roles is None  # type: ignore[arg-type]
 
     def test_the_draft_check(self, monkeypatch):
-        spy = self._spy(monkeypatch, "meta_design.checks")
+        spy = self._spy(monkeypatch, "design.checks")
 
         with_facts = check_draft("fsm", _ghost(), roles=FACTS)
         without = check_draft("fsm", _ghost())
@@ -684,8 +684,8 @@ class TestTheFiveCheckSitesTakeTheSameFacts:
         )
 
     def test_the_agent_hands_one_object_to_the_judge_and_the_repair(self, monkeypatch):
-        judge = self._spy(monkeypatch, "meta_builder.handlers")
-        repair = self._spy(monkeypatch, "meta_builder.runs")
+        judge = self._spy(monkeypatch, "builder.handlers")
+        repair = self._spy(monkeypatch, "builder.runs")
         warned = _reply()
         warned["roles"].append({"name": "spare", "persona": "Never used."})
         llm = ScriptedMetaLLM(builds=[json.dumps(warned), json.dumps(REPLY)])

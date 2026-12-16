@@ -3,33 +3,64 @@
 It starts runs of the executables a registry serves, indexes the OPEN ones (``running``: stopped
 to wait and detached, their continuation in the event log, D-004, D-024) and wakes them. A run is
 always ``arun`` or ``aresume`` of the registry entry; between two legs it is its log plus one
-index entry, which ``load`` rebuilds in a new ``Runner``. No background task, thread, poll or timer.
+index entry, which ``load`` rebuilds in a new ``Runner``. The ENGINE starts no task, thread, poll or
+timer, and neither does a run that does not spawn: a wait's ``timeout_seconds`` deadline (plan
+b437dce8 step 7, D-003) is checked when the run is touched, and by ``expire``, which the host calls
+when it wants to sweep. The one thing a ``Runner`` itself hosts in the background is a run a
+``call`` state SPAWNED (plan b437dce8 step 11, D-001): its own asyncio task (an async caller) or
+worker thread (a sync caller), tracked in a table under the leaf lock, that ``close``/``aclose``
+cancels and joins. The rules of spawned runs and of ``call_done`` are in ``runner_children.py``.
 
 Interface contract (D-006, D-034; each method is ``run_sync`` over its ``a`` twin; the full rules
 are in ``docs/executables.md``):
 
-- ``Runner(registry, *, context, max_live=DEFAULT_MAX_LIVE_RUNS)``: *context* runs every leg and
-  holds an event log that stores values (``ValueError``; a path becomes ONE owned ``EventLog``);
+- ``Runner(registry, *, context, max_live=DEFAULT_MAX_LIVE_RUNS, team=False)``: *context* runs every
+  leg and holds an event log that stores values (``ValueError``; a path becomes ONE owned
+  ``EventLog``); ``team=True`` gives the runs of each tree the ``team_*`` tools and one shared
+  memory (``team.py``);
   ``max_live`` (an int of at least 1) caps the indexed runs plus the starts in flight.
 - ``start(executable_id, inputs=None)``: ``arun`` of the entry; over the cap ``failed/push_failed``
   and nothing starts (check and reservation are ONE lock hold); a ``running`` or ``aborted``
   result (the run is left open: a stop of a leg, D-039) is indexed.
 - ``resume(handle, *, message=None)``: one ``aresume`` leg: a user message, or the approver asked
   again (only its yes runs the tool, D-033).
-- ``notify(handle, notice, payload=None, *, correlation=None)``: the run is taken back with no step
+- ``notify(handle, notice, payload=None, *, correlation=None, source=MessageSource.USER)``: the run is taken back with no step
   (``API.resume`` rebuilds its inbox), ``anotify`` there, detached again; a run the notice woke gets
   one leg (its result; ``running`` with ``detail["delivered"]`` when another process took the run
   before the leg: delivered, not driven), else ``None``: queued for a later wait, never an
-  approval answer.
-- ``publish(notice, payload=None, *, correlation=None)``: each indexed run that waits for it now
+  approval answer. ``source`` (a ``MessageSource``) is passed to ``API.notify``: a ``run`` notice is
+  labelled untrusted data, and a run whose last observed reason is ``awaiting_approval`` or
+  ``needs_user_input`` refuses it before it is taken back (``FSMError``, one WARNING, nothing
+  queued or logged; plan b437dce8 D-016).
+- ``publish(notice, payload=None, *, correlation=None, source=MessageSource.USER)``: each indexed run that waits for it now
   (``notices.matches``), in turn, each in its own ``try``: ``{handle: result or Exception}``
   (a run another caller holds: its ``RunHeldError``, retry).
-- ``load()``: each OPEN run of the log (``run/start``, no ``run/end``) is indexed by one take-back
+- ``expire()``: the sweep of spent wait deadlines, by the host's call: each indexed run that
+  waits with a ``deadline`` the clock reached (``wait.expired``) is taken back, its wait ends
+  ``failed/budget_spent`` (``settle_wait``: the ``on_timeout`` edge then routes it) and it gets
+  one leg, each in its own ``try``: ``{handle: result or Exception}`` (a run another caller
+  holds: its ``RunHeldError``, retry). A notice or ``resume`` that touches a run checks its
+  deadline first too, and ``load`` settles a spent wait at the take-back with no leg and no
+  model call (the run stays due: the next ``expire``, or a ``resume``, gives it its leg).
+- ``load(*, drive=True)``: each OPEN run of the log (``run/start``, no ``run/end``) is indexed by one take-back
   and probe with no step, up to the cap: ``{"loaded", "left", "lost", "failed"}`` (handles). A
   take-back never closes a run: ``lost`` (its body changed) stays open and unindexed (D-038).
-- ``list_waiting()``; ``close()``: later calls raise ``ExecutableError``, an owned log closes once
-  nothing is held. One caller holds a run at a time: ``notify`` or ``resume`` of a held run raises
-  ``ExecutableError`` (retry after it). The index keeps a run while its log has no ``run/end``.
+  After the probe, an open SPAWNED child that waits on no record and for no user message, and
+  whose spawner is still open, gets one hosted leg (it makes model calls), and every ``call_done``
+  the logs owe an open parent is delivered. ``drive=False`` does neither (a host that only lists
+  what waits: no leg and no model call).
+- ``aspawn(...)`` and ``take_result(handle)`` (``runner_children.py``): what ``settle_spawn`` calls
+  to start a spawned child, and the result of a leg the Runner drove for a run on its own account
+  (a child's first leg, a parent a ``call_done`` woke).
+- ``drain(max_seconds=None)``: wait until no spawned run is hosted here (a host that is about to
+  exit; ``close`` cancels them instead).
+- A spawned run does not outlive its spawner (``runner_ends.py``): when a run ends, the open runs
+  it spawned end ``aborted/cancelled``, transitively, and ``load`` closes an open run whose spawner
+  has ended instead of indexing it.
+- ``list_waiting()``; ``close()`` / ``aclose()``: later calls raise ``ExecutableError``, children
+  are stopped and joined (bounded), an owned log closes once nothing is held. One caller holds a
+  run at a time: ``notify`` or ``resume`` of a held run raises ``ExecutableError`` (retry after
+  it). The index keeps a run while its log has no ``run/end``.
 """
 
 from __future__ import annotations
@@ -38,17 +69,19 @@ import dataclasses
 import threading
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from fsm_llm.aio import aoffload, run_sync
 from fsm_llm.constants import DEFAULT_MAX_LIVE_RUNS
-from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.codes import MessageSource, Reason, Status
+from fsm_llm.core.definitions import FSMError
 from fsm_llm.core.definitions.executable import ExecutableError
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.api import API
 from fsm_llm.engine.api.calls import settle
-from fsm_llm.engine.api.notices import awaited, matches, notice_entry
+from fsm_llm.engine.api.notices import awaited, deadline, matches, notice_entry
 from fsm_llm.engine.context import RunContext
+from fsm_llm.engine.kinds.wait import expired
 from fsm_llm.logging import logger
 from fsm_llm.runtime import EventLog, LogLockedError
 from fsm_llm.runtime.checkpoint import run_marks
@@ -56,7 +89,9 @@ from fsm_llm.runtime.checkpoint import run_marks
 from .adapters import GraphExecutable
 from .protocol import Executable, ExecutableEvictedError, refuse_resume
 from .registry import ExecutableRegistry
-from .run_outcome import RunHeldError, _release, has_ended, held, taken
+from .run_outcome import RunHeldError, _release, held, taken, wear
+from .runner_children import _NOT_FOR_RUNS
+from .team import TeamMixin
 
 __all__ = ["Runner"]
 
@@ -72,11 +107,19 @@ class _Run:
     template: str | None = None  # the template identity its `run/start` logged
     reason: Reason | None = None
     wait: tuple[Any, dict[str, Any]] | None = None  # `notices.awaited`
+    deadline: float | None = (
+        None  # `notices.deadline` of its wait, when it has a timeout
+    )
     busy: bool = False  # a caller holds it
     lost: bool = False  # its body is not the registry's (D-038)
+    parent: str | None = (
+        None  # the run that spawned it (``call.spawn``): owed its ``call_done``
+    )
+    context: RunContext | None = None  # a spawned run's own; None is the Runner's
+    executable: Any = None  # a spawned inline graph's own; None is the registry's
 
 
-class Runner:
+class Runner(TeamMixin):
     """The one host of resumable runs of one registry (see the module docstring)."""
 
     def __init__(
@@ -85,7 +128,10 @@ class Runner:
         *,
         context: RunContext,
         max_live: int = DEFAULT_MAX_LIVE_RUNS,
+        team: bool = False,
     ) -> None:
+        if not isinstance(team, bool):
+            raise ValueError(f"team must be a bool, got {team!r}")
         if isinstance(max_live, bool) or not isinstance(max_live, int) or max_live < 1:
             raise ValueError(f"max_live must be an int of at least 1, got {max_live!r}")
         log = context.event_log
@@ -97,13 +143,16 @@ class Runner:
             )
         self._owns_log = not isinstance(log, EventLog)
         self._log = log if isinstance(log, EventLog) else EventLog(log)
-        self._context = dataclasses.replace(context, event_log=self._log)
+        # the Runner is the host of every run it starts: a `call` state that spawns asks it
+        self._context = dataclasses.replace(context, event_log=self._log, runner=self)
         self._registry = registry
         self._max_live = max_live
         self._lock = threading.Lock()  # a leaf: the index and the start count only
         self._runs: dict[str, _Run] = {}
         self._starting = 0
         self._closed = False
+        self._init_children()
+        self._init_team(team)
 
     def start(
         self, executable_id: str, inputs: Mapping[str, Any] | None = None
@@ -120,13 +169,43 @@ class Runner:
             self._check_open()
             full = len(self._runs) + self._starting >= self._max_live
             self._starting += 0 if full else 1  # the reservation, in the same hold
-        if full:  # as a full `RunHost` refused one before
+        if full:  # at the cap: refuse the start
             detail = {"kind": executable.kind, "max_live": self._max_live}
             return RunResult(
                 status=Status.FAILED, reason=Reason.PUSH_FAILED, detail=detail
             )
+        handle = self._team_handle(executable)
+        context = self._context
+        if (
+            handle is not None
+        ):  # the run's tools are bound to its id, so it is minted here
+            context = await aoffload(self._team_context, context, handle, None)
+        return await self._begin(executable, dict(inputs or {}), context, handle=handle)
+
+    async def _begin(
+        self,
+        executable: Executable,
+        inputs: Mapping[str, Any],
+        context: RunContext,
+        *,
+        parent: str | None = None,
+        handle: str | None = None,
+        on_start: Any = None,
+    ) -> RunResult:
+        """The first leg of a new run whose start the caller already reserved (``astart``, and a
+        spawned child, which names its *parent*, the *handle* it takes and its *on_start* seam)."""
         try:
-            result = await executable.arun(dict(inputs or {}), context=self._context)
+            if parent is None and handle is None:
+                result = await executable.arun(dict(inputs), context=context)
+            else:  # a spawned child is a root run of its own, resumable (D-042 is for pushed frames)
+                assert isinstance(executable, GraphExecutable)
+                result = await executable.instantiate().arun(
+                    dict(inputs),
+                    context=context,
+                    resumable=True,
+                    handle=handle,
+                    on_start=on_start,
+                )
         except BaseException:
             self._started(executable.id, None, None)
             raise
@@ -136,12 +215,23 @@ class Runner:
             result.status is Status.ABORTED
             and await aoffload(_is_open, self._log, result.handle)
         )
-        handle = result.handle if left_open else None
+        child = result.handle if left_open else None
         template = result.identity.template_identity if result.identity else None
-        run = self._started(executable.id, template, handle)
-        if run is None or handle is None:
+        run = self._started(
+            executable.id,
+            template,
+            child,
+            parent=parent,
+            context=context if parent is not None or handle is not None else None,
+        )
+        if run is not None and parent is not None:
+            run.executable = executable
+        if not left_open and result.handle is not None:
+            # it ended and joins nobody: what it spawned ends with it
+            await aoffload(self._stop_children_of, result.handle)
+        if run is None or child is None:
             return result
-        return await self._hold(handle, run, self._index(handle, run, result))
+        return await self._hold(child, run, self._index(child, run, result))
 
     def resume(self, handle: str, *, message: str | None = None) -> RunResult:
         """The sync name of ``aresume``."""
@@ -159,9 +249,14 @@ class Runner:
         payload: Any = None,
         *,
         correlation: str | int | None = None,
+        source: MessageSource | str = MessageSource.USER,
     ) -> RunResult | None:
         """The sync name of ``anotify``."""
-        return run_sync(self.anotify(handle, notice, payload, correlation=correlation))
+        return run_sync(
+            self.anotify(
+                handle, notice, payload, correlation=correlation, source=source
+            )
+        )
 
     async def anotify(
         self,
@@ -170,76 +265,139 @@ class Runner:
         payload: Any = None,
         *,
         correlation: str | int | None = None,
+        source: MessageSource | str = MessageSource.USER,
     ) -> RunResult | None:
         """Give the indexed run *handle* one notice (see the module docstring)."""
-        entry = notice_entry(notice, payload, correlation)  # ValueError, nothing held
+        entry = notice_entry(
+            notice, payload, correlation, source
+        )  # ValueError, nothing held
         run = self._claim(handle)
         return await self._hold(handle, run, self._deliver(handle, run, entry, False))
 
     def publish(
-        self, notice: str, payload: Any = None, *, correlation: str | int | None = None
+        self,
+        notice: str,
+        payload: Any = None,
+        *,
+        correlation: str | int | None = None,
+        source: MessageSource | str = MessageSource.USER,
     ) -> dict[str, RunResult | Exception]:
         """The sync name of ``apublish``."""
-        return run_sync(self.apublish(notice, payload, correlation=correlation))
+        return run_sync(
+            self.apublish(notice, payload, correlation=correlation, source=source)
+        )
 
     async def apublish(
-        self, notice: str, payload: Any = None, *, correlation: str | int | None = None
+        self,
+        notice: str,
+        payload: Any = None,
+        *,
+        correlation: str | int | None = None,
+        source: MessageSource | str = MessageSource.USER,
     ) -> dict[str, RunResult | Exception]:
         """Give a notice to every run that waits for it (see the module docstring)."""
-        entry = notice_entry(notice, payload, correlation)
+        entry = notice_entry(notice, payload, correlation, source)
+
+        def work(handle: str, run: _Run) -> Awaitable[RunResult | None]:
+            return self._deliver(handle, run, entry, True)
+
+        return await self._each(lambda run: _waits_for(run, entry), work, notice)
+
+    def expire(self) -> dict[str, RunResult | Exception]:
+        """The sync name of ``aexpire``."""
+        return run_sync(self.aexpire())
+
+    async def aexpire(self) -> dict[str, RunResult | Exception]:
+        """Settle every indexed run whose wait deadline passed (see the module docstring)."""
+        return await self._each(
+            lambda run: expired(run.deadline), self._expire, "its deadline"
+        )
+
+    async def _each(
+        self,
+        due: Callable[[_Run], bool],
+        work: Callable[[str, _Run], Awaitable[RunResult | None]],
+        what: str,
+    ) -> dict[str, RunResult | Exception]:
+        """Run *work* on each indexed run for which *due* holds, in turn, each in its own ``try``
+        (one run's failure never keeps the others from theirs): ``{handle: result or error}``; a
+        run another caller holds is its ``RunHeldError`` (D-044)."""
         with self._lock:
             self._check_open()
-            receivers = [h for h, run in self._runs.items() if _waits_for(run, entry)]
+            receivers = [h for h, run in self._runs.items() if due(run)]
         results: dict[str, RunResult | Exception] = {}
         for handle in receivers:
-            with self._lock:  # still waiting for it: hold it, or say who does (D-044)
+            with self._lock:  # still due: hold it, or say who does (D-044)
                 run = self._runs.get(handle)
-                if run is None or not _waits_for(run, entry):
+                if run is None or handle in self._ending or not due(run):
                     continue
                 if run.busy:
                     results[handle] = held(handle)
                     continue
                 run.busy = True
-            work = self._deliver(handle, run, entry, True)
-            try:  # one run's failure never keeps the others from theirs
-                woke = await self._hold(handle, run, work)
+            try:
+                woke = await self._hold(handle, run, work(handle, run))
             except Exception as error:
-                logger.warning(f"Runner: notice {notice!r} for run {handle} failed")
+                logger.warning(f"Runner: {what} for run {handle} failed")
                 results[handle] = error
             else:
                 if woke is not None:
                     results[handle] = woke
         return results
 
-    def load(self) -> dict[str, list[str]]:
+    def load(self, *, drive: bool = True) -> dict[str, list[str]]:
         """The sync name of ``aload``."""
-        return run_sync(self.aload())
+        return run_sync(self.aload(drive=drive))
 
-    async def aload(self) -> dict[str, list[str]]:
+    async def aload(self, *, drive: bool = True) -> dict[str, list[str]]:
         """Index the open runs of the event log (see the module docstring)."""
         with self._lock:
             self._check_open()
         report: dict[str, list[str]] = {key: [] for key in _LOAD_KEYS}
+        ended_children: list[tuple[str, str]] = []
         for handle in await aoffload(self._log.conversation_ids):
             try:  # the generator opens and reads on the worker
                 start, end = await aoffload(run_marks, self._log.read(handle))
             except Exception as error:
                 _left(report, handle, error)
                 continue
-            if start is None or end is not None:
-                continue  # no run, or one that ended
+            if start is None:
+                continue  # no run
+            spawner = start.get("parent") if start.get("source") == "run" else None
+            if (
+                end is not None
+            ):  # one that ended: a spawned one owes its spawner `call_done`
+                if isinstance(spawner, str):
+                    ended_children.append((handle, spawner))
+                continue
+            if isinstance(spawner, str) and await aoffload(self._orphaned, spawner):
+                if drive:  # it does not outlive its spawner: closed, never indexed
+                    await aoffload(self._stop_run, handle)
+                continue
             with self._lock:
                 self._check_open()
-                if handle in self._runs:
-                    continue
+                if handle in self._runs or handle in self._hosts:
+                    continue  # indexed, or a child this Runner is hosting right now
                 if len(self._runs) + self._starting >= self._max_live:
                     report["left"].append(handle)
                     continue
                 run = self._runs[handle] = _Run(
-                    str(start.get("target")), start.get("template_identity"), busy=True
+                    str(start.get("target")),
+                    start.get("template_identity"),
+                    busy=True,
+                    parent=spawner if isinstance(spawner, str) else None,
                 )
+                if (
+                    run.parent is not None
+                ):  # a child of the log: one level below the root
+                    depth = start.get("depth")
+                    run.context = self._child_context(
+                        run.parent, depth if isinstance(depth, int) else 1
+                    )
             try:
-                lost = await self._hold(handle, run, self._probe(handle, run))
+                lost = await self._hold(
+                    handle, run, self._loaded(handle, run, start.get("site"))
+                )
             except Exception as error:  # e.g. no such executable now, or held elsewhere
                 with self._lock:
                     if self._runs.get(handle) is run and not run.busy:
@@ -247,7 +405,32 @@ class Runner:
                 _left(report, handle, error)
                 continue
             report["lost" if lost else "loaded"].append(handle)
+            if drive and run.parent is not None and not lost and run.reason is None:
+                stop = await aoffload(self._child_stop, handle, run.parent)
+                if stop is False:
+                    self._resume_open_child(handle, run)
+                elif isinstance(stop, Reason):
+                    run.reason = stop
+        if not drive:
+            return report
+        with self._lock:
+            for child, spawner in ended_children:
+                if (
+                    spawner in self._runs
+                ):  # its spawner is open: `call_done` may be owed
+                    self._owed.setdefault(child, spawner)
+        await self._flush_owed()
         return report
+
+    async def _loaded(self, handle: str, run: _Run, site: Any) -> bool:
+        """The take-back of a run ``aload`` indexed; True when lost. A run spawned from a *site*
+        is first read off its spawner (its inline graph, its role)."""
+        run.context = await aoffload(
+            self._team_context, run.context or self._context, handle, run.parent
+        )
+        if isinstance(site, Mapping):
+            await self._reload_site(handle, run, site)
+        return await self._probe(handle, run)
 
     def list_waiting(self) -> dict[str, dict[str, Any]]:
         """The indexed runs no caller holds (see the module docstring)."""
@@ -259,7 +442,28 @@ class Runner:
         with self._lock:
             self._closed = True
             self._runs = {h: run for h, run in self._runs.items() if run.busy}
+        self._close_children()
         self._close_if_idle()
+
+    def _resume_open_child(self, handle: str, run: _Run) -> None:
+        """Host one leg of an open spawned child ``load`` indexed that waits for nothing (it was
+        killed mid-run, or stopped by a token that died with its process): the run resumes
+        itself, as any child does. A child that waits for a notice, an approval or a message
+        stays indexed for the caller that answers it."""
+        try:
+            held_run = self._claim(handle)
+        except ExecutableError:
+            return  # taken meanwhile: its holder drives it
+        try:
+            self._host_resumed(handle, held_run)
+        except BaseException:
+            with self._lock:  # no host started (closed): the run is nobody's, as before
+                held_run.busy = False
+            raise
+
+    def _open_run(self, handle: str) -> bool:
+        """``_is_open`` of this Runner's log (a worker call)."""
+        return _is_open(self._log, handle)
 
     def _check_open(self) -> None:  # under `_lock`
         if self._closed:
@@ -279,7 +483,7 @@ class Runner:
         with self._lock:
             self._check_open()
             run = self._runs.get(handle)
-            if run is None:
+            if run is None or handle in self._ending:
                 raise ExecutableError(f"run {handle!r} is not indexed")
             if run.busy:
                 raise held(handle)
@@ -287,28 +491,37 @@ class Runner:
         return run
 
     def _started(
-        self, target: str, template: str | None, handle: str | None
+        self,
+        target: str,
+        template: str | None,
+        handle: str | None,
+        *,
+        parent: str | None = None,
+        context: RunContext | None = None,
     ) -> _Run | None:
         """Turn a start's reservation into an index entry this caller holds, or give it back."""
         with self._lock:
             self._starting -= 1
             run = None
             if handle is not None and not self._closed:
-                run = self._runs[handle] = _Run(target, template, busy=True)
+                run = self._runs[handle] = _Run(
+                    target, template, busy=True, parent=parent, context=context
+                )
         if run is None:
             self._close_if_idle()
         return run
 
     async def _hold(self, handle: str, run: _Run, work: Awaitable[T]) -> T:
         """Await *work* on the run this caller holds, then let it go: it leaves the index once its
-        log holds its ``run/end`` (read after the work, whatever it returned or raised)."""
+        log holds its ``run/end`` (read after the work, whatever it returned or raised). Then
+        every ``call_done`` owed to an idle parent is delivered (``_flush_owed``); when that woke
+        THIS run and *work* returned a result, the caller gets the later result of the run."""
         ended = False
         try:
             outcome = await work
-            ended = await aoffload(_ended, self._log, handle)
-            return outcome
+            ended = await aoffload(self._leg_over, handle)
         except BaseException:
-            ended = _ended(self._log, handle)  # no await: a cancel skips the let-go
+            ended = self._leg_over(handle)  # no await: a cancel skips the let-go
             raise
         finally:
             with self._lock:
@@ -316,7 +529,14 @@ class Runner:
                 gone = ended or run.lost or self._closed
                 if gone and self._runs.get(handle) is run:
                     del self._runs[handle]
+                if ended and run.parent is not None:
+                    self._owed[handle] = run.parent  # its spawner is owed `call_done`
             self._close_if_idle()
+        # the touch that delivers what is owed to a parent that is idle now (never after a raise)
+        later = await self._flush_owed(handle)
+        if later is not None and isinstance(outcome, RunResult):
+            return cast(T, later)
+        return outcome
 
     def _close_if_idle(self) -> None:
         """Close an owned log once the Runner is closed and nothing holds a run or a start."""
@@ -328,7 +548,10 @@ class Runner:
 
     def _executable(self, run: _Run) -> Executable:
         """The executable *run* started on: its logged template (current or retained), else the
-        greatest version of its id (``taken`` then lets the instance identity decide, D-038)."""
+        greatest version of its id (``taken`` then lets the instance identity decide, D-038);
+        a spawned run keeps the executable it was spawned as."""
+        if run.executable is not None:
+            return cast(Executable, run.executable)
         try:
             return self._registry.get_by_template(run.template or "")
         except ExecutableEvictedError:
@@ -348,7 +571,8 @@ class Runner:
         if isinstance(instance, RunResult):
             run.lost = True  # left open in the log, no longer served here
             return instance
-        api = instance._open_api(self._context)
+        api = instance._open_api(run.context or self._context)
+        wear(api, handle, run.context)
         resumed = False
         try:
             try:
@@ -363,14 +587,17 @@ class Runner:
     async def _leg(self, handle: str, run: _Run, message: str | None) -> RunResult:
         """One ``aresume`` leg of the held run, indexed by its result."""
         exe = self._executable(run)
-        result = await exe.aresume(handle, context=self._context, message=message)
+        result = await exe.aresume(
+            handle, context=run.context or self._context, message=message
+        )
         return await self._index(handle, run, result)
 
     async def _index(self, handle: str, run: _Run, result: RunResult) -> RunResult:
         """*result* of a leg of the held run; a ``running`` one records why it waits and, for a
         notice, what for (``_probe``: one that raises leaves it unknown; the result stands)."""
         running = result.status is Status.RUNNING
-        run.reason, run.wait = result.reason if running else None, None
+        run.wait, run.deadline = None, None
+        run.reason = result.reason if running else None
         if run.reason is Reason.AWAITING_NOTICE:
             try:
                 await self._probe(handle, run)
@@ -384,6 +611,15 @@ class Runner:
         self, handle: str, run: _Run, entry: dict[str, Any], broadcast: bool
     ) -> RunResult | None:
         """Give the held run one notice; when its wait took it, drive it one leg (its result)."""
+        if entry["source"] is MessageSource.RUN and run.reason in _NOT_FOR_RUNS:
+            logger.warning(
+                f"Runner: a notice from a run is refused: run {handle} waits for its "
+                f"{'approver' if run.reason is Reason.AWAITING_APPROVAL else 'user'}"
+            )
+            raise FSMError(
+                f"Run {handle} waits for its approver or its user: a notice from a run "
+                f"({entry['notice']!r}) is refused"
+            )
 
         async def give(api: API) -> bool:
             found = awaited(api, handle)
@@ -393,9 +629,28 @@ class Runner:
             return found is not None and api.get_suspension(handle) is None
 
         woke = await self._taken_api(handle, run, give)
+        if entry["source"] is MessageSource.RUN:  # an end may have decided a join
+            await aoffload(self._drop_let_go, handle)
         if isinstance(woke, RunResult) or not woke:
             return woke or None  # lost (left open), or nothing it takes now
-        run.reason, run.wait = None, None  # the wait took it: a failed leg leaves none
+        return await self._drive(handle, run)
+
+    async def _expire(self, handle: str, run: _Run) -> RunResult | None:
+        """Take the held run back, let ``settle_wait`` end its spent wait and, once that moved it
+        on, drive it one leg (its result)."""
+
+        async def touch(api: API) -> bool:
+            await settle(api, handle, wake=True, waiting_only=True)
+            return api.get_suspension(handle) is None
+
+        ended = await self._taken_api(handle, run, touch)
+        if isinstance(ended, RunResult) or not ended:
+            return ended or None
+        return await self._drive(handle, run)
+
+    async def _drive(self, handle: str, run: _Run) -> RunResult:
+        """One leg of a held run whose wait just ended (a failed leg leaves no wait known)."""
+        run.reason, run.wait, run.deadline = None, None, None
         try:
             return await self._leg(handle, run, None)
         except RunHeldError:  # taken elsewhere since: delivered, not driven (D-044)
@@ -406,16 +661,21 @@ class Runner:
     async def _probe(self, handle: str, run: _Run) -> bool:
         """Read why the held run waits and for what (one take-back, no step); True when lost."""
 
-        async def read(api: API) -> tuple[Reason | None, Any]:
+        async def read(api: API) -> tuple[Reason | None, Any, float | None]:
             if api.get_suspension(handle) is Reason.AWAITING_NOTICE:
-                # a notice its log holds (a death between its send and its settle): no step
+                # a notice its log holds (a death between its send and its settle), or a spent
+                # deadline (settled here, no step): `settle_wait` looks at both
                 await settle(api, handle, wake=True, waiting_only=True)
-            return api.get_suspension(handle), awaited(api, handle)
+            return (
+                api.get_suspension(handle),
+                awaited(api, handle),
+                deadline(api, handle),
+            )
 
         found = await self._taken_api(handle, run, read)
         if isinstance(found, RunResult):
             return True
-        run.reason, run.wait = found
+        run.reason, run.wait, run.deadline = found
         return False
 
 
@@ -425,9 +685,12 @@ def _waits_for(run: _Run, entry: Mapping[str, Any]) -> bool:
 
 
 def _listed(run: _Run) -> dict[str, Any]:
-    """One entry of ``list_waiting``: the notice name and correlation value of a wait, if any."""
+    """One entry of ``list_waiting``: the notice name (a list of names for a several-notice
+    wait) and correlation value of a wait, if any."""
     config, data = run.wait or (None, {})
-    notice = config.notice if config is not None else None
+    notice: Any = None
+    if config is not None:  # one name, or the list of a several-notice wait
+        notice = list(config.notice_names) if config.is_multi else config.notice
     view = {"target": run.target, "reason": run.reason, "notice": notice}
     return {**view, "correlation": next(iter(data.values()), None)}
 
@@ -445,17 +708,6 @@ def _is_open(log: EventLog, handle: str | None) -> bool:
         )
         return False
     return start is not None and end is None
-
-
-def _ended(log: EventLog, handle: str) -> bool:
-    """``has_ended``, False when the log cannot be read (the run stays indexed, one WARNING)."""
-    try:
-        return has_ended(log, handle)
-    except Exception as error:
-        logger.warning(
-            f"Runner: the log of run {handle} is unreadable ({type(error).__name__})"
-        )
-        return False
 
 
 def _left(report: dict[str, list[str]], handle: str, error: Exception) -> None:

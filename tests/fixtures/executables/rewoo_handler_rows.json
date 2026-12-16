@@ -170,7 +170,7 @@
    "raised": "RunCancelledError"
   },
   "cut_plan": {
-   "answer": "The plan was cut off at max_tokens before it was complete, so no tool ran. Raise AgentConfig.max_tokens (or LLM_MAX_TOKENS) or give the agent a smaller task.",
+   "answer": "The plan was cut off at max_tokens before it was complete, so no tool ran. Raise the max_tokens setting of the agent (or LLM_MAX_TOKENS) or give the agent a smaller task.",
    "calls": [],
    "context": {
     "agent_trace": [],
@@ -210,7 +210,7 @@
    "trace": []
   },
   "cut_plan_lost": {
-   "answer": "The plan was cut off at max_tokens before it was complete, so no tool ran. Raise AgentConfig.max_tokens (or LLM_MAX_TOKENS) or give the agent a smaller task.",
+   "answer": "The plan was cut off at max_tokens before it was complete, so no tool ran. Raise the max_tokens setting of the agent (or LLM_MAX_TOKENS) or give the agent a smaller task.",
    "calls": [],
    "context": {
     "agent_trace": [],
@@ -240,7 +240,7 @@
    "trace": []
   },
   "cut_plan_max_iterations_1": {
-   "answer": "The plan was cut off at max_tokens before it was complete, so no tool ran. Raise AgentConfig.max_tokens (or LLM_MAX_TOKENS) or give the agent a smaller task.",
+   "answer": "The plan was cut off at max_tokens before it was complete, so no tool ran. Raise the max_tokens setting of the agent (or LLM_MAX_TOKENS) or give the agent a smaller task.",
    "calls": [],
    "context": {
     "agent_trace": [],

@@ -16,6 +16,7 @@ The pytest suite for `fsm_llm.eval`, the evaluation package of the FSM-LLM repos
 
 - `__init__.py` - empty package marker.
 - `test_cases.py` - dataset loading, expectation checks, single trials, whole runs, `run_dataset`, the `run` subcommand, interrupts and `--fail-under`.
+- `test_executable_cases.py` - cases that name an `executable` (a registry id or an envelope file): the run through `Executable.run`, expectations on status, outputs and answer, refusals at load, and `simulation.play` over an API built from an executable's instance.
 - `test_cli.py` - the `examples` subcommand: usage errors, `--list`, config errors, runs, `--fail-under`, Ctrl-C.
 - `test_config.py` - `EvalConfig` defaults, layered merging, validation, model resolution, LLM settings.
 - `test_examples.py` - example discovery, timeout precedence, subprocess runs, log files, `results.json` and `scorecard.md`, output directories, interrupts (Ctrl-C and SIGTERM, including one before the first example finishes, which still leaves `logs/`).

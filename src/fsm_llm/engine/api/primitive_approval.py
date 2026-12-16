@@ -31,7 +31,12 @@ Interface contract (``api`` is an ``API``; the approver is ``API(approver=)``, a
 
   There is no ``await`` between the end of ``review`` and the ``started`` marker, and a call
   that needs no ask never suspends in ``review``.
-- Which call is asked about: with no approver, a flagged tool is ``approval_required``; an
+- Who is asked: every approver of the call (``frames.approvers_of``: the ``API``'s or the program
+  frame's own, then the ones the role frames around it name), one after another. A call no ask
+  may grant is ``approval_required`` before anyone is asked (``frames.ungrantable``). The call runs only when each of them lets it
+  run, on the same target and inputs; the first refusal, pending answer or stale read ends the
+  review and nobody after it is asked. The rule below is applied to each of them on its own.
+- Which call an approver is asked about: with no approver, a flagged tool is ``approval_required``; an
   approver with a POLICY lets the policy alone decide (it may gate an unflagged tool and let a
   flagged one run); with a callback and no policy the flag decides; an approver with neither
   refuses a flagged tool and ignores an unflagged one. A gated call with no callback is
@@ -69,7 +74,7 @@ from fsm_llm.engine.kinds.call_records import chosen_target
 from fsm_llm.logging import logger
 
 from .events import event_scope
-from .frames import approver_of
+from .frames import approvers_of, ungrantable
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -308,11 +313,52 @@ async def review(
     inputs: dict[str, Any],
 ) -> Review:
     """Judge one primitive call before it starts (see the module docstring)."""
-    approver = approver_of(api, top.conversation_id)
-    if approver is None:
+    if ungrantable(api, top.conversation_id, target, flagged):
+        return Review.refuse(Reason.APPROVAL_REQUIRED)
+    approvers = approvers_of(api, top.conversation_id, target)
+    if not approvers:
         if flagged:
             return Review.refuse(Reason.APPROVAL_REQUIRED)  # nobody to ask: fail closed
         return Review.run(inputs)
+    args = (api, root_id, top, state, config, record)
+    verdict = await _review_one(approvers[0], *args, data, target, flagged, inputs)
+    if len(approvers) == 1 or verdict.inputs is None:
+        return verdict
+    # DECISION plan-2026-12-16T004830-b437dce8/D-028
+    # A role's approver is asked IN ADDITION to the API's, never instead of it: a callback-only
+    # role approver would otherwise let through an unflagged tool the API's policy gates. Every
+    # approver judges the same call. Do NOT pick one approver for a role frame and do NOT combine
+    # their answers into one object (each keeps its own policy, flag rule and fail-closed cases).
+    gated, ran = verdict.gated, verdict.inputs
+    for approver in approvers[1:]:
+        fresh = _fresh(api, root_id, top, state, config, record)
+        if fresh is None or ran != inputs:
+            return Review.moved_on()
+        verdict = await _review_one(approver, *args, fresh, target, flagged, inputs)
+        if verdict.inputs is None:
+            return verdict
+        gated, ran = gated or verdict.gated, verdict.inputs
+    if ran != inputs:
+        return Review.moved_on()
+    if cancelled(api):
+        return _stopped(api)
+    return Review.run(ran, gated=gated)
+
+
+async def _review_one(
+    approver: Any,
+    api: _ApiSurface,
+    root_id: str,
+    top: FSMStackFrame,
+    state: State,
+    config: CallStateConfig,
+    record: Mapping[str, Any],
+    data: Mapping[str, Any],
+    target: str,
+    flagged: bool,
+    inputs: dict[str, Any],
+) -> Review:
+    """The verdict of ONE approver on the call."""
     if not approver.has_approval_policy and not flagged:
         return Review.run(inputs)  # nothing gates this call: no ask, no suspension
     if not approver.has_approval_policy and cancelled(api):

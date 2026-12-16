@@ -49,8 +49,7 @@ def warn_bypassed_twins(cls: type, twins: Iterable[str] = _SYNC_TWINS) -> None:
     """Warn once per sync twin that ``cls`` defines without its async twin.
 
     Interface contract: ``cls`` is a class being created (call it from ``__init_subclass__``:
-    ``LiteLLMInterface`` with the default ``twins``, ``FSMSynthesizer`` with its own three
-    names); ``twins`` are the sync names to check. A name of ``twins`` defined in the body of
+    ``LiteLLMInterface`` with the default ``twins``); ``twins`` are the sync names to check. A name of ``twins`` defined in the body of
     ``cls`` and not its ``async_name`` gets one ``RuntimeWarning`` attributed to the first frame
     outside this package, ``abc`` and any ``__init_subclass__`` (the class statement, also
     through an intermediate class with its own hook); nothing else is read or changed.

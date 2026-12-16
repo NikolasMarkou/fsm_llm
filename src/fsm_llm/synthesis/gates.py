@@ -10,15 +10,14 @@ raises on a hostile compile, logs or does I/O.
 # DECISION plan-2026-11-10T194139-2cefeb61/D-027
 # Order is fixed. G1 and G2 first (G2 only when G1 loaded: its stage 0 repeats
 # the loader's errors), then G3, G4, G6a and G5 together on the RAW compile, so one
-# repair message lists everything and a G1 failure runs no typed analysis. Only
-# after all pass is the abort injected, and then only G1 and G2 re-run on it.
-# Do NOT run G3 or G4 on the injected form (the abort edge would read as a
-# path), do NOT stop at the first failing gate (the repair loop would need one
-# round per gate), and do NOT make G2 stricter than the loader.
+# repair message lists everything and a G1 failure runs no typed analysis. Do NOT
+# stop at the first failing gate (the repair loop would need one round per
+# gate), and do NOT make G2 stricter than the loader.
 """
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -34,8 +33,7 @@ from fsm_llm.text import safe_text
 
 from .constants import GATE_SIMULATION
 from .dryrun import analyze_dryrun
-from .exceptions import SynthesisError
-from .policy import SynthesisPolicy, check_policy, inject_abort, strip_abort
+from .policy import SynthesisPolicy, check_policy
 
 GATES = ("G1", "G2", "G3", "G4", "G5", "G6a")
 
@@ -71,13 +69,13 @@ class GateReport:
 
     ``findings`` is empty on a pass. ``skipped`` names gates that did not run
     because an earlier one failed. On a pass ``definition`` is the loaded
-    abort-injected procedure and ``injected`` the same as a plain dict; both
-    are ``None`` otherwise.
+    procedure and ``data`` a copy of the compile as a plain dict; both are
+    ``None`` otherwise.
     """
 
     findings: tuple[GateFinding, ...] = ()
     definition: FSMDefinition | None = None
-    injected: dict[str, Any] | None = None
+    data: dict[str, Any] | None = None
     skipped: tuple[str, ...] = ()
 
     @property
@@ -262,7 +260,7 @@ def run_gates(
     inputs: Iterable[str] = (),
     return_keys: Iterable[str] = (),
 ) -> GateReport:
-    """Run G1 to G5 and G6a on a raw compile and, on a pass, inject the abort path.
+    """Run G1 to G5 and G6a on a raw compile.
 
     Interface contract (callers: the compiler's repair loop, the library path,
     the executor via ``verify_stored``):
@@ -270,8 +268,8 @@ def run_gates(
         the key names the driver provides, ``return_keys`` the keys the
         procedure must hand back (G3 requires each guaranteed). Returns a
         ``GateReport``: every failure of G1 to G6a together (G2 to G4 and
-        G6a are skipped when G1 fails), or, when all pass, the injected definition
-        re-checked by G1 and G2. Never raises.
+        G6a are skipped when G1 fails), or, when all pass, the loaded definition
+        and a copy of ``data``. Never raises.
     """
     inputs, return_keys = tuple(inputs), tuple(return_keys)
     findings: list[GateFinding] = []
@@ -305,17 +303,7 @@ def run_gates(
     ]
     if findings:
         return GateReport(tuple(findings), skipped=skipped)
-    try:
-        injected = inject_abort(data)
-    except SynthesisError:  # G5 passed but the shape is not injectable
-        text = "the abort path cannot be added to this compile"
-        return GateReport((GateFinding("G5", "abort-not-injectable", "", text),))
-    loaded, again = _load(injected)
-    if loaded is not None:
-        again = _structure(injected)
-    if again:
-        return GateReport(tuple(again))
-    return GateReport(definition=loaded, injected=injected)
+    return GateReport(definition=definition, data=copy.deepcopy(data))
 
 
 def verify_stored(
@@ -325,33 +313,20 @@ def verify_stored(
     inputs: Iterable[str] = (),
     return_keys: Iterable[str] = (),
 ) -> GateReport:
-    """Re-verify a stored, abort-injected procedure before it runs.
+    """Re-verify a stored procedure before it runs.
 
     Interface contract (callers: the library path, the executor, the tools):
         definition: the stored form, a dict or the loaded ``FSMDefinition``
-        (dumped with ``exclude_defaults``, the library's canonical form); any
-        other value is not canonical.
-        ``inputs`` are the signature's required inputs. The abort path is
-        stripped (``G5 stored-not-canonical`` when it is not exactly the
-        canonical one), G1 to G6a run on the stripped form (a stored dead edge
-        is refused), and its re-injection must equal the stored dict
-        (``G5 stored-abort-mismatch``). Returns the
-        report of ``run_gates`` on a pass; never raises.
+        (dumped with ``exclude_defaults``, the library's canonical form).
+        ``inputs`` are the signature's required inputs. G1 to G6a run on it as
+        on a raw compile, so a stored dead edge is refused, and so is a form
+        an older version stored with the removed abort state (its priority 0
+        edges fail G5 ``priority-reserved``): the caller skips it and
+        compiles again. Returns the report of ``run_gates``; never raises.
     """
     stored = (
         definition.model_dump(exclude_defaults=True)
         if isinstance(definition, BaseModel)
         else definition
     )
-    stripped = strip_abort(stored)
-    if stripped is None:
-        text = "the stored procedure is not the canonical abort-injected form"
-        return GateReport(
-            (GateFinding("G5", "stored-not-canonical", "", text),),
-            skipped=("G1", "G2", "G3", "G4", "G6a"),
-        )
-    report = run_gates(stripped, policy, inputs=inputs, return_keys=return_keys)
-    if report.passed and report.injected != stored:
-        text = "the stored procedure differs from its own re-injected form"
-        return GateReport((GateFinding("G5", "stored-abort-mismatch", "", text),))
-    return report
+    return run_gates(stored, policy, inputs=inputs, return_keys=return_keys)

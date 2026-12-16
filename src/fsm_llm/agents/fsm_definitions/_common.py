@@ -112,20 +112,3 @@ def _by_id(*states: dict[str, Any]) -> dict[str, Any]:
     """The ``states`` mapping of an FSM: each state under its own ``id``
     (the loader requires ``state.id == key``), in the order given."""
     return {state["id"]: state for state in states}
-
-
-def _flag_condition(key: str, description: str) -> dict[str, Any]:
-    """Condition that passes only when ``key`` holds the boolean ``True``.
-
-    Strict ``===``: core's ``==`` also passes ``1``, ``1.0``, ``"true"`` and
-    ``"True"`` against ``True``.
-    """
-    # DECISION plan-2026-10-01T093600-944e2692/D-022: the meta gates compare
-    # with `===`. Do NOT relax them to `==`: core's `==` treats "true", "True",
-    # 1 and 1.0 as True, so any non-bool value that reached a gate key would
-    # start a build or a type switch. See decisions.md D-022.
-    return {
-        "description": description,
-        "requires_context_keys": [key],
-        "logic": {"===": [{"var": key}, True]},
-    }

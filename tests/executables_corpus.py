@@ -33,6 +33,8 @@ from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import ChainStep
 from fsm_llm.agents.fsm_definitions import _common
 from fsm_llm.core.definitions import FSMDefinition, definition_digest, fsm_id_of
+from fsm_llm.meta import definition as meta_definition
+from fsm_llm.meta.definition import build_meta_builder_fsm
 from fsm_llm.reasoning.strategy_files import (
     FSM_NAMES,
     STRATEGY_ORDER,
@@ -164,7 +166,7 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
         True,
     ),
     # meta builder and native function calling
-    "meta_builder": (lambda: fd.build_meta_builder_fsm(), True),
+    "meta_builder": (lambda: build_meta_builder_fsm(), True),
     "native_fc": (
         lambda: pf.build_native_fc_fsm(_SCHEMAS, instructions="Use the tools."),
         True,
@@ -214,7 +216,10 @@ CASES: dict[str, tuple[Callable[[], Any], bool]] = {
         lambda: fd.loop_field_context_keys(("a", ContextKeys.TASK, "b", "a")),
         False,
     ),
-    "flag_condition": (lambda: _common._flag_condition("flag", "A flag"), False),
+    "flag_condition": (
+        lambda: meta_definition._flag_condition("flag", "A flag"),
+        False,
+    ),
     "finalize": (
         lambda: _common._finalize_fsm("n", "dflt", "s", "p", {"s": {}}),
         False,

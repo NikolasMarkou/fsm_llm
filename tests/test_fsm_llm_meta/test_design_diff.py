@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.agents.meta_design.diff``: no model call.
+"""Tests for ``fsm_llm.meta.design.diff``: no model call.
 
 Every ``TestMutant*`` row names one change the diff must catch. Each asserts the exact
 area, op, key and field of the change (not just "something differs"), so an implementation that
@@ -12,8 +12,8 @@ import json
 
 import pytest
 
-from fsm_llm.agents.meta_design import ArtifactDiff, Change, diff_artifacts
-from fsm_llm.agents.meta_design.diff import MAX_RENDER_CHARS, NO_CHANGE_TEXT
+from fsm_llm.meta.design import ArtifactDiff, Change, diff_artifacts
+from fsm_llm.meta.design.diff import MAX_RENDER_CHARS, NO_CHANGE_TEXT
 
 
 def _fsm() -> dict:

@@ -24,6 +24,7 @@ CLI synopsis
    usage: python -m fsm_llm [-h]
                             [--mode {run,validate,visualize}]
                             (--fsm FILE | --library DIR (--list | --name NAME))
+                            [--executables DIR]
                             [--style {full,compact,minimal}]
                             [--history-size N] [--message-length L]
                             [--model NAME] [--env-file PATH]
@@ -45,6 +46,11 @@ Optional switches
     description}`` on stdout, ``--name`` runs that FSM in the chosen mode. A wrong name, an
     FSM that does not load, or ``--list`` / ``--name`` without ``--library`` is one stderr
     line and exit 1.
+
+``--executables DIR`` *(run only)*
+    Where the targets of the FSM's ``call`` states are: the executable documents of DIR,
+    beside the built-ins. ``--library DIR`` with ``--name`` gives them too
+    (``DIR/executables``). Without either, an FSM with a ``call`` state is refused.
 
 ``--mode`` *(default: ``run``)*
     • ``run`` - chat with the FSM using the model and environment settings
@@ -162,6 +168,12 @@ def main_cli():
     )
     parser.add_argument("--name", type=str, help="With --library: the FSM to use")
     parser.add_argument(
+        "--executables",
+        type=str,
+        metavar="DIR",
+        help="Directory of executable documents the FSM's call states may run",
+    )
+    parser.add_argument(
         "--style",
         "-s",
         default="full",
@@ -213,6 +225,8 @@ def main_cli():
                 max_message_length=args.message_length,
                 model=args.model,
                 env_file=args.env_file,
+                executables=args.executables,
+                library=args.library,
             )
         elif args.mode == "validate":
             setup_cli_logging("INFO")

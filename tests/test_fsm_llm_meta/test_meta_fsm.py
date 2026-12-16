@@ -24,22 +24,6 @@ from typing import Any
 import pytest
 
 from fsm_llm import API
-from fsm_llm.agents.constants import (
-    META_HANDLER_ONLY_KEYS,
-    MetaBuilderStates,
-    MetaBuildOutcome,
-    MetaContextKeys,
-    MetaDefaults,
-)
-from fsm_llm.agents.definitions import ArtifactType
-from fsm_llm.agents.fsm_definitions import build_meta_builder_fsm
-from fsm_llm.agents.meta_builders.executables import agent_bases, workflow_targets
-from fsm_llm.agents.meta_prompts import (
-    artifact_schema,
-    build_artifact_prompt,
-    build_meta_collect_response_instructions,
-    build_response_format,
-)
 from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.definitions import CompletionRequest, FSMContext, FSMDefinition
 from fsm_llm.core.definitions.executable import adapter_label
@@ -48,6 +32,22 @@ from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.cli import main as validate_main
 from fsm_llm.core.visualize import build_fsm_graph, to_mermaid
 from fsm_llm.handlers import HandlerTiming, create_handler
+from fsm_llm.meta.builders.executables import agent_bases, workflow_targets
+from fsm_llm.meta.constants import (
+    META_HANDLER_ONLY_KEYS,
+    MetaBuilderStates,
+    MetaBuildOutcome,
+    MetaContextKeys,
+    MetaDefaults,
+)
+from fsm_llm.meta.definition import build_meta_builder_fsm
+from fsm_llm.meta.definitions import ArtifactType
+from fsm_llm.meta.prompts import (
+    artifact_schema,
+    build_artifact_prompt,
+    build_meta_collect_response_instructions,
+    build_response_format,
+)
 from tests.test_fsm_llm_meta.conftest import agent_reply, meta_registry, workflow_reply
 
 from .conftest import ScriptedMetaLLM
@@ -174,7 +174,7 @@ class TestStructure:
         accepts, and the internals are named as off limits. Fails on the
         parent (4f04617): its instructions end with the length rule.
         """
-        from fsm_llm.agents.meta_builder import MetaBuilderAgent
+        from fsm_llm.meta.builder import MetaBuilderAgent
 
         collect = build_meta_collect_response_instructions()
         sentence = "Say 'build it' when you're ready."
@@ -524,7 +524,7 @@ def _go(a: str, b: str, key: str = "") -> dict[str, Any]:
 def _judged(
     reply: str, artifact_type: str = "fsm", targets_for: Any = None
 ) -> dict[str, Any]:
-    from fsm_llm.agents.meta_builder import MetaBuilderAgent
+    from fsm_llm.meta.builder import MetaBuilderAgent
 
     context = {
         K.BUILD_REPLY: {"kind": "final", "text": reply},
@@ -644,7 +644,7 @@ class TestJudgeRunsTheRealCheck:
                 )
             ],
         )
-        from fsm_llm.agents.meta_builder import MetaBuilderAgent
+        from fsm_llm.meta.builder import MetaBuilderAgent
 
         result = MetaBuilderAgent(llm_interface=llm).run("a bot with two states")
         assert result.is_valid is True
@@ -657,11 +657,11 @@ class TestJudgeRunsTheRealCheck:
 # The bounded repair loop of the driver (plan 276ef57a, step 3, D-016)
 # ---------------------------------------------------------------------------
 
-from fsm_llm.agents.definitions import MetaBuilderConfig
-from fsm_llm.agents.exceptions import BuilderError, MetaValidationError
-from fsm_llm.agents.meta_builder import MetaBuilderAgent, runs
-from fsm_llm.agents.meta_prompts import REPAIR_END, repair_message
 from fsm_llm.core.definitions import LLMResponseError
+from fsm_llm.meta.builder import MetaBuilderAgent, runs
+from fsm_llm.meta.definitions import MetaBuilderConfig
+from fsm_llm.meta.exceptions import BuilderError, MetaValidationError
+from fsm_llm.meta.prompts import REPAIR_END, repair_message
 
 
 def _clean() -> str:
@@ -977,7 +977,7 @@ class TestRepairLoop:
             [
                 sys.executable,
                 "-c",
-                "from fsm_llm.agents.definitions import MetaBuilderConfig as C;"
+                "from fsm_llm.meta.definitions import MetaBuilderConfig as C;"
                 "c = C(model='m'); print(c.max_repair_rounds, c.max_repair_seconds)",
             ],
             capture_output=True,

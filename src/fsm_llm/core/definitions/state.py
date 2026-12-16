@@ -20,8 +20,6 @@ from .kinds import (
     CallStateConfig,
     ContextScope,
     LLMStateConfig,
-    ParallelStateConfig,
-    SynthesizeConfig,
 )
 from .legacy import removed_state_field_problem
 from .limits import (
@@ -30,6 +28,7 @@ from .limits import (
     STATE_ORIGIN_MAX_LENGTH,
     STATE_TEXT_MAX_LENGTH,
 )
+from .parallel import ParallelStateConfig
 from .role import ROLE_ID_MAX_LENGTH
 from .transition import Transition
 from .wait import WaitStateConfig
@@ -169,29 +168,6 @@ class State(BaseModel):
         ),
     )
 
-    # DECISION plan-2026-11-10T194139-2cefeb61/D-002: one optional, additive
-    # field (v4.1 unchanged, no existing `fsm_id` moves). Core only LOADS it;
-    # an executor outside core gives it meaning. Do NOT make
-    # `FSMValidator.validate()` stricter than this loader (the never-stricter
-    # tests pin it; the flow gates live in `core/verify/flow.py`).
-    # [SUPERSEDED BY plan baa37f40 D-041 for the engine half: the old rule "do NOT
-    # add a push seam to the pipeline or `FSMManager` (a bare `converse` stays
-    # BLOCKED, by design)" is gone. A bare engine now refuses a definition that
-    # holds a synthesize state with `MissingExecutorError`, because the kind sets
-    # `requires_executor`; the executor is `fsm_llm.synthesis.SynthesizeExecutor`,
-    # given through `executors=`.]
-    # Plan 9013b0e3 D-004 (appended): "no existing `fsm_id` moves" holds for
-    # definitions that omit `version`; the default is now 4.2, so an explicit
-    # "version": "4.1" definition has a new `fsm_id`.
-    synthesize: SynthesizeConfig | None = Field(
-        default=None,
-        description=(
-            "Synthesize state: an executor pushes a procedure for the goal and "
-            "writes the outcome to result_key. Excludes llm and every "
-            "extraction field."
-        ),
-    )
-
     # Plan baa37f40 D-015 (roadmap E3.1): one optional, additive field, registered
     # at definition version 4.3 (the default moved with it; no `fsm_id` moves for a
     # definition that omits `version`). Core only LOADS it; the engine's call
@@ -205,7 +181,7 @@ class State(BaseModel):
         description=(
             "Call state: the engine runs one target (an executable id, or one "
             "chosen from a closed list by a context key) and writes the outcome to "
-            "result_key. Excludes llm, synthesize and every extraction field."
+            "result_key. Excludes llm and every extraction field."
         ),
     )
 
@@ -219,7 +195,7 @@ class State(BaseModel):
         description=(
             "Parallel state: the engine applies several tools at once (a fixed list of "
             "branches, or one per item of a context list) and writes one record to "
-            "result_key. Excludes llm, synthesize, call and every extraction field."
+            "result_key. Excludes llm, call and every extraction field."
         ),
     )
 
@@ -233,7 +209,7 @@ class State(BaseModel):
         description=(
             "Wait state: the run waits for a notice of the given name from outside; the "
             "notice is recorded under result_key and the declared returns are merged. "
-            "Excludes llm, synthesize, call, parallel and every extraction field."
+            "Excludes llm, call, parallel and every extraction field."
         ),
     )
 
@@ -365,6 +341,11 @@ class State(BaseModel):
         problem = removed_state_field_problem(data)
         if problem is not None:
             raise ValueError(problem)
+        if isinstance(data, dict) and data.get("synthesize") is not None:
+            raise ValueError(
+                "synthesize is a derived form, expanded into call states when the "
+                "FSM definition is loaded: build an FSMDefinition from the raw states"
+            )
         return data
 
     @model_validator(mode="after")
@@ -468,6 +449,6 @@ class State(BaseModel):
     @property
     def kind(self) -> str:
         """The state's kind name: ``conversation``, ``llm``,
-        ``synthesize``, ``call``, ``parallel`` or ``wait`` (see ``fsm_llm.core.state_kinds``). Derived from the config
+        ``call``, ``parallel`` or ``wait`` (see ``fsm_llm.core.state_kinds``). Derived from the config
         fields; not part of the definition, its dump or its ``fsm_id``."""
         return kind_of(self).name

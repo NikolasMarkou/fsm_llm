@@ -8,11 +8,11 @@ import pickle
 
 import pytest
 
-from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.exceptions import BuilderError
-from fsm_llm.agents.meta_builders import FSMArtifactBuilder
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.schema import SCHEMA_VERSION_DEFAULT
+from fsm_llm.meta.builders import FSMArtifactBuilder
+from fsm_llm.meta.constants import MetaDefaults
+from fsm_llm.meta.exceptions import BuilderError
 
 # ---- FSMArtifactBuilder Edge Cases -------------------------------------------
 
@@ -114,25 +114,25 @@ class TestExceptionAttributes:
         assert str(e) == "test error"
 
     def test_meta_validation_error_default_errors(self):
-        from fsm_llm.agents.exceptions import MetaValidationError
+        from fsm_llm.meta.exceptions import MetaValidationError
 
         e = MetaValidationError("validation failed")
         assert e.errors == []
 
     def test_output_error_path(self):
-        from fsm_llm.agents.exceptions import OutputError
+        from fsm_llm.meta.exceptions import OutputError
 
         e = OutputError("write failed", path="/tmp/test.json")
         assert e.path == "/tmp/test.json"
 
     def test_output_error_no_path(self):
-        from fsm_llm.agents.exceptions import OutputError
+        from fsm_llm.meta.exceptions import OutputError
 
         e = OutputError("write failed")
         assert e.path is None
 
     def test_exception_hierarchy(self):
-        from fsm_llm.agents.exceptions import (
+        from fsm_llm.meta.exceptions import (
             BuilderError,
             MetaBuilderError,
             MetaValidationError,
@@ -154,46 +154,46 @@ class TestMetaBuilderConfigValidators:
 
     def test_temperature_below_zero_rejected(self):
 
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
 
         with pytest.raises(Exception, match="temperature"):
             MetaBuilderConfig(temperature=-0.1)
 
     def test_temperature_above_two_rejected(self):
 
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
 
         with pytest.raises(Exception, match="temperature"):
             MetaBuilderConfig(temperature=2.1)
 
     def test_temperature_boundary_zero(self):
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
 
         config = MetaBuilderConfig(temperature=0.0)
         assert config.temperature == 0.0
 
     def test_temperature_boundary_two(self):
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
 
         config = MetaBuilderConfig(temperature=2.0)
         assert config.temperature == 2.0
 
     def test_max_tokens_zero_rejected(self):
 
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
 
         with pytest.raises(Exception, match="max_tokens"):
             MetaBuilderConfig(max_tokens=0)
 
     def test_max_tokens_negative_rejected(self):
 
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
 
         with pytest.raises(Exception, match="max_tokens"):
             MetaBuilderConfig(max_tokens=-1)
 
     def test_max_tokens_valid(self):
-        from fsm_llm.agents.definitions import MetaBuilderConfig
+        from fsm_llm.meta.definitions import MetaBuilderConfig
 
         config = MetaBuilderConfig(max_tokens=1)
         assert config.max_tokens == 1

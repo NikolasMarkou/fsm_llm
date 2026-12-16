@@ -43,7 +43,7 @@ Interface contract:
     secret-looking names pass, because the host's approval policy and handlers read them (core
     keeps both out of prompts).
   - ``REMOTE`` (a client of ``AgentServer``): also every internal-prefixed name.
-  - ``FRAME`` (a child GRAPH: the push of a ``call`` and of a ``synthesize`` state,
+  - ``FRAME`` (a child GRAPH: the push of a ``call`` state,
     and ``FsmInstance.arun``; not ``push_fsm`` and not the inputs of
     any tool): also an internal-prefixed name, a secret-looking NAME (the value is not
     read), a result key of ``definition`` (the callee) and the first dot segment of a dotted one,

@@ -1,13 +1,11 @@
 """A state kind that requires an executor, and the list form of ``executors=`` (plan baa37f40, steps 3 and 22).
 
-``KindSpec.requires_executor`` is data (default ``False``); since step 22 (D-041, which supersedes
-2cefeb61/D-002) the ``synthesize`` spec sets it, and since plan 9ee64bbc step 8 (D-027) the
-``wait`` spec too, whose executor is in the module table (step 9). A flagged kind with
+``KindSpec.requires_executor`` is data (default ``False``); since plan 9ee64bbc step 8 (D-027) the ``wait`` spec sets it, and its executor is in the module
+table (step 9). The rows run on the real ``wait`` spec over a module table without that entry. A flagged kind with
 no executor, in the per-instance map or the module table, is a named ``MissingExecutorError`` at the
 three sites a definition enters an ``API`` (construction, ``push_fsm``, the frame of ``fork``) and at
 the first Pass 1 of a bare ``FSMManager``. ``executors=`` also takes a list of executors, each
-carrying its ``kind``. The rows run on the real ``synthesize`` spec; the stand-in executor below is a
-conversation body that names the kind.
+carrying its ``kind``. The stand-in executor below is a conversation body that names the kind.
 """
 
 from __future__ import annotations
@@ -29,6 +27,7 @@ from fsm_llm.engine.kinds import registry as ex
 from fsm_llm.engine.turn.message_pipeline import MessagePipeline
 from fsm_llm.runtime import EventLog
 from tests.test_fsm_llm.support import executor_table_copy as copy_of_table
+from tests.test_fsm_llm.support import executor_table_without
 from tests.test_fsm_llm.test_event_log_forks import _api as _log_api
 from tests.test_fsm_llm.test_executor_map import (
     _build_api,
@@ -36,15 +35,63 @@ from tests.test_fsm_llm.test_executor_map import (
     _build_pipeline,
     _llm,
 )
-from tests.test_fsm_llm.test_synthesize_field import _parent
 
-_SYNTHESIZE = "synthesize"
+_WAIT = "wait"
+
+
+def _parent() -> dict[str, Any]:
+    """start -> solve (a wait state) -> done on a notice, apology on a failure."""
+
+    def end(state_id: str) -> dict[str, Any]:
+        return {"id": state_id, "description": state_id, "purpose": "p"}
+
+    def edge(target: str, statuses: list[str]) -> dict[str, Any]:
+        return {
+            "target_state": target,
+            "description": target,
+            "conditions": [
+                {
+                    "description": "the outcome",
+                    "requires_context_keys": ["wait_result"],
+                    "logic": {"in": [{"var": "wait_result.status"}, statuses]},
+                }
+            ],
+        }
+
+    return {
+        "name": "Host",
+        "description": "d",
+        "initial_state": "start",
+        "states": {
+            "start": {
+                **end("start"),
+                "response_instructions": "hi",
+                "transitions": [{"target_state": "solve", "description": "go"}],
+            },
+            "solve": {
+                **end("solve"),
+                "wait": {"notice": "go_on", "on_failure": "apology"},
+                "transitions": [
+                    edge("done", ["ok"]),
+                    edge("apology", ["failed", "aborted"]),
+                ],
+            },
+            "done": end("done"),
+            "apology": end("apology"),
+        },
+    }
+
+
+@pytest.fixture(autouse=True)
+def _no_wait_executor(monkeypatch):
+    """The module table without its wait entry: the flag then has something to refuse."""
+    monkeypatch.setattr(ex, "_EXECUTORS", executor_table_without(_WAIT))
 
 
 class _Synth(ex.ConversationExecutor):
-    """A stand-in executor of the synthesize kind: the conversation body, a kind of its own."""
+    """A stand-in executor of the wait kind: the conversation body, a kind of its own."""
 
-    kind = _SYNTHESIZE
+    kind = _WAIT
 
     def __init__(self) -> None:
         self.extract_calls = 0
@@ -82,15 +129,10 @@ def _plain_api() -> API:
 
 
 class TestTheFlag:
-    def test_the_synthesize_and_wait_kinds_require_an_executor(self):
-        """Rewritten by plan 9ee64bbc (D-027): the ``wait`` form sets the flag, so an engine with
-        no executor of it refuses the definition instead of running the state as conversation."""
-        assert [s.name for s in sk.KINDS if s.requires_executor] == [
-            _SYNTHESIZE,
-            "wait",
-        ]
-        # the engine's own executor serves it
-        assert "wait" in dict(ex._EXECUTORS.items())
+    def test_the_wait_kind_alone_requires_an_executor(self):
+        """Plan 9ee64bbc (D-027): the ``wait`` form sets the flag, so an engine with no executor
+        of it refuses the definition instead of running the state as conversation."""
+        assert [s.name for s in sk.KINDS if s.requires_executor] == [_WAIT]
 
     def test_the_default_is_false_and_the_field_is_a_bool(self):
         assert sk.KindSpec(name="x").requires_executor is False
@@ -102,13 +144,13 @@ class TestTheFlag:
         with pytest.raises(FrozenInstanceError):
             sk.CONVERSATION.requires_executor = True  # type: ignore[misc]
 
-    def test_a_synthesize_definition_still_loads_and_validates_with_no_executor(self):
+    def test_a_definition_still_loads_and_validates_with_no_executor(self):
         """D-002 half that stands (D-041): core only loads the field, the validator is never
         stricter than the loader; only an engine that would RUN the state refuses."""
         from fsm_llm.core.verify import FSMValidator
 
         raw = _parent()
-        assert FSMDefinition(**raw).states["solve"].synthesize is not None
+        assert FSMDefinition(**raw).states["solve"].wait is not None
         assert FSMValidator(raw).validate().is_valid
 
 
@@ -130,9 +172,9 @@ class TestTheNamedError:
         with pytest.raises(MissingExecutorError) as raised:
             _bare_api()
         text = str(raised.value)
-        assert "'solve'" in text and "'synthesize'" in text
+        assert "'solve'" in text and "'wait'" in text
         assert "executors=" in text and "register_executor" in text
-        assert (raised.value.state_id, raised.value.kind) == ("solve", _SYNTHESIZE)
+        assert (raised.value.state_id, raised.value.kind) == ("solve", _WAIT)
 
 
 class TestExecutorFor:
@@ -149,47 +191,19 @@ class TestExecutorFor:
     def test_the_per_instance_map_satisfies_it(self):
         mine = _Synth()
         state = _definition().states["solve"]
-        assert ex.executor_for(state, {_SYNTHESIZE: mine}) is mine
+        assert ex.executor_for(state, {_WAIT: mine}) is mine
 
     def test_the_module_table_satisfies_it(self, monkeypatch):
         monkeypatch.setattr(ex, "_EXECUTORS", copy_of_table())
         mine = _Synth()
-        ex.register_executor(_SYNTHESIZE, mine)
+        ex.register_executor(_WAIT, mine)
         assert ex.executor_for(_definition().states["solve"]) is mine
 
     def test_an_unflagged_kind_keeps_the_conversation_fallback(self, monkeypatch):
         marker = sk.KindSpec(name="marker", config_field="marker")
         monkeypatch.setattr(sk, "KINDS", (*sk.KINDS, marker))
-        state = SimpleNamespace(llm=None, synthesize=None, marker={"x": 1})
+        state = SimpleNamespace(llm=None, marker={"x": 1})
         assert type(ex.executor_for(state)) is ex.ConversationExecutor
-
-
-class TestTheModuleTableHoldsNoSynthesizeExecutor:
-    """D-041 (2): the synthesize executor lives in a subpackage an engine layer may not import,
-    and a table entry would bind every ``API`` of the process to one synthesizer: a host passes
-    it through ``executors=``."""
-
-    def test_the_table_names_no_synthesize_entry(self):
-        assert "synthesize" not in dict(ex._EXECUTORS.items())
-
-    def test_importing_the_synthesis_package_registers_nothing(self):
-        import importlib
-
-        before = dict(ex._EXECUTORS.items())
-        importlib.import_module("fsm_llm.synthesis")
-        assert dict(ex._EXECUTORS.items()) == before
-        with pytest.raises(MissingExecutorError):
-            ex.executor_for(_definition().states["solve"])
-
-    def test_the_real_executor_satisfies_the_check_through_the_map_or_the_list(self):
-        from fsm_llm.synthesis import FSMSynthesizer, SynthesizeExecutor
-        from fsm_llm.testing import ScriptedLLM
-
-        executor = SynthesizeExecutor(FSMSynthesizer(ScriptedLLM([])))
-        for given in ({_SYNTHESIZE: executor}, [executor]):
-            api = _bare_api(executors=given)
-            conversation_id, _ = api.start_conversation()
-            assert api.get_current_state(conversation_id) == "start"
 
 
 class TestTheSitesThatRefuse:
@@ -203,7 +217,7 @@ class TestTheSitesThatRefuse:
 
     def test_an_api_with_the_executor_builds_and_runs(self):
         mine = _Synth()
-        api = _bare_api(executors={_SYNTHESIZE: mine})
+        api = _bare_api(executors={_WAIT: mine})
         conversation_id, _ = api.start_conversation()
         api.converse("go", conversation_id)
         api.converse("more", conversation_id)
@@ -224,7 +238,7 @@ class TestTheSitesThatRefuse:
         api = API.from_definition(
             FSMDefinition(**_parent()),
             llm_interface=_llm(),
-            executors={_SYNTHESIZE: _Synth()},
+            executors={_WAIT: _Synth()},
         )
         conversation_id, _ = api.start_conversation()
         api.push_fsm(conversation_id, _parent())
@@ -241,7 +255,7 @@ class TestTheSitesThatRefuse:
         bare = _log_api(log)
         with pytest.raises(MissingExecutorError) as raised:
             bare.fork(conversation_id, at_turn=2)
-        assert raised.value.kind == _SYNTHESIZE
+        assert raised.value.kind == _WAIT
         # the control: the same fork on an API that holds it
         armed = _log_api(log, executors=[_Synth()])
         new_id, state = armed.fork(conversation_id, at_turn=2)
@@ -293,7 +307,7 @@ class TestTheListForm:
 
     def test_a_list_run_equals_a_mapping_run(self):
         results = []
-        for form in (lambda e: {_SYNTHESIZE: e}, lambda e: [e]):
+        for form in (lambda e: {_WAIT: e}, lambda e: [e]):
             mine = _Synth()
             api = _bare_api(executors=form(mine))
             conversation_id, _ = api.start_conversation()
@@ -373,4 +387,4 @@ class TestTheListForm:
             MagicMock(),
             executors=[mine],
         )
-        assert dict(pipeline._executors) == {_SYNTHESIZE: mine}
+        assert dict(pipeline._executors) == {_WAIT: mine}

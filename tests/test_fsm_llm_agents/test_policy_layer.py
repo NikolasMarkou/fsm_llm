@@ -118,11 +118,6 @@ class TestTheAgentsFacadeReexports:
             raise policy.ApprovalDeniedError("x")
         assert policy.ApprovalDeniedError("y").action_description == "y"
 
-    def test_the_synthesizer_reads_the_same_manager(self) -> None:
-        from fsm_llm.synthesis import synthesizer
-
-        assert synthesizer.HumanInTheLoop is policy.HumanInTheLoop
-
 
 class TestOldPathsAreGone:
     """No shim: a moved name is not DEFINED at its old module."""
@@ -158,7 +153,7 @@ class TestTheLayerIsBelowTheAgents:
         "import sys\n"
         "import fsm_llm.policy\n"
         "import fsm_llm.policy.hitl, fsm_llm.policy.approval, fsm_llm.policy.constants\n"
-        "above = ('agents', 'reasoning', 'workflows', 'monitor', 'eval', 'synthesis',\n"
+        "above = ('agents', 'meta', 'reasoning', 'workflows', 'monitor', 'eval', 'synthesis',\n"
         "         'okf', 'skills', 'testing', 'runner')\n"
         "bad = sorted(m for m in sys.modules\n"
         "             if any(m == f'fsm_llm.{a}' or m.startswith(f'fsm_llm.{a}.') for a in above))\n"

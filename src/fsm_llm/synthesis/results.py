@@ -1,7 +1,7 @@
 """The ``synthesis_result`` dict as a core ``RunResult``.
 
-``SynthesizeExecutor`` writes ``{status, procedure_id, version, reason}`` to the result
-key of a ``synthesize`` state. That dict is the wire contract (edges read it) and is never
+A ``synthesize`` state ends with ``{status, procedure_id, version, reason}`` in its result
+key. That dict is the wire contract (edges read it) and is never
 replaced; ``synthesis_run_result`` only reads it.
 
 Interface contract: ``synthesis_run_result(result)`` takes the dict (any ``Mapping``) and

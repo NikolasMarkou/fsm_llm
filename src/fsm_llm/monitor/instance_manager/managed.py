@@ -66,9 +66,8 @@ class ManagedFSM(_ManagedBase):
         self.conversation_ids: list[str] = []
         self.ended_conversation_ids: set[str] = set()
         self.ending_conversation_ids: set[str] = set()  # claimed by an end in flight
-        self.synthesize_keys: dict[
-            str, str
-        ] = {}  # synthesize state id -> its result key
+        # the SynthesisRegistry of a launch with synthesize states, else None
+        self.synthesis: Any = None
         # state id -> the NAME of the role it wears (read from the launched definition)
         self.state_roles: dict[str, str] = {}
         # the catalog the instance was launched with (None when none was attached): its role

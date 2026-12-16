@@ -1,7 +1,7 @@
 """Every public run-result type yields the one ``RunResult`` envelope (roadmap 0.16).
 
 Plan ace7a8c8 step 11, decision D-047. A new public run type adds a row to
-``ENVELOPE_ROWS``; ``CompileResult`` and the other
+``ENVELOPE_ROWS``; the other
 ``*Result`` types are step or phase records, not runs, and are not listed.
 """
 
@@ -11,17 +11,10 @@ import copy
 
 import pytest
 
-from fsm_llm.agents.definitions import MetaBuilderResult
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.results import Identity, RunResult
+from fsm_llm.meta.definitions import MetaBuilderResult
 from fsm_llm.synthesis import synthesis_run_result
-from fsm_llm.synthesis.constants import (
-    REASONS,
-    STATUS_ABORTED,
-    STATUS_FAILED,
-    STATUS_OK,
-    STATUS_RUNNING,
-)
 
 DIGEST = "a" * 64
 
@@ -63,16 +56,16 @@ class TestSynthesisProjection:
 
     def test_every_status_string(self, subtests):
         for wire, status in [
-            (STATUS_OK, Status.OK),
-            (STATUS_FAILED, Status.FAILED),
-            (STATUS_ABORTED, Status.ABORTED),
-            (STATUS_RUNNING, Status.RUNNING),
+            ("ok", Status.OK),
+            ("failed", Status.FAILED),
+            ("aborted", Status.ABORTED),
+            ("running", Status.RUNNING),
         ]:
             with subtests.test(wire=wire, status=status):
                 assert synthesis_run_result(self._dict(wire)).status is status
 
     def test_every_reason_code(self, subtests):
-        for code in REASONS:
+        for code in [reason.value for reason in Reason]:
             with subtests.test(code=code):
                 result = synthesis_run_result(self._dict("failed", code))
                 assert result.reason is Reason(code)

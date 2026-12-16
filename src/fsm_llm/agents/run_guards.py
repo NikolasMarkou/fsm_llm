@@ -59,6 +59,8 @@ class RunEndingErrorHolder:
         - ``capture(exc)``: True when ``exc`` is one of ``RUN_ENDING_ERRORS`` (the first one is
           kept, later ones only logged), False otherwise, so the caller records any other exception
           as an ordinary failure.
+        - ``capture_stop_of(result)``: the same for a sub-run that returned its stop as a value: the one
+          rule of a worker and of a subtask.
         - ``is_set``: True once an error is held; stop starting new work.
         - ``error``: the held error, ``None`` when empty.
     """
@@ -69,6 +71,12 @@ class RunEndingErrorHolder:
     @property
     def is_set(self) -> bool:
         return self.error is not None
+
+    def capture_stop_of(self, result: Any) -> bool:
+        """``capture`` of the run-ending error a sub-run returned as its value (``ending_error_of``):
+        False for any other result, and for what is no ``RunResult``."""
+        stop = ending_error_of(result) if isinstance(result, RunResult) else None
+        return stop is not None and self.capture(stop)
 
     def capture(self, exc: BaseException) -> bool:
         if not isinstance(exc, RUN_ENDING_ERRORS):

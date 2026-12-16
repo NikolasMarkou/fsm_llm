@@ -333,6 +333,11 @@ class TestIdentity:
 # gained a `template` header (its states carry `origin`). No other instance identity moved.
 # Envelope 2.0 moved every TEMPLATE identity again (the dumped document has no `kind`).
 _BUILTIN_DIGESTS = {
+    # plan b437dce8 step 16: the swarm is a graph template (new identities)
+    "swarm": (
+        "e833c0faadbd623275b350240ac5b5acbfc270d64beb3bb7ff063c6826137962",
+        "1cb93e675204be985c52c157ecfea7cf09b2f59977444558d797d88e72d37777",
+    ),
     # plan e2f26d0e step 7: a graph template (new identities)
     "adapt": (
         "fa847d3b13d531a42336b880bbd77a98cfd44d0e48a260e62cd26563c2329d8f",
@@ -407,8 +412,8 @@ _BUILTIN_DIGESTS = {
         "61247a2939a470ab7cc0d2eac4889fd1724f86bbd1a985701ea0697749a4309e",
     ),
     "rewoo": (
-        "27befe74864d858584839d10fa7a74f461173eab066b137529f0822aadfbbb25",
-        "a171c37ca306ddf2a844c2d64c03f1daf114b02421e85ccd7a027957c0164c6c",
+        "c5c514669f88d78bc805806311390f141c76d6736af62db967495fb868a1daa9",
+        "9acf77ad7985ee8a5326a5b18c9da26316ba40ae2b0d77c0b6e0264cd676368a",
     ),
     "summarize": (
         "3d4c422f97f0b7bc12fb8abb0e57f3191f29e2b20600150a0345251c70e3f883",
@@ -465,6 +470,7 @@ class TestNoTemplateKeepsEveryDigest:
             "self_consistency",
             "parallel_react",
             "native_fc",
+            "swarm",
         }
 
 

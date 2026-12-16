@@ -10,8 +10,8 @@ Interface contract:
 - ``CodeBackedExecutable(*, id, kind, impl, contract, requires=None, capabilities=(),
   optional_inputs=(), optional_callables=(), version="1")``: ``impl`` is the dotted name of the
   code (a claim of the code revision, never of behaviour); ``lifecycle`` is always ``builtin``.
-  ``template_identity`` is ``canonical_digest({kind, id, version, impl, contract, fsm_llm version,
-  requires})``: it never depends on a caller's task. ``requires.callables`` names the host objects
+  ``template_identity`` is ``canonical_digest({kind, id, version, impl, contract, fsm_llm:
+  IDENTITY_FORMAT, requires})``: it never depends on a caller's task or the package version. ``requires.callables`` names the host objects
   a run REQUIRES, ``optional_callables`` those it reads when present, both looked up in
   ``RunContext.callables``; ``optional_inputs`` are input keys a caller may give beside the
   declared ones.
@@ -38,7 +38,6 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from fsm_llm.__version__ import __version__ as _FSM_LLM_VERSION
 from fsm_llm.aio import run_sync
 from fsm_llm.core.codes import Lifecycle, Reason, Status
 from fsm_llm.core.definitions.executable import (
@@ -48,6 +47,7 @@ from fsm_llm.core.definitions.executable import (
     Requires,
 )
 from fsm_llm.core.definitions.executable_instance import (
+    IDENTITY_FORMAT,
     canonical_digest,
     render_inputs,
 )
@@ -109,7 +109,7 @@ class CodeBackedExecutable(ABC):
                 "version": version,
                 "impl": impl,
                 "contract": contract.model_dump(mode="json"),
-                "fsm_llm": _FSM_LLM_VERSION,
+                "fsm_llm": IDENTITY_FORMAT,
                 "requires": self.requires.model_dump(mode="json"),
             }
         )

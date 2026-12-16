@@ -11,7 +11,8 @@ Interface contract:
 
 - ``RunContext(llm_interface=None, llm_factory=None, event_log=None, max_steps=None,
   max_seconds=None, cancel=<a fresh CancelToken>, callables=None, parent=None,
-  registry=None, budget=None, instructions=None, tools=None, api_settings=None)``, all keyword or
+  registry=None, budget=None, instructions=None, tools=None, api_settings=None, depth=0,
+  memory=None, runner=None)``, all keyword or
   positional in that order, frozen, compared by identity. ``llm_interface`` and ``llm_factory`` (a zero-argument
   callable returning an ``LLMInterface``) are refused together. ``event_log`` is what
   ``API(event_log=)`` takes (an ``EventLog`` or a path). ``max_steps`` and ``max_seconds`` are
@@ -32,8 +33,17 @@ Interface contract:
   plan f2de25c6 D-020); any other key, above all the five that ``API`` must never take
   from a context (``tools``, ``approver``, ``llm_interface``, ``event_log``, ``targets``), is a
   ``ValueError`` naming it, and a value that is not a mapping a ``TypeError``. ``derive`` and
-  ``dataclasses.replace`` carry it. A context holds no approver and no approval grant. A
-  violation raises ``ValueError`` or ``TypeError`` at construction.
+  ``dataclasses.replace`` carry it. ``depth`` is how many ``derive`` steps lie between this
+  context and the root one (an ``int`` of at least 0, never a ``bool``; ``derive`` adds one; a
+  cap on it is the caller's to enforce, the context only carries the count). ``memory`` is a
+  ``WorkingMemory`` or ``None``, shared BY REFERENCE through ``derive`` (the memory of a whole
+  tree of runs). ``runner`` is the host object that runs the children of this run, or ``None``,
+  shared by reference through ``derive`` and never checked: the duck type is the ``Runner`` of
+  ``fsm_llm.engine.executables.runner`` (this module must not import it). A ``Runner`` sets it to
+  itself on the context it runs every run under; ``settle`` reads it (through the API's cancel view
+  of the context) to start a ``call`` state's spawned child with ``await runner.aspawn(...)``
+  (``engine/api/spawn_run.py``), and a run whose context holds none refuses a spawn. A context holds no
+  approver and no approval grant. A violation raises ``ValueError`` or ``TypeError`` at construction.
 - ``resolve_llm()`` returns the interface, or calls the factory ONCE and returns its result
   (one call per run, nothing cached), or returns ``None`` (the run then resolves a model the
   way ``API`` does, from ``LLM_MODEL``).
@@ -47,12 +57,15 @@ Interface contract:
   made the token sets it). A value that is not a ``CancelToken`` raises ``TypeError``. Given
   ``instructions`` are appended to the parent's. ``max_steps`` and ``max_seconds`` are per run: a
   child's steps are not subtracted from the parent's. ``budget`` is shared by reference (one
-  ledger for a whole tree of runs).
-- ``RunBudget(max_steps=None, max_seconds=None)``: ONE ledger shared by every runner of a
-  context. ``charge()`` counts one step or raises ``RunBudgetExceededError`` (the next after
+  ledger for a whole tree of runs); so are ``memory`` and ``runner``; ``depth`` is the parent's
+  plus one.
+- ``RunBudget(max_steps=None, max_seconds=None, max_runs=None)``: ONE ledger shared by every
+  runner of a context. ``charge()`` counts one step or raises ``RunBudgetExceededError`` (the next after
   ``max_steps``, or once ``max_seconds`` passed since the FIRST charge, never since
   construction), ``spent()`` names the budget that forbids the next charge or ``None``,
-  ``steps_taken`` counts. The unit is the loop step of the runner that charges it. A leaf lock guards the
+  ``steps_taken`` counts. ``charge_run()`` counts one child run started (an ``int`` ``max_runs``
+  of at least 1, or ``None`` for no limit) or raises the ledger's refusal with ``budget="runs"``;
+  ``runs_started`` counts; ``spent()`` never names ``"runs"`` (it forbids no step). The unit is the loop step of the runner that charges it. A leaf lock guards the
   arithmetic only; it is not the engine's ``TurnBudget``.
 - ``step_hook()`` returns a fresh ``before_step`` callable for ONE run: it raises
   ``RunCancelledError`` when the token is set, BEFORE it charges the ledger, and charges once per
@@ -60,13 +73,14 @@ Interface contract:
   ``budget_spent()`` is ``budget.spent()`` or ``None`` (a fact before a run);
   ``stopped_by_ledger(error)`` is the ``LedgerRefusal`` of THIS ledger that is the error or a
   cause of it, else ``None`` (the one test of a ledger stop: a run's own limit never reads as
-  one); ``ledger_detail(error=None)`` is ``{"shared_budget": "steps" | "seconds"}`` for such a
+  one); ``ledger_detail(error=None)`` is ``{"shared_budget": "steps" | "seconds" | "runs"}`` for such a
   stop (no error: when the ledger is spent now), else ``{}``, never by error text.
   ``adopt_into(kwargs)`` fills ``llm_interface`` and ``event_log`` of an API-keyword dict from
   the context where the caller set none (the agent and the reasoning engine adopt a context
   through it; an explicit keyword wins).
-- ``CancelToken``: one thread-safe, set-once request. ``cancel()``, ``cancelled``,
-  ``raise_if_cancelled()`` (raises ``RunCancelledError``, an ``FSMError``). A token is checked
+- ``CancelToken(parent=None)``: one thread-safe, set-once request. ``cancel()``, ``cancelled``,
+  ``raise_if_cancelled()`` (raises ``RunCancelledError``, an ``FSMError``). With a ``parent`` it
+  reads cancelled when it or any ancestor is set; ``cancel()`` on a child never sets the parent. A token is checked
   BETWEEN steps (``step_hook`` is what every runner above runs before each step); it never
   interrupts a model call, a human approval wait or a step that never yields (a reply in flight
   is seen at the next check), and it is not an ``asyncio`` cancel: a cancelled task still raises
@@ -93,6 +107,7 @@ from fsm_llm.core.transition_evaluator import TransitionEvaluatorConfig
 from fsm_llm.engine.fsm.budget import EndedFrameOffer, TurnBudget, check_turn_limits
 from fsm_llm.engine.kinds.primitives import check_tools
 from fsm_llm.llm.interface import LLMInterface
+from fsm_llm.memory import WorkingMemory
 
 if TYPE_CHECKING:
     from fsm_llm.engine.kinds.primitives import ToolSource
@@ -115,10 +130,20 @@ class RunCancelledError(FSMError):
 
 
 class CancelToken:
-    """A thread-safe, set-once cancel request, checked between the steps of a run."""
+    """A thread-safe, set-once cancel request, checked between the steps of a run.
 
-    def __init__(self) -> None:
+    ``CancelToken(parent=None)``: with a ``parent`` the token reads cancelled when it or any
+    ancestor is set; ``cancel()`` on a child never sets the parent. The parent is fixed at
+    construction and must already exist, so a cycle cannot be built (``TypeError`` for a
+    ``parent`` that is not a ``CancelToken``)."""
+
+    def __init__(self, parent: CancelToken | None = None) -> None:
+        if parent is not None and not isinstance(parent, CancelToken):
+            raise TypeError(
+                f"parent must be a CancelToken or None, got {type(parent).__name__}"
+            )
         self._event = threading.Event()
+        self._parent = parent
 
     def cancel(self) -> None:
         """Request the cancel. Idempotent; a set token is never cleared."""
@@ -126,12 +151,17 @@ class CancelToken:
 
     @property
     def cancelled(self) -> bool:
-        """True once ``cancel`` was called."""
-        return self._event.is_set()
+        """True once ``cancel`` was called on this token or on an ancestor."""
+        token: CancelToken | None = self
+        while token is not None:
+            if token._event.is_set():
+                return True
+            token = token._parent
+        return False
 
     def raise_if_cancelled(self) -> None:
         """Raise ``RunCancelledError`` when the token is set; return ``None`` otherwise."""
-        if self._event.is_set():
+        if self.cancelled:
             raise RunCancelledError()
 
     def __repr__(self) -> str:
@@ -153,16 +183,30 @@ class LedgerRefusal(RunBudgetExceededError):
 
 
 class RunBudget:
-    """The ledger of the steps and seconds of every run under one context (see above)."""
+    """The ledger of the steps, seconds and child runs of every run under one context (see above)."""
 
     def __init__(
-        self, max_steps: int | None = None, max_seconds: float | None = None
+        self,
+        max_steps: int | None = None,
+        max_seconds: float | None = None,
+        max_runs: int | None = None,
     ) -> None:
         check_turn_limits(max_steps, max_seconds)
+        if max_runs is not None and (
+            isinstance(max_runs, bool) or not isinstance(max_runs, int) or max_runs < 1
+        ):
+            raise ValueError(f"max_runs must be an integer >= 1, got {max_runs!r}")
         self.max_steps = max_steps
         self.max_seconds = max_seconds
+        self.max_runs = max_runs
         self._lock = threading.Lock()
         self._record: TurnBudget | None = None
+        self._runs = 0
+
+    @property
+    def runs_started(self) -> int:
+        with self._lock:
+            return self._runs
 
     @property
     def steps_taken(self) -> int:
@@ -186,6 +230,18 @@ class RunBudget:
                 error.ledger = self
                 raise error from None
 
+    def charge_run(self) -> None:
+        """Count one child run started, or raise ``LedgerRefusal`` (``budget="runs"``) when
+        ``max_runs`` runs were already counted (the count is unchanged). It never reads the
+        steps or the clock: only the next ``charge`` does."""
+        with self._lock:
+            if self.max_runs is not None and self._runs >= self.max_runs:
+                steps = self._record.steps_taken if self._record else 0
+                error = LedgerRefusal("runs", self.max_runs, steps)
+                error.ledger = self
+                raise error
+            self._runs += 1
+
 
 @dataclass(frozen=True, eq=False)
 class RunContext:
@@ -204,6 +260,9 @@ class RunContext:
     instructions: str | None = None
     tools: ToolSource | None = None
     api_settings: Mapping[str, Any] | None = None
+    depth: int = 0
+    memory: WorkingMemory | None = None
+    runner: Any = None
 
     def __post_init__(self) -> None:
         if self.llm_interface is not None and self.llm_factory is not None:
@@ -240,6 +299,16 @@ class RunContext:
         _check_instructions(self.instructions)
         check_tools(self.tools)
         check_turn_limits(self.max_steps, self.max_seconds)
+        if (
+            isinstance(self.depth, bool)
+            or not isinstance(self.depth, int)
+            or self.depth < 0
+        ):
+            raise ValueError(f"depth must be an int of at least 0, got {self.depth!r}")
+        if self.memory is not None and not isinstance(self.memory, WorkingMemory):
+            raise TypeError(
+                f"memory must be a WorkingMemory, got {type(self.memory).__name__}"
+            )
         if self.api_settings is not None:
             # a frozen dataclass: the one write is the frozen copy of the checked mapping
             object.__setattr__(
@@ -331,7 +400,8 @@ class RunContext:
         Raises ``ValueError`` for a blank ``parent``, an invalid limit, or a limit above the
         parent's own, ``TypeError`` for a ``cancel`` that is not a ``CancelToken`` or an
         ``instructions`` that is not a ``str``. ``None`` keeps the parent's limit, its token and
-        its instructions; a given ``instructions`` is appended to the parent's.
+        its instructions; a given ``instructions`` is appended to the parent's. ``depth`` is the
+        parent's plus one; ``memory`` and ``runner`` are shared by reference.
         """
         if parent is None:
             raise ValueError("parent must name the run that is asking, not None")
@@ -353,6 +423,7 @@ class RunContext:
             max_seconds=self.max_seconds if max_seconds is None else max_seconds,
             cancel=self.cancel if cancel is None else cancel,
             instructions=_appended(self.instructions, instructions),
+            depth=self.depth + 1,
         )
 
 

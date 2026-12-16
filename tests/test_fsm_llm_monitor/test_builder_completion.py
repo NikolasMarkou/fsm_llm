@@ -21,8 +21,8 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-import fsm_llm.agents.meta_builder as meta_builder
-from fsm_llm.agents import ArtifactType, MetaBuilderResult
+import fsm_llm.meta.builder as meta_builder
+from fsm_llm.meta import ArtifactType, MetaBuilderResult
 from fsm_llm.monitor.server import app, configure, routes_builder
 from fsm_llm.monitor.server.support import LLM_TIMEOUT_DETAIL, timeout_detail
 from tests.test_fsm_llm_monitor.support import _manager

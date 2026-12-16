@@ -1,6 +1,6 @@
 # Quick Start Tutorial
 
-> Covers FSM-LLM v0.15.0
+> Covers FSM-LLM v0.16.0
 
 Welcome to FSM-LLM! This tutorial will have you building stateful conversations with LLMs in minutes.
 
@@ -20,7 +20,7 @@ pip install "llm-fsm[monitor]"      # Real-time monitoring dashboard (fastapi, u
 pip install "llm-fsm[all]"          # Every optional dependency
 ```
 
-The distribution is `llm-fsm`; the import package is `fsm_llm`. `fsm-llm` on PyPI is a different, unrelated project: if you installed it by mistake, run `pip uninstall fsm-llm` first. The reasoning, workflows, agents, eval and synthesis extras add no packages (that code ships in every install); extras only add third-party dependencies.
+The distribution is `llm-fsm`; the import package is `fsm_llm`. `fsm-llm` on PyPI is a different, unrelated project: if you installed it by mistake, run `pip uninstall fsm-llm` first. The reasoning, workflows, agents, meta, eval and synthesis extras add no packages (that code ships in every install); extras only add third-party dependencies.
 
 Classification is built into the core package -- no extra install needed.
 

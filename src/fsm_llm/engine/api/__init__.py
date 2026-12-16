@@ -17,7 +17,8 @@ Modules:
 - ``sessions.py``: ``SessionsMixin``, ``save_session``, ``load_session``, ``restore_session``.
 - ``ledger.py``: ``release_dropped_frames``, the one cleanup of "these frames are gone", and
   the count of pushes in flight per definition id.
-- ``calls.py``: ``settle`` (the call record applied after the turn), with ``pop_outcome.py``
+- ``calls.py``: ``settle`` (the call record applied after the turn), with ``call_push.py`` (its push side),
+  ``pop_outcome.py``
   (the outcome of a popped call frame), ``primitive_run.py`` (a tool applied in place) and
   ``primitive_approval.py`` (its approval gate).
 - ``forks.py``, ``events.py``, ``budget.py``, ``registration.py``: ``fork`` and ``resume``, the

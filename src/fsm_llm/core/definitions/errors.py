@@ -39,13 +39,17 @@ class RunBudgetExceededError(FSMError):
     ``API.get_current_state`` / ``API.get_data``.
 
     Attributes:
-        budget: ``"steps"`` (``max_steps``) or ``"seconds"`` (``max_seconds``).
+        budget: ``"steps"`` (``max_steps``), ``"seconds"`` (``max_seconds``) or, for the
+            ledger of a ``RunContext`` only, ``"runs"`` (``max_runs``).
         limit: the value of the budget that was spent.
         steps_done: steps the run completed before it stopped.
     """
 
     def __init__(
-        self, budget: Literal["steps", "seconds"], limit: float, steps_done: int
+        self,
+        budget: Literal["steps", "seconds", "runs"],
+        limit: float,
+        steps_done: int,
     ):
         super().__init__(
             f"Run stopped before the conversation ended: {budget} budget of "

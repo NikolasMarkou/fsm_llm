@@ -1,7 +1,10 @@
-"""Configuration models of the state kinds: context scope, llm, synthesize, call and parallel states."""
+"""Configuration models of the state kinds and of the synthesize form: context scope, llm and call states.
+
+The ``parallel`` models are in ``parallel.py`` (they extend ``CallApplication`` of this module)."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Annotated, Any
 
@@ -24,22 +27,23 @@ from fsm_llm.constants import (
     has_internal_prefix,
     is_forbidden_context_entry,
 )
+from fsm_llm.core.codes import Purpose
 
+from .call_eval import CallEval, eval_problem
 from .extraction import checked_key_names
 from .limits import (
     ARRIVAL_MAX_KEYS,
     ASCII_IDENTIFIER_PATTERN,
     DEFAULT_CALL_RESULT_KEY,
-    DEFAULT_PARALLEL_CONCURRENCY,
-    DEFAULT_PARALLEL_RESULT_KEY,
     DEFAULT_SYNTHESIS_RESULT_KEY,
     EXECUTABLE_ID_MAX_LENGTH,
     EXECUTABLE_ID_PATTERN,
-    PARALLEL_ITEM_NAME,
-    PARALLEL_MAX_BRANCHES,
-    PARALLEL_MAX_CONCURRENCY,
+    SPAWN_INBOX_PAYLOAD_MAX_CHARS,
+    SPAWN_INBOX_PAYLOAD_MAX_DEPTH,
+    SPAWN_MAX_INBOX,
     SYNTHESIZE_GOAL_MAX_LENGTH,
     SYNTHESIZE_KEY_MAX_LENGTH,
+    WAIT_NOTICE_MAX_LENGTH,
 )
 from .transition import (
     check_logic_operators,
@@ -178,6 +182,13 @@ class LLMStateConfig(BaseModel):
         tool-calling turn refuses).
       - ``result_key``: public context key of the result (not internal, not
         reserved); the pipeline treats it as handler-only for extraction.
+      - ``plain`` (5.0): the third turn kind, a plain-text turn with no ``tools`` and no
+        ``response_format_key`` (exactly one of the three kinds); the request then holds the
+        transcript and nothing else.
+      - ``max_tokens`` (5.0): the per-call completion token limit (``None`` keeps the
+        interface's own).
+      - ``purpose`` (5.0): the ``Purpose`` label the event log writes for the call (a label
+        only, it never reaches a request).
 
     Frozen; unknown fields are refused.
     """
@@ -210,11 +221,26 @@ class LLMStateConfig(BaseModel):
         min_length=1,
         description="Public context key the result {kind, text, calls} is written to",
     )
+    plain: bool = Field(
+        default=False,
+        description="A plain-text turn: no tools and no response format",
+    )
+    max_tokens: int | None = Field(
+        default=None, ge=1, description="Per-call completion token limit"
+    )
+    purpose: Purpose | None = Field(
+        default=None, description="Event-log label of the call (never a request field)"
+    )
 
     @model_validator(mode="after")
     def _validate_llm(self) -> LLMStateConfig:
         """Exactly one turn kind; declared, unique tools; owned keys well placed."""
-        if (self.tools is None) == (self.response_format_key is None):
+        if self.plain:
+            if self.tools is not None or self.response_format_key is not None:
+                raise ValueError(
+                    "a plain llm state declares no tools and no response_format_key"
+                )
+        elif (self.tools is None) == (self.response_format_key is None):
             raise ValueError(
                 "an llm state declares either non-empty tools or a "
                 "response_format_key, exactly one"
@@ -289,26 +315,21 @@ def transcript_return_problem(states: Mapping[str, Any]) -> str | None:
 
 
 class SynthesizeConfig(BaseModel):
-    """The work of a synthesize state (``State.synthesize``).
+    """The ``synthesize`` field of a state, as its author writes it.
 
-    A fixed ``goal`` (the author's text, not blank) an executor turns into a
-    procedure (a child FSM), runs on the host conversation's model and merges
-    back. Core only loads it: an engine with no executor of the kind refuses a
-    definition holding such a state (``MissingExecutorError``, plan baa37f40
-    D-041), and ``fsm_llm.synthesis.SynthesizeExecutor`` writes
-    ``context[result_key]`` (a dict with a ``status``), which the pipeline
-    makes handler-only. ``inputs`` and ``return_keys`` (at least one) hold
-    public names only, never ``result_key``; ``on_failure`` is a state id one
-    transition reaches, and the whole FSM is checked with the real evaluator on
-    sample results (``_check_synthesize_states``): no edge of the state may pass
-    before the executor wrote a result (no result, or ``status`` ``running``), and
-    an edge to ``on_failure`` must pass for ``status`` ``failed`` and for
-    ``aborted``, so write it as ``status in [failed, aborted]`` (a bare
-    ``== "failed"`` is refused), and it must WIN there: the unique lowest
-    priority number among the passing edges (an earlier edge that also passes
-    and a tie are refused). Keep the failure edge to the result key and put a
-    retry gate on an edge with a LOWER priority number. ``min_lifecycle`` is the least trusted stored
-    procedure to run. Frozen, extras refused.
+    A derived form: ``synthesize_form`` expands such a state into ``call`` states before the
+    definition is validated, so no loaded ``State`` holds this. A fixed ``goal`` (the author's
+    text, not blank) becomes a procedure (a child FSM) that runs with ``inputs`` and returns
+    ``return_keys`` (at least one); the outcome is written to ``result_key`` as ``{status,
+    procedure_id, version, reason}``. Both lists hold public names only, never ``result_key``;
+    ``on_failure`` is a state id one transition reaches, and the author's edges are run at load
+    with the real evaluator on sample results: no edge may pass before a result was written (no
+    result, or ``status`` ``running``), and an edge to ``on_failure`` must pass for ``status``
+    ``failed`` and for ``aborted``, so write it as ``status in [failed, aborted]`` (a bare
+    ``== "failed"`` is refused), and it must WIN there: the unique lowest priority number among
+    the passing edges (an earlier edge that also passes and a tie are refused). Keep the failure
+    edge to the result key and put a retry gate on an edge with a LOWER priority number.
+    ``min_lifecycle`` is the least trusted stored procedure to run. Frozen, extras refused.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -494,15 +515,78 @@ class CallApplication(BaseModel):
 
     @model_validator(mode="after")
     def _validate_application(self) -> CallApplication:
-        if (self.target is None) == (self.choose is None):
-            raise ValueError("a call declares exactly one of target or choose")
+        named = (self.target is not None) + (self.choose is not None)
+        if getattr(self, "eval", None) is None:
+            if named != 1:
+                raise ValueError("a call declares exactly one of target or choose")
+        elif named:
+            raise ValueError("a call declares exactly one of target, choose or eval")
         return self
+
+
+def _json_data_problem(value: object, depth: int = 0) -> str | None:
+    """Why *value* is not plain JSON data (``None`` when it is): a leaf JSON cannot hold, a key
+    that is no text, a float that is not finite, or nesting deeper than
+    ``SPAWN_INBOX_PAYLOAD_MAX_DEPTH``."""
+    if depth > SPAWN_INBOX_PAYLOAD_MAX_DEPTH:
+        return f"nested deeper than {SPAWN_INBOX_PAYLOAD_MAX_DEPTH}"
+    if value is None or isinstance(value, (bool, int, str)):
+        return None
+    if isinstance(value, float):
+        return None if value == value and abs(value) != float("inf") else "not finite"
+    if isinstance(value, list):
+        items: list[object] = list(value)
+    elif isinstance(value, dict):
+        if not all(isinstance(key, str) for key in value):
+            return "a key that is not text"
+        items = list(value.values())
+    else:
+        return f"a {type(value).__name__}"
+    for item in items:
+        found = _json_data_problem(item, depth + 1)
+        if found is not None:
+            return found
+    return None
+
+
+class SpawnInboxEntry(BaseModel):
+    """One notice a spawning ``call`` state pre-loads into its child's inbox (``call.inbox``):
+    a ``notice`` name (an ASCII identifier) and a static JSON ``payload``.
+
+    The author writes it into the document: it is data, never read from the context and never
+    an expression. The child receives it as a notice of source ``user`` before its first step,
+    so a graph that waits for a go-ahead needs no outside sender. Frozen; extras refused.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    notice: str = Field(
+        min_length=1,
+        max_length=WAIT_NOTICE_MAX_LENGTH,
+        pattern=ASCII_IDENTIFIER_PATTERN,
+    )
+    payload: Any = None
+
+    @field_validator("payload")
+    @classmethod
+    def _validate_payload(cls, value: object) -> object:
+        problem = _json_data_problem(value)
+        if problem is not None:
+            raise ValueError(f"call inbox payload must be JSON data: {problem}")
+        size = len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+        if size > SPAWN_INBOX_PAYLOAD_MAX_CHARS:
+            raise ValueError(
+                f"call inbox payload is {size} characters of JSON; at most "
+                f"{SPAWN_INBOX_PAYLOAD_MAX_CHARS}"
+            )
+        return value
 
 
 class CallStateConfig(CallApplication):
     """The work of a call state (``State.call``): run one target and merge its outputs.
 
-    Exactly one of ``target`` (an executable id) or ``choose`` (see ``CallChoose``).
+    Exactly one of ``target`` (an executable id), ``choose`` (see ``CallChoose``) or ``eval``
+    (5.0; a graph value behind the policy gate, see ``call_eval.CallEval``).
     ``inputs`` are handed to the target (declared inputs only, never the whole context): a
     list of parent context key names (each is handed over under its own name, the shorthand),
     or, since definition version 5.0, a mapping ``{parameter: JsonLogic expression}``
@@ -528,13 +612,33 @@ class CallStateConfig(CallApplication):
     number among the passing edges; an earlier edge that also passes and a tie are refused:
     keep it to the result key and put a retry gate on an edge with a LOWER number).
     ``max_steps`` and ``max_seconds`` bound the call
-    (the budget of the pushed frame). Every key name is public and not secret-looking and
+    (the budget of the pushed frame). ``preserve_history`` (5.0, default false) pushes the
+    child frame as ``push_fsm(preserve_history=True)`` does: the child starts with the caller's
+    exchanges as its conversation history and the pop adds a
+    ``_sub_conversation_summary`` to the caller. It applies to a FRAME target (a ``choose``
+    target included); a call that resolves to a tool has no history to give and ends
+    ``failed/push_failed`` (the target is known only at run time, so the loader cannot say).
+    ``spawn`` (5.0, default false; plan b437dce8 step 11) starts the target as a run of its OWN
+    (its own conversation tree and event log, hosted by the ``Runner`` the run was started
+    under) and lets the parent move on: the engine writes the final record
+    ``{status: ok, mode: spawn, handle}`` once the Runner accepted the child, and the child's
+    end reaches the parent as the notice ``call_done`` (source ``run``, correlation the child's
+    handle), which a ``wait`` state joins. ``handle_key`` (spawn only) is the public key the
+    engine writes the child's handle to, in the same write as the final record; list it in
+    ``handler_only_keys`` and name it as the ``correlation_key`` of the joining wait. ``inbox``
+    (spawn only, at most ``SPAWN_MAX_INBOX``) pre-loads static notices into the child's inbox.
+    ``as`` (spawn only; the field is ``member``, an ASCII identifier that is not ``parent``)
+    names the child in the roster of the tree. A spawn merges no ``returns`` (nothing exists
+    yet: the join does), and takes no ``max_steps``, ``max_seconds`` or ``preserve_history``
+    (the child is a root run under the Runner's own limits).
+    Every key name is public and not secret-looking and
     ``result_key`` is none of the inputs, the parent return keys or the choose key.
     Core only loads it. Frozen; extras refused.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", serialize_by_alias=True)
 
+    eval: CallEval | None = None
     returns: dict[str, str] = Field(default_factory=dict)
     on_failure: str = Field(
         min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN
@@ -546,6 +650,19 @@ class CallStateConfig(CallApplication):
     )
     max_steps: int | None = Field(default=None, ge=1, strict=True)
     max_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    preserve_history: bool = Field(default=False, strict=True)
+    spawn: bool = Field(default=False, strict=True)
+    inbox: tuple[SpawnInboxEntry, ...] = Field(default=(), max_length=SPAWN_MAX_INBOX)
+    member: str | None = Field(
+        default=None,
+        alias="as",
+        min_length=1,
+        max_length=WAIT_NOTICE_MAX_LENGTH,
+        pattern=ASCII_IDENTIFIER_PATTERN,
+    )
+    handle_key: str | None = Field(
+        default=None, min_length=1, max_length=SYNTHESIZE_KEY_MAX_LENGTH
+    )
 
     @field_validator("returns", mode="before")
     @classmethod
@@ -579,7 +696,10 @@ class CallStateConfig(CallApplication):
                 f"call result_key {self.result_key!r} must be a public, "
                 "non-reserved context key"
             )
-        taken = {*self.returns}
+        self._check_spawn()
+        if self.eval is not None and (problem := eval_problem(self)):
+            raise ValueError(problem)
+        taken = {*self.returns, *(self.eval.reads if self.eval else ())}
         # the string form is one key: iterating it would take its characters as names
         taken.update(
             self.input_reads if isinstance(self.inputs, str) else tuple(self.inputs)
@@ -590,113 +710,34 @@ class CallStateConfig(CallApplication):
             raise ValueError(
                 "call result_key cannot be an input, a return key or the choose key"
             )
+        if self.handle_key is not None and (
+            self.handle_key in taken or self.handle_key == self.result_key
+        ):
+            raise ValueError(
+                "call handle_key cannot be an input, the choose key or the result_key"
+            )
         return self
 
-
-class ParallelMap(CallApplication):
-    """The ``map`` of a ``parallel`` state: one call per item of a list in the context.
-
-    ``over`` names the context key that holds the list. Each item is read as ``item`` by the
-    ``inputs`` expressions (the way ``visits`` is read: ``{"var": "item.query"}``), and a
-    ``choose`` reads its ``key`` from the item itself (a field of an item that is an object),
-    never from the context. Frozen; extras refused.
-    """
-
-    over: str = Field(min_length=1, max_length=SYNTHESIZE_KEY_MAX_LENGTH)
-
-    @field_validator("over", mode="before")
-    @classmethod
-    def _validate_over(cls, value: object) -> object:
-        checked_public_names([value], argument="parallel map over")
-        return value
-
-
-class ParallelStateConfig(BaseModel):
-    """The work of a ``parallel`` state (``State.parallel``): apply many tools, join once.
-
-    Exactly one of ``branches`` (a fixed list of calls, at most ``PARALLEL_MAX_BRANCHES``) or
-    ``map`` (one call per item of a context list, see ``ParallelMap``; a longer list fails the
-    state ``inputs_missing``). Every branch is ONE primitive call (a tool of ``API(tools=)``)
-    with the targets and inputs a ``call`` state reads, and a tool that needs approval is
-    refused. ``max_concurrency`` (1 to ``PARALLEL_MAX_CONCURRENCY``) bounds how many run at
-    once. The engine writes ``context[result_key]``: ``status`` ``ok`` only when every branch is
-    ``ok``, else ``failed`` with reason ``branch_failed``, and ``value``, one entry
-    ``{status, reason, value}`` per branch in order. ``returns`` maps a parent key to the output
-    ``value`` (the whole list of entries). ``on_failure`` is a state id one transition reaches;
-    the loader runs the edges on sample results as it does for a ``call`` state. Every key name
-    is public and not secret-looking, and ``result_key`` is none of the keys the state reads or
-    returns. Core only loads it. Frozen; extras refused.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    branches: tuple[CallApplication, ...] | None = Field(
-        default=None, min_length=1, max_length=PARALLEL_MAX_BRANCHES
-    )
-    map: ParallelMap | None = None
-    max_concurrency: int = Field(
-        default=DEFAULT_PARALLEL_CONCURRENCY,
-        ge=1,
-        le=PARALLEL_MAX_CONCURRENCY,
-        strict=True,
-    )
-    returns: dict[str, str] = Field(default_factory=dict)
-    on_failure: str = Field(
-        min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN
-    )
-    result_key: str = Field(
-        default=DEFAULT_PARALLEL_RESULT_KEY,
-        min_length=1,
-        max_length=SYNTHESIZE_KEY_MAX_LENGTH,
-    )
-
-    @field_validator("returns", mode="before")
-    @classmethod
-    def _validate_returns(cls, value: object) -> object:
-        if not isinstance(value, dict):
-            raise ValueError(
-                f"parallel returns must be a mapping, not {type(value).__name__}"
-            )
-        checked_public_names(list(value), argument="parallel returns")
-        checked_public_names(list(value.values()), argument="parallel returns")
-        if any(output != "value" for output in value.values()):
-            raise ValueError(
-                "parallel returns may name only the output 'value' (the list of entries)"
-            )
-        return value
-
-    @property
-    def reads(self) -> tuple[str, ...]:
-        """The context keys read when the branches are derived: the key of a ``map`` and what
-        its ``inputs`` read (``item`` is the engine's overlay, not a key), or what each branch's
-        ``inputs`` and ``choose`` read. First appearance, no duplicates."""
-        if self.map is not None:
-            keys = [
-                self.map.over,
-                *(k for k in self.map.input_reads if k != PARALLEL_ITEM_NAME),
-            ]
-        else:
-            keys = [
-                key
-                for branch in self.branches or ()
-                for key in (
-                    *branch.input_reads,
-                    *((branch.choose.key,) if branch.choose is not None else ()),
+    def _check_spawn(self) -> None:
+        """The rules of the spawn fields: each is spawn-only, and a spawn takes no budget, no
+        history and no returns (nothing has run yet when the parent moves on)."""
+        if not self.spawn:
+            for name in ("inbox", "member", "handle_key"):
+                if getattr(self, name):
+                    label = "as" if name == "member" else name
+                    raise ValueError(f"call {label} needs spawn: true")
+            return
+        for name in ("returns", "max_steps", "max_seconds", "preserve_history"):
+            if getattr(self, name):
+                raise ValueError(
+                    f"a spawning call takes no {name} (the child is a run of its own: "
+                    "join it with a wait state)"
                 )
-            ]
-        return tuple(dict.fromkeys(keys))
-
-    @model_validator(mode="after")
-    def _validate_config(self) -> ParallelStateConfig:
-        if (self.branches is None) == (self.map is None):
-            raise ValueError("a parallel state declares exactly one of branches or map")
-        if not is_public_result_key(self.result_key):
+        if self.member == "parent":
+            raise ValueError("call as cannot be 'parent': that name is the spawner's")
+        if self.member in ("current_agent", "handoff_count"):
             raise ValueError(
-                f"parallel result_key {self.result_key!r} must be a public, "
-                "non-reserved context key"
+                f"call as cannot be {self.member!r}: the roster shares its buffer with that key"
             )
-        if self.result_key in {*self.returns, *self.reads}:
-            raise ValueError(
-                "parallel result_key cannot be a key the state reads or a return key"
-            )
-        return self
+        if self.handle_key is not None:
+            checked_public_names([self.handle_key], argument="call handle_key")

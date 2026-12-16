@@ -26,7 +26,7 @@ A step is a plain or `async` Python function. `takes` are the context keys it is
 | `branch`, `switch` | a choice by JsonLogic, with no call |
 | `assign` | keys set from JsonLogic expressions |
 | `parallel` | several functions at once, their keys merged |
-| `wait` | suspends until `API.notify` |
+| `wait` | suspends until `API.notify`; `timeout_seconds` and `on_timeout` send it to a step when the time is spent |
 | `call` | an executable of `API(targets=)`: a graph, or an agent (`Agent.as_executable`) |
 | `state` | any FSM state written by hand, such as an extraction by the model |
 
@@ -34,6 +34,6 @@ A step is a plain or `async` Python function. `takes` are the context keys it is
 
 ## What is not here
 
-Timers, a timeout on a wait, scripted conversations and a retry delay do not exist. A `workflow` document of an earlier version is converted by `fsm-llm-validate --upgrade` when its steps each run one executable, and refused otherwise.
+Timers, scripted conversations and a retry delay do not exist. A `wait(..., timeout_seconds=, on_timeout=)` is a deadline, not a timer: it is checked when the run is touched (a notify, a run loop, `Runner.expire()`) and sends the flow to the step `on_timeout` once it passed. A `workflow` document of an earlier version is converted by `fsm-llm-validate --upgrade` when its steps each run one executable, and refused otherwise.
 
 See [AGENTS.md](AGENTS.md) for the rules of the module.

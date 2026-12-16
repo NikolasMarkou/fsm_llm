@@ -19,8 +19,8 @@ from pydantic import ValidationError
 from fsm_llm import ModelNotConfiguredError
 from fsm_llm.agents import Agent, AgentError, ToolRegistry, create_agent
 from fsm_llm.agents import agent as agent_module
-from fsm_llm.agents.definitions import MetaBuilderConfig
 from fsm_llm.agents.outcome import _with_instructions
+from fsm_llm.meta.definitions import MetaBuilderConfig
 from fsm_llm.testing import PromptGroundedLLM
 
 
@@ -337,9 +337,9 @@ class TestCoreOwnsTypedFieldsAndKeyClearing:
 
     def test_no_agents_module_defines_a_key_clearing_copy(self):
         # the meta-builder builds its plain clear with core clear_keys_delta (D-051); no agents
-        # module re-implements it. Its two clears live in ``meta_builder/handlers.py``.
-        src = Path(__file__).resolve().parents[2] / "src" / "fsm_llm" / "agents"
-        for path in ("meta_builder/handlers.py",):
+        # module re-implements it. Its two clears live in ``fsm_llm/meta/builder/handlers.py``.
+        src = Path(__file__).resolve().parents[2] / "src" / "fsm_llm" / "meta"
+        for path in ("builder/handlers.py",):
             assert "clear_keys_delta(" in (src / path).read_text(encoding="utf-8"), path
 
 

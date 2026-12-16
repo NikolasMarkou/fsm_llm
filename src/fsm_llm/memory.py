@@ -42,6 +42,22 @@ _LOCK_SAFE_STR_TYPES = frozenset(
 )
 
 
+#: The "no such key" marker of ``WorkingMemory.set_if``: ``expected=MISSING`` is set-if-absent.
+MISSING: Any = type("_Missing", (), {"__repr__": lambda self: "MISSING"})()
+
+
+def _same_value(current: Any, expected: Any) -> bool:
+    """Whether *current* is *expected*: identity, or ``==`` for one scalar type (no user code runs)."""
+    if current is expected:
+        return True
+    kind = type(current)
+    return (
+        kind is type(expected)
+        and (kind in _LOCK_SAFE_STR_TYPES or kind is str)
+        and current == expected
+    )
+
+
 class WorkingMemory:
     """Structured working memory with named buffers.
 
@@ -203,6 +219,36 @@ class WorkingMemory:
                 logger.debug(f"Working memory: created buffer '{buffer}'")
             self._buffers[buffer][key] = value
 
+    def set_if(self, buffer: str, key: str, expected: Any, value: Any) -> bool:
+        """Compare-and-set one key under the lock; return whether it was written.
+
+        Args:
+            buffer: Buffer name (created when the write happens, as ``set`` does).
+            key: Key to store.
+            expected: The value the key must hold now, or ``MISSING`` for "the key is absent"
+                (set-if-absent). A buffer that does not exist holds no key.
+            value: Value to store when the check passes.
+
+        Returns:
+            True when written, False when the current value was not *expected* (nothing changes).
+
+        Equality is ``==`` only between two values of one built-in scalar type (``int``,
+        ``float``, ``bool``, ``str``, ``bytes``, ``None``...), so no user ``__eq__`` runs under
+        the lock; any other value matches by identity.
+
+        Raises:
+            ValueError: If *buffer* is the reserved name ``"_hidden_buffers"``, whatever
+                *expected* is.
+        """
+        self._check_buffer_name(buffer)
+        with self._lock:
+            current = self._buffers.get(buffer, {}).get(key, MISSING)
+            if not _same_value(current, expected):
+                return False
+            self._create_buffer_locked(buffer)
+            self._buffers[buffer][key] = value
+            return True
+
     def delete(self, buffer: str, key: str) -> bool:
         """Delete a key from a specific buffer.
 
@@ -267,8 +313,8 @@ class WorkingMemory:
     # an embedded `"_hidden_buffers"` key in a pre-D-021 persisted dict is a
     # SEPARATE, intentional design point (D-021) and is not touched here.
     # See decisions.md D-026.
-    def _create_buffer_locked(self, name: str) -> None:
-        """Create ``name`` if absent. Caller MUST already hold ``self._lock``."""
+    def _check_buffer_name(self, name: str) -> None:
+        """``ValueError`` for the reserved name; touches no state."""
         if name == self._HIDDEN_BUFFERS_DICT_KEY:
             raise ValueError(
                 f"{name!r} is a reserved WorkingMemory key (used by to_dict()/"
@@ -276,6 +322,10 @@ class WorkingMemory:
                 "used as a buffer name -- writing to it would be silently "
                 "destroyed by the next to_dict() call"
             )
+
+    def _create_buffer_locked(self, name: str) -> None:
+        """Create ``name`` if absent. Caller MUST already hold ``self._lock``."""
+        self._check_buffer_name(name)
         if name not in self._buffers:
             self._buffers[name] = {}
 

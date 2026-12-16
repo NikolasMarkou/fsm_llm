@@ -504,7 +504,7 @@ class TestTheModule:
 def test_the_solve_is_no_step_of_a_built_workflow() -> None:
     """The solve applies private primitives of its own, which a `call` state of a built graph
     does not bind: the meta-builder offers the strategies and never the solve."""
-    from fsm_llm.agents.meta_builders.executables import workflow_targets
+    from fsm_llm.meta.builders.executables import workflow_targets
 
     offered = {t.id for t in workflow_targets(_registry())}
     assert SOLVE_ID not in offered and "reasoning.analytical" in offered

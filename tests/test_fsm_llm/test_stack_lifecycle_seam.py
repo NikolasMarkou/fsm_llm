@@ -260,7 +260,6 @@ def _seed_call_marks(api, child_id):
     marks = api._call_marks
     marks.ending.add(child_id)
     marks.pushed[child_id] = object()
-    marks.errors[child_id] = lambda: 0
 
 
 def _marks_of(api, child_id):
@@ -268,7 +267,6 @@ def _marks_of(api, child_id):
     return {
         "ending": child_id in marks.ending,
         "pushed": child_id in marks.pushed,
-        "errors": child_id in marks.errors,
     }
 
 

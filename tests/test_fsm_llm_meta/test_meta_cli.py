@@ -1,4 +1,4 @@
-"""The ``fsm-llm-meta`` console script (``fsm_llm.agents.meta_cli``).
+"""The ``fsm-llm-meta`` console script (``fsm_llm.meta.cli``).
 
 Output to a terminal that cannot encode the artifact, and a domain error as
 one stderr line.
@@ -14,21 +14,21 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import meta_cli
-from fsm_llm.agents.constants import META_NOTES
-from fsm_llm.agents.definitions import ArtifactType, MetaBuilderResult
-from fsm_llm.agents.exceptions import MetaBuilderError
-from fsm_llm.agents.meta_builder import MetaBuilderAgent
-from fsm_llm.agents.meta_builders.executables import (
+from fsm_llm.core.definitions.executable import adapter_label
+from fsm_llm.core.executable_library import list_executables, load_executable_doc
+from fsm_llm.core.fsm_library import LibraryError, load_fsm
+from fsm_llm.engine.executables.directory import load_directory_registry
+from fsm_llm.meta import cli as meta_cli
+from fsm_llm.meta.builder import MetaBuilderAgent
+from fsm_llm.meta.builders.executables import (
     agent_bases,
     assemble_agent,
     bases_lookup,
     default_registry,
 )
-from fsm_llm.core.definitions.executable import adapter_label
-from fsm_llm.core.executable_library import list_executables, load_executable_doc
-from fsm_llm.core.fsm_library import LibraryError, load_fsm
-from fsm_llm.engine.executables.directory import load_directory_registry
+from fsm_llm.meta.constants import META_NOTES
+from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
+from fsm_llm.meta.exceptions import MetaBuilderError
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_meta.conftest import (
     ScriptedMetaLLM,
@@ -457,7 +457,7 @@ class TestHonestLabels:
         assert "gpt-4o-mini" not in (meta_cli.__doc__ or "")
 
     def test_the_review_text_makes_no_approval_offer_and_labels_the_agent(self):
-        from fsm_llm.agents.meta_prompts import build_review_presentation
+        from fsm_llm.meta.prompts import build_review_presentation
 
         _, draft = assemble_agent(
             "A",

@@ -7,7 +7,7 @@ silent-degradation path of the change has a row here, red on the parent commit (
 - a setting of an ``Agent`` that the meta-builder never reads is refused BY NAME, whatever its value
   (the parent accepted ``max_iterations`` and ``instructions``, and refused the other eight only when set
   off their default);
-- ``create_agent("meta_builder", instructions=...)`` and the other settings of an ``Agent`` are a
+- ``MetaBuilderAgent(instructions=...)`` and the other settings of an ``Agent`` are a
   ``TypeError`` naming the keyword (the parent forwarded them to the provider);
 - the settings object of another builder is no ``MetaBuilderConfig`` (the parent converted it, dropping what it did not read);
 - ``MetaBuilderResult`` carries no trace, structured output, stop reason or reason of an agent run.
@@ -20,14 +20,10 @@ from types import SimpleNamespace
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from fsm_llm.agents import MetaBuilderAgent, create_agent
-from fsm_llm.agents.definitions import (
-    ArtifactType,
-    MetaBuilderConfig,
-    MetaBuilderResult,
-)
 from fsm_llm.core.codes import Status
 from fsm_llm.core.results import RunResult
+from fsm_llm.meta import MetaBuilderAgent
+from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig, MetaBuilderResult
 
 _UNREAD = (
     "max_iterations",
@@ -165,15 +161,15 @@ class TestTheSettingsItKeepsKeepTheirRules:
 
 
 class TestTheAgentRefusesWhatItDoesNotRead:
-    def test_create_agent_refuses_an_unread_setting_by_name(self, subtests):
+    def test_the_agent_refuses_an_unread_setting_by_name(self, subtests):
         for name in _UNREAD:
             with subtests.test(name=name):
                 with pytest.raises(TypeError, match=name):
-                    create_agent("meta_builder", **{name: _a_non_default(name)})
+                    MetaBuilderAgent(**{name: _a_non_default(name)})
 
-    def test_create_agent_refuses_instructions_by_name(self):
+    def test_the_agent_refuses_instructions_by_name(self):
         with pytest.raises(TypeError, match="instructions"):
-            create_agent("meta_builder", instructions="Cite sources.")
+            MetaBuilderAgent(instructions="Cite sources.")
 
     def test_a_setting_of_the_config_points_at_the_meta_builder_config(self, subtests):
         for name in ["model", "temperature", "max_tokens", "timeout_seconds"]:
@@ -193,7 +189,7 @@ class TestTheAgentRefusesWhatItDoesNotRead:
         with pytest.raises(TypeError, match="MetaBuilderConfig"):
             MetaBuilderAgent(config=plain)
         with pytest.raises(TypeError, match="MetaBuilderConfig"):
-            create_agent("meta_builder", config=plain)
+            MetaBuilderAgent(config=plain)
 
     def test_the_real_passthrough_names_still_reach_the_api(self):
         agent = MetaBuilderAgent(MetaBuilderConfig(model="m"), seed=3, caching=False)
@@ -202,7 +198,7 @@ class TestTheAgentRefusesWhatItDoesNotRead:
     def test_a_meta_config_is_kept_as_it_is(self):
         config = MetaBuilderConfig(model="x", max_turns=3)
         assert MetaBuilderAgent(config).meta_config is config
-        assert create_agent("meta_builder", config=config).meta_config is config
+        assert MetaBuilderAgent(config=config).meta_config is config
 
     def test_no_config_with_an_interface_takes_its_model_or_the_placeholder(
         self, monkeypatch

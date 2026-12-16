@@ -3,7 +3,7 @@
 The third folder of the library beside ``fsms/`` (``core.fsm_library``) and ``executables/``
 (``core.executable_library``). It shares their helpers (confinement, exclusive create,
 capped read) and knows nothing of what a design session is: the file is one JSON object, its
-meaning is ``fsm_llm.agents.meta_design.store``.
+meaning is ``fsm_llm.meta.design.store``.
 
 Interface contract (``root`` is a path, expanded and resolved on each call; nothing is
 created until the first save):

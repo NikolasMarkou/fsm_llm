@@ -62,6 +62,7 @@ PATTERN_ORDER: tuple[str, ...] = (
     "code-review",
     "summarize",
     "data-extraction",
+    "swarm",
 )
 
 

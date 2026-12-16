@@ -253,7 +253,7 @@ class TestTheMetaBuilderRefusesAContext:
     @pytest.mark.parametrize("value", ["anything", RunContext()])
     def test_the_keyword_is_a_type_error_naming_it(self, value: Any) -> None:
         """Kills M48: `context` not in the refusal (it is forwarded to every API built later)."""
-        from fsm_llm.agents import MetaBuilderAgent
+        from fsm_llm.meta import MetaBuilderAgent
         from tests import pattern_runs as pr
 
         with pytest.raises(TypeError, match="context") as caught:
@@ -261,7 +261,7 @@ class TestTheMetaBuilderRefusesAContext:
         assert "RunContext" in str(caught.value)
 
     def test_no_context_builds_as_before(self) -> None:
-        from fsm_llm.agents import MetaBuilderAgent
+        from fsm_llm.meta import MetaBuilderAgent
         from tests import pattern_runs as pr
 
         model = pr.ScriptedModel()

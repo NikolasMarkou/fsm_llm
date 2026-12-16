@@ -771,10 +771,6 @@ _HAND_STATES = {
         "llm": {"response_format_key": "_rf"},
         "transitions": [_edge("t", "x")],
     },
-    "synthesize_state_mints_nothing": {
-        "synthesize": {"goal": "g", "return_keys": ["r"], "on_failure": "t"},
-        "transitions": [_edge("t", "x")],
-    },
     "unconditional_and_logic_edges": {
         "transitions": [_edge("t"), _edge("t", logic=_gate("v"))],
     },

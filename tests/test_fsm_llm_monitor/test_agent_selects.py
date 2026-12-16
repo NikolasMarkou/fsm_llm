@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fsm_llm.agents.executables import PatternExecutable
-from fsm_llm.agents.meta_builders.executables import agent_bases, default_registry
+from fsm_llm.meta.builders.executables import agent_bases, default_registry
 from fsm_llm.monitor.server import app, configure
 from tests.test_fsm_llm_monitor.support import _manager
 from tests.test_fsm_llm_monitor.test_agent_types import LAUNCHABLE

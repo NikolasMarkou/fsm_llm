@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.agents.meta_design.suggest``: no model call.
+"""Tests for ``fsm_llm.meta.design.suggest``: no model call.
 
 One suggestion per check code. The set of codes is read from the SOURCE of the checker (the
 flow analyses, the rules of ``check_fsm``, the load steps of ``load_executable``), so a new code
@@ -17,27 +17,6 @@ from typing import Any
 import pytest
 
 import fsm_llm.core.verify as verify_package
-from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.meta_builders.executables import (
-    compile_agent,
-    compile_workflow,
-    default_registry,
-)
-from fsm_llm.agents.meta_design import (
-    DraftCheck,
-    Suggestion,
-    change_for,
-    check_draft,
-    suggestions_from,
-)
-from fsm_llm.agents.meta_design.ops import edit_prompt
-from fsm_llm.agents.meta_design.suggest import (
-    CHANGE_CHARS,
-    GENERIC,
-    SUGGESTION_CAP,
-    TEMPLATES,
-)
-from fsm_llm.agents.meta_prompts import REPAIR_BEGIN, REPAIR_END
 from fsm_llm.core.verify.check import (
     _VALIDATOR_CODES,
     CheckFinding,
@@ -45,6 +24,27 @@ from fsm_llm.core.verify.check import (
     check_fsm,
 )
 from fsm_llm.core.verify.executable import _TAGS
+from fsm_llm.meta.builders.executables import (
+    compile_agent,
+    compile_workflow,
+    default_registry,
+)
+from fsm_llm.meta.constants import MetaDefaults
+from fsm_llm.meta.design import (
+    DraftCheck,
+    Suggestion,
+    change_for,
+    check_draft,
+    suggestions_from,
+)
+from fsm_llm.meta.design.ops import edit_prompt
+from fsm_llm.meta.design.suggest import (
+    CHANGE_CHARS,
+    GENERIC,
+    SUGGESTION_CAP,
+    TEMPLATES,
+)
+from fsm_llm.meta.prompts import REPAIR_BEGIN, REPAIR_END
 
 
 # ---------------------------------------------------------------------------

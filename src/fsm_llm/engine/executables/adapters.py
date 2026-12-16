@@ -75,6 +75,16 @@ Interface contract:
   or an interrupt in flight and ``failed`` for an error) before the conversation is ended. On a
   ``shape`` log the pair holds names and digests only and a suspension is ended
   (``aborted/<reason>``): such a log holds no state.
+- ``handle`` and ``on_start`` (keyword-only, for the ``Runner``'s spawn only, plan b437dce8 step 11;
+  need ``resumable``, else ``ValueError``): ``handle`` is the id the run's conversation takes (its
+  greeting is logged under it exactly as a minted one is), so a host knows the handle BEFORE the run
+  starts; ``on_start(api, handle)`` is an awaitable called right after ``run/start`` was written
+  and before the first step (it may ``anotify`` the new run; an error of it ends the run
+  ``failed``). A run whose context names a ``parent`` writes ``source: run``, ``parent`` and, when
+  it is not 0, the ``depth`` on its ``run/start``, and its ``run/end`` also holds the declared
+  outputs as ``outputs_ref`` (a values log), so the host that spawned it can deliver them after a
+  restart, and a leg of it that stops to wait for a user message logs that
+  (``run_outcome.WAITS_FOR_USER``). Every other run is unchanged, byte for byte.
 - ``resume(handle, *, context=None, message=None)`` (``run_sync`` over ``aresume``, the one body;
   D-026) continues the OPEN run *handle* from the event log of *context*. Before it holds the
   run (``API.resume`` takes the writer lock) nothing is written: ``ExecutableError`` for no log,
@@ -142,7 +152,7 @@ from fsm_llm.core.definitions.executable_instance import (
 from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.api import API
-from fsm_llm.engine.api.events import arecord_run_start
+from fsm_llm.engine.api.events import arecord_run_start, start_event_scope
 from fsm_llm.engine.context import RunCancelledError, RunContext
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.engine.kinds.primitives import (
@@ -155,6 +165,7 @@ from fsm_llm.runtime import LogLockedError
 
 from .protocol import DEFAULT_EXECUTABLE_MAX_STEPS, check_input_keys
 from .run_outcome import (
+    WAITS_FOR_USER,
     RunOutcomeMixin,
     _before_step,
     _cancel_view,
@@ -164,8 +175,11 @@ from .run_outcome import (
     has_ended,
     held,
     record_end,
+    record_mark,
     run_log_of,
+    site_fields,
     taken,
+    wear,
 )
 
 __all__ = [
@@ -181,6 +195,9 @@ __all__ = [
 SetupSeam = Callable[[API], Callable[[str, int], None] | None]
 #: ``finish(result, data)``: the host's verdict on a run that reached its end.
 FinishSeam = Callable[[RunResult, Mapping[str, Any]], RunResult]
+#: ``on_start(api, handle)``: what the ``Runner`` does with a spawned run's ``API`` once its
+#: ``run/start`` is written and before its first step (an awaitable).
+StartedSeam = Callable[[API, str], Awaitable[None]]
 
 
 class _RunLost(Exception):
@@ -354,6 +371,8 @@ class FsmInstance(RunOutcomeMixin):
         finish: FinishSeam | None = None,
         seconds_exempt_states: Collection[str] = (),
         resumable: bool = False,
+        handle: str | None = None,
+        on_start: StartedSeam | None = None,
     ) -> RunResult:
         """The sync name of ``arun``, driven with no event loop."""
         return run_sync(
@@ -365,6 +384,8 @@ class FsmInstance(RunOutcomeMixin):
                 finish=finish,
                 seconds_exempt_states=seconds_exempt_states,
                 resumable=resumable,
+                handle=handle,
+                on_start=on_start,
             )
         )
 
@@ -378,6 +399,8 @@ class FsmInstance(RunOutcomeMixin):
         finish: FinishSeam | None = None,
         seconds_exempt_states: Collection[str] = (),
         resumable: bool = False,
+        handle: str | None = None,
+        on_start: StartedSeam | None = None,
     ) -> RunResult:
         """Run the body once (the one body; see the module docstring).
 
@@ -397,16 +420,28 @@ class FsmInstance(RunOutcomeMixin):
                 "a resumable run keeps its continuation in an event log: give the run "
                 "context one (RunContext(event_log=...))"
             )
+        if (handle is not None or on_start is not None) and not resumable:
+            raise ValueError("handle and on_start belong to a resumable run")
         initial = self._open_inputs(inputs, seed)
         if isinstance(initial, RunResult):
             return initial
+
+        async def begin(api: API) -> tuple[str, str | None]:
+            if handle is None:
+                return await api.astart_conversation(initial)
+            # the greeting of a GIVEN id is logged as a minted one is: the scope of frame 0
+            wear(api, handle, context)
+            with start_event_scope(api, handle):
+                return await api.astart_conversation(initial, _conversation_id=handle)
+
         return await self._drive(
             context,
-            lambda api: api.astart_conversation(initial),
+            begin,
             setup=setup,
             finish=finish,
             seconds_exempt_states=seconds_exempt_states,
             resumable=resumable,
+            on_start=on_start,
         )
 
     async def _resume(
@@ -417,6 +452,7 @@ class FsmInstance(RunOutcomeMixin):
         check the folded ``fsm_id``, then drive it (D-026)."""
 
         async def take_back(api: API) -> tuple[str, str | None]:
+            wear(api, handle, context)
             try:
                 _, state = await aoffload(api.resume, handle)
             except LogLockedError as error:
@@ -539,6 +575,7 @@ class FsmInstance(RunOutcomeMixin):
         resumable: bool = False,
         resumed: bool = False,
         message: str | None = None,
+        on_start: StartedSeam | None = None,
     ) -> RunResult:
         """Open the run's ``API``, *start* its conversation, run the step loop, map the outcome.
 
@@ -585,8 +622,12 @@ class FsmInstance(RunOutcomeMixin):
                     instance_identity=identity.instance_identity,
                     source=source.value,
                     parent=context.parent,
+                    **({"depth": context.depth} if context.depth else {}),
+                    **site_fields(context),
                 )
             is_held = resumable
+            if on_start is not None:
+                await on_start(api, conversation_id)
             if message is not None:
                 greeting = await _send(api, conversation_id, message)
             results = await api.arun_until_terminal(
@@ -649,8 +690,19 @@ class FsmInstance(RunOutcomeMixin):
             outcome = self._stopped(Status.FAILED, Reason.RUN_LOST, None, identity)
             return outcome
         finally:
+            if detach and context.parent and api is not None and conversation_id:
+                if outcome is not None and outcome.reason is Reason.NEEDS_USER_INPUT:
+                    # a `Runner.load` reads it: a child that waits for its user gets no leg
+                    record_mark(api, conversation_id, WAITS_FOR_USER)
             if is_held and not detach:
-                record_end(api, conversation_id, owner.id, identity, outcome)
+                record_end(
+                    api,
+                    conversation_id,
+                    owner.id,
+                    identity,
+                    outcome,
+                    with_outputs=context.parent is not None,
+                )
             _release(api, conversation_id, detach=detach)
             if owner.pins is not None:
                 owner.pins.unpin(owner)

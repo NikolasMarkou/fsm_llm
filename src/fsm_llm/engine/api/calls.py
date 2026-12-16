@@ -1,4 +1,4 @@
-"""``settle``: what applies the record of a ``call``, ``parallel``, ``synthesize`` or ``wait`` state
+"""``settle``: what applies the record of a ``call``, ``parallel`` or ``wait`` state
 after the turn.
 
 The executor of such a state only DECIDES (in Pass 1, or on arrival in the state): it writes a
@@ -31,6 +31,8 @@ Interface contract:
   request on a state that wears a role ends ``failed/push_failed``. On a ``wait`` state, a
   ``running`` record of ``mode: wait`` takes the first matching queued notice
   (``notices.settle_wait``).
+- On a ``parallel`` state whose branches are runs, the record waits for the ``call_done``
+  notices of its runs like a wait state (``parallel_spawn.py``).
 - ``settle(api, root_id, *, wake=False, waiting_only=False)``: with ``wake`` a busy root is not
   refused: the holder of the mark is told to look again before it lets go (``CallMarks.wake``,
   read and cleared in the same ``_stack_lock`` hold that releases the mark) and nothing is done
@@ -38,12 +40,6 @@ Interface contract:
   ``waiting_only`` applies only the record of a waiting top (a wait record, or a primitive
   record whose approval is pending: its approver is asked again and only a yes runs the tool,
   D-033): no pop, no push, so no greeting can be lost (``notify`` and the probe).
-- Another settled kind (``synthesize``) is applied through its executor, and only when
-  ``StateExecutor.serves_requests`` is set: ``aplan_push`` (a ``PushPlan``, the final record of
-  a refusal, or ``None``), ``arefusal``, ``on_child_turn`` and ``aplan_pop`` (the one merge),
-  with plain values from ``engine/kinds/requests.py``. The stack, the marks, the push, the pop
-  and every cancel rule stay here. ``StateExecutor.watches_outage`` takes the provider-error
-  position at the push (``CallMarks.errors``).
 - The record is never trusted: the target, the inputs and the budgets are read from the PARENT
   frame's own definition and context, so a forged ``call_result`` cannot name a target the
   state does not declare.
@@ -62,67 +58,40 @@ Interface contract:
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
-from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
-    CallStateConfig,
     FSMError,
-    LLMResponseError,
     State,
 )
 from fsm_llm.core.state_kinds import kind_of
-from fsm_llm.engine.kinds import StateExecutor, executor_for
-from fsm_llm.engine.kinds.call_inputs import (
-    InputSide,
-    call_inputs,
-    filter_caller_inputs,
-)
 from fsm_llm.engine.kinds.call_records import (
     chosen_target,
-    final_record,
     is_running_in_mode,
-    record_belongs,
-)
-from fsm_llm.engine.kinds.requests import (
-    PopContext,
-    PushContext,
-    PushPlan,
 )
 from fsm_llm.engine.kinds.targets import (
     TARGET_MODE_FRAME,
-    TARGET_MODE_PRIMITIVE,
-    ResolvedPrimitive,
     ResolvedTarget,
 )
-from fsm_llm.llm.failures import reason_of_llm_error
-from fsm_llm.logging import logger
-from fsm_llm.runtime.usage import watch_provider_errors
 
+from .call_push import _SETTLED_KINDS, _refuse, _settled_state, _try_push
+from .eval_run import lost_frame, popped_eval
 from .frames import (
     before_turn,
-    bind_frame,
     frame_status,
-    plan_frame,
     popped_context,
 )
-from .notices import settle_wait
-from .parallel_run import settle_parallel
-from .pop_outcome import _child_view, _outcome, _pushed_target
+from .notices import suspension_of
+from .pop_outcome import _outcome, _pushed_target
 from .primitive_run import awaits_approval, settle_primitive
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
     from .surface import _ApiSurface
 
-#: The state kinds whose records settle applies: ``call``, ``parallel`` and ``wait`` it judges
-#: itself (``parallel`` and ``wait`` never push a frame: ``parallel_run.py``, ``notices.py``),
-#: ``synthesize`` it asks its executor about (``StateExecutor.serves_requests``, plan baa37f40
-#: D-038).
-_SETTLED_KINDS = frozenset({"call", "synthesize", "parallel", "wait"})
 
 #: A settle step is one push or one pop; nesting is bounded by the stack depth, so a loop that
 #: does not end by then is a defect, not a long run.
@@ -146,9 +115,7 @@ class CallMarks:
     ``settling``: root ids with a settle in progress (the one-driver mark). ``ending``: ids of
     child frames whose returns are merged and whose end was refused, so the retry pops them with
     no second merge. ``pushed``: child frame id to the ``ResolvedTarget`` settle pushed, the
-    source of the identities of the final record (never the public record). ``errors``: child
-    frame id to the reader of the provider errors made since its push, taken only for an
-    executor with ``watches_outage``.
+    source of the identities of the final record (never the public record).
     ``wake``: root ids whose mark holder must look again before it lets go (a ``settle(wake=True)``
     found the root busy: a notice or a committed turn came while the mark was held).
     """
@@ -156,7 +123,6 @@ class CallMarks:
     settling: set[str] = field(default_factory=set)
     ending: set[str] = field(default_factory=set)
     pushed: dict[str, ResolvedTarget] = field(default_factory=dict)
-    errors: dict[str, Callable[[], int]] = field(default_factory=dict)
     wake: set[str] = field(default_factory=set)
 
     def forget(self, frame_ids: Iterable[str]) -> None:
@@ -165,7 +131,6 @@ class CallMarks:
             self.ending.discard(frame_id)
             self.wake.discard(frame_id)
             self.pushed.pop(frame_id, None)
-            self.errors.pop(frame_id, None)
 
 
 # DECISION plan-2026-11-23T122249-baa37f40/D-023
@@ -250,32 +215,6 @@ def _call_states(frame: FSMStackFrame) -> list[State]:
     ]
 
 
-def _settled_state(frame: FSMStackFrame, state_id: str) -> State | None:
-    state = frame.fsm_definition.states.get(state_id)
-    if state is not None and kind_of(state).name in _SETTLED_KINDS:
-        return state
-    return None
-
-
-def _is_unknown_mode(record: Any, state_id: str, *, primitive_ok: bool = True) -> bool:
-    """A ``running`` record of this state whose ``mode`` is neither ``frame`` nor ``primitive``
-    (a handler, an older snapshot, a ``delegated`` record of a version that had that mode): on a
-    ``call`` state a primitive record is the one ``primitive_run.py`` applies, so it is never an
-    unknown mode. ``primitive_ok=False`` is the synthesize path: that kind never applies a tool,
-    so a forged ``primitive`` record is an unknown mode there too and fails instead of waiting
-    for a host that was never asked."""
-    modes = (
-        (TARGET_MODE_FRAME, TARGET_MODE_PRIMITIVE)
-        if primitive_ok
-        else (TARGET_MODE_FRAME,)
-    )
-    return (
-        record_belongs(record, state_id)
-        and record.get("status") == Status.RUNNING.value
-        and record.get("mode") not in modes
-    )
-
-
 async def upkeep_before_turn(
     api: _ApiSurface, root_id: str, settled: Settled
 ) -> Settled:
@@ -302,7 +241,11 @@ async def _round(
         return False
     if waiting_only:  # the record of a waiting top only: never a pop or a push
         state = _settled_state(top, peek[0])
-        if state is not None and kind_of(state).name == "wait":
+        kind = kind_of(state).name if state is not None else None
+        # a fan-out of runs waits like a wait state; a parallel of tools is never applied here
+        if kind == "wait" or (
+            kind == "parallel" and suspension_of(api, top.conversation_id) is not None
+        ):
             return await _try_push(api, root_id, frames, peek[0], greetings)
         if state is None or state.call is None:
             return False
@@ -320,30 +263,25 @@ async def _round(
 
 def _pop_request(
     api: _ApiSurface, parent: FSMStackFrame, top: FSMStackFrame
-) -> tuple[State, str, StateExecutor, dict[str, Any], Any, bool] | None:
-    """``None``, or ``(state, result_key, executor, parent_data, record, retry)`` when the
+) -> tuple[State, dict[str, Any], Any, bool] | None:
+    """``None``, or ``(state, parent_data, record, retry)`` when the
     record of ``parent`` is one that ``top`` answers: the one test of whether settle pops
     ``top`` once it has ended, shared by ``_try_pop`` and ``pops_ended_child``."""
     parent_peek = api.fsm_manager.peek_turn(parent.conversation_id)
     state = _settled_state(parent, parent_peek[0]) if parent_peek else None
-    result_key = kind_of(state).result_key(state) if state else None
-    if state is None or result_key is None:
-        return None
-    is_call = kind_of(state).name == "call"
-    executor = executor_for(state, api._executors)
-    if (is_call and state.call is None) or not (is_call or executor.serves_requests):
+    if state is None or state.call is None:
         return None
     parent_data = api.fsm_manager.copy_raw_context_data(parent.conversation_id) or {}
-    record = parent_data.get(result_key)
+    record = parent_data.get(state.call.result_key)
     with api._stack_lock:
         retry = top.conversation_id in api._call_marks.ending
     if retry or is_running_in_mode(record, state.id, TARGET_MODE_FRAME):
-        return state, result_key, executor, parent_data, record, retry
+        return state, parent_data, record, retry
     return None
 
 
 def pops_ended_child(api: _ApiSurface, root_id: str) -> bool:
-    """True when the top of ``root_id``'s stack is a child of a ``call`` or ``synthesize`` state
+    """True when the top of ``root_id``'s stack is a child of a ``call`` state
     that settle pops once it has ended (False for a shallow or closed stack)."""
     with api._stack_lock:
         frames = list(api.conversation_stacks.get(root_id) or ())
@@ -357,9 +295,9 @@ async def _try_pop(
     request = _pop_request(api, parent, top)
     if request is None:
         return False
-    state, result_key, executor, parent_data, record, retry = request
-    is_call = kind_of(state).name == "call"
+    state, parent_data, record, retry = request
     config = state.call
+    assert config is not None  # `_pop_request` answered
     top_state = top.fsm_definition.states.get(top_state_id)
     ended = top_state is not None and not top_state.transitions
     # DECISION plan-2026-11-18T071726-5a6a1f80/D-012
@@ -367,38 +305,29 @@ async def _try_pop(
     # THAT frame says when it is spent (`turn_budget_spent`, a fact of the frame, never the text
     # of a `RunBudgetExceededError`, so a spent HOST budget still raises). Do NOT keep a count of
     # the child's steps in settle or in an executor (it missed every turn run outside the loop and
-    # restarted with each resumed run), do NOT write an abort key or wait for an abort edge (only
-    # a compiled FSM had one) and do NOT merge anything of an aborted child.
+    # restarted with each resumed run), do NOT write an abort key or wait for an abort edge and do
+    # NOT merge anything of an aborted child.
     spent = api.fsm_manager.turn_budget_spent(top.conversation_id)
     program, failed, lost = frame_status(api, top, record)
-    lost = lost and is_call and not retry
-    view: PopContext | None = None
-    if not is_call and not retry:
-        view = PopContext(
-            root_id,
-            parent.conversation_id,
-            state,
-            parent.fsm_definition,
-            record if isinstance(record, dict) else {},
-            _child_view(api, top, top_state_id, ended=ended, spent=spent),
-        )
-        if not (ended or spent is not None):
-            await executor.on_child_turn(view)  # alive and inside its budget: the trace
-            return False
+    lost = (lost or lost_frame(api, top.conversation_id)) and not retry
     if not (retry or ended or spent is not None or failed or lost):
         return False  # the child is alive and inside its budget
-    final: dict[str, Any] | None = None
     context_to_return: dict[str, Any] | None
     if retry:
         context_to_return = None  # the merge landed before the end was refused
-    elif view is not None:
-        planned = await executor.aplan_pop(view)
-        if planned is None:
-            return False  # not this executor's request: the frame is left as it is
-        context_to_return = dict(planned)
-        final = context_to_return.get(result_key)
+    elif config.eval is not None:
+        context_to_return = popped_eval(
+            api,
+            top,
+            parent,
+            state,
+            config,
+            record,
+            parent_data,
+            ended=ended,
+            spent=spent,
+        )
     elif program or lost:
-        assert config is not None  # is_call
         context_to_return = popped_context(
             api,
             root_id,
@@ -410,9 +339,7 @@ async def _try_pop(
             ended=ended,
             spent=spent,
         )
-        final = context_to_return[config.result_key]
     else:
-        assert config is not None  # is_call
         context_to_return = _outcome(
             api,
             top,
@@ -423,15 +350,12 @@ async def _try_pop(
             ended=ended,
             parent_definition=parent.fsm_definition,
         )
-        final = context_to_return[config.result_key]
-    if final is None:
-        final = parent_data.get(result_key) or {}
     try:
         api.pop_fsm(root_id, context_to_return)
     except Exception:
         # the merge landed when the parent's record is final now: the retry must not merge again
         now = api.fsm_manager.copy_raw_context_data(parent.conversation_id) or {}
-        landed = now.get(result_key)
+        landed = now.get(config.result_key)
         with api._stack_lock:
             # only a frame that is still on the stack can be retried: an end that raised after
             # the teardown removed it, and `pop_fsm` already forgot its marks (D-006 of plan
@@ -446,289 +370,5 @@ async def _try_pop(
                 and not is_running_in_mode(landed, state.id, TARGET_MODE_FRAME)
             ):
                 api._call_marks.ending.add(top.conversation_id)
-        if not on_stack and not api.fsm_manager.has_instance(top.conversation_id):
-            # the frame is gone (an END handler raised after the teardown, the merge landed):
-            # nothing can retry, so the hook runs here, once, and cannot mask the error
-            try:
-                await executor.on_ended(
-                    root_id, parent.conversation_id, top.conversation_id, state, final
-                )
-            except Exception as hook_error:
-                logger.warning(
-                    f"on_ended of the popped child {top.conversation_id} failed: "
-                    f"{type(hook_error).__name__}"
-                )
         raise
-    await executor.on_ended(
-        root_id, parent.conversation_id, top.conversation_id, state, final
-    )
     return True
-
-
-async def _try_push(
-    api: _ApiSurface,
-    root_id: str,
-    frames: list[FSMStackFrame],
-    state_id: str,
-    greetings: list[str],
-) -> bool:
-    top = frames[-1]
-    state = _settled_state(top, state_id)
-    if state is None:
-        return False
-    kind = kind_of(state).name
-    if kind == "parallel":
-        # tools applied in place after the commit, once, never pushed (plan e2f26d0e step 9)
-        data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
-        assert state.parallel is not None  # kind_of read it
-        return await settle_parallel(api, root_id, frames, state, state.parallel, data)
-    if kind == "wait":
-        # a queued notice taken in place after the commit, never pushed (plan 9ee64bbc step 9)
-        data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
-        assert state.wait is not None  # kind_of read it
-        return await settle_wait(api, root_id, frames, state, state.wait, data)
-    if kind != "call":
-        return await _try_push_requested(api, root_id, frames, state, greetings)
-    config = state.call
-    if config is None:
-        return False
-    data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
-    record = data.get(config.result_key)
-    if not is_running_in_mode(record, state_id, TARGET_MODE_FRAME):
-        if is_running_in_mode(record, state_id, TARGET_MODE_PRIMITIVE):
-            # a tool: applied in place after the commit, once, never pushed (plan 31d45e86)
-            return await settle_primitive(
-                api, root_id, frames, state, config, data, _refuse
-            )
-        if _is_unknown_mode(record, state_id):
-            # no host of another mode exists (delegated mode was removed): fail, never wait forever
-            target = chosen_target(config, data)
-            await _refuse(
-                api, root_id, state_id, config, Reason.UNKNOWN_TARGET, target, None
-            )
-            return True
-        return False
-    # Everything below comes from the parent's own definition and context, never the record.
-    target = chosen_target(config, data)
-    if state.role is not None:
-        # a role is served by no call target (Tier B was removed with delegated mode): a frame request
-        # on a state that wears one (Pass 1 writes none; this is a forged or foreign record) is
-        # never pushed with the role dropped
-        await _refuse(api, root_id, state_id, config, Reason.PUSH_FAILED, target, None)
-        return True
-    if target is None:
-        await _refuse(api, root_id, state_id, config, Reason.UNKNOWN_TARGET, None, None)
-        return True
-    resolver = api._targets
-    resolved: ResolvedTarget | None = (
-        None
-        if resolver is None
-        else resolver.resolve_target(target, conversation_id=top.conversation_id)
-    )
-    if resolved is None:
-        await _refuse(
-            api, root_id, state_id, config, Reason.UNKNOWN_TARGET, target, None
-        )
-        return True
-    # the request was marked from the lookup of the turn: a frame the mark does not describe
-    # (the registry changed in between) would be taken for another kind after a restart
-    if (record.get("program") is True) != (resolved.program is not None):
-        await _refuse(
-            api, root_id, state_id, config, Reason.PUSH_FAILED, target, resolved
-        )
-        return True
-    inputs = call_inputs(config, data, copy_values=True)
-    if inputs is None:
-        await _refuse(
-            api, root_id, state_id, config, Reason.INPUTS_MISSING, target, resolved
-        )
-        return True
-
-    async def refuse(reason: Reason) -> None:
-        await _refuse(api, root_id, state_id, config, reason, target, resolved)
-
-    if resolved.program is None:
-        plan = PushPlan(
-            resolved.definition,
-            inputs,
-            config.max_steps,
-            config.max_seconds,
-            outputs=(*resolved.outputs, *(resolved.returns or {}).values()),
-            declared_inputs=resolved.inputs,
-        )
-    else:
-        planned = plan_frame(api, resolved, inputs, config, state_id)
-        if isinstance(planned, Reason):
-            await refuse(planned)
-            return True
-        resolved, plan = planned
-    return await _push_plan(
-        api, root_id, frames, state, record, plan, resolved, refuse, greetings
-    )
-
-
-async def _try_push_requested(
-    api: _ApiSurface,
-    root_id: str,
-    frames: list[FSMStackFrame],
-    state: State,
-    greetings: list[str],
-) -> bool:
-    """The push of a kind settle does not judge itself: its executor plans it."""
-    top = frames[-1]
-    executor = executor_for(state, api._executors)
-    result_key = kind_of(state).result_key(state)
-    if not executor.serves_requests or result_key is None:
-        return False
-    data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
-    record = data.get(result_key)
-    unknown_mode = _is_unknown_mode(record, state.id, primitive_ok=False)
-    if not (
-        unknown_mode or is_running_in_mode(record, state.id, TARGET_MODE_FRAME)
-    ) or not isinstance(record, dict):
-        return False
-    ctx = PushContext(
-        root_id, top.conversation_id, state, top.fsm_definition, data, record
-    )
-
-    async def refuse(reason: Reason) -> None:
-        final = await executor.arefusal(ctx, reason)
-        api.update_context(root_id, {result_key: dict(final)})
-
-    if unknown_mode:  # no host of another mode exists: fail, never wait forever
-        await refuse(Reason.UNKNOWN_TARGET)
-        return True
-    plan = await executor.aplan_push(ctx)
-    if plan is None:
-        return False  # not this executor's request: left as it is
-    if not isinstance(plan, PushPlan):  # the FINAL record of a refusal it decided
-        api.update_context(root_id, {result_key: dict(plan)})
-        return True
-    return await _push_plan(
-        api, root_id, frames, state, record, plan, None, refuse, greetings
-    )
-
-
-async def _push_plan(
-    api: _ApiSurface,
-    root_id: str,
-    frames: list[FSMStackFrame],
-    state: State,
-    record: Mapping[str, Any],
-    plan: PushPlan,
-    resolved: ResolvedTarget | None,
-    refuse: Callable[[Reason], Awaitable[None]],
-    greetings: list[str],
-) -> bool:
-    """The push both kinds share: the stack bound, ``apush_fsm`` with ONLY the data of
-    ``plan.inputs`` (``filter_caller_inputs``) over the seed of a program frame and
-    ``inherit_context=False``, the marks, ``on_pushed``. Always ``True`` (the stack or the
-    record changed); a refusal is written by ``refuse``."""
-    top = frames[-1]
-    if len(frames) >= DEFAULT_MAX_STACK_DEPTH:
-        await refuse(Reason.DEPTH_REFUSED)
-        return True
-    handed = filter_caller_inputs(
-        plan.inputs,
-        side=InputSide.FRAME,
-        source=f"FSM '{plan.definition.name}'",
-        definition=plan.definition,
-        outputs=plan.outputs,
-        declared_inputs=plan.declared_inputs,
-    )
-    child, handed = bind_frame(api, plan.frame, handed)
-    pushed = False
-    try:
-        if child is None:
-            greeting = await api.apush_fsm(
-                root_id,
-                plan.definition,
-                context_to_pass=handed,
-                inherit_context=False,
-                max_steps=plan.max_steps,
-                max_seconds=plan.max_seconds,
-            )
-        else:  # a program frame: the id its tools are already bound to
-            greeting = await api._apush(
-                root_id,
-                plan.definition,
-                handed,
-                inherit_context=False,
-                max_steps=plan.max_steps,
-                max_seconds=plan.max_seconds,
-                child_id=child,
-            )
-        pushed = True
-    except LLMResponseError as error:
-        # the push rolled itself back (D-020): an outage of the greeting is a final `failed`
-        # record, so the failure edge fires on the next turn (D-026 (6)); it is not asked again
-        await refuse(reason_of_llm_error(error))
-        return True
-    except (FSMError, ValueError) as error:
-        logger.warning(
-            f"State '{state.id}' could not push its child: "
-            f"{type(error).__name__}: {error}"
-        )
-        await refuse(Reason.PUSH_FAILED)
-        return True
-    finally:
-        if child is not None and not pushed:
-            api.fsm_manager._frames.pop(child, None)
-    if plan.frame is not None and child is not None:
-        api.fsm_manager._exempt_turn_seconds(child, plan.frame.seconds_exempt)
-    if greeting:
-        greetings.append(greeting)
-    executor = executor_for(state, api._executors)
-    with api._stack_lock:
-        child_id = api.conversation_stacks[root_id][-1].conversation_id
-        depth = len(api.conversation_stacks[root_id])
-        if resolved is not None:
-            api._call_marks.pushed[child_id] = resolved
-    if executor.watches_outage:
-        # DECISION plan-2026-11-18T071726-5a6a1f80/D-015
-        # The outage is a POSITION taken at the push (the log, then the ledger, then the meter,
-        # then 0: `runtime.usage.watch_provider_errors`), not a before and after of
-        # `usage().errors`. Do NOT go back to comparing that count alone (a `reset_usage()`
-        # mid-run and an interface with no meter lost the outage), do NOT add the ledger to the
-        # log (one source answers) and do NOT take the position at the pop (the child has
-        # already run by then). See decisions.md D-015 of plan 5a6a1f80.
-        try:
-            # the role connections of the host's catalog are called by the same frames, so
-            # the meter fallback counts them too (step 13 of plan 32019baf; the log source
-            # counts by frame and needs nothing)
-            reader = watch_provider_errors(
-                api.llm_interface,
-                api._event_log,
-                root_id,
-                depth - 1,
-                more=None if api._roles is None else api._roles.built_interfaces,
-            )
-        except Exception:  # a source that cannot start answers 0
-            reader = None
-        if reader is not None:
-            with api._stack_lock:
-                api._call_marks.errors[child_id] = reader
-    await executor.on_pushed(root_id, top.conversation_id, child_id, state, record)
-    return True
-
-
-async def _refuse(
-    api: _ApiSurface,
-    root_id: str,
-    state_id: str,
-    config: CallStateConfig,
-    reason: Reason,
-    target: str | None,
-    resolved: ResolvedTarget | ResolvedPrimitive | None,
-) -> None:
-    """Write the FINAL ``failed`` record of a call settle cannot run (through ``update_context``,
-    so the log holds it like any context write); the failure edge fires on the next turn."""
-    final = final_record(
-        state_id,
-        Status.FAILED,
-        reason,
-        target,
-        None if resolved is None else resolved.template_identity,
-        getattr(resolved, "instance_identity", None),  # a primitive has none
-    )
-    api.update_context(root_id, {config.result_key: final})

@@ -1,13 +1,8 @@
 """
 Tests for ``fsm_llm.synthesis.policy``: ``SynthesisPolicy``, the G5 policy gate
-(``check_policy``, ``needs_approval``) and abort injection and stripping.
-
-The security claims are proven through the real ``API`` (no network): the
-injected definition loads, validates and ends in ``abort`` when the driver sets
-``procedure_abort``, and a scripted extraction cannot forge that key.
+(``check_policy``, ``needs_approval``).
 """
 
-import copy
 import dataclasses
 import math
 import typing
@@ -17,9 +12,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from fsm_llm import API
 from fsm_llm.core.definitions import ClassificationExtractionConfig, FSMDefinition
-from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.core.verify.executable_model import MODEL_SETTING_KEYS
 from fsm_llm.security import is_forbidden_context_entry
@@ -29,11 +22,8 @@ from fsm_llm.synthesis.policy import (
     PolicyFinding,
     SynthesisPolicy,
     check_policy,
-    inject_abort,
     needs_approval,
-    strip_abort,
 )
-from fsm_llm.testing import MockLLM2Interface
 from tests.test_fsm_llm_synthesis.conftest import good_fsm as _good
 
 
@@ -81,7 +71,7 @@ class TestSynthesisPolicyLimits:
             600,
         )
         assert p.max_fields_per_state == 10
-        assert (p.max_synthesis_depth, p.max_repair_rounds, p.max_turns) == (1, 3, 40)
+        assert (p.max_repair_rounds, p.max_turns) == (3, 40)
         assert (p.max_compile_tokens, p.max_synthesis_seconds) == (8192, 300)
         assert p.reuse_min_score == 0.8 and p.trust_after_successes is None
         assert p.allowed_tools == frozenset() and p.require_approval is False
@@ -97,7 +87,6 @@ class TestSynthesisPolicyLimits:
             "max_transitions_per_state",
             "max_fields_per_state",
             "max_text_chars",
-            "max_synthesis_depth",
             "max_turns",
             "max_compile_tokens",
             "max_synthesis_seconds",
@@ -266,18 +255,6 @@ class TestCheckPolicyOneHostileCasePerCode:
             ),
             ("persona-set", SynthesisPolicy(), lambda d: d.update(persona="root")),
             (
-                "reserved-state",
-                SynthesisPolicy(),
-                lambda d: d["states"].update(abort=d["states"]["done"]),
-            ),
-            (
-                "reserved-state",
-                SynthesisPolicy(),
-                lambda d: d["states"]["ask"]["transitions"][0].update(
-                    target_state="abort"
-                ),
-            ),
-            (
                 "priority-reserved",
                 SynthesisPolicy(),
                 lambda d: d["states"]["ask"]["transitions"][0].update(priority=0),
@@ -351,9 +328,10 @@ class TestCheckPolicyOneHostileCasePerCode:
         d = _good()
         d["states"]["ask"]["call"] = call
 
-        for policy in (SynthesisPolicy(), SynthesisPolicy(max_synthesis_depth=5)):
-            findings = [f for f in check_policy(d, policy) if f.code == "call-state"]
-            assert [(f.gate, f.state) for f in findings] == [("G5", "ask")]
+        findings = [
+            f for f in check_policy(d, SynthesisPolicy()) if f.code == "call-state"
+        ]
+        assert [(f.gate, f.state) for f in findings] == [("G5", "ask")]
 
     def test_a_call_finding_names_no_model_text(self):
         d = _good()
@@ -371,12 +349,22 @@ class TestCheckPolicyOneHostileCasePerCode:
             d["states"]["ask"]["call"] = call
             check_policy(d, SynthesisPolicy())
 
-    def test_depth_above_one_allows_a_nested_synthesize(self):
+    @pytest.mark.parametrize(
+        "field",
+        ["goal", "inputs", "return_keys", "on_failure", "result_key", "min_lifecycle"],
+    )
+    def test_a_synthesize_form_is_refused_by_g5_and_v7_whatever_it_holds(self, field):
+        """The form is expanded at load into call states, so it is no field of a loaded state
+        and the field walk below cannot reach it: it is refused by its raw key."""
         d = _good()
-        d["states"]["ask"]["synthesize"] = {"goal": "g"}
-        assert "nested-synthesize" not in _codes(
-            d, SynthesisPolicy(max_synthesis_depth=2)
-        )
+        d["states"]["ask"]["synthesize"] = {field: "x"}
+
+        assert "nested-synthesize" in _codes(d)
+        _, result = load_executable(_as_executable(d), origin="model", allow={})
+        assert any(
+            m.startswith("[model]") and "is a synthesize state" in m
+            for m in result.errors
+        ), result.errors
 
     @pytest.mark.parametrize("where", WHERES)
     @pytest.mark.parametrize(
@@ -388,9 +376,7 @@ class TestCheckPolicyOneHostileCasePerCode:
         assert {"internal-key", "reserved-key"} & set(_codes(d))
 
     @pytest.mark.parametrize("where", WHERES)
-    @pytest.mark.parametrize(
-        "name", ["procedure_abort", "synthesis_result", "agent_trace"]
-    )
+    @pytest.mark.parametrize("name", ["synthesis_result", "agent_trace"])
     def test_reserved_names_at_every_position(self, where, name):
         d = _good()
         _put(d, where, name)
@@ -659,201 +645,6 @@ class TestCheckPolicyNeverRaises:
         assert all(len(f.message) < 400 for f in check_policy(d, SynthesisPolicy()))
 
 
-def _multi() -> dict[str, Any]:
-    d = _good()
-    d["states"]["done"]["transitions"] = [
-        {"target_state": "ask", "description": "again", "priority": 5}
-    ]
-    d["states"]["end"] = {"id": "end", "description": "e", "purpose": "p"}
-    d["states"]["done"]["transitions"].append(
-        {"target_state": "end", "description": "bye", "priority": 2}
-    )
-    d["handler_only_keys"] = ["note"]
-    return d
-
-
-class TestInjectAndStripAbort:
-    @pytest.mark.parametrize(
-        "make",
-        [
-            _good,
-            _multi,
-            lambda: {
-                **_good(),
-                "states": {"ask": _good()["states"]["done"]},
-                "initial_state": "ask",
-            },
-        ],
-        ids=["linear", "multi-state-with-handler-only", "all-terminal"],
-    )
-    def test_strip_inverts_inject(self, make):
-        d = make()
-        before = copy.deepcopy(d)
-        injected = inject_abort(d)
-        assert d == before  # never mutates its argument
-        assert strip_abort(injected) == before
-        assert injected == inject_abort(strip_abort(injected))  # type: ignore[arg-type]
-        assert injected is not d
-
-    def test_the_injected_shape(self):
-        injected = inject_abort(_multi())
-        abort = injected["states"]["abort"]
-        assert abort["response_instructions"] == ""
-        assert not abort.get("transitions")
-        assert injected["handler_only_keys"] == ["note", "procedure_abort"]
-        for sid in ("ask", "done"):
-            edge = injected["states"][sid]["transitions"][-1]
-            assert edge["target_state"] == "abort" and edge["priority"] == 0
-            assert edge["conditions"] == [
-                {
-                    "description": edge["conditions"][0]["description"],
-                    "requires_context_keys": ["procedure_abort"],
-                }
-            ]
-        for sid in ("end", "abort"):
-            assert not injected["states"][sid].get("transitions")
-
-    def test_a_listed_procedure_abort_is_not_duplicated(self):
-        d = _good()
-        d["handler_only_keys"] = ["procedure_abort"]
-        assert inject_abort(d)["handler_only_keys"] == ["procedure_abort"]
-
-    def test_empty_handler_only_list_reads_back_as_absent(self):
-        d = _good()
-        d["handler_only_keys"] = []
-        back = strip_abort(inject_abort(d))
-        assert back is not None and "handler_only_keys" not in back
-
-    @pytest.mark.parametrize(
-        "data",
-        [
-            None,
-            [],
-            {"states": []},
-            {"states": {"a": 1}},
-            {"states": {"a": {"transitions": "x"}}},
-            {"states": {"a": {"transitions": [1]}}},
-            {"states": {"abort": {}}},
-            {"states": {"a": {}}, "handler_only_keys": "x"},
-            {"states": {"a": {}}, "handler_only_keys": [1]},
-        ],
-    )
-    def test_inject_refuses_a_malformed_compile(self, data):
-        with pytest.raises(SynthesisError):
-            inject_abort(data)
-
-    def test_the_injected_form_loads_and_validates(self):
-        for make in (_good, _multi):
-            injected = inject_abort(make())
-            FSMDefinition(**injected)
-            result = FSMValidator(injected).validate()
-            assert result.is_valid, result.errors
-
-
-def _abort_edge(d: dict[str, Any], sid: str = "ask") -> dict[str, Any]:
-    return d["states"][sid]["transitions"][-1]
-
-
-#: name -> an in-place edit of a canonical injected dict that makes it non-canonical.
-_TAMPERS: dict[str, Any] = {
-    "abort-state-altered": lambda d: d["states"]["abort"].update(
-        response_instructions="Say something"
-    ),
-    "abort-state-purpose-changed": lambda d: d["states"]["abort"].update(purpose="x"),
-    "abort-state-has-transitions": lambda d: d["states"]["abort"].update(
-        transitions=[{"target_state": "ask", "description": "b"}]
-    ),
-    "abort-state-missing": lambda d: d["states"].pop("abort"),
-    "edge-differs-priority": lambda d: _abort_edge(d).update(priority=1),
-    "edge-differs-key": lambda d: _abort_edge(d)["conditions"][0].update(
-        requires_context_keys=["other"]
-    ),
-    "edge-with-logic": lambda d: _abort_edge(d)["conditions"][0].update(
-        logic={"var": "x"}
-    ),
-    "edge-missing-on-one-state": lambda d: d["states"]["done"]["transitions"].pop(),
-    "extra-abort-edge": lambda d: d["states"]["ask"]["transitions"].append(
-        copy.deepcopy(_abort_edge(d))
-    ),
-    "abort-edge-not-last": lambda d: d["states"]["ask"]["transitions"].reverse(),
-    "abort-edge-on-a-terminal": lambda d: d["states"]["end"].update(
-        transitions=[copy.deepcopy(_abort_edge(d))]
-    ),
-    "handler-only-key-missing": lambda d: d["handler_only_keys"].remove(
-        "procedure_abort"
-    ),
-    "handler-only-key-twice": lambda d: d["handler_only_keys"].append(
-        "procedure_abort"
-    ),
-    "initial-state-is-abort": lambda d: d.update(initial_state="abort"),
-    "a-state-is-not-an-object": lambda d: d["states"].update(end=3),
-}
-
-
-class TestStripAbortRefusesNonCanonicalShapes:
-    @pytest.mark.parametrize("name", sorted(_TAMPERS))
-    def test_returns_none(self, name):
-        data = inject_abort(_multi())
-        _TAMPERS[name](data)
-        before = copy.deepcopy(data)
-        assert strip_abort(data) is None
-        assert data == before
-
-    @pytest.mark.parametrize("data", [None, [], "x", {}, {"states": []}, _good()])
-    def test_other_shapes_are_not_canonical(self, data):
-        assert strip_abort(data) is None
-
-
-def _scripted_api(definition: dict[str, Any], extraction: dict[str, Any]):
-    llm = MockLLM2Interface(extraction_data=extraction)
-    api = API.from_definition(definition=definition, llm_interface=llm)
-    conv_id, _ = api.start_conversation()
-    return api, conv_id, llm
-
-
-class TestAbortThroughTheRealApi:
-    def test_the_driver_sets_the_key_and_the_run_ends_in_abort(self):
-        api, conv_id, _ = _scripted_api(inject_abort(_good()), {})
-        assert api.advance(conv_id).state_after == "ask"  # blocked: no answer
-        api.update_context(conv_id, {"procedure_abort": True})
-        results = api.run_until_terminal(conv_id, max_steps=5)
-        assert api.get_current_state(conv_id) == "abort"
-        assert results[-1].ended
-        assert api.get_data(conv_id)["procedure_abort"] is True
-        assert results[-1].response is None  # the abort state is silent
-
-    def test_the_abort_edge_wins_outright_over_every_compiled_edge(self):
-        d = _good()
-        d["states"]["ask"]["transitions"][0]["conditions"] = None  # always fires
-        api, conv_id, _ = _scripted_api(inject_abort(d), {})
-        api.update_context(conv_id, {"procedure_abort": True})
-        api.run_until_terminal(conv_id, max_steps=5)
-        assert api.get_current_state(conv_id) == "abort"
-
-    def test_a_scripted_extraction_cannot_forge_the_key(self):
-        forged = {"procedure_abort": True, "answer": None}
-        api, conv_id, llm = _scripted_api(inject_abort(_good()), forged)
-        for _ in range(3):
-            assert api.advance(conv_id).state_after == "ask"
-        assert "procedure_abort" not in api.get_data(conv_id)
-        asked = [r.field_name for c, r in llm.call_history if c == "extract_field"]
-        assert "procedure_abort" not in asked
-
-    def test_negative_control_without_handler_only_the_forgery_works(self):
-        # Proves the test above bites: the same script on a definition missing
-        # `handler_only_keys` reaches `abort`.
-        weak = inject_abort(_good())
-        weak["handler_only_keys"] = []
-        api, conv_id, _ = _scripted_api(weak, {"procedure_abort": True})
-        api.run_until_terminal(conv_id, max_steps=3)
-        assert api.get_current_state(conv_id) == "abort"
-
-    def test_a_normal_run_reaches_done_not_abort(self):
-        api, conv_id, _ = _scripted_api(inject_abort(_good()), {"answer": "yes"})
-        api.run_until_terminal(conv_id, max_steps=5)
-        assert api.get_current_state(conv_id) == "done"
-
-
 # --- Step 6.1: model settings, coerced priorities, patterns, positions ------
 
 
@@ -957,6 +748,11 @@ class TestModelSettings:
         # (`roles-set`, step 5; `TestEveryModelOriginFieldIsClassified` proves it per field).
         assert ("Role", "model") in found
         found.discard(("Role", "model"))
+        # `LLMStateConfig.max_tokens` is the per-call token limit of the llm form (plan b437dce8
+        # step 23): refused by presence below (`llm-setting`) like every field of that form that
+        # tunes a call
+        assert ("LLMStateConfig", "max_tokens") in found
+        found.discard(("LLMStateConfig", "max_tokens"))
         assert found == {
             ("ClassificationExtractionConfig", "model"),
             ("ClassificationExtractionConfig", "prompt_config"),
@@ -1042,7 +838,6 @@ class TestARoleIsNeverWrittenByAModel:
     def test_a_persona_only_role_is_refused_and_no_policy_lifts_it(self):
         """The one role that needs no catalog is no exception for a model."""
         loose = SynthesisPolicy(
-            max_synthesis_depth=5,
             allowed_tools=frozenset({"send_mail"}),
             require_approval=False,
             max_text_chars=5000,
@@ -1109,7 +904,7 @@ _ALLOWED_FIELDS: dict[str, dict[str, str]] = {
         "handler_only_keys": "names judged: reserved, internal, secret",
     },
     "State": {
-        "id": "a state id, abort id reserved",
+        "id": "a state id",
         "description": "text rules",
         "purpose": "text rules",
         "extraction_instructions": "text rules",
@@ -1166,7 +961,7 @@ _ALLOWED_FIELDS: dict[str, dict[str, str]] = {
         "description": "text rules",
     },
     "Transition": {
-        "target_state": "a state id, abort id reserved",
+        "target_state": "a state id",
         "description": "text rules",
         "conditions": "names judged",
         "priority": "a real int from 1",
@@ -1207,11 +1002,6 @@ _REFUSED_FIELDS: dict[
     ("State", "role"): ("role-set", "names a role", _set_ask("role", "r")),
     # plan 31d45e86 step 3: `origin` is stamped by a macro expander only
     ("State", "origin"): ("origin-set", "sets an origin", _set_ask("origin", "e")),
-    ("State", "synthesize"): (
-        "nested-synthesize",
-        "is a synthesize state",
-        _set_ask("synthesize", {"goal": "g"}),
-    ),
     # V7 judges a call target against the allow-list instead (a compile never writes one)
     ("State", "call"): (
         "call-state",
@@ -1231,6 +1021,23 @@ _REFUSED_FIELDS: dict[
         "call-state",
         "is a wait state",
         _set_ask("wait", {"notice": "paid", "on_failure": "x"}),
+    ),
+    # plan b437dce8 step 23: the three fields of the llm form the compile document needs (a plain
+    # turn, a token limit and a purpose label) are the operator's: refused by presence
+    ("LLMStateConfig", "plain"): (
+        "llm-setting",
+        "an llm state sets plain",
+        lambda d: d["states"]["ask"].__setitem__("llm", {"plain": True}),
+    ),
+    ("LLMStateConfig", "max_tokens"): (
+        "llm-setting",
+        "an llm state sets max_tokens",
+        lambda d: d["states"]["ask"].__setitem__("llm", {"max_tokens": 5}),
+    ),
+    ("LLMStateConfig", "purpose"): (
+        "llm-setting",
+        "an llm state sets purpose",
+        lambda d: d["states"]["ask"].__setitem__("llm", {"purpose": "compile"}),
     ),
     ("ClassificationExtractionConfig", "model"): (
         "model-setting",
@@ -1260,11 +1067,6 @@ _REFUSED_INSIDE: dict[
         "sets a roles table",
         lambda f: _set_top("roles", {"r": {f: "x"}}),
     ),
-    "SynthesizeConfig": (
-        "nested-synthesize",
-        "is a synthesize state",
-        lambda f: _set_ask("synthesize", {f: "x"}),
-    ),
     # a call state is refused when it names a target, so the probe names one
     "CallStateConfig": (
         "call-state",
@@ -1281,20 +1083,39 @@ _REFUSED_INSIDE: dict[
         "is a parallel state",
         lambda f: _set_ask("parallel", {"map": {"target": "t", f: "x"}}),
     ),
-    "CallApplication": (
+    "ParallelBranch": (
         "call-state",
         "is a parallel state",
         lambda f: _set_ask("parallel", {"branches": [{"target": "t", f: "x"}]}),
+    ),
+    # an inline graph lives inside a branch, so it is refused with it (plan b437dce8 step 13)
+    "InlineGraph": (
+        "call-state",
+        "is a parallel state",
+        lambda f: _set_ask("parallel", {"branches": [{"graph": {f: "x"}}]}),
     ),
     "WaitStateConfig": (
         "call-state",
         "is a wait state",
         lambda f: _set_ask("wait", {f: "x"}),
     ),
+    # a spawn inbox entry lives inside a call state, so it is refused with it (plan b437dce8 step 11)
+    "SpawnInboxEntry": (
+        "call-state",
+        None,
+        lambda f: _set_ask("call", {"target": "t", "spawn": True, "inbox": [{f: "x"}]}),
+    ),
     "CallChoose": (
         "call-state",
         None,
         lambda f: _set_ask("call", {"choose": {"targets": ["t"], f: "x"}}),
+    ),
+    # a call that evaluates a graph value (plan b437dce8 step 21): G5 reads it as a state that
+    # names a target, V7 refuses the key by presence
+    "CallEval": (
+        "call-state",
+        "a model may not evaluate a graph",
+        lambda f: _set_ask("call", {"eval": {f: "x"}}),
     ),
     "CallTargetsFrom": (
         "call-state",
@@ -1386,6 +1207,164 @@ class TestEveryModelOriginFieldIsClassified:
         )
         assert not any(m.startswith("[model]") for m in operator.errors)
 
+    @pytest.mark.parametrize(
+        "wait",
+        [
+            {"notices": ["a", "b"], "on_failure": "x"},
+            {"notices": ["a", "b"], "mode": "any", "on_failure": "x"},
+            {"notices": ["a", "b"], "mode": {"count": 2}, "on_failure": "x"},
+        ],
+        ids=["all", "any", "count"],
+    )
+    def test_a_several_notice_wait_is_refused_by_g5_and_v7_whatever_its_mode(
+        self, wait
+    ):
+        """The new fields of ``wait`` (plan b437dce8 step 6) ride on the refusal of the state:
+        a model never writes one, so a well-formed ``notices`` list is refused as the single
+        form is. Kills: a refusal that reads ``notice`` only."""
+        d = _good()
+        _set_ask("wait", wait)(d)
+
+        findings = check_policy(d, SynthesisPolicy())
+        _, result = load_executable(_as_executable(d), origin="model", allow={})
+
+        assert "call-state" in [f.code for f in findings]
+        assert any(
+            m.startswith("[model]") and "is a wait state" in m for m in result.errors
+        ), result.errors
+
+    @pytest.mark.parametrize(
+        "wait",
+        [
+            {
+                "notice": "a",
+                "on_failure": "x",
+                "timeout_seconds": 30,
+                "on_timeout": "x",
+            },
+            {
+                "notices": ["a", "b"],
+                "on_failure": "x",
+                "timeout_seconds": 30,
+                "on_timeout": "x",
+            },
+        ],
+        ids=["one", "several"],
+    )
+    def test_a_wait_with_a_timeout_is_refused_by_g5_and_v7(self, wait):
+        """The deadline fields (plan b437dce8 step 7) ride on the refusal of the state: a model
+        never writes a wait, so a well-formed timeout is refused as the plain form is. Kills: a
+        refusal that reads ``notice`` and ``notices`` alone."""
+        d = _good()
+        _set_ask("wait", wait)(d)
+
+        findings = check_policy(d, SynthesisPolicy())
+        _, result = load_executable(_as_executable(d), origin="model", allow={})
+
+        assert "call-state" in [f.code for f in findings]
+        assert any(
+            m.startswith("[model]") and "is a wait state" in m for m in result.errors
+        ), result.errors
+
+    @pytest.mark.parametrize(
+        "parallel",
+        [
+            {
+                "map": {"over": "xs", "target": "t"},
+                "on_failure": "x",
+                "join": "any",
+            },
+            {
+                "branches": [{"target": "a"}, {"target": "b"}],
+                "on_failure": "x",
+                "join": {"quorum": 2},
+                "aggregate": "tally",
+                "returns": {"n": "aggregate.ok"},
+            },
+            # runs and a role per branch (plan b437dce8 step 13) ride on the same refusal
+            {
+                "branches": [
+                    {"graph": {"fsm": {"name": "c"}, "outputs": ["r"]}, "role": "boss"}
+                ],
+                "on_failure": "x",
+            },
+        ],
+        ids=["any", "quorum-aggregate", "inline-graph-with-a-role"],
+    )
+    def test_a_parallel_with_a_join_or_aggregate_is_refused_by_g5_and_v7(
+        self, parallel
+    ):
+        """The join and aggregate fields (plan b437dce8 step 8) ride on the refusal of the
+        state: a model never writes a parallel state, so a well-formed one is refused as the plain
+        form is. Kills: a refusal that reads ``map`` and ``branches`` alone, an aggregate tool
+        name that slips through as an allowed target."""
+        d = _good()
+        _set_ask("parallel", parallel)(d)
+
+        findings = check_policy(d, SynthesisPolicy())
+        _, result = load_executable(_as_executable(d), origin="model", allow={})
+
+        assert "call-state" in [f.code for f in findings]
+        assert any(
+            m.startswith("[model]") and "is a parallel state" in m
+            for m in result.errors
+        ), result.errors
+
+    @pytest.mark.parametrize(
+        "field, value",
+        [
+            ("spawn", True),
+            ("inbox", [{"notice": "go", "payload": 1}]),
+            ("as", "scout"),
+            ("handle_key", "child"),
+        ],
+    )
+    def test_a_call_that_starts_a_run_of_its_own_is_refused_by_g5_and_v7(
+        self, field, value
+    ):
+        """``call.spawn`` and its ``inbox``, ``as`` and ``handle_key`` (plan b437dce8 step 11) start
+        a run that outlives the turn: a model never writes one, even beside a target it may call.
+        G5 refuses the call state and V7 refuses EACH key by presence on an allow-listed target.
+        Kills: a V7 that judges the target alone and lets a spawn through, a refusal list that
+        forgets one of the four keys."""
+        d = _good()
+        _set_ask("call", {"target": "t", "on_failure": "done", field: value})(d)
+
+        findings = check_policy(d, SynthesisPolicy())
+        envelope = _as_executable(d)
+        envelope["requires"] = {"executables": ["t"]}
+        _, result = load_executable(
+            envelope, origin="model", allow={"executables": ["t"]}
+        )
+
+        assert "call-state" in [f.code for f in findings]
+        assert any(
+            m.startswith("[model]") and f"call sets {field}" in m for m in result.errors
+        ), result.errors
+
+    def test_a_call_that_hands_over_history_is_refused_by_g5_and_v7(self):
+        """``call.preserve_history`` (plan b437dce8 step 9) hands the caller's exchanges to the
+        callee: a model never sets it, even beside a target it may call. G5 refuses the call state
+        and V7 refuses the key by presence on an allow-listed target. Kills: a V7 that judges the
+        target alone and lets the history through."""
+        d = _good()
+        _set_ask(
+            "call",
+            {"target": "t", "on_failure": "done", "preserve_history": True},
+        )(d)
+
+        findings = check_policy(d, SynthesisPolicy())
+        envelope = _as_executable(d)
+        envelope["requires"] = {"executables": ["t"]}
+        _, result = load_executable(
+            envelope, origin="model", allow={"executables": ["t"]}
+        )
+
+        assert "call-state" in [f.code for f in findings]
+        assert any(
+            m.startswith("[model]") and "preserve_history" in m for m in result.errors
+        ), result.errors
+
 
 _PRIORITY_CODES: list[tuple[Any, str | None]] = [
     (0, "priority-reserved"),
@@ -1406,8 +1385,8 @@ _PRIORITY_CODES: list[tuple[Any, str | None]] = [
 
 
 class TestPriorityMustBeARealInt:
-    """G1's lax load coerces 0.0, "0" and False to 0 (the abort edge's
-    priority); G5 reads the raw value, so it must not accept those shapes."""
+    """G1's lax load coerces 0.0, "0" and False to 0 (a priority G5
+    refuses); G5 reads the raw value, so it must not accept those shapes."""
 
     @pytest.mark.parametrize(
         ("value", "code"),
@@ -1473,9 +1452,9 @@ class TestNoModelAuthoredRegex:
 
 
 class TestNestedSynthesizeNames:
-    """At depth 2 a compiled synthesize block is judged like any other state."""
+    """A compiled synthesize block is refused, and the names inside it are judged as well."""
 
-    DEEP = SynthesisPolicy(max_synthesis_depth=2)
+    DEEP = SynthesisPolicy()
 
     def _d(self, **fields: Any) -> dict[str, Any]:
         d = _good()
@@ -1483,16 +1462,18 @@ class TestNestedSynthesizeNames:
         return d
 
     def test_a_clean_block_passes(self):
-        assert check_policy(self._d(result_key="synth_out"), self.DEEP) == []
+        assert _codes(self._d(result_key="synth_out"), self.DEEP) == [
+            "nested-synthesize"
+        ]
 
-    @pytest.mark.parametrize("name", ["procedure_abort", "_hidden", "db_password"])
+    @pytest.mark.parametrize("name", ["synthesis_result", "_hidden", "db_password"])
     def test_a_bad_result_key_is_refused(self, name):
         assert {"reserved-key", "internal-key", "secret-key"} & set(
             _codes(self._d(result_key=name), self.DEEP)
         )
 
     def test_an_absent_result_key_is_the_child_own_default(self):
-        assert check_policy(self._d(), self.DEEP) == []
+        assert _codes(self._d(), self.DEEP) == ["nested-synthesize"]
 
     def test_a_tuple_of_names_is_read_like_a_list(self):
         """A stored, dumped definition holds tuples (``verify_stored``)."""
@@ -1503,10 +1484,6 @@ class TestNestedSynthesizeNames:
     def test_on_failure_must_be_a_state_id_string(self, bad):
         d = self._d(result_key="synth_out", on_failure=bad)
         assert "bad-shape" in _codes(d, self.DEEP)
-
-    def test_on_failure_may_not_name_the_abort_state(self):
-        d = self._d(result_key="synth_out", on_failure="abort")
-        assert "reserved-state" in _codes(d, self.DEEP)
 
     def test_a_non_object_block_is_a_shape_finding(self):
         d = _good()
@@ -1534,7 +1511,7 @@ class TestCompletionKeyNames:
         ("name", "code"),
         [
             ("_conversation_id", "reserved-key"),
-            ("procedure_abort", "reserved-key"),
+            ("synthesis_result", "reserved-key"),
             ("_db_password", "secret-key"),
         ],
     )

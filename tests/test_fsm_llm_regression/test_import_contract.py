@@ -363,6 +363,7 @@ class TestTheLayersContract:
     def test_the_rows_are_the_roadmap_rows_with_the_decided_deviations(self) -> None:
         assert self._layers() == [
             ["serve", "monitor", "eval"],
+            ["meta"],
             ["agents", "synthesis", "workflows", "reasoning"],
             ["simulation", "oo"],
             ["engine"],

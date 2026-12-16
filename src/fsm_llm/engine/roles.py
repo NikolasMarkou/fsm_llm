@@ -46,6 +46,15 @@ Interface contract:
   ``usage()``, a raising one, or a non-``LLMUsage`` result contributes nothing; ``reset_usage()`` is
   never called. ``by_role`` is empty: a connection is not a role, the split is the event log's.
 - ``check_roles(value) -> RoleCatalog | None``: the one check of the ``roles=`` argument.
+- ``AmbientRole`` and ``ambient_role(name, role, catalog, outer=None)``: the role of a ``call`` state
+  as it travels with the frame that call pushes (the ambient role, design record
+  ``docs/agents_in_fsm.md``): persona, instructions and connection NAME for the prompt and the
+  model of the frame's conversation states, the tool names the frame may resolve (``None``: the
+  host binding) and the approvers of its tool calls, read from the HOST catalog. ``outer`` is the
+  ambient role of the frame that holds the call: tools are the intersection (never wider), the
+  approvers add up (outermost first: every one of them must grant), and text and connection of the
+  inner role win when set.
+  ``FSMError`` when the catalog cannot give what the role names.
 
 Threads: one lock PER connection name (made at construction) and one short LEAF table lock held
 only for the small dicts, never across a factory call, so ``usage()``, ``built_interfaces()`` and
@@ -63,6 +72,7 @@ from __future__ import annotations
 import re
 import threading
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -73,6 +83,7 @@ from fsm_llm.core.definitions.role import (
     ROLE_APPROVAL_MODE_NONE,
     ROLE_APPROVAL_MODE_POLICY,
     ROLE_NAME_PATTERN,
+    Role,
 )
 from fsm_llm.llm import LLMInterface
 from fsm_llm.llm.usage import add_usage
@@ -81,7 +92,7 @@ if TYPE_CHECKING:
     from fsm_llm.policy import HumanInTheLoop
     from fsm_llm.tools import ToolRegistry
 
-__all__ = ["RoleCatalog", "check_roles"]
+__all__ = ["AmbientRole", "RoleCatalog", "ambient_role", "check_roles"]
 
 _NAME = re.compile(ROLE_NAME_PATTERN)
 
@@ -299,4 +310,83 @@ def check_roles(roles: Any) -> RoleCatalog | None:
     raise TypeError(
         f"roles must be a RoleCatalog (or None), got {type(roles).__name__}: wrap "
         "the connections, tools and approvals in RoleCatalog(...)"
+    )
+
+
+@dataclass(frozen=True)
+class AmbientRole:
+    """The role a ``call`` state hands to the frame it pushes (see the module docstring)."""
+
+    name: str
+    persona: str | None = None
+    instructions: str | None = None
+    model: str | None = None
+    tools: frozenset[str] | None = None
+    approvers: tuple[Any, ...] = ()
+    #: the budget the role gives the frame it was pushed with (read once, at the push)
+    max_seconds: float | None = None
+    #: the catalog that serves ``model`` when it is not the pipeline's own: a spawned run wears
+    #: a role of its spawner, whose connections are the spawner's host's
+    catalog: RoleCatalog | None = None
+
+    def overlay(self, own: Role | None) -> Role:
+        """The ``Role`` a conversation state of the frame speaks with: its OWN role field by field
+        when it wears one (persona, instructions, connection, scope, all its own), else this."""
+        if own is None:
+            return Role(
+                persona=self.persona, instructions=self.instructions, model=self.model
+            )
+        return own.model_copy(
+            update={
+                "persona": own.persona or self.persona,
+                "instructions": own.instructions or self.instructions,
+                "model": own.model or self.model,
+            }
+        )
+
+
+def ambient_role(
+    name: str,
+    role: Role,
+    catalog: RoleCatalog | None,
+    outer: AmbientRole | None = None,
+) -> AmbientRole:
+    """The ambient role of the frame a call wearing *role* (*name* in the PARENT's table) pushes.
+
+    Contract: reads the role from the parent's own definition (the caller's duty), never from a
+    record. A connection or approval the *catalog* lacks, or a role that needs a catalog and
+    got none, is an ``FSMError`` (``API`` construction refuses such a definition first, so this
+    is the fail-closed backstop). ``tools`` narrows: with an *outer* role the result is the
+    intersection, never wider. The approvers of an *outer* role are kept and the role's own is
+    added to them (an inner role cannot loosen what encloses it)."""
+    if role.model is not None:
+        if catalog is None:
+            raise FSMError(
+                f"role '{name}' names the connection '{role.model}' and this API has no role "
+                "catalog",
+                {"role": name, "connection": role.model},
+            )
+    approvers = () if outer is None else outer.approvers
+    if role.approval is not None:
+        found = None if catalog is None else catalog.approvals.get(role.approval)
+        if found is None:
+            raise FSMError(
+                f"role '{name}' names the approval '{role.approval}', which the role catalog "
+                "does not hold",
+                {"role": name, "approval": role.approval},
+            )
+        approvers = (*approvers, found)
+    tools = None if role.tools is None else frozenset(role.tools)
+    if outer is not None and outer.tools is not None:
+        tools = outer.tools if tools is None else tools & outer.tools
+    return AmbientRole(
+        name=name,
+        persona=role.persona or (None if outer is None else outer.persona),
+        instructions=role.instructions
+        or (None if outer is None else outer.instructions),
+        model=role.model or (None if outer is None else outer.model),
+        tools=tools,
+        approvers=approvers,
+        max_seconds=role.max_seconds,
+        catalog=None if role.model or outer is None else outer.catalog,
     )

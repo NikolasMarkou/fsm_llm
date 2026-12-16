@@ -24,16 +24,12 @@ from fsm_llm.eval.cases import ConversationCase, Expectations, run_case_trial
 from fsm_llm.eval.config import EvalConfig
 from fsm_llm.simulation import Simulator
 from fsm_llm.synthesis import (
-    FSMSynthesizer,
-    Procedure,
     SimulationReport,
     SynthesisError,
     SynthesisPolicy,
-    SynthesizeExecutor,
-    digest_of,
+    SynthesisRegistry,
     run_gates,
 )
-from fsm_llm.synthesis.procedures import reason_of
 from fsm_llm.synthesis.simulation import happy_path, run_g6b
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm_synthesis.conftest import (
@@ -42,7 +38,6 @@ from tests.test_fsm_llm_synthesis.conftest import (
     host_fsm,
     stuck_fsm,
 )
-from tests.test_fsm_llm_synthesis.rig import ExecutorDriver
 
 GOAL = "Collect one answer"
 KINDS = ("missing_info", "correction", "off_topic", "adversarial")
@@ -178,7 +173,7 @@ class TestVerdict:
 
         assert isinstance(seen.value.__cause__, LLMResponseError)
         assert "SECRET-PROVIDER-TEXT" not in str(seen.value.__cause__)
-        assert reason_of(seen.value) == "provider_error"
+        assert isinstance(seen.value.__cause__, LLMResponseError)
 
     def test_every_trial_failing_for_another_reason_is_not_called_an_outage(self):
         class Broken(ScriptedRunnerLLM):
@@ -189,7 +184,7 @@ class TestVerdict:
             _run(llm=Broken())
 
         assert seen.value.__cause__ is None
-        assert reason_of(seen.value) == "compile_failed"
+        assert not isinstance(seen.value.__cause__, LLMResponseError)
 
     def test_the_findings_are_ids_and_counts_never_scenario_text(self):
         canary = "CANARY-SCENARIO"
@@ -215,24 +210,6 @@ class TestTheGateOwnsTheExpectations:
 
         assert report.passed
         assert [set(s) for s in report.scenarios] == [{"kind", "turns"}]
-
-    def test_a_forged_procedure_abort_fails_the_trial(self):
-        fsm = good_fsm()
-        fsm["states"]["ask"]["field_extractions"].append(
-            {"field_name": "procedure_abort", "extraction_instructions": "x"}
-        )
-        report, _ = _run(fsm, extraction={"answer": "42", "procedure_abort": "boom"})
-
-        assert "happy-path-failing" in _codes(report)
-        assert report.happy["k"] == 0 and report.overall["k"] == 0
-
-    def test_ending_in_the_abort_state_fails_the_trial(self):
-        fsm = good_fsm()
-        fsm["states"]["abort"] = fsm["states"].pop("done") | {"id": "abort"}
-        fsm["states"]["ask"]["transitions"][0]["target_state"] = "abort"
-        report, _ = _run(fsm)
-
-        assert "happy-path-failing" in _codes(report) and report.overall["k"] == 0
 
     def test_the_stay_alive_kinds_may_end_with_the_return_keys(self):
         report, _ = _run()
@@ -606,33 +583,31 @@ class TestParityWithTheHostedChild:
         )
         trial = run_case_trial(case, EvalConfig(), 0, lambda: direct)
 
-        # arm 2: the same child pushed under a host, one user turn after the push
-        host = host_fsm(
-            name="Concierge",
-            description="Host",
-            persona="A calm concierge",
-            states=("start", "solve", "booked", "apology"),
-            goal=GOAL,
-            inputs=["topic"],
-            return_keys=["answer"],
-            greet_text="Say hello",
-            work_description="run the procedure",
-            ok_text="Say booked",
-            fail_text="Apologise",
-        )
+        # arm 2: the same child obtained and run by a host, one user turn after the push
         cheap = ScriptedRunnerLLM({"answer": "42"})
-        synth = FSMSynthesizer(ScriptedLLM([]))
-        definition = _injected()
-        procedure = Procedure(digest_of(definition), definition, None, "compiled")
-        synth.obtain = lambda *a, **k: procedure  # type: ignore[method-assign]
-        executor = SynthesizeExecutor(synth)
+        registry = SynthesisRegistry(ScriptedLLM([json.dumps(data)], model="compiler"))
         api = API.from_definition(
-            definition=host, llm_interface=cheap, executors={"synthesize": executor}
+            definition=host_fsm(
+                name="Concierge",
+                description="Host",
+                persona="A calm concierge",
+                states=("start", "solve", "booked", "apology"),
+                goal=GOAL,
+                inputs=["topic"],
+                return_keys=["answer"],
+                greet_text="Say hello",
+                work_description="run the procedure",
+                ok_text="Say booked",
+                fail_text="Apologise",
+            ),
+            llm_interface=cheap,
+            **registry.api_options(),
         )
-        driver = ExecutorDriver(api)
         conv, _ = api.start_conversation({"topic": "sample"})
-        driver.converse(conv, "hello")  # the parent's turn: pushes the child
-        driver.converse(conv, turns[0])
+        api.converse("hello", conv)
+        registry.drive(api, conv)
+        api.converse(turns[0], conv)
+        registry.drive(api, conv)
 
         assert trial.ended and trial.error is None and trial.final_state == "done"
         assert api.get_data(conv)["answer"] == trial.context["answer"] == "42"

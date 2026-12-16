@@ -374,35 +374,25 @@ class TestARoleOnACallState:
                 "name": "reasoning.analytical",
                 "resolves_as": "pattern",
             }
-            assert "no call target serves a role" in str(raised.value)
+            assert "only a frame carries a role" in str(raised.value)
 
     def test_a_target_that_resolves_to_nothing_is_not_judged(self) -> None:
         _api(_wearing_call(persona="p"), targets=_Resolver())
         _api(_wearing_call(persona="p"), targets=_Kinds())
 
-    def test_a_frame_target_is_refused(self) -> None:
-        with pytest.raises(MissingExecutorError) as raised:
-            _api(
-                _wearing_call(persona="p"),
-                targets=_Kinds(frames=("reasoning.analytical",)),
-            )
-        error = raised.value
-        assert error.details == {
-            "role": "r",
-            "missing": "role_target",
-            "name": "reasoning.analytical",
-            "resolves_as": "frame",
-        }
-        assert (error.state_id, error.kind) == ("work", "call")
-        assert "resolves as a frame" in str(error)
+    def test_a_frame_target_is_served_not_refused(self) -> None:
+        """Role frames (plan b437dce8 step 12): a frame carries the role as its ambient role, so
+        construction no longer refuses it (the rows that ran it are ``test_role_frames.py``)."""
+        _api(
+            _wearing_call(persona="p"),
+            targets=_Kinds(frames=("reasoning.analytical",)),
+        )
 
-    def test_a_frame_target_through_a_plain_resolver_is_refused(self) -> None:
-        with pytest.raises(MissingExecutorError) as raised:
-            _api(
-                _wearing_call(persona="p"),
-                targets=_Resolver(frames=("reasoning.analytical",)),
-            )
-        assert raised.value.details["resolves_as"] == "frame"
+    def test_a_frame_target_through_a_plain_resolver_is_served(self) -> None:
+        _api(
+            _wearing_call(persona="p"),
+            targets=_Resolver(frames=("reasoning.analytical",)),
+        )
 
     def test_a_workflow_target_is_refused(self) -> None:
         kinds = _Kinds(kinds={"reasoning.analytical": "workflow"})
@@ -415,7 +405,7 @@ class TestARoleOnACallState:
             "resolves_as": "workflow",
         }
 
-    def test_a_choose_is_refused_when_any_declared_target_resolves(
+    def test_a_choose_is_refused_when_any_declared_target_is_a_pattern(
         self,
     ) -> None:
         definition = _wearing_call(persona="p")
@@ -436,9 +426,7 @@ class TestARoleOnACallState:
         assert raised.value.details["resolves_as"] == "workflow"
         kinds.kinds.clear()
         kinds.frames = ("pat.b",)
-        with pytest.raises(MissingExecutorError) as raised:
-            _api(definition, targets=kinds)
-        assert raised.value.details["resolves_as"] == "frame"
+        _api(definition, targets=kinds)  # a frame carries the role: not refused
 
     def test_a_call_state_with_no_role_is_not_judged(self) -> None:
         definition = _fsm({"r": {"persona": "p"}}, work=_call("work"))

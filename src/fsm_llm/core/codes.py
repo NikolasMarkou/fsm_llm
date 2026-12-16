@@ -6,8 +6,7 @@ interchangeable for ``==``, hashing, ``in``, ``json.dumps`` and pydantic:
 
 - ``Status``: how a run, a step or a tool call ended (``ok``, ``failed``, ``aborted``,
   ``running``, ``abstained``).
-- ``Reason``: why, when a status needs one. The first 15 are the reason codes of
-  ``fsm_llm.synthesis`` in their pinned order. ``SUSPENSION_REASONS`` is the frozen set of
+- ``Reason``: why, when a status needs one. ``SUSPENSION_REASONS`` is the frozen set of
   the three reasons a run may stop on without ending.
 - ``CompletionKind``: the ``kind`` of a ``CompletionResponse`` (``calls``, ``final``,
   ``malformed``).
@@ -19,9 +18,9 @@ interchangeable for ``==``, hashing, ``in``, ``json.dumps`` and pydantic:
 - ``ToolErrorCode``, ``Purpose`` and ``LlmFailureCode``: why a tool call failed, what a
   model call was for and why a model call failed.
 
-Three pure mappers (``status_of_stop_reason``, ``status_of_tool_status``,
-``approval_code``) translate the agents' own vocabularies into this one. They take plain
-strings or a bool, so this module depends on neither agents nor synthesis. The modules that
+Two pure mappers (``status_of_stop_reason``, ``status_of_tool_status``) translate the agents'
+own vocabularies into this one. They take plain strings, so this module depends on neither
+agents nor synthesis. The modules that
 own those vocabularies keep their strings; ``tests/test_fsm_llm/test_codes.py`` fails when
 one drifts from the vocabulary here.
 
@@ -50,7 +49,6 @@ __all__ = [
     "SUSPENSION_REASONS",
     "Status",
     "ToolErrorCode",
-    "approval_code",
     "current_message_source",
     "message_source",
     "status_of_stop_reason",
@@ -97,32 +95,27 @@ class Status(str, Enum):
 class Reason(str, Enum):
     """Why a status is not ``ok``: the fixed reason codes.
 
-    The first 15 members equal ``fsm_llm.synthesis.constants.REASONS`` in
-    order. ``NEEDS_USER_INPUT`` is the 16th: the dwell rule of the run loops writes
-    it but it is not in the pinned ``REASONS`` tuple (a bench manifest pins that
-    file), so a test asserts the difference rather than hiding it.
-    ``CANCELLED`` is the 17th: a run ended from outside (``aborted`` with this
-    reason); no synthesis string names it. ``UNKNOWN_TARGET`` is the 18th: a ``call``
-    state named a target that is not resolvable or not in its closed list (``failed``
-    with this reason); no synthesis string names it either. ``RUN_LOST`` is the 19th: a
-    primitive ``call`` whose tool was started and never ended (a crash, a snapshot restore, a
-    fork inside the running window) ends ``failed`` with it, and nothing is re-run.
-    ``PROMPT_TOO_LARGE`` is the 20th: a run ended because a request was refused for a system
-    prompt or user message over the cap (``PromptTooLargeError``), where it used to say
-    ``provider_error``; no request was sent and no provider was involved (plan 276ef57a D-048).
-    ``MALFORMED_OUTPUT`` is the 21st: a model reply that carried a tool call the provider could
-    not read, which no provider outage and no unexpected error describes.
-    ``TOOL_TIMEOUT`` is the 22nd: a primitive (a tool applied in place by a ``call`` state) stopped
-    waiting past the tool's own timeout. The outcome is UNKNOWN: the tool may still run and its
-    side effect may still land, so a host must not assume it did not happen. The record's status
-    is ``failed`` (so the ``on_failure`` edge fires), the reason says the outcome is not known.
-    ``BRANCH_FAILED`` is the 23rd: a ``parallel`` state in which at least one branch did not end
-    ``ok``; the record keeps one entry, with its own status and reason, per branch.
-    ``AWAITING_NOTICE`` is the 24th: a run that stopped without ending because it waits for a
-    notice the host sends. ``AWAITING_APPROVAL`` is the 25th: a run that stopped without ending
-    because the host's approver has not answered a pending approval yet; it is never an answer.
-    With ``NEEDS_USER_INPUT`` (a run that waits for a user message) they are the suspension
-    reasons, ``SUSPENSION_REASONS``: a suspended run has not ended, so a suspension is no outcome.
+    Beyond the plain ones: ``NEEDS_USER_INPUT`` is what the dwell rule of the run loops writes.
+    ``CANCELLED``: a run ended from outside (``aborted`` with this reason). ``UNKNOWN_TARGET``:
+    a ``call`` state named a target that is not resolvable or not in its closed list (``failed``
+    with this reason). ``RUN_LOST``: a primitive ``call`` whose tool was started and never ended
+    (a crash, a snapshot restore, a fork inside the running window), or a frame that can no
+    longer be proved or run; nothing is re-run. ``PROMPT_TOO_LARGE``: a run ended because a
+    request was refused for a system prompt or user message over the cap
+    (``PromptTooLargeError``); no request was sent and no provider was involved (plan 276ef57a
+    D-048). ``MALFORMED_OUTPUT``: a model reply that carried a tool call the provider could not
+    read, which no provider outage and no unexpected error describes. ``TOOL_TIMEOUT``: a
+    primitive (a tool applied in place by a ``call`` state) stopped waiting past the tool's own
+    timeout. The outcome is UNKNOWN: the tool may still run and its side effect may still land,
+    so a host must not assume it did not happen. The record's status is ``failed`` (so the
+    ``on_failure`` edge fires), the reason says the outcome is not known. ``BRANCH_FAILED``: a
+    ``parallel`` state in which at least one branch did not end ``ok``; the record keeps one
+    entry, with its own status and reason, per branch. ``AWAITING_NOTICE``: a run that stopped
+    without ending because it waits for a notice the host sends. ``AWAITING_APPROVAL``: a run
+    that stopped without ending because the host's approver has not answered a pending approval
+    yet; it is never an answer. With ``NEEDS_USER_INPUT`` (a run that waits for a user message)
+    they are the suspension reasons, ``SUSPENSION_REASONS``: a suspended run has not ended, so a
+    suspension is no outcome.
     """
 
     INPUTS_MISSING = "inputs_missing"
@@ -133,7 +126,6 @@ class Reason(str, Enum):
     PUSH_FAILED = "push_failed"
     APPROVAL_REQUIRED = "approval_required"
     APPROVAL_DENIED = "approval_denied"
-    REVIEWER_ERROR = "reviewer_error"
     DEPTH_REFUSED = "depth_refused"
     COMPLETION_UNSUPPORTED = "completion_unsupported"
     LIFECYCLE_TOO_LOW = "lifecycle_too_low"
@@ -205,7 +197,9 @@ class MessageSource(str, Enum):
     ``run/start`` records it (``run``) and so does ``turn/start`` of a turn with a user
     message (``message_source``; ``user`` when no scope is set). ``RUN`` is a parent run
     that derived the context, ``REMOTE_CLIENT`` a caller over a protocol, ``SIMULATOR`` the
-    user simulator. A record only: nothing decides on it.
+    user simulator. A record only: nothing decides on it, except the notice rule of
+    ``engine/api/notices.py`` (plan b437dce8 D-016): a ``run`` notice is labelled untrusted data and
+    refused while a conversation waits for an approval.
     """
 
     USER = "user"
@@ -220,11 +214,12 @@ class MessageSource(str, Enum):
 
 
 # DECISION plan-2026-11-24T193347-3f4530d3/D-012
-# The source of a message is a record on `turn/start`, never an input of a decision. Its one
-# reader is `engine/events.open_turn`; do NOT read it in `policy/`, `handlers/`, the HITL gate or
+# The source of a message is a record on `turn/start`, never an input of a decision of a turn. Its
+# one reader is `engine/events.open_turn`; do NOT read it in `policy/`, `handlers/`, the HITL gate or
 # a prompt (an approval is never selected by source, and no request byte may carry it), do NOT
 # hold the scope across a `yield`, and do NOT move it to `runtime` (`testing/` may import only
-# core). See decisions.md D-012.
+# core). The `source` argument of `API.notify` (plan b437dce8 D-016) is a separate input and never
+# read from this scope, which still has its one reader. See decisions.md D-012.
 _MESSAGE_SOURCE: ContextVar[MessageSource] = ContextVar(
     "fsm_llm_message_source", default=MessageSource.USER
 )
@@ -390,24 +385,3 @@ def status_of_tool_status(tool_status: str) -> tuple[Status, Reason | None]:
             f"Invalid tool_status: {tool_status!r}. "
             f"Must be one of {[*_TOOL_STATUS_CODES, 'unknown']}"
         ) from None
-
-
-def approval_code(
-    approved: bool | None, *, errored: bool = False
-) -> tuple[Status, Reason | None]:
-    """Map an approval outcome to a status and a reason.
-
-    ``True`` is ``ok``; ``False`` is ``failed`` with ``approval_denied``;
-    ``None`` (no approver to ask) is ``failed`` with ``approval_required``;
-    ``errored=True`` (the reviewer raised) is ``failed`` with
-    ``reviewer_error`` whatever ``approved`` says. Lossy: an approval timeout
-    is folded into denied, as ``policy/hitl.py`` does today, and no
-    ``approval_timeout`` reason exists.
-    """
-    if errored:
-        return Status.FAILED, Reason.REVIEWER_ERROR
-    if approved is None:
-        return Status.FAILED, Reason.APPROVAL_REQUIRED
-    if approved:
-        return Status.OK, None
-    return Status.FAILED, Reason.APPROVAL_DENIED

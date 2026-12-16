@@ -5181,7 +5181,7 @@
     "REWOOAgent": {
       "id": "rewoo",
       "class": "fsm_llm.agents.agent.Agent",
-      "fsm_digest": "fec7cb17860cd51917a808416a6786a07cff227cf230689a5b58b08d828f96c3"
+      "fsm_digest": "fdfb10e6290499983345b3ef81cdd1444bf7533cc376e29e932f3fbd3e68155a"
     },
     "ReactAgent": {
       "class": "fsm_llm.agents.agent.Agent",

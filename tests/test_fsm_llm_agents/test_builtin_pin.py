@@ -3,8 +3,8 @@
 The ids in order, and for every ``pattern`` row its contract, requires, capabilities, template
 identity and the monitor's launchable answer, plus the rows of ``InstanceManager.agent_types()``.
 A change is a recorded decision, never a side effect of a refactor of the classes behind the ids.
-The version of ``fsm_llm`` is part of the identity of a code-backed row, so it is held constant
-here. Regenerate with ``python -m tests.test_fsm_llm_agents.test_builtin_pin --write``.
+The identity format is part of the identity of a code-backed row; the pin was recorded with the
+placeholder value below. Regenerate with ``python -m tests.test_fsm_llm_agents.test_builtin_pin --write``.
 """
 
 from __future__ import annotations
@@ -26,12 +26,12 @@ PIN = (
     / "executables"
     / "builtin_pin.json"
 )
-_VERSION = "pin"
+_IDENTITY_FORMAT = "pin"
 
 
 def snapshot() -> dict[str, Any]:
     with mock.patch(
-        "fsm_llm.engine.executables.code_backed._FSM_LLM_VERSION", _VERSION
+        "fsm_llm.engine.executables.code_backed.IDENTITY_FORMAT", _IDENTITY_FORMAT
     ):
         registry = ExecutableRegistry()
         registry.load_sources()

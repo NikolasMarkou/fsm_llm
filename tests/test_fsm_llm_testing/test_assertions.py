@@ -23,8 +23,9 @@ import fsm_llm.testing as public
 from fsm_llm import API
 from fsm_llm.core.codes import CompletionKind, Reason, Status
 from fsm_llm.core.definitions import CompletionResponse
+from fsm_llm.core.definitions.synthesize_form import _result_value
+from fsm_llm.core.expressions import evaluate_logic
 from fsm_llm.handlers import BaseHandler, HandlerTiming
-from fsm_llm.synthesis.procedures import _result as synthesis_result
 from fsm_llm.testing import (
     ConversationRun,
     PathRecorder,
@@ -50,6 +51,17 @@ _GREETER_REPLIES = {
 }
 _GREETER_DATA = {"mood": "happy", "intent": "chat"}
 _GREETER_PATH = ("greeting", "conversation", "farewell")
+
+
+def synthesis_result(status: str, reason: str | None = None) -> dict:
+    """The dict a ``synthesize`` state ends with, written by the form's own expression."""
+    data = {
+        "k_compile": {"status": "ok"},
+        "k_run": {"status": status, "reason": reason},
+        "k_id": "a" * 64,
+        "k_version": "1.0",
+    }
+    return evaluate_logic(_result_value("k"), data)
 
 
 def _greeter(*, handlers: list[Any] | None = None) -> tuple[API, ScriptedLLM]:

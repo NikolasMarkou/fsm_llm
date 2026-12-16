@@ -1,6 +1,6 @@
 # Concepts
 
-> Covers FSM-LLM v0.15.0
+> Covers FSM-LLM v0.16.0
 
 This page explains what the library is made of, where it fits, and how one message travels
 through it. For a first run go to the [Quick Start](quickstart.md); for the parts in detail go
@@ -58,7 +58,9 @@ flowchart TD
     agents[fsm_llm.agents] --> core
     agents -- reasoning_react --> reasoning
     monitor[fsm_llm.monitor] --> core
-    monitor -- launch, builder --> agents
+    monitor -- launch --> agents
+    meta[fsm_llm.meta] --> agents
+    monitor -- builder --> meta
     eval[fsm_llm.eval] --> core
     synthesis[fsm_llm.synthesis] --> core
     testing[fsm_llm.testing] --> core
@@ -68,10 +70,11 @@ flowchart TD
 |------------|--------------|----------|
 | [`fsm_llm.reasoning`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/reasoning/README.md) | Reasoning strategies as JSON files run through a core `call` state, validation, up to 3 retries | Tested offline; live behavior depends on the model |
 | [`fsm_llm.workflows`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/workflows/README.md) | A builder that writes a workflow as an FSM plus the tools its states apply; `API` runs it | Runs without an LLM unless a state of it needs one |
-| [`fsm_llm.agents`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/agents/README.md) | Agent patterns, tools, human approval, memory, MCP, A2A, meta-builder | Documented known limits in the agents README; open work is in the [2026 roadmap](2026_roadmap.md) |
+| [`fsm_llm.agents`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/agents/README.md) | Agent patterns, tools, human approval, memory, MCP, A2A | Documented known limits in the agents README; open work is in the [2026 roadmap](2026_roadmap.md) |
 | [`fsm_llm.monitor`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/monitor/README.md) | FastAPI dashboard, optional OpenTelemetry export | Needs the `monitor` extra |
 | [`fsm_llm.eval`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/eval/README.md) | Examples scorer (0 to 4), conversation cases with Wilson intervals | Scores are a heuristic that overstates quality; read the logs too |
-| [`fsm_llm.synthesis`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/synthesis/README.md) | A model compiles a goal into an FSM, gates judge it, a library stores it, an executor on the engine runs it | Tested offline with scripted models. Bench status: three blocks run on one model, all INCONCLUSIVE; no result favours synthesis. |
+| [`fsm_llm.synthesis`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/synthesis/README.md) | A model compiles a goal into an FSM, gates judge it, a library stores it, the engine runs it as a child | Tested offline with scripted models. Bench status: three blocks run on one model, all INCONCLUSIVE; no result favours synthesis. |
+| [`fsm_llm.meta`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/meta/README.md) | The meta-builder: designs an FSM, a workflow or an agent from a chat or one request (`fsm-llm-meta`), also as a tool a `call` state applies | Measured on a small number of local models; see the command-line page |
 | [`fsm_llm.testing`](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/testing/README.md) | Public test doubles, a scripted user and assertions for code built on `fsm_llm` (the fake `LLMInterface` doubles `MockLLM2Interface`, `PromptGroundedLLM` and `ScriptedLLM`, the reply builders, `hash_embed`, `ScriptedUser` with `ConversationRun`, and the assertions `assert_state`, `assert_context`, `assert_path`, `assert_result` with the opt-in `PathRecorder`) | Offline; imports core only, never pytest |
 
 **Evaluation honesty.** The examples scorer reads each run's output with simple rules and gives
@@ -113,8 +116,14 @@ The library is organized into these groups of features.
   `RunBudgetExceededError` when the budget is spent; a run that changed nothing for three steps
   in a row returns early, its last result marked `suspended` (it waits for a user message).
   Agents and the reasoning engine run on these loops.
-* **Tool calling and structured output**: a state with the optional `completion` field makes
-  one native tool-calling or JSON-schema call. Core runs no tool; your handlers do.
+* **Tool calling and structured output**: a state with the optional `llm` field makes
+  one native tool-calling, JSON-schema or plain-text call. Core runs no tool by itself: a handler
+  or a `call` state does.
+* **Runs that wait, run in the background and work together**: a `wait` state stops a run until
+  notices arrive (one or several, with an optional deadline), a `call` state with `spawn` starts
+  a run of its own and joins it later, a `parallel` state joins several of them, and a `Runner`
+  hosts such runs across restarts, with a shared memory and `team_*` tools when asked. See the
+  [FSM Design Guide](fsm_design.md) and [Executables](executables.md).
 * **Sessions and memory**: `save_session` / `restore_session` with `FileSessionStore`, and
   `WorkingMemory` buffers.
 * **Diagrams**: `build_fsm_graph()`, `to_mermaid()`, `to_dot()` and the `fsm-llm-visualize`
@@ -147,18 +156,19 @@ The library is organized into these groups of features.
   (`react`, `rewoo`, `reflexion`, `plan_execute`,
   `prompt_chain`, `self_consistency`, `debate`, `orchestrator`, `adapt`, `evaluator_optimizer`,
   `maker_checker`, `reasoning_react`, `parallel_react`, `verified_react`, `auto_memory`,
-  `native_fc`, `meta_builder`).
+  `native_fc`).
 * **Tools done properly**: the `@tool` decorator, annotations, enforced timeouts, MCP and A2A
   support, tools loaded from folders of Python files, and presets (a task template and options
   over an existing pattern: `code-review`, `summarize`, `data-extraction`).
 * **Human approval as a security boundary**: a gated tool runs only after the engine asked the host's
   approver and got a grant bound to that exact call, which no context, document or model can make.
-* **A meta-builder** that designs FSMs, workflows and agents by chat (`fsm-llm-meta`).
+* **A meta-builder** (`fsm_llm.meta`) that designs FSMs, workflows and agents by chat
+  (`fsm-llm-meta`); a graph can call it through the tool `meta_build`.
 * **`fsm_llm.synthesis`**: a host FSM names a goal in a `synthesize` state, a model writes a
   child FSM for it, static checks, a bounded simulation and an optional approval decide whether
-  it may run, a file-backed library stores it and a `SynthesizeExecutor` on the host's `API`
-  pushes it as a child of the host conversation (`FSMSynthesizer`, `SynthesizeExecutor`,
-  `FSMLibrary`).
+  it may run, a file-backed library stores it and the engine runs it as a child of the host
+  conversation: the state is loaded as `call` states, served by a `SynthesisRegistry`
+  (`API(**registry.api_options())`, `FSMLibrary`).
   `verified` means those checks passed over a model-written spec, not that the procedure is
   correct. The tests are offline. Bench status: blocks `s0`, `s1` and `s2` are registered, run
   and recorded (one model, `ollama_chat/bonsai-2:27b`, for every role and arm, no strong/cheap
@@ -185,9 +195,10 @@ The library is organized into these groups of features.
 ### Monitoring and evaluation
 
 * **`fsm_llm.monitor`**: a FastAPI dashboard (REST, WebSocket, vanilla-JS single-page app) to
-  launch, watch and chat with FSMs and agents, with optional OpenTelemetry export.
-* **`fsm_llm.eval`**: scores the examples 0 to 4, or runs scripted conversations N times and
-  reports pass rates with Wilson confidence intervals (`EvalConfig`, `run_examples`,
+  launch, watch and chat with FSMs and agents, with optional OpenTelemetry export; with
+  `--event-log` it also shows the runs of a log and what each waits for, read only.
+* **`fsm_llm.eval`**: scores the examples 0 to 4, or runs scripted conversations or executables
+  N times and reports pass rates with Wilson confidence intervals (`EvalConfig`, `run_examples`,
   `run_cases`, `run_dataset`, `wilson_ci`).
 * **Pre-registered benches**: a block is run once at a fixed n, so a number can be recounted from its rows
   (the synthesis blocks s0 to s2 are recorded in `docs/synthesis.md`; their script and rows are in git history).
@@ -213,7 +224,7 @@ The library is organized into these groups of features.
 
 ## Status
 
-* Version 0.15.0. Most tests are offline and use a fake model, so they check logic and wiring,
+* Version 0.16.0. Most tests are offline and use a fake model, so they check logic and wiring,
   not model quality.
 * Evaluation scores are a heuristic and overstate quality. The recorded runs on the
   [Evaluate](evaluate.md) page used a 4B local model, and scores on other models differ.

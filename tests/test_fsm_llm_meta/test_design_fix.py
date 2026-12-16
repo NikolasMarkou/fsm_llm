@@ -25,15 +25,15 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.definitions import MetaBuilderConfig
-from fsm_llm.agents.meta_design import (
+from fsm_llm.meta.definitions import MetaBuilderConfig
+from fsm_llm.meta.design import (
     DesignSession,
     ReplyKind,
     change_for,
     suggestions_from,
 )
-from fsm_llm.agents.meta_design import session_fix as fix_module
-from fsm_llm.agents.meta_design.session_surface import count
+from fsm_llm.meta.design import session_fix as fix_module
+from fsm_llm.meta.design.session_surface import count
 
 from .conftest import ScriptedMetaLLM
 from .test_design_session import (

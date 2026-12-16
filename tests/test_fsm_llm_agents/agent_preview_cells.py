@@ -127,10 +127,10 @@ def file_definition(
 
 def builder_definition(pattern: str) -> dict[str, Any] | None:
     """The dict builder of a code-backed id (no arguments; a one-name stub tool where it needs one)."""
-    from fsm_llm.agents import fsm_definitions as fsmd
-
     if pattern == "meta_builder":
-        return fsmd.build_meta_builder_fsm()
+        from fsm_llm.meta.definition import build_meta_builder_fsm
+
+        return build_meta_builder_fsm()
     # the graph react over the stub tool and ``reason``
     if pattern == "reasoning_react":
         from fsm_llm.agents.pattern_files import load_envelope
@@ -185,6 +185,11 @@ def real_agent(pattern: str, llm: Any) -> Any:
             )
             for i in range(2)
         ]
+    if pattern == "swarm":
+        from fsm_llm.engine.executables import ExecutableRegistry
+
+        kwargs["targets"] = ExecutableRegistry()
+        kwargs["members"] = [{"name": "member", "target": "member"}]
     tools = stub_registry() if takes_tools(pattern) else None
     if pattern == "evaluator_optimizer":
         tools = evaluator_tools(

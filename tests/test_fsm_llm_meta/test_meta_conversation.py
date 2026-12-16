@@ -22,27 +22,23 @@ from typing import Any
 import pytest
 
 from fsm_llm import API
-from fsm_llm.agents.constants import (
+from fsm_llm.core.definitions import FSMDefinition, LLMResponseError
+from fsm_llm.meta.builder import MetaBuilderAgent
+from fsm_llm.meta.builder.session import _with_build_prompt
+from fsm_llm.meta.builders.executables import (
+    AGENT_CLOSING,
+    workflow_targets,
+)
+from fsm_llm.meta.constants import (
     META_BUILD_CALL_FAILED,
     META_BUILD_PROMPT,
     MetaBuilderStates,
     MetaBuildOutcome,
     MetaContextKeys,
 )
-from fsm_llm.agents.definitions import ArtifactType, MetaBuilderConfig
-from fsm_llm.agents.exceptions import (
-    BuilderError,
-    MetaBuilderError,
-    MetaValidationError,
-)
-from fsm_llm.agents.meta_builder import MetaBuilderAgent
-from fsm_llm.agents.meta_builder.session import _with_build_prompt
-from fsm_llm.agents.meta_builders.executables import (
-    AGENT_CLOSING,
-    workflow_targets,
-)
-from fsm_llm.agents.meta_prompts import build_response_format, build_welcome_message
-from fsm_llm.core.definitions import FSMDefinition, LLMResponseError
+from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig
+from fsm_llm.meta.exceptions import BuilderError, MetaBuilderError, MetaValidationError
+from fsm_llm.meta.prompts import build_response_format, build_welcome_message
 
 from .conftest import (
     SCRIPTED_REPLY,
@@ -988,7 +984,7 @@ class TestMalformedBuildReplyIsAValidationError:
             MetaBuilderAgent(llm_interface=llm).run("a quiz bot")
 
     def test_cli_prints_no_traceback(self, monkeypatch, capsys):
-        import fsm_llm.agents.meta_cli as cli
+        import fsm_llm.meta.cli as cli
 
         bad = json.dumps(
             {"name": "B", "states": [{"state_id": "a"}], "transitions": None}
@@ -1082,7 +1078,7 @@ class TestStartNeverBuilds:
         pytest.importorskip("fastapi")
         from fastapi.testclient import TestClient
 
-        import fsm_llm.agents.meta_builder as meta_module
+        import fsm_llm.meta.builder as meta_module
         from fsm_llm.monitor.server import app, configure, routes_builder
 
         llm = ScriptedMetaLLM(builds=[_GOOD_FSM])

@@ -23,9 +23,12 @@ from typing import Any, ClassVar
 
 import pytest
 
-from fsm_llm.agents.constants import MetaDefaults
-from fsm_llm.agents.definitions import MetaBuilderConfig
-from fsm_llm.agents.meta_design import (
+from fsm_llm.core.fsm_library import LibraryError
+from fsm_llm.core.verify.check import check_fsm
+from fsm_llm.core.verify.roles import RoleFacts
+from fsm_llm.meta.constants import MetaDefaults
+from fsm_llm.meta.definitions import MetaBuilderConfig
+from fsm_llm.meta.design import (
     DesignSession,
     EditLane,
     EditOutcome,
@@ -36,13 +39,10 @@ from fsm_llm.agents.meta_design import (
     ops_roles,
     show_draft,
 )
-from fsm_llm.agents.meta_design.decompile import spec_matches
-from fsm_llm.agents.meta_design.ops import OPS, RESPONSE_FORMAT, edit_prompt
-from fsm_llm.agents.meta_design.save_port import LibrarySavePort
-from fsm_llm.agents.meta_design.tryrun import FsmTryPort
-from fsm_llm.core.fsm_library import LibraryError
-from fsm_llm.core.verify.check import check_fsm
-from fsm_llm.core.verify.roles import RoleFacts
+from fsm_llm.meta.design.decompile import spec_matches
+from fsm_llm.meta.design.ops import OPS, RESPONSE_FORMAT, edit_prompt
+from fsm_llm.meta.design.save_port import LibrarySavePort
+from fsm_llm.meta.design.tryrun import FsmTryPort
 from fsm_llm.testing import ScriptedLLM
 
 from .conftest import ScriptedMetaLLM

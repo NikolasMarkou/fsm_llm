@@ -1,4 +1,4 @@
-"""The reply judge of the synthesizer: one model reply to one gate report.
+"""The reply judge of a compile: one model reply to one gate report.
 
 ``_judge`` reads a compile reply (cut off or not JSON is one G1 finding; a wrong closing
 bracket is repaired once), names the gated keys in the extraction instructions and runs

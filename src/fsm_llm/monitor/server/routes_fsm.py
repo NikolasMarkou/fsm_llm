@@ -9,13 +9,6 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from fsm_llm.agents.meta_builders.executables import (
-    agent_bases,
-    bases_lookup,
-    workflow_targets,
-)
-from fsm_llm.agents.meta_design import check_draft, decompile, find_saved
-from fsm_llm.agents.meta_design.checks import plain
 from fsm_llm.core.definitions.executable import adapter_label
 from fsm_llm.core.executable_library import (
     list_executables,
@@ -26,6 +19,13 @@ from fsm_llm.core.fsm_library import list_fsms, load_fsm, save_fsm
 from fsm_llm.core.verify.check import check_executable, check_fsm
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
+from fsm_llm.meta.builders.executables import (
+    agent_bases,
+    bases_lookup,
+    workflow_targets,
+)
+from fsm_llm.meta.design import check_draft, decompile, find_saved
+from fsm_llm.meta.design.checks import plain
 
 from ..definitions import (
     EndConversationRequest,

@@ -209,7 +209,7 @@ def test_the_command_is_listed():
 
 def test_the_fix_run_refusal_for_a_time_bound_reaches_the_page_as_a_reason(rig):
     """``reason`` rides on every refused reply that has one, not only on a save."""
-    from fsm_llm.agents.meta_design import DesignReply, ReplyKind
+    from fsm_llm.meta.design import DesignReply, ReplyKind
     from fsm_llm.monitor.server.design_wire import design_body
 
     sid = rig.open_saved("pizza")

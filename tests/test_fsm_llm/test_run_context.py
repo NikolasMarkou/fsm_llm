@@ -65,6 +65,9 @@ class TestRunContextFields:
                 "instructions",  # the role text of a delegated call (plan 32019baf step 15)
                 "tools",  # the tool source of the one namespace (plan 31d45e86 step 6)
                 "api_settings",  # the two API settings of an agent run (plan f2de25c6 step 1.1)
+                "depth",  # the tree objects (plan b437dce8 step 5)
+                "memory",
+                "runner",
             }
         )
 
@@ -567,12 +570,16 @@ class TestTheBudgetField:
     def test_it_is_declared_before_the_role_text_and_defaults_to_none(self) -> None:
         fields = dataclasses.fields(RunContext)
         # `instructions` (plan 32019baf step 15), `tools` (plan 31d45e86 step 6) and
-        # `api_settings` (plan f2de25c6 step 1.1) are the fields declared after it
-        assert [f.name for f in fields[-4:]] == [
+        # `api_settings` (plan f2de25c6 step 1.1) and the tree fields (plan b437dce8 step 5)
+        # are the fields declared after it
+        assert [f.name for f in fields[-7:]] == [
             "budget",
             "instructions",
             "tools",
             "api_settings",
+            "depth",
+            "memory",
+            "runner",
         ]
         assert RunContext().budget is None
 

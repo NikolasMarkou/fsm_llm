@@ -418,8 +418,8 @@ def _registry() -> Any:
 
 def _builder_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
     """The agent pattern builders, ``native_fc`` and the meta builder."""
-    from fsm_llm.agents import fsm_definitions as fd
     from fsm_llm.agents.definitions import ChainStep
+    from fsm_llm.meta.definition import build_meta_builder_fsm
     from tests import pattern_fsms as pf
 
     registry = _registry()
@@ -458,7 +458,7 @@ def _builder_cases() -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
         "agents/maker-checker": pf.build_maker_checker_fsm(
             "Write the text.", "Check the text.", 2
         ),
-        "agents/meta-builder": fd.build_meta_builder_fsm(),
+        "agents/meta-builder": build_meta_builder_fsm(),
         "agents/native-fc": pf.build_native_fc_fsm(
             schemas, instructions="Use the tools."
         ),
@@ -815,9 +815,7 @@ def describe(
     record["state_count"] = len(loaded.states)
     # The kind the parent code gives a state; a state of the default kind is left out.
     record["state_kinds"] = {
-        sid: "llm" if state.llm is not None else "synthesize"
-        for sid, state in loaded.states.items()
-        if state.llm is not None or state.synthesize is not None
+        sid: "llm" for sid, state in loaded.states.items() if state.llm is not None
     }
     dump = loaded.model_dump(exclude_defaults=True)
     record["fsm_id"] = API.process_fsm_definition(copy.deepcopy(raw))[1]
@@ -1048,68 +1046,6 @@ def _scenario_completion() -> dict[str, Any]:
     }
 
 
-def _scenario_synthesize_host(*, silent: bool) -> dict[str, Any]:
-    """A synthesize host, two ways. A bare ``API`` refuses it (plan baa37f40 D-041, which
-    supersedes the BLOCKED shape of D-002 of plan 2cefeb61): the error class and message are
-    recorded. With a PASSIVE executor under the kind's name (the conversation body, which is what
-    a bare API ran the state with before D-041) the host's request bytes and states are the ones
-    the baseline recorded then: the engine around the kind did not move."""
-    from fsm_llm import API
-    from fsm_llm.engine.kinds.conversation.executor import ConversationExecutor
-    from fsm_llm.testing import ScriptedLLM
-
-    def host(*, bare: bool = False) -> tuple[Any, API]:
-        llm = ScriptedLLM(
-            [],
-            default_response="ok",
-            responses={"welcome": "Welcome!", "done": "All done.", "apology": "Sorry."},
-        )
-        host_fsm = _synth_fsm(silent=silent, also_reads=None if silent else "note")
-        executors = None if bare else {"synthesize": ConversationExecutor()}
-        return llm, API.from_definition(
-            host_fsm, llm_interface=llm, executors=executors
-        )
-
-    refused = "built"
-    try:
-        host(bare=True)
-    except Exception as error:
-        refused = f"{type(error).__name__}: {error}"
-    llm, api = host()
-    conversation_id, opening = api.start_conversation()
-    log: list[list[Any]] = [["start", opening, api.get_current_state(conversation_id)]]
-    for label, message in (
-        ("to-work", "hello"),
-        ("bare-converse", "anything"),
-        ("again", "more"),
-    ):
-        reply = api.converse(message, conversation_id)
-        log.append([label, reply, api.get_current_state(conversation_id)])
-    calls_while_blocked = len(llm.call_history)
-    ok = {"status": "ok", "procedure_id": "p1", "version": 1, "reason": ""}
-    api.update_context(
-        conversation_id, {"synthesis_result": ok, **({} if silent else {"note": "n"})}
-    )
-    reply = api.converse("finish", conversation_id)
-    log.append(["after-result", reply, api.get_current_state(conversation_id)])
-
-    _, failed = host()
-    failed_id, _ = failed.start_conversation()
-    failed.converse("hello", failed_id)
-    aborted = {"status": "aborted", "procedure_id": "", "version": 0, "reason": "no"}
-    failed.update_context(failed_id, {"synthesis_result": aborted})
-    failed.converse("finish", failed_id)
-    llm.assert_exhausted()
-    return {
-        "bare_api": refused,
-        "log": log,
-        "calls_while_blocked": calls_while_blocked,
-        "requests": _requests(llm),
-        "aborted_state": failed.get_current_state(failed_id),
-        "result": _context(api, conversation_id, ("synthesis_result",)),
-    }
-
-
 #: The day the baseline was recorded. The extraction prompt of a plain state says
 #: "Today's date: <day>" (``context.layout.extraction``), so the scenarios run with
 #: the clock frozen here; without it ``test_scenario_matches[plain]`` failed on every
@@ -1132,7 +1068,7 @@ def _frozen_today(day: tuple[int, int, int] = RECORDED_DAY) -> Iterator[None]:
 
 
 def scenarios() -> dict[str, dict[str, Any]]:
-    """The recorded turns: plain, completion, and the synthesize host (silent and speaking).
+    """The recorded turns: plain and completion.
 
     A turn that raises is recorded as ``{"raised": ...}``, never propagated. The clock is
     frozen at ``RECORDED_DAY`` (the prompt of a plain extraction names the day).
@@ -1140,8 +1076,6 @@ def scenarios() -> dict[str, dict[str, Any]]:
     runs: dict[str, Callable[[], dict[str, Any]]] = {
         "completion": _scenario_completion,
         "plain": _scenario_plain,
-        "synthesize-host": lambda: _scenario_synthesize_host(silent=True),
-        "synthesize-host-speaking": lambda: _scenario_synthesize_host(silent=False),
     }
     with _frozen_today():
         return {name: _plain(_recorded(run)) for name, run in runs.items()}

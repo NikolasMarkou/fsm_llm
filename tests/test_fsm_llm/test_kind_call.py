@@ -14,8 +14,8 @@ from types import SimpleNamespace
 from typing import Any
 
 from fsm_llm.core.definitions import logic_referenced_keys
+from fsm_llm.core.definitions.synthesize_form import _SAMPLES as SYNTHESIZE_SAMPLES
 from fsm_llm.core.kind_call import check_result_edges
-from fsm_llm.core.state_kinds import SYNTHESIZE_SAMPLES
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 
 RESULT_KEY = "call_result"

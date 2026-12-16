@@ -44,8 +44,6 @@
  "pyproject.toml": 6,
  "scripts/decision_index.py": 1,
  "src/fsm_llm/agents/memory_persistence.py": 3,
- "src/fsm_llm/agents/meta_builder/assembly.py": 1,
- "src/fsm_llm/agents/meta_builder/session.py": 1,
  "src/fsm_llm/agents/prompts.py": 3,
  "src/fsm_llm/agents/semantic_memory.py": 4,
  "src/fsm_llm/agents/semantic_tools.py": 2,

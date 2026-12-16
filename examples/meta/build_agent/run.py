@@ -36,7 +36,7 @@ def main():
     print("=" * 60)
 
     try:
-        from fsm_llm.agents import MetaBuilderAgent, MetaBuilderConfig
+        from fsm_llm.meta import MetaBuilderAgent, MetaBuilderConfig
     except ImportError:
         print("Error: fsm_llm.agents not installed.")
         print("Install with: pip install -e '.[agents]'")

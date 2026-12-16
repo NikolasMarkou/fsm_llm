@@ -20,7 +20,6 @@ from fsm_llm.agents import (
     ToolRegistry,
     create_agent,
 )
-from fsm_llm.agents.definitions import MetaBuilderResult
 from fsm_llm.agents.semantic_memory import SemanticMemoryStore
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
@@ -33,7 +32,10 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.core.results import RunResult
+from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import LLMInterface
+from fsm_llm.meta import MetaBuilderAgent
+from fsm_llm.meta.definitions import MetaBuilderResult
 from tests.host_tools_support import with_evaluator
 
 _TYPED_VALUES: dict[str, Any] = {
@@ -144,7 +146,50 @@ def _pattern_kwargs(pattern: str) -> dict[str, Any]:
             "checker_instructions": "Check the line.",
         },
         "meta_builder": {},
+        "swarm": {
+            "targets": _member_registry(),
+            "members": [{"name": "member", "target": "member"}],
+        },
     }[pattern]
+
+
+def _member_registry() -> ExecutableRegistry:
+    """One member for the swarm: it speaks once, on the interface of the run."""
+    registry = ExecutableRegistry()
+    registry.add_document(
+        {
+            "schema": "fsm-llm/executable",
+            "schema_version": "2.0",
+            "id": "member",
+            "contract": {"outputs": ["answer", "handoff"]},
+            "body": {
+                "fsm": {
+                    "name": "member",
+                    "description": "a member",
+                    "initial_state": "work",
+                    "states": {
+                        "work": {
+                            "id": "work",
+                            "description": "work",
+                            "purpose": "work",
+                            "response_instructions": "Answer the task.",
+                            "transitions": [
+                                {"target_state": "end", "description": "done"}
+                            ],
+                        },
+                        "end": {
+                            "id": "end",
+                            "description": "end",
+                            "purpose": "end",
+                            "response_instructions": "",
+                            "set": {"answer": "Paris", "handoff": {"obj": []}},
+                        },
+                    },
+                }
+            },
+        }
+    )
+    return registry
 
 
 _PATTERNS = [
@@ -165,6 +210,7 @@ _PATTERNS = [
     "verified_react",
     "auto_memory",
     "reasoning_react",
+    "swarm",
 ]
 
 
@@ -202,12 +248,15 @@ class TestEveryPatternUsesItsInterface:
         kwargs = _pattern_kwargs(pattern)
         tools = kwargs.pop("tools", None)
         if pattern == "meta_builder":
-            from fsm_llm.agents.definitions import MetaBuilderConfig
+            from fsm_llm.meta.definitions import MetaBuilderConfig
 
             kwargs["config"] = MetaBuilderConfig(model="scripted/model")
         else:
             kwargs["max_iterations"] = 3
-        agent = create_agent(pattern, tools, llm_interface=llm, **kwargs)
+        if pattern == "meta_builder":  # no agent pattern: its own class
+            agent: Any = MetaBuilderAgent(llm_interface=llm, **kwargs)
+        else:
+            agent = create_agent(pattern, tools, llm_interface=llm, **kwargs)
 
         result = agent.run("Find the capital of France.")
 

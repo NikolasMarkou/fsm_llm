@@ -28,10 +28,15 @@ from fsm_llm.core.verify.upgrade import convert_envelope
 from tests import executables_corpus as corpus
 
 _ROOT = Path(__file__).resolve().parents[2]
+#: Shipped files that were written as envelope 2.0 and never had a 1.x form.
+_BORN_2_0 = frozenset({"src/fsm_llm/agents/patterns/swarm.json"})
 _SHIPPED = sorted(
-    path.relative_to(_ROOT).as_posix()
-    for folder in ("agents/patterns", "reasoning/strategies")
-    for path in (_ROOT / "src" / "fsm_llm" / folder).glob("*.json")
+    {
+        path.relative_to(_ROOT).as_posix()
+        for folder in ("agents/patterns", "reasoning/strategies")
+        for path in (_ROOT / "src" / "fsm_llm" / folder).glob("*.json")
+    }
+    - _BORN_2_0
 )
 _FROZEN = Path(__file__).resolve().parents[1] / "fixtures" / "envelope_1x"
 

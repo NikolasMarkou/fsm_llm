@@ -37,6 +37,10 @@ CONVERSATION_SUMMARY_MAX_CHARS = 2000
 #: ``SynthesizeConfig`` default result key and caps (goal text, key names);
 #: here, not in ``constants.py`` (pinned).
 DEFAULT_SYNTHESIS_RESULT_KEY = "synthesis_result"
+#: The ``origin`` of the states a ``synthesize`` form is expanded into.
+SYNTHESIZE_ORIGIN = "synthesize"
+#: The lifetime turn budget of the frame that runs the procedure of a synthesize state.
+DEFAULT_SYNTHESIZE_MAX_STEPS = 40
 SYNTHESIZE_GOAL_MAX_LENGTH = 2000
 SYNTHESIZE_KEY_MAX_LENGTH = 100
 
@@ -55,10 +59,42 @@ PARALLEL_MAX_BRANCHES = 64
 #: The name under which the ``inputs`` expressions of a ``parallel`` ``map`` read the current item.
 PARALLEL_ITEM_NAME = "item"
 
+#: The one parameter the ``aggregate`` tool of a ``parallel`` state receives: the list of branch entries.
+PARALLEL_AGGREGATE_PARAMETER = "entries"
+
 #: ``WaitStateConfig`` default result key and the longest notice name (an ASCII identifier) a
 #: ``wait`` state waits for; here, not in ``constants.py`` (pinned), like the call and parallel ones.
 DEFAULT_WAIT_RESULT_KEY = "wait_result"
 WAIT_NOTICE_MAX_LENGTH = 64
+#: The most notices one ``wait`` state may list in ``notices``.
+WAIT_MAX_NOTICES = 16
+#: The longest ``timeout_seconds`` of a ``wait`` state: 30 days (a wall-clock deadline, so a
+#: wait that must outlast that is a loop of waits).
+WAIT_MAX_TIMEOUT_SECONDS = 30 * 24 * 3600.0
+
+#: The notice a finished spawned run owes its spawner. The ``Runner`` sends it, a ``wait`` state
+#: joins it and the team rules of ``check_fsm`` read it.
+NOTICE_CALL_DONE = "call_done"
+
+#: The caps of a ``call`` state that ``spawn``s its target as a run of its own (plan b437dce8 step 11):
+#: the most notices its ``inbox`` pre-loads into the child, the most characters of compact JSON one
+#: payload of them may hold, and the deepest nesting of that data; here, not in ``constants.py``
+#: (pinned), like the other form caps.
+SPAWN_MAX_INBOX = 8
+SPAWN_INBOX_PAYLOAD_MAX_CHARS = 10_000
+SPAWN_INBOX_PAYLOAD_MAX_DEPTH = 8
+
+#: The bounds of a ``call`` state that evaluates a graph VALUE (``call.eval``, plan b437dce8 step
+#: 21): how deep evaluated graphs may nest (a root's eval frame is depth 1), what one value may
+#: hold before it is read at all (characters of its texts and keys, nodes, nesting), the turn
+#: budget of an evaluated frame whose call sets no ``max_steps``, and the size of the cache of
+#: judged digests; here, not in ``constants.py`` (pinned), like the other form caps.
+MAX_EVAL_DEPTH = 3
+EVAL_GRAPH_MAX_CHARS = 200_000
+EVAL_GRAPH_MAX_NODES = 20_000
+EVAL_GRAPH_MAX_DEPTH = 64
+DEFAULT_EVAL_MAX_STEPS = 100
+EVAL_VERDICT_CACHE_SIZE = 256
 
 #: The caps of the arrival fields of a state (schema 5.0): most keys one ``set`` or ``clear``
 #: holds, longest ``say`` text (the cap of ``response_instructions``) and longest ``origin``;

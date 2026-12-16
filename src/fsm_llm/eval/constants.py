@@ -64,6 +64,8 @@ CASES_EVALUATOR_NAME = "fsm-llm-eval run (conversation cases)"
 JSONL_SUFFIX = ".jsonl"
 #: Per-trial rows, appended and flushed as each trial finishes.
 ROWS_FILENAME = "rows.jsonl"
+#: A case's ``executable`` with this suffix is an envelope file, else a registry id.
+JSON_SUFFIX = ".json"
 
 # ---------------------------------------------------------------------------
 # Example scoring (heuristic 0-4 rubric, EVALUATE.md section 3)

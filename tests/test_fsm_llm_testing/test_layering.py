@@ -24,6 +24,7 @@ _PKG_ROOT = Path(fsm_llm.__file__).resolve().parent
 _TESTING_DIR = _PKG_ROOT / "testing"
 _OTHER_SUBPACKAGES = (
     "agents",
+    "meta",
     "reasoning",
     "workflows",
     "monitor",

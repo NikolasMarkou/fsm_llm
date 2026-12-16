@@ -38,15 +38,26 @@ def read_json_object(path: str) -> dict[str, Any]:
 def expand_if_template(
     data: dict[str, Any], options: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
-    """The step between read and check: *data* itself when it holds no ``template`` key, else
-    its expansion (``core.definitions.expand``, loaded only for a template: a plain key check
-    decides). Raises ``ExpansionError`` (a ``ValueError``)."""
-    if "template" not in data:
-        return data
-    from fsm_llm.core.definitions.expand import expand_document
+    """The step between read and check: *data* itself when it holds no ``template`` key and no
+    ``synthesize`` state, else its expansion (``core.definitions.expand``, loaded only for a
+    template: a plain key check decides; then ``core.definitions.synthesize_form``). Raises a
+    ``ValueError`` (``ExpansionError`` for a template)."""
+    if "template" in data:
+        from fsm_llm.core.definitions.expand import expand_document
 
-    expanded: dict[str, Any] = expand_document(data, options)
-    return expanded
+        data = expand_document(data, options)
+    return _expand_forms(data)
+
+
+def _expand_forms(data: dict[str, Any]) -> dict[str, Any]:
+    states = data.get("states")
+    if not isinstance(states, dict) or not any(
+        isinstance(state, dict) and "synthesize" in state for state in states.values()
+    ):
+        return data
+    from fsm_llm.core.definitions.synthesize_form import expand_synthesize_states
+
+    return expand_synthesize_states(data)
 
 
 def load_fsm_from_file(

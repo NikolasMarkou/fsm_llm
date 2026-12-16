@@ -1,4 +1,4 @@
-"""Tests for ``fsm_llm.agents.meta_design.tryrun``: ``RunReport``, ``validate_request``, ``FsmTryPort``.
+"""Tests for ``fsm_llm.meta.design.tryrun``: ``RunReport``, ``validate_request``, ``FsmTryPort``.
 
 No network and no real model: the FSM runs on a ``ScriptedLLM`` double. Every ``test_mutant_*`` row
 names one wrong implementation and fails on it.
@@ -12,16 +12,16 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.meta_design import FsmTryPort, RunReport, TurnRecord
-from fsm_llm.agents.meta_design.tryrun import (
+from fsm_llm.core.codes import MessageSource, current_message_source
+from fsm_llm.core.definitions import ResponseGenerationRequest
+from fsm_llm.engine.api.conversation import API
+from fsm_llm.meta.design import FsmTryPort, RunReport, TurnRecord
+from fsm_llm.meta.design.tryrun import (
     MAX_MESSAGES,
     STATUSES,
     public_data,
     validate_request,
 )
-from fsm_llm.core.codes import MessageSource, current_message_source
-from fsm_llm.core.definitions import ResponseGenerationRequest
-from fsm_llm.engine.api.conversation import API
 from fsm_llm.testing import ScriptedLLM
 from tests.test_fsm_llm.support import _state
 
@@ -167,7 +167,7 @@ class TestFsmTry:
         assert doc == before
 
     def test_a_spent_time_bound_between_turns_is_a_timeout(self, monkeypatch):
-        import fsm_llm.agents.meta_design.tryrun as module
+        import fsm_llm.meta.design.tryrun as module
 
         clock = iter([0.0, 0.0, 100.0, 100.0, 100.0, 100.0, 100.0])
         monkeypatch.setattr(module.time, "monotonic", lambda: next(clock, 100.0))
@@ -238,7 +238,7 @@ class TestRefusals:
     def test_a_synthesize_state_is_refused_up_front(self):
         report = _run(_llm(), _with_kind("synthesize"))
         assert report.status == "refused"
-        assert "synthesize" in report.error and "SynthesizeExecutor" in report.error
+        assert "synthesize" in report.error and "SynthesisRegistry" in report.error
 
     def test_a_bad_request_is_refused_with_a_reason(self, subtests):
         for kwargs, word in [

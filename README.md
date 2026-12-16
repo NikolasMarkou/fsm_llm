@@ -3,7 +3,7 @@
     <img alt="License: Apache-2.0" src="https://img.shields.io/badge/License-Apache_2.0-blue.svg">
   </a>
   <img alt="Python Version" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-blue">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.15.0-green">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.16.0-green">
   <a href="https://github.com/NikolasMarkou/fsm_llm/actions/workflows/python-package.yml">
     <img alt="Tests" src="https://github.com/NikolasMarkou/fsm_llm/actions/workflows/python-package.yml/badge.svg">
   </a>
@@ -101,7 +101,7 @@ api.pop_fsm(conv_id)                              # back in the parent, with con
 
 ### Roles per phase
 
-A definition may carry a `roles` table, and a state wears one entry with `role`: a persona and instructions, a model by connection name (the `call` state fields tools, approval and time budget are accepted as claims and no run reads them). An FSM becomes a graph of agents, one per phase, and the loader and `check_fsm` judge the roles with the graph. A role holds names and text only; the host's `RoleCatalog` (`API(roles=...)`) holds the connections, tools and approvals behind the names, and a model never writes a role. A role with only a persona or instructions needs no catalog. See [Agents in an FSM](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/agents_in_fsm.md) and the examples `triage_persona`, and `role_models_per_phase`.
+A definition may carry a `roles` table, and a state wears one entry with `role`: a persona and instructions, a model by connection name and, on a `call` state, the tools, the approval and the time budget of the child it starts. An FSM becomes a graph of agents, one per phase, and the loader and `check_fsm` judge the roles with the graph. A role holds names and text only; the host's `RoleCatalog` (`API(roles=...)`) holds the connections, tools and approvals behind the names, and a model never writes a role. A role with only a persona or instructions needs no catalog. See [Agents in an FSM](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/agents_in_fsm.md) and the examples `triage_persona`, and `role_models_per_phase`.
 
 ### Hooks for everything around the model
 
@@ -159,7 +159,7 @@ The data-flow pass catches a state that reads a key nothing extracts. The livene
 
 `create_agent(pattern, tools, **settings)` builds an agent on the same FSM core. Most patterns are JSON files under `fsm_llm/agents/patterns/` that one `Agent` class runs and whose `run` returns a core `RunResult` (see [Executables](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/executables.md)): a file of your own in a directory, or a preset that extends a pattern, builds through `create_agent(id, registry=...)`, and a file from a user directory is operator configuration, never a model's output. There is also a meta-builder that designs FSMs, workflows and agents by chat.
 
-- **`fsm_llm.agents`**: the agent patterns (`react`, `rewoo`, `reflexion`, `plan_execute`, `prompt_chain`, `self_consistency`, `debate`, `orchestrator`, `adapt`, `evaluator_optimizer`, `maker_checker`, `reasoning_react`, `parallel_react`, `verified_react`, `auto_memory`, `native_fc`, `meta_builder`).
+- **`fsm_llm.agents`**: the agent patterns (`react`, `rewoo`, `reflexion`, `plan_execute`, `prompt_chain`, `self_consistency`, `debate`, `orchestrator`, `adapt`, `evaluator_optimizer`, `maker_checker`, `reasoning_react`, `parallel_react`, `verified_react`, `auto_memory`, `native_fc`, `swarm`).
 - **Tools done properly**: the `@tool` decorator with annotations, enforced timeouts, tools loaded from folders of Python files (trusted sources only), presets (a task template and options over an existing pattern), retry and caching registries, and semantic tool selection.
 - **MCP client**: `MCPToolProvider` discovers and registers tools from a stdio or HTTP MCP server (the `mcp` extra). There is no MCP server in the package yet.
 - **Agent to agent over HTTP**: `AgentServer` exposes an agent at `/invoke`, `/stream`, `/health` and `/info` with an optional API key, and `RemoteAgentTool` calls it as a tool. It is a small HTTP protocol, not the full A2A specification.
@@ -187,8 +187,8 @@ A gated tool runs only with a grant bound to that exact call. The model cannot s
 
 - **`fsm_llm.reasoning`**: a solver that picks one of the reasoning strategies, runs it as a call state of the orchestrator inside one message-free core run, validates the answer and retries up to 3 times. `fsm_llm.reasoning.solve(problem)` returns a `RunResult` with the answer and a trace.
   The nine strategies are `simple_calculator`, `analytical`, `deductive`, `inductive`, `abductive`, `analogical`, `creative`, `critical` and `hybrid`. A classifier FSM recommends one (one structured model call with the strategies as closed intents, the nine built-ins plus the eligible ones of a `registry=` you pass, at most 15; a low-confidence pick falls to `analytical`, and an injected `llm_interface` must implement `complete`); `preferred_reasoning_type` or `--type` overrides it.
-- **`fsm_llm.workflows`**: a builder, not an engine. `Workflow` collects steps over Python functions (`step`, `branch`, `switch`, `assign`, `parallel`, `wait`, `call`, `state`) and writes an FSM plus the tools its states apply; `API` runs it. A flow asks no model unless a state of it does. There are no timers.
-- **`fsm_llm.synthesis`** (experimental): a host FSM names a goal in a `synthesize` state, a model writes a child FSM for it, and the child runs only after gates: it loads, passes the validator, a data-flow check, a liveness check, a policy allow-list, a dead-edge check through the real evaluator, an optional bounded simulation and an optional approval. A file-backed library stores it and the engine runs it as a child of the host conversation through a `SynthesizeExecutor` (a bare `API` refuses a `synthesize` state). `verified` means those gates passed over a model-written spec, not that the procedure is correct. Bench blocks `s0`, `s1` and `s2` were run on one model and all three verdicts are INCONCLUSIVE. See the [synthesis guide](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/synthesis.md).
+- **`fsm_llm.workflows`**: a builder, not an engine. `Workflow` collects steps over Python functions (`step`, `branch`, `switch`, `assign`, `parallel`, `wait`, `call`, `state`) and writes an FSM plus the tools its states apply; `API` runs it. A flow asks no model unless a state of it does. There are no timers: the deadline of a `wait` is read when the run is touched.
+- **`fsm_llm.synthesis`** (experimental): a host FSM names a goal in a `synthesize` state, a model writes a child FSM for it, and the child runs only after gates: it loads, passes the validator, a data-flow check, a liveness check, a policy allow-list, a dead-edge check through the real evaluator, an optional bounded simulation and an optional approval. A file-backed library stores it and the engine runs it as a child of the host conversation: pass `**SynthesisRegistry(...).api_options()` to the `API` (a bare `API` refuses a `synthesize` state). `verified` means those gates passed over a model-written spec, not that the procedure is correct. Bench blocks `s0`, `s1` and `s2` were run on one model and all three verdicts are INCONCLUSIVE. See the [synthesis guide](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/synthesis.md).
 
 ### Knowledge bundles and Agent Skills
 
@@ -253,7 +253,7 @@ Do not use it for open-ended chat with no structure (a plain LLM call is simpler
 
     | Extra | Adds |
     |-------|------|
-    | `reasoning`, `agents`, `workflows`, `eval`, `synthesis`, `testing` | No third-party packages (the code ships in every install) |
+    | `reasoning`, `agents`, `meta`, `workflows`, `eval`, `synthesis`, `testing` | No third-party packages (the code ships in every install) |
     | `monitor` | fastapi, uvicorn, jinja2 |
     | `mcp` | mcp |
     | `otel` | opentelemetry-api, opentelemetry-sdk |
@@ -476,7 +476,7 @@ You can describe what you want in plain language and let a local model write the
 | `fsm-llm-meta` | The builder. A chat, or one build from `--request TEXT` with `--type fsm\|workflow\|agent`; `--json` prints one JSON report on stdout. `--chat`, `--edit NAME` and `--resume NAME` open a design chat that keeps changing the draft after the first build (undo, a diff, the checker, a try of the draft, saved artifacts opened for editing, kept sessions; see [the command line page](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/cli.md#the-design-chat)). An FSM is checked and repaired against the real loader, validator and flow checks before it ships; a workflow or agent is an executable document that the model writes as a compact spec and code compiles, then verifies. `--strict` fails on any warning; `--library DIR --name NAME` saves the result; `--allow-roles` and `--role-catalog FILE` let an FSM build write [roles](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/agents_in_fsm.md) (the file names the connections a role may use, never a key) |
 | `--library DIR` | A plain-file library: FSMs in `DIR/fsms/NAME.json`, workflows and agent presets in `DIR/executables/NAME.json`. The same directory works for `fsm-llm`, `fsm-llm-run`, `fsm-llm-meta` and `fsm-llm-monitor` |
 | `fsm-llm --library DIR --list` / `--name NAME` | List the saved FSMs (no model needed), or chat with one |
-| `fsm-llm-run ID --library DIR` | Run a saved workflow, agent or built-in strategy by id, with `--input KEY=VALUE` and `--json`; exit 0 only for status `ok` |
+| `fsm-llm-run ID --library DIR` | Run a saved workflow, agent or built-in strategy by id, with `--input KEY=VALUE` and `--json`; exit 0 only for status `ok`. With `--event-log DIR` the run can wait and a later call continues it (`--resume`, `--notify`, `--list-waiting`) |
 | `fsm-llm-validate --fsm FILE` | Check a definition without a model |
 | `fsm-llm-monitor --library DIR` | The dashboard: Builder page to build, refine and save, then validate and launch saved artifacts by name |
 
@@ -538,11 +538,13 @@ Every user message goes through two LLM passes:
 | Kind | Pass 1 does | Use it for |
 |------|-------------|------------|
 | `conversation` | Extracts fields and classifications from the user message, then Pass 2 writes the reply | Forms, intake, support flows (the default) |
-| `completion` | One `complete` call with tools or a JSON schema over a transcript you own; the result `{kind, text, calls}` lands in the context | Tool calling and structured turns; your handlers run the tools |
-| `synthesize` | Core only loads and validates the field; a `fsm_llm.synthesis.SynthesizeExecutor` registered with `API(executors=...)` has a model write a child FSM for the goal and runs it behind the gates | A sub-conversation that cannot be written ahead of time |
-| `call` | Makes no model call: names an executable by id (or picks one from a closed list), and the engine pushes it as a child that receives only the declared inputs and pops it with only the declared returns; needs `API(targets=...)`, such as an `ExecutableRegistry` | Running a stored FSM or a reasoning strategy from a state, with a result you route on |
+| `llm` | One `complete` call with tools, a JSON schema or plain text over a transcript you own; the result `{kind, text, calls}` lands in the context | Tool calling and structured turns; a handler or a `call` state runs the tools |
+| `synthesize` | No kind of its own: the loader expands the state into `call` states. An `API` given `**fsm_llm.synthesis.SynthesisRegistry(...).api_options()` has a model write a child FSM for the goal and runs it behind the gates | A sub-conversation that cannot be written ahead of time |
+| `call` | Makes no model call: names an executable by id (or picks one from a closed list), and the engine pushes it as a child that receives only the declared inputs and pops it with only the declared returns; needs `API(targets=...)`, such as an `ExecutableRegistry`. A target may also be a tool, a run of its own in the background (`spawn`) or a graph held in the context (`eval`) | Running a tool, a stored FSM or a reasoning strategy from a state, with a result you route on |
+| `parallel` | Makes no model call: applies several tools at once, or starts several runs, and joins them (`all`, `any` or a quorum) into one record | Fan-out and fan-in |
+| `wait` | Makes no model call: the run stops until a notice, or several, arrive from outside or from a spawned run, with an optional deadline | A payment to confirm, a child run to join |
 
-Any state may also wear a role (`role`, an entry of the `roles` table): on a `conversation` state it sets the persona, instructions, model and read scope of that phase; a `call` state refuses a role (Tier B was removed with delegated mode); a `completion` or `synthesize` state takes none.
+Any state may also wear a role (`role`, an entry of the `roles` table): on a `conversation` state it sets the persona, instructions, model and read scope of that phase; on a `call` state it is the role of the child that state starts; an `llm` or `synthesize` state takes none, and a branch of a `parallel` state that is a run names its own.
 
 ### The layers
 
@@ -571,7 +573,7 @@ Maturity differs by subpackage: reasoning, agents and synthesis are tested offli
 ## In-Depth Documentation
 
 -   **Documentation site:** [https://nikolasmarkou.github.io/fsm_llm/](https://nikolasmarkou.github.io/fsm_llm/) (the guides below, built with MkDocs on every pull request and versioned per release).
--   **Start here, in this order:** [Quick Start](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/quickstart.md) (zero to a running conversation, then handlers, an agent, a workflow and the reasoning engine), [Concepts](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/concepts.md) (what is in the box, where it fits), [FSM Design](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/fsm_design.md) (states, transitions, priorities, classification, `completion` and `synthesize`) and [Handlers](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/handlers.md) (the hook points).
+-   **Start here, in this order:** [Quick Start](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/quickstart.md) (zero to a running conversation, then handlers, an agent, a workflow and the reasoning engine), [Concepts](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/concepts.md) (what is in the box, where it fits), [FSM Design](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/fsm_design.md) (states, transitions, priorities, classification, `llm`, `call`, `parallel`, `wait` and `synthesize`) and [Handlers](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/handlers.md) (the hook points).
 -   **Going deeper:** [Architecture](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/architecture.md) (the pipeline, the layers, the step driver), [Testing](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/testing.md) (test your own bot offline), [Agents in an FSM](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/agents_in_fsm.md) (roles per phase), [Runtime FSM synthesis](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/synthesis.md), [command-line tools](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/cli.md).
 -   **Per-package READMEs:** [core](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/README.md), [reasoning](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/reasoning/README.md), [workflows](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/workflows/README.md), [agents](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/agents/README.md), [monitor](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/monitor/README.md), [eval](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/eval/README.md), [synthesis](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/synthesis/README.md) and [testing](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/testing/README.md).
 -   **Project records:** [CHANGELOG](https://github.com/NikolasMarkou/fsm_llm/blob/main/CHANGELOG.md), [EVALUATE](https://github.com/NikolasMarkou/fsm_llm/blob/main/EVALUATE.md) (method and run log), [CONTRIBUTING](https://github.com/NikolasMarkou/fsm_llm/blob/main/CONTRIBUTING.md), [SECURITY](https://github.com/NikolasMarkou/fsm_llm/blob/main/SECURITY.md) and the [2026 roadmap](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/2026_roadmap.md).
@@ -596,7 +598,7 @@ python examples/basic/simple_greeting/run.py     # needs a model: an OpenAI key,
 | Classification | intent_routing, smart_helpdesk, multi_intent |
 | Reasoning | math_tutor |
 | Workflows | order_processing, parallel_steps, conditional_branching |
-| Agents | react_search, plan_execute, reflexion, debate, orchestrator, role_models_per_phase |
+| Agents | react_search, plan_execute, reflexion, debate, orchestrator, role_models_per_phase, team_blackboard, team_contract_net |
 | Meta | build_fsm, build_workflow, build_agent |
 
 The examples are evaluation baselines: `fsm-llm-eval examples` runs them in parallel and scores each. The list with links is the [examples page](https://github.com/NikolasMarkou/fsm_llm/blob/main/docs/examples.md).
@@ -608,9 +610,9 @@ The examples are evaluation baselines: `fsm-llm-eval examples` runs them in para
 | `fsm-llm --fsm <path.json> [--model M] [--env-file PATH]` | Chat with an FSM interactively (`--mode validate` and `--mode visualize` also exist) |
 | `fsm-llm-visualize --fsm <path.json> [--format ascii\|mermaid\|dot]` | Draw an FSM |
 | `fsm-llm-validate --fsm <path.json> [--upgrade]` | Check an FSM definition for problems; `--upgrade` rewrites an older schema version, or a 1.x executable document as envelope 2.0, after validating |
-| `fsm-llm-monitor` | Web dashboard at http://127.0.0.1:8420 (`--host`, `--port`, `--no-browser`, `--api-key`, `--otel`, `--env-file`, `--executables`, `--library` for saved FSMs and executables, `--okf` and `--skills` for the Knowledge page that views and edits OKF bundles and Agent Skills, `--roles` for the connections a role may name) |
+| `fsm-llm-monitor` | Web dashboard at http://127.0.0.1:8420 (`--host`, `--port`, `--no-browser`, `--api-key`, `--otel`, `--env-file`, `--executables`, `--library` for saved FSMs and executables, `--event-log` for a read-only view of the runs of a log, `--okf` and `--skills` for the Knowledge page that views and edits OKF bundles and Agent Skills, `--roles` for the connections a role may name) |
 | `fsm-llm-meta [--model M] [--env-file PATH] [--output FILE] [--allow-roles] [--role-catalog FILE]` | Build FSMs, workflows or agents by chatting |
-| `fsm-llm-run ID [--library DIR] [--input KEY=VALUE] [--json] [--model M]` | Run a built-in or a saved workflow, agent or strategy by id (`--list --library DIR` lists a library) |
+| `fsm-llm-run ID [--library DIR] [--event-log DIR] [--input KEY=VALUE] [--json] [--model M]` | Run a built-in or a saved workflow, agent or strategy by id (`--list --library DIR` lists a library; `--event-log DIR` hosts a run that can wait, spawn and be continued) |
 | `fsm-llm-okf <validate\|list\|show\|search\|export>` | Check, browse, search and export Open Knowledge Format bundles |
 | `fsm-llm-skills <validate\|list\|show> PATH...` | Check (`--strict` for API portability), list and read Agent Skills folders |
 | `fsm-llm-eval examples [--category C] [--fail-under PCT] [--env-file PATH]` | Score every example 0 to 4 |
@@ -644,7 +646,7 @@ Contributions are welcome, from a typo fix to a new agent pattern. Setup, the te
 
 ## Status
 
-- Version 0.15.0. The event log, `API.fork`, `API.resume`, turn budgets, the async twins and the build, library and run commands described above ship in this release.
+- Version 0.16.0. The event log, `API.fork`, `API.resume`, turn budgets, the async twins and the build, library and run commands described above ship in this release.
 - Maturity: the core engine, handlers, stacking, validation and the test doubles are the settled part. Agents, reasoning and workflows are tested offline against scripted models, so live behavior depends on the model. Synthesis is experimental. The monitor is a development tool. MCP support is a client only, and human approval is enforced for `react`, `reflexion` and `reasoning_react`.
 - Most tests are offline and use a fake model, so they check logic and wiring, not model quality. Evaluation scores are a heuristic and overstate quality; the recorded runs in [EVALUATE.md](https://github.com/NikolasMarkou/fsm_llm/blob/main/EVALUATE.md) used a 4B local model.
 - The library logs nothing until you call `setup_logging()` or `enable_debug_logging()`; both also replace loguru's default handler, so a library record prints once.

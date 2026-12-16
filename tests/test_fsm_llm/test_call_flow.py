@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from fsm_llm.core.definitions import FSMDefinition
-from fsm_llm.core.state_kinds import CALL, CONVERSATION, LLM, SYNTHESIZE
+from fsm_llm.core.state_kinds import CALL, CONVERSATION, LLM
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.flow import (
     analyze_data_flow,
@@ -144,37 +144,6 @@ class TestTheReadHook:
     def test_a_target_call_reads_only_its_inputs(self):
         state = _load(_definition()).states["work"]
         assert CALL.read_keys(state) == ("topic",)
-
-    def test_a_synthesize_state_reads_no_declared_input_yet(self):
-        """D-016: G3 does not judge a synthesize state's inputs (it would move five
-        recorded `data_flow` findings and the gates of every compiled procedure); the
-        rule is carried to the step that moves synthesize onto the call executor."""
-        state = _load(
-            {
-                "name": "S",
-                "description": "d",
-                "initial_state": "s",
-                "states": {
-                    "s": {
-                        "id": "s",
-                        "description": "d",
-                        "purpose": "p",
-                        "synthesize": {
-                            "goal": "g",
-                            "inputs": ["a", "b"],
-                            "return_keys": ["r"],
-                            "on_failure": "e",
-                        },
-                        "transitions": _gate_edges("synthesis_result", "e", "e"),
-                    },
-                    "e": {"id": "e", "description": "d", "purpose": "p"},
-                },
-            }
-        )
-        assert SYNTHESIZE.read_keys(state.states["s"]) == ()
-        assert [
-            f for f in analyze_data_flow(state) if f.code == "undeclared-input"
-        ] == []
 
 
 class TestAnInputNoStateWritesIsUndeclared:

@@ -32,6 +32,31 @@ if TYPE_CHECKING:
     from .budget import TurnBudget
 
 
+def _seed_inherited_history(instance: FSMInstance) -> None:
+    """Make the exchanges a push carried the history of the nested *instance*.
+
+    Contract: ``push_fsm(preserve_history=True)`` (and a ``call`` state with the flag) puts the
+    caller's exchanges under the reserved key ``_inherited_history``. They become this frame's own
+    ``Conversation`` before its greeting, so its prompts render them in the normal history section
+    under its own history cap, and the key leaves the context. An entry that is no
+    ``{"user" | "system": text}`` is skipped. Without the key nothing changes.
+    """
+    carried = instance.context.data.pop("_inherited_history", None)
+    if not isinstance(carried, list):
+        return
+    conversation = instance.context.conversation
+    add = {
+        "user": conversation.add_user_message,
+        "system": conversation.add_system_message,
+    }
+    for exchange in carried:
+        if not isinstance(exchange, dict) or len(exchange) != 1:
+            continue
+        ((role, text),) = exchange.items()
+        if role in add and isinstance(text, str):
+            add[role](text)
+
+
 class StartsMixin:
     """The start path of ``FSMManager``: register a conversation, run START handlers, greet.
 
@@ -151,6 +176,8 @@ class StartsMixin:
         if initial_context:
             instance.context.update(initial_context)
             log.info(f"Added initial context: {list(initial_context.keys())}")
+        if nested:
+            _seed_inherited_history(instance)
 
         instance.context.data.update(
             {

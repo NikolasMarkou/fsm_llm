@@ -14,10 +14,10 @@ import pytest
 from pydantic import ValidationError
 
 from fsm_llm.agents.constants import FORCED_STOP_REASONS, StopReason
-from fsm_llm.agents.definitions import MetaBuilderResult
 from fsm_llm.agents.remote import RemoteAgentTool
 from fsm_llm.core.codes import Reason, Status, status_of_stop_reason
 from fsm_llm.core.results import RunResult
+from fsm_llm.meta.definitions import MetaBuilderResult
 
 # (member name, wire string, old success)
 OLD_TABLE = [

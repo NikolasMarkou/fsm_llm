@@ -14,16 +14,11 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import meta_cli
-from fsm_llm.agents.constants import META_NOTES
-from fsm_llm.agents.definitions import (
-    ArtifactType,
-    MetaBuilderConfig,
-    MetaBuilderResult,
-)
-from fsm_llm.agents.exceptions import BuilderError, MetaBuilderError
-from fsm_llm.agents.meta_builder import MetaBuilderAgent
-from fsm_llm.agents.meta_builders.executables import (
+from fsm_llm.core.definitions.call_chain import DONE, FAILED
+from fsm_llm.engine.executables.directory import load_directory_registry
+from fsm_llm.meta import cli as meta_cli
+from fsm_llm.meta.builder import MetaBuilderAgent
+from fsm_llm.meta.builders.executables import (
     AGENT_CLOSING,
     MAX_TEMPLATE_CHARS,
     Target,
@@ -38,10 +33,11 @@ from fsm_llm.agents.meta_builders.executables import (
     default_registry,
     workflow_targets,
 )
-from fsm_llm.agents.meta_output import build_report, format_summary
-from fsm_llm.agents.meta_prompts import build_artifact_prompt
-from fsm_llm.core.definitions.call_chain import DONE, FAILED
-from fsm_llm.engine.executables.directory import load_directory_registry
+from fsm_llm.meta.constants import META_NOTES
+from fsm_llm.meta.definitions import ArtifactType, MetaBuilderConfig, MetaBuilderResult
+from fsm_llm.meta.exceptions import BuilderError, MetaBuilderError
+from fsm_llm.meta.output import build_report, format_summary
+from fsm_llm.meta.prompts import build_artifact_prompt
 from tests.test_fsm_llm_meta.conftest import (
     ScriptedMetaLLM,
     agent_reply,
@@ -204,7 +200,7 @@ class TestWhatQualifiesAsATarget:
         return SimpleNamespace(**{**base, **changes})
 
     def test_the_plain_executable_qualifies(self):
-        from fsm_llm.agents.meta_builders.executables import _qualifies
+        from fsm_llm.meta.builders.executables import _qualifies
 
         assert _qualifies(self._stand_in(), "task") is True
 
@@ -230,7 +226,7 @@ class TestWhatQualifiesAsATarget:
         ],
     )
     def test_each_clause_refuses(self, changes: dict[str, Any]):
-        from fsm_llm.agents.meta_builders.executables import _qualifies
+        from fsm_llm.meta.builders.executables import _qualifies
 
         assert _qualifies(self._stand_in(**changes), "task") is False
 
@@ -468,9 +464,7 @@ class TestTheRequestCarriesTheAllowList:
         def refuse() -> Any:
             raise AssertionError("an FSM build loaded the executable registry")
 
-        monkeypatch.setattr(
-            "fsm_llm.agents.meta_builder.handlers.default_registry", refuse
-        )
+        monkeypatch.setattr("fsm_llm.meta.builder.handlers.default_registry", refuse)
         llm = ScriptedMetaLLM(builds=["{}"])
         _agent(llm).run("a bot")
 

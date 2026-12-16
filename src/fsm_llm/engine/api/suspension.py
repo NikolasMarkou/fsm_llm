@@ -32,8 +32,9 @@ async def settled_suspension(api: _ApiSurface, conversation_id: str) -> Reason |
 
     Contract (caller: ``_run_rounds``, before the budgets): ``None`` at once when the top waits on
     no record of its own (``notices.suspension_of``); else one waiting-only ``settle`` (it can take
-    a queued notice or ask a pending approval's approver again, never pushes, so no greeting is
-    lost; it wakes a busy holder), the top is asked
+    a queued notice, end a wait whose deadline passed (``settle_wait`` reads it first) or ask a
+    pending approval's approver again, never pushes, so no greeting is lost; it wakes a busy
+    holder), the top is asked
     again, and a reason that still holds is returned after the API's run-context token (set:
     ``RunCancelledError``, a cancel outranks a suspension). No hook, no charge.
     """

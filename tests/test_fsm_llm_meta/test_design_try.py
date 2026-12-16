@@ -25,8 +25,8 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents.definitions import MetaBuilderConfig
-from fsm_llm.agents.meta_design import (
+from fsm_llm.meta.definitions import MetaBuilderConfig
+from fsm_llm.meta.design import (
     TRY_SECONDS,
     DesignSession,
     FsmTryPort,
@@ -35,8 +35,8 @@ from fsm_llm.agents.meta_design import (
     run_change,
     session_run,
 )
-from fsm_llm.agents.meta_design.suggest import CHANGE_CHARS
-from fsm_llm.agents.meta_design.tryrun import TurnRecord
+from fsm_llm.meta.design.suggest import CHANGE_CHARS
+from fsm_llm.meta.design.tryrun import TurnRecord
 from fsm_llm.testing import ScriptedLLM
 
 from .conftest import agent_reply, workflow_reply

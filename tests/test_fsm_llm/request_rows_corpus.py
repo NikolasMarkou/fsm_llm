@@ -126,25 +126,26 @@ def _solve_row(
 
 
 def _synthesis_row(work_dir: Path) -> dict[str, Any]:
-    from fsm_llm.synthesis.synthesizer import FSMSynthesizer
+    from fsm_llm.synthesis import SynthesisRegistry, run_gates
+    from fsm_llm.synthesis.policy import SynthesisPolicy
     from fsm_llm.testing import ScriptedLLM
-    from tests.test_fsm_llm_synthesis.conftest import good_fsm
-    from tests.test_fsm_llm_synthesis.test_synthesizer import _two_defects
+    from tests.test_fsm_llm_synthesis.conftest import good_fsm, two_defects
 
     llm = ScriptedLLM(
-        [json.dumps(_two_defects(good_fsm())), json.dumps(good_fsm())],
+        [json.dumps(two_defects(good_fsm())), json.dumps(good_fsm())],
     )
 
     def body() -> dict[str, Any]:
-        result = FSMSynthesizer(llm).compile(
+        obtained = SynthesisRegistry(llm).obtain(
             "collect an answer", return_keys=("answer",)
         )
+        report = run_gates(obtained.data, SynthesisPolicy(), return_keys=("answer",))
         return {
             "result": {
-                "rounds": result.rounds,
-                "failures": result.failures,
-                "verdicts": result.report.verdicts,
-                "definition": result.data,
+                "rounds": len(obtained.rounds) + 1,
+                "failures": obtained.rounds,
+                "verdicts": report.verdicts,
+                "definition": obtained.data,
             }
         }
 
@@ -168,8 +169,8 @@ _BUILD_FIELDS = (
 
 
 def _meta_row(kind: str, task: str, work_dir: Path) -> dict[str, Any]:
-    from fsm_llm.agents.definitions import MetaBuilderConfig
-    from fsm_llm.agents.meta_builder import MetaBuilderAgent
+    from fsm_llm.meta.builder import MetaBuilderAgent
+    from fsm_llm.meta.definitions import MetaBuilderConfig
     from tests.test_fsm_llm_meta.conftest import (
         ScriptedMetaLLM,
         agent_reply,

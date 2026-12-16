@@ -20,7 +20,6 @@ import pytest
 from pydantic import BaseModel
 
 from fsm_llm.core.definitions import (
-    CallApplication,
     CallChoose,
     CallStateConfig,
     CallTargetsFrom,
@@ -28,18 +27,21 @@ from fsm_llm.core.definitions import (
     ContextScope,
     FieldExtractionConfig,
     FSMDefinition,
+    InlineGraph,
     IntentDefinition,
     LLMStateConfig,
+    ParallelBranch,
     ParallelMap,
     ParallelStateConfig,
     Role,
     State,
     StateResult,
-    SynthesizeConfig,
     Transition,
     TransitionCondition,
     WaitStateConfig,
 )
+from fsm_llm.core.definitions.call_eval import CallEval
+from fsm_llm.core.definitions.kinds import SpawnInboxEntry
 from fsm_llm.core.definitions.schema import (
     FIELD_VERSIONS,
     SCHEMA_VERSION_DEFAULT,
@@ -59,15 +61,17 @@ REGISTERED_MODELS = {
     IntentDefinition,
     ContextScope,
     LLMStateConfig,
-    SynthesizeConfig,
     CallStateConfig,
-    CallApplication,
     CallChoose,
     CallTargetsFrom,
+    InlineGraph,
+    ParallelBranch,
     ParallelMap,
     ParallelStateConfig,
     WaitStateConfig,
     Role,
+    SpawnInboxEntry,
+    CallEval,
     StateResult,
 }
 
@@ -128,36 +132,6 @@ def _definition(version: str, **states: dict[str, Any]) -> FSMDefinition:
         initial_state="start",
         version=version,
         states=all_states,
-    )
-
-
-def _synthesize_state(state_id: str = "solve") -> dict[str, Any]:
-    return _state(
-        state_id,
-        synthesize={
-            "goal": "Book a table",
-            "inputs": ["topic"],
-            "return_keys": ["answer"],
-            "on_failure": "end",
-        },
-        transitions=[
-            {
-                "target_state": "end",
-                "description": "failed or aborted",
-                "conditions": [
-                    {
-                        "description": "status failed or aborted",
-                        "requires_context_keys": ["synthesis_result"],
-                        "logic": {
-                            "in": [
-                                {"var": "synthesis_result.status"},
-                                ["failed", "aborted"],
-                            ]
-                        },
-                    }
-                ],
-            }
-        ],
     )
 
 
@@ -243,9 +217,6 @@ class TestRegistryTiers:
             ("CallStateConfig.max_seconds", "4.3"),
             ("CallChoose.targets_from", "4.3"),
             ("CallTargetsFrom.capability", "4.3"),
-            ("State.synthesize", "4.2"),
-            ("SynthesizeConfig.goal", "4.2"),
-            ("SynthesizeConfig.min_lifecycle", "4.2"),
             ("FSMDefinition.handler_only_keys", "4.1"),
             ("State.llm", "5.0"),
             ("State.extraction_instructions", "4.1"),
@@ -260,26 +231,46 @@ class TestRegistryTiers:
             with subtests.test(key=key, version=version):
                 assert FIELD_VERSIONS[key] == version
 
-    def test_every_synthesize_config_field_is_4_2(self):
-        names = [k for k in FIELD_VERSIONS if k.startswith("SynthesizeConfig.")]
-        assert names
-        assert {FIELD_VERSIONS[k] for k in names} == {"4.2"}
-
     def test_every_call_field_is_4_3(self):
+        """Plan b437dce8 steps 9, 11 and 21: ``preserve_history``, the spawn fields and ``eval``
+        are the 5.0 fields of the form; every other one is 4.3."""
+        later = {
+            f"CallStateConfig.{name}"
+            for name in (
+                "preserve_history",
+                "spawn",
+                "inbox",
+                "member",
+                "handle_key",
+                "eval",
+            )
+        }
         names = [
             k
             for k in FIELD_VERSIONS
             if k.startswith(("CallStateConfig.", "CallChoose.", "CallTargetsFrom."))
+            and k not in later
         ]
         assert names
         assert {FIELD_VERSIONS[k] for k in names} == {"4.3"}
+        assert {FIELD_VERSIONS[k] for k in later} == {"5.0"}
+        assert {
+            FIELD_VERSIONS[k]
+            for k in FIELD_VERSIONS
+            if k.startswith("SpawnInboxEntry.")
+        } == {"5.0"}
 
     def test_every_parallel_field_is_5_0(self):
         names = [
             k
             for k in FIELD_VERSIONS
             if k.startswith(
-                ("ParallelStateConfig.", "ParallelMap.", "CallApplication.")
+                (
+                    "ParallelStateConfig.",
+                    "ParallelMap.",
+                    "ParallelBranch.",
+                    "InlineGraph.",
+                )
             )
         ]
         assert names
@@ -325,9 +316,9 @@ class TestParseVersion:
 
 class TestSchemaFinding:
     def test_message_names_field_versions_and_state(self):
-        finding = SchemaFinding("State", "synthesize", "4.2", "4.1", "solve")
-        assert "State.synthesize" in finding.message
-        assert "4.2" in finding.message
+        finding = SchemaFinding("State", "call", "4.3", "4.1", "solve")
+        assert "State.call" in finding.message
+        assert "4.3" in finding.message
         assert "4.1" in finding.message
         assert "solve" in finding.message
 
@@ -339,30 +330,28 @@ class TestSchemaFinding:
         assert "state" not in finding.message
 
     def test_a_finding_is_frozen(self):
-        finding = SchemaFinding("State", "synthesize", "4.2", "4.1", "solve")
+        finding = SchemaFinding("State", "call", "4.3", "4.1", "solve")
         with pytest.raises(AttributeError):
             finding.field = "other"  # type: ignore[misc]
 
 
 class TestNewerFields:
-    def test_a_4_1_file_using_synthesize_warns(self):
-        findings = newer_fields(_definition("4.1", solve=_synthesize_state()))
+    def test_a_4_1_file_using_call_warns(self):
+        findings = newer_fields(_definition("4.1", solve=_call_state("solve")))
         assert len(findings) == 1
         finding = findings[0]
-        assert (finding.model, finding.field) == ("State", "synthesize")
-        assert (finding.introduced, finding.declared) == ("4.2", "4.1")
+        assert (finding.model, finding.field) == ("State", "call")
+        assert (finding.introduced, finding.declared) == ("4.3", "4.1")
         assert finding.state_id == "solve"
-        assert "State.synthesize" in finding.message
+        assert "State.call" in finding.message
         assert "solve" in finding.message
 
     def test_the_children_of_a_newer_container_are_not_listed_again(self):
-        fields = {
-            f.field for f in newer_fields(_definition("4.1", s=_synthesize_state("s")))
-        }
-        assert fields == {"synthesize"}
+        fields = {f.field for f in newer_fields(_definition("4.1", s=_call_state("s")))}
+        assert fields == {"call"}
 
-    def test_a_4_2_file_is_quiet(self):
-        assert newer_fields(_definition("4.2", solve=_synthesize_state())) == ()
+    def test_a_4_3_file_is_quiet(self):
+        assert newer_fields(_definition("4.3", solve=_call_state("solve"))) == ()
 
     def test_a_4_2_file_using_call_warns_once_and_a_4_3_file_is_quiet(self):
         definition = _definition("4.2", work=_call_state())
@@ -374,7 +363,7 @@ class TestNewerFields:
 
     def test_a_4_3_file_using_roles_warns_and_a_4_4_file_is_quiet(self):
         def body(version: str) -> dict[str, Any]:
-            data = _declared_body(version, with_synthesize=False)
+            data = _declared_body(version, with_call=False)
             data["roles"] = {"writer": {"persona": "A poet"}}
             data["states"]["solve"]["role"] = "writer"
             return data
@@ -392,7 +381,8 @@ class TestNewerFields:
         for declared in ["3.0", "v4.1", "4", "4.1.1", "9.0", "3.9"]:
             with subtests.test(declared=declared):
                 assert (
-                    newer_fields(_definition(declared, solve=_synthesize_state())) == ()
+                    newer_fields(_definition(declared, solve=_call_state("solve")))
+                    == ()
                 )
 
     def test_a_4_0_file_using_4_1_fields_warns_for_each(self):
@@ -535,16 +525,14 @@ class TestNewerFields:
         assert _found(definition) == {("IntentDefinition", "description", "a")}
 
     def test_the_result_is_deterministic_and_a_tuple(self):
-        definition = _definition(
-            "4.1", b=_synthesize_state("b"), a=_synthesize_state("a")
-        )
+        definition = _definition("4.1", b=_call_state("b"), a=_call_state("a"))
         first = newer_fields(definition)
         assert isinstance(first, tuple)
         assert first == newer_fields(definition)
         assert [f.state_id for f in first] == ["b", "a"]
 
     def test_the_definition_is_not_mutated(self):
-        definition = _definition("4.1", solve=_synthesize_state())
+        definition = _definition("4.1", solve=_call_state("solve"))
         before = definition.model_dump()
         newer_fields(definition)
         assert definition.model_dump() == before
@@ -563,9 +551,9 @@ class TestDefaultVersion:
         assert definition.version == SCHEMA_VERSION_DEFAULT
 
 
-def _declared_body(version: str | None, *, with_synthesize: bool) -> dict[str, Any]:
+def _declared_body(version: str | None, *, with_call: bool) -> dict[str, Any]:
     """A raw definition dict (what a file holds); `version=None` omits the key."""
-    solve = _synthesize_state() if with_synthesize else _state("solve")
+    solve = _call_state("solve") if with_call else _state("solve")
     body: dict[str, Any] = {
         "name": "Registry",
         "description": "d",
@@ -613,35 +601,32 @@ class TestLoaderWarning:
     """The loader names a field newer than the declared version, once, never raising."""
 
     def test_a_declared_older_version_logs_one_warning_naming_the_field(self):
-        lines = _loader_warnings(_declared_body("4.1", with_synthesize=True))
+        lines = _loader_warnings(_declared_body("4.1", with_call=True))
         assert len(lines) == 1
-        assert "State.synthesize" in lines[0]
+        assert "State.call" in lines[0]
         assert "'solve'" in lines[0]
         assert "4.1" in lines[0]
-        assert "4.2" in lines[0]
+        assert "4.3" in lines[0]
 
     def test_the_definition_still_loads(self):
-        body = _declared_body("4.1", with_synthesize=True)
+        body = _declared_body("4.1", with_call=True)
         definition = FSMDefinition(**body)
         assert definition.version == "4.1"
-        assert "synthesize" in definition.states["solve"].model_fields_set
+        assert "call" in definition.states["solve"].model_fields_set
 
     def test_no_warning_when_nothing_is_newer_or_the_version_is_unchecked(
         self, subtests
     ):
-        for version in ["4.2", None, "3.0", "v4.1", "4", "4.1.1", "9.0"]:
+        for version in ["4.3", None, "3.0", "v4.1", "4", "4.1.1", "9.0"]:
             with subtests.test(version=version):
-                assert (
-                    _loader_warnings(_declared_body(version, with_synthesize=True))
-                    == []
-                )
+                assert _loader_warnings(_declared_body(version, with_call=True)) == []
 
     def test_no_warning_for_a_definition_that_uses_no_newer_field(self):
-        assert _loader_warnings(_declared_body("4.1", with_synthesize=False)) == []
+        assert _loader_warnings(_declared_body("4.1", with_call=False)) == []
 
     def test_one_warning_lists_every_finding(self):
-        body = _declared_body("4.1", with_synthesize=True)
-        other = _synthesize_state("other")
+        body = _declared_body("4.1", with_call=True)
+        other = _call_state("other")
         body["states"]["other"] = other
         body["states"]["start"]["transitions"].append(
             {"target_state": "other", "description": "go", "priority": 3}
@@ -662,7 +647,7 @@ class TestLoaderWarnsOncePerDefinitionObject:
 
     @staticmethod
     def _body() -> dict[str, Any]:
-        body = _declared_body("4.0", with_synthesize=False)
+        body = _declared_body("4.0", with_call=False)
         body["states"]["solve"]["extraction_instructions"] = "pull a name"
         return body
 
@@ -737,40 +722,40 @@ class TestValidatorWarning:
     def test_the_report_warns_about_the_newer_field(self):
         from fsm_llm.core.verify import FSMValidator
 
-        result = FSMValidator(_declared_body("4.1", with_synthesize=True)).validate()
-        hits = [w for w in result.warnings if "State.synthesize" in w]
+        result = FSMValidator(_declared_body("4.1", with_call=True)).validate()
+        hits = [w for w in result.warnings if "State.call" in w]
         assert len(hits) == 1
-        assert "'solve'" in hits[0] and "4.1" in hits[0] and "4.2" in hits[0]
-        assert not any("State.synthesize" in e for e in result.errors)
+        assert "'solve'" in hits[0] and "4.1" in hits[0] and "4.3" in hits[0]
+        assert not any("State.call" in e for e in result.errors)
 
     def test_the_verdict_is_what_it_was_without_the_warning(self):
         from fsm_llm.core.verify import FSMValidator
 
-        older = FSMValidator(_declared_body("4.1", with_synthesize=True)).validate()
-        current = FSMValidator(_declared_body("4.2", with_synthesize=True)).validate()
+        older = FSMValidator(_declared_body("4.1", with_call=True)).validate()
+        current = FSMValidator(_declared_body("4.3", with_call=True)).validate()
         assert older.is_valid is current.is_valid is True
         assert older.errors == current.errors
         assert not any("needs definition version" in w for w in current.warnings)
 
     def test_no_warning_in_the_report_when_nothing_is_newer(self, subtests):
-        for version in ["4.2", None, "3.0", "v4.1", "4", "9.0"]:
+        for version in ["4.3", None, "3.0", "v4.1", "4", "9.0"]:
             with subtests.test(version=version):
                 from fsm_llm.core.verify import FSMValidator
 
                 result = FSMValidator(
-                    _declared_body(version, with_synthesize=True)
+                    _declared_body(version, with_call=True)
                 ).validate()
                 assert not any("needs definition version" in w for w in result.warnings)
 
     def test_never_stricter_than_the_loader(self, subtests):
         for version in ["3.0", "4.0", "4.1", "4.2", "v4.1", "4.1.1", "9.0"]:
-            for with_synthesize in [True, False]:
-                with subtests.test(version=version, with_synthesize=with_synthesize):
+            for with_call in [True, False]:
+                with subtests.test(version=version, with_call=with_call):
                     from pydantic import ValidationError
 
                     from fsm_llm.core.verify import FSMValidator
 
-                    body = _declared_body(version, with_synthesize=with_synthesize)
+                    body = _declared_body(version, with_call=with_call)
                     try:
                         FSMDefinition(**body)
                         loads = True
@@ -781,7 +766,7 @@ class TestValidatorWarning:
     def test_a_definition_the_loader_refuses_gets_no_version_warning(self):
         from fsm_llm.core.verify import FSMValidator
 
-        body = _declared_body("4.1", with_synthesize=True)
+        body = _declared_body("4.1", with_call=True)
         body["initial_state"] = "nowhere"
         result = FSMValidator(body).validate()
         assert result.is_valid is False
@@ -801,7 +786,7 @@ def _example_definition_bodies() -> list[tuple[str, dict[str, Any]]]:
 
 
 def _agent_definition_bodies() -> list[tuple[str, dict[str, Any]]]:
-    from fsm_llm.agents import fsm_definitions as fd
+    from fsm_llm.meta.definition import build_meta_builder_fsm
     from fsm_llm.tools import ToolRegistry
     from tests import pattern_fsms as pf
 
@@ -829,7 +814,7 @@ def _agent_definition_bodies() -> list[tuple[str, dict[str, Any]]]:
         ("rewoo", pf.build_rewoo_fsm(registry)),
         ("evalopt", pf.build_evalopt_fsm()),
         ("maker_checker", pf.build_maker_checker_fsm("make it", "check it")),
-        ("meta_builder", fd.build_meta_builder_fsm()),
+        ("meta_builder", build_meta_builder_fsm()),
         ("native_fc", pf.build_native_fc_fsm(schemas, instructions="Use the tools.")),
     ]
 
@@ -896,7 +881,7 @@ class TestShippedDefinitionsUseNoNewerField:
 
 def _write_definition(path, version: Any = "4.1", **extra: Any):
     """Write a definition file; `version=None` omits the key. Returns the dict."""
-    body = _declared_body(None, with_synthesize=False)
+    body = _declared_body(None, with_call=False)
     if version is not None:
         body["version"] = version
     body.update(extra)
@@ -1046,7 +1031,7 @@ class TestUpgradeFsmFile:
         from fsm_llm.core.verify import upgrade_fsm_file
 
         path = tmp_path / "deep.json"
-        body = json.dumps(_declared_body("4.1", with_synthesize=False))[:-1]
+        body = json.dumps(_declared_body("4.1", with_call=False))[:-1]
         text = (body + ', "deep": ' + "[" * 100_000 + "]" * 100_000 + "}").encode()
         path.write_bytes(text)
         result = upgrade_fsm_file(str(path))
@@ -1064,7 +1049,7 @@ class TestUpgradeFsmFile:
         from fsm_llm.core.verify import upgrade_fsm_file
 
         path = tmp_path / "deep.json"
-        body = json.dumps(_declared_body("4.1", with_synthesize=False))[:-1]
+        body = json.dumps(_declared_body("4.1", with_call=False))[:-1]
         text = (body + ', "deep": ' + "[" * depth + "]" * depth + "}").encode()
         path.write_bytes(text)
         result = upgrade_fsm_file(str(path))
@@ -1078,7 +1063,7 @@ class TestUpgradeFsmFile:
         from fsm_llm.core.verify import upgrade_fsm_file
 
         path = tmp_path / "deep.json"
-        body = json.dumps(_declared_body("4.1", with_synthesize=False))[:-1]
+        body = json.dumps(_declared_body("4.1", with_call=False))[:-1]
         text = (body + ', "deep": ' + "[" * 500 + "]" * 500 + "}").encode()
         path.write_bytes(text)
         result = upgrade_fsm_file(str(path))
@@ -1089,7 +1074,7 @@ class TestUpgradeFsmFile:
     def _definition_nested_to(tmp_path, total_depth: int):
         """A 4.1 file whose deepest container sits at `total_depth` (root is 1)."""
         path = tmp_path / "edge.json"
-        body = json.dumps(_declared_body("4.1", with_synthesize=False))[:-1]
+        body = json.dumps(_declared_body("4.1", with_call=False))[:-1]
         extra = total_depth - 1  # the root object is level 1, the value starts at 2
         text = (body + ', "deep": ' + "[" * extra + "]" * extra + "}").encode()
         path.write_bytes(text)
@@ -1128,7 +1113,7 @@ class TestUpgradeFsmFile:
         logic: Any = {"var": "x"}
         for _ in range(MAX_JSONLOGIC_DEPTH):
             logic = {"and": [logic, True]}
-        body = _declared_body("4.1", with_synthesize=False)
+        body = _declared_body("4.1", with_call=False)
         body["states"]["start"]["transitions"][0]["conditions"] = [
             {"description": "c", "logic": logic}
         ]
@@ -1163,7 +1148,7 @@ class TestUpgradeFsmFile:
         data: Any = 0
         for _ in range(_MAX_NESTING_DEPTH + 44):  # a container depth near 309
             data = [data]
-        body = _declared_body("4.1", with_synthesize=False)
+        body = _declared_body("4.1", with_call=False)
         body["states"]["start"]["transitions"][0]["conditions"] = [
             {"description": "c", "logic": {"in": [{"var": "x"}, data]}}
         ]
@@ -1182,7 +1167,7 @@ class TestUpgradeFsmFile:
         from fsm_llm.core.verify import upgrade_fsm_file
 
         path = tmp_path / "fsm.json"
-        body = _declared_body(None, with_synthesize=False)
+        body = _declared_body(None, with_call=False)
         body["version"] = version
         path.write_text(json.dumps(body), encoding="utf-8")
         before = path.read_bytes()
@@ -1357,7 +1342,7 @@ class TestValidateMainUpgrade:
         from fsm_llm.core.verify.cli import main
 
         path = tmp_path / "fsm.json"
-        body = _declared_body("4.1", with_synthesize=True)
+        body = _declared_body("4.1", with_call=True)
         path.write_text(json.dumps(body), encoding="utf-8")
         assert main(str(path), upgrade=False) == 0
         before = json.loads(capsys.readouterr().out)
@@ -1379,7 +1364,7 @@ class TestValidateMainUpgrade:
         from fsm_llm.core.verify.cli import main
 
         path = tmp_path / "fsm.json"
-        body = _declared_body("4.0", with_synthesize=False)
+        body = _declared_body("4.0", with_call=False)
         body["states"]["work"] = _call_state()
         body["states"]["start"]["transitions"].append(
             {"target_state": "work", "description": "call", "priority": 3}
@@ -1402,7 +1387,7 @@ class TestValidateMainUpgrade:
         from fsm_llm.core.verify.cli import main
 
         path = tmp_path / "fsm.json"
-        body = _declared_body("4.1", with_synthesize=False)
+        body = _declared_body("4.1", with_call=False)
         body["states"]["orphan"] = _state("orphan")  # an orphaned state: refused
         text = json.dumps(body)
         path.write_text(text, encoding="utf-8")

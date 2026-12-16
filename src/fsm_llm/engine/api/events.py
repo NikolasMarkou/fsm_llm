@@ -109,8 +109,9 @@ Interface contract (callers: the other ``engine/api`` modules; *api* is an ``API
       line (``True``), then the release.
     - ``arecord_notice_send(api, conversation_id, entry, size) -> int | None`` (plan 9ee64bbc
       step 10, D-032): appends ``notice/send`` of an inbox *entry* (``notice``, ``payload``,
-      ``correlation``) at frame 0 with ``source`` ``user`` (a record: the message-source scope
-      is never read here, D-012 of plan 3f4530d3) and ``payload_chars`` *size*, and at level
+      ``correlation``, ``source``) at frame 0 with that ``source`` (its ``MessageSource`` value,
+      ``user`` unless the caller of ``notify`` said ``run``: a record, the message-source scope is
+      never read here, D-012 of plan 3f4530d3; plan b437dce8 step 10) and ``payload_chars`` *size*, and at level
       ``values`` ``payload_ref``: ``{payload, correlation}`` through ``filter_context`` as a
       ``delta`` blob. A checkpoint written as ONE lane job (inline in sync mode); returns its
       ``seq``, or ``None`` with the log off or when the conversation is no longer in the API
@@ -646,7 +647,7 @@ async def arecord_notice_send(
                 frame=0,
                 held=True,
                 notice=entry["notice"],
-                source=MessageSource.USER.value,
+                source=MessageSource(entry["source"]).value,
                 payload_chars=size,
                 **refs,
             )

@@ -25,7 +25,7 @@ from unittest import mock
 import pytest
 
 import fsm_llm
-from fsm_llm.agents import Agent, create_agent, meta_executable
+from fsm_llm.agents import Agent, create_agent
 from fsm_llm.agents import executables as module
 from fsm_llm.agents.constants import ContextKeys
 from fsm_llm.agents.definitions import ChainStep, EvaluationResult
@@ -34,7 +34,6 @@ from fsm_llm.agents.executables import (
     builtin_executables,
     pattern_adapter,
 )
-from fsm_llm.agents.meta_executable import MetaBuilderExecutable
 from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
 from fsm_llm.core.codes import Lifecycle, Reason, Status
 from fsm_llm.core.definitions import (
@@ -53,6 +52,8 @@ from fsm_llm.engine.executables import (
     ExecutableRegistry,
 )
 from fsm_llm.llm import LLMInterface
+from fsm_llm.meta import executable as meta_executable
+from fsm_llm.meta.executable import MetaBuilderExecutable
 from fsm_llm.policy import HumanInTheLoop
 from fsm_llm.testing import ScriptedLLM
 from fsm_llm.tools import ToolRegistry
@@ -88,6 +89,7 @@ NEEDS_OBJECTS = {
     "prompt_chain": ["chain"],
     "evaluator_optimizer": ["tools"],
     "maker_checker": ["maker_instructions", "checker_instructions"],
+    "swarm": ["targets"],
 }
 
 
@@ -196,6 +198,7 @@ def _full_objects() -> dict[str, dict[str, Any]]:
         "plan_execute": {"tools": _tools()},
         "prompt_chain": {"chain": chain},
         "self_consistency": {},
+        "swarm": {"targets": ExecutableRegistry()},
         "orchestrator": {
             "tools": _tools(),
             "worker_factory": lambda: None,
@@ -282,13 +285,16 @@ class TestTheSource:
         factory = EXECUTABLE_SOURCES.resolve("agents")
         assert factory is fsm_llm.agents._builtin_executables
         served = factory()
-        assert [e.id for e in served] == [
-            *PATTERN_ORDER,
-            "reasoning_react",
-            "meta_builder",
-        ]
-        assert [type(e) for e in served[:-1]] == [PatternExecutable] * (len(served) - 1)
-        assert type(served[-1]) is MetaBuilderExecutable
+        assert [e.id for e in served] == [*PATTERN_ORDER, "reasoning_react"]
+        assert [type(e) for e in served] == [PatternExecutable] * len(served)
+
+    def test_the_meta_package_registers_the_executable_that_is_code(self) -> None:
+        import fsm_llm.meta
+
+        factory = EXECUTABLE_SOURCES.resolve("meta")
+        assert factory is fsm_llm.meta._builtin_executables
+        (served,) = factory()
+        assert type(served) is MetaBuilderExecutable and served.id == "meta_builder"
 
     def test_the_registry_lists_every_built_in_pattern_id(self) -> None:
         registry = _registry()
@@ -306,7 +312,6 @@ class TestTheSource:
         assert {e.id for e in builtin_executables()} == {
             *PATTERN_ORDER,
             "reasoning_react",
-            "meta_builder",
         }
 
     def test_an_id_with_a_shipped_file_is_served_by_that_file(self) -> None:
@@ -328,7 +333,7 @@ class TestTheSource:
         assert not hasattr(module, "preset_executables")
         assert set(_PRESETS) <= {e.id for e in EXECUTABLE_SOURCES.resolve("agents")()}
 
-    def test_launchable_is_false_exactly_for_the_twelve_that_need_objects(
+    def test_launchable_is_false_exactly_for_those_that_need_objects(
         self,
     ) -> None:
         registry = _registry()
@@ -365,7 +370,7 @@ class TestTheSource:
         self,
     ) -> None:
         code = {
-            "meta_builder": "fsm_llm.agents.meta_builder.agent.MetaBuilderAgent",
+            "meta_builder": "fsm_llm.meta.builder.agent.MetaBuilderAgent",
         }
         for pattern in _IDS:
             exe = _exe(pattern)
@@ -1139,10 +1144,9 @@ class TestCreateAgentBuildsAnAgent:
                 expected = "react" if pattern == "reasoning_react" else pattern
                 assert agent.envelope.id == expected
 
-    def test_the_code_id_is_not(self) -> None:
-        assert type(create_agent("meta_builder", llm_interface=_Filler())).__name__ == (
-            "MetaBuilderAgent"
-        )
+    def test_the_code_id_is_no_pattern(self) -> None:
+        with pytest.raises(ValueError, match="Unknown pattern 'meta_builder'"):
+            create_agent("meta_builder", llm_interface=_Filler())
 
     def test_the_removed_config_object_is_no_host_object_of_an_executable(self) -> None:
         for pattern in _IDS:

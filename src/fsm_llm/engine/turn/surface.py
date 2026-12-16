@@ -97,6 +97,8 @@ class _PipelineSurface:
 
         def role_for(self, instance: FSMInstance, state: State) -> Role | None: ...
 
+        def role_label(self, instance: FSMInstance, state: State) -> str | None: ...
+
         def _get_classifier(
             self,
             schema: ClassificationSchema,

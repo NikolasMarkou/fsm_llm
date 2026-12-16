@@ -13,8 +13,8 @@ from fsm_llm.constants import (
 from fsm_llm.core.definitions import (
     DEFAULT_CALL_RESULT_KEY,
     DEFAULT_PARALLEL_RESULT_KEY,
-    DEFAULT_SYNTHESIS_RESULT_KEY,
     DEFAULT_WAIT_RESULT_KEY,
+    SYNTHESIZE_ORIGIN,
     ClassificationExtractionConfig,
     CompletionResponse,
     FieldExtractionConfig,
@@ -46,7 +46,6 @@ _RESULT_KINDS: tuple[str, ...] = get_args(
 _LLM_WRITER = "an llm call"
 _RESULT_WRITERS = {
     "llm": _LLM_WRITER,
-    "synthesize": "the synthesize executor",
     "call": "the call executor",
     "parallel": "the parallel executor",
     "wait": "the wait executor",
@@ -324,7 +323,6 @@ class StructureMixin:
             result_kinds=_RESULT_KINDS,
             default_result_key=DEFAULT_COMPLETION_RESULT_KEY,
             string_literals=_string_literals,
-            default_synthesis_result_key=DEFAULT_SYNTHESIS_RESULT_KEY,
             default_call_result_key=DEFAULT_CALL_RESULT_KEY,
             default_parallel_result_key=DEFAULT_PARALLEL_RESULT_KEY,
             default_wait_result_key=DEFAULT_WAIT_RESULT_KEY,
@@ -337,6 +335,9 @@ class StructureMixin:
                     result_keys[key] = _RESULT_WRITERS.get(spec.name, _LLM_WRITER)
                 for message in spec.lint_raw(state_id, state, self.fsm_data, services):
                     self.result.add_warning(message)
+            written = state.get("set")
+            if state.get("origin") == SYNTHESIZE_ORIGIN and isinstance(written, dict):
+                result_keys.update(dict.fromkeys(written, "a synthesize state"))
         handler_only = set(self.fsm_data.get("handler_only_keys") or [])
         for state_id, state in self.states.items():
             declared = [

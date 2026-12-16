@@ -411,7 +411,7 @@ class RunMixin(_ApiSurface):
                 counter. The history and the other internal keys are not
                 compared, so a state that only speaks stands still, and so
                 does a self-loop whose counter nothing reads. A step taken while the top is a child
-                that a ``call`` or ``synthesize`` state pushed with a turn
+                that a ``call`` state pushed with a turn
                 budget of its own does not count (the engine pops that child
                 at its end or budget stop). Asked after both budget checks:
                 a budget spent in the same round still raises, and so do a
@@ -624,7 +624,7 @@ class RunMixin(_ApiSurface):
         ids are checked only if it is a pushed frame and ``before_step`` is
         given (the hook may pop it), against the frames below it; an
         ended run that steps nothing is not checked, unless the top is a
-        ``call`` or ``synthesize`` child that settle pops (``pops_ended_child``): the run
+        ``call`` child that settle pops (``pops_ended_child``): the run
         goes on on the parent, so the ids are checked against the frames
         below it even with no hook. An unknown conversation
         ID raises ``ValueError`` (from ``_get_current_fsm_conversation_id``:

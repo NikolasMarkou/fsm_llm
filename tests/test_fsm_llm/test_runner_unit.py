@@ -864,7 +864,7 @@ class TestRunnerRefusesAStateItCannotRunInOneLine:
 
     @pytest.mark.parametrize(
         ("kind", "instead"),
-        [("call", "fsm-llm-run"), ("synthesize", "SynthesizeExecutor")],
+        [("call", "fsm-llm-run"), ("synthesize", "SynthesisRegistry")],
     )
     def test_one_error_line_and_exit_1_not_a_traceback(
         self, monkeypatch, tmp_path, capsys, kind, instead
@@ -876,7 +876,8 @@ class TestRunnerRefusesAStateItCannotRunInOneLine:
         lines = err.strip().splitlines()
         assert len(lines) == 1 and "Traceback" not in err and out == ""
         assert lines[0].startswith("Error: this FSM has a ")
-        assert f"'{kind}' state ('work')" in lines[0]
+        # a synthesize state is loaded as call states, the first under the author's id
+        assert "'call' state ('work')" in lines[0]
         assert instead in lines[0]
         assert "targets=" not in lines[0] and "pass executors" not in lines[0]
 
