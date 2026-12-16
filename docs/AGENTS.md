@@ -1,12 +1,12 @@
 # docs
 
 Path: `docs/`
-Purpose: Markdown documentation for FSM-LLM v0.15.0 (landing page, quickstart, concepts, FSM design, executables, roles per phase, results and names, handlers, synthesis, testing, API reference, command line, architecture, examples), the wrapper pages of the root project files and the published roadmaps. It is also the source of the documentation site.
+Purpose: Markdown documentation for FSM-LLM v0.15.0 (landing page, quickstart, concepts, FSM design, executables, roles per phase, results and names, handlers, synthesis, testing, command line, architecture, examples), the wrapper pages of the root project files and the published roadmaps. It is also the source of the documentation site.
 
 ## Scope
 
 - In scope: the Markdown files of this folder, flat (no subfolder). FSM-LLM is one distribution (`llm-fsm`); the code lives in `src/fsm_llm/` and the extensions are subpackages: `fsm_llm.reasoning`, `fsm_llm.workflows`, `fsm_llm.agents`, `fsm_llm.monitor`, `fsm_llm.eval`, `fsm_llm.synthesis`, `fsm_llm.testing`.
-- Out of scope: runnable code, per-package READMEs (they stay in `src/fsm_llm/<package>/`), `CHANGELOG.md`, `EVALUATE.md`, planning artifacts under `plans/`, the public API snapshot (the test fixture `tests/fixtures/api_snapshot.txt`, never documentation). By user preference, monitor docs belong in `api_reference.md`. Do not create a separate `docs/monitor.md`.
+- Out of scope: runnable code, per-package READMEs (they stay in `src/fsm_llm/<package>/`), `CHANGELOG.md`, `EVALUATE.md`, planning artifacts under `plans/`, the public API snapshot (the test fixture `tests/fixtures/api_snapshot.txt`, never documentation). Monitor docs live in `src/fsm_llm/monitor/README.md` and `cli.md`. Do not create a separate `docs/monitor.md`.
 - Removed in step 123 of plan d454fd62 (D-052; history, not a ban: plan ace7a8c8 D-040 lets a page come back when the work needs it): `docs/reference/` (generated module pages), `docs/packages/` (includes of the package READMEs), `docs/upgrade-guide/` (the changelog is the migration record), `docs/decisions/` (the generated decision index), `docs/api.txt` and `docs/agents_roadmap.md`.
 - Binding status (plan ace7a8c8, D-040, the owner's order): every file here except `2026_roadmap.md` may be rewritten, restructured, renamed or deleted when the work needs it. The page set, the `> Covers` header form, the page template, the wrapper rule and the `mkdocs.yml` nav and `exclude_docs` below describe the current state and are advisory. The docs tests are change detectors for that state: rewrite or drop them in the step that changes the pages, and keep what protects a real property (the strict build, the code blocks that must run, a link that resolves). No emoji, no em dash and no count stay.
 
@@ -16,7 +16,7 @@ The files by kind:
 
 | Group | Files | Header | Status |
 | --- | --- | --- | --- |
-| Current pages | `index.md`, `quickstart.md`, `concepts.md`, `fsm_design.md`, `executables.md`, `agents_in_fsm.md`, `results_and_names.md`, `handlers.md`, `synthesis.md`, `testing.md`, `api_reference.md`, `cli.md`, `architecture.md`, `examples.md` | `> Covers FSM-LLM v0.15.0` (matches `src/fsm_llm/__version__.py`; the form `v<version>` is pinned by `tests/test_fsm_llm_regression/test_release_version.py`) | Must match the code |
+| Current pages | `index.md`, `quickstart.md`, `concepts.md`, `fsm_design.md`, `executables.md`, `agents_in_fsm.md`, `results_and_names.md`, `handlers.md`, `synthesis.md`, `testing.md`, `cli.md`, `architecture.md`, `examples.md` | `> Covers FSM-LLM v0.15.0` (matches `src/fsm_llm/__version__.py`; the form `v<version>` is pinned by `tests/test_fsm_llm_regression/test_release_version.py`) | Must match the code |
 | Wrappers | `contributing.md`, `security.md`, `evaluate.md`, `changelog.md` | none | One `include-markdown` line each of the root file; never edit the wrapper |
 | Roadmaps | `2026_roadmap.md`, and any other `*_roadmap.md` | none | Published as written: no front matter, no directive. `2026_roadmap.md` is user-owned: editable by an agent to keep a status line true or when asked, in the same published-as-written form |
 
@@ -36,7 +36,6 @@ Every page is in the `nav` of `mkdocs.yml` or in its `exclude_docs` (`AGENTS.md`
 | `handlers.md` | Handler guide | The handler timings, `HandlerBuilder` table including `.critical()`, `handler_error_mode`, ERROR-handler rules (return dict not merged, re-entry raises `FSMError`) |
 | `synthesis.md` | Guide | Runtime FSM synthesis. Holds the one full JSON FSM of the guides (loaded by the snippet test) and the recorded live results of the bench blocks s0 to s2 (all INCONCLUSIVE, one model; the script and rows are gone); update it together with `src/fsm_llm/synthesis/*.md` |
 | `testing.md` | Guide | `fsm_llm.testing` for users, with a recipe for testing roles (a real `RoleCatalog` of `ScriptedLLM` connections). Every `python` block is executed in order, in one namespace, offline, by `tests/test_fsm_llm_testing/test_guide.py`; a block that must not run is fenced `python notest` |
-| `api_reference.md` | Reference | Hand written: the public surface of the core and of every subpackage, exceptions, constants. A signature, default or name changes here in the same commit as the code |
 | `cli.md` | Command line | One `## fsm-llm-<tool>` section per console script of `pyproject.toml`, its entry point, `python -m fsm_llm.reasoning`, `--model`, `--env-file`, exit codes (`tests/test_fsm_llm/test_docs_content.py` compares it with `[project.scripts]`: add the section when you add a script) |
 | `architecture.md` | System design | The 2-pass turn, the message-free step, the layer table and the contracts of `.importlinter` with the named debts, state kinds (`conversation`, `completion`, `synthesize`, `call`, `parallel`, `wait`; the settle step) and executors, the suspension stops of the run loop, the `Runner`, roles per phase (the catalog, the tiers, where a definition is judged), extension points |
 | `examples.md` | Examples table | Absolute GitHub URLs (`https://github.com/NikolasMarkou/fsm_llm/tree/main/examples/...`): the examples are not part of the site and a test checks every linked folder exists |

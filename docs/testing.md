@@ -386,6 +386,5 @@ Inside this repository `tests/conftest.py` no longer exports the doubles at all 
 
 ## Next steps
 
-- The [API Reference](api_reference.md) lists every name of `fsm_llm.testing`.
 - [Handler Development](handlers.md) covers the handlers you can test with these doubles.
 - The [FSM Design Guide](fsm_design.md) covers designing the machine under test.

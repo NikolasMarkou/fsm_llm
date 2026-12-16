@@ -236,5 +236,4 @@ def test_handler_execution_order():
 ## Next steps
 
 - [Testing](testing.md) shows how to test a handler with a scripted model.
-- The [API Reference](api_reference.md) lists `HandlerBuilder`, `HandlerTiming` and `HandlerErrorMode`.
 - [Architecture](architecture.md) shows where the handler points sit in a turn.

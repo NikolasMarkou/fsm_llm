@@ -75,7 +75,6 @@ _LANDING_LINKS = [
     "handlers.md",
     "synthesis.md",
     "testing.md",
-    "api_reference.md",
     "cli.md",
     "architecture.md",
     "examples.md",

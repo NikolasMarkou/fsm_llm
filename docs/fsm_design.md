@@ -234,7 +234,7 @@ The meta-builder cannot write a classification gate (its `when` grammar is key, 
 
 ## Tool Calling and Structured Turns (`llm`)
 
-A state may declare the optional `llm` field. Its Pass 1 is then one native tool-calling call (`tools`) or one JSON-schema call (`response_format_key`, an internal context key holding the response format), never both, over `[system(instructions)] + context[messages_key]`. The field was named `completion` until definition version 5.0; it is `llm` now (the keys `completion_result` and `_completion_messages` are context keys and keep their names). The result `{kind, text, calls}` lands in `result_key` (default `completion_result`) with the uniform form record beside it (`status`, `state`, and `reason` and `value` when set; see `docs/api_reference.md`), and transitions route on `<result_key>.kind`:
+A state may declare the optional `llm` field. Its Pass 1 is then one native tool-calling call (`tools`) or one JSON-schema call (`response_format_key`, an internal context key holding the response format), never both, over `[system(instructions)] + context[messages_key]`. The field was named `completion` until definition version 5.0; it is `llm` now (the keys `completion_result` and `_completion_messages` are context keys and keep their names). The result `{kind, text, calls}` lands in `result_key` (default `completion_result`) with the uniform form record beside it (`status`, `state`, and `reason` and `value` when set), and transitions route on `<result_key>.kind`:
 
 ```json
 "transitions": [
@@ -318,7 +318,7 @@ Design rules:
 - The state declares no extraction and no `llm`. Core only loads the field; an engine that would run it needs a `SynthesizeExecutor`: an `API`, `FSMManager` or `MessagePipeline` with none refuses the definition with `MissingExecutorError` (at construction, `push_fsm`, `fork` and `resume` for an `API`, at the first turn for a bare manager), so register the executor on the `API` and drive the host with the core loops. `fsm-llm-validate` and `load_fsm_definition` accept the definition without one.
 - The result is skip-if-set. A state that runs again on re-entry must clear `synthesis_result` first (`clear_keys_on_entry`).
 
-The guide is [synthesis.md](./synthesis.md); the reference is the Synthesis section of [api_reference.md](./api_reference.md).
+The guide is [synthesis.md](./synthesis.md).
 
 ## Running a Named Target From a State (`call`)
 
@@ -407,7 +407,7 @@ The string is read as `{"var": "tool_input"}` reads it (a dotted path reads a ne
 - A role on a call state that names a tool ends `failed/push_failed` (no run serves a role on a call state; the Tier B delegated pattern was removed).
 
 
-The reference is the Call state section of [api_reference.md](./api_reference.md).
+The call state is described further in [executables.md](./executables.md).
 
 ## Applying Several Tools At Once (`parallel`)
 

@@ -282,5 +282,4 @@ and open specifications. Each pattern's module documents how it differs from the
 ## Next steps
 
 The [Quick Start](quickstart.md) runs a first conversation, the [FSM Design Guide](fsm_design.md)
-teaches the shape of a good machine, and the [API Reference](api_reference.md) lists every public
-name.
+teaches the shape of a good machine.

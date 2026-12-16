@@ -52,7 +52,6 @@ nav:
       - Runtime FSM synthesis: synthesis.md
       - Testing: testing.md
   - Reference:
-      - API Reference: api_reference.md
       - Command line: cli.md
       - Architecture: architecture.md
   - Project:

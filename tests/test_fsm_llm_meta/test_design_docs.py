@@ -8,7 +8,7 @@ model, no network, no import of the app):
 
 - the stale sentences are gone from the docs, the page, the READMEs and the docstrings that carried them
   (a row per sentence, each named by what it claimed, so a sentence that comes back fails by name);
-- every slash command of the chat and every command of the monitor route is documented.
+- every slash command of the chat is documented in docs/cli.md.
 
 Each stale-sentence row fails on a tree that still has the sentence (the commit before the one that
 removed it).
@@ -51,34 +51,9 @@ _STALE = [
         id="cli-doc-dashboard-never-in-a-browser",
     ),
     pytest.param(
-        "docs/api_reference.md",
-        "`resume_name` is accepted and answered 400",
-        id="api-doc-resume-name-answers-400",
-    ),
-    pytest.param(
         "src/fsm_llm/agents/meta_design/AGENTS.md",
         "`/goto` (when the version moved)",
         id="meta-design-agents-goto-clears-only-when-moved",
-    ),
-    pytest.param(
-        "docs/api_reference.md",
-        "(durable sessions are a later step)",
-        id="api-doc-durable-sessions-later",
-    ),
-    pytest.param(
-        "docs/api_reference.md",
-        "`progress` is `null` until a progress channel exists",
-        id="api-doc-progress-always-null",
-    ),
-    pytest.param(
-        "docs/api_reference.md",
-        "`save_session` is a later step",
-        id="api-doc-save-session-later",
-    ),
-    pytest.param(
-        "docs/api_reference.md",
-        "screenshots in the plan record",
-        id="api-doc-plan-record",
     ),
     pytest.param(
         "src/fsm_llm/monitor/AGENTS.md",
@@ -137,39 +112,9 @@ _STALE = [
     ),
     # step 24, part B: what the review round (part A and B) made untrue
     pytest.param(
-        "docs/api_reference.md",
-        "The rows of `GET /api/library` do not carry `editable`",
-        id="api-doc-library-rows-no-editable",
-    ),
-    pytest.param(
         "src/fsm_llm/monitor/AGENTS.md",
         "rows carry no `editable`",
         id="monitor-agents-library-rows-no-editable",
-    ),
-    pytest.param(
-        "docs/api_reference.md",
-        "The Cancel button aborts the request and force-deletes the session",
-        id="api-doc-cancel-always-deletes",
-    ),
-    pytest.param(
-        "docs/api_reference.md",
-        "The page polls it at once",
-        id="api-doc-first-poll-at-once",
-    ),
-    pytest.param(
-        "docs/api_reference.md",
-        "light and dark token sets",
-        id="api-doc-light-and-dark-tokens",
-    ),
-    pytest.param(
-        "docs/api_reference.md",
-        "a name of the wrong type or length is a 400",
-        id="api-doc-session-name-length-400",
-    ),
-    pytest.param(
-        "docs/api_reference.md",
-        "and is not refused for errors",
-        id="api-doc-adopt-never-refused",
     ),
     pytest.param(
         "docs/cli.md",
@@ -211,9 +156,8 @@ def test_the_stale_sentence_is_gone(subtests) -> None:
             assert sentence not in _text(rel), f"{rel} still says: {sentence}"
 
 
-@pytest.mark.parametrize("rel", ["docs/cli.md", "docs/api_reference.md"])
-def test_a_docs_page_names_no_plan(rel: str) -> None:
-    text = _text(rel)
+def test_a_docs_page_names_no_plan() -> None:
+    text = _text("docs/cli.md")
     assert "plan 030aea07" not in text
 
 
@@ -236,29 +180,6 @@ def test_every_flag_of_the_design_chat_is_in_the_cli_page() -> None:
     page = _text("docs/cli.md")
     for flag in ("--chat", "--edit NAME", "--resume NAME"):
         assert f"`{flag}" in page or flag in page, flag
-
-
-def test_every_command_of_the_monitor_route_is_in_the_api_page() -> None:
-    pytest.importorskip("fastapi")
-    from fsm_llm.monitor.server.design_wire import COMMANDS
-
-    page = _text("docs/api_reference.md")
-    missing = [name for name in COMMANDS if f"`{name}`" not in page]
-    assert not missing, f"docs/api_reference.md does not document {missing}"
-
-
-def test_every_design_route_is_in_the_api_page(subtests) -> None:
-    for route in [
-        "POST /api/builder/start",
-        "POST /api/builder/command",
-        "GET /api/builder/progress/{session_id}",
-        "GET /api/builder/sessions",
-        "GET /api/library/{name}",
-    ]:
-        with subtests.test(route=route):
-            assert f"`{route}`" in _text("docs/api_reference.md") or route in _text(
-                "docs/api_reference.md"
-            )
 
 
 # ------------------------------------------------------------------ the measured model
@@ -286,16 +207,12 @@ def test_every_reason_a_reply_can_carry_is_documented() -> None:
         reasons |= set(re.findall(r'reason="([a-z_]+)"', path.read_text("utf-8")))
     reasons.discard("")
     assert reasons == {"invalid", "exists", "changed", "bound"}
-    for rel in ("docs/api_reference.md", "src/fsm_llm/monitor/AGENTS.md"):
-        text = _text(rel)
-        missing = [r for r in sorted(reasons) if f"`{r}`" not in text]
-        assert not missing, f"{rel} does not document the reason {missing}"
+    text = _text("src/fsm_llm/monitor/AGENTS.md")
+    missing = [r for r in sorted(reasons) if f"`{r}`" not in text]
+    assert not missing, f"monitor/AGENTS.md does not document the reason {missing}"
 
 
 def test_the_save_command_is_documented_with_its_arguments_and_no_overwrite() -> None:
-    api = _text("docs/api_reference.md")
-    assert "| `save` | `name`: optional" in api and "`allow_invalid`" in api
-    assert "There is no `overwrite` argument" in api
     agents = _text("src/fsm_llm/monitor/AGENTS.md")
     assert "`save` (`name`, `allow_invalid`, no `overwrite`)" in agents
     cli = _text("docs/cli.md")
@@ -303,10 +220,8 @@ def test_the_save_command_is_documented_with_its_arguments_and_no_overwrite() ->
 
 
 def test_the_listing_rows_say_they_carry_editable() -> None:
-    for rel in ("docs/api_reference.md", "src/fsm_llm/monitor/AGENTS.md"):
-        text = _text(rel)
-        assert "editable_reason" in text and "editable" in text, rel
-    assert "`editable`, `editable_reason`" in _text("docs/api_reference.md")
+    text = _text("src/fsm_llm/monitor/AGENTS.md")
+    assert "editable_reason" in text and "editable" in text
 
 
 def test_the_design_file_mode_and_the_secret_note_match_the_code() -> None:
@@ -315,7 +230,6 @@ def test_the_design_file_mode_and_the_secret_note_match_the_code() -> None:
     cli = _text("docs/cli.md")
     assert "mode 0600" in cli and "stored as typed" in cli
     assert "Resume only files you or your team made" in cli
-    assert "mode 0600" in _text("docs/api_reference.md")
 
 
 def test_the_carry_and_the_list_cap_are_the_numbers_of_the_code() -> None:
@@ -330,9 +244,6 @@ def test_the_carry_and_the_list_cap_are_the_numbers_of_the_code() -> None:
         in cli
     )
     assert "show the newest 100 files, by modified time" in cli
-    assert "the newest `MAX_DESIGNS_LISTED` (100) files" in _text(
-        "docs/api_reference.md"
-    )
 
 
 def test_the_cli_page_names_the_part_a_behaviours() -> None:
@@ -347,40 +258,6 @@ def test_the_cli_page_names_the_part_a_behaviours() -> None:
         assert sentence in cli, sentence
 
 
-def test_the_adopt_row_says_what_is_refused_and_what_is_kept_invalid() -> None:
-    api = _text("docs/api_reference.md")
-    assert "flagged invalid when the checker finds errors" in api
-    assert (
-        "only when it is not an object, not plain JSON, over the size cap or of another kind"
-        in api
-    )
-
-
-def test_the_session_name_bound_and_the_library_rule_are_the_code_s() -> None:
-    from fsm_llm.monitor.constants import MAX_LIBRARY_NAME_LENGTH
-
-    assert MAX_LIBRARY_NAME_LENGTH == 200
-    api = _text("docs/api_reference.md")
-    assert "over 200 characters is a 400" in api
-    assert "a name of 65 to 200 characters is a 200 `refused`" in api
-
-
-def test_the_progress_timing_the_docs_state_is_the_pages() -> None:
-    page = _code("src/fsm_llm/monitor/static/pages/builder_design.js")
-    assert (
-        "const FIRST_POLL_MS = 250;" in page
-        and "const PROGRESS_POLL_MS = 1200;" in page
-    )
-    api = _text("docs/api_reference.md")
-    assert "a quarter second after a request starts and then every 1.2 seconds" in api
-
-
-def test_the_stylesheet_has_one_token_set_as_the_docs_say() -> None:
-    css = _code("src/fsm_llm/monitor/static/style.css")
-    assert "prefers-color-scheme" not in css and "data-theme" not in css
-    assert "the stylesheet has one token set" in _text("docs/api_reference.md")
-
-
 def test_the_page_texts_say_what_the_page_does() -> None:
     cli = _text("docs/cli.md")
     assert "no Overwrite" in cli and "keeps the session and its versions" in cli
@@ -392,8 +269,8 @@ def test_the_page_texts_say_what_the_page_does() -> None:
 
 def test_the_session_contract_names_the_no_op_list_exception() -> None:
     """Plan fbd481b2 step 8.1 (pass 3, concern 7): the module contract said the next attempt
-    "spends them (accepted, or no change)" with no word of the exception that AGENTS.md, docs/cli.md
-    and docs/api_reference.md carry."""
+    "spends them (accepted, or no change)" with no word of the exception that AGENTS.md and docs/cli.md
+    carry."""
     text = _text("src/fsm_llm/agents/meta_design/session.py")
     assert "NON-EMPTY list that changes nothing" in text
     assert "the held words stay" in text

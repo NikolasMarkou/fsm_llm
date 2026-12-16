@@ -85,7 +85,6 @@ The conversation starts in `ask_name`, the extraction fills `name`, the transiti
 | Run your own code at the points of a turn | [Handler Development](handlers.md) |
 | Let a model write a sub-conversation at run time | [Runtime FSM synthesis](synthesis.md) |
 | Test a bot, an agent or a workflow without a model | [Testing](testing.md) |
-| Look up a class, a function or an exception | [API Reference](api_reference.md) |
 | Look up a command-line tool | [Command line](cli.md) |
 | See how the layers fit together | [Architecture](architecture.md) |
 | Run an example from the repository | [Examples](examples.md) |
@@ -93,7 +92,7 @@ The conversation starts in `ask_name`, the extraction fills `name`, the transiti
 
 ## The subpackages
 
-Each subpackage is imported by name (`from fsm_llm.agents import create_agent`); `import fsm_llm` loads only the core. Their usage is in the API Reference, and each has a README with its own guide:
+Each subpackage is imported by name (`from fsm_llm.agents import create_agent`); `import fsm_llm` loads only the core. Each has a README with its own guide:
 
 | Subpackage | What it adds | README |
 |---|---|---|

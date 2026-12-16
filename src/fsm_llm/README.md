@@ -234,4 +234,4 @@ fsm-llm-skills validate ./skills         # check Agent Skills folders (also list
 
 - Each subpackage has its own README: `reasoning/README.md`, `workflows/README.md`, `agents/README.md`, `synthesis/README.md`, `testing/README.md` (next to this file).
 - `examples/` at the repository root: the runnable examples, by category (`basic`, `intermediate`, `advanced`, `classification`, `agents`, `meta`, `reasoning`, `workflows`).
-- `docs/quickstart.md`, `docs/fsm_design.md`, `docs/handlers.md` and `docs/api_reference.md`: guides and the full reference.
+- `docs/quickstart.md`, `docs/fsm_design.md`, and `docs/handlers.md`: guides.

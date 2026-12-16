@@ -218,7 +218,7 @@ print(result.answer, result.success, result.detail["stop_reason"])
 # 19 + 23 equals 42, as calculated by the add tool. True answered
 ```
 
-What is assembled out of many parts (handlers, agent graphs) has a builder: setters only record, and one `.build()` does all the checking and raises one `BuildError`, a `ValueError` that lists every problem in `.errors` (`Workflow.build()` raises `WorkflowDefinitionError`). The rules are in [API Reference](./api_reference.md).
+What is assembled out of many parts (handlers, agent graphs) has a builder: setters only record, and one `.build()` does all the checking and raises one `BuildError`, a `ValueError` that lists every problem in `.errors` (`Workflow.build()` raises `WorkflowDefinitionError`).
 
 ### Create an Agent in One Line
 

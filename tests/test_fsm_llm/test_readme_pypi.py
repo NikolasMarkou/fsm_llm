@@ -394,7 +394,6 @@ class TestWhatTheReadmePointsToIsThere:
             "architecture",
             "testing",
             "synthesis",
-            "api_reference",
             "cli",
             "examples",
         ):

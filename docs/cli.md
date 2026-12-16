@@ -45,8 +45,7 @@ Other options: `--mode {run,validate,visualize}`, `--style {full,compact,minimal
 `--version`.
 
 **Library.** `--library DIR` replaces `--fsm` with a library of named FSMs, the plain files
-`DIR/fsms/<name>.json` that `fsm-llm-meta --library` and `fsm-llm-monitor --library` also use
-(see [FSM library](api_reference.md#fsm-library-fsm_llmcorefsm_library)):
+`DIR/fsms/<name>.json` that `fsm-llm-meta --library` and `fsm-llm-monitor --library` also use:
 
 ```bash
 fsm-llm --library DIR --list             # one JSON array on stdout, no model needed
@@ -126,7 +125,7 @@ fsm-llm-monitor [--host HOST] [--port PORT] [--no-browser] [--api-key KEY] [--ot
 `--library DIR` serves the library (`DIR/fsms/<name>.json` and `DIR/executables/<name>.json`, the
 one `fsm-llm --library`, `fsm-llm-meta --library` and `fsm-llm-run --library` use): the dashboard can
 save a built FSM, workflow or agent to it, list it, validate it and launch an FSM or an agent by name,
-and the routes are in the [API Reference](api_reference.md#monitor-fsm_llmmonitor). A library agent is
+and the routes are in the [monitor README](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/monitor/README.md). A library agent is
 listed with the other agents, runs with the text of the form put into its task template, and is never
 given a stub tool.
 A DIR that exists and is not a directory is one stderr line and exit 1; a missing DIR is created
@@ -149,9 +148,9 @@ a skill file and delete one concept or one skill file. A save writes exactly the
 carries the digest of the file it opened: if the file changed on disk meanwhile the save is refused
 and the text is kept (no Overwrite). Nothing in a skill folder is run. A DIR that exists and is not a
 directory is one stderr line and exit 1; a missing DIR starts, and the first create makes it. Without a
-flag the routes of that format answer 404 `okf not configured` or `skills not configured`. The routes
-and the limits are in the
-[API Reference](api_reference.md#knowledge-page-okf-and-skills).
+flag the routes of that format answer 404 `okf not configured` or `skills not configured`. The page
+is described in the
+[monitor README](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/monitor/README.md).
 
 `--roles FILE` attaches a role catalog read from a JSON file (the format of
 [The role file](agents_in_fsm.md#the-role-file)): a connection name to
@@ -216,8 +215,7 @@ fsm-llm-meta --resume NAME --library DIR [--overwrite] [--model M] [--env-file P
   an executable of one name live side by side. `--library` and `--output` are two ways to save and
   cannot be combined.
 - `--repair-rounds N` sets how many extra build calls the builder may spend on fixing an FSM that
-  the real checks fault (default 2, 0 turns the repair off). See
-  [the check and the repair loop](api_reference.md#check-an-fsm-check_fsm).
+  the real checks fault (default 2, 0 turns the repair off)..
 - The warnings of the check are printed on stderr, one `warning:` line each; they do not fail the
   command unless `--strict` is given.
 - `--allow-roles` lets an FSM build write [roles](agents_in_fsm.md) (a `persona`, `instructions` and a
@@ -240,7 +238,7 @@ fsm-llm-meta --resume NAME --library DIR [--overwrite] [--model M] [--env-file P
   printed. An invalid build is still the invalid-build message. With `--request` the command makes one
   build and ends, so to change that build run it again with a changed `--request`; to keep changing a
   build, open [the design chat](#the-design-chat) (`--chat`, `--edit NAME`), which does not take
-  `--strict`. The [monitor's Builder](api_reference.md#monitor-fsm_llmmonitor) is the same chat in a
+  `--strict`. The monitor's Builder is the same chat in a
   page.
 - A workflow or agent build is an [executable](executables.md) document, and the verdict is the
   executable check (`check_executable`: the load sequence V1 to V7 at origin `model` and the
@@ -376,7 +374,7 @@ existing open edge wait, the edit removes it with `remove_transition` first and 
 condition: a gated edge added beside the old one changes nothing, the order matters because `remove_transition` takes
 every edge between the two states, so a list that removes a pair after adding an edge to it is refused, and the
 checker's `redundant-gate` warning gives the model a repair round when an edit leaves both);
-the checker's `narration-state` note (see [the check codes](api_reference.md#check-an-fsm-check_fsm))
+the checker's `narration-state` note
 shows a state that moves on at once, as an `info` suggestion, and [A State the User Can
 Discuss](fsm_design.md#a-state-the-user-can-discuss) gives the pattern. The model sees the first request and the last seven messages of the chat (the requirements chat before the
 first build counts as messages; the words that only ask for the build, such as "build it", are not carried),
@@ -777,7 +775,7 @@ lists the library: an FSM opens a conversation, an agent runs with the text you 
 has no Launch button (run it with `fsm-llm-run`), and each row has Validate. A host FSM with a
 `synthesize` state launches only under `--library` (its procedures are compiled and stored under
 `DIR/synthesis`, with no reviewer); an FSM with a `call` state is refused with the reason. The routes
-are in the [API Reference](api_reference.md#monitor-fsm_llmmonitor).
+are in the [monitor README](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/monitor/README.md).
 
 ### What to expect
 
@@ -870,5 +868,4 @@ answers where the run before had 6 (one answer per distinct document and surface
 ## Next steps
 
 - The [Quick Start](quickstart.md) runs `fsm-llm` on a first definition.
-- The [API Reference](api_reference.md) covers the same tools from Python.
 - [Evaluation](evaluate.md) describes the scorer behind `fsm-llm-eval`.

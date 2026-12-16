@@ -36,7 +36,6 @@ _FULL_FSM_DOCS = [
 # state-level JSON fragments only. A full FSM added to one of them is picked
 # up and must load.
 _REFERENCE_DOCS = [
-    "docs/api_reference.md",
     "docs/architecture.md",
     "docs/executables.md",
     "docs/fsm_design.md",

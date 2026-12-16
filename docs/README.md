@@ -18,7 +18,6 @@ The pages in the table below are current guides for version 0.15.0, and each sta
 | `handlers.md` | The handler timings, `HandlerBuilder`, error modes, patterns |
 | `synthesis.md` | Runtime FSM synthesis: a model writes a procedure, gates judge it, an executor on the engine runs it |
 | `testing.md` | `fsm_llm.testing`: test doubles, the scripted user and the assertions, with runnable examples |
-| `api_reference.md` | The public API of the core and of every subpackage, hand written |
 | `cli.md` | Every console script and `python -m fsm_llm.reasoning`: options, exit codes, `--model`, `--env-file` |
 | `architecture.md` | The two-pass turn, the layers and the import contracts, the state kinds (the `call` and `wait` states and the settle step included) and executors, the run loop's stops, the `Runner`, the extension points |
 | `examples.md` | The runnable examples of the repository, by category |
@@ -41,12 +40,11 @@ flowchart LR
     D -.-> S[synthesis.md]
     D -.-> E[executables.md] -.-> N[results_and_names.md]
     H -.-> T[testing.md]
-    A --> R[api_reference.md]
     H --> R
     R --> L[cli.md]
 ```
 
-Start with `quickstart.md`. `fsm_design.md` and `handlers.md` teach the two things you write: the machine and the code that runs around it. `concepts.md` and `architecture.md` explain how it works inside. `api_reference.md` and `cli.md` are lookup pages. `synthesis.md` is optional.
+Start with `quickstart.md`. `fsm_design.md` and `handlers.md` teach the two things you write: the machine and the code that runs around it. `concepts.md` and `architecture.md` explain how it works inside. `cli.md` is the lookup page for the command-line tools. `synthesis.md` is optional.
 
 ## Publishing the site
 
@@ -83,7 +81,7 @@ The same files run through the repository's step gate with `scripts/gate.sh step
 ## Things to know
 
 - Extensions are documented as subpackages of `fsm_llm`: `fsm_llm.reasoning`, `fsm_llm.workflows`, `fsm_llm.agents`, `fsm_llm.monitor`, `fsm_llm.eval`, `fsm_llm.synthesis`, `fsm_llm.testing`. This matches the code under `src/fsm_llm/`.
-- Monitor documentation belongs in `api_reference.md` (the Monitor section). Do not create a separate `docs/monitor.md`.
+- Monitor documentation lives in `src/fsm_llm/monitor/README.md` and `cli.md`. Do not create a separate `docs/monitor.md`.
 - `required_context_keys` never blocks a transition. The guides gate transitions with a condition (`requires_context_keys` plus `logic`). Keep new examples consistent with this.
 - The migration record of a release is the `CHANGELOG.md`: each `**BREAKING:**` entry names the old form and the new one. There are no upgrade guides and no generated reference pages.
 - Source code points to these pages by name: `src/fsm_llm/engine/fsm/manager.py` mentions `docs/architecture.md` and `src/fsm_llm/engine/fsm/turns.py` quotes `docs/handlers.md`. Renaming a page breaks those pointers and the tests above.

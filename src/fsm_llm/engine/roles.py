@@ -1,6 +1,6 @@
 """``RoleCatalog``: the host's objects behind the names a role uses.
 
-Design record ``docs/agents_in_fsm.md``, signatures in ``docs/api_reference.md``. A definition
+Design record ``docs/agents_in_fsm.md``. A definition
 holds NAMES (``Role.model``, ``Role.tools``, ``Role.approval``) and a role authorizes nothing;
 the catalog is where authority lives, and it is host code. It gives a connection name an
 ``LLMInterface``, a tool name a definition in one ``ToolRegistry`` (the superset a role may

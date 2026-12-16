@@ -1,6 +1,6 @@
 """The role rules of ``check_fsm``: a role no state uses, and what the host catalog cannot back.
 
-The design is in ``docs/agents_in_fsm.md``, the codes in ``docs/api_reference.md``. The
+The design is in ``docs/agents_in_fsm.md``. The
 loader (``core.definitions.role.role_problem``) refuses a role that is WRONG; the rules here
 report a role that is PROBABLY a mistake (``unused-role``) and, given the facts of a host
 catalog, a role the host cannot serve. They sit beside ``check.py``, never inside

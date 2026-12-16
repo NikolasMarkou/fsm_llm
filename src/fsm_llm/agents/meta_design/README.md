@@ -28,7 +28,7 @@ The model writes only a compact spec or a list of operations; code compiles it, 
 
 ## Status
 
-Measured on one local model only, `ollama_chat/bonsai-2:27b`: an FSM change takes 3 to 12 seconds on a warm server. The 9b was not measured. The numbers, the probe that chose the edit method and the limits you will meet are in [the command line page](../../../../docs/cli.md#the-design-chat). The routes of the monitor are in [the API reference](../../../../docs/api_reference.md#design-routes-of-the-builder).
+Measured on one local model only, `ollama_chat/bonsai-2:27b`: an FSM change takes 3 to 12 seconds on a warm server. The 9b was not measured. The numbers, the probe that chose the edit method and the limits you will meet are in [the command line page](../../../../docs/cli.md#the-design-chat). The routes of the monitor are in [the monitor README](../../monitor/README.md).
 
 ## Files
 

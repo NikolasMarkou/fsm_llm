@@ -264,7 +264,7 @@ class TestTheRealSite:
         """Step 123: the generated reference, package, upgrade and decision pages are gone."""
         config = _config(_ROOT)
         nav = _nav_files(config["nav"])
-        for page in ("api_reference.md", "cli.md", "architecture.md"):
+        for page in ("cli.md", "architecture.md"):
             assert page in nav, page
         for gone in ("reference", "packages", "upgrade-guide", "decisions"):
             assert not (_ROOT / "docs" / gone).exists(), gone

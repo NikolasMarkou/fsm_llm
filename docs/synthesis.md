@@ -216,7 +216,7 @@ Per conversation the engine settles these as the host runs (the `settle` step af
 
 The child gets only the declared `inputs` and runs on the host's own interface. When it ends, only the declared `return_keys` come back, and only if every one is present and the child was not aborted. The result `synthesis_result` is `{status, procedure_id, version, reason}`: `status` is `ok`, `failed`, `aborted` or `running`, and `reason` is a fixed code or `None`, never exception text. The codes are `inputs_missing`, `return_keys_missing`, `provider_error`, `library_error`, `compile_failed`, `push_failed`, `approval_required`, `approval_denied`, `reviewer_error`, `depth_refused`, `completion_unsupported`, `lifecycle_too_low`, `not_simulated`, `budget_spent` and `unexpected_error`. Branch on the code, not on any message.
 
-The monitor runs such a host too, under `fsm-llm-monitor --library DIR` only: it builds the executor in server code (the launch's model, a library at `DIR/synthesis`, the default policy with `max_synthesis_seconds` 90 so a compile ends under the 120 second bound of a route, no reviewer, no simulator), and after each message it advances a host that sits on a settled synthesize state, as the note above asks of a host. A `call` state stays refused there ([API reference](./api_reference.md), monitor section).
+The monitor runs such a host too, under `fsm-llm-monitor --library DIR` only: it builds the executor in server code (the launch's model, a library at `DIR/synthesis`, the default policy with `max_synthesis_seconds` 90 so a compile ends under the 120 second bound of a route, no reviewer, no simulator), and after each message it advances a host that sits on a settled synthesize state, as the note above asks of a host. A `call` state stays refused there.
 
 Things to know when you run one:
 
@@ -245,7 +245,7 @@ Approval records who approved (`approved_by`) as provenance. It does NOT make th
 
 ## Limits
 
-`SynthesisPolicy` is a frozen dataclass; a bad value raises `SynthesisError` at construction and is never clamped. The defaults are in `docs/api_reference.md` (Synthesis). The ones to know:
+`SynthesisPolicy` is a frozen dataclass; a bad value raises `SynthesisError` at construction and is never clamped. The ones to know:
 
 - Size of a procedure: `max_states` 12, `max_transitions_per_state` 6, `max_fields_per_state` 10, `max_text_chars` 600.
 - Compile: `max_repair_rounds` 3, `max_compile_tokens` 8192, `max_synthesis_seconds` 300.
@@ -304,10 +304,9 @@ Which rows predate which fix: every s0 row predates all of the above; s1 rows pr
 - The executor marks a provider outage from a position it takes when it pushes the child: the event log of the host `API` when it has one (the errors of the child's frame after that position, so `reset_usage()` mid-run and an interface with no meter do not hide it), else the interface ledger (a position that survives `reset_usage()`), else the interface's own `usage().errors`, else 0. A host interface with no meter and no event log gets an outage recorded as `budget_spent`. With only the ledger, a shared interface can give a false outage mark, which fails closed.
 - `import fsm_llm.synthesis` loads no `fsm_llm.agents`, `fsm_llm.reasoning`, `fsm_llm.workflows` or `fsm_llm.monitor` module (`tests/test_fsm_llm_regression/test_import_laziness.py`, one fresh process; the embedding helpers it reads are `fsm_llm.llm` names) and imports no `fsm_llm.eval` module (the layers contract of `.importlinter`, which names no ignore line for `synthesis`); it loads the layer package `fsm_llm.simulation`.
 
-See `src/fsm_llm/synthesis/README.md` and `src/fsm_llm/synthesis/AGENTS.md` for the file list and the contracts, and `docs/api_reference.md` for signatures.
+See `src/fsm_llm/synthesis/README.md` and `src/fsm_llm/synthesis/AGENTS.md` for the file list and the contracts.
 
 ## Next steps
 
-- The [API Reference](api_reference.md) lists the synthesis names with their signatures.
 - The [FSM Design Guide](fsm_design.md) covers the host machine around a `synthesize` state.
 - [Testing](testing.md) shows how to test a host conversation with scripted models.

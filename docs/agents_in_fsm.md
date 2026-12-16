@@ -323,7 +323,7 @@ The monitor is a service that must hold no code from a request, so its catalog i
 - No new route is added. Roles ride the capabilities and info routes (names only), the visualize body (`role` on each node and the role table inside `fsm`), and the `data` of events. Launch, validate and library save check against the catalog facts.
 - Views show the role of the current state, a Roles tab in the Visualizer, the connection names of the catalog in Settings, a per-role usage line on the event log head when the log holds role calls, and a role pill on the graph node that emits no bytes when no role is set, so a role-free drawing is unchanged. Usage is counted once per role call, de-duplicated by interface object.
 
-The monitor documentation belongs in the Monitor section of the [API Reference](api_reference.md); there is no separate monitor page.
+The monitor documentation is in the [monitor README](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/monitor/README.md) and the [command line page](cli.md); there is no separate monitor page.
 
 ## The builders
 
@@ -413,4 +413,3 @@ A test per example (`tests/test_examples/test_example_roles.py`) runs the exampl
 - [Executables](executables.md) covers `RunContext` and the verifier that refuses model-written roles.
 - The [Architecture](architecture.md) page has the layers and the import contracts the catalog respects.
 - [Testing](testing.md) shows how to test a role with scripted connections.
-- The [API Reference](api_reference.md) lists the names this page introduces with their signatures.
