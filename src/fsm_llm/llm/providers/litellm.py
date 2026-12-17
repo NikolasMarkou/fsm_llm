@@ -73,8 +73,6 @@ from fsm_llm.llm.interface import (
     DEFAULT_LLM_TIMEOUT_SECONDS,
     DEFAULT_MAX_TOKENS,
     LLMInterface,
-    _completion_response,
-    is_malformed_tool_call_error,
 )
 from fsm_llm.llm.json_extraction import recover_json_object
 from fsm_llm.llm.parsing import (
@@ -93,6 +91,7 @@ from fsm_llm.llm.usage import _Metered
 from fsm_llm.logging import logger
 
 from .call import CallMixin, warn_bypassed_twins
+from .reply import _completion_response, is_malformed_tool_call_error
 from .request import RequestMixin, _checked_model, _warn_reserved_kwargs
 from .send import SendMixin
 

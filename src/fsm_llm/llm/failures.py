@@ -20,7 +20,7 @@ import asyncio
 
 from fsm_llm.core.codes import LlmFailureCode, Reason
 from fsm_llm.core.definitions import LLMResponseError, PromptTooLargeError
-from fsm_llm.llm.interface import is_malformed_tool_call_error
+from fsm_llm.llm.providers.reply import is_malformed_tool_call_error
 
 __all__ = ["classify_failure", "reason_of_llm_error"]
 

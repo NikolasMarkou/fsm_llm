@@ -48,7 +48,7 @@ from fsm_llm.engine.kinds.conversation.executor import (
 from fsm_llm.engine.turn.message_pipeline import MessagePipeline
 from fsm_llm.handlers import HandlerSystem
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
-from fsm_llm.llm.interface import _completion_response
+from fsm_llm.llm.providers.reply import _completion_response
 from fsm_llm.logging import logger
 from fsm_llm.synthesis import SynthesisRegistry
 from tests.test_fsm_llm.support import (

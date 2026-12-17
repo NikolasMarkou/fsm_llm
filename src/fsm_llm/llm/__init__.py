@@ -15,7 +15,8 @@ imported from its defining module.
 - ``providers.litellm``: ``LiteLLMInterface`` and the ONE ``import litellm`` of the package
   with its environment guard and banner setting; ``providers.request``: the one provider
   request builder; ``providers.call`` and ``providers.send``: the non-streaming call and what
-  surrounds a send; ``providers.embedder``: ``LiteLLMEmbedder``.
+  surrounds a send; ``providers.reply``: the reader of a ``complete`` reply and of a garbled
+  tool-call error; ``providers.embedder``: ``LiteLLMEmbedder``.
 - ``usage``: the per-instance provider-call meter.
 - ``observer``, ``purpose``, ``failures``: the request seam and the labels of the event log.
 - ``parsing``, ``text``, ``json_extraction``: reply parsing and reply text helpers.
@@ -43,16 +44,15 @@ from .interface import (
     PLACEHOLDER_MODEL,
     LLMInterface,
     check_tool_transcript,
-    decode_tool_arguments,
     implements_complete,
     interface_model,
-    is_malformed_tool_call_error,
     resolve_model,
     tool_exchange,
 )
 from .parsing import cut_off_note
 from .providers.embedder import LiteLLMEmbedder
 from .providers.litellm import LiteLLMInterface
+from .providers.reply import decode_tool_arguments, is_malformed_tool_call_error
 from .similarity import EmbedTextsFn, cosine_similarity
 
 __all__ = [
