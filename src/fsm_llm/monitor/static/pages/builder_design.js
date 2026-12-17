@@ -55,6 +55,7 @@ const HELP = [
     '/goto N: open version N',
     '/fix N [M ...] or /fix all: apply suggestions',
     '/try message one | message two: run the draft (an FSM)',
+    '/try KEY=VALUE | KEY=VALUE: run the draft with these inputs (a workflow or an agent)',
     '/save [NAME]: write the draft to the library (a draft with errors is refused; a name this session did not open or create is not replaced)',
     '/save! [NAME]: the same, even with check errors (a draft that does not load is still refused)',
     '/save-session [NAME]: keep this design session in the library, so it can be resumed later (the artifact itself goes to the library with Save to library)',
@@ -823,8 +824,13 @@ export function parseCommand(text) {
             if (ints.length && ints.every(n => Number.isInteger(n) && n > 0)) return { command: 'fix', args: { numbers: ints } };
             return { error: 'Use /fix 2, /fix 1 3 or /fix all.' };
         case 'try': {
-            const messages = rest.split('|').map(s => s.trim()).filter(Boolean);
-            return { command: 'try', args: messages.length ? { messages } : {} };
+            // as the CLI's /try: messages for an FSM, KEY=VALUE inputs for a workflow or an agent (the server reads no messages for those)
+            const parts = rest.split('|').map(s => s.trim()).filter(Boolean);
+            if (!parts.length) return { command: 'try', args: {} };
+            if (_design?.kind !== 'workflow' && _design?.kind !== 'agent') return { command: 'try', args: { messages: parts } };
+            const pairs = parts.map(part => { const at = part.indexOf('='); return at < 0 ? null : [part.slice(0, at).trim(), part.slice(at + 1).trim()]; });
+            if (pairs.some(pair => !pair?.[0])) return { error: 'Use /try KEY=VALUE | KEY=VALUE: a workflow or an agent takes named inputs.' };
+            return { command: 'try', args: { inputs: Object.fromEntries(pairs) } };
         }
         case 'suggest':
             return rest ? { error: 'Use /suggest.' } : { command: 'check', args: {} };

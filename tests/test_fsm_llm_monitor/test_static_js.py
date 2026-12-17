@@ -3562,3 +3562,54 @@ class TestSharedMarkup:
             False,
             True,
         ]
+
+
+class TestBuilderTryInputsAndAgentBase:
+    """Audit B19: `/try` parses KEY=VALUE for a workflow or agent draft, like the CLI, and a
+    built agent document names its pattern in `body.extends`."""
+
+    @pytest.mark.parametrize("kind", ["workflow", "agent"])
+    def test_a_pair_is_sent_as_an_input(self, probe, kind):
+        out = probe("builder_try_and_base")["tries"][kind]
+        assert out["one"]["sent"] == [
+            {"command": "try", "args": {"inputs": {"request": "hello"}}}
+        ]
+        assert out["many"]["sent"] == [
+            {"command": "try", "args": {"inputs": {"task": "write it", "rule": "a=b"}}}
+        ]
+        assert out["bare"]["sent"] == [{"command": "try", "args": {}}]
+        assert out["proto"]["sent"] == [
+            {"command": "try", "args": {"inputs": {"__proto__": "x"}}}
+        ]
+
+    @pytest.mark.parametrize("kind", ["workflow", "agent"])
+    def test_a_part_that_is_no_pair_is_refused_on_the_page(self, probe, kind):
+        out = probe("builder_try_and_base")["tries"][kind]
+        for key in ("noKey", "emptyKey"):
+            assert out[key]["sent"] == []
+            assert "Use /try KEY=VALUE | KEY=VALUE" in out[key]["chat"]
+
+    def test_an_fsm_draft_still_takes_messages(self, probe):
+        out = probe("builder_try_and_base")["tries"]["fsm"]
+        assert out["one"]["sent"] == [
+            {"command": "try", "args": {"messages": ["request=hello"]}}
+        ]
+        assert out["many"]["sent"] == [
+            {"command": "try", "args": {"messages": ["task = write it", "rule=a=b"]}}
+        ]
+        assert out["noKey"]["sent"] == [
+            {"command": "try", "args": {"messages": ["hello"]}}
+        ]
+
+    def test_an_agent_document_launches_as_the_pattern_it_extends(self, probe):
+        out = probe("builder_try_and_base")["agents"]["extends"]
+        assert out["posted"] == ["debate"]
+        assert "built-in debate agent" in out["note"]
+
+    def test_an_explicit_agent_type_wins(self, probe):
+        out = probe("builder_try_and_base")["agents"]["explicit"]
+        assert out["posted"] == ["reflexion"]
+
+    @pytest.mark.parametrize("key", ["neither", "notText", "empty", "nullBody"])
+    def test_a_document_that_names_no_pattern_is_react(self, probe, key):
+        assert probe("builder_try_and_base")["agents"][key]["posted"] == ["react"]

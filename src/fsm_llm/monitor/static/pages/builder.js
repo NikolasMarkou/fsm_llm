@@ -512,9 +512,10 @@ function _gateAgentLaunch(agentId, token) {
     }).catch(() => {});  // unknown: leave Launch enabled, the server answers 400 for a type it cannot run
 }
 
-/** The agent type id of a built agent artifact: the Builder's type is an executable id, sent as it is (default `react`). */
+/** The agent type id of a built agent artifact, sent as it is: its `agent_type`, else the pattern its document extends, else `react`. */
 function _agentId(artifact) {
-    return typeof artifact.agent_type === 'string' && artifact.agent_type ? artifact.agent_type : 'react';
+    for (const id of [artifact.agent_type, artifact.body?.extends]) if (typeof id === 'string' && id) return id;
+    return 'react';
 }
 
 /** The readable tools of an agent artifact: the objects of `tools` (a hand edit may leave a non-list or a null element). */
