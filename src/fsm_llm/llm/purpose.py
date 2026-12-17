@@ -35,6 +35,8 @@ from types import MappingProxyType
 
 from fsm_llm.core.codes import Purpose
 
+from .call_types import CALL_PROFILES, profile_of
+
 __all__ = [
     "PURPOSE_BY_CALL_TYPE",
     "current_purpose",
@@ -54,18 +56,10 @@ __all__ = [
 # a provider, and do NOT hold the scope across a `yield`. See decisions.md D-011.
 _PURPOSE: ContextVar[Purpose | None] = ContextVar("fsm_llm_purpose", default=None)
 
-#: The purpose each engine call type implies when no scope is set. Every call type of
-#: ``constants.USAGE_KIND_BY_CALL_TYPE`` is here (a test holds that), plus ``response_stream``.
+#: The purpose each known call type implies when no scope is set: the ``purpose`` column of
+#: ``call_types.CALL_PROFILES``.
 PURPOSE_BY_CALL_TYPE: Mapping[str, Purpose] = MappingProxyType(
-    {
-        "data_extraction": Purpose.EXTRACT,
-        "field_extraction": Purpose.EXTRACT,
-        "classification": Purpose.CLASSIFY,
-        "response_generation": Purpose.REPLY,
-        "response_stream": Purpose.REPLY,
-        "greeting": Purpose.REPLY,
-        "completion": Purpose.COMPLETE,
-    }
+    {name: profile.purpose for name, profile in CALL_PROFILES.items()}
 )
 
 
@@ -86,7 +80,7 @@ def current_purpose() -> Purpose | None:
 
 def purpose_of(call_type: str) -> Purpose:
     """The purpose a call type implies; ``COMPLETE`` for one the table does not list."""
-    return PURPOSE_BY_CALL_TYPE.get(call_type, Purpose.COMPLETE)
+    return profile_of(call_type).purpose
 
 
 def resolve_purpose(call_type: str) -> Purpose:

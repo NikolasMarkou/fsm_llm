@@ -6,8 +6,6 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Mapping
-from types import MappingProxyType
 
 # The context-key security filters live in the package `security/`. Only its
 # public names are importable from here; a private helper is imported from the
@@ -84,23 +82,14 @@ RESERVED_LLM_CALL_KWARGS = frozenset(
 RESERVED_EMBEDDING_CALL_KWARGS = RESERVED_LLM_CALL_KWARGS | {"input"}
 
 # Usage-counter kinds (``LLMUsage.by_kind`` keys), one per call path of
-# ``LiteLLMInterface``: a streamed call is ``stream``; any other call is named
-# by its call type, and a call type not listed here (a ``complete`` request
-# of the caller's own type) is ``complete``.
+# ``LiteLLMInterface``: a streamed call is ``stream``; any other call takes the
+# ``usage_kind`` of its call type's profile (``fsm_llm.llm.call_types``), and a
+# call type with no profile (a ``complete`` request of the caller's own type)
+# is ``complete``.
 USAGE_KIND_STREAM = "stream"
 USAGE_KIND_COMPLETE = "complete"
 # The one kind of ``LiteLLMEmbedder``: an embedding request (any batch size).
 USAGE_KIND_EMBED = "embed"
-USAGE_KIND_BY_CALL_TYPE: Mapping[str, str] = MappingProxyType(
-    {
-        "response_generation": "generate",
-        "greeting": "generate",  # the engine fallback logs the greeting under its own call type
-        "field_extraction": "extract",
-        "data_extraction": "extract",
-        "classification": "classify",
-    }
-)
-
 # Provider error texts that mean "this turn's TOOL CALL did not render", as
 # opposed to "the provider is unreachable" (lower-case substrings). The first
 # two are the measured shape (1 dispatch in 35 on ``ollama_chat/qwen3.5:4b``):

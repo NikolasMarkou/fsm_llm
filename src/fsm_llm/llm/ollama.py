@@ -84,13 +84,6 @@ FIELD_EXTRACTION_JSON_SCHEMA: dict = {
     "required": ["field_name", "value", "confidence"],
 }
 
-# Map call types to their schemas
-_CALL_TYPE_SCHEMAS: dict[str, tuple[dict, str]] = {
-    "data_extraction": (EXTRACTION_JSON_SCHEMA, "data_extraction"),
-    "field_extraction": (FIELD_EXTRACTION_JSON_SCHEMA, "field_extraction"),
-}
-
-
 # ------------------------------------------------------------------
 # Model detection
 # ------------------------------------------------------------------
@@ -238,11 +231,13 @@ def build_ollama_response_format(
         associated schema (e.g. ``response_generation``). A typed
         ``field_extraction`` schema is a fresh copy, never the shared constant.
     """
-    entry = _CALL_TYPE_SCHEMAS.get(call_type)
-    if entry is None:
+    # imported here: ``call_types`` reads the schema constants of this module
+    from .call_types import profile_of
+
+    schema = profile_of(call_type).schema
+    if schema is None:
         return None
 
-    schema, name = entry
     if call_type == "field_extraction" and field_type in _VALUE_TYPES_BY_FIELD_TYPE:
         schema = copy.deepcopy(schema)
         schema["properties"]["value"] = {
@@ -251,7 +246,7 @@ def build_ollama_response_format(
     return {
         "type": "json_schema",
         "json_schema": {
-            "name": name,
+            "name": call_type,
             "schema": schema,
         },
     }

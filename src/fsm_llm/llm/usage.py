@@ -26,11 +26,11 @@ from collections.abc import Iterable, Mapping
 from typing import Any, NamedTuple
 
 from fsm_llm.constants import (
-    USAGE_KIND_BY_CALL_TYPE,
-    USAGE_KIND_COMPLETE,
     USAGE_KIND_STREAM,
 )
 from fsm_llm.core.definitions import LLMCallCounts, LLMUsage
+
+from .call_types import profile_of
 
 # The counters of one kind: exactly the fields of ``LLMCallCounts``.
 _COUNTER_FIELDS = tuple(LLMCallCounts.model_fields)
@@ -83,7 +83,7 @@ def usage_kind(call_type: str, stream: bool) -> str:
     """The usage kind of a call: ``stream`` when streamed, else by call type, else ``complete``."""
     if stream:
         return USAGE_KIND_STREAM
-    return USAGE_KIND_BY_CALL_TYPE.get(call_type, USAGE_KIND_COMPLETE)
+    return profile_of(call_type).usage_kind
 
 
 def _record_deltas(record: UsageRecord) -> dict[str, int]:

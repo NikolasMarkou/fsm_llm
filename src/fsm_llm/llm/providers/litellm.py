@@ -77,7 +77,6 @@ from fsm_llm.llm.interface import (
     is_malformed_tool_call_error,
 )
 from fsm_llm.llm.json_extraction import recover_json_object
-from fsm_llm.llm.ollama import build_ollama_response_format, is_ollama_model
 from fsm_llm.llm.parsing import (
     _GENERIC_FALLBACK_MESSAGE,
     ParseMixin,
@@ -444,20 +443,12 @@ class LiteLLMInterface(
                 {"role": "user", "content": request.user_message},
             ]
 
-            # Ollama only: a field-typed grammar so the model cannot wrap the
-            # answer in an object (LV-01, decisions.md D-001). Other providers
-            # keep the generic `json_object` format.
-            typed_format = (
-                build_ollama_response_format("field_extraction", request.field_type)
-                if is_ollama_model(self.model)
-                else None
-            )
             response = await acall(
                 self,
                 "_make_llm_call",
                 messages,
                 "field_extraction",
-                response_format=typed_format,
+                response_format=self._typed_field_format(request.field_type),
             )
             response_time = time.time() - start_time
 

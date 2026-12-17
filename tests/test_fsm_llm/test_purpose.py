@@ -20,7 +20,6 @@ from unittest.mock import patch
 import pytest
 
 from fsm_llm import API
-from fsm_llm.constants import USAGE_KIND_BY_CALL_TYPE
 from fsm_llm.context.compactor import ContextCompactor
 from fsm_llm.core.codes import Purpose
 from fsm_llm.core.definitions import (
@@ -29,6 +28,7 @@ from fsm_llm.core.definitions import (
     LLMResponseError,
 )
 from fsm_llm.llm import LiteLLMInterface
+from fsm_llm.llm.call_types import CALL_PROFILES
 from fsm_llm.llm.purpose import (
     PURPOSE_BY_CALL_TYPE,
     current_purpose,
@@ -254,7 +254,7 @@ class TestTheScopeAndTheTable:
         assert purpose_of("") is Purpose.COMPLETE
 
     def test_the_table_covers_every_usage_call_type(self) -> None:
-        assert set(USAGE_KIND_BY_CALL_TYPE) <= set(PURPOSE_BY_CALL_TYPE)
+        assert set(CALL_PROFILES) == set(PURPOSE_BY_CALL_TYPE)
         assert "response_stream" in PURPOSE_BY_CALL_TYPE
         assert set(PURPOSE_BY_CALL_TYPE.values()) <= set(Purpose)
 

@@ -25,11 +25,7 @@ import re
 from collections.abc import AsyncGenerator, Callable, Iterable, Iterator
 from typing import NoReturn
 
-from fsm_llm.constants import (
-    USAGE_KIND_BY_CALL_TYPE,
-    USAGE_KIND_COMPLETE,
-    USAGE_KIND_STREAM,
-)
+from fsm_llm.constants import USAGE_KIND_STREAM
 from fsm_llm.core.definitions import (
     BulkExtractionRequest,
     CompletionRequest,
@@ -42,6 +38,7 @@ from fsm_llm.core.definitions import (
     ResponseGenerationResponse,
 )
 from fsm_llm.llm import LLMInterface
+from fsm_llm.llm.call_types import profile_of
 from fsm_llm.llm.usage import _meter_of, _Metered
 
 from .builders import final_reply
@@ -53,9 +50,9 @@ _CURRENT_STATE_TAG = re.compile(r"<current_state>([^<]+)</current_state>")
 ScriptedReply = str | CompletionResponse | BaseException
 
 # Usage-meter kinds of the Pass-1 and Pass-2 call paths, from the one map core owns.
-_KIND_GENERATE = USAGE_KIND_BY_CALL_TYPE["response_generation"]
-_KIND_FIELD = USAGE_KIND_BY_CALL_TYPE["field_extraction"]
-_KIND_BULK = USAGE_KIND_BY_CALL_TYPE["data_extraction"]
+_KIND_GENERATE = profile_of("response_generation").usage_kind
+_KIND_FIELD = profile_of("field_extraction").usage_kind
+_KIND_BULK = profile_of("data_extraction").usage_kind
 
 
 class _AsyncMirror(LLMInterface):
@@ -426,7 +423,7 @@ class ScriptedLLM(_Metered, _AsyncMirror):
         )
 
     def complete(self, request: CompletionRequest) -> CompletionResponse:
-        kind = USAGE_KIND_BY_CALL_TYPE.get(request.call_type, USAGE_KIND_COMPLETE)
+        kind = profile_of(request.call_type).usage_kind
         self.requests.append(request)
         self.call_history.append(("complete", request))
         if not self.replies:

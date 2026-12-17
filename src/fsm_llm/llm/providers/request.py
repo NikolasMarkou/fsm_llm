@@ -11,6 +11,7 @@ from fsm_llm.constants import (
     NEUTRAL_USER_TURN,
     RESERVED_LLM_CALL_KWARGS,
 )
+from fsm_llm.llm.call_types import profile_of
 from fsm_llm.llm.ollama import (
     apply_ollama_params,
     build_ollama_response_format,
@@ -18,16 +19,6 @@ from fsm_llm.llm.ollama import (
     prepare_ollama_messages,
 )
 from fsm_llm.logging import logger
-
-# Call types whose reply is parsed as JSON: on Ollama they run at temperature 0.
-_STRUCTURED_CALL_TYPES = frozenset(
-    {"data_extraction", "field_extraction", "classification"}
-)
-
-
-# Call types whose reply is free text even when a response_format is sent (the
-# Pass-2 ``output_schema`` case keeps the user's temperature on Ollama).
-_FREE_TEXT_CALL_TYPES = frozenset({"response_generation"})
 
 
 def _fill_empty_user_turns(
@@ -179,8 +170,8 @@ class RequestMixin:
         #
         # The two deltas between callers are parameters, not hardcoded
         # branches: (a) the structured-output/response_format branch below is
-        # gated on `call_type in ["data_extraction", "field_extraction"]`,
-        # which is NEVER true for a streaming call (streaming call_type is
+        # gated on a call type whose profile has a `schema` (`llm/call_types.py`:
+        # data and field extraction), which is NEVER true for a streaming call (streaming call_type is
         # always "response_generation") — so passing `stream=True` alone does
         # not need its own extra guard on that branch; (b) `stream=True`
         # literally adds `"stream": True` to the dict, nothing else.
@@ -263,7 +254,7 @@ class RequestMixin:
             tools is None
             and supported_params
             and "response_format" in supported_params
-            and call_type in ["data_extraction", "field_extraction"]
+            and profile_of(call_type).schema is not None
         ):
             if is_ollama_model(self.model):
                 # Ollama: use json_schema with explicit schema for
@@ -305,6 +296,17 @@ class RequestMixin:
 
         return call_params
 
+    def _typed_field_format(self, field_type: str) -> dict[str, Any] | None:
+        """The ``response_format`` of one field extraction, when its type decides it.
+
+        Ollama only: a field-typed grammar, so the model cannot wrap the answer in an
+        object (LV-01, ``llm/ollama.py``). ``None`` for every other provider, which
+        keeps the builder's own ``json_object`` format.
+        """
+        if not is_ollama_model(self.model):
+            return None
+        return build_ollama_response_format("field_extraction", field_type)
+
     def _apply_model_specific_params(
         self,
         call_params: dict,
@@ -331,8 +333,9 @@ class RequestMixin:
         # Ollama: disable thinking mode and force deterministic output
         # for structured calls (data extraction, classification, a
         # response_format completion).
+        profile = profile_of(call_type)
         is_structured = not tool_turn and (
-            call_type in _STRUCTURED_CALL_TYPES
-            or (response_format is not None and call_type not in _FREE_TEXT_CALL_TYPES)
+            profile.json_reply
+            or (response_format is not None and not profile.free_text)
         )
         apply_ollama_params(call_params, self.model, structured=is_structured)
