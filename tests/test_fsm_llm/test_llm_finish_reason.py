@@ -28,7 +28,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.llm import LiteLLMInterface, cut_off_note
-from fsm_llm.llm.parsing import _finish_reason
+from fsm_llm.llm.parsing import _CUT_OFF_FALLBACK_MESSAGE, _finish_reason
 from fsm_llm.logging import logger
 
 _CUT_ENVELOPE = '{ "message": "CONSOLIDATED LEGAL RISK ASSESSMENT. Recommend'
@@ -326,9 +326,10 @@ class TestResponseGenerationNeverShipsAHalfEnvelope:
 
 class TestSalvagedCutReplyIsFlagged:
     """Review pass 3 note 3: the rungs that read a ``message`` out of a cut
-    envelope can ship a partial text (``Use the config {\\``); the reply is
-    still flagged ``truncated``, which is what an agent run reads. The wording
-    "a half JSON answer is never shown" covers the unreadable envelope only."""
+    envelope can ship a partial text; the reply is still flagged ``truncated``,
+    which is what an agent run reads. The wording "a half JSON answer is never
+    shown" covers the unreadable envelope only, which includes a ``message``
+    cut after an escaped quote (the quote does not close it)."""
 
     @staticmethod
     def _response(content: str, finish: str | None):
@@ -344,7 +345,7 @@ class TestSalvagedCutReplyIsFlagged:
             [
                 (
                     '{"message": "Use the config {\\"retries\\": 3} and then step two is',
-                    "Use the config {\\",
+                    _CUT_OFF_FALLBACK_MESSAGE,
                 ),
                 ('[{"message": "a"}, {"mess', "a"),
                 ('{"message": "a", "note": {"x": 1', "a"),

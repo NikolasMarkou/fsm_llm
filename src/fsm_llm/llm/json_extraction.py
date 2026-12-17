@@ -376,29 +376,25 @@ def salvage_envelope(text: str) -> dict[str, Any] | None:
         closing_index = _match_brace_partners(
             text, [m.start() for m in re.finditer(r"\{", text)]
         )
-        # Patterns for simple string values
-        string_patterns = [
-            r'"message"\s*:\s*"([^"]*)"',
-            r'"selected_transition"\s*:\s*"([^"]*)"',
-            r'"reasoning"\s*:\s*"([^"]*)"',
-            # `intent` is a quoted string value, so it rides the same
-            # last-match-wins string loop below. Without it, a recoverable
-            # classification intent in garbled text silently degrades to
-            # `fallback_intent` even though `meaningful_keys` claims to
-            # cover it. See findings G4.
-            r'"intent"\s*:\s*"([^"]*)"',
-        ]
+        # Simple string values. `intent` is a quoted string value, so it rides
+        # the same last-match-wins loop below. Without it, a recoverable
+        # classification intent in garbled text silently degrades to
+        # `fallback_intent` even though `meaningful_keys` claims to
+        # cover it. See findings G4.
+        string_keys = ("message", "selected_transition", "reasoning", "intent")
 
-        extracted = {}
+        extracted: dict[str, Any] = {}
 
-        for pattern in string_patterns:
+        for key in string_keys:
             # Prefer the LAST match: a <think> trace often quotes these keys
             # before the real JSON, and the trailing occurrence is the
-            # authoritative value.
-            matches = re.findall(pattern, text)
+            # authoritative value. The value pattern is escape-aware (an `\"`
+            # does not end it) and unrolled, so an unclosed value stays linear.
+            matches = re.findall(
+                rf'"{key}"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"', text, re.DOTALL
+            )
             if matches:
-                key = pattern.split('"')[1]
-                extracted[key] = matches[-1]
+                extracted[key] = _decode_json_string_prefix(matches[-1] + '"')[0]
 
         # `confidence` is an UNQUOTED number, so the quoted-string loop above
         # cannot capture it. Extract it separately, same last-match-wins

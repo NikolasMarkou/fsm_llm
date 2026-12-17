@@ -2514,3 +2514,44 @@ class TestBalancedJsonObjects:
                 from fsm_llm.llm.json_extraction import balanced_json_objects
 
                 assert balanced_json_objects(value) == []
+
+
+class TestEnvelopeSalvageIsEscapeAware:
+    """B3: a reply whose JSON is broken by a raw newline is read by envelope salvage,
+    which must not end a string value at an escaped quote."""
+
+    _REPLY = '{"message": "He said \\"hello\\" and then left.\nSee you tomorrow."}'
+    _TEXT = 'He said "hello" and then left.\nSee you tomorrow.'
+
+    def test_the_value_is_read_whole_and_decoded(self):
+        assert extract_json_from_text(self._REPLY) == {"message": self._TEXT}
+
+    def test_the_user_gets_the_whole_message(self):
+        assert _generate_counted(self._REPLY) == (1, self._TEXT)
+
+    def test_every_string_key_of_the_salvage_is_escape_aware(self, subtests):
+        for key in ("message", "selected_transition", "reasoning"):
+            with subtests.test(key=key):
+                text = f'garbled "{key}": "say \\"hi\\" now", oops'
+                assert extract_json_from_text(text) == {key: 'say "hi" now'}
+        text = 'garbled "intent": "say \\"hi\\" now", "confidence": 0.5, oops'
+        assert extract_json_from_text(text) == {
+            "intent": 'say "hi" now',
+            "confidence": 0.5,
+        }
+
+    def test_an_escaped_backslash_before_the_closing_quote_ends_the_value(self):
+        text = 'garbled "message": "C:\\\\", "reasoning": "r" oops'
+        assert extract_json_from_text(text) == {"message": "C:\\", "reasoning": "r"}
+
+    def test_the_last_occurrence_still_wins(self):
+        text = '"message": "a \\"draft\\"" then "message": "the \\"final\\"" oops'
+        assert extract_json_from_text(text) == {"message": 'the "final"'}
+
+    def test_an_unclosed_value_of_escapes_is_scanned_in_linear_time(
+        self, timing_factor
+    ):
+        text = '"message": "' + '\\"' * _LINEAR_N
+        with cpu_timer() as timer:
+            assert extract_json_from_text(text) is None
+        assert timer.elapsed < _LINEAR_BUDGET_S * timing_factor
