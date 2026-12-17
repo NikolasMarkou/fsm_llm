@@ -699,11 +699,12 @@ class CallStateConfig(CallApplication):
         self._check_spawn()
         if self.eval is not None and (problem := eval_problem(self)):
             raise ValueError(problem)
-        taken = {*self.returns, *(self.eval.reads if self.eval else ())}
-        # the string form is one key: iterating it would take its characters as names
-        taken.update(
-            self.input_reads if isinstance(self.inputs, str) else tuple(self.inputs)
-        )
+        # the keys the inputs READ: a parameter name of the mapping form is the target's
+        taken = {
+            *self.returns,
+            *self.input_reads,
+            *(self.eval.reads if self.eval else ()),
+        }
         if self.choose is not None:
             taken.add(self.choose.key)
         if self.result_key in taken:

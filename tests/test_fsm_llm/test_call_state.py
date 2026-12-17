@@ -384,6 +384,37 @@ class TestCallRefusals:
         with pytest.raises(ValidationError, match="result_key cannot be"):
             CallStateConfig(**_call(inputs=["call_result"]))
 
+    @pytest.mark.parametrize("path", ["call_result", "call_result.value"])
+    def test_the_result_key_cannot_be_read_by_an_input_expression(self, path):
+        with pytest.raises(ValidationError, match="result_key cannot be"):
+            CallStateConfig(**_call(inputs={"q": {"var": path}}))
+
+    def test_a_parameter_named_like_the_result_key_reads_nothing_of_it(self):
+        """A parameter name is the target's: only the keys an expression reads count."""
+        config = CallStateConfig(**_call(inputs={"call_result": {"var": "other"}}))
+        assert config.input_reads == ("other",)
+
+    def test_the_handle_key_cannot_be_read_by_an_input_expression(self):
+        with pytest.raises(ValidationError, match="handle_key cannot be"):
+            CallStateConfig(
+                **_call(
+                    spawn=True,
+                    returns={},
+                    handle_key="kid",
+                    inputs={"q": {"var": "kid"}},
+                )
+            )
+
+    def test_a_parameter_named_like_the_handle_key_reads_nothing_of_it(self):
+        CallStateConfig(
+            **_call(
+                spawn=True,
+                returns={},
+                handle_key="kid",
+                inputs={"kid": {"var": "other"}},
+            )
+        )
+
     def test_the_result_key_cannot_be_a_return_key(self):
         with pytest.raises(ValidationError, match="result_key cannot be"):
             CallStateConfig(**_call(returns={"call_result": "x"}))

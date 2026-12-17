@@ -804,16 +804,20 @@ class TestLoadTimeRefusals:
         again = FSMDefinition(**definition.model_dump(mode="json"))
         assert again.states["work"].call.inputs == {"text": {"var": "topic"}}
 
-    def test_a_result_key_that_is_a_parameter_is_still_refused(self):
-        with pytest.raises(ValidationError):
+    def test_a_result_key_that_an_expression_reads_is_refused(self):
+        with pytest.raises(ValidationError, match="result_key cannot be"):
             FSMDefinition(
                 **_parent(
                     _call(
                         target="shout",
-                        inputs={"call_result": {"var": "topic"}},
+                        inputs={"text": {"var": "call_result.value"}},
                     )
                 )
             )
+
+    def test_a_parameter_named_like_the_result_key_loads(self):
+        definition = self._load({"call_result": {"var": "topic"}})
+        assert definition.states["work"].call.input_reads == ("topic",)
 
 
 class TestTheAnalysesSeeTheReads:
