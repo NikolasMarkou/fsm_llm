@@ -735,3 +735,32 @@ def test_a_count_under_a_token_name_is_an_output() -> None:
     )
 
     assert result.outputs["billed_tokens"] == 137
+
+
+def test_a_flow_that_stands_still_on_a_gate_is_not_ok() -> None:
+    """The run loop's dwell rule returns without ending the conversation: the run did not
+    finish, so it is ``aborted/needs_user_input``, as for an executable and a solve."""
+    flow = Workflow("gated").state(
+        "gate",
+        {
+            "response_instructions": "",
+            "transitions": [
+                {
+                    "target_state": END,
+                    "description": "ready",
+                    "priority": 100,
+                    "conditions": [
+                        {
+                            "description": "ready",
+                            "logic": {"==": [{"var": "ready"}, True]},
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+    stalled = flow.run({"ready": False})
+    assert (stalled.status, stalled.reason) == (Status.ABORTED, Reason.NEEDS_USER_INPUT)
+    assert not stalled.success
+    assert stalled.outputs["ready"] is False
+    assert flow.run({"ready": True}).status is Status.OK

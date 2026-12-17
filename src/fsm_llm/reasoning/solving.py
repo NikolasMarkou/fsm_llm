@@ -30,6 +30,7 @@ from fsm_llm.aio import run_sync
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import definition_digest
 from fsm_llm.core.results import RunResult
+from fsm_llm.engine.api.suspension import run_suspension
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.engine.executables.code_backed import STOP_ERRORS, cause_chain, stop_of
@@ -306,7 +307,7 @@ async def _arun(
         # ending (its dwell rule) is `aborted/<reason>` with `detail["suspended"]` and the
         # partial context. Do NOT map it before `raise_if_stopped` (the loop cannot see the token
         # and ledger carried in `before_step`: a cancel or a spent ledger must still win).
-        suspended = results[-1].suspended if results else None
+        suspended = run_suspension(api, conversation_id, results)
         if suspended is not None:
             context.raise_if_stopped()
     except Exception as error:

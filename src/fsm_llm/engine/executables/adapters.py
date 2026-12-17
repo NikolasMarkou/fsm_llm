@@ -148,6 +148,7 @@ from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.api import API
 from fsm_llm.engine.api.events import arecord_run_start, start_event_scope
+from fsm_llm.engine.api.suspension import run_suspension
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.engine.kinds.primitives import (
@@ -644,9 +645,7 @@ class FsmInstance(RunOutcomeMixin):
                 keep=keep,
             )
             # the loop suspended and no stop outranked it (`_outcome` raised then)
-            detach = (
-                keep and self._suspension(api, conversation_id, results) is not None
-            )
+            detach = keep and run_suspension(api, conversation_id, results) is not None
             return outcome
         except STOP_ERRORS as error:
             status, reason, facts = stop_of(error, context)

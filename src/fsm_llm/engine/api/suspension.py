@@ -1,4 +1,5 @@
-"""How a bounded run stops without ending its conversation: the two probes of the run loop.
+"""How a bounded run stops without ending its conversation: the two probes of the run loop, and
+``run_suspension``, the one reading of a loop that returned.
 
 ``_run_rounds`` (``run.py``) asks both once per round (the D-029 and D-017 anchors there say where
 and why): ``settled_suspension``, before the budgets, returns the reason the top frame waits on a
@@ -10,21 +11,41 @@ state's record whose approval is pending: ``Reason.AWAITING_APPROVAL``, D-033); 
 Interface contract (private to ``engine/api``): ``settled_suspension(api, conversation_id)``,
 ``_DwellWatch(steps).stalled(api, conversation_id)`` and its reads ``_top_view``, ``_same``,
 ``_engine_moves`` and ``_stop_pending``; each docstring states its contract.
+
+``run_suspension(api, conversation_id, results)`` is for the callers of a run loop (an executable
+run, a reasoning solve, a workflow run): why the loop that returned *results* stopped.
 """
 
 from __future__ import annotations
 
 import copy
+from collections.abc import Sequence
 from typing import Any
 
 from fsm_llm.constants import CONTEXT_KEY_VISITS_INTERNAL
 from fsm_llm.core.codes import Reason
+from fsm_llm.core.definitions import AdvanceResult
 from fsm_llm.core.definitions.arrival import definition_reads_visits
 from fsm_llm.engine.fsm.helpers import _strip_internal_mapping
 
 from .calls import pops_ended_child, settle
-from .notices import suspension_of
+from .notices import NoticesMixin, suspension_of
 from .surface import _ApiSurface
+
+
+def run_suspension(
+    api: NoticesMixin, conversation_id: str, results: Sequence[AdvanceResult]
+) -> Reason | None:
+    """Why a run loop that returned *results* stopped without ending, or ``None`` for an ended run.
+
+    Contract: the stamp of the last step (the dwell rule's ``needs_user_input`` is nowhere else),
+    else the record the top waits on (``API.get_suspension``: a loop that returned ``()`` because
+    the run already waited, or after a step that ended a frame). A caller of ``run_until_terminal``
+    reads this before it reports a run as finished; which status a reason gets is the caller's.
+    Call it with the conversation live. It takes no step.
+    """
+    stamp = results[-1].suspended if results else None
+    return stamp if stamp is not None else api.get_suspension(conversation_id)
 
 
 async def settled_suspension(api: _ApiSurface, conversation_id: str) -> Reason | None:

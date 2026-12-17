@@ -46,7 +46,7 @@ Interface contract:
   max_steps, max_seconds, **api_kwargs) -> RunResult`` runs to the end: the status and reason
   are those of the terminal state (else of the step that failed), a spent budget is
   ``aborted/budget_spent``, a flow suspended at a ``wait`` is ``running`` (notify it through
-  ``api()``). ``outputs`` are the context without internal and secret-named entries.
+  ``api()``) and a flow that stands still on a gate is ``aborted/needs_user_input``. ``outputs`` are the context without internal and secret-named entries.
   ``max_seconds`` is read between steps and interrupts none: a step that blocks
   needs its own ``timeout_seconds``. ``api_kwargs`` are those of ``API`` (``tools=`` joins
   the flow's). The model is the one every entry point takes (``model=``, then ``LLM_MODEL``);
@@ -71,6 +71,7 @@ from fsm_llm.core.definitions.call_chain import edge, silent_state, status_in
 from fsm_llm.core.definitions.results import last_failure_reason
 from fsm_llm.core.names import NameCollisionError
 from fsm_llm.core.results import RunResult
+from fsm_llm.engine.api.suspension import run_suspension
 from fsm_llm.llm import LLMInterface, ModelNotConfiguredError, resolve_model
 from fsm_llm.llm.failures import reason_of_llm_error
 from fsm_llm.runtime.filtering import visible_outputs
@@ -630,8 +631,12 @@ class Workflow:
             except LLMResponseError as error:  # the greeting of a frame a call pushed
                 status, reason = Status.FAILED, reason_of_llm_error(error)
             else:
-                if (suspended := api.get_suspension(conversation_id)) is not None:
-                    status, reason = Status.RUNNING, suspended
+                suspended = run_suspension(api, conversation_id, results)
+                if suspended is not None:
+                    # a run that stood still on a gate waits on nothing anyone can notify
+                    stalled = suspended is Reason.NEEDS_USER_INPUT
+                    status = Status.ABORTED if stalled else Status.RUNNING
+                    reason = suspended
                 elif results and results[-1].result is not None:
                     status, reason = (
                         results[-1].result.status,
