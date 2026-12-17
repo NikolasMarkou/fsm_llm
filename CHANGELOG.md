@@ -7,7 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** A `call` state with mapping `inputs`: `result_key` and `handle_key` are compared with the context keys the input expressions read. Before, they were compared with the parameter names, so `inputs: {"r": {"var": "other"}}` with `result_key: "r"` was refused and `inputs: {"q": {"var": "r.value"}}` with `result_key: "r"` loaded; it is now the other way round.
+- **BREAKING:** `load_executable(origin="model")` judges every key name of a state. A reserved, internal or secret-looking name in an extraction, `context_scope`, `required_context_keys`, a condition or an explicit result key, and an internal segment of a `var` path, are refused. Before, these loaded.
+- **BREAKING:** Synthesis gate G5 judges every segment of a `var` path, lambda bodies included, as the `call.eval` gate does: `cfg.api_key` and `cfg._hidden` are refused. Before, a condition was judged by its first segment, so such a procedure was stored and then refused on every run.
+- **BREAKING:** `fsm_llm.workflows.Workflow.run` returns `aborted` with reason `needs_user_input` for a flow that stands still on a gate. Before, it returned `ok`.
+- **BREAKING:** An agent preset (`"extends": "<pattern>"`) runs under the rules of the pattern it extends: the pattern's run-output keys are dropped from `initial_context`, its answer and success rules apply, and a `maker_checker` preset needs its two instruction keywords. Before, the rules were looked up by the preset's own id and did not apply.
+- **BREAKING:** In the graph agent patterns, a function tool whose parameters all have defaults no longer requires them, and a parameter whose default cannot be passed (`None`, a type mismatch) is not offered to the model. Before, a tool schema with no `required` key was read as "every parameter is required" and a call that left one out ended `inputs_missing`. A hand-written schema with no `required` key keeps the old reading.
+- **BREAKING:** An MCP tool whose server schema has no `required` key requires nothing. Its tool identity changes, and a lone text parameter no longer receives the task.
+- **BREAKING:** `fsm-llm-monitor`: `POST /api/builder/start` uses `artifact_type` as the type of the session and answers 400 for a value other than `fsm`, `workflow` or `agent`. Before, the value was sent to the model as the first user message.
+
+### Removed
+
+- **BREAKING:** `fsm_llm.constants.USAGE_KIND_BY_CALL_TYPE`. Use `fsm_llm.llm.call_types.profile_of(call_type).usage_kind`.
+- **BREAKING:** Most `OKF_*` names of `fsm_llm.constants` moved to `fsm_llm.okf.constants` and most `SKILL_*` names to `fsm_llm.skills.constants`, with the same values. Import them from there.
+- **BREAKING:** `decode_tool_arguments` and `is_malformed_tool_call_error` moved out of `fsm_llm.llm.interface`. Import them from `fsm_llm.llm`, which still exports both.
+
 ### Fixed
+
+- A model reply whose `message` held an escaped quote and a raw newline was cut at the quote: the user saw `He said \`.
+- A bulk extraction reply that does not parse (a trailing comma, for example) raises `LLMResponseError`, as documented. It used to be salvaged as a chat envelope and reported as a successful empty or partial extraction.
+- A streamed reply that began with a `<think>` block showed the block to the user and stored it in history. The block is stripped, as in a reply that is not streamed.
+- `fsm-llm` printed a traceback for a setting that is not a number (`LLM_TEMPERATURE=warm`) and for a `--fsm` file that is not a definition. It prints one `Error:` line and exits 1.
+- `setup_logging(sink="file")` with another `log_dir` or format registered nothing once any file sink existed. File sinks are keyed by directory and format.
+- `fsm_llm.agents.CachingToolRegistry` returned the cached result of another call when two parameter values compared equal across types (`1`, `True` and `1.0`; `{"a": 1}` and `[["a", 1]]`).
+- `check_fsm` attributed a transition to a state that does not exist to that missing state. The finding names the state that holds the edge.
+- A synthesized procedure that may not run was approved and stored as verified before it was refused, and the stored record then blocked its goal from ever compiling again. It is judged before it is stored, and a reuse skips a record that is not admitted.
+- A `call` state whose spawn or child greeting failed after another frame had been pushed wrote its failure record into that frame, and the pop of an ended call child could take a frame pushed after it was judged.
+- A `running` call record written by `update_context` inside the frame of a configured agent let settle push or spawn a target of the host, which that frame may not call.
+- A long-lived `Runner` kept one root entry per run and one `WorkingMemory` per team tree after the runs ended.
+- A `Runner` could deadlock when a spawn was refused at `max_live` while another run of the tree ended.
+- `fsm-llm-monitor`: the Builder's `/try key=value` sent nothing for a workflow or agent draft, and an agent draft that extends a pattern was shown and launched as `react`.
 
 - A file store blocked forever on a FIFO under the name it reads: `FileSessionStore.load`, the legacy directory of `EventLogSessionStore`, `SemanticMemoryStore(persist_path=...)` and `SemanticMemoryStore.load`, `fsm_llm.agents.memory_persistence.load_working_memory`, `EventLog.get_json`, `EventLog.read` and `EventLog.prune`, the preset scan of `fsm-llm-monitor`, the example discovery of `fsm-llm-eval examples` and `PythonToolLoader` over a directory. Each now reads only a regular file and answers as it does for a file it cannot use: `None` from `FileSessionStore`, `LogCorruptError` from the event log and the legacy reader, `ValueError` from the semantic memory, `OSError` from `load_working_memory`, and `prune` keeps the blobs.
 - On Windows, `fsm_llm.okf.write_bundle` and a replacing `fsm_llm.okf.editing.save_concept_file`, `fsm-llm-validate --upgrade` and the artifact save of `fsm-llm-meta` failed with `PermissionError` when another writer was replacing the same file at that moment. They now wait for it briefly, as the session, memory, library and skill-file saves already did.
@@ -24,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- `fsm-llm-monitor`: after a restart of the server lifespan, an FSM with a `call` state could be launched with no `--library` and no `--executables`. The registry the dashboard had built for itself was carried over as if the operator had attached it.
 - The three gates of a model-written graph (`load_executable(origin="model")`, synthesis gate G5 and the gate of a `call.eval` graph value) accepted a state that wrote a key the document lists in `handler_only_keys`, through the `result_key` of a `call` or `llm` state or the `field_name` of a classification. Such a state could replace a host-owned flag: an `approval_granted` the host had set to `False` became a truthy result record. All three now refuse it, as they already refused `set`, `clear` and (in V7 and the eval gate) `call.returns`. A definition written by an operator is unchanged.
 
 ## [0.16.0] - 2026-12-16
