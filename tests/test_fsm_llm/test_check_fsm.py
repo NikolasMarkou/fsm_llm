@@ -273,6 +273,16 @@ class TestLoaderAndValidator:
         )  # no flow noise on a definition that does not load
         assert {f.code for f in report.findings} <= {"schema", "structure"}
 
+    def test_a_dangling_edge_is_reported_at_the_state_that_holds_it(self):
+        # the message names the missing target too, which is no state of the definition
+        broken = _clean()
+        broken["states"]["ask"]["transitions"].append(_edge("ghost", "size"))
+        report = check_fsm(broken)
+        dangling = [f for f in report.findings if "non-existent state" in f.message]
+        assert dangling
+        assert {f.state for f in dangling} == {"ask"}
+        assert "[ask]" in report.repair_text() and "[ghost]" not in report.repair_text()
+
     def test_validator_warnings_are_warnings_with_the_state_they_name(self):
         fsm = _clean()
         fsm["states"]["ask"]["bogus_key"] = 1

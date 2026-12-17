@@ -79,6 +79,8 @@ _FIXES = (
 )
 _ASK_WORD = re.compile(r"\bask\b", re.IGNORECASE)
 _STATE_IN_MESSAGE = re.compile(r"[Ss]tate '([^']*)'")
+# A dangling edge sits at its source: the other state its message names does not exist.
+_DANGLING_FROM = re.compile(r"transition from '([^']*)' to non-existent state")
 # The validator's own wording of the hollow shape (structure.py); `hollow-state` replaces it.
 _VALIDATOR_HOLLOW = "no transitions with conditions requiring these keys"
 
@@ -620,7 +622,7 @@ def check_fsm(
             extra += catalog_findings(definition, facts)
     hollow = {f.state for f in extra if f.code == "hollow-state"}
     for severity, message in raw:
-        match = _STATE_IN_MESSAGE.search(message)
+        match = _DANGLING_FROM.search(message) or _STATE_IN_MESSAGE.search(message)
         state = match.group(1) if match else ""
         if state in hollow and _VALIDATOR_HOLLOW in message:
             continue  # the same defect, said once by `hollow-state`
