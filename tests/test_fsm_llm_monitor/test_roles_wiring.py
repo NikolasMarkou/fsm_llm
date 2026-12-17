@@ -157,8 +157,21 @@ class TestTheFlag:
                 tmp, json.dumps({"connections": {"a": {"model": "m", "api_key": "k"}}})
             ),
             lambda tmp: _bad(tmp, json.dumps({"approvals": {"a": "flagged"}})),
+            lambda tmp: _bad(
+                tmp,
+                json.dumps(
+                    {"connections": {"a": {"model": "m", "temperature": 10**400}}}
+                ),
+            ),
         ],
-        ids=["missing", "directory", "not-json", "inline-key", "unservable-approval"],
+        ids=[
+            "missing",
+            "directory",
+            "not-json",
+            "inline-key",
+            "unservable-approval",
+            "huge-temperature",
+        ],
     )
     def test_a_bad_file_is_one_stderr_line_and_exit_1(
         self, tmp_path, monkeypatch, capsys, make

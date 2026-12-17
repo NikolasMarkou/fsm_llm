@@ -77,7 +77,7 @@ flowchart TD
 - `upgrade_fsm_file(path: str) -> UpgradeResult`, `upgrade_executable_file(path: str) -> UpgradeResult`: never raise; `refusal is not None` means an asked upgrade was not done.
 - `convert_envelope(document) -> dict`: pure; raises `ExecutableDocumentError` with `problems`.
 - `read_facts(source) -> RoleFacts`, `RoleFacts.from_catalog / from_dict / from_json / allow_list / facts`.
-- `read_role_file(path) -> RoleFile`: an `OSError` on stat, open or read, a non-regular file, and the size, UTF-8, JSON and record-rule refusals are one `ValueError` starting `role file:`. Not every failure has that form (the module docstring says it does): only `OSError` is caught around `os.stat` and `open`, so a path with a NUL byte raises a plain `ValueError('embedded null byte')` and a `str` path with a lone surrogate raises `UnicodeEncodeError`; a connection `temperature` that is an integer too large for a float raises `OverflowError` (from `math.isfinite` in `_number`, also through `read_role_document` and `read_connection_records`), which is not a `ValueError`. `RoleFacts.from_json` calls it and raises the same.
+- `read_role_file(path) -> RoleFile`: an `OSError` on stat, open or read, a non-regular file, and the size, UTF-8, JSON and record-rule refusals, and so is a path that cannot be used (a NUL byte, a lone surrogate). `read_role_document` and `read_connection_records` raise the same line for their rules. `RoleFacts.from_json` calls it and raises the same.
 
 CLI: `fsm-llm-validate --fsm PATH [-f PATH] [--upgrade]`. JSON report on stdout, logs on stderr. A file whose `schema` header is `fsm-llm/executable` takes the executable path; anything else the FSM path. Exit 0 only when valid and no upgrade was refused.
 
@@ -133,7 +133,7 @@ Callers include `fsm_llm.__init__`, `fsm_llm.__main__`, `engine/api/eval_run.py`
 ## Failure modes
 
 - Invalid documents are results, not exceptions: `FSMValidationResult`, `CheckReport`, `GraphVerdict` or `UpgradeResult.refusal`.
-- `ValueError` is raised for host bugs: malformed catalog facts or `catalog=`, a malformed role file (except the `OverflowError` of a huge integer `temperature`), a bad `origin` to `load_executable`.
+- `ValueError` is raised for host bugs: malformed catalog facts or `catalog=`, a malformed role file, a bad `origin` to `load_executable`.
 - `ExecutableDocumentError` is raised by `convert_envelope` and caught by `upgrade_executable_file`.
 - A template that does not expand is one error starting `Template expansion failed`.
 - `strongly_connected_components` raises `KeyError` for a successor that is not a node.

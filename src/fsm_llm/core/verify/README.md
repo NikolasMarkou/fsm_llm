@@ -106,5 +106,5 @@ for f in check_fsm(fsm).findings:
 - The flow analysis treats every value test in a condition as satisfiable. It is coarse: it can flag a correct FSM and it cannot prove an FSM correct.
 - `--upgrade` rewrites the file in place (indent 2, LF line endings). A file it refuses is left byte-identical.
 - A role file names the environment variable that holds an API key and the host to send requests to. Treat it as trusted configuration and never load one from someone else.
-- `read_role_file` reports most bad files as a `ValueError` starting `role file:`, but not all. A path with a NUL byte gives Python's own `ValueError`, and a `temperature` written as an integer too large for a float gives an `OverflowError`.
+- `read_role_file` reports a bad path or a bad file as one `ValueError` starting `role file:`, without the path or any value from the file.
 - `check.py`, `flow.py`, `executable.py` and most other modules are imported by name; they are not re-exported from `fsm_llm.core.verify`.

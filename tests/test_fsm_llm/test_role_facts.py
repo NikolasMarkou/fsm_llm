@@ -557,6 +557,58 @@ class TestTheFileRefuses:
         # the file's own refusals raised inside json.loads still say their own line
         assert "repeats the key" in _refusal(tmp_path, '{"tools": {}, "tools": {}}')
 
+    @pytest.mark.parametrize(
+        "path",
+        ["secret\x00name.json", b"secret\x00name.json", "secret\ud800name.json"],
+        ids=["nul-str", "nul-bytes", "lone-surrogate"],
+    )
+    def test_a_path_that_cannot_be_used_is_the_one_line_refusal(
+        self, path: Any
+    ) -> None:
+        with pytest.raises(ValueError) as caught:
+            read_role_file(path)
+        message = str(caught.value)
+        assert message.startswith("role file: the ") and "\n" not in message
+        assert "secret" not in message
+        assert caught.value.__suppress_context__
+
+    def test_a_temperature_too_large_for_a_float_is_the_one_line_refusal(
+        self, tmp_path: Path
+    ) -> None:
+        document = _with_connection(temperature=10**400)
+        path = _write(tmp_path, document)
+        readers = [
+            lambda: read_role_file(path),
+            lambda: read_role_document(document),
+            lambda: read_connection_records(document["connections"]),
+            lambda: RoleFacts.from_json(path),
+        ]
+        for read in readers:
+            with pytest.raises(ValueError) as caught:
+                read()
+            message = str(caught.value)
+            assert message.startswith("role file: connection ")
+            assert message.endswith("'temperature' must be a finite number from 0 to 2")
+            assert "0" * 20 not in message and str(tmp_path) not in message
+
+    @pytest.mark.parametrize("value", [2**1023, float("nan"), float("inf")])
+    def test_a_temperature_outside_the_range_keeps_its_refusal(
+        self, value: float
+    ) -> None:
+        with pytest.raises(ValueError, match="must be a finite number from 0 to 2"):
+            read_role_document(_with_connection(temperature=value))
+
+    @pytest.mark.parametrize(
+        ("table", "needle"),
+        [("connections", "a connection name"), ("tools", "a tool name")],
+    )
+    def test_a_name_too_long_to_stringify_gets_the_name_refusal(
+        self, table: str, needle: str
+    ) -> None:
+        with pytest.raises(ValueError) as caught:
+            read_role_document({table: {10**5000: {}}})
+        assert str(caught.value).startswith(f"role file: {needle} must match ")
+
     def test_a_document_nested_too_deeply_is_refused_not_crashed(
         self, tmp_path: Path
     ) -> None:

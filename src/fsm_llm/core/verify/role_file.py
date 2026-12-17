@@ -186,11 +186,17 @@ def _number(value: object, where: str, low: float, high: float) -> float:
     if (
         isinstance(value, bool)
         or not isinstance(value, (int, float))
-        or not math.isfinite(value)
+        # the range first: it compares an int exactly, ``isfinite`` converts it to a float
         or not low <= value <= high
+        or not math.isfinite(value)
     ):
         raise _bad(where, f"must be a finite number from {low:g} to {high:g}")
     return float(value)
+
+
+def _sort_key(name: object) -> str:
+    # never ``str(name)``: an int over the digit limit raises before the name rule is read
+    return name if isinstance(name, str) else ""
 
 
 def _record(name: str, raw: object) -> ConnectionRecord:
@@ -248,7 +254,7 @@ def read_connection_records(data: object) -> dict[str, ConnectionRecord]:
     """The records of the ``connections`` table, sorted by name (see the module contract)."""
     table = _mapping(data, "'connections'")
     records: dict[str, ConnectionRecord] = {}
-    for name in sorted(table, key=str):
+    for name in sorted(table, key=_sort_key):
         if not isinstance(name, str) or not _NAME.fullmatch(name):
             raise _bad(
                 "a connection name",
@@ -262,7 +268,7 @@ def read_connection_records(data: object) -> dict[str, ConnectionRecord]:
 def _tool_facts(table: object) -> dict[str, dict[str, Any]]:
     tools: dict[str, dict[str, Any]] = {}
     entries = _mapping(table, "'tools'")
-    for name in sorted(entries, key=str):
+    for name in sorted(entries, key=_sort_key):
         if not isinstance(name, str) or not _TOOL_NAME.fullmatch(name):
             raise _bad("a tool name", f"must match {ROLE_TOOL_NAME_PATTERN}")
         where = f"tool '{name}'"
@@ -338,6 +344,11 @@ def read_role_file(path: str | os.PathLike[str]) -> RoleFile:
             raw = handle.read(ROLE_FILE_MAX_BYTES + 1)
     except OSError as exc:
         raise _bad("the file", f"cannot be read ({type(exc).__name__})") from None
+    except _RoleFileRefusal:
+        raise  # not a regular file: already the one line
+    except ValueError:
+        # a NUL byte or a lone surrogate in the path: Python's text is not the one line
+        raise _bad("the path", "cannot be used") from None
     if len(raw) > ROLE_FILE_MAX_BYTES:
         raise _bad("the file", f"is larger than {ROLE_FILE_MAX_BYTES} bytes")
     try:
