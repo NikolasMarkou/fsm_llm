@@ -12,15 +12,24 @@ Interface contract (module private to ``engine/api``):
   decided on and the context key of its record. ``write``, ``write_marker``, ``write_final``,
   ``fail`` and ``refuse`` each do ONE ``update_context`` and return ``True``, or write nothing and
   return ``False`` when the frame is no longer the idle top in that state. They never await.
+- A push and a pop change the stack under its own lock, so settle cannot look for them: it says
+  what it expects with ``expecting(root_id, frame_id, definition)`` around the call, and the stack
+  compares in the hold that changes it. ``claim_push(root_id, definition)`` and
+  ``claim_pop(root_id)`` answer the expected top frame id once, to the first matching call, and
+  ``None`` to any other: a push that claims nothing is the host's. A stack whose top is another
+  frame raises ``FrameMoved`` and changes nothing.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.definitions import FSMError
 from fsm_llm.core.definitions.results import form_record
 from fsm_llm.engine.kinds.call_records import final_record, shared_budget_extra
 from fsm_llm.engine.kinds.targets import ResolvedPrimitive, ResolvedTarget
@@ -32,7 +41,66 @@ if TYPE_CHECKING:
     from .stack import FSMStackFrame
     from .surface import _ApiSurface
 
-__all__ = ["SettleSite", "frame_is_top"]
+__all__ = [
+    "FrameMoved",
+    "SettleSite",
+    "claim_pop",
+    "claim_push",
+    "expecting",
+    "frame_is_top",
+]
+
+
+class FrameMoved(FSMError):
+    """The top of a stack is not the frame a settle step decided on."""
+
+
+@dataclass
+class _Expected:
+    root_id: str
+    frame_id: str
+    definition: object  # of the push; ``None`` for a pop
+    claimed: bool = False
+
+
+# A context variable and not a keyword: a host may override ``apush_fsm`` or ``pop_fsm`` with their
+# public parameters, and a push by a sibling task must not see what settle expects.
+_EXPECTED: ContextVar[_Expected | None] = ContextVar("settle_expected", default=None)
+
+
+@contextmanager
+def expecting(root_id: str, frame_id: str, definition: object = None) -> Iterator[None]:
+    """For the push of *definition* onto ``root_id``, or (with none) the pop of ``root_id``, made
+    inside the block: *frame_id* must be the top frame when the stack changes."""
+    token = _EXPECTED.set(_Expected(root_id, frame_id, definition))
+    try:
+        yield
+    finally:
+        _EXPECTED.reset(token)
+
+
+def claim_push(root_id: str, definition: object) -> str | None:
+    """The frame id this push must land on when it is the push settle announced, else ``None``."""
+    expected = _EXPECTED.get()
+    if expected is None or expected.claimed or expected.root_id != root_id:
+        return None
+    if expected.definition is None or (
+        definition is not expected.definition and definition != expected.definition
+    ):
+        return None
+    expected.claimed = True
+    return expected.frame_id
+
+
+def claim_pop(root_id: str) -> str | None:
+    """The frame id this pop must take when it is the pop settle announced, else ``None``."""
+    expected = _EXPECTED.get()
+    if expected is None or expected.claimed or expected.root_id != root_id:
+        return None
+    if expected.definition is not None:
+        return None
+    expected.claimed = True
+    return expected.frame_id
 
 
 def frame_is_top(

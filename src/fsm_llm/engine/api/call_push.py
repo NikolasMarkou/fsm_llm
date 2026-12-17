@@ -18,8 +18,8 @@ Interface contract (module private to ``engine/api``; callers: ``calls.py`` only
   ``EvalScope``; a target outside the scope's allow-list resolves to nothing, and a ``spawn``
   from inside one is refused ``push_failed``.
 - The frame of a ``call`` state is one child run: it is charged on the run ledger of the API's
-  context (``RunBudget.max_runs``) before it is pushed, and a refused charge ends the call
-  ``failed/budget_spent``.
+  context (``RunBudget.max_runs``) before it is pushed, once per request (a push that is retried
+  is not charged again), and a refused charge ends the call ``failed/budget_spent``.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ from .notices import settle_wait
 from .parallel_run import settle_parallel
 from .primitive_run import settle_primitive
 from .role_frames import ambient_for_call
-from .settle_site import SettleSite
+from .settle_site import FrameMoved, SettleSite, expecting
 from .spawn_run import settle_spawn
 
 if TYPE_CHECKING:
@@ -91,17 +91,27 @@ def _settled_state(frame: FSMStackFrame, state_id: str) -> State | None:
     return None
 
 
-def _charge_child_run(api: _ApiSurface) -> bool:
-    """Count one child run on the run ledger of the API's context (``RunContext.budget``, or
-    the ``run_ledger`` a leg's view of its context carries); False when ``max_runs`` is spent."""
+def _charge_child_run(api: _ApiSurface, frame_id: str, state_id: str) -> bool:
+    """Count the child run of the call request of *state_id* in the frame *frame_id* on the run
+    ledger of the API's context (``RunContext.budget``, or the ``run_ledger`` a leg's view of its
+    context carries); False when ``max_runs`` is spent. A request that is already counted
+    (``CallMarks.charged``: its push was cancelled, or found another frame on top) is not counted
+    again."""
     context = getattr(api, "_context", None)
     ledger = getattr(context, "run_ledger", None) or getattr(context, "budget", None)
     if ledger is None:
         return True
+    request = (frame_id, state_id)
+    marks = api._call_marks
+    with api._stack_lock:
+        if request in marks.charged:
+            return True
     try:
         ledger.charge_run()
     except RunBudgetExceededError:
         return False
+    with api._stack_lock:
+        marks.charged.add(request)
     return True
 
 
@@ -223,7 +233,9 @@ async def _try_push(
     if ambient is not None:
         plan = replace(plan, max_seconds=tighter(plan.max_seconds, ambient.max_seconds))
     # a push the depth bound refuses charges nothing: `_push_plan` writes that refusal
-    if len(frames) < DEFAULT_MAX_STACK_DEPTH and not _charge_child_run(api):
+    if len(frames) < DEFAULT_MAX_STACK_DEPTH and not _charge_child_run(
+        api, top.conversation_id, state_id
+    ):
         return refuse(Reason.BUDGET_SPENT)
     return await _push_plan(
         api,
@@ -262,11 +274,20 @@ async def _push_plan(
     child's id BEFORE the child starts so its greeting speaks under it. ``bound`` is the scope of
     an evaluated graph value (``eval_run.py``), kept the same way; with none, a frame pushed from
     inside an evaluated graph inherits that graph's scope. ``True`` when the stack or the record
-    changed; a refusal is written by ``refuse``, except one that comes after the greeting was
-    awaited and finds another frame on top: nothing is written, ``False``."""
+    changed; a refusal is written by ``refuse``. A push that finds another frame on top after
+    the greeting was awaited pushes nothing and writes nothing, ``False``: the request waits."""
     top = frames[-1]
+
+    def ended(changed: bool) -> bool:
+        if (
+            changed
+        ):  # a frame or a final record: the request is over, the next one is counted
+            with api._stack_lock:
+                api._call_marks.charged.discard((top.conversation_id, state.id))
+        return changed
+
     if len(frames) >= DEFAULT_MAX_STACK_DEPTH:
-        return refuse(Reason.DEPTH_REFUSED)
+        return ended(refuse(Reason.DEPTH_REFUSED))
     outer = api.fsm_manager._bindings.eval_scopes.get(top.conversation_id)
     if bound is None and outer is not None:
         bound = outer.inherited()
@@ -291,26 +312,30 @@ async def _push_plan(
         push: Any = (
             api.apush_fsm if child is None else partial(api._apush, child_id=child)
         )
-        greeting = await push(
-            root_id,
-            plan.definition,
-            context_to_pass=handed,
-            preserve_history=preserve_history,
-            inherit_context=False,
-            max_steps=plan.max_steps,
-            max_seconds=plan.max_seconds,
-        )
+        with expecting(root_id, top.conversation_id, plan.definition):
+            greeting = await push(
+                root_id,
+                plan.definition,
+                context_to_pass=handed,
+                preserve_history=preserve_history,
+                inherit_context=False,
+                max_steps=plan.max_steps,
+                max_seconds=plan.max_seconds,
+            )
         pushed = True
+    except FrameMoved as error:
+        logger.warning(f"State '{state.id}': {error}; its child is pushed later")
+        return False
     except LLMResponseError as error:
         # the push rolled itself back (D-020): an outage of the greeting is a final `failed`
         # record, so the failure edge fires on the next turn (D-026 (6)); it is not asked again
-        return refuse(reason_of_llm_error(error))
+        return ended(refuse(reason_of_llm_error(error)))
     except (FSMError, ValueError) as error:
         logger.warning(
             f"State '{state.id}' could not push its child: "
             f"{type(error).__name__}: {error}"
         )
-        return refuse(Reason.PUSH_FAILED)
+        return ended(refuse(Reason.PUSH_FAILED))
     finally:
         if child is not None and not pushed:
             api.fsm_manager._bindings.drop(child)
@@ -322,4 +347,4 @@ async def _push_plan(
         with api._stack_lock:
             child_id = api.conversation_stacks[root_id][-1].conversation_id
             api._call_marks.pushed[child_id] = resolved
-    return True
+    return ended(True)

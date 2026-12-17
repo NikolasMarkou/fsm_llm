@@ -213,7 +213,7 @@ async def push_eval(
     record: Mapping[str, Any],
     greetings: list[str],
     push: Callable[..., Awaitable[bool]],
-    charge: Callable[[_ApiSurface], bool],
+    charge: Callable[[_ApiSurface, str, str], bool],
 ) -> bool:
     """Judge and push the graph value of the call request at the top of the stack."""
     from fsm_llm.core.verify.eval_gate import EVAL_OFF_LIST, judge_eval_graph
@@ -282,7 +282,9 @@ async def push_eval(
         declared_inputs=config.input_names,
     )
     # a push the depth bound of the stack refuses charges nothing: `push` writes that refusal
-    if len(frames) < DEFAULT_MAX_STACK_DEPTH and not charge(api):
+    if len(frames) < DEFAULT_MAX_STACK_DEPTH and not charge(
+        api, top.conversation_id, state.id
+    ):
         return end(Reason.BUDGET_SPENT)
     if recorded is None and not site.write_marker(
         record, **{GRAPH_DIGEST: value.digest}

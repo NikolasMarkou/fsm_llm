@@ -39,6 +39,7 @@ from .helpers import (
 )
 from .ledger import register_pending_push, release_dropped_frames, release_pending_push
 from .push_support import PushSupportMixin
+from .settle_site import FrameMoved, claim_pop, claim_push
 
 
 class FSMStackFrame(BaseModel):
@@ -189,6 +190,8 @@ class StackMixin(PushSupportMixin):
         """The one push body. ``child_id`` is an id ``settle`` chose for a program frame, so
         what it bound to the id is there when the child starts (``None``: a new one)."""
         budget = budget_kwargs(self, max_steps, max_seconds)
+        # the frame settle decided this child belongs on; None for a push of the host
+        parent_id = claim_push(conversation_id, new_fsm_definition)
         with self._stack_lock:
             if conversation_id not in self.conversation_stacks:
                 raise FSMError(f"Conversation not found: {conversation_id}")
@@ -262,6 +265,15 @@ class StackMixin(PushSupportMixin):
                     fsm_id=processed_fsm_id,
                 )
                 stack = self.conversation_stacks[conversation_id]
+                # read in the hold that appends: the greeting was awaited, and a frame pushed
+                # meanwhile would otherwise carry the call's child (the rollback ends the child)
+                if parent_id is None:
+                    self._call_marks.host.add(new_conversation_id)
+                elif stack[-1].conversation_id != parent_id:
+                    raise FrameMoved(
+                        f"A frame was pushed on conversation {conversation_id} while "
+                        "the child of a call state was starting"
+                    )
                 stack.append(new_frame)
                 # The depth this push logs is the stack length at ITS append, read in the same
                 # hold: a second push between two holds made the first one log the other's.
@@ -325,10 +337,16 @@ class StackMixin(PushSupportMixin):
         # Do NOT revert to a single wide `with self._stack_lock:` covering the whole
         # method — that blocks list_active_conversations/push_fsm on other conversations
         # for the full duration of FSM teardown I/O.
+        expected = claim_pop(conversation_id)
         with self._stack_lock:
             if conversation_id not in self.conversation_stacks:
                 raise FSMError(f"Conversation not found: {conversation_id}")
             stack = self.conversation_stacks[conversation_id]
+            if expected is not None and stack and stack[-1].conversation_id != expected:
+                raise FrameMoved(
+                    f"A frame was pushed on conversation {conversation_id} before "
+                    "the child of a call state was popped"
+                )
             if len(stack) <= 1:
                 raise FSMError("Cannot pop from FSM stack: only one FSM remaining")
             # D-014: pop_fsm reads conversation_stacks directly instead of going

@@ -22,7 +22,8 @@ Interface contract:
   writes are synchronous. A second driver on a root that is being settled is refused with
   ``FSMError`` (the root mark, released in ``finally``), unless it passes ``wake``.
 - Pop: the top frame T sits above a parent whose current state holds a ``running`` frame record
-  (or T is in ``CallMarks.ending``). When T has ended (its state has no transition) or its
+  (or T is in ``CallMarks.ending``), and T is not a frame the host pushed (``CallMarks.host``;
+  the set is in memory, so after a restart a rebuilt frame counts as the child). When T has ended (its state has no transition) or its
   lifetime budget is spent, ``API.pop_fsm`` pops it with ONE merge of the declared ``returns``
   and the final record.
 - Push: the state of T holds a ``running`` record of ``mode: frame``: the child is pushed.
@@ -88,7 +89,7 @@ from .frames import (
 from .notices import suspension_of
 from .pop_outcome import _outcome, _pushed_target
 from .primitive_run import awaits_approval, settle_primitive
-from .settle_site import frame_is_top
+from .settle_site import FrameMoved, expecting, frame_is_top
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -120,19 +121,27 @@ class CallMarks:
     source of the identities of the final record (never the public record).
     ``wake``: root ids whose mark holder must look again before it lets go (a ``settle(wake=True)``
     found the root busy: a notice or a committed turn came while the mark was held).
+    ``host``: ids of frames pushed by anyone but settle, which settle never pops.
+    ``charged``: ``(frame id, state id)`` of a call request whose child run is counted on the run
+    ledger and has neither a frame nor a final record yet, so a retry is not counted again.
     """
 
     settling: set[str] = field(default_factory=set)
     ending: set[str] = field(default_factory=set)
     pushed: dict[str, ResolvedTarget] = field(default_factory=dict)
     wake: set[str] = field(default_factory=set)
+    host: set[str] = field(default_factory=set)
+    charged: set[tuple[str, str]] = field(default_factory=set)
 
     def forget(self, frame_ids: Iterable[str]) -> None:
         """Drop what is kept for these frames (the caller holds ``_stack_lock``)."""
-        for frame_id in set(frame_ids):
+        gone = set(frame_ids)
+        for frame_id in gone:
             self.ending.discard(frame_id)
             self.wake.discard(frame_id)
+            self.host.discard(frame_id)
             self.pushed.pop(frame_id, None)
+        self.charged.difference_update([key for key in self.charged if key[0] in gone])
 
 
 # DECISION plan-2026-11-23T122249-baa37f40/D-023
@@ -272,6 +281,8 @@ def _pop_request(
     parent_data = api.fsm_manager.copy_raw_context_data(parent.conversation_id) or {}
     record = parent_data.get(state.call.result_key)
     with api._stack_lock:
+        if top.conversation_id in api._call_marks.host:
+            return None  # the host's frame, and the host's to pop
         retry = top.conversation_id in api._call_marks.ending
     if retry or is_running_in_mode(record, state.id, TARGET_MODE_FRAME):
         return state, parent_data, record, retry
@@ -350,7 +361,10 @@ async def _try_pop(
     if not frame_is_top(api, root_id, top, top_state_id):
         return False
     try:
-        api.pop_fsm(root_id, context_to_return)
+        with expecting(root_id, top.conversation_id):
+            api.pop_fsm(root_id, context_to_return)
+    except FrameMoved:
+        return False  # nothing was merged or ended: a later settle looks again
     except Exception:
         # the merge landed when the parent's record is final now: the retry must not merge again
         now = api.fsm_manager.copy_raw_context_data(parent.conversation_id) or {}

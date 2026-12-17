@@ -668,6 +668,100 @@ class TestTheStackMovedOn:
         assert flow.record()["status"] == "running"
 
 
+class TestAFrameTheHostPushed:
+    """A frame the host opened above a call state is the host's: it is not the call's child,
+    whenever it was pushed, and the call's child is never pushed on top of it."""
+
+    _side = staticmethod(TestTheStackMovedOn._side)
+
+    @staticmethod
+    def _ended() -> dict[str, Any]:
+        return kc._fsm("Ended", "t", kc._state("t", response_instructions=""))
+
+    async def test_a_frame_pushed_during_the_greeting_does_not_get_the_child_on_top(
+        self,
+    ):
+        """A sibling task pushes a frame while the child's greeting is awaited, and the greeting
+        succeeds. Kills: an append that does not look at the frame below it (the child landed on
+        the sibling's frame, where settle never pops it)."""
+        llm = _Gate(default_response="r")
+        flow = await _flow(greeting="Hello.", llm=llm, steps=2)
+        api = flow.api
+        llm.arm()
+        step = asyncio.ensure_future(api.aadvance(flow.cid))
+        await asyncio.wait_for(llm.entered.wait(), _BOUND)
+        await api.apush_fsm(flow.cid, self._side(), inherit_context=False)
+        side = api.conversation_stacks[flow.cid][-1].conversation_id
+        llm.release.set()
+        await asyncio.wait_for(step, _BOUND)
+        frames = [f.conversation_id for f in api.conversation_stacks[flow.cid]]
+        assert frames == [flow.frame, side]
+        assert flow.record()["status"] == "running"
+        assert set(api.fsm_manager.instances) == set(frames)  # the child was ended
+
+        api.pop_fsm(flow.cid)
+        await api.aadvance(flow.cid)  # the host's frame is gone: the call runs
+        stack = api.conversation_stacks[flow.cid]
+        assert len(stack) == 2 and stack[-1].fsm_definition.name == "Child"
+
+    async def test_an_ended_frame_of_the_host_is_not_popped_as_the_child(self):
+        """The host pushes a frame that has already ended while the request is still waiting
+        for its child. Kills: a pop that takes any frame above a ``running`` record and merges
+        it as the call's outcome."""
+        llm = _Gate(default_response="r")
+        flow = await _flow(greeting="Hello.", llm=llm, steps=2)
+        api = flow.api
+        llm.arm()
+        step = asyncio.ensure_future(api.aadvance(flow.cid))
+        await asyncio.wait_for(llm.entered.wait(), _BOUND)
+        step.cancel()  # the request is committed, its child is not pushed
+        with pytest.raises(asyncio.CancelledError):
+            await step
+        assert flow.depth() == 1 and flow.record()["status"] == "running"
+
+        await api.apush_fsm(flow.cid, self._ended(), inherit_context=False)
+        settled = await settle(api, flow.cid)
+        assert not settled.changed
+        assert flow.depth() == 2
+        assert flow.record()["status"] == "running"
+
+        api.pop_fsm(flow.cid)
+        await settle(api, flow.cid)
+        stack = api.conversation_stacks[flow.cid]
+        assert len(stack) == 2 and stack[-1].fsm_definition.name == "Child"
+
+    async def test_a_frame_pushed_as_the_pop_begins_is_not_the_frame_that_is_popped(
+        self,
+    ):
+        """The last window: settle has checked the top and ``pop_fsm`` has not read it yet (a
+        push from another thread). Kills: a pop that takes whatever is on top by then."""
+        flow = await _flow(steps=1)
+        api = flow.api
+        await api.aadvance(flow.cid)  # the request and the push
+        child = flow.child_frame()
+        real = api.pop_fsm
+        pending = [True]
+
+        def pop(*args: Any, **kwargs: Any) -> str:
+            if pending:
+                pending.clear()
+                api.push_fsm(flow.cid, self._side(), inherit_context=False)
+            return real(*args, **kwargs)
+
+        with patch.object(api, "pop_fsm", pop):
+            await api.aadvance(flow.cid)  # the child's last step, then its pop
+        assert not pending
+        frames = api.conversation_stacks[flow.cid]
+        assert [f.fsm_definition.name for f in frames[1:]] == ["Child", "Side"]
+        assert frames[1].conversation_id == child
+        assert "call_result" not in api.fsm_manager.copy_raw_context_data(child)
+        assert flow.record()["status"] == "running"
+
+        api.pop_fsm(flow.cid)
+        await settle(api, flow.cid)  # with the host's frame gone, the child is popped
+        assert flow.depth() == 1 and flow.record()["status"] == "ok"
+
+
 class TestTheRecordIsNotTrusted:
     @staticmethod
     def _forge(flow: Flow, **fields: Any) -> None:
@@ -1575,6 +1669,33 @@ class TestAFramePushIsOneChildRun:
         assert flow.depth() == 2 and budget.runs_started == 1
         await flow.api.arun_until_terminal(flow.cid, max_steps=10)
         assert flow.depth() == 1 and budget.runs_started == 1
+
+    async def test_a_push_that_is_retried_is_still_one_child_run(self):
+        """A cancel in the greeting leaves the request ``running`` and the next entry pushes it.
+        Kills: a second charge for the same request (with ``max_runs=1`` the retry ended the call
+        ``budget_spent`` and no child ever ran)."""
+        from fsm_llm.engine.context import RunBudget, RunContext
+
+        budget = RunBudget(max_runs=1)
+        llm = _Gate(default_response="r")
+        flow = await _flow(
+            greeting="Hello.",
+            llm=llm,
+            steps=2,
+            api_kwargs={"context": RunContext(budget=budget)},
+        )
+        api = flow.api
+        llm.arm()
+        step = asyncio.ensure_future(api.aadvance(flow.cid))
+        await asyncio.wait_for(llm.entered.wait(), _BOUND)
+        step.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await step
+        assert budget.runs_started == 1 and flow.depth() == 1
+
+        await settle(api, flow.cid)
+        assert flow.depth() == 2 and budget.runs_started == 1
+        assert flow.record()["status"] == "running"
 
     async def test_a_spent_ledger_ends_the_call_budget_spent_and_takes_on_failure(self):
         """Kills: a push over ``max_runs``, a refusal that raises instead of being a record, a
