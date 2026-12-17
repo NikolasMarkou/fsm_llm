@@ -19,13 +19,14 @@ from .constants import (
     ENV_LLM_TEMPERATURE,
 )
 from .context.filtering import redacting_json_default
-from .core.definitions import MissingExecutorError
+from .core.definitions import FSMError, MissingExecutorError
 from .core.fsm_library import LibraryError
 from .core.redaction import redact_context
 from .engine.api.chat_calls import finish_calls
 from .engine.api.conversation import API
 from .llm import DEFAULT_MAX_TOKENS, resolve_model
 from .logging import logger, setup_file_logging
+from .text import capped_line
 
 if TYPE_CHECKING:
     from .engine.executables import ExecutableRegistry
@@ -36,14 +37,16 @@ if TYPE_CHECKING:
 def _report_failure(e: Exception) -> int:
     """Log *e*, print ``Error: <e>`` on stderr and return the failure exit code.
 
-    Interface contract: the one failure report of the REPL, shared by the first
-    model call (``start_conversation``) and every later turn. Returns
+    Interface contract: the one failure report of the REPL, shared by a definition
+    or setting that is refused at startup, the first model call
+    (``start_conversation``) and every later turn. Returns
     ``CLI_EXIT_FAILURE`` (1, as every failure path of the CLIs; never a negative
     code, which a shell reads as 255). Never raises for a message the terminal
     cannot encode (``escape_unencodable_output`` ran).
     """
     logger.exception(e)
-    print(f"Error: {e}", file=sys.stderr)
+    message = capped_line(" ".join(str(e).split()), 1000)
+    print(f"Error: {message}", file=sys.stderr)
     return CLI_EXIT_FAILURE
 
 
@@ -147,9 +150,11 @@ def main(
         temperature = float(os.environ.get(ENV_LLM_TEMPERATURE, DEFAULT_TEMPERATURE))
         max_tokens = int(os.environ.get(ENV_LLM_MAX_TOKENS, DEFAULT_MAX_TOKENS))
     except ValueError as e:
-        raise RuntimeError(
-            f"Invalid environment variable value for temperature or max_tokens: {e}"
-        ) from e
+        return _report_failure(
+            ValueError(
+                f"Invalid environment variable value for temperature or max_tokens: {e}"
+            )
+        )
 
     logger.info(
         json.dumps(
@@ -208,6 +213,14 @@ def main(
         except LibraryError as error:
             print(f"Error: {error}", file=sys.stderr)
             return CLI_EXIT_FAILURE
+        except FileNotFoundError:
+            raise  # `__main__` reports a missing file
+        except (FSMError, ValueError, OSError) as error:
+            return _report_failure(error)
+    except FileNotFoundError:
+        raise  # `__main__` reports a missing file
+    except (FSMError, ValueError, OSError) as e:
+        return _report_failure(e)
 
     logger.info(f"Starting conversation with FSM: {fsm_source}")
     logger.info("Type 'exit' to end the conversation.")

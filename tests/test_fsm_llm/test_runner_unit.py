@@ -882,17 +882,69 @@ class TestRunnerRefusesAStateItCannotRunInOneLine:
         assert "targets=" not in lines[0] and "pass executors" not in lines[0]
 
     def test_an_error_that_is_not_a_missing_executor_is_not_swallowed(
-        self, monkeypatch, tmp_path
+        self, monkeypatch, tmp_path, capsys
     ):
         from fsm_llm.__main__ import main_cli
 
         monkeypatch.setattr("sys.argv", ["fsm-llm", "--fsm", str(tmp_path / "no.json")])
         with patch("fsm_llm.runner.setup_file_logging"):
             assert main_cli() == 1  # `__main__` reports a missing file as one line
-        broken = {"name": "x"}  # fails to load: a ValueError, not a refusal of a kind
+        broken = {"name": "x"}  # fails to load: not reported as a refusal of a kind
+        capsys.readouterr()
         with patch("fsm_llm.runner.setup_file_logging"):
-            with pytest.raises(ValueError):
-                self._run(monkeypatch, tmp_path, broken)
+            assert self._run(monkeypatch, tmp_path, broken) == 1
+        err = capsys.readouterr().err
+        assert err.startswith("Error: ") and "cannot run" not in err
+
+
+class TestRunnerReportsAStartupFailureInOneLine:
+    """B17: a bad ``LLM_TEMPERATURE`` / ``LLM_MAX_TOKENS`` or an ``--fsm`` file that is no
+    FSM definition ended ``fsm-llm`` in a traceback. Each is one ``Error:`` line, exit 1."""
+
+    @pytest.fixture(autouse=True)
+    def _isolated(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("LLM_MODEL", "scripted")
+        monkeypatch.delenv("LLM_TEMPERATURE", raising=False)
+        monkeypatch.delenv("LLM_MAX_TOKENS", raising=False)
+
+    _GOOD = json.dumps(
+        {
+            "name": "ok",
+            "description": "d",
+            "initial_state": "a",
+            "states": {"a": {"id": "a", "description": "a", "purpose": "p"}},
+        }
+    )
+
+    @pytest.mark.parametrize(
+        ("name", "text", "env", "says"),
+        [
+            ("ok.json", _GOOD, {"LLM_TEMPERATURE": "warm"}, "warm"),
+            ("ok.json", _GOOD, {"LLM_TEMPERATURE": "7"}, "temperature"),
+            ("ok.json", _GOOD, {"LLM_MAX_TOKENS": "many"}, "many"),
+            ("pyproject.toml", '[project]\nname = "x"\n', {}, ""),
+            ("list.json", "[1, 2]", {}, ""),
+            ("bad.json", '{"name": "x"}', {}, ""),
+        ],
+        ids=["warm", "out-of-range", "max-tokens", "toml", "json-list", "not-an-fsm"],
+    )
+    def test_one_error_line_and_exit_1(
+        self, monkeypatch, tmp_path, capsys, name, text, env, says
+    ):
+        from fsm_llm.__main__ import main_cli
+
+        for key, value in env.items():
+            monkeypatch.setenv(key, value)
+        path = tmp_path / name
+        path.write_text(text, encoding="utf-8")
+        monkeypatch.setattr("sys.argv", ["fsm-llm", "--fsm", str(path)])
+        with patch("fsm_llm.runner.setup_file_logging"):
+            assert main_cli() == 1
+        out, err = capsys.readouterr()
+        lines = err.strip().splitlines()
+        assert len(lines) == 1 and lines[0].startswith("Error: "), err
+        assert says in lines[0] and "Traceback" not in err and out == ""
 
 
 def _role_fsm(role: dict[str, Any]) -> dict[str, Any]:
