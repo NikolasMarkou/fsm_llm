@@ -17,7 +17,7 @@ predicates below.
 It is also the ONE home of the predicates V7 shares with synthesis gate G5
 (``synthesis/policy.py`` imports them): ``refused_key_kinds``, ``document_refusals``,
 ``state_claim_refusals``, ``setting_refusals``, ``arrival_names``, ``declared_names``,
-``MODEL_SETTING_KEYS``. A predicate answers with G5's refusal codes; V7 words its own line for
+``form_written_keys``, ``MODEL_SETTING_KEYS``. A predicate answers with G5's refusal codes; V7 words its own line for
 a code and G5 its own message, and each keeps its positions (V7 the allow-lists, G5 the limits,
 shapes and name tables).
 
@@ -30,11 +30,16 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
-from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
+from fsm_llm.constants import (
+    DEFAULT_COMPLETION_RESULT_KEY,
+    has_internal_prefix,
+    is_forbidden_context_entry,
+)
 from fsm_llm.core.codes import Lifecycle
 from fsm_llm.core.definitions.expand import template_syntax_found
 from fsm_llm.core.definitions.kinds import RESERVED_KEY_NAMES
 from fsm_llm.core.definitions.legacy import read_older_definition
+from fsm_llm.core.definitions.limits import DEFAULT_CALL_RESULT_KEY
 from fsm_llm.core.definitions.transition import (
     logic_has_unresolvable_reads,
     logic_model_reads,
@@ -205,6 +210,31 @@ def arrival_names(state: Mapping[str, Any], *, reads: bool = True) -> Iterator[s
         yield from expression_reads(expression)[0]
 
 
+#: The forms of a RAW state that write a result record, with the key each writes when the
+#: document names none. ``completion`` is the 4.x spelling of ``llm``.
+_RESULT_KEY_FORMS = (
+    ("call", DEFAULT_CALL_RESULT_KEY),
+    ("llm", DEFAULT_COMPLETION_RESULT_KEY),
+    ("completion", DEFAULT_COMPLETION_RESULT_KEY),
+)
+
+
+def form_written_keys(state: Mapping[str, Any]) -> Iterator[str]:
+    """The context keys a RAW state writes through its form or a classification: the effective
+    ``result_key`` of a ``call`` or ``llm`` state and every classification ``field_name``.
+
+    With ``set``, ``clear`` and ``call.returns`` these are the ways a state puts a value into a
+    key. A result record replaces whatever the key held and a classification writes a listed key
+    by design, so V7, G5 and the eval gate all refuse one that is handler-only."""
+    for form, default in _RESULT_KEY_FORMS:
+        config = state.get(form)
+        if isinstance(config, dict):
+            yield from strings_of([config.get("result_key", default)])
+    for entry in items_of(state.get("classification_extractions")):
+        if isinstance(entry, dict):
+            yield from strings_of([entry.get("field_name")])
+
+
 def _arrival_key_problems(
     where: str, state: Mapping[str, Any], handler_only: frozenset[str]
 ) -> list[str]:
@@ -286,6 +316,11 @@ def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
         where = f"state {_shown(sid)}"
         problems += [f"{where} {_STATE_LINES[c]}" for c in state_claim_refusals(state)]
         problems += _arrival_key_problems(where, state, handler_only)
+        problems += [
+            f"{where}: key {_shown(name)} is handler-only: a model may not use it"
+            for name in dict.fromkeys(form_written_keys(state))
+            if name in handler_only
+        ]
         if "synthesize" in state:
             problems.append(f"{where} is a synthesize state: a model may not write one")
         # DECISION plan-2026-12-08T223831-e2f26d0e/D-030

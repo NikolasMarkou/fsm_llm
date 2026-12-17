@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Agent("reasoning_react", temperature=..., max_tokens=...)` ran the solve of its `reason` tool at the defaults of `LiteLLMInterface`: the interface it built for the solve read neither setting, nor `enable_prompt_cache`. The solve now runs on the interface the agent builds for its own calls, with `reasoning_model` as the model when one is given. An injected `llm_interface` is unchanged.
 - `fsm_llm.okf.editing.read_concept_file` gave a reserved `index` or `log` file that is not UTF-8 the reason `not UTF-8 text` instead of `reserved`, so the Knowledge page of the monitor showed it as a concept. The first reason now stands, as for a skill file: `reserved`, or the read-only reason of a file that is both read-only and not UTF-8.
 
+### Security
+
+- The three gates of a model-written graph (`load_executable(origin="model")`, synthesis gate G5 and the gate of a `call.eval` graph value) accepted a state that wrote a key the document lists in `handler_only_keys`, through the `result_key` of a `call` or `llm` state or the `field_name` of a classification. Such a state could replace a host-owned flag: an `approval_granted` the host had set to `False` became a truthy result record. All three now refuse it, as they already refused `set`, `clear` and (in V7 and the eval gate) `call.returns`. A definition written by an operator is unchanged.
+
 ## [0.16.0] - 2026-12-16
 
 **Highlights**

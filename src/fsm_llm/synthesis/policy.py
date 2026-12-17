@@ -40,6 +40,7 @@ from fsm_llm.core.verify.executable_model import (
     arrival_names,
     declared_names,
     document_refusals,
+    form_written_keys,
     items_of,
     refused_key_kinds,
     setting_refusals,
@@ -541,15 +542,17 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
                     str(tool),
                 )
         judge_names(sid, _key_names(state))
-        # a `set` or `clear` key the document lists handler-only is closed to a model: only
-        # a handler or the host writes it (the loader refuses a result key for every origin)
+        # a key the document lists handler-only is closed to a model, whichever way the state
+        # would write it: only a handler or the host writes it
+        arrival = set(arrival_names(state, reads=False))
         for name in sorted(
-            set(arrival_names(state, reads=False)) & listed_handler_only
+            (arrival | set(form_written_keys(state))) & listed_handler_only
         ):
+            how = "set or clear it" if name in arrival else "write it"
             add(
                 "handler-only-key",
                 sid,
-                f"key {_q(name)} is handler-only: a compile may not set or clear it",
+                f"key {_q(name)} is handler-only: a compile may not {how}",
                 name,
             )
     return out

@@ -44,6 +44,7 @@ from .executable_model import (
     declared_names,
     document_refusals,
     expression_reads,
+    form_written_keys,
     items_of,
     refused_key_kinds,
     setting_refusals,
@@ -264,7 +265,7 @@ def _state_codes(
     for name in dict.fromkeys(names):
         for code, _words in refused_key_kinds(name):
             yield code
-    for name in _written_names(state):
+    for name in (*_written_names(state), *form_written_keys(state)):
         if name in handler_only:
             yield "handler-only-key"
 
