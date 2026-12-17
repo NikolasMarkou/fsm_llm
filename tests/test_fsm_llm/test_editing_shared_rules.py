@@ -123,7 +123,8 @@ _IO = "the file system refused the operation"
 @pytest.fixture(params=[_okf, _skills], ids=["okf", "skills"])
 def editor(request: pytest.FixtureRequest, tmp_path: Path) -> _Editor:
     made: _Editor = request.param(tmp_path / "root")
-    made.file("a.md").write_text(_TEXT, encoding="utf-8")
+    # bytes: `write_text` would store CRLF on Windows, and the editors read exact bytes
+    made.file("a.md").write_bytes(_TEXT.encode())
     return made
 
 
@@ -393,7 +394,9 @@ class TestCreate:
         _refused(editor, "exists", editor.exists, lambda: editor.save("a.md", None))
 
     def test_a_lookalike(self, editor: _Editor) -> None:
-        _refused(editor, "exists", editor.lookalike, lambda: editor.save("A.md", None))
+        # a case-insensitive file system (Windows) finds `a.md` under this name: taken, not alike
+        message = editor.exists if editor.file("A.md").exists() else editor.lookalike
+        _refused(editor, "exists", message, lambda: editor.save("A.md", None))
 
     def test_a_name_stored_under_another_spelling(
         self, editor: _Editor, monkeypatch: pytest.MonkeyPatch

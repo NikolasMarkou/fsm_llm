@@ -367,7 +367,8 @@ class TestASyncParallelOfTools:
     def test_two_slow_branches_take_about_the_time_of_one(self) -> None:
         one = self._took(1)
         two = self._took(2)
-        assert one >= self.SECONDS
+        # the slack is one tick of the Windows clock, which measured a 0.6 s sleep as 0.594
+        assert one >= self.SECONDS - 0.05
         assert two < 1.5 * one
 
 
