@@ -29,11 +29,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from fsm_llm.agents.agent_context import TRANSIENT_KEYS
 from fsm_llm.agents.debate_position import POSITION_TOOL, applies_position_tool
 from fsm_llm.agents.pattern_primitives import (
-    CHECK_TOOL,
-    DELEGATE_TOOL,
-    NATIVE_FORCED_TOOL,
-    NATIVE_TURN_TOOL,
-    PLAN_TOOL,
+    DISPATCHING_STEPS,
     applied_primitives,
     last_reply,
     step_primitives,
@@ -57,11 +53,6 @@ if TYPE_CHECKING:
 __all__ = ["frame_program", "refuse_unframeable"]
 
 _TASK = "task"
-#: The private steps whose body runs the agent's tools (or its workers) by itself. A role's
-#: ``tools`` and ``approval`` cannot see inside them, so the engine bounds the step instead.
-_DISPATCHING_STEPS = frozenset(
-    {CHECK_TOOL, DELEGATE_TOOL, NATIVE_FORCED_TOOL, NATIVE_TURN_TOOL, PLAN_TOOL}
-)
 #: The settings of an agent that live on its run's ``API``: a frame runs on the caller's.
 _API_SETTINGS = (
     "auto_summarize_after",
@@ -105,7 +96,7 @@ def _private_steps(agent: Agent) -> dict[str, frozenset[str]]:
     held = agent.tools.list_tools() if agent.tools is not None else []
     host = frozenset(tool.name for tool in held)
     steps = {
-        name: host if name in _DISPATCHING_STEPS else frozenset()
+        name: host if name in DISPATCHING_STEPS else frozenset()
         for name in (*applied_primitives(envelope), *step_primitives(envelope))
     }
     if applies_position_tool(envelope):

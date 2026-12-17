@@ -14,8 +14,7 @@ import pytest
 
 from fsm_llm import API, RoleCatalog
 from fsm_llm.agents import Agent, SemanticMemoryStore
-from fsm_llm.agents.frames import _DISPATCHING_STEPS
-from fsm_llm.agents.pattern_primitives import _PRIMITIVES
+from fsm_llm.agents.pattern_primitives import _PRIMITIVES, DISPATCHING_STEPS
 from fsm_llm.engine.api.frames import approvers_of, ungrantable
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.policy import HumanInTheLoop
@@ -181,8 +180,8 @@ def test_the_branches_of_a_parallel_state_that_are_own_steps_need_no_approval() 
 
 def test_every_private_primitive_is_classified() -> None:
     """A new primitive is a decision: a body that runs the agent's tools or workers belongs in
-    ``_DISPATCHING_STEPS``, or a role's ``tools`` and policy would not bound it."""
-    assert set(_PRIMITIVES) - _DISPATCHING_STEPS == {
+    ``DISPATCHING_STEPS``, or a role's ``tools`` and policy would not bound it."""
+    assert set(_PRIMITIVES) - DISPATCHING_STEPS == {
         "adapt_subtasks",
         "memory_recall",
         "memory_remember",
@@ -193,7 +192,14 @@ def test_every_private_primitive_is_classified() -> None:
         "self_consistency_vote",
         "verify_answer",
     }
-    assert _DISPATCHING_STEPS <= set(_PRIMITIVES)
+    # a security bound, derived from the table: a name that joins or leaves it is a decision
+    assert DISPATCHING_STEPS == {
+        "native_fc_forced",
+        "native_fc_turn",
+        "orchestrator_delegate",
+        "plan_execute_check",
+        "rewoo_execute",
+    }
 
 
 # -- a flagged tool of a program with no approver ------------------------------------------

@@ -101,6 +101,7 @@ __all__ = [
     "CHECK_TOOL",
     "DELEGATE_TOOL",
     "DESCRIBE_TOOL",
+    "DISPATCHING_STEPS",
     "NATIVE_FORCED_TOOL",
     "NATIVE_REPAIR_TOOL",
     "NATIVE_TURN_TOOL",
@@ -160,6 +161,9 @@ class _Primitive(NamedTuple):
     critical: bool = False
     #: the file applies the agent's own tools too (a ``parallel`` state): they join its registry
     beside_tools: bool = False
+    #: its body runs the agent's tools (or the host's workers) by itself: a role's ``tools`` and
+    #: ``approval`` cannot see inside it, so a frame bounds the whole step (``agents.frames``)
+    dispatches: bool = False
 
 
 def _tools_of(agent: Agent, name: str) -> ToolRegistry:
@@ -357,6 +361,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         description="Run the calls of the model's reply.",
         callables=("parse_structured",),
         critical=True,
+        dispatches=True,
     ),
     NATIVE_FORCED_TOOL: _Primitive(
         reads=(_NATIVE.FORCED_REPLY, _NATIVE.TRACE, CONTEXT_KEY_CUT_OFF),
@@ -366,6 +371,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         ),
         description="Run the calls of the forced turn.",
         critical=True,
+        dispatches=True,
     ),
     NATIVE_REPAIR_TOOL: _Primitive(
         reads=(
@@ -390,6 +396,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         ),
         bind=_bind_plan,
         description="Run every step of the plan.",
+        dispatches=True,
     ),
     DESCRIBE_TOOL: _Primitive(
         reads=(
@@ -421,6 +428,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         writes=(PLAN_RUN,),
         bind=_bind_check,
         description="Run and check the current step of the plan.",
+        dispatches=True,
     ),
     # DECISION plan-2026-12-08T081741-86494fb1/D-007
     # The whole delegation of a round is ONE tool call: the loop over the subtasks stays in Python, so one
@@ -444,6 +452,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         description="Run the subtasks through the workers.",
         runs_tools=False,
         callables=("worker_factory",),
+        dispatches=True,
     ),
     # DECISION plan-2026-12-08T223831-e2f26d0e/D-020
     # The whole decomposition is ONE tool call, as the delegation above (D-007 of plan 86494fb1): the
@@ -489,6 +498,9 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
         critical=True,
     ),
 }
+
+#: The private primitives that dispatch (``_Primitive.dispatches``).
+DISPATCHING_STEPS = frozenset(n for n, p in _PRIMITIVES.items() if p.dispatches)
 
 
 # DECISION plan-2026-12-08T081741-86494fb1/D-006
