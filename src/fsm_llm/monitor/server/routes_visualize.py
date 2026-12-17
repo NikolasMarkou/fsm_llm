@@ -18,7 +18,7 @@ from ..constants import VIZ_EDGE_LABEL_CHARS
 from ..definitions import FSMSnapshot, RoleInfo, StateInfo, TransitionInfo
 from ..instance_manager import find_examples_dir, load_preset_json, read_json_file
 from .application import app, get_manager
-from .support import _json_body
+from .support import _GATED, _json_body
 
 # Preset cache: (result, timestamp). Presets rarely change; avoid re-scanning disk.
 _PRESET_CACHE_TTL = 60.0
@@ -307,7 +307,7 @@ async def api_preset_fsm(preset_id: str) -> dict[str, Any]:
 # --- REST API: Pattern Visualization (agents by executable id) ---
 
 
-@app.get("/api/agent/visualize")
+@app.get("/api/agent/visualize", dependencies=_GATED)
 async def api_agent_visualize(agent_type: str = "react") -> dict[str, Any]:
     """Draw a listed agent id from its preview FSM through ``_fsm_viz_or_400`` (404 otherwise, id never echoed)."""
     try:

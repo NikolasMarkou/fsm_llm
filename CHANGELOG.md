@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - **BREAKING:** A file never replaces an executable id served from memory. Old form: a file in an executables directory (`--executables DIR`, `<library>/executables`, `ExecutableRegistry.from_paths`) that declared a built-in's id and a greater version, such as `react` with version `999` or `1.0`, was served instead of the built-in with no warning, and one with a lower version was served by `get(id, version)`. New form: the file is refused whatever its version, listed in `ReloadReport.collisions` and printed as one warning by the directory loader, and the registered entry is served. The rule covers every id a memory entry holds, so a host that registers `x` in code (`register`, `add_document`) can no longer upgrade it with a directory file `x` of a greater version: register the new version in code, or give the file another id.
+- **BREAKING:** The monitor routes `GET /api/agent/types`, `GET /api/capabilities` and `GET /api/agent/visualize` take the API key. Old form: on a server with a key configured (`--api-key`, `FSM_LLM_MONITOR_API_KEY`, `configure(api_key=)`) they answered without it, and returned `--library` and `--executables` agent ids, their tool names, the text of their drawn definitions and the `--roles` connection names. New form: they answer 401 without the key; send it as `X-API-Key` or `Authorization: Bearer <key>` (the dashboard already does). A server with no key is unchanged.
 
 ## [0.16.0] - 2026-12-17
 

@@ -85,8 +85,9 @@ Also `python -m fsm_llm.monitor`. `--event-log`, `--library`, `--okf`, `--skills
 | Group | Paths | Key needed when configured |
 | --- | --- | --- |
 | Page and health | `GET /`, `GET /health`, `GET /api/auth`, `/static/...`, `/openapi.json` | no |
-| Reads without run data | `GET /api/metrics`, `GET /api/config`, `GET /api/dashboard/config`, `GET /api/info`, `GET /api/capabilities`, `GET /api/agent/types` | no |
-| Visualize and presets | `POST /api/fsm/load`, `POST /api/fsm/visualize`, `GET /api/fsm/visualize/preset/{preset_id:path}`, `GET /api/presets`, `GET /api/preset/fsm/{preset_id:path}`, `GET /api/agent/visualize` | no |
+| Reads without run data | `GET /api/metrics`, `GET /api/config`, `GET /api/dashboard/config`, `GET /api/info` | no |
+| Agent catalog | `GET /api/capabilities`, `GET /api/agent/types`, `GET /api/agent/visualize` (library and executables ids, tool names, document text, role connection names) | yes |
+| Visualize and presets | `POST /api/fsm/load`, `POST /api/fsm/visualize`, `GET /api/fsm/visualize/preset/{preset_id:path}`, `GET /api/presets`, `GET /api/preset/fsm/{preset_id:path}` | no |
 | Observation | `/api/conversations`, `/api/activity`, `/api/events`, `/api/logs`, `/api/instances...`, `GET /api/eventlog`, `GET /api/eventlog/{id}`, `GET /api/runs` | yes |
 | Settings writes | `POST /api/config`, `POST`/`DELETE /api/dashboard/config` | yes |
 | FSM and library | `/api/fsm/launch`, `/api/fsm/{id}/start`, `/api/fsm/{id}/converse`, `/api/fsm/{id}/end`, `/api/fsm/{id}/conversations`, `/api/library...`, `/api/fsm/validate` | yes |

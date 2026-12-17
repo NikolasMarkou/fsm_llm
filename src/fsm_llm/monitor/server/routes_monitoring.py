@@ -224,7 +224,7 @@ async def api_info() -> dict[str, str]:
 # --- REST API: Capabilities ---
 
 
-@app.get("/api/capabilities")
+@app.get("/api/capabilities", dependencies=_GATED)
 async def api_capabilities() -> dict[str, Any]:
     """Return which extensions are installed and the launchable agent types."""
     mgr = get_manager()

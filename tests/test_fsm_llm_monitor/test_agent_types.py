@@ -2,7 +2,8 @@
 
 One rule (``_launchable``) picks the launchable rows (the ids of ``LAUNCHABLE``, user files included), the
 registry loads once, lazily, off the event loop, under a leaf lock never held with the manager lock,
-``GET /api/agent/types`` is open (launch stays gated) and ``fsm-llm-monitor --executables DIR`` loads
+``GET /api/agent/types``, ``GET /api/capabilities`` and ``GET /api/agent/visualize`` take the API key,
+and ``fsm-llm-monitor --executables DIR`` loads
 a directory with the one-warning-per-file rule. Doubles only: no model, no network.
 """
 
@@ -421,17 +422,40 @@ class TestAPreviewThatRaisesLeavesATrace:
 
 
 class TestTheRoutes:
-    def test_the_types_route_answers_the_rows_and_is_open_while_launch_is_gated(self):
+    _KEYED_READS = (
+        "/api/agent/types",
+        "/api/capabilities",
+        "/api/agent/visualize?agent_type=react",
+    )
+
+    def test_the_types_capabilities_and_draw_routes_take_the_key(self):
         configure(manager=_manager(), api_key="secret")
         client = TestClient(app)
-        resp = client.get("/api/agent/types")
-        assert resp.status_code == 200
-        body = resp.json()
+        for path in self._KEYED_READS:
+            assert client.get(path).status_code == 401, path
+            wrong = client.get(path, headers={"X-API-Key": "wrong"})
+            assert wrong.status_code == 401, path
+            for headers in (
+                {"X-API-Key": "secret"},
+                {"Authorization": "Bearer secret"},
+            ):
+                assert client.get(path, headers=headers).status_code == 200, path
+        # no existence oracle: an unknown id is 401 without the key, 404 with it
+        unknown = "/api/agent/visualize?agent_type=no_such_agent"
+        assert client.get(unknown).status_code == 401
+        assert client.get(unknown, headers={"X-API-Key": "secret"}).status_code == 404
+        body = client.get("/api/agent/types", headers={"X-API-Key": "secret"}).json()
         assert list(body) == ["agent_types"]
         assert _ids(body["agent_types"], launchable=True) == LAUNCHABLE
         assert all(set(r) == ROW_FIELDS for r in body["agent_types"])
         launch = client.post("/api/agent/launch", json={"task": "t"})
         assert launch.status_code == 401
+
+    def test_a_keyless_server_answers_the_three_routes(self):
+        configure(manager=_manager())
+        client = TestClient(app)
+        for path in self._KEYED_READS:
+            assert client.get(path).status_code == 200, path
 
     def test_capabilities_list_the_sorted_launchable_ids(self):
         configure(manager=_manager())

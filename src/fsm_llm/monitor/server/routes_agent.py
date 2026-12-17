@@ -34,9 +34,9 @@ async def api_agent_launch(req: LaunchAgentRequest) -> dict[str, Any]:
         _raise_http(e, "launch agent")
 
 
-@app.get("/api/agent/types")
+@app.get("/api/agent/types", dependencies=_GATED)
 async def api_agent_types() -> dict[str, Any]:
-    """The registry rows with their launch and draw flags (open like capabilities; launch is gated)."""
+    """The registry rows with their launch and draw flags (gated: rows name library and executables ids and tools)."""
     mgr = get_manager()
     return {"agent_types": await asyncio.to_thread(mgr.agent_types)}
 
