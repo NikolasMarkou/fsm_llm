@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, cast
 
 from fsm_llm.core.definitions import TransitionEvaluationError
+from fsm_llm.core.expressions.undefined import _UNDEFINED
 from fsm_llm.logging import logger
 
 
@@ -187,7 +188,12 @@ def _op_var(values: list, data: dict[str, Any], _depth: int) -> Any:
         logger.error(f"var operator requires 1 or 2 arguments, got {len(values)}")
     var_name = values[0]
     default = values[1] if len(values) > 1 else None
-    return get_var(data, var_name, default)
+    value = get_var(data, var_name, default)
+    if value is data and isinstance(data, dict):
+        # The `reduce` scope is the one dict holding a raw accumulator: hand out a copy.
+        if any(v is _UNDEFINED for v in data.values()):
+            return {k: None if v is _UNDEFINED else v for k, v in data.items()}
+    return value
 
 
 def _op_missing(values: list, data: dict[str, Any], _depth: int) -> list[str]:

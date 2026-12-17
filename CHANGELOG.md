@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- JsonLogic no longer returns its private undefined value inside a result. `{"var": ""}` (or `{"var": null}`) in a `reduce` body returns the scope, and an accumulator that was undefined (arithmetic that failed) left the evaluator nested in it, directly or through `map`, `filter`, `merge`, `obj`, `if`, `and`, `or` or as `cat` text `<undefined>`; a `set` could store it, and it was not JSON and read differently after a save and restore. The scope is now handed out with `null` for that accumulator, so the whole scope compares equal to an `obj` holding `null`; `{"var": "accumulator"}` stays undefined and its comparisons are unchanged.
+
 ### Security
 
 - **BREAKING:** A file never replaces an executable id served from memory. Old form: a file in an executables directory (`--executables DIR`, `<library>/executables`, `ExecutableRegistry.from_paths`) that declared a built-in's id and a greater version, such as `react` with version `999` or `1.0`, was served instead of the built-in with no warning, and one with a lower version was served by `get(id, version)`. New form: the file is refused whatever its version, listed in `ReloadReport.collisions` and printed as one warning by the directory loader, and the registered entry is served. The rule covers every id a memory entry holds, so a host that registers `x` in code (`register`, `add_document`) can no longer upgrade it with a directory file `x` of a greater version: register the new version in code, or give the file another id.

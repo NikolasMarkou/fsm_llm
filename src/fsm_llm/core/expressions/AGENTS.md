@@ -87,7 +87,7 @@ Bounds (from `fsm_llm.constants`): `MAX_JSONLOGIC_DEPTH = 50`, `MAX_JSONLOGIC_IT
 ## Invariants and constraints
 
 - A `var` miss is `None`, never UNDEFINED.
-- At `_depth == 0`, `evaluate_logic` replaces a result that is itself `_UNDEFINED` with `None`, and `map` replaces an element result that is `_UNDEFINED` with `None`. There is no deep conversion: `_UNDEFINED` nested inside a returned container can leave the evaluator. Example: `{"reduce": [[1, 2], {"if": [{"==": [{"var": "current"}, 1]}, {"+": ["x", 1]}, {"var": ""}]}]}` returns `{"current": 2, "accumulator": <undefined>}`. The docstring of `_Undefined` in `undefined.py` states the stronger rule; the code does not enforce it.
+- At `_depth == 0`, `evaluate_logic` replaces a result that is itself `_UNDEFINED` with `None`, and `map` replaces an element result that is `_UNDEFINED` with `None`. The only container that holds `_UNDEFINED` directly is the `{"current", "accumulator"}` scope of `reduce`, and `_op_var` hands that scope out (`{"var": ""}`) as a copy with `None` in its place, so no returned value contains `_UNDEFINED` at any depth. Bare `{"var": "accumulator"}` stays UNDEFINED; do not put `None` into the scope when it is built.
 - An UNDEFINED operand gives False for `==` `!=` `===` `!==` `<` `<=` `>` `>=` `in` `contains`, UNDEFINED for `+` `-` `*` `/` `%` `min` `max`, and is replaced by `None` for other eager operators.
 - A `None` operand gives False for `<` `<=` `>` `>=` and UNDEFINED for arithmetic. `==`/`!=` are not short-circuited by None: `null == null` is True; `None` against a string is False.
 - A failed arithmetic operator returns UNDEFINED, not False: False would be read as 0 by an enclosing comparison.

@@ -1646,3 +1646,97 @@ class TestThePackageIsTheOneImportSurface:
                 ):
                     offenders.append(f"{path.relative_to(root)}:{node.lineno}")
         assert offenders == []
+
+
+_ESC_UNDEF = {"+": ["x", 1]}  # arithmetic that fails, so UNDEFINED
+_ESC_SCOPE = {"reduce": [[1], {"var": ""}, _ESC_UNDEF]}
+_ESC_VALUE = {"current": 1, "accumulator": None}
+
+
+class TestLambdaScopeNeverHandsOutUndefined:
+    """``{"var": ""}`` in a ``reduce`` body returns the scope dict: an undefined
+    accumulator is ``None`` there, so no result holds the sentinel at any depth."""
+
+    @pytest.mark.parametrize(
+        ("logic", "expected"),
+        [
+            pytest.param(
+                {
+                    "reduce": [
+                        [1, 2],
+                        {
+                            "if": [
+                                {"==": [{"var": "current"}, 1]},
+                                _ESC_UNDEF,
+                                {"var": ""},
+                            ]
+                        },
+                    ]
+                },
+                {"current": 2, "accumulator": None},
+                id="undefined-body-result",
+            ),
+            pytest.param(_ESC_SCOPE, _ESC_VALUE, id="undefined-initial"),
+            pytest.param(
+                {"reduce": [[1], {"var": None}, _ESC_UNDEF]},
+                _ESC_VALUE,
+                id="var-null",
+            ),
+            pytest.param({"map": [[1], _ESC_SCOPE]}, [_ESC_VALUE], id="map"),
+            pytest.param(
+                {"filter": [{"map": [[1], _ESC_SCOPE]}, True]},
+                [_ESC_VALUE],
+                id="filter",
+            ),
+            pytest.param({"merge": [_ESC_SCOPE]}, [_ESC_VALUE], id="merge-dict"),
+            pytest.param(
+                {"merge": [{"map": [[1], _ESC_SCOPE]}]}, [_ESC_VALUE], id="merge-map"
+            ),
+            pytest.param({"obj": ["k", _ESC_SCOPE]}, {"k": _ESC_VALUE}, id="obj"),
+            pytest.param({"if": [True, _ESC_SCOPE, 0]}, _ESC_VALUE, id="if"),
+            pytest.param({"and": [_ESC_SCOPE]}, _ESC_VALUE, id="and"),
+            pytest.param({"or": [_ESC_SCOPE]}, _ESC_VALUE, id="or"),
+            pytest.param(
+                {"reduce": [{"merge": [_ESC_SCOPE]}, {"var": ""}, 0]},
+                {"current": _ESC_VALUE, "accumulator": 0},
+                id="nested-reduce-current",
+            ),
+            pytest.param(
+                {"reduce": [[1, 2], {"var": ""}, _ESC_UNDEF]},
+                {"current": 2, "accumulator": _ESC_VALUE},
+                id="nested-reduce-accumulator",
+            ),
+            pytest.param({"cat": [_ESC_SCOPE]}, str(_ESC_VALUE), id="cat-text"),
+        ],
+    )
+    def test_no_sentinel_at_any_depth(self, logic, expected):
+        import json
+
+        result = evaluate_logic(logic, {})
+        assert result == expected
+        assert "<undefined>" not in json.dumps(result)
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"==": [{"var": "accumulator"}, None]},
+            {"!=": [{"var": "accumulator"}, 0]},
+            {"in": [{"var": "accumulator"}, [None]]},
+        ],
+        ids=["equals-null", "not-equals-zero", "in-null"],
+    )
+    def test_a_bare_undefined_accumulator_stays_unsatisfiable(self, body):
+        assert evaluate_logic({"reduce": [[1], body, _ESC_UNDEF]}, {}) is False
+
+    def test_reading_the_scope_leaves_the_accumulator_undefined(self):
+        """The handed-out dict is a copy: the scope itself is not rewritten."""
+        body = {"and": [{"var": ""}, {"==": [{"var": "accumulator"}, None]}]}
+        assert evaluate_logic({"reduce": [[1], body, _ESC_UNDEF]}, {}) is False
+
+    def test_the_whole_scope_compares_like_an_obj_holding_null(self):
+        body = {"==": [{"var": ""}, {"obj": ["current", 1, "accumulator", None]}]}
+        assert evaluate_logic({"reduce": [[1], body, _ESC_UNDEF]}, {}) is True
+
+    def test_missing_of_an_undefined_accumulator_is_unchanged(self):
+        body = {"missing": ["accumulator"]}
+        assert evaluate_logic({"reduce": [[1], body, _ESC_UNDEF]}, {}) == []
