@@ -11,7 +11,7 @@ Interface contract:
 - ``Workflow(name, description="")``. Every method below adds one state and returns the
   workflow; an id is an ASCII identifier, unique in the flow, and ``END`` or ``FAILED`` name
   the two terminal states. A step with no ``next`` goes to the step declared after it, the
-  last one to ``END``. ``build`` raises ``WorkflowDefinitionError`` for a bad id, an unknown
+  last one to ``END``. A method that raises adds nothing. ``build`` raises ``WorkflowDefinitionError`` for a bad id, an unknown
   target, anything the FSM loader refuses and a state of the builder's own (``<id>_merged``
   of a ``parallel``, ``<id>_retry`` of a step with ``retries``, ``wave_<ids>`` of a wave)
   that a step of that name would replace; it runs nothing. A function is registered as the
@@ -185,9 +185,11 @@ class Workflow:
         requires_approval: bool = False,
         after: Sequence[str] = (),
     ) -> Workflow:
-        self._function(id, fn, takes, timeout_seconds, requires_approval)
+        staged = ToolRegistry()
+        self._function(staged, id, fn, takes, timeout_seconds, requires_approval)
         return self._add(
             id,
+            staged,
             kind="call",
             call={"target": _tool_name(id), "inputs": list(takes)},
             returns={key: f"value.{key}" for key in gives},
@@ -235,10 +237,12 @@ class Workflow:
         after: Sequence[str] = (),
     ) -> Workflow:
         """*parts*: ``(id, fn, takes, gives)`` or the same with a fifth ``timeout_seconds``."""
+        staged = ToolRegistry()
         for part, fn, takes, _, *limit in parts:
-            self._function(part, fn, takes, limit[0] if limit else None, False)
+            self._function(staged, part, fn, takes, limit[0] if limit else None, False)
         return self._add(
             id,
+            staged,
             kind="parallel",
             parts=[
                 (_tool_name(part), list(takes), {k: f"value.{k}" for k in gives})
@@ -317,17 +321,29 @@ class Workflow:
         """A state written by hand. With no ``transitions`` it goes to the next step."""
         return self._add(id, kind="raw", spec=dict(spec), after=after)
 
-    def _add(self, id: str, **step: Any) -> Workflow:
+    def _add(
+        self, id: str, staged: ToolRegistry | None = None, /, **step: Any
+    ) -> Workflow:
         if not (isinstance(id, str) and id.isascii() and id.isidentifier()):
             raise WorkflowDefinitionError(f"a step id is an identifier, got {id!r}")
         if id in self._steps or id in (END, FAILED):
             raise WorkflowDefinitionError(f"step id {id!r} is already taken")
         step["after"] = list(step.get("after") or ())
+        tools = staged.list_tools() if staged else []
+        for tool in tools:
+            if tool.name in self._tools:
+                raise WorkflowDefinitionError(
+                    f"tool name {tool.name!r} is already taken"
+                )
+        # nothing below can raise: the call adds its tools and its step, or neither
+        for tool in tools:
+            self._tools.register(tool)
         self._steps[id] = step
         return self
 
     def _function(
         self,
+        staged: ToolRegistry,
         name: str,
         fn: Callable[..., Any],
         takes: Sequence[str],
@@ -336,7 +352,9 @@ class Workflow:
     ) -> None:
         if not callable(fn):
             raise WorkflowDefinitionError(f"step {name!r} needs a function")
-        self._tools.register_function(
+        if _tool_name(name) in staged:
+            raise WorkflowDefinitionError(f"part id {name!r} is already taken")
+        staged.register_function(
             fn,
             name=_tool_name(name),
             description=f"Step {name} of workflow {self.name}",

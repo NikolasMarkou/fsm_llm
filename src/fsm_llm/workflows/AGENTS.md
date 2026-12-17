@@ -13,7 +13,7 @@ Out: state evaluation, the `call`, `parallel` and `wait` state kinds, notices, t
 ```mermaid
 flowchart TD
     M["Workflow methods: step, call, parallel, branch, switch, assign, wait, state"] -->|_add| S["_steps: id to step dict"]
-    M -->|"_function: step, parallel parts"| T["ToolRegistry: step_<id>"]
+    M -->|"_function stages, _add registers: step, parallel parts"| T["ToolRegistry: step_<id>"]
     S --> O["_ordered: declaration order, or waves from after="]
     O --> W["_states per step (+ _merge, _retry)"]
     W --> V["build: add end/failed, FSMDefinition.model_validate"]
@@ -116,8 +116,8 @@ run(context: Mapping | None = None, *, max_steps: int = 1000,
 
 ## Failure modes
 
-- `WorkflowDefinitionError`: see `build` and `api` above; also a non-identifier step id, a reused id of a step that registers no function, and a non-callable `fn`.
-- `NameCollisionError` (not `WorkflowDefinitionError`): a second `step` or parallel part with an id whose `step_<id>` tool is already registered, because `_function` registers before `_add` checks the id. Also a host tool in `api(tools=)` that takes a `step_<id>` name.
+- `WorkflowDefinitionError`: see `build` and `api` above; also a non-identifier step id, a reused step id, a `step` or parallel part whose `step_<id>` tool is already registered (an earlier step or part, or a repeated part id), and a non-callable `fn`. A `step` or `parallel` call that raises adds no step and no tool: its tools are staged and `_add` registers them last.
+- `NameCollisionError` (not `WorkflowDefinitionError`): a host tool in `api(tools=)` that takes a `step_<id>` name.
 - A step function that raises, times out or returns without a declared key fails the call and takes the retry or `on_error` edge.
 - A flow that stands still on a gate (no edge passes) returns `aborted/needs_user_input`.
 - A flow that asks a model with none configured raises the usual `ModelNotConfiguredError` from `API`.

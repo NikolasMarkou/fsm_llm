@@ -102,4 +102,4 @@ The builder methods:
 - `after=` orders steps by dependency. Steps that are ready together run as one parallel state, and such a step cannot use `next`, `when`, `on_error`, `retries` or `requires_approval`.
 - `outputs` is the final context without internal keys and secret-looking entries. It includes the builder's bookkeeping keys, such as `check_result` and `ship_tries`.
 - A flow with no state that asks a model runs with no model configured. One that does needs `model=`, `LLM_MODEL` or an `llm_interface=`.
-- Declaring two function steps with the same id raises `NameCollisionError` (from the tool registry) as the second is added, not `WorkflowDefinitionError`.
+- A `step` or `parallel` call that raises adds nothing to the flow. Declaring two function steps with the same id, or two parallel parts with the same id, raises `WorkflowDefinitionError` as the second is added.

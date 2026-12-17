@@ -764,3 +764,124 @@ def test_a_flow_that_stands_still_on_a_gate_is_not_ok() -> None:
     assert not stalled.success
     assert stalled.outputs["ready"] is False
     assert flow.run({"ready": True}).status is Status.OK
+
+
+# -- a refused step or parallel call adds nothing ----------------------------------------
+
+
+def _fn() -> dict[str, Any]:
+    return {"x": 1}
+
+
+def _part(id: Any, fn: Any = _fn, takes: Any = (), gives: Any = ("x",)) -> Any:
+    return (id, fn, takes, gives)
+
+
+def test_a_refused_step_or_parallel_call_leaves_the_flow_unchanged(
+    subtests: pytest.Subtests,
+) -> None:
+    bad = WorkflowDefinitionError
+    cases: list[tuple[str, type[Exception], Any]] = [
+        ("duplicate step id", bad, lambda f: f.step("a", _fn)),
+        ("step on an earlier part id", bad, lambda f: f.step("z", _fn)),
+        ("part on an earlier step id", bad, lambda f: f.parallel("q", [_part("a")])),
+        ("repeated parallel", bad, lambda f: f.parallel("q", [_part("z")])),
+        ("same parallel again", bad, lambda f: f.parallel("p", [_part("z")])),
+        (
+            "duplicate part ids",
+            bad,
+            lambda f: f.parallel("q", [_part("m"), _part("m")]),
+        ),
+        ("step on an assign id", bad, lambda f: f.step("set_it", _fn)),
+        ("step end", bad, lambda f: f.step(END, _fn)),
+        ("step failed", bad, lambda f: f.step(FAILED, _fn)),
+        ("step a-b", bad, lambda f: f.step("a-b", _fn)),
+        ("step 5", bad, lambda f: f.step(5, _fn)),
+        ("after=5", TypeError, lambda f: f.step("n", _fn, after=5)),
+        ("when=5", TypeError, lambda f: f.step("n", _fn, when=5)),
+        ("gives=5", TypeError, lambda f: f.step("n", _fn, gives=5)),
+        ("takes=5", TypeError, lambda f: f.step("n", _fn, takes=5)),
+        ("parallel taken id", bad, lambda f: f.parallel("a", [_part("m")])),
+        ("parallel bad id", bad, lambda f: f.parallel("p q", [_part("m")])),
+        (
+            "parallel after=5",
+            TypeError,
+            lambda f: f.parallel("q", [_part("m")], after=5),
+        ),
+        (
+            "second part not callable",
+            bad,
+            lambda f: f.parallel("q", [_part("m"), _part("o", "no")]),
+        ),
+        (
+            "second part wrong arity",
+            ValueError,
+            lambda f: f.parallel("q", [_part("m"), ("o", _fn)]),
+        ),
+        (
+            "second part bad id",
+            ValueError,
+            lambda f: f.parallel("q", [_part("m"), _part("o o")]),
+        ),
+        (
+            "second part takes=5",
+            TypeError,
+            lambda f: f.parallel("q", [_part("m"), _part("o", takes=5)]),
+        ),
+        (
+            "second part gives=5",
+            TypeError,
+            lambda f: f.parallel("q", [_part("m"), _part("o", gives=5)]),
+        ),
+    ]
+    for case, error, refused in cases:
+        with subtests.test(case):
+            flow = (
+                Workflow("atomic")
+                .step("a", _fn)
+                .parallel("p", [_part("z")])
+                .assign("set_it", {"k": 1})
+            )
+            _, tools = flow.build()
+            steps, names = dict(flow._steps), tools.tool_names
+            with pytest.raises(error):
+                refused(flow)
+            assert flow._steps == steps
+            assert tools.tool_names == names
+
+
+def test_a_parallel_refused_for_its_id_can_be_declared_again() -> None:
+    flow = Workflow("again")
+    with pytest.raises(WorkflowDefinitionError, match="identifier"):
+        flow.parallel("p q", [_part("z")])
+
+    assert flow.parallel("pq", [_part("z")]).run().outputs["x"] == 1
+
+
+def test_the_function_of_a_refused_step_never_runs() -> None:
+    ran: list[int] = []
+
+    def rejected() -> dict[str, Any]:
+        ran.append(1)
+        return {"x": 1}
+
+    flow = Workflow("r").step("first", _fn).assign("a", {"k": 1})
+    with pytest.raises(WorkflowDefinitionError, match="already taken"):
+        flow.step("a", rejected)
+    result = flow.call("c", "step_a").run()
+
+    assert ran == []
+    assert result.status is Status.FAILED
+
+
+def test_the_part_ids_accepted_before_are_still_accepted() -> None:
+    flow = (
+        Workflow("parts")
+        .assign("seen", {"k": 1})
+        .parallel(
+            "own", [_part("own"), _part(END), _part("a-b"), _part("seen")], next=END
+        )
+    )
+    assert sorted(flow.build()[1].tool_names) == sorted(
+        f"step_{id}" for id in ("own", END, "a-b", "seen")
+    )
