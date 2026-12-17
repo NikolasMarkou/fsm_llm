@@ -11,12 +11,13 @@ from __future__ import annotations
 import errno
 import hashlib
 import os
+import re
 import stat
 import sys
 import tempfile
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from pathlib import Path
 from typing import IO, Any, BinaryIO
@@ -274,6 +275,70 @@ def _read_stored(
     return data
 
 
+def _read_for_editor(
+    target: Path,
+    cap: int,
+    refuse: _Refuse,
+    *,
+    view_only: str | None,
+    nul_is_text: bool,
+) -> dict[str, Any]:
+    """``{"text", "digest", "editable", "reason"}`` of *target*; the reason is the first
+    of: *view_only*, read-only, not UTF-8, a NUL unless *nul_is_text*."""
+    data = _read_stored(target, cap, refuse)
+    reason = view_only or _write_blocked(target)
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        text, reason = data.decode("utf-8", "replace"), reason or "not UTF-8 text"
+    if not nul_is_text and b"\0" in data:
+        reason = reason or "binary (holds a NUL byte)"
+    return {
+        "text": text,
+        "digest": _digest(data),
+        "editable": reason is None,
+        "reason": reason,
+    }
+
+
+def _check_text(
+    text: str,
+    cap: int,
+    add: Callable[[str, str, str], None],
+    content: Callable[[], None],
+    *,
+    surrogate: re.Pattern[str],
+    strip: Callable[..., str],
+) -> None:
+    """The byte cap (over it nothing more runs), a lone surrogate, the caller's own
+    *content* checks, then control characters; ``add(severity, code, message)``."""
+    size = len(text.encode("utf-8", "surrogatepass"))
+    if size > cap:
+        add("error", "file-too-large", f"the text is {size} bytes, over {cap}")
+        return
+    if surrogate.search(text):
+        add("error", "not-utf8", "the text holds a lone surrogate, which is not UTF-8")
+    content()
+    plain = text.removeprefix("\ufeff").replace("\r\n", "\n")
+    if strip(plain, multiline=True) != plain:
+        add(
+            "info",
+            "control-chars",
+            "the text holds control or format characters (kept as written)",
+        )
+
+
+def _checked_bytes(
+    text: str, issues: Sequence[Any], codes: Mapping[str, str], refuse: _Refuse
+) -> bytes:
+    """The bytes of *text*, or the refusal of the first error of its *issues*."""
+    errors = [issue for issue in issues if issue.severity == "error"]
+    if errors:
+        code = codes.get(errors[0].code, "invalid")
+        raise refuse(code, issues=[issue.model_dump() for issue in errors])
+    return text.encode("utf-8")
+
+
 def _write_blocked(target: Path) -> str | None:
     """Why the stored file *target* cannot be replaced in place, or ``None``: the
     rename needs the folder's write bit, and the file's own must count too."""
@@ -361,6 +426,35 @@ def _write_in_folders(
     except OSError as exc:
         _remove_folders(made)
         raise refuse("io") from exc
+
+
+def _save_stored(
+    base: Path,
+    target: Path,
+    data: bytes,
+    expected_digest: str | None,
+    refuse: _Refuse,
+    *,
+    read: Callable[[Path], bytes],
+    lookalike: Callable[[], None],
+    write: Callable[[bool, int], None],
+    create_mode: int,
+    nul_is_text: bool,
+) -> str:
+    """Create (``expected_digest=None``: ``exists`` when taken or *lookalike* refuses) or
+    replace *target* through ``write(exclusive, mode)``; return the digest of *data*."""
+    create = expected_digest is None
+    if create:
+        if os.path.lexists(target):
+            raise refuse("exists")
+        lookalike()
+        mode = create_mode
+    else:
+        mode = _replaceable_mode(
+            target, read(target), expected_digest, refuse, nul_is_text=nul_is_text
+        )
+    _write_in_folders(base, target, lambda: write(create, mode), refuse)
+    return _digest(data)
 
 
 def _delete_stored(

@@ -304,21 +304,13 @@ def read_skill_file(
     directory, reason = _readable_dir(root, folder)
     parts = _parts(path)
     _refuse_no_skill(directory, parts)
-    target = _target(directory, parts)
-    data = fileio._read_stored(target, _MAX_BYTES, _refuse)
-    reason = reason or fileio._write_blocked(target)
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        text, reason = data.decode("utf-8", "replace"), reason or "not UTF-8 text"
-    if parts != (_SKILL_MD,) and b"\0" in data:
-        reason = reason or "binary (holds a NUL byte)"
-    return {
-        "text": text,
-        "digest": fileio._digest(data),
-        "editable": reason is None,
-        "reason": reason,
-    }
+    return fileio._read_for_editor(
+        _target(directory, parts),
+        _MAX_BYTES,
+        _refuse,
+        view_only=reason,
+        nul_is_text=parts == (_SKILL_MD,),
+    )
 
 
 def check_skill_file(
@@ -350,48 +342,42 @@ def check_skill_file(
         else None
     )
 
-    def error(code: str, message: str) -> None:
+    def add(severity: Any, code: str, message: str) -> None:
         issues.append(
-            SkillIssue(severity="error", code=code, message=message, path=where)
+            SkillIssue(severity=severity, code=code, message=message, path=where)
         )
 
     if not isinstance(text, str):
-        error("not-text", "the text is not a string")
+        add("error", "not-text", "the text is not a string")
         return issues
     if not _is_skill_name(folder):
-        error("folder-unsafe", "the folder name is not a skill name")
+        add("error", "folder-unsafe", "the folder name is not a skill name")
     try:
         parts: tuple[str, ...] | None = _parts(path)
     except SkillError as refused:
         parts = None
         reserved = refused.details["code"] == "reserved"
-        error("path-reserved" if reserved else "path-unsafe", str(refused))
-    size = len(text.encode("utf-8", "surrogatepass"))
-    if size > _MAX_BYTES:
-        error("file-too-large", f"the text is {size} bytes, over {_MAX_BYTES}")
-        return issues
-    if SURROGATE_RE.search(text):
-        error("not-utf8", "the text holds a lone surrogate, which is not UTF-8")
-    if parts == (_SKILL_MD,):
-        name = folder if isinstance(folder, str) else "skill"
-        for issue in parse_skill_text(text, name)[1]:
-            if issue.code in ("name-missing", "name-dir-mismatch"):
-                issue = issue.model_copy(update={"severity": "error"})
-            issues.append(issue)
-        if root is not None and _is_skill_name(folder) and _claimed(root, folder):
-            issues.append(_claim_issue(folder))
-    elif "\0" in text:
-        error("not-text", "the file holds a NUL byte; the skill reader refuses it")
-    plain = text.removeprefix("\ufeff").replace("\r\n", "\n")
-    if strip_unsafe_text(plain, multiline=True) != plain:
-        issues.append(
-            SkillIssue(
-                severity="info",
-                code="control-chars",
-                message="the text holds control or format characters (kept as written)",
-                path=where,
+        add("error", "path-reserved" if reserved else "path-unsafe", str(refused))
+
+    def content() -> None:
+        if parts == (_SKILL_MD,):
+            name = folder if isinstance(folder, str) else "skill"
+            for issue in parse_skill_text(text, name)[1]:
+                if issue.code in ("name-missing", "name-dir-mismatch"):
+                    issue = issue.model_copy(update={"severity": "error"})
+                issues.append(issue)
+            if root is not None and _is_skill_name(folder) and _claimed(root, folder):
+                issues.append(_claim_issue(folder))
+        elif "\0" in text:
+            add(
+                "error",
+                "not-text",
+                "the file holds a NUL byte; the skill reader refuses it",
             )
-        )
+
+    fileio._check_text(
+        text, _MAX_BYTES, add, content, surrogate=SURROGATE_RE, strip=strip_unsafe_text
+    )
     return issues
 
 
@@ -419,16 +405,6 @@ _ISSUE_CODES = {
     "not-utf8": "not_text",
     "not-text": "not_text",
 }
-
-
-def _checked_bytes(folder: str, path: str, text: str) -> bytes:
-    """The bytes to write, or the refusal of the first error of the check."""
-    found = check_skill_file(folder, path, text)
-    errors = [issue for issue in found if issue.severity == "error"]
-    if errors:
-        code = _ISSUE_CODES.get(errors[0].code, "invalid")
-        raise _refuse(code, issues=[issue.model_dump() for issue in errors])
-    return text.encode("utf-8")
 
 
 def _editable_dir(root: str | os.PathLike[str], folder: str) -> Path:
@@ -486,7 +462,8 @@ def save_skill_file(
     (``max_resources_per_skill``, ``max_skills``) may not list a new file."""
     directory = _editable_dir(root, folder)
     parts = _parts(path)
-    data = _checked_bytes(folder, path, text)
+    issues = check_skill_file(folder, path, text)
+    data = fileio._checked_bytes(text, issues, _ISSUE_CODES, _refuse)
     with _LOCK:
         _refuse_no_skill(directory, parts)
         target = _target(
@@ -497,28 +474,20 @@ def save_skill_file(
         if parts == (_SKILL_MD,) and _claimed_earlier(directory.parent, folder):
             issue = _claim_issue(folder)
             raise _refuse("invalid", issue.message, issues=[issue.model_dump()])
-        if expected_digest is None:
-            if os.path.lexists(target):
-                raise _refuse("exists")
-            _refuse_lookalike(directory, parts)
-            mode = _CREATE_MODE
-        else:
-            stored = _read_stored_for_change(target)
-            mode = fileio._replaceable_mode(
-                target,
-                stored,
-                expected_digest,
-                _refuse,
-                nul_is_text=parts == (_SKILL_MD,),
-            )
-        create = expected_digest is None
-        fileio._write_in_folders(
+        return fileio._save_stored(
             directory,
             target,
-            lambda: _atomic_write(target, data, exclusive=create, mode=mode),
+            data,
+            expected_digest,
             _refuse,
+            read=_read_stored_for_change,
+            lookalike=lambda: _refuse_lookalike(directory, parts),
+            write=lambda exclusive, mode: _atomic_write(
+                target, data, exclusive=exclusive, mode=mode
+            ),
+            create_mode=_CREATE_MODE,
+            nul_is_text=parts == (_SKILL_MD,),
         )
-    return fileio._digest(data)
 
 
 def delete_skill_file(

@@ -224,19 +224,14 @@ def read_concept_file(
     ``unsafe_path`` (a link, a FIFO, a device, a directory), ``not_found``,
     ``too_large`` (over ``OKF_MAX_FILE_BYTES``), ``io``."""
     target = _target(_bundle_dir(bundle), concept_id, allow_reserved=True)
-    data = fileio._read_stored(target, OKF_MAX_FILE_BYTES, _refuse)
     reserved = _is_reserved(concept_id.split("/")[-1])
-    reason = "reserved" if reserved else fileio._write_blocked(target)
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        text, reason = data.decode("utf-8", "replace"), reason or "not UTF-8 text"
-    return {
-        "text": text,
-        "digest": fileio._digest(data),
-        "editable": reason is None,
-        "reason": reason,
-    }
+    return fileio._read_for_editor(
+        target,
+        OKF_MAX_FILE_BYTES,
+        _refuse,
+        view_only="reserved" if reserved else None,
+        nul_is_text=True,
+    )
 
 
 def check_concept_text(concept_id: str, text: str) -> list[OKFIssue]:
@@ -253,33 +248,24 @@ def check_concept_text(concept_id: str, text: str) -> list[OKFIssue]:
     issues: list[OKFIssue] = []
     cid = concept_id if isinstance(concept_id, str) else None
 
-    def error(code: str, message: str) -> None:
-        issues.append(OKFIssue(severity="error", code=code, message=message, id=cid))
+    def add(severity: Any, code: str, message: str) -> None:
+        issues.append(OKFIssue(severity=severity, code=code, message=message, id=cid))
 
     if not isinstance(text, str):
-        error("not-text", "the text is not a string")
+        add("error", "not-text", "the text is not a string")
         return issues
     refusal = _id_refusal(concept_id, allow_reserved=False)
     if refusal is not None:
         reserved = refusal.details["code"] == "reserved"
-        error("id-reserved" if reserved else "id-unsafe", str(refusal))
-    size = len(text.encode("utf-8", "surrogatepass"))
-    if size > OKF_MAX_FILE_BYTES:
-        error("file-too-large", f"the text is {size} bytes, over {OKF_MAX_FILE_BYTES}")
-        return issues
-    if _fm.SURROGATE_RE.search(text):
-        error("not-utf8", "the text holds a lone surrogate, which is not UTF-8")
-    issues.extend(parse_concept_text(cid or "concept", text)[1])
-    plain = text.removeprefix("\ufeff").replace("\r\n", "\n")
-    if strip_unsafe_text(plain, multiline=True) != plain:
-        issues.append(
-            OKFIssue(
-                severity="info",
-                code="control-chars",
-                message="the text holds control or format characters (kept as written)",
-                id=cid,
-            )
-        )
+        add("error", "id-reserved" if reserved else "id-unsafe", str(refusal))
+    fileio._check_text(
+        text,
+        OKF_MAX_FILE_BYTES,
+        add,
+        lambda: issues.extend(parse_concept_text(cid or "concept", text)[1]),
+        surrogate=_fm.SURROGATE_RE,
+        strip=strip_unsafe_text,
+    )
     return issues
 
 
@@ -290,15 +276,6 @@ _ISSUE_CODES = {
     "not-utf8": "not_text",
     "not-text": "not_text",
 }
-
-
-def _checked_bytes(concept_id: str, text: str) -> bytes:
-    """The bytes to write, or the refusal of the first error of the check."""
-    errors = [i for i in check_concept_text(concept_id, text) if i.severity == "error"]
-    if errors:
-        code = _ISSUE_CODES.get(errors[0].code, "invalid")
-        raise _refuse(code, issues=[i.model_dump() for i in errors])
-    return text.encode("utf-8")
 
 
 def _refuse_lookalike(base: Path, concept_id: str) -> None:
@@ -337,7 +314,8 @@ def save_concept_file(
     base = _bundle_dir(bundle)
     if (refusal := _id_refusal(concept_id, allow_reserved=False)) is not None:
         raise refusal
-    data = _checked_bytes(concept_id, text)
+    issues = check_concept_text(concept_id, text)
+    data = fileio._checked_bytes(text, issues, _ISSUE_CODES, _refuse)
     with _LOCK:
         target = _target(
             base,
@@ -345,24 +323,20 @@ def save_concept_file(
             allow_reserved=False,
             other_spelling="exists" if expected_digest is None else "not_found",
         )
-        if expected_digest is None:
-            if os.path.lexists(target):
-                raise _refuse("exists")
-            _refuse_lookalike(base, concept_id)
-            mode = _CREATE_MODE
-        else:
-            stored = _read_stored_for_change(target)
-            mode = fileio._replaceable_mode(
-                target, stored, expected_digest, _refuse, nul_is_text=True
-            )
-        create = expected_digest is None
-        fileio._write_in_folders(
+        return fileio._save_stored(
             base,
             target,
-            lambda: _atomic_write(target, data, exclusive=create, mode=mode),
+            data,
+            expected_digest,
             _refuse,
+            read=_read_stored_for_change,
+            lookalike=lambda: _refuse_lookalike(base, concept_id),
+            write=lambda exclusive, mode: _atomic_write(
+                target, data, exclusive=exclusive, mode=mode
+            ),
+            create_mode=_CREATE_MODE,
+            nul_is_text=True,
         )
-    return fileio._digest(data)
 
 
 def _read_stored_for_change(target: Path) -> bytes:
