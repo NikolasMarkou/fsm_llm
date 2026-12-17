@@ -29,9 +29,9 @@ Drafts and changes:
   ``fix N`` and ``fix all``
 - ``decompile``, ``decompile_read``: a saved FSM, workflow or agent read back as the builder's
   compact spec, editable only when the spec compiles back to the document
-- ``ops``, ``ops_roles``, ``editlane``: how an FSM is edited. The model writes a closed list of
-  operations against the spec, code applies them, and the real assembly and ``check_fsm`` judge
-  the result
+- ``ops``, ``ops_fsm``, ``ops_roles``, ``ops_documents``, ``editlane``: how a draft is edited. The
+  model writes a closed list of operations against the spec (one ``OpDialect`` per kind of list),
+  code applies them, and the real assembly and checker judge the result
 
 Running and keeping:
 

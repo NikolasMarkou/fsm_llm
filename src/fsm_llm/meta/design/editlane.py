@@ -1,6 +1,7 @@
 """``EditLane``: change a saved FSM, workflow or agent by a closed list of operations the model writes.
 
-The lane asks for operations only (``ops.py``, and ``ops_documents.py`` for a workflow or agent),
+The lane asks for operations only (the ``OpDialect`` that ``ops.dialect_for`` picks for the kind and
+the operator's facts, once per edit),
 so the model never rewrites a whole spec and cannot touch what it was not asked to touch. Code
 applies them to the decompiled spec, and the result is judged exactly as a build is: the real
 assembly compiles the spec and ``check_fsm`` (an FSM) or the check of the compiled document (a
@@ -77,10 +78,8 @@ from fsm_llm.llm import LLMInterface
 from fsm_llm.meta.builder.judge import Verdict, judge_reply, repair_text
 from fsm_llm.meta.builders.executables import (
     Target,
-    agent_bases,
     bases_lookup,
     default_registry,
-    workflow_targets,
 )
 from fsm_llm.meta.constants import MetaBuildOutcome, MetaDefaults
 from fsm_llm.meta.definitions import ArtifactType
@@ -88,9 +87,8 @@ from fsm_llm.meta.prompts import repair_turn
 
 from .checks import KINDS, plain
 from .decompile import spec_text
-from .ops import RESPONSE_FORMAT, apply_ops, edit_prompt, parse_reply
-from .ops_documents import response_format as document_response_format
-from .ops_roles import response_format as role_response_format
+from .ops import apply_with, dialect_for, parse_reply, prompt_for
+from .ops_fsm import OpDialect
 from .session_surface import canon
 
 __all__ = ["MAX_ERRORS", "EditLane", "EditOutcome", "EditResult", "finding_key"]
@@ -111,11 +109,6 @@ _REPAIR_ENDING = (
     "whole corrected list of operations, every operation the change needs and not only the "
     "ones the lines name, as one JSON object with note and ops."
 )
-
-
-def _noun(kind: str) -> str:
-    """What an edit message calls the draft of ``kind``."""
-    return "FSM" if kind == "fsm" else kind
 
 
 class EditOutcome(str, Enum):
@@ -247,16 +240,16 @@ def _lines(items: Any) -> tuple[str, ...]:
 
 
 class _Scope(NamedTuple):
-    """What one edit is judged against: the ``kind`` of the draft and, for a workflow or an agent,
-    the executables its steps may run or the patterns it may extend (``targets``) and the
-    envelopes of those patterns (``lookup``)."""
+    """What one edit is made of and judged against: the ``dialect`` of its ops and, for a workflow
+    or an agent, the executables its steps may run or the patterns it may extend (``targets``) and
+    the envelopes of those patterns (``lookup``)."""
 
-    kind: str
+    dialect: OpDialect
     targets: tuple[Target, ...] = ()
     lookup: Callable[[], Callable[[str], Any]] | None = None
 
 
-_FSM_SCOPE = _Scope("fsm")
+_FSM_SCOPE = _Scope(dialect_for("fsm"))
 
 
 def _failed(outcome: str, errors: list[str]) -> Verdict:
@@ -278,7 +271,6 @@ class EditLane:
         roles: RoleFacts | None = None,
     ) -> None:
         self._roles = roles
-        self._format = RESPONSE_FORMAT if roles is None else role_response_format(roles)
         self._on_stage = on_stage
         self._llm = llm
         self._temperature = temperature
@@ -298,7 +290,7 @@ class EditLane:
         """The build judge on ``spec`` as a reply text: assembly, then ``check_fsm`` (an FSM) or
         the check of the compiled document (a workflow or agent)."""
         return judge_reply(
-            ArtifactType(scope.kind),
+            ArtifactType(scope.dialect.kind),
             json.dumps(spec, ensure_ascii=False),
             targets=scope.targets,
             lookup=scope.lookup,
@@ -323,7 +315,7 @@ class EditLane:
             frozenset(
                 finding_key(f) for f in check_fsm(artifact, catalog=roles).findings
             )
-            if scope.kind == "fsm"
+            if scope.dialect.compares_findings
             else frozenset()
         )
         errors = tuple(str(e) for e in verdict.errors)
@@ -365,7 +357,7 @@ class EditLane:
                 0,
                 text,
             )
-        applied = apply_ops(base, ops, self._roles, scope.kind)
+        applied = apply_with(scope.dialect, base, ops)
         if applied.errors:
             verdict = _failed(MetaBuildOutcome.INVALID, list(applied.errors))
             return _Round(_REFUSED, verdict, None, note, 0, text)
@@ -385,7 +377,7 @@ class EditLane:
             verdict = _failed(
                 MetaBuildOutcome.INVALID,
                 [
-                    f"the edited {_noun(scope.kind)} would be {shown} characters; at most "
+                    f"the edited {scope.dialect.noun} would be {shown} characters; at most "
                     f"{MetaDefaults.EDIT_ARTIFACT_CHARS} can be edited again: make it smaller"
                 ],
             )
@@ -425,7 +417,7 @@ class EditLane:
             if _inherits(errors, old.errors):
                 inherited = tuple(errors)
                 kind = MetaBuildOutcome.VALID
-                if repair_open and scope.kind == "fsm":
+                if repair_open and scope.dialect.compares_findings:
                     fresh = self._introduced(compiled, old.keys, self._roles)
                     if fresh is not None:
                         kind = MetaBuildOutcome.REPAIR
@@ -466,9 +458,10 @@ class EditLane:
         """Change ``spec`` as ``change`` asks; see the module contract."""
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
+        dialect = dialect_for(kind, self._roles)
         # a spec that is not a compact spec of ``kind`` raises ValueError here
-        apply_ops(spec, [], self._roles, kind)
-        scope = self._scope(kind, registry, only)
+        dialect.check_spec(spec)
+        scope = self._scope(dialect, registry, only)
         started = self._clock()
 
         def early(why: str) -> EditResult:
@@ -480,17 +473,11 @@ class EditLane:
         shown = spec_text(spec)
         if len(shown) > MetaDefaults.EDIT_ARTIFACT_CHARS:
             return early(
-                f"the {_noun(kind)} is {len(shown)} characters and an edit shows at most "
+                f"the {dialect.noun} is {len(shown)} characters and an edit shows at most "
                 f"{MetaDefaults.EDIT_ARTIFACT_CHARS}"
             )
-        prompt = edit_prompt(
-            shown, change, requirement, self._roles, kind, scope.targets
-        )
-        fmt = (
-            self._format
-            if kind == "fsm"
-            else document_response_format(kind, scope.targets)
-        )
+        prompt = prompt_for(dialect, shown, change, requirement, scope.targets)
+        fmt = dialect.response_format(scope.targets)
         memo: list[_Baseline] = []
 
         def baseline() -> _Baseline:
@@ -562,21 +549,20 @@ class EditLane:
         return self._finish(current, len(history) // 2, started)
 
     def _scope(
-        self, kind: str, registry: ExecutableRegistry | None, only: Iterable[str]
+        self,
+        dialect: OpDialect,
+        registry: ExecutableRegistry | None,
+        only: Iterable[str],
     ) -> _Scope:
-        """What an edit of ``kind`` is judged against: the targets and bases of ``registry`` (the
+        """What an edit in ``dialect`` is judged against: the targets and bases of ``registry`` (the
         built-ins when ``None``); nothing for an FSM."""
-        if kind == "fsm":
-            return _Scope(kind)
+        if not dialect.reads_registry:
+            return _Scope(dialect)
         if registry is None:
             self._builtins = self._builtins or default_registry()
             registry = self._builtins
-        targets = (
-            workflow_targets(registry, only)
-            if kind == "workflow"
-            else agent_bases(registry)
-        )
-        return _Scope(kind, targets, lambda: bases_lookup(registry))
+        targets = dialect.scope_targets(registry, only)
+        return _Scope(dialect, targets, lambda: bases_lookup(registry))
 
     def _finish(self, final: _Round, rounds: int, started: float) -> EditResult:
         """The ``EditResult`` of the round that stands."""

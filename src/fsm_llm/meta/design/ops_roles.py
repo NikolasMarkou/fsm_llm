@@ -5,11 +5,12 @@ operations on the spec's ``roles`` list, and ``add_state`` takes an optional ``r
 ``roles=None`` NONE of this exists: ``OPS``, ``RESPONSE_FORMAT``, the edit prompt and every refusal
 line are byte for byte those of the six-op lane (``test_builder_prompt_bytes.py``). The gate is the
 constructor argument that carries the facts (``DesignSession(roles=)``, ``EditLane(roles=)``),
-never a reply or a request field. No model call, no state. This module imports ``ops``, which
-imports it only lazily, for a roles-mode call.
+never a reply or a request field. No model call, no state.
 
 Interface contract:
 
+- ``RolesDialect(facts)``: the ``ops_fsm.OpDialect`` of an FSM edit under ``facts``, made of the
+  functions below; the six ops themselves are those of ``ops_fsm.FsmDialect``.
 - The operations: ``add_role(name, persona?, instructions?, model?, context_scope?)``,
   ``update_role(name, <same fields>)``, ``remove_role(name)`` (every state that wore it stops
   wearing it) and ``set_state_role(state_id, role)`` (``""`` takes the role off the state).
@@ -29,27 +30,35 @@ Interface contract:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from fsm_llm.core.definitions.limits import ASCII_IDENTIFIER_PATTERN
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.meta.builder.roles import check_role_name, compile_role
-from fsm_llm.meta.builders.executables import DESCRIPTION_CHARS
+from fsm_llm.meta.builders.executables import DESCRIPTION_CHARS, Target
 from fsm_llm.meta.constants import MetaDefaults
 from fsm_llm.meta.exceptions import BuilderError
 from fsm_llm.text import safe_text
 
-from .ops import (
+from .ops_fsm import (
     _ARG_SCHEMAS,
     _ARGS,
     _STRING,
     MAX_TEXT_CHARS,
+    OPS,
+    FsmDialect,
+    _Added,
+    _ArgTable,
+    _fsm_rules,
+    _is_object_list,
     _plain,
     _response_format,
 )
 
 __all__ = [
     "ROLE_ARG_NAMES",
+    "RolesDialect",
     "apply_role_op",
     "arg_schemas",
     "bad_arg",
@@ -225,3 +234,52 @@ def instructions(facts: RoleFacts) -> str:
         "state). add_state also takes an optional role. A role must exist (add_role) before a "
         "state wears it.\n"
     )
+
+
+class RolesDialect(FsmDialect):
+    """The ten ops of an FSM edit under the operator's ``facts``."""
+
+    def __init__(self, facts: RoleFacts) -> None:
+        self._facts = facts
+        self._table = op_args(facts)
+        self._format = response_format(facts)
+
+    @property
+    def args(self) -> _ArgTable:
+        return self._table
+
+    def check_spec(self, spec: Any) -> None:
+        super().check_spec(spec)
+        if not _is_object_list(spec.get("roles", [])):
+            raise ValueError(
+                "spec must be a compact FSM spec with states and transitions"
+            )
+
+    def bad_arg(self, arg: str, value: Any) -> str | None:
+        if arg in ROLE_ARG_NAMES:
+            return bad_arg(arg, value)
+        return super().bad_arg(arg, value)
+
+    def apply(
+        self, work: dict[str, Any], op: dict[str, Any], i: int, added: _Added
+    ) -> str | None:
+        if op["op"] not in OPS:
+            return apply_role_op(work, op, self.label(i, op), self._facts)
+        return super().apply(work, op, i, added)
+
+    def _dress(
+        self,
+        work: dict[str, Any],
+        state: dict[str, Any],
+        op: dict[str, Any],
+        label: str,
+    ) -> str | None:
+        if not op.get("role"):
+            return None
+        return wear_role(work, state, op["role"], label)
+
+    def rules(self, targets: Sequence[Target]) -> str:
+        return _fsm_rules(instructions(self._facts))
+
+    def response_format(self, targets: Sequence[Target]) -> dict[str, Any]:
+        return self._format
