@@ -80,6 +80,7 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from fsm_llm.core.codes import Status
+from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.executable import (
     ENVELOPE_1X_REFUSAL,
     PROBLEM_LINE_CHARS,
@@ -145,6 +146,320 @@ def _role_tool_names(fsm: Mapping[str, Any]) -> set[str]:
     return names
 
 
+class _Verdict:
+    """The lines of one load. A step files a line under its tag as it finds it and ``finish``
+    writes them in tag order, so the order of the steps is not the order of the report."""
+
+    def __init__(self, name: str) -> None:
+        self.result = FSMValidationResult(name)
+        self._notes: dict[str, list[tuple[str, str]]] = {tag: [] for tag in _TAGS}
+
+    def note(self, tag: str, severity: str, text: str) -> None:
+        self._notes[tag].append((severity, capped_line(text, PROBLEM_LINE_CHARS)))
+
+    def finish(
+        self, envelope: ExecutableEnvelope | None
+    ) -> tuple[ExecutableEnvelope | None, FSMValidationResult]:
+        for tag in _TAGS:
+            for severity, text in self._notes[tag]:
+                line = f"[{tag}] {text}"
+                if severity == "info":
+                    self.result.add_info(line)
+                else:
+                    self.result._add(severity, line, code=tag, message=text)  # type: ignore[arg-type]
+        return (envelope if self.result.is_valid else None), self.result
+
+
+def _read_document(
+    verdict: _Verdict, data: object, bases: BaseLookup | None, base_unavailable: bool
+) -> tuple[ExecutableEnvelope | None, ExecutableEnvelope | None]:
+    """V1: ``(the envelope as written, the flat envelope the other steps judge)``.
+
+    A flat envelope of ``None`` ends the load: with the written one for a preset whose base
+    cannot be loaded here, with ``(None, None)`` for a document that was refused.
+    """
+    # DECISION plan-2026-12-12T001207-8c77cf9e/D-015
+    # A 1.x document is refused here, in one line that names the command. Do NOT convert it
+    # here or anywhere a document is run (no second reader of 1.x): the converter rewrites a
+    # file the user asked to have rewritten, behind `fsm-llm-validate --upgrade` only.
+    if is_envelope_1x(data):
+        verdict.note("schema", "error", ENVELOPE_1X_REFUSAL)
+        return None, None
+    try:
+        written = parse_executable(data)
+    except ExecutableDocumentError as error:
+        for line in error.problems:
+            verdict.note("schema", "error", line)
+        return None, None
+    base = written.body.extends
+    if base is None:
+        return written, written
+    try:  # a preset (D-033): every later step sees the flat envelope
+        if bases is None and base_unavailable:
+            verdict.note(
+                "schema",
+                "info",
+                f"the base {base!r} of this preset is not loaded here: "
+                "checked, the envelope (schema, contract, input templates, requires); "
+                "NOT checked, the body, placeholders, names and data flow, which come "
+                "from the base; fsm-llm-run --list --library DIR loads the base and "
+                "judges the whole",
+            )
+            return written, None
+        if bases is None:
+            raise PatternBodyError("a preset needs bases=: its base cannot be found")
+        return written, parse_executable(resolve_extends(written, bases))
+    except (PatternBodyError, ExecutableDocumentError) as error:
+        for line in getattr(error, "problems", None) or (str(error),):
+            verdict.note("schema", "error", line)
+        return None, None
+
+
+def _fill_variables(
+    verdict: _Verdict,
+    envelope: ExecutableEnvelope,
+    pattern: ExecutableEnvelope | None,
+    variables: Mapping[str, str] | None,
+) -> tuple[dict[str, Any] | None, bool]:
+    """V4, the values: ``(the FSM body, filled for a plain document, whether it can be built)``."""
+    template = envelope.body.fsm
+    if variables is None:
+        if envelope.variables:
+            verdict.note(
+                "variables",
+                "info",
+                f"variables {sorted(set(envelope.variables))} are not filled: "
+                "the body is checked as written",
+            )
+        return template, True
+    problems = variable_problems(envelope, variables)
+    for line in problems:
+        verdict.note("variables", "error", line)
+    if not problems and pattern is None:
+        return substitute_variables(template, variables), True
+    return template, not problems
+
+
+def _check_bodies(
+    verdict: _Verdict, instances: list[dict[str, Any]]
+) -> FSMDefinition | None:
+    """V2: ``FSMValidator`` over each instance of the body. Returns the definition the first
+    one loaded as, ``None`` when there is none."""
+    definition = None
+    default_errors: set[str] = set()
+    for index, instance in enumerate(instances):
+        validator = FSMValidator(instance)
+        try:
+            body = validator.validate()
+        except (
+            Exception
+        ) as error:  # a validator never raises on a mapping; a belt, not a path
+            verdict.note(
+                "body",
+                "error",
+                f"the body could not be validated ({type(error).__name__})",
+            )
+            continue
+        if index == 0:
+            default_errors = set(body.errors)
+            for severity, items in (
+                ("error", body.errors),
+                ("warning", body.warnings),
+                ("info", body.info),
+            ):
+                for text in items:
+                    verdict.note("body", severity, text)
+            definition = validator._definition
+        else:  # the every-variant instance says only what the default instance did not
+            for text in dict.fromkeys(body.errors):
+                if text not in default_errors:
+                    verdict.note("body", "error", f"with every variant applied: {text}")
+    return definition
+
+
+def _check_text(
+    verdict: _Verdict, envelope: ExecutableEnvelope, pattern: ExecutableEnvelope | None
+) -> None:
+    """V4, the text: no caller input renders into instruction or persona text."""
+    template = envelope.body.fsm
+    declared = set(envelope.variables)
+    leaves, keys = scan_placeholders(
+        template if pattern is None else [template, pattern.body.variants]
+    )
+    contract = envelope.contract
+    arguments = (
+        set(contract.inputs)
+        | scan_placeholders(list(contract.input_templates.values()))[0]
+    )
+    for name in sorted(leaves & arguments):
+        verdict.note(
+            "inputs",
+            "error",
+            f"the body uses {_placeholder(name)}, a caller input: no caller input "
+            "renders into instruction or persona text",
+        )
+    for name in sorted(leaves - declared - arguments):
+        if pattern is None:
+            verdict.note(
+                "variables",
+                "warning",
+                f"{_placeholder(name)} is not a declared variable",
+            )
+        else:  # the declared variables are the one text channel of a template (D-012)
+            verdict.note(
+                "variables",
+                "error",
+                f"{_placeholder(name)} is not a declared variable: only a declared "
+                "variable may put text into a template",
+            )
+    for name in sorted(keys & declared):
+        verdict.note(
+            "variables",
+            "warning",
+            f"{_placeholder(name)} sits in a key and is left alone (text values only)",
+        )
+    if pattern is not None:
+        for line in hole_text_problems(pattern.body):
+            verdict.note("inputs", "error", line)
+        for line in template_problems(pattern.body):
+            verdict.note("body", "error", line)
+
+
+def _check_contract(
+    verdict: _Verdict,
+    envelope: ExecutableEnvelope,
+    definition: FSMDefinition,
+    model_document: bool,
+) -> None:
+    """V5: the data-flow and liveness findings against the declared contract.
+
+    Warnings, except a read of a key nothing writes in a plain FSM document a model wrote
+    (*model_document*; a pattern template reads keys its host supplies): that call fails every
+    run, so the document is refused (the rule the workflow V5 had).
+    """
+    contract = envelope.contract
+    findings = (
+        *analyze_data_flow(
+            definition, inputs=contract.inputs, return_keys=contract.outputs
+        ),
+        *analyze_liveness(definition, inputs=contract.inputs),
+    )
+    # a state that declares a failed or aborted result returns nothing to the caller
+    unsuccessful = {
+        sid
+        for sid, state in definition.states.items()
+        if state.result is not None and state.result.status is not Status.OK
+    }
+    for f in findings:
+        if f.code.startswith("return-key-") and f.state in unsuccessful:
+            continue
+        refused = model_document and f.code == "undeclared-input"
+        verdict.note(
+            "contract",
+            "error" if refused else "warning",
+            f"{f.analysis} {f.code} at state {f.state!r}: {f.message}",
+        )
+
+
+def _check_names(
+    verdict: _Verdict,
+    envelope: ExecutableEnvelope,
+    pattern: ExecutableEnvelope | None,
+    read: list[dict[str, Any] | None],
+    resolver: Resolver | None,
+) -> None:
+    """V3: the declared tool names against ``requires.tools``, the ``hitl`` claim of a pattern
+    and every required name through *resolver*."""
+    tools = envelope.requires.tools
+    # a role lists the tools a run under it may use: every origin, as an llm tool
+    for label, names_of in (("llm", _tool_names), ("role", _role_tool_names)):
+        declared = {name for body in read if body for name in names_of(body)}
+        if isinstance(tools, list) and (absent := sorted(declared - set(tools))):
+            shown = ", ".join(_shown(n) for n in absent)
+            verdict.note(
+                "names", "error", f"{label} tools {shown} are not in requires.tools"
+            )
+    if pattern is not None:
+        for line in hitl_problems(pattern, read):
+            verdict.note("names", "error", line)
+    if resolver is None:
+        return
+    for category in _CATEGORIES:
+        names = getattr(envelope.requires, category)
+        for name in names if isinstance(names, list) else ():
+            if not resolver(category, name):
+                verdict.note(
+                    "names", "error", f"{category} name {_shown(name)} does not resolve"
+                )
+
+
+def _check_model(
+    verdict: _Verdict,
+    written: ExecutableEnvelope,
+    allow: Mapping[str, Collection[str]] | None,
+    bodies: list[dict[str, Any] | None],
+) -> None:
+    """V7: what a model-origin document may not claim, require, declare or set."""
+    for line in dict.fromkeys(
+        [
+            *_model_problems(written, allow, [b for b in bodies if b]),
+            *pattern_model_problems(written),
+        ]
+    ):
+        verdict.note("model", "error", line)
+
+
+def _load_executable(
+    data: object,
+    *,
+    variables: Mapping[str, str] | None = None,
+    resolver: Resolver | None = None,
+    origin: str = "operator",
+    allow: Mapping[str, Collection[str]] | None = None,
+    bases: BaseLookup | None = None,
+    base_unavailable: bool = False,
+) -> tuple[ExecutableEnvelope | None, FSMValidationResult, FSMDefinition | None]:
+    """``load_executable`` plus the definition V2 loaded from ``envelope.body.fsm``, for a
+    caller that judges the body further: ``None`` when V2 loaded something else (a pattern
+    instance, a filled or expanded body) or nothing."""
+    if origin not in ("operator", "model"):
+        raise ValueError(f"origin must be 'operator' or 'model', not {origin!r}")
+    if base_unavailable and origin != "operator":
+        raise ValueError("base_unavailable is for the operator origin only")
+    doc_id = data.get("id") if isinstance(data, Mapping) else None
+    verdict = _Verdict(capped_line(doc_id, 80) or "Unnamed executable")
+    written, envelope = _read_document(verdict, data, bases, base_unavailable)
+    if written is None or envelope is None:
+        return (*verdict.finish(written), None)
+    pattern = envelope if adapter_label(envelope) == "pattern" else None
+    template = envelope.body.fsm
+    fsm, buildable = _fill_variables(verdict, envelope, pattern, variables)
+
+    # an FSM body as written or filled; for a pattern its DEFAULT instance and its instance
+    # with every variant applied once (D-012)
+    instances: list[dict[str, Any]] = [fsm] if pattern is None and fsm else []
+    if pattern is not None and buildable:
+        built = build_instances(pattern, variables)
+        for line in built.problems:
+            verdict.note("body", "error", line)
+        instances = built.bodies()
+    definition = _check_bodies(verdict, instances)
+    read = [template, *instances] if pattern is not None else [fsm]
+
+    _check_text(verdict, envelope, pattern)
+    if definition is not None:
+        _check_contract(
+            verdict, envelope, definition, origin == "model" and pattern is None
+        )
+    _check_names(verdict, envelope, pattern, read, resolver)
+    if origin == "model":
+        bodies = [template, fsm] if pattern is None else read
+        # a preset is judged as written, and its base is allow-listed
+        _check_model(verdict, written, allow, [] if written is not envelope else bodies)
+    as_written = pattern is None and fsm is template and "template" not in (fsm or {})
+    return (*verdict.finish(envelope), definition if as_written else None)
+
+
 def load_executable(
     data: object,
     *,
@@ -161,234 +476,13 @@ def load_executable(
     preset's base from (``fsm-llm-validate``): the preset gets one INFO line and is checked no
     further, where without ``bases=`` it is an error.
     """
-    if origin not in ("operator", "model"):
-        raise ValueError(f"origin must be 'operator' or 'model', not {origin!r}")
-    if base_unavailable and origin != "operator":
-        raise ValueError("base_unavailable is for the operator origin only")
-    doc_id = data.get("id") if isinstance(data, Mapping) else None
-    result = FSMValidationResult(capped_line(doc_id, 80) or "Unnamed executable")
-    notes: dict[str, list[tuple[str, str]]] = {tag: [] for tag in _TAGS}
-
-    def note(tag: str, severity: str, text: str) -> None:
-        notes[tag].append((severity, capped_line(text, PROBLEM_LINE_CHARS)))
-
-    def finish(
-        envelope: ExecutableEnvelope | None,
-    ) -> tuple[ExecutableEnvelope | None, FSMValidationResult]:
-        for tag in _TAGS:
-            for severity, text in notes[tag]:
-                line = f"[{tag}] {text}"
-                if severity == "info":
-                    result.add_info(line)
-                else:
-                    result._add(severity, line, code=tag, message=text)  # type: ignore[arg-type]
-        return (envelope if result.is_valid else None), result
-
-    # V1
-    # DECISION plan-2026-12-12T001207-8c77cf9e/D-015
-    # A 1.x document is refused here, in one line that names the command. Do NOT convert it
-    # here or anywhere a document is run (no second reader of 1.x): the converter rewrites a
-    # file the user asked to have rewritten, behind `fsm-llm-validate --upgrade` only.
-    if is_envelope_1x(data):
-        note("schema", "error", ENVELOPE_1X_REFUSAL)
-        return finish(None)
-    try:
-        envelope = parse_executable(data)
-    except ExecutableDocumentError as error:
-        for line in error.problems:
-            note("schema", "error", line)
-        return finish(None)
-    written = envelope
-    if (base := envelope.body.extends) is not None:
-        try:  # a preset (D-033): everything below sees the flat envelope
-            if bases is None and base_unavailable:
-                note(
-                    "schema",
-                    "info",
-                    f"the base {base!r} of this preset is not loaded here: "
-                    "checked, the envelope (schema, contract, input templates, requires); "
-                    "NOT checked, the body, placeholders, names and data flow, which come "
-                    "from the base; fsm-llm-run --list --library DIR loads the base and "
-                    "judges the whole",
-                )
-                return finish(written)
-            if bases is None:
-                raise PatternBodyError(
-                    "a preset needs bases=: its base cannot be found"
-                )
-            envelope = parse_executable(resolve_extends(envelope, bases))
-        except (PatternBodyError, ExecutableDocumentError) as error:
-            for line in getattr(error, "problems", None) or (str(error),):
-                note("schema", "error", line)
-            return finish(None)
-    pattern = envelope if adapter_label(envelope) == "pattern" else None
-
-    # V4, the values: fill the declared variables before the body is checked
-    declared = set(envelope.variables)
-    template: dict[str, Any] | None = envelope.body.fsm
-    fsm = template
-    buildable = True
-    if variables is None:
-        if declared:
-            note(
-                "variables",
-                "info",
-                f"variables {sorted(declared)} are not filled: the body is checked as written",
-            )
-    else:
-        problems = variable_problems(envelope, variables)
-        for line in problems:
-            note("variables", "error", line)
-        buildable = not problems
-        if buildable and pattern is None:
-            fsm = substitute_variables(template, variables)
-
-    # V2: an FSM body as written or filled; for a pattern its DEFAULT instance and its instance
-    # with every variant applied once (D-012)
-    instances: list[dict[str, Any]] = [fsm] if pattern is None and fsm else []
-    if pattern is not None and buildable:
-        built = build_instances(pattern, variables)
-        for line in built.problems:
-            note("body", "error", line)
-        instances = built.bodies()
-    definition = None
-    default_errors: set[str] = set()
-    for index, instance in enumerate(instances):
-        validator = FSMValidator(instance)
-        try:
-            body = validator.validate()
-        except (
-            Exception
-        ) as error:  # a validator never raises on a mapping; a belt, not a path
-            note(
-                "body",
-                "error",
-                f"the body could not be validated ({type(error).__name__})",
-            )
-            continue
-        if index == 0:
-            default_errors = set(body.errors)
-            for severity, items in (
-                ("error", body.errors),
-                ("warning", body.warnings),
-                ("info", body.info),
-            ):
-                for text in items:
-                    note("body", severity, text)
-            definition = validator._definition
-        else:  # the every-variant instance says only what the default instance did not
-            for text in dict.fromkeys(body.errors):
-                if text not in default_errors:
-                    note("body", "error", f"with every variant applied: {text}")
-    read = [template, *instances] if pattern is not None else [fsm]
-
-    # V4, the text: no caller input renders into instruction or persona text
-    leaves, keys = scan_placeholders(
-        template if pattern is None else [template, pattern.body.variants]
+    envelope, result, _definition = _load_executable(
+        data,
+        variables=variables,
+        resolver=resolver,
+        origin=origin,
+        allow=allow,
+        bases=bases,
+        base_unavailable=base_unavailable,
     )
-    contract = envelope.contract
-    arguments = (
-        set(contract.inputs)
-        | scan_placeholders(list(contract.input_templates.values()))[0]
-    )
-    for name in sorted(leaves & arguments):
-        note(
-            "inputs",
-            "error",
-            f"the body uses {_placeholder(name)}, a caller input: no caller input "
-            "renders into instruction or persona text",
-        )
-    for name in sorted(leaves - declared - arguments):
-        if pattern is None:
-            note(
-                "variables",
-                "warning",
-                f"{_placeholder(name)} is not a declared variable",
-            )
-        else:  # the declared variables are the one text channel of a template (D-012)
-            note(
-                "variables",
-                "error",
-                f"{_placeholder(name)} is not a declared variable: only a declared "
-                "variable may put text into a template",
-            )
-    for name in sorted(keys & declared):
-        note(
-            "variables",
-            "warning",
-            f"{_placeholder(name)} sits in a key and is left alone (text values only)",
-        )
-    if pattern is not None:
-        for line in hole_text_problems(pattern.body):
-            note("inputs", "error", line)
-        for line in template_problems(pattern.body):
-            note("body", "error", line)
-
-    # V5: warnings, except a read of a key nothing writes in a plain FSM document a model wrote
-    # (a pattern template reads keys its host supplies): that call fails every run, so the
-    # document is refused (the rule the workflow V5 had)
-    if definition is not None:
-        findings = (
-            *analyze_data_flow(
-                definition, inputs=contract.inputs, return_keys=contract.outputs
-            ),
-            *analyze_liveness(definition, inputs=contract.inputs),
-        )
-        # a state that declares a failed or aborted result returns nothing to the caller
-        unsuccessful = {
-            sid
-            for sid, state in definition.states.items()
-            if state.result is not None and state.result.status is not Status.OK
-        }
-        for f in findings:
-            if f.code.startswith("return-key-") and f.state in unsuccessful:
-                continue
-            refused = (
-                origin == "model" and pattern is None and f.code == "undeclared-input"
-            )
-            note(
-                "contract",
-                "error" if refused else "warning",
-                f"{f.analysis} {f.code} at state {f.state!r}: {f.message}",
-            )
-
-    # V3
-    tools = envelope.requires.tools
-    declared_tools = {name for body_ in read if body_ for name in _tool_names(body_)}
-    if isinstance(tools, list) and (absent := sorted(declared_tools - set(tools))):
-        shown = ", ".join(_shown(n) for n in absent)
-        note("names", "error", f"llm tools {shown} are not in requires.tools")
-    # a role lists the tools a run under it may use: every origin, as an llm tool
-    role_tools = {name for body_ in read if body_ for name in _role_tool_names(body_)}
-    if isinstance(tools, list) and (absent := sorted(role_tools - set(tools))):
-        shown = ", ".join(_shown(n) for n in absent)
-        note("names", "error", f"role tools {shown} are not in requires.tools")
-    names: dict[str, Any] = {c: getattr(envelope.requires, c) for c in _CATEGORIES}
-    if pattern is not None:
-        for line in hitl_problems(pattern, read):
-            note("names", "error", line)
-    if resolver is not None:
-        for category in _CATEGORIES:
-            for name in names[category] if isinstance(names[category], list) else ():
-                if not resolver(category, name):
-                    note(
-                        "names",
-                        "error",
-                        f"{category} name {_shown(name)} does not resolve",
-                    )
-
-    # V7
-    if origin == "model":
-        bodies = [b for b in ([template, fsm] if pattern is None else read) if b]
-        if (
-            written is not envelope
-        ):  # a preset: judged as written, its base is allow-listed
-            bodies = []
-        for line in dict.fromkeys(
-            [
-                *_model_problems(written, allow, bodies),
-                *pattern_model_problems(written),
-            ]
-        ):
-            note("model", "error", line)
-    return finish(envelope)
+    return envelope, result

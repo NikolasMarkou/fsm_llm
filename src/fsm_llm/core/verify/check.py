@@ -583,29 +583,26 @@ def check_fsm(
         )
         return CheckReport(str(data.get("name", "Unnamed FSM")), (failed,))
     findings: list[CheckFinding] = []
+    definition: FSMDefinition | None = None
     try:
-        verdict = FSMValidator(data).validate()
+        validator = FSMValidator(data)
+        verdict = validator.validate()
+        definition = validator._definition
         name, info = verdict.fsm_name, tuple(verdict.info)
         # every error, then every warning, each group in the order it was found
         raw = sorted(verdict._findings, key=lambda f: f.severity != "error")
     except Exception as e:  # a hostile shape: the validator reports it, never raises
         name, info = str(data.get("name", "Unnamed FSM")), ()
         raw = [_Finding("error", "", None, f"Error validating FSM: {e!s}")]
-    try:
-        definition: FSMDefinition | None = FSMDefinition(**data)
-    except (
-        Exception
-    ):  # ValidationError, TypeError, RecursionError: the loader's refusal
-        definition = None
-        if not any(f.severity == "error" for f in raw):
-            raw.append(
-                _Finding(
-                    "error",
-                    "",
-                    None,
-                    "the definition does not load as an FSMDefinition",
-                )
-            )
+    if definition is None:  # the validator's schema stage loads it, when it loads
+        try:
+            definition = FSMDefinition(**data)
+        except (
+            Exception
+        ):  # ValidationError, TypeError, RecursionError: the loader's refusal
+            if not any(f.severity == "error" for f in raw):
+                refusal = "the definition does not load as an FSMDefinition"
+                raw.append(_Finding("error", "", None, refusal))
     extra: list[CheckFinding] = []
     if definition is not None:
         flow = [
@@ -642,20 +639,23 @@ def check_fsm(
     return CheckReport(name, (*findings, *extra), info)
 
 
-def _body_findings(envelope: Any, facts: Any) -> list[CheckFinding]:
+def _body_findings(
+    envelope: Any, definition: FSMDefinition | None, facts: Any
+) -> list[CheckFinding]:
     """The team rules and, given ``facts``, the catalog rules over the FSM body of a loaded
-    envelope: ``[]`` for a body that is not a mapping and a body (a pattern template) that
-    does not load as an FSM."""
+    envelope (``definition`` when the load sequence already built it): ``[]`` for a body that
+    is not a mapping and a body (a pattern template) that does not load as an FSM."""
     from .roles import catalog_findings
     from .team import team_findings
 
-    body = getattr(getattr(envelope, "body", None), "fsm", None)
-    if not isinstance(body, dict):
-        return []
-    try:
-        definition = FSMDefinition(**body)
-    except Exception:  # a template with holes or variables: nothing to judge
-        return []
+    if definition is None:
+        body = getattr(getattr(envelope, "body", None), "fsm", None)
+        if not isinstance(body, dict):
+            return []
+        try:
+            definition = FSMDefinition(**body)
+        except Exception:  # a template with holes or variables: nothing to judge
+            return []
     found = team_findings(definition)
     if facts is not None:
         found += catalog_findings(definition, facts)
@@ -689,11 +689,11 @@ def check_executable(
     MALFORMED ``catalog`` (a host bug) raises ``ValueError`` first; lazy: the load sequence is
     imported inside the call.
     """
-    from .executable import load_executable
+    from .executable import _load_executable
     from .roles import read_facts
 
     facts = read_facts(catalog) if catalog is not None else None
-    envelope, result = load_executable(
+    envelope, result, definition = _load_executable(
         doc, origin=origin, allow=allow, bases=bases, resolver=resolver
     )
     found = [
@@ -701,5 +701,5 @@ def check_executable(
         for f in sorted(result._findings, key=lambda f: f.severity != "error")
     ]
     if envelope is not None and not result.errors:
-        found += _body_findings(envelope, facts)
+        found += _body_findings(envelope, definition, facts)
     return CheckReport(result.fsm_name, tuple(found), tuple(result.info))
