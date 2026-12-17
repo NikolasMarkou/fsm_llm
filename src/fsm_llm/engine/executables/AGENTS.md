@@ -162,7 +162,7 @@ Adapters:
 Registry:
 - `_lock` is a leaf lock over dict and counter work only: no file read, loader, validation, logging or callback under it. `_load_lock -> _lock` is the only nesting order.
 - `reload` validates first, then swaps one immutable `_Snapshot`. Templates are retained (bounded LRU, pinned exempt); instances are never retained.
-- `_assemble` puts memory (registered) entries before file entries and keys entries on `(id, version)`. A file with the same `(id, version)` as a registered entry is refused, as is a file whose version is the same integer dotted tuple. A file with a registered id (a built-in's included) and another numeric version is accepted, and `get(id)` serves it when its version is the greater one. The `directory.py` docstring says a file whose id collides with a built-in is refused; that holds only for these refused cases.
+- `_assemble` puts memory (registered) entries before file entries and keys entries on `(id, version)`. An id that a memory entry holds (a built-in, or anything added by `register` or `add_document`) is closed to files: a file with that id is refused and reported whatever version it declares. Memory entries of one id may hold several versions, and so may files of an id no memory entry holds; `get(id)` serves the greatest.
 - Ids differing only in case are refused. A non-numeric version label is allowed only as the sole version of its id.
 - One namespace for tools and executables: a name clash raises `NameCollisionError` at mount, at `register` and at lookup.
 - A `DEPRECATED` executable and a `pattern` without a `frame_program` resolve to `None` as a call target. A mounted tool is never a frame.

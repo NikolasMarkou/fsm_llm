@@ -135,5 +135,5 @@ runner.close()
 - The `Runner` has no timer. A wait with a deadline ends when something touches the run or when the host calls `runner.expire()`.
 - A spawned child run does not outlive its parent. When the parent ends, its open children end `aborted/cancelled`.
 - A tool mounted as an executable is refused by `run` if it requires approval. Approval is handled only inside a `call` state.
-- A registered executable (such as a built-in) wins over a file with the same id and version. A file with the same id and a greater numeric version is accepted, and `get(id)` then serves the file.
+- A registered executable (such as a built-in) wins over a file with the same id, whatever version the file declares. The file is refused and reported.
 - Documents loaded from a directory are treated as operator configuration. That directory is as trusted as the command line.

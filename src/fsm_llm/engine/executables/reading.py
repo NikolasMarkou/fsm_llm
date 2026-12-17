@@ -150,6 +150,7 @@ def _assemble(
     entries: dict[tuple[str, str], _Entry] = {}
     versions: dict[str, list[str]] = {}
     cased: dict[str, str] = {}
+    held: set[str] = set()  # ids served from memory, closed to a file of any version
     refused: list[str] = []
     # DECISION plan-2026-11-24T043150-a555dcfe/D-031
     # A code-backed or registered entry (source `_MEMORY`) always precedes a file, whatever the
@@ -183,6 +184,15 @@ def _assemble(
             refused.append(
                 f"{key[0]!r} version {key[1]!r} from {source}: a version label that is "
                 "not an integer dotted tuple is allowed only as the sole version"
+            )
+            continue
+        if source == _MEMORY:
+            held.add(key[0])
+        elif key[0] in held:
+            refused.append(
+                f"{key[0]!r} version {key[1]!r} from {source}: the id is served from "
+                "memory (a built-in or an executable registered by code); a file never "
+                "replaces it"
             )
             continue
         entries[key] = _Entry(executable, source)

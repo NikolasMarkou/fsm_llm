@@ -997,6 +997,109 @@ class TestMemoryEntriesComeFirst:
             ExecutableRegistry.from_paths([two]).get("d").template_identity
         )
 
+    @pytest.mark.parametrize("version", ["2", "999", "1.0", "0.9"])
+    def test_a_file_of_a_registered_id_is_refused_at_any_version(
+        self, tmp_path: Path, version: str
+    ) -> None:
+        _write(tmp_path / "x.json", _doc("react", version))
+        registry = ExecutableRegistry([tmp_path])
+        builtin = _CodeBacked("react")
+        registry.register(builtin)  # type: ignore[arg-type]
+
+        report = registry.reload()
+
+        assert registry.get("react") is builtin
+        assert registry.source_of("react") is None
+        assert registry.list() == [builtin]
+        with pytest.raises(ExecutableNotFoundError):
+            registry.get("react", version)
+        assert report.failed == {}
+        assert len(report.collisions) == 1
+        assert f"'react' version {version!r}" in report.collisions[0]
+        assert "served from memory" in report.collisions[0]
+        assert "x.json" in report.collisions[0]
+
+    @pytest.mark.parametrize("version", ["2", "999", "1.0", "0.9"])
+    def test_a_source_built_in_loaded_after_the_files_displaces_any_version(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str
+    ) -> None:
+        _write(tmp_path / "x.json", _doc("react", version))
+        sources: NameRegistry[Any] = NameRegistry("executable_sources")
+        builtin = _CodeBacked("react")
+        sources.register("builtin", lambda: [builtin])
+        registry = ExecutableRegistry.from_paths([tmp_path], sources=sources)
+        warned: list[str] = []
+        monkeypatch.setattr(registry_module.logger, "warning", warned.append)
+
+        registry.load_sources()
+
+        assert registry.get("react") is builtin
+        assert registry.list() == [builtin]
+        assert len(warned) == 1
+        assert "executable refused" in warned[0] and "x.json" in warned[0]
+
+    @pytest.mark.parametrize("version", ["2", "999", "1.0", "0.9"])
+    def test_a_file_added_later_is_refused_by_the_next_reload(
+        self, tmp_path: Path, version: str
+    ) -> None:
+        registry = ExecutableRegistry([tmp_path])
+        builtin = _CodeBacked("react")
+        registry.register(builtin)  # type: ignore[arg-type]
+        assert registry.reload().collisions == ()
+
+        _write(tmp_path / "x.json", _doc("react", version))
+        report = registry.reload()
+
+        assert registry.get("react") is builtin
+        assert registry.list() == [builtin]
+        assert len(report.collisions) == 1 and "x.json" in report.collisions[0]
+
+    def test_the_directory_loader_serves_the_shipped_react_beside_a_v999_file(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        import fsm_llm.agents  # noqa: F401  (registers the agents source)
+        from fsm_llm.engine.executables.directory import load_directory_registry
+
+        shipped = ExecutableRegistry()
+        shipped.load_sources()
+        _write(tmp_path / "x.json", _doc("react", "999"))
+        capsys.readouterr()
+
+        registry = load_directory_registry(tmp_path, shipped.list(), prog="prog-x")
+
+        assert registry.get("react").version == "1"
+        assert (
+            registry.get("react").template_identity
+            == shipped.get("react").template_identity
+        )
+        lines = [
+            line
+            for line in capsys.readouterr().err.splitlines()
+            if "warning" in line and "react" in line
+        ]
+        assert len(lines) == 1
+        assert "prog-x" in lines[0] and "served from memory" in lines[0]
+
+    def test_two_registered_versions_of_one_id_still_serve_the_greater(self) -> None:
+        registry = ExecutableRegistry()
+        registry.register(_CodeBacked("same"))  # type: ignore[arg-type]
+        newer = _CodeBacked("same", "2")
+        registry.register(newer)  # type: ignore[arg-type]
+        assert registry.get("same") is newer
+
+    def test_two_files_of_an_id_no_memory_entry_holds_serve_the_greater(
+        self, tmp_path: Path
+    ) -> None:
+        _write(tmp_path / "one.json", _doc("d", "1"))
+        _write(tmp_path / "two.json", _doc("d", "2"))
+        registry = ExecutableRegistry([tmp_path])
+        registry.register(_CodeBacked("other"))  # type: ignore[arg-type]
+
+        report = registry.reload()
+
+        assert report.collisions == ()
+        assert registry.get("d").version == "2"
+
 
 # ---- aliases --------------------------------------------------------------------------------------------
 
