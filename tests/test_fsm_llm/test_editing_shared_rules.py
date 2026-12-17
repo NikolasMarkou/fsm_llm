@@ -15,10 +15,15 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.constants import OKF_MAX_FILE_BYTES, SKILL_MAX_FILE_BYTES
 from fsm_llm.core.definitions import FSMError, OKFError, SkillError
 from fsm_llm.okf import editing as okf_editing
+from fsm_llm.okf.constants import (
+    OKF_MAX_FILE_BYTES,
+)
 from fsm_llm.skills import editing as skills_editing
+from fsm_llm.skills.constants import (
+    SKILL_MAX_FILE_BYTES,
+)
 from tests.conftest import skip_if_root, symlink_or_skip
 
 _TEXT = "---\ntype: Concept\n---\nbody\n"

@@ -20,8 +20,11 @@ from itertools import islice
 from typing import Any
 
 from fsm_llm.__version__ import __version__
-from fsm_llm.constants import OKF_EXPORT_TEXT_MAX_CHARS, OKF_MAX_FRONTMATTER_BYTES
 from fsm_llm.frontmatter import SURROGATE_RE
+from fsm_llm.okf.constants import (
+    OKF_EXPORT_TEXT_MAX_CHARS,
+    OKF_MAX_FRONTMATTER_BYTES,
+)
 from fsm_llm.security import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.text import capped_line, iso_utc
 

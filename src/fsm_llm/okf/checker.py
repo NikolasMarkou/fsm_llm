@@ -8,7 +8,9 @@ import time
 from functools import partial
 from typing import Literal
 
-from fsm_llm.constants import OKF_MAX_ISSUES
+from fsm_llm.okf.constants import (
+    OKF_MAX_ISSUES,
+)
 
 from .bundle import _CHECK_DEADLINE, OKFBundle
 from .links import _body_links, _is_reserved, _link_candidates

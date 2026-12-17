@@ -22,8 +22,13 @@ import fsm_llm
 import fsm_llm.okf.cli as okf_cli
 import fsm_llm.skills.cli as skills_cli
 from fsm_llm import cli_support
-from fsm_llm.constants import OKF_MAX_LOAD_SECONDS, SKILL_MAX_LOAD_SECONDS
 from fsm_llm.okf import OKFIssue
+from fsm_llm.okf.constants import (
+    OKF_MAX_LOAD_SECONDS,
+)
+from fsm_llm.skills.constants import (
+    SKILL_MAX_LOAD_SECONDS,
+)
 
 _CLIS = pytest.mark.parametrize("mod", [okf_cli, skills_cli], ids=["okf", "skills"])
 _ESC, _BIDI, _CJK = chr(0x1B), chr(0x202E), chr(0x7F51)

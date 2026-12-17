@@ -41,12 +41,6 @@ import fsm_llm.okf.parser as parser_module
 import fsm_llm.okf.reading as reading_module
 import fsm_llm.okf.writer as writer_module
 from fsm_llm.constants import (
-    OKF_MAX_DEPTH,
-    OKF_MAX_FILE_BYTES,
-    OKF_MAX_FILES,
-    OKF_MAX_FRONTMATTER_BYTES,
-    OKF_MAX_LOAD_SECONDS,
-    OKF_MAX_TOTAL_BYTES,
     OKF_SUMMARY_FIELD_CHARS,
     OKF_SUMMARY_MAX_ITEMS,
 )
@@ -69,6 +63,14 @@ from fsm_llm.okf import (
     write_bundle,
 )
 from fsm_llm.okf.cli import main as okf_cli_main
+from fsm_llm.okf.constants import (
+    OKF_MAX_DEPTH,
+    OKF_MAX_FILE_BYTES,
+    OKF_MAX_FILES,
+    OKF_MAX_FRONTMATTER_BYTES,
+    OKF_MAX_LOAD_SECONDS,
+    OKF_MAX_TOTAL_BYTES,
+)
 from fsm_llm.security import resolve_within
 from fsm_llm.testing import MockLLM2Interface
 from tests.conftest import cpu_timer, symlink_or_skip
@@ -4716,7 +4718,9 @@ class TestWriteRefusesHostileFrontmatterValues:
     def test_a_value_just_inside_the_caps_still_round_trips(
         self, tmp_path: Path
     ) -> None:
-        from fsm_llm.constants import OKF_MAX_YAML_DEPTH
+        from fsm_llm.okf.constants import (
+            OKF_MAX_YAML_DEPTH,
+        )
 
         value: Any = "leaf"
         for _ in range(OKF_MAX_YAML_DEPTH - 2):
@@ -5037,7 +5041,9 @@ class TestLoadedImpliesWritable:
         assert concept.type == "" and concept.extra == {}
 
     def test_a_just_too_deep_block_value_is_flagged_just_inside_is_not(self) -> None:
-        from fsm_llm.constants import OKF_MAX_YAML_DEPTH
+        from fsm_llm.okf.constants import (
+            OKF_MAX_YAML_DEPTH,
+        )
 
         inside = _block_nested(OKF_MAX_YAML_DEPTH - 3)
         outside = _block_nested(OKF_MAX_YAML_DEPTH + 1)

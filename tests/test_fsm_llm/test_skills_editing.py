@@ -23,7 +23,9 @@ from typing import Any
 import pytest
 
 import fsm_llm.skills.editing as editing
-from fsm_llm.constants import FILE_EDIT_CODES, SKILL_MAX_DEPTH, SKILL_MAX_FILE_BYTES
+from fsm_llm.constants import (
+    FILE_EDIT_CODES,
+)
 from fsm_llm.core.definitions import SkillError
 from fsm_llm.skills import (
     check_skill_file,
@@ -34,6 +36,10 @@ from fsm_llm.skills import (
     read_skill_file,
     save_skill_file,
     skill_path,
+)
+from fsm_llm.skills.constants import (
+    SKILL_MAX_DEPTH,
+    SKILL_MAX_FILE_BYTES,
 )
 from tests.conftest import (
     posix_only,

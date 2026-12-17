@@ -4,7 +4,9 @@ Constants for fsm_llm.monitor package.
 
 from __future__ import annotations
 
-from fsm_llm.constants import OKF_MAX_BUNDLES_LISTED
+from fsm_llm.okf.constants import (
+    OKF_MAX_BUNDLES_LISTED,
+)
 
 # --- Defaults ---
 DEFAULT_REFRESH_INTERVAL = 1.0  # seconds

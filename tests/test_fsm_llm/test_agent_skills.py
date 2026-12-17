@@ -22,18 +22,6 @@ import yaml
 from pydantic import ValidationError
 
 from fsm_llm import okf as okf_module
-from fsm_llm.constants import (
-    SKILL_CATALOG_END,
-    SKILL_INCOMPLETE_NOTE,
-    SKILL_MAX_FILE_BYTES,
-    SKILL_MAX_FRONTMATTER_BYTES,
-    SKILL_MAX_ISSUES_PER_SKILL,
-    SKILL_MAX_LOAD_SECONDS,
-    SKILL_MAX_RESOURCES,
-    SKILL_MAX_SKILLS,
-    SKILL_SKIPPED_NOTE,
-    SKILL_UNTRUSTED_LABEL,
-)
 from fsm_llm.context.layout import sanitize_text_for_prompt
 from fsm_llm.core.definitions import FSMError, SkillError
 from fsm_llm.okf import body_page, parse_concept_text, strip_unsafe_text, text_page
@@ -48,6 +36,18 @@ from fsm_llm.skills import (
     skipped_note,
 )
 from fsm_llm.skills import catalog as skills_module
+from fsm_llm.skills.constants import (
+    SKILL_CATALOG_END,
+    SKILL_INCOMPLETE_NOTE,
+    SKILL_MAX_FILE_BYTES,
+    SKILL_MAX_FRONTMATTER_BYTES,
+    SKILL_MAX_ISSUES_PER_SKILL,
+    SKILL_MAX_LOAD_SECONDS,
+    SKILL_MAX_RESOURCES,
+    SKILL_MAX_SKILLS,
+    SKILL_SKIPPED_NOTE,
+    SKILL_UNTRUSTED_LABEL,
+)
 from tests.conftest import (
     EveryReadLater,
     name_refused,
@@ -592,13 +592,15 @@ class TestConstantsAndError:
             "__init__.py",
             "catalog.py",
             "cli.py",
+            "constants.py",
             "editing.py",
         }
-        for path in modules:  # the package is four modules: read every one
+        for path in modules:  # the package is five modules: read every one
             text = path.read_text(encoding="utf-8")
             assert text.isascii(), path
             assert text.index('"""') < text.index("from __future__ import annotations")
-            assert text.count("__all__ =") == 1, path
+            if path.name != "constants.py":  # a constants module has no `__all__`
+                assert text.count("__all__ =") == 1, path
         assert Path(__file__).read_text(encoding="utf-8").isascii()
 
 

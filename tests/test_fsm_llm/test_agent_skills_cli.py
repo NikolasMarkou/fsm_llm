@@ -17,16 +17,16 @@ from typing import Any
 import pytest
 
 import fsm_llm.skills.cli as skills_cli
-from fsm_llm.constants import (
+from fsm_llm.core.definitions import SkillError
+from fsm_llm.skills import AgentSkill, SkillCatalog, SkillIssue
+from fsm_llm.skills import catalog as skills_catalog
+from fsm_llm.skills.cli import main
+from fsm_llm.skills.constants import (
     SKILL_CATALOG_DESCRIPTION_CHARS,
     SKILL_INCOMPLETE_NOTE,
     SKILL_LIST_MAX_ITEMS,
     SKILL_READ_PAGE_CHARS,
 )
-from fsm_llm.core.definitions import SkillError
-from fsm_llm.skills import AgentSkill, SkillCatalog, SkillIssue
-from fsm_llm.skills import catalog as skills_catalog
-from fsm_llm.skills.cli import main
 from tests.conftest import EveryReadLater, symlink_or_skip
 from tests.test_fsm_llm.support import _isolated
 

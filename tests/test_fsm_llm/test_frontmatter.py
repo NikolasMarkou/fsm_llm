@@ -26,7 +26,6 @@ import fsm_llm.frontmatter as frontmatter
 import fsm_llm.okf as okf_module
 import fsm_llm.okf.loader as okf_loader
 import fsm_llm.okf.parser as okf_parser
-from fsm_llm.constants import OKF_MAX_FRONTMATTER_BYTES, OKF_MAX_YAML_DEPTH
 from fsm_llm.core.definitions import OKFError
 from fsm_llm.fileio import read_bytes
 from fsm_llm.frontmatter import (
@@ -34,6 +33,10 @@ from fsm_llm.frontmatter import (
     load_yaml,
     lone_surrogate,
     split_frontmatter,
+)
+from fsm_llm.okf.constants import (
+    OKF_MAX_FRONTMATTER_BYTES,
+    OKF_MAX_YAML_DEPTH,
 )
 from fsm_llm.skills import parse_skill_text
 from tests.conftest import symlink_or_skip

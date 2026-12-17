@@ -18,19 +18,19 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-from fsm_llm.constants import (
-    SKILL_CATALOG_DESCRIPTION_CHARS,
-    SKILL_LIST_MAX_ITEMS,
-    SKILL_READ_HINT,
-    SKILL_READ_PAGE_CHARS,
-    SKILL_UNTRUSTED_LABEL,
-)
 from fsm_llm.core.definitions import SkillError
 from fsm_llm.skills import (
     AgentSkill,
     SkillCatalog,
     incomplete_note,
     skipped_note,
+)
+from fsm_llm.skills.constants import (
+    SKILL_CATALOG_DESCRIPTION_CHARS,
+    SKILL_LIST_MAX_ITEMS,
+    SKILL_READ_HINT,
+    SKILL_READ_PAGE_CHARS,
+    SKILL_UNTRUSTED_LABEL,
 )
 from fsm_llm.text import capped_line, strip_unsafe_text, text_page
 from fsm_llm.tools import ToolAnnotations, ToolRegistry

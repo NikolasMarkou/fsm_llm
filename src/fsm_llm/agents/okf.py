@@ -40,8 +40,6 @@ from typing import Any
 from fsm_llm.__version__ import __version__
 from fsm_llm.agents.constants import OBSERVATION_ENTRY, Defaults
 from fsm_llm.constants import (
-    OKF_LIST_MAX_ITEMS,
-    OKF_READ_PAGE_CHARS,
     OKF_SUMMARY_MAX_ITEMS,
 )
 from fsm_llm.context.filtering import redacting_json_default
@@ -57,6 +55,10 @@ from fsm_llm.okf import (
     close_ids,
     incomplete_note,
     write_bundle,
+)
+from fsm_llm.okf.constants import (
+    OKF_LIST_MAX_ITEMS,
+    OKF_READ_PAGE_CHARS,
 )
 from fsm_llm.text import capped_line, strip_unsafe_text
 from fsm_llm.tools import READ_ONLY_ANNOTATIONS, ToolRegistry, redact_secret_entries

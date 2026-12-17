@@ -34,12 +34,18 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from fsm_llm.constants import (
+    SKILL_DEFANG,
+)
+from fsm_llm.core.definitions import SkillError
+from fsm_llm.fileio import read_bytes
+from fsm_llm.frontmatter import Note, load_yaml, split_frontmatter
+from fsm_llm.security import resolve_within
+from fsm_llm.skills.constants import (
     SKILL_BODY_MAX_LINES,
     SKILL_CATALOG_DESCRIPTION_CHARS,
     SKILL_CATALOG_END,
     SKILL_CATALOG_MAX_ITEMS,
     SKILL_COMPATIBILITY_MAX_CHARS,
-    SKILL_DEFANG,
     SKILL_DESCRIPTION_MAX_CHARS,
     SKILL_ECHO_CHARS,
     SKILL_INCOMPLETE_NOTE,
@@ -60,10 +66,6 @@ from fsm_llm.constants import (
     SKILL_TEXT_MAX_CHARS,
     SKILL_UNTRUSTED_LABEL,
 )
-from fsm_llm.core.definitions import SkillError
-from fsm_llm.fileio import read_bytes
-from fsm_llm.frontmatter import Note, load_yaml, split_frontmatter
-from fsm_llm.security import resolve_within
 from fsm_llm.text import (
     capped_issues,
     capped_line,

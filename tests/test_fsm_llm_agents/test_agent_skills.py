@@ -19,14 +19,6 @@ from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
 from fsm_llm.agents.okf import _budget
 from fsm_llm.agents.plan_execute_steps import StepTools
-from fsm_llm.constants import (
-    SKILL_INCOMPLETE_NOTE,
-    SKILL_LIST_MAX_ITEMS,
-    SKILL_READ_HINT,
-    SKILL_READ_PAGE_CHARS,
-    SKILL_SKIPPED_NOTE,
-    SKILL_UNTRUSTED_LABEL,
-)
 from fsm_llm.core.definitions import (
     FieldExtractionRequest,
     FieldExtractionResponse,
@@ -37,6 +29,14 @@ from fsm_llm.frontmatter import split_frontmatter
 from fsm_llm.llm import LLMInterface
 from fsm_llm.okf import strip_unsafe_text
 from fsm_llm.skills import SkillLimits, load_skills
+from fsm_llm.skills.constants import (
+    SKILL_INCOMPLETE_NOTE,
+    SKILL_LIST_MAX_ITEMS,
+    SKILL_READ_HINT,
+    SKILL_READ_PAGE_CHARS,
+    SKILL_SKIPPED_NOTE,
+    SKILL_UNTRUSTED_LABEL,
+)
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolAnnotations, ToolCall
 from fsm_llm.tools.constants import Defaults as ToolDefaults

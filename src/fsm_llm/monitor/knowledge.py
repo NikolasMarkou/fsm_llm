@@ -30,7 +30,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from fsm_llm.constants import SKILL_MAX_FRONTMATTER_BYTES, SKILL_MAX_YAML_DEPTH
 from fsm_llm.core.definitions import OKFError
 from fsm_llm.frontmatter import load_yaml, split_frontmatter
 from fsm_llm.okf import (
@@ -63,6 +62,10 @@ from fsm_llm.skills import (
 )
 from fsm_llm.skills import incomplete_note as skills_incomplete_note
 from fsm_llm.skills.catalog import _SKILL_MD, _candidates
+from fsm_llm.skills.constants import (
+    SKILL_MAX_FRONTMATTER_BYTES,
+    SKILL_MAX_YAML_DEPTH,
+)
 from fsm_llm.text import capped_line, strip_unsafe_text
 
 from .constants import (

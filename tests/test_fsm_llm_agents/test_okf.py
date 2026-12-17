@@ -38,8 +38,6 @@ from fsm_llm.agents.okf import (
 )
 from fsm_llm.agents.plan_execute_steps import StepTools
 from fsm_llm.constants import (
-    OKF_LIST_MAX_ITEMS,
-    OKF_READ_PAGE_CHARS,
     OKF_SUMMARY_MAX_ITEMS,
 )
 from fsm_llm.core.codes import status_of_stop_reason
@@ -57,6 +55,10 @@ from fsm_llm.okf import (
     strip_unsafe_text,
 )
 from fsm_llm.okf import cli as okf_cli
+from fsm_llm.okf.constants import (
+    OKF_LIST_MAX_ITEMS,
+    OKF_READ_PAGE_CHARS,
+)
 from fsm_llm.testing import final_reply, tool_call_reply
 from fsm_llm.tools import ToolCall
 from tests.pattern_fsms import build_native_fc_fsm

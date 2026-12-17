@@ -45,11 +45,13 @@ from fsm_llm.cli_support import (
 from fsm_llm.constants import (
     CLI_EXIT_FAILURE,
     CLI_EXIT_OK,
+)
+from fsm_llm.core.definitions import OKFError
+from fsm_llm.okf.constants import (
     OKF_LIST_MAX_ITEMS,
     OKF_MAX_LOAD_SECONDS,
     OKF_READ_PAGE_CHARS,
 )
-from fsm_llm.core.definitions import OKFError
 from fsm_llm.text import capped_line
 
 from .bundle import OKFBundle, incomplete_note

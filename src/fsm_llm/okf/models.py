@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from fsm_llm.constants import (
+from fsm_llm.okf.constants import (
     OKF_MAX_DEPTH,
     OKF_MAX_FILE_BYTES,
     OKF_MAX_FILES,
@@ -53,7 +53,7 @@ class OKFIssue(BaseModel):
 
 
 class OKFLimits(BaseModel):
-    """Resource bounds for reading a bundle (defaults from ``constants.OKF_*``);
+    """Resource bounds for reading a bundle (defaults from ``okf.constants.OKF_*``);
     ``max_seconds`` is a wall-clock budget (``load-deadline``, ``check-deadline``)."""
 
     model_config = ConfigDict(frozen=True)

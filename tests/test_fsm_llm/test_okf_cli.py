@@ -19,12 +19,6 @@ import fsm_llm.okf.cli as okf_cli
 import fsm_llm.okf.links as links_module
 import fsm_llm.okf.loader as loader_module
 from fsm_llm import okf as okf_module
-from fsm_llm.constants import (
-    OKF_LIST_MAX_ITEMS,
-    OKF_MAX_FILE_BYTES,
-    OKF_MAX_LOAD_SECONDS,
-    OKF_READ_PAGE_CHARS,
-)
 from fsm_llm.engine.okf_bridge import bundle_from_memory_entries
 from fsm_llm.okf import (
     load_bundle,
@@ -32,6 +26,12 @@ from fsm_llm.okf import (
     write_bundle,
 )
 from fsm_llm.okf.cli import main
+from fsm_llm.okf.constants import (
+    OKF_LIST_MAX_ITEMS,
+    OKF_MAX_FILE_BYTES,
+    OKF_MAX_LOAD_SECONDS,
+    OKF_READ_PAGE_CHARS,
+)
 from tests.conftest import write_if_creatable
 from tests.test_fsm_llm.support import _isolated
 from tests.test_fsm_llm.test_okf import (
@@ -775,8 +775,10 @@ class TestSharedHelpersAndIssueCap:
         capsys: pytest.CaptureFixture[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        from fsm_llm.constants import OKF_MAX_ISSUES
         from fsm_llm.okf import OKFIssue
+        from fsm_llm.okf.constants import (
+            OKF_MAX_ISSUES,
+        )
 
         issues = [
             OKFIssue(severity="warning", code="w", message=f"m{i}")

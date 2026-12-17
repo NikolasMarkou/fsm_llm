@@ -22,7 +22,9 @@ import pytest
 
 import fsm_llm.okf.editing as okf_editing
 import fsm_llm.okf.writer as okf_writer
-from fsm_llm.constants import FILE_EDIT_CODES, OKF_MAX_DEPTH, OKF_MAX_FILE_BYTES
+from fsm_llm.constants import (
+    FILE_EDIT_CODES,
+)
 from fsm_llm.core.definitions import OKFError
 from fsm_llm.okf import (
     bundle_path,
@@ -34,6 +36,10 @@ from fsm_llm.okf import (
     load_bundle,
     read_concept_file,
     save_concept_file,
+)
+from fsm_llm.okf.constants import (
+    OKF_MAX_DEPTH,
+    OKF_MAX_FILE_BYTES,
 )
 from tests.conftest import (
     posix_only,
