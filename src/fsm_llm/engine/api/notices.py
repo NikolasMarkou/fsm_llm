@@ -25,7 +25,7 @@ Interface contract (``api`` is an ``API``, ``root_id`` a root conversation id):
   the value of that key, same type) is taken: ONE ``update_context`` of the ``returns`` (the
   primitive rule, ``primitive_run.returned``) and the final record (``ok`` with the payload as
   ``value``, cut by ``bounded_value``, or ``failed/return_keys_missing``), written only while the
-  frame is the idle top (``frame_is_top``); then its ``notice/deliver`` (log on) and the notice
+  frame is the idle top (``SettleSite``); then its ``notice/deliver`` (log on) and the notice
   leaves the inbox. A ``BaseException`` propagates with the record ``running`` and the notice
   queued. A several-notice wait (``notices``, plan b437dce8 step 6) takes, in arrival order, the
   FIRST matching notice of each name it does not hold yet, until its ``mode`` is met (a notice
@@ -88,6 +88,7 @@ from fsm_llm.engine.kinds.call_records import (
     _json_size,
     bounded_value,
     is_running_in_mode,
+    is_running_unserved,
     record_belongs,
     within_return_cap,
 )
@@ -105,7 +106,8 @@ from .events import arecord_notice_send, record_notice_deliver
 from .notice_payload import taken_payload
 from .parallel_spawn import ChildJoin, waiting_join
 from .primitive_approval import cancelled, holds_run
-from .primitive_run import awaits_approval, frame_is_top, returned
+from .primitive_run import awaits_approval, returned
+from .settle_site import SettleSite
 from .surface import _ApiSurface
 
 if TYPE_CHECKING:
@@ -296,8 +298,8 @@ async def settle_wait(
     data: Mapping[str, Any],
 ) -> bool:
     """Apply the waiting record at the top of the stack (see the module docstring)."""
-    top, key = frames[-1], config.result_key
-    record: Any = data.get(key)
+    site = SettleSite(api, root_id, frames[-1], state.id, config.result_key)
+    record: Any = data.get(config.result_key)
 
     def write(
         status: Status,
@@ -306,17 +308,12 @@ async def settle_wait(
         merged: Any = None,
         **extra: Any,
     ) -> bool:
-        if not frame_is_top(api, root_id, top, state.id):
-            return False  # moved on, or a turn claimed it: the next settle looks again
+        # not written when it moved on or a turn claimed it: the next settle looks again
         final = form_record(state.id, status, reason, value, mode=WAIT_MODE, **extra)
-        api.update_context(root_id, {**(merged or {}), key: final})
-        return True
+        return site.write_final(final, merged)
 
     if not is_running_in_mode(record, state.id, WAIT_MODE):
-        if (
-            record_belongs(record, state.id)
-            and record.get("status") == Status.RUNNING.value
-        ):
+        if is_running_unserved(record, state.id, WAIT_MODE):
             return write(Status.FAILED, Reason.UNKNOWN_TARGET)  # a mode no one serves
         return False
     # a queued notice stays queued; a held leg leaves the wait as it is (D-049)

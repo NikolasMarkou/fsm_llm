@@ -10,7 +10,7 @@ are untouched.
 
 Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id):
 
-- ``settle_spawn(api, root_id, frames, state, config, data, refuse) -> bool``: applies such a
+- ``settle_spawn(api, root_id, frames, state, config, data) -> bool``: applies such a
   record at the top frame. ``True`` when it wrote a record (final, or the handle marker below);
   ``False`` when the conversation moved on (nothing written). In this order:
 
@@ -66,10 +66,9 @@ from fsm_llm.engine.kinds.call_records import chosen_target, final_record
 from fsm_llm.engine.kinds.targets import TARGET_MODE_SPAWN, ResolvedTarget
 from fsm_llm.logging import logger
 
-from .primitive_run import frame_is_top
+from .settle_site import SettleSite
 
 if TYPE_CHECKING:
-    from .primitive_run import _Refuse
     from .stack import FSMStackFrame
     from .surface import _ApiSurface
 
@@ -133,12 +132,11 @@ async def settle_spawn(
     state: State,
     config: CallStateConfig,
     data: Mapping[str, Any],
-    refuse: _Refuse,
 ) -> bool:
     """Apply the spawn request at the top of the stack (see the module docstring)."""
     top = frames[-1]
-    key = config.result_key
-    record = data[key]
+    write_to = SettleSite(api, root_id, top, state.id, config.result_key)
+    record = data[config.result_key]
     target = chosen_target(config, data)
     resolver = api._targets
     resolved: ResolvedTarget | None = (
@@ -147,21 +145,18 @@ async def settle_spawn(
         else resolver.resolve_target(target, conversation_id=top.conversation_id)
     )
 
-    async def end(reason: Reason, **extra: Any) -> bool:
-        await refuse(api, root_id, state.id, config, reason, target, resolved, extra)
-        return True
+    def end(reason: Reason) -> bool:
+        return write_to.refuse(reason, target, resolved)
 
     if state.role is not None and len(frames) > 1:
-        return await end(
-            Reason.PUSH_FAILED
-        )  # the Runner reads a role of the root frame only
+        return end(Reason.PUSH_FAILED)  # the Runner reads a role of the root frame only
     if target is None or resolved is None:
-        return await end(Reason.UNKNOWN_TARGET)
+        return end(Reason.UNKNOWN_TARGET)
     if resolved.program is not None:
-        return await end(Reason.PUSH_FAILED)  # a configured agent frame is not a run
+        return end(Reason.PUSH_FAILED)  # a configured agent frame is not a run
     inputs = call_inputs(config, data, copy_values=True)
     if inputs is None:
-        return await end(Reason.INPUTS_MISSING)
+        return end(Reason.INPUTS_MISSING)
     context = getattr(api, "_context", None)
     runner = getattr(context, "runner", None)
     if runner is None:
@@ -169,17 +164,16 @@ async def settle_spawn(
             f"Call state {state.id!r} spawns {target!r} but this run has no Runner: a spawned "
             "run needs a host that owns it (start the run through a Runner)"
         )
-        return await end(Reason.PUSH_FAILED)
+        return end(Reason.PUSH_FAILED)
     handed = handed_inputs(state.id, target, resolved, inputs)
     site = spawn_site(api, frames, state.id, needed=state.role is not None)
 
     handle = record.get(HANDLE)
     if not isinstance(handle, str) or not handle:
-        if not frame_is_top(api, root_id, top, state.id):
-            return False  # the conversation moved on: the next settle looks again
         handle = new_spawned_handle()
         # the marker: from here on a retry asks for THIS id, never a second child
-        api.update_context(root_id, {key: {**record, HANDLE: handle}})
+        if not write_to.write_marker(record, **{HANDLE: handle}):
+            return False  # the conversation moved on: the next settle looks again
     reason = await runner.aspawn(
         root_id,
         target,
@@ -191,17 +185,14 @@ async def settle_spawn(
         **({} if site is None else {"site": site}),
     )
     # a refusal and a success are both written to the top frame, and the ask was awaited
-    if not frame_is_top(api, root_id, top, state.id):
+    if not write_to.is_top():
         logger.warning(
             f"Call state {state.id!r}: the conversation moved on while {target!r} started; "
             "the record is not written (the next entry asks again with the same id)"
         )
         return False
     if reason is not None:
-        return await end(
-            reason,
-            **({"shared_budget": "runs"} if reason is Reason.BUDGET_SPENT else {}),
-        )
+        return end(reason)
     final = final_record(
         state.id,
         Status.OK,
@@ -214,5 +205,4 @@ async def settle_spawn(
     if config.member is not None:
         final["member"] = config.member
     merged = {} if config.handle_key is None else {config.handle_key: handle}
-    api.update_context(root_id, {**merged, key: final})
-    return True
+    return write_to.write_final(final, merged)

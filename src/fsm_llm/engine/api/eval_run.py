@@ -9,9 +9,9 @@ value is read from the PARENT's own definition and context, judged by the one ga
 Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id; private to
 ``engine/api``):
 
-- ``push_eval(api, root_id, frames, state, config, data, record, greetings, push, charge,
-  refuse) -> bool``: applies the request at the top frame. Always ``True`` (a child was pushed or
-  a FINAL record was written). In this order: a frame whose own bound is lost ends the call
+- ``push_eval(api, root_id, frames, state, config, data, record, greetings, push, charge)
+  -> bool``: applies the request at the top frame. ``True`` when a child was pushed or a FINAL
+  record was written (``SettleSite``). In this order: a frame whose own bound is lost ends the call
   ``failed/run_lost``; a nesting over ``MAX_EVAL_DEPTH`` ends it ``failed/depth_refused``; a missing
   input ``failed/inputs_missing``; a record that already holds another ``graph_digest``
   ``failed/run_lost``; a value of a ``synthesize`` run state that the target resolver does not
@@ -19,8 +19,8 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id;
   allow-list) or ``failed/push_failed`` (anything else), with the closed refusal codes under
   ``findings``; a spent ``max_runs`` ``failed/budget_spent``. Otherwise the digest is written into
   the record and the loaded graph is pushed with the declared inputs, the ambient role of the
-  call state and an ``EvalScope``. ``push``, ``charge`` and ``refuse`` are ``call_push``'s own
-  push body, run-ledger charge and refusal writer.
+  call state and an ``EvalScope``. ``push`` and ``charge`` are ``call_push``'s own push body and
+  run-ledger charge.
 - ``popped_eval(api, top, parent, state, config, record, parent_data, *, ended) -> dict``:
   what the pop of an evaluated frame merges into the parent: the outcome of an ordinary frame plus
   the digest, or ``failed/run_lost`` and nothing else when the value in the parent's context no
@@ -69,6 +69,7 @@ from fsm_llm.logging import logger
 
 from .pop_outcome import _outcome
 from .role_frames import ambient_below, ambient_for_call
+from .settle_site import SettleSite
 
 if TYPE_CHECKING:
     from fsm_llm.core.verify.eval_gate import GraphValue
@@ -212,50 +213,48 @@ async def push_eval(
     greetings: list[str],
     push: Callable[..., Awaitable[bool]],
     charge: Callable[[_ApiSurface], bool],
-    refuse: Callable[..., Awaitable[None]],
 ) -> bool:
     """Judge and push the graph value of the call request at the top of the stack."""
     from fsm_llm.core.verify.eval_gate import EVAL_OFF_LIST, judge_eval_graph
 
     assert config.eval is not None
     top = frames[-1]
+    moved = f"State '{state.id}': the conversation moved on; its refusal is not written"
+    site = SettleSite(api, root_id, top, state.id, config.result_key, moved)
     recorded = record.get(GRAPH_DIGEST)
     proof: dict[str, Any] = {}
 
-    async def end(reason: Reason, codes: Collection[str] = ()) -> bool:
+    def end(reason: Reason, codes: Collection[str] = ()) -> bool:
         extra = dict(proof)
         if codes:  # closed codes only: never a value, never a name the graph wrote
             extra["findings"] = list(codes)
             logger.warning(
                 f"Call state {state.id!r}: the graph value was refused ({', '.join(codes)})"
             )
-        if reason is Reason.BUDGET_SPENT:
-            extra["shared_budget"] = "runs"
-        await refuse(api, root_id, state.id, config, reason, None, None, extra)
-        return True
+        return site.refuse(reason, extra=extra)
 
     outer = api.fsm_manager._eval_scopes.get(top.conversation_id)
     if outer is not None and outer.lost:
-        return await end(Reason.RUN_LOST)
+        return end(Reason.RUN_LOST)
     depth = (0 if outer is None else outer.depth) + 1
     if depth > MAX_EVAL_DEPTH:
-        return await end(Reason.DEPTH_REFUSED)
+        return end(Reason.DEPTH_REFUSED)
     inputs = call_inputs(config, data, copy_values=True)
     if inputs is None:
-        return await end(Reason.INPUTS_MISSING)
+        return end(Reason.INPUTS_MISSING)
     value = _read(config, data)
     # a request that was pushed before (a snapshot restored in the middle) runs the SAME graph
     # or none
     if recorded is not None and (isinstance(value, str) or value.digest != recorded):
-        return await end(Reason.RUN_LOST)
+        return end(Reason.RUN_LOST)
     if isinstance(value, str):
-        return await end(Reason.PUSH_FAILED, (value,))
+        return end(Reason.PUSH_FAILED, (value,))
     proof[GRAPH_DIGEST] = value.digest
     if not _admitted(api, state, config, data, value.digest):
         logger.warning(
             f"Call state {state.id!r}: the graph value is not the procedure that was obtained"
         )
-        return await end(Reason.RUN_LOST)
+        return end(Reason.RUN_LOST)
     try:
         ambient = ambient_for_call(api, top.conversation_id, top.fsm_definition, state)
     except (FSMError, ValueError) as error:
@@ -263,14 +262,14 @@ async def push_eval(
             f"State '{state.id}' wears a role its frame cannot take: "
             f"{type(error).__name__}: {error}"
         )
-        return await end(Reason.PUSH_FAILED)
+        return end(Reason.PUSH_FAILED)
     allow = _effective_allow(
         api, top.conversation_id, config.eval.allow, ambient, outer
     )
     verdict = judge_eval_graph(value, allow=allow, inputs=config.input_names)
     if verdict.definition is None:
         off_list = EVAL_OFF_LIST in verdict.codes
-        return await end(
+        return end(
             Reason.UNKNOWN_TARGET if off_list else Reason.PUSH_FAILED, verdict.codes
         )
     plan = PushPlan(
@@ -283,15 +282,11 @@ async def push_eval(
     )
     # a push the depth bound of the stack refuses charges nothing: `push` writes that refusal
     if len(frames) < DEFAULT_MAX_STACK_DEPTH and not charge(api):
-        return await end(Reason.BUDGET_SPENT)
-    if recorded is None:
-        api.update_context(
-            root_id, {config.result_key: {**record, GRAPH_DIGEST: value.digest}}
-        )
-
-    async def refused(reason: Reason) -> None:
-        await end(reason)
-
+        return end(Reason.BUDGET_SPENT)
+    if recorded is None and not site.write_marker(
+        record, **{GRAPH_DIGEST: value.digest}
+    ):
+        return False
     return await push(
         api,
         root_id,
@@ -299,7 +294,7 @@ async def push_eval(
         state,
         plan,
         None,
-        refused,
+        end,
         greetings,
         ambient=ambient,
         bound=EvalScope(allow, depth, value.digest),

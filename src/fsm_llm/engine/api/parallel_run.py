@@ -29,7 +29,7 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
      that cannot run is its own ``failed`` entry and the others run.
   4. The run's cancel token set before the start ends the state ``failed/cancelled`` with no
      marker.
-  5. The ``started`` marker is written (``update_context``: the record plus ``started: true``).
+  5. The ``started`` marker is written (``SettleSite``: the record plus ``started: true``).
      There is no ``await`` between the marker and the start of the branches.
   6. The branches run through ``aoffload_all`` (``fsm_llm.aio``) with ``max_concurrency``, each
      one ``ToolSource.execute`` under the turn scope of the root (``event_scope``), so the tool
@@ -84,10 +84,11 @@ from fsm_llm.core.definitions.results import form_record
 from fsm_llm.engine.kinds.call_records import (
     MAX_PRIMITIVE_RETURN_CHARS,
     bounded_value,
+    branch_entry,
     branch_value_limit,
     fitted_value,
     is_running_in_mode,
-    record_belongs,
+    is_running_unserved,
     within_return_cap,
 )
 from fsm_llm.engine.kinds.parallel import (
@@ -105,7 +106,8 @@ from .events import event_scope
 from .frames import approver_of
 from .parallel_spawn import is_run_fan_out, settle_runs
 from .primitive_approval import cancelled, holds_run
-from .primitive_run import STARTED, failure_reason, frame_is_top, returned
+from .primitive_run import STARTED, failure_reason, returned
+from .settle_site import SettleSite
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -133,14 +135,9 @@ def _entry(
         value, cut = fitted_value(outcome.result, limit)
     else:
         status, reason, value = Status.FAILED, failure_reason(outcome), None
-    entry: dict[str, Any] = {
-        "status": status.value,
-        "reason": None if reason is None else reason.value,
-        "value": value,
-    }
-    if cut:
-        entry["truncated"] = True
-    return entry
+    return branch_entry(
+        status, None if reason is None else reason.value, value, cut=cut
+    )
 
 
 def _entries(
@@ -188,23 +185,19 @@ async def settle_parallel(
 ) -> bool:
     """Apply the parallel request at the top of the stack (see the module docstring)."""
     top = frames[-1]
-    key = config.result_key
-    record: Any = data.get(key)
+    site = SettleSite(api, root_id, top, state.id, config.result_key)
+    record: Any = data.get(config.result_key)
     if is_running_in_mode(record, state.id, PARALLEL_MODE) and is_run_fan_out(
         api, top, record, config, data
     ):
         return await settle_runs(api, root_id, frames, state, config, data)
 
-    def end(reason: Reason) -> bool:
-        api.update_context(root_id, {key: form_record(state.id, Status.FAILED, reason)})
-        return True
-
     if not is_running_in_mode(record, state.id, PARALLEL_MODE):
-        if record_belongs(record, state.id) and record.get("status") == "running":
-            return end(Reason.UNKNOWN_TARGET)  # a mode no one serves: fail, never wait
+        if is_running_unserved(record, state.id, PARALLEL_MODE):
+            return site.fail(Reason.UNKNOWN_TARGET)  # a mode no one serves: never wait
         return False
     if record.get(STARTED) is not None:
-        return end(Reason.RUN_LOST)  # started, never ended: never run twice
+        return site.fail(Reason.RUN_LOST)  # started, never ended: never run twice
     plan = branch_plan(
         config,
         data,
@@ -212,13 +205,13 @@ async def settle_parallel(
         conversation_id=top.conversation_id,
     )
     if isinstance(plan, Reason):
-        return end(plan)
+        return site.fail(plan)
     named = [b.target for b in (*plan.branches, plan.aggregate) if b is not None]
     if _needs_approval(approver_of(api, top.conversation_id, named), plan):
-        return end(Reason.APPROVAL_REQUIRED)  # the form never asks
+        return site.fail(Reason.APPROVAL_REQUIRED)  # the form never asks
     # no marker: nothing started; a held leg leaves the state as it is (D-049)
     if cancelled(api):
-        return False if holds_run(api) else end(Reason.CANCELLED)
+        return False if holds_run(api) else site.fail(Reason.CANCELLED)
 
     from fsm_llm.tools import ToolCall  # lazy: `import fsm_llm` loads no tool layer
 
@@ -233,7 +226,8 @@ async def settle_parallel(
     ):  # each branch reports its end, so a met join stops the launching
         calls = [_reporting(call, join) for call in calls]
     # the marker, then the branches: no await in between
-    api.update_context(root_id, {key: {**record, STARTED: True}})
+    if not site.write_marker(record, **{STARTED: True}):
+        return False
     with event_scope(api, root_id):
         outcomes = await aoffload_all(
             calls,
@@ -242,7 +236,7 @@ async def settle_parallel(
         )
 
     def moved_on() -> bool:
-        if frame_is_top(api, root_id, top, state.id):
+        if site.is_top():
             return False
         logger.warning(
             f"Parallel state {state.id!r}: the conversation moved on while its branches "
@@ -268,8 +262,7 @@ async def settle_parallel(
             return False
         aggregate, aggregated = ran
     merged, final = conclude(state.id, config, entries, aggregate, aggregated)
-    api.update_context(root_id, {**merged, key: final})
-    return True
+    return site.write_final(final, merged)
 
 
 async def run_aggregate(

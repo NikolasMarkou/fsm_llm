@@ -7,7 +7,7 @@ to this module after the commit. No frame is pushed and nothing is popped.
 
 Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id):
 
-- ``settle_primitive(api, root_id, frames, state, config, data, refuse) -> bool``: applies such
+- ``settle_primitive(api, root_id, frames, state, config, data) -> bool``: applies such
   a record at the top frame. ``True`` when it ended the call with a FINAL record; ``False``
   when the conversation moved on during an approval ask (nothing written, nothing run) or the
   answer is pending (step 3). In this order:
@@ -25,7 +25,7 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
      answer (plan 9ee64bbc D-033) runs nothing and returns ``False``: the record stays
      ``running`` with ``awaiting: "approval"`` (written once) and no marker, so
      ``awaits_approval`` and ``suspension_of`` read it, and the next entry asks again.
-  4. The ``started`` marker is written (``update_context``: the record plus ``started: true``),
+  4. The ``started`` marker is written (``SettleSite``: the record plus ``started: true``),
      the durable fact that the run began. There is no ``await`` between the marker and the
      start of the tool.
   5. The tool runs ONCE through ``ToolSource.execute`` on a worker thread (``aoffload``), under
@@ -54,7 +54,7 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.aio import aoffload
@@ -81,6 +81,7 @@ from fsm_llm.runtime import to_jsonable
 
 from .events import event_scope
 from .primitive_approval import review
+from .settle_site import SettleSite
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -92,7 +93,6 @@ __all__ = [
     "STARTED",
     "awaits_approval",
     "failure_reason",
-    "frame_is_top",
     "returned",
     "settle_primitive",
 ]
@@ -119,28 +119,6 @@ def awaits_approval(record: Any, state_id: str) -> bool:
     )
 
 
-#: What ``settle`` calls to write the final record of a call it cannot run (``call_push._refuse``).
-_Refuse = Callable[..., Awaitable[None]]
-
-
-def frame_is_top(
-    api: _ApiSurface, root_id: str, top: FSMStackFrame, state_id: str
-) -> bool:
-    """Whether *top* is still the top frame of ``root_id``'s stack, idle, in the state *state_id*.
-
-    Contract: read after a tool ran, before a final record is written with ``update_context``
-    (which writes to the TOP frame, so a tool that pushed a frame on its own conversation would
-    otherwise receive the record in the child). ``False`` for a frame that is gone, has a turn in
-    flight, changed state or is no longer the top. Never raises; takes no turn gate.
-    """
-    peek = api.fsm_manager.peek_turn(top.conversation_id)
-    if peek is None or peek[1] or peek[0] != state_id:
-        return False
-    with api._stack_lock:
-        frames = api.conversation_stacks.get(root_id) or []
-        return bool(frames) and frames[-1].conversation_id == top.conversation_id
-
-
 # Plan 31d45e86 D-019 (prose, no anchor token: the plan's anchors are not in the manifest yet).
 # A tool of a `call` state runs in `settle`, AFTER the turn committed, once, behind a durable
 # `started` marker. Do NOT run it in Pass 1 (a turn that rolls back, or is cancelled, would keep
@@ -160,13 +138,20 @@ async def settle_primitive(
     state: State,
     config: CallStateConfig,
     data: Mapping[str, Any],
-    refuse: _Refuse,
 ) -> bool:
     """Apply the primitive request at the top of the stack (see the module docstring)."""
     top = frames[-1]
-    key = config.result_key
-    record = data[key]
+    record = data[config.result_key]
     target = chosen_target(config, data)
+    moved = f"Call state {state.id!r}: the conversation moved on while tool {target!r} ran; "
+    site = SettleSite(
+        api,
+        root_id,
+        top,
+        state.id,
+        config.result_key,
+        moved + "the result is not written",
+    )
     resolver, tools = api.fsm_manager._scope_for(top.conversation_id)
     primitive: ResolvedPrimitive | None = (
         None
@@ -176,24 +161,22 @@ async def settle_primitive(
         )
     )
 
-    async def end(reason: Reason) -> bool:
-        await refuse(api, root_id, state.id, config, reason, target, primitive)
-        return True
+    def end(reason: Reason) -> bool:
+        return site.refuse(reason, target, primitive)
 
     if record.get(STARTED) is not None:
-        return await end(Reason.RUN_LOST)  # started, never ended: never run twice
+        return end(Reason.RUN_LOST)  # started, never ended: never run twice
     if state.role is not None:
-        return await end(
-            Reason.PUSH_FAILED
-        )  # a role on a call to a tool is refused (a role is carried by a frame only)
+        # a role on a call to a tool is refused (a role is carried by a frame only)
+        return end(Reason.PUSH_FAILED)
     if target is None or primitive is None:
-        return await end(Reason.UNKNOWN_TARGET)
+        return end(Reason.UNKNOWN_TARGET)
     source = tool_source(resolver, tools)
     if source is None:
-        return await end(Reason.UNKNOWN_TARGET)
+        return end(Reason.UNKNOWN_TARGET)
     inputs = call_inputs(config, data, copy_values=True)
     if inputs is None or primitive_input_problem(source, target, inputs) is not None:
-        return await end(Reason.INPUTS_MISSING)
+        return end(Reason.INPUTS_MISSING)
 
     # approval is decided here and nowhere else (primitive_approval.py): after it, no await
     verdict = await review(
@@ -205,18 +188,19 @@ async def settle_primitive(
     # pending (D-033): no marker, nothing runs, and the next entry asks again
     if verdict.awaiting:
         if record.get(AWAITING) != _APPROVAL:
-            api.update_context(root_id, {key: {**record, AWAITING: _APPROVAL}})
+            site.write_marker(record, **{AWAITING: _APPROVAL})
         return False
     if verdict.reason is not None:
-        return await end(verdict.reason)
+        return end(verdict.reason)
     inputs = verdict.inputs  # a verdict that runs carries the inputs it was judged on
     if inputs is None or primitive_input_problem(source, target, inputs) is not None:
-        return await end(Reason.INPUTS_MISSING)
+        return end(Reason.INPUTS_MISSING)
 
     from fsm_llm.tools import ToolCall  # lazy: `import fsm_llm` loads no tool layer
 
     # the marker, then the tool: no await in between
-    api.update_context(root_id, {key: {**record, STARTED: True}})
+    if not site.write_marker(record, **{STARTED: True}):
+        return False
     call = ToolCall(tool_name=target, parameters=inputs)
     with event_scope(api, root_id):
         # DECISION plan-2026-10-01T093600-944e2692/D-008: a call an approver granted runs with
@@ -248,12 +232,6 @@ async def settle_primitive(
     # (or ended it) must not receive the final record in the child. Do NOT write it then and do NOT
     # search for the frame: the record stays `running` with its marker and the next entry ends it
     # `run_lost`, as for a cancel. See decisions.md D-033.
-    if not frame_is_top(api, root_id, top, state.id):
-        logger.warning(
-            f"Call state {state.id!r}: the conversation moved on while tool {target!r} "
-            "ran; the result is not written"
-        )
-        return False
     final = final_record(
         state.id, status, reason, target, primitive.template_identity, None
     )
@@ -262,8 +240,7 @@ async def settle_primitive(
         value = None
     if value is not None and status is Status.OK:
         final[PRIMITIVE_OUTPUT] = value
-    api.update_context(root_id, {**merged, key: final})
-    return True
+    return site.write_final(final, merged)
 
 
 # DECISION plan-2026-12-08T081741-86494fb1/D-003

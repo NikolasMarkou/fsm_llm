@@ -18,6 +18,10 @@ Interface contract:
   record of ``state_id``, the one ownership rule of the executor and of ``settle``.
 - ``is_running_in_mode(record, state_id, mode)``: whether it is a ``running`` record of that
   ``mode`` that belongs to ``state_id``: the one test of the three modes ``settle`` applies.
+- ``is_running_unserved(record, state_id, *modes)``: whether it is a ``running`` record of the
+  state in a mode that is none of *modes*: nobody serves it, so ``settle`` fails it.
+- ``shared_budget_extra(reason)`` and ``branch_entry(status, reason, value, *, cut)``: the key a
+  refusal of the run ledger adds, and the entry of one branch of a ``parallel`` state.
 - ``is_own_record(record, state_id)``: whether it is a record the state ITSELF stamped (an
   unstamped record is nobody's). A transition that enters the state again sets such a record to
   ``None`` in place.
@@ -65,6 +69,7 @@ __all__ = [
     "MAX_PRIMITIVE_RETURN_CHARS",
     "MAX_RETURN_VALUE_CHARS",
     "bounded_value",
+    "branch_entry",
     "branch_value_limit",
     "chosen_target",
     "commit_arrival",
@@ -72,9 +77,11 @@ __all__ = [
     "fitted_value",
     "is_own_record",
     "is_running_in_mode",
+    "is_running_unserved",
     "record_belongs",
     "record_response",
     "refuse",
+    "shared_budget_extra",
     "within_return_cap",
 ]
 
@@ -264,6 +271,33 @@ def is_running_in_mode(
         and record.get("status") == Status.RUNNING.value
         and record.get("mode") == mode
     )
+
+
+def is_running_unserved(record: Any, state_id: str, *modes: str) -> bool:
+    """Whether *record* is a ``running`` record of the state ``state_id`` whose ``mode`` is none
+    of *modes* (a handler wrote it, or a version that had another mode). Never raises."""
+    return (
+        record_belongs(record, state_id)
+        and record.get("status") == Status.RUNNING.value
+        and record.get("mode") not in modes
+    )
+
+
+def shared_budget_extra(reason: Reason) -> dict[str, str]:
+    """What a ``failed`` record or branch entry adds for *reason*: ``budget_spent`` is the run
+    ledger's here, and says so."""
+    return {"shared_budget": "runs"} if reason is Reason.BUDGET_SPENT else {}
+
+
+def branch_entry(
+    status: Status, reason: str | None, value: Any = None, *, cut: bool = False
+) -> dict[str, Any]:
+    """The ``{status, reason, value}`` entry of one branch of a ``parallel`` state; a value that
+    was *cut* adds ``truncated: true`` (an entry that was not cut has no such key)."""
+    entry: dict[str, Any] = {"status": status.value, "reason": reason, "value": value}
+    if cut:
+        entry["truncated"] = True
+    return entry
 
 
 def is_own_record(record: Any, state_id: str) -> bool:

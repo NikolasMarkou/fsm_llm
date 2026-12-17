@@ -1033,6 +1033,7 @@
     "fsm_llm.engine.api.registration",
     "fsm_llm.engine.api.role_frames",
     "fsm_llm.engine.api.sessions",
+    "fsm_llm.engine.api.settle_site",
     "fsm_llm.engine.api.spawn_run",
     "fsm_llm.engine.api.surface",
     "fsm_llm.engine.api.suspension",

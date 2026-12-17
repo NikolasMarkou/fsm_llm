@@ -48,14 +48,15 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from fsm_llm.constants import new_spawned_handle
 from fsm_llm.core.codes import MessageSource, Reason, Status
 from fsm_llm.core.definitions import ParallelStateConfig, State
-from fsm_llm.core.definitions.results import form_record
 from fsm_llm.core.names import NameCollisionError
 from fsm_llm.engine.kinds.call_inputs import call_inputs
 from fsm_llm.engine.kinds.call_records import (
+    branch_entry,
     branch_value_limit,
     chosen_target,
     fitted_value,
     is_running_in_mode,
+    shared_budget_extra,
 )
 from fsm_llm.engine.kinds.parallel import (
     PARALLEL_MODE,
@@ -72,7 +73,8 @@ from fsm_llm.runtime import EventType
 from .frames import approver_of
 from .notice_payload import NOTICE_CALL_DONE, taken_payload
 from .primitive_approval import cancelled, holds_run
-from .primitive_run import STARTED, frame_is_top
+from .primitive_run import STARTED
+from .settle_site import SettleSite
 from .spawn_run import handed_inputs, spawn_site
 
 if TYPE_CHECKING:
@@ -95,7 +97,7 @@ _AGGREGATING = "aggregating"
 #: The ``kind`` of the ``decision`` a spawner logs for the runs its join no longer waits for.
 SPAWN_DROPPED = "spawn_dropped"
 
-_STATUSES = frozenset({Status.OK.value, Status.FAILED.value, Status.ABORTED.value})
+_STATUSES = {s.value: s for s in (Status.OK, Status.FAILED, Status.ABORTED)}
 _REASONS = frozenset(member.value for member in Reason)
 
 
@@ -176,15 +178,8 @@ class _RunBranch:
     reason: Reason | None = None
 
 
-def _entry(status: str, reason: str | None, value: Any = None) -> dict[str, Any]:
-    return {"status": status, "reason": reason, "value": value}
-
-
 def _refused(reason: Reason) -> dict[str, Any]:
-    entry = _entry(Status.FAILED.value, reason.value)
-    if reason is Reason.BUDGET_SPENT:
-        entry["shared_budget"] = "runs"
-    return entry
+    return {**branch_entry(Status.FAILED, reason.value), **shared_budget_extra(reason)}
 
 
 def _ended(payload: Any, limit: int) -> dict[str, Any]:
@@ -193,14 +188,14 @@ def _ended(payload: Any, limit: int) -> dict[str, Any]:
     body = payload if isinstance(payload, Mapping) else {}
     status, reason = body.get("status"), body.get("reason")
     value, cut = fitted_value(body.get("outputs"), limit)
-    entry = _entry(
-        status if status in _STATUSES else Status.FAILED.value,
+    return branch_entry(
+        _STATUSES.get(status, Status.FAILED)
+        if isinstance(status, str)
+        else Status.FAILED,
         reason if reason in _REASONS else None,
         value,
+        cut=cut,
     )
-    if cut:
-        entry["truncated"] = True
-    return entry
 
 
 def _plan(
@@ -376,72 +371,59 @@ async def settle_runs(
     data: Mapping[str, Any],
 ) -> bool:
     """Apply the record of a fan-out of runs (see the module docstring)."""
-    top, key = frames[-1], config.result_key
-    record: dict[str, Any] = dict(data[key])
+    top = frames[-1]
+    moved = f"Parallel state {state.id!r}: the conversation moved on while its runs were handled"
+    at = SettleSite(api, root_id, top, state.id, config.result_key, moved)
+    record: dict[str, Any] = dict(data[config.result_key])
     context = getattr(api, "_context", None)
     runner = getattr(context, "runner", None)
-
-    def write(values: Mapping[str, Any]) -> bool:
-        if not frame_is_top(api, root_id, top, state.id):
-            logger.warning(
-                f"Parallel state {state.id!r}: the conversation moved on while its runs were "
-                "handled; nothing is written"
-            )
-            return False
-        api.update_context(root_id, dict(values))
-        return True
-
-    def end(reason: Reason) -> bool:
-        return write({key: form_record(state.id, Status.FAILED, reason)})
 
     if not isinstance(record.get(_JOINED), dict):
         plan = _plan(api, frames, state, config, data)
         if isinstance(plan, Reason):
-            return end(plan)
+            return at.fail(plan)
         aggregate = _aggregate_plan(api, top, config)
         if isinstance(aggregate, Reason):
-            return end(aggregate)
+            return at.fail(aggregate)
         if runner is None:
             logger.warning(
                 f"Parallel state {state.id!r} has branches that are runs but this run has no "
                 "Runner: a spawned run needs a host that owns it (start the run through a Runner)"
             )
-            return end(Reason.PUSH_FAILED)
+            return at.fail(Reason.PUSH_FAILED)
         handles = record.get(_HANDLES)
         if handles is None:
             if cancelled(api):
-                return False if holds_run(api) else end(Reason.CANCELLED)
+                return False if holds_run(api) else at.fail(Reason.CANCELLED)
             handles = [None if b.reason else new_spawned_handle() for b in plan]
             record[_HANDLES] = handles
-            if not write({key: record}):
+            if not at.write_final(record):
                 return False
         if not isinstance(handles, list) or len(handles) != len(plan):
-            return end(Reason.RUN_LOST)
+            return at.fail(Reason.RUN_LOST)
         joined = await _launch(root_id, runner, context, plan, handles)
         record = {**record, _JOINED: joined}
-        if not write({key: record}):
+        if not at.write_final(record):
             return False
-        await _join(api, root_id, frames, state, config, record, runner, write)
+        await _join(at, frames, state, config, record, runner)
         return True
-    return await _join(api, root_id, frames, state, config, record, runner, write)
+    return await _join(at, frames, state, config, record, runner)
 
 
 async def _join(
-    api: _ApiSurface,
-    root_id: str,
+    at: SettleSite,
     frames: list[FSMStackFrame],
     state: State,
     config: ParallelStateConfig,
     record: dict[str, Any],
     runner: Any,
-    write: Any,
 ) -> bool:
     """Take the queued ends of the state's runs and, once the join is decided, write the final
     record. ``True`` when a record was written."""
     from .notices import _consume, matches  # here: `notices` imports this module
     from .parallel_run import conclude, run_aggregate
 
-    top, key = frames[-1], config.result_key
+    api, root_id = at.api, at.root_id
     handles: list[Any] = list(record.get(_HANDLES) or ())
     joined: dict[str, Any] = dict(record[_JOINED])
     total = len(handles)
@@ -471,14 +453,14 @@ async def _join(
     if stopped and holds_run(api):
         return False  # a held leg leaves the state as it is (D-049)
     if not decided and not stopped:
-        if fresh and not write({key: {**record, _JOINED: joined}}):
+        if fresh and not at.write_final({**record, _JOINED: joined}):
             return False
         consume()
         return fresh
     entries = [
         dict(
             joined.get(str(index))
-            or _entry(Status.ABORTED.value, Reason.CANCELLED.value)
+            or branch_entry(Status.ABORTED, Reason.CANCELLED.value)
         )
         for index in range(total)
     ]
@@ -486,15 +468,13 @@ async def _join(
     aggregated: tuple[Any] | None = None
     if config.aggregate is not None and not stopped:
         if record.get(_AGGREGATING) is not None:
-            return bool(
-                write({key: form_record(state.id, Status.FAILED, Reason.RUN_LOST)})
-            )
-        plan = _aggregate_plan(api, top, config)
+            return at.fail(Reason.RUN_LOST)
+        plan = _aggregate_plan(api, at.top, config)
         if not isinstance(plan, Plan):
-            reason = plan or Reason.UNKNOWN_TARGET
-            return bool(write({key: form_record(state.id, Status.FAILED, reason)}))
+            return at.fail(plan or Reason.UNKNOWN_TARGET)
         # the marker, then the tool: a death in between ends the state `run_lost`
-        if not write({key: {**record, _JOINED: joined, _AGGREGATING: True}}):
+        marked = {**record, _JOINED: joined, _AGGREGATING: True}
+        if not at.write_final(marked):
             return False
         consume()
         ran = await run_aggregate(
@@ -502,7 +482,7 @@ async def _join(
             root_id,
             plan,
             entries,
-            lambda: not frame_is_top(api, root_id, top, state.id),
+            lambda: not at.is_top(),
         )
         if ran is None:
             return False
@@ -516,7 +496,7 @@ async def _join(
         cancel=stopped,
         handles=handles,
     )
-    if not write({**merged, key: final}):
+    if not at.write_final(final, merged):
         return False
     consume()
     losers = [handles[i] for i in pending if isinstance(handles[i], str)]

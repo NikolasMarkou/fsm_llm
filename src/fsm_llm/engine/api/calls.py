@@ -77,7 +77,7 @@ from fsm_llm.engine.kinds.targets import (
     ResolvedTarget,
 )
 
-from .call_push import _SETTLED_KINDS, _refuse, _settled_state, _try_push
+from .call_push import _SETTLED_KINDS, _settled_state, _try_push
 from .eval_run import lost_frame, popped_eval
 from .frames import (
     before_turn,
@@ -86,7 +86,8 @@ from .frames import (
 )
 from .notices import suspension_of
 from .pop_outcome import _outcome, _pushed_target
-from .primitive_run import awaits_approval, frame_is_top, settle_primitive
+from .primitive_run import awaits_approval, settle_primitive
+from .settle_site import frame_is_top
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -253,9 +254,7 @@ async def _round(
         if not awaits_approval(data.get(state.call.result_key), state.id):
             return False
         # a pending approval (D-033): its approver is asked again; only a yes runs the tool
-        return await settle_primitive(
-            api, root_id, frames, state, state.call, data, _refuse
-        )
+        return await settle_primitive(api, root_id, frames, state, state.call, data)
     if len(frames) >= 2 and await _try_pop(api, root_id, frames, peek[0]):
         return True
     return await _try_push(api, root_id, frames, peek[0], greetings)

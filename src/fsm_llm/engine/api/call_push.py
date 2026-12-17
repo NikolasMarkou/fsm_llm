@@ -11,10 +11,8 @@ Interface contract (module private to ``engine/api``; callers: ``calls.py`` only
 - ``_SETTLED_KINDS``: the state kinds whose records ``settle`` applies.
 - ``_settled_state(frame, state_id)``: the state of that id when its kind is settled, else ``None``.
 - ``_try_push(api, root_id, frames, state_id, greetings) -> bool``: ``True`` when the stack or a
-  record changed; the greeting of a pushed child is appended to ``greetings``.
-- ``_refuse(api, root_id, state_id, config, reason, target, resolved)``: writes the FINAL
-  ``failed`` record of a call that cannot run, through ``update_context``; *extra* adds keys to
-  it (a push or a spawn refused by the run ledger says ``shared_budget: runs``).
+  record changed; the greeting of a pushed child is appended to ``greetings``. A call that
+  cannot run is refused through ``SettleSite.refuse`` (``settle_site.py``).
 - A ``call`` state that evaluates a graph value is applied by ``eval_run.push_eval``, which
   pushes through ``_push_plan``. A frame pushed from inside an evaluated graph inherits its
   ``EvalScope``; a target outside the scope's allow-list resolves to nothing, and a ``spawn``
@@ -27,15 +25,14 @@ Interface contract (module private to ``engine/api``; callers: ``calls.py`` only
 from __future__ import annotations
 
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
-from fsm_llm.core.codes import Reason, Status
+from fsm_llm.core.codes import Reason
 from fsm_llm.core.definitions import (
-    CallStateConfig,
     FSMError,
     LLMResponseError,
     RunBudgetExceededError,
@@ -49,9 +46,8 @@ from fsm_llm.engine.kinds.call_inputs import (
 )
 from fsm_llm.engine.kinds.call_records import (
     chosen_target,
-    final_record,
     is_running_in_mode,
-    record_belongs,
+    is_running_unserved,
 )
 from fsm_llm.engine.kinds.frames import PushPlan
 from fsm_llm.engine.kinds.targets import (
@@ -59,7 +55,6 @@ from fsm_llm.engine.kinds.targets import (
     TARGET_MODE_PRIMITIVE,
     TARGET_MODE_SPAWN,
     EvalScope,
-    ResolvedPrimitive,
     ResolvedTarget,
     tighter,
 )
@@ -74,8 +69,9 @@ from .frames import (
 )
 from .notices import settle_wait
 from .parallel_run import settle_parallel
-from .primitive_run import frame_is_top, settle_primitive
+from .primitive_run import settle_primitive
 from .role_frames import ambient_for_call
+from .settle_site import SettleSite
 from .spawn_run import settle_spawn
 
 if TYPE_CHECKING:
@@ -108,18 +104,6 @@ def _charge_child_run(api: _ApiSurface) -> bool:
     return True
 
 
-def _is_unknown_mode(record: Any, state_id: str) -> bool:
-    """A ``running`` record of this state whose ``mode`` is none of ``frame``, ``primitive`` and
-    ``spawn`` (a handler, an older snapshot, a ``delegated`` record of a version that had that
-    mode)."""
-    modes = (TARGET_MODE_FRAME, TARGET_MODE_PRIMITIVE, TARGET_MODE_SPAWN)
-    return (
-        record_belongs(record, state_id)
-        and record.get("status") == Status.RUNNING.value
-        and record.get("mode") not in modes
-    )
-
-
 async def _try_push(
     api: _ApiSurface,
     root_id: str,
@@ -147,12 +131,12 @@ async def _try_push(
         return False
     data = api.fsm_manager.copy_raw_context_data(top.conversation_id) or {}
     record = data.get(config.result_key)
+    moved = f"State '{state_id}': the conversation moved on; its refusal is not written"
+    site = SettleSite(api, root_id, top, state_id, config.result_key, moved)
     if not is_running_in_mode(record, state_id, TARGET_MODE_FRAME):
         if is_running_in_mode(record, state_id, TARGET_MODE_PRIMITIVE):
             # a tool: applied in place after the commit, once, never pushed (plan 31d45e86)
-            return await settle_primitive(
-                api, root_id, frames, state, config, data, _refuse
-            )
+            return await settle_primitive(api, root_id, frames, state, config, data)
         if is_running_in_mode(record, state_id, TARGET_MODE_SPAWN):
             # a run of its own under the Runner, started once after the commit (plan b437dce8
             # step 11, D-001): never pushed, never popped
@@ -168,26 +152,12 @@ async def _try_push(
                     f"State '{state_id}' spawns from inside a role frame or an evaluated graph, "
                     "which a spawned run cannot carry"
                 )
-                await _refuse(
-                    api,
-                    root_id,
-                    state_id,
-                    config,
-                    Reason.PUSH_FAILED,
-                    chosen_target(config, data),
-                    None,
-                )
-                return True
-            return await settle_spawn(
-                api, root_id, frames, state, config, data, _refuse
-            )
-        if _is_unknown_mode(record, state_id):
+                return site.refuse(Reason.PUSH_FAILED, chosen_target(config, data))
+            return await settle_spawn(api, root_id, frames, state, config, data)
+        modes = (TARGET_MODE_FRAME, TARGET_MODE_PRIMITIVE, TARGET_MODE_SPAWN)
+        if is_running_unserved(record, state_id, *modes):
             # no host of another mode exists (delegated mode was removed): fail, never wait forever
-            target = chosen_target(config, data)
-            await _refuse(
-                api, root_id, state_id, config, Reason.UNKNOWN_TARGET, target, None
-            )
-            return True
+            return site.refuse(Reason.UNKNOWN_TARGET, chosen_target(config, data))
         return False
     # Everything below comes from the parent's own definition and context, never the record.
     if config.eval is not None:
@@ -202,12 +172,10 @@ async def _try_push(
             greetings,
             _push_plan,
             _charge_child_run,
-            _refuse,
         )
     target = chosen_target(config, data)
     if target is None:
-        await _refuse(api, root_id, state_id, config, Reason.UNKNOWN_TARGET, None, None)
-        return True
+        return site.refuse(Reason.UNKNOWN_TARGET)
     resolver = api._targets
     bound = api.fsm_manager._eval_scopes.get(top.conversation_id)
     resolved: ResolvedTarget | None = (
@@ -217,26 +185,17 @@ async def _try_push(
         else resolver.resolve_target(target, conversation_id=top.conversation_id)
     )
     if resolved is None:
-        await _refuse(
-            api, root_id, state_id, config, Reason.UNKNOWN_TARGET, target, None
-        )
-        return True
+        return site.refuse(Reason.UNKNOWN_TARGET, target)
     # the request was marked from the lookup of the turn: a frame the mark does not describe
     # (the registry changed in between) would be taken for another kind after a restart
     if (record.get("program") is True) != (resolved.program is not None):
-        await _refuse(
-            api, root_id, state_id, config, Reason.PUSH_FAILED, target, resolved
-        )
-        return True
+        return site.refuse(Reason.PUSH_FAILED, target, resolved)
     inputs = call_inputs(config, data, copy_values=True)
     if inputs is None:
-        await _refuse(
-            api, root_id, state_id, config, Reason.INPUTS_MISSING, target, resolved
-        )
-        return True
+        return site.refuse(Reason.INPUTS_MISSING, target, resolved)
 
-    async def refuse(reason: Reason) -> None:
-        await _refuse(api, root_id, state_id, config, reason, target, resolved)
+    def refuse(reason: Reason) -> bool:
+        return site.refuse(reason, target, resolved)
 
     if resolved.program is None:
         plan = PushPlan(
@@ -250,8 +209,7 @@ async def _try_push(
     else:
         planned = plan_frame(api, resolved, inputs, config, state_id)
         if isinstance(planned, Reason):
-            await refuse(planned)
-            return True
+            return refuse(planned)
         resolved, plan = planned
     # DECISION plan-2026-12-16T004830-b437dce8/D-028
     # The role is read from the PARENT's own call state here, at every push, and never from the
@@ -265,17 +223,12 @@ async def _try_push(
             f"State '{state_id}' wears a role its frame cannot take: "
             f"{type(error).__name__}: {error}"
         )
-        await refuse(Reason.PUSH_FAILED)
-        return True
+        return refuse(Reason.PUSH_FAILED)
     if ambient is not None:
         plan = replace(plan, max_seconds=tighter(plan.max_seconds, ambient.max_seconds))
     # a push the depth bound refuses charges nothing: `_push_plan` writes that refusal
     if len(frames) < DEFAULT_MAX_STACK_DEPTH and not _charge_child_run(api):
-        spent = {"shared_budget": "runs"}
-        await _refuse(
-            api, root_id, state_id, config, Reason.BUDGET_SPENT, target, resolved, spent
-        )
-        return True
+        return refuse(Reason.BUDGET_SPENT)
     return await _push_plan(
         api,
         root_id,
@@ -297,7 +250,7 @@ async def _push_plan(
     state: State,
     plan: PushPlan,
     resolved: ResolvedTarget | None,
-    refuse: Callable[[Reason], Awaitable[None]],
+    refuse: Callable[[Reason], bool],
     greetings: list[str],
     *,
     preserve_history: bool = False,
@@ -317,8 +270,7 @@ async def _push_plan(
     awaited and finds another frame on top: nothing is written, ``False``."""
     top = frames[-1]
     if len(frames) >= DEFAULT_MAX_STACK_DEPTH:
-        await refuse(Reason.DEPTH_REFUSED)
-        return True
+        return refuse(Reason.DEPTH_REFUSED)
     outer = api.fsm_manager._eval_scopes.get(top.conversation_id)
     if bound is None and outer is not None:
         bound = outer.inherited()
@@ -359,15 +311,13 @@ async def _push_plan(
     except LLMResponseError as error:
         # the push rolled itself back (D-020): an outage of the greeting is a final `failed`
         # record, so the failure edge fires on the next turn (D-026 (6)); it is not asked again
-        return await _refused_push(
-            api, root_id, top, state, refuse, reason_of_llm_error(error)
-        )
+        return refuse(reason_of_llm_error(error))
     except (FSMError, ValueError) as error:
         logger.warning(
             f"State '{state.id}' could not push its child: "
             f"{type(error).__name__}: {error}"
         )
-        return await _refused_push(api, root_id, top, state, refuse, Reason.PUSH_FAILED)
+        return refuse(Reason.PUSH_FAILED)
     finally:
         if child is not None and not pushed:
             api.fsm_manager._frames.pop(child, None)
@@ -382,47 +332,3 @@ async def _push_plan(
             child_id = api.conversation_stacks[root_id][-1].conversation_id
             api._call_marks.pushed[child_id] = resolved
     return True
-
-
-async def _refused_push(
-    api: _ApiSurface,
-    root_id: str,
-    top: FSMStackFrame,
-    state: State,
-    refuse: Callable[[Reason], Awaitable[None]],
-    reason: Reason,
-) -> bool:
-    """End a push that failed, unless a frame was pushed on top while its greeting was awaited:
-    the record would land in that frame, so it stays ``running`` and a later entry asks again."""
-    if not frame_is_top(api, root_id, top, state.id):
-        logger.warning(
-            f"State '{state.id}': the conversation moved on while its child was pushed; "
-            "the refusal is not written"
-        )
-        return False
-    await refuse(reason)
-    return True
-
-
-async def _refuse(
-    api: _ApiSurface,
-    root_id: str,
-    state_id: str,
-    config: CallStateConfig,
-    reason: Reason,
-    target: str | None,
-    resolved: ResolvedTarget | ResolvedPrimitive | None,
-    extra: Mapping[str, Any] | None = None,
-) -> None:
-    """Write the FINAL ``failed`` record of a call settle cannot run (through ``update_context``,
-    so the log holds it like any context write); the failure edge fires on the next turn."""
-    final = final_record(
-        state_id,
-        Status.FAILED,
-        reason,
-        target,
-        None if resolved is None else resolved.template_identity,
-        getattr(resolved, "instance_identity", None),  # a primitive has none
-    )
-    final.update(extra or {})
-    api.update_context(root_id, {config.result_key: final})
