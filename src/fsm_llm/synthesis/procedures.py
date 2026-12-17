@@ -1,15 +1,18 @@
-"""Which procedures may run: the refusal one meets before it runs, and the registry source that
-offers the stored ones that may.
+"""Which procedures may be served: the one admission check, and the registry source that offers
+the stored ones that pass it.
 
 Interface contract:
 
-- ``runnable_reason(...)`` returns the value of a ``core.codes.Reason``, or ``None`` when the procedure
-  may run (shared by the reuse and the store of a compile). It never raises.
+- ``admission(...)`` returns the value of a ``core.codes.Reason``, or ``None`` when the procedure
+  may be served. The store of a compile asks it before the record is written, a reuse asks it of
+  each stored hit and ``procedure_source`` of each record. It never raises.
+- ``lifecycle_reason(lifecycle, min_lifecycle)``: its lifecycle part alone, for a record whose
+  lifecycle is known only after it was stored.
 - ``procedure_source(library, *, policy=None)`` returns a source factory for an
   ``ExecutableRegistry`` (register it in its ``sources`` namespace): each call reads *library* and
   yields one envelope document per record that may run, id ``procedure.<first 12 of the digest>``.
   A ``draft`` or ``deprecated`` record, one that needs an approval it does not have and one that
-  fails ``runnable_reason`` are not offered. The name, description and contract are built from the
+  fails ``admission`` are not offered. The name, description and contract are built from the
   digest and the signature, never from the stored goal or name. A record or a definition file
   that cannot be read is left out with one WARNING and the others are offered; ``LibraryError``
   only for a library whose records cannot be listed.
@@ -37,27 +40,39 @@ _ALLOWED_LIFECYCLES = {
 }
 
 
-def runnable_reason(
+def lifecycle_reason(lifecycle: str, min_lifecycle: str) -> str | None:
+    """``lifecycle_too_low`` when *lifecycle* is below *min_lifecycle* (``verified`` or
+    ``trusted``), else ``None``."""
+    if lifecycle not in _ALLOWED_LIFECYCLES[min_lifecycle]:
+        return Reason.LIFECYCLE_TOO_LOW.value
+    return None
+
+
+def admission(
     definition: FSMDefinition,
-    lifecycle: str,
     *,
-    min_lifecycle: str,
     policy: SynthesisPolicy,
+    lifecycle: str,
+    min_lifecycle: str,
     inputs: Iterable[str],
     return_keys: Iterable[str],
+    approved: bool,
     gates_passed: object = None,
 ) -> str | None:
-    """The reason code a stored procedure may not run, else ``None``: a state of a
-    kind a procedure may not hold (``llm``, ``call``), a lifecycle below
-    ``min_lifecycle`` (``verified`` or ``trusted``), a record that never passed
-    G6b when ``policy.require_simulation`` (``gates_passed`` is the record's
-    list; ``None`` means no record, which a compile with that policy already
-    simulated) or a failed ``verify_stored``, checked in that order. Never raises.
+    """The reason code a procedure may not be served, else ``None``.
+
+    Checked in this order: a state of a kind a procedure may not hold (``llm``, ``call``), a
+    ``lifecycle`` below ``min_lifecycle``, a record that never passed G6b when
+    ``policy.require_simulation`` (``gates_passed`` is the record's list; ``None`` means no
+    record yet, which a compile with that policy already simulated), a failed ``verify_stored``
+    under ``inputs`` and ``return_keys``, and a procedure the policy needs approved with
+    ``approved`` false. Never raises.
     """
     if any(not kind_of(s).supported_in_procedure for s in definition.states.values()):
         return Reason.COMPLETION_UNSUPPORTED.value
-    if lifecycle not in _ALLOWED_LIFECYCLES[min_lifecycle]:
-        return Reason.LIFECYCLE_TOO_LOW.value
+    refused = lifecycle_reason(lifecycle, min_lifecycle)
+    if refused is not None:
+        return refused
     # DECISION plan-2026-11-10T194139-2cefeb61/D-062
     # `require_simulation` binds every path that runs a stored procedure, not
     # only `obtain`. Do NOT copy the G6b test inline; use `gates.simulated`.
@@ -65,7 +80,11 @@ def runnable_reason(
         if not simulated(gates_passed):
             return Reason.NOT_SIMULATED.value
     report = verify_stored(definition, policy, inputs=inputs, return_keys=return_keys)
-    return None if report.passed else Reason.LIBRARY_ERROR.value
+    if not report.passed or report.data is None:
+        return Reason.LIBRARY_ERROR.value
+    if not approved and needs_approval(report.data, policy):
+        return Reason.APPROVAL_REQUIRED.value
+    return None
 
 
 def _skipped(digest: str) -> None:
@@ -92,7 +111,7 @@ def _document(definition: FSMDefinition, record: LibraryRecord) -> dict[str, Any
 
 # DECISION plan-2026-12-16T004830-b437dce8/D-035
 # A stored procedure becomes a callable id only through the checks a compile's reuse applies: at
-# least `verified`, an approver on the record where the policy needs one, and `runnable_reason`.
+# least `verified`, an approver on the record where the policy needs one, and `admission`.
 # Do NOT offer a `draft` (a graph can store one under a goal it chose) and do NOT put the stored
 # goal or name, which are model or caller text, into the document. See decisions.md D-035.
 def procedure_source(
@@ -110,19 +129,17 @@ def procedure_source(
             except LibraryError:
                 _skipped(record.digest)
                 continue
-            refused = runnable_reason(
+            refused = admission(
                 definition,
-                record.lifecycle,
-                min_lifecycle=LIFECYCLE_VERIFIED,
                 policy=chosen,
+                lifecycle=record.lifecycle,
+                min_lifecycle=LIFECYCLE_VERIFIED,
                 inputs=record.signature["inputs_required"],
                 return_keys=record.signature["return_keys"],
+                approved=bool(record.provenance["approved_by"]),
                 gates_passed=record.provenance["gates_passed"],
             )
-            unapproved = not record.provenance["approved_by"] and needs_approval(
-                definition.model_dump(exclude_defaults=True), chosen
-            )
-            if refused is None and not unapproved:
+            if refused is None:
                 yield _document(definition, record)
 
     return documents

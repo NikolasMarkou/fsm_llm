@@ -51,7 +51,7 @@ A compile after a miss may carry one near miss in its request: the stored proced
 - `simulation.py` - `run_g6b`, `SimulationReport`, `happy_path` (G6b; the generic `Simulator` is `fsm_llm.simulation`).
 - `prompts.py` - the compile prompts, the goal fence, a worked example FSM.
 - `library.py` - `FSMLibrary`, `LibraryRecord`, `LibraryMatch`, `digest_of`.
-- `procedures.py` - `runnable_reason` (the refusal a procedure meets before it may run) and `procedure_source` (the `ExecutableRegistry` source that offers the runnable stored procedures).
+- `procedures.py` - `admission` (the one refusal a procedure meets before it is stored or served) and `procedure_source` (the `ExecutableRegistry` source that offers the runnable stored procedures).
 - `primitives.py`, `primitive_support.py` - `create_graph_tools`: the six tools `graph_check`, `graph_patch`, `graph_simulate`, `library_search`, `library_get` and `library_put` that a `call` state applies in place (shells over the gates, `apply_json_patch`, `run_g6b` and `FSMLibrary`; plan b437dce8 step 22). A put is a `draft` unless the host passes `approve_put=True` or `verified_put=True`, and stored procedure text comes back under `PROCEDURE_UNTRUSTED_LABEL`.
 - `constants.py` - reserved names, status and reason codes, lifecycle names, caps.
 - `exceptions.py` - the `SynthesisError` family.

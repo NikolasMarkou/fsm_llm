@@ -58,18 +58,11 @@ from .constants import (
     LIFECYCLE_VERIFIED,
 )
 from .exceptions import LibraryError, SynthesisError
-from .gates import (
-    GATES,
-    GateFinding,
-    GateReport,
-    run_gates,
-    simulated,
-    verify_stored,
-)
+from .gates import GATES, GateFinding, GateReport, run_gates
 from .library import FSMLibrary, LibraryRecord, digest_of
 from .policy import SynthesisPolicy, check_policy, needs_approval
 from .primitive_support import arg, goal_text, name_list
-from .procedures import runnable_reason
+from .procedures import admission, lifecycle_reason
 from .prompts import compile_messages, repair_message
 from .reply import _judge
 from .simulation import run_g6b
@@ -182,39 +175,47 @@ class _Run:
 
     def _hit(
         self, goal: str, query: dict[str, Any], min_lifecycle: str
-    ) -> LibraryRecord | None:
-        """The best stored record that may be reused for this request, else ``None``."""
-        library, policy = self.library, self.policy
+    ) -> tuple[LibraryRecord, FSMDefinition] | None:
+        """The best stored record that may be served for this request, with its definition,
+        else ``None``. A record that is refused is skipped, so it never holds the goal."""
+        library = self.library
         assert library is not None
+        asked = (query["inputs_available"], query["return_keys"])
         for match in library.search(
             goal, min_lifecycle=min_lifecycle, top_k=3, **query
         ):
             record = match.record
             if not self._close_enough(match):
                 return None
-            if policy.require_simulation and not simulated(
-                record.provenance["gates_passed"]
-            ):
-                continue  # never served as verified without a G6b record
-            report = verify_stored(
-                library.get_definition(record.digest),
-                policy,
-                inputs=record.signature["inputs_required"],
-                return_keys=record.signature["return_keys"],
+            definition = library.get_definition(record.digest)
+            signed = (
+                record.signature["inputs_required"],
+                record.signature["return_keys"],
             )
-            if not report.passed or report.data is None:
-                logger.warning(
-                    f"library procedure {record.digest[:12]} failed "
-                    "re-verification and is skipped"
+            refused = None
+            # it must pass as it was stored and, when the request differs, as it will run
+            keys = [signed] if signed == asked else [signed, asked]
+            for inputs, return_keys in keys:
+                refused = refused or admission(
+                    definition,
+                    policy=self.policy,
+                    lifecycle=record.lifecycle,
+                    min_lifecycle=min_lifecycle,
+                    inputs=inputs,
+                    return_keys=return_keys,
+                    approved=bool(record.provenance["approved_by"]),
+                    gates_passed=record.provenance["gates_passed"],
                 )
             # DECISION plan-2026-11-10T194139-2cefeb61/D-028
             # A stored hit that the CURRENT policy needs approved but whose record has no approver
             # is skipped, never reused and never run. Do NOT re-ask the reviewer for a hit, and do
             # NOT serve a hit on the gates alone.
-            elif record.provenance["approved_by"] or not needs_approval(
-                report.data, policy
-            ):
-                return record
+            if refused is None:
+                return record, definition
+            logger.warning(
+                f"library procedure {record.digest[:12]} is not reused ({refused}) "
+                "and is skipped"
+            )
         return None
 
     def _reference(
@@ -255,30 +256,18 @@ class _Run:
             "reference": {},
             "refused": "",
         }
-        query, record = {}, None
+        query, hit = {}, None
         if self.library is not None:
             query = self._query("compile_reuse", inputs, return_keys)
-            record = self._hit(text, query, min_lifecycle)
-        if record is None:
+            hit = self._hit(text, query, min_lifecycle)
+        if hit is None:
             # a compile follows: one that could never be stored is refused before it starts
             if self.policy.require_simulation and self.simulator is None:
                 return {**out, "refused": Reason.NOT_SIMULATED.value}
             if self.library is None:
                 return out
             return {**out, "reference": self._reference(text, query, min_lifecycle)}
-        assert self.library is not None
-        definition = self.library.get_definition(record.digest)
-        reason = runnable_reason(
-            definition,
-            record.lifecycle,
-            min_lifecycle=min_lifecycle,
-            policy=self.policy,
-            inputs=query["inputs_available"],
-            return_keys=query["return_keys"],
-            gates_passed=record.provenance["gates_passed"],
-        )
-        if reason is not None:
-            return {**out, "refused": reason}
+        record, definition = hit
         return {
             **out,
             "hit": True,
@@ -367,6 +356,19 @@ class _Run:
             return {**out, "refused": Reason.NOT_SIMULATED.value}
         if needs_approval(report.data, policy) and not approved:
             return {**out, "refused": Reason.APPROVAL_REQUIRED.value}
+        # asked BEFORE `put`: a record that may not be served is never stored as verified. The
+        # lifecycle the request wants is judged after, on the lifecycle the record then has.
+        refused = admission(
+            report.definition,
+            policy=policy,
+            lifecycle=LIFECYCLE_VERIFIED,
+            min_lifecycle=LIFECYCLE_VERIFIED,
+            inputs=ins,
+            return_keys=keys,
+            approved=approved,
+        )
+        if refused is not None:
+            return {**out, "refused": refused}
         lifecycle, version = LIFECYCLE_VERIFIED, ""
         if self.library is not None:
             self.library.put(
@@ -386,16 +388,9 @@ class _Run:
             if saved.lifecycle == LIFECYCLE_DEPRECATED:
                 return {**out, "refused": Reason.LIFECYCLE_TOO_LOW.value}
             lifecycle, version = saved.lifecycle, saved.version
-        reason = runnable_reason(
-            report.definition,
-            lifecycle,
-            min_lifecycle=min_lifecycle,
-            policy=policy,
-            inputs=ins,
-            return_keys=keys,
-        )
-        if reason is not None:
-            return {**out, "refused": reason}
+        refused = lifecycle_reason(lifecycle, min_lifecycle)
+        if refused is not None:
+            return {**out, "refused": refused}
         return {
             **out,
             "found": report.data,

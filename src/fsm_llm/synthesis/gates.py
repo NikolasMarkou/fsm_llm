@@ -39,8 +39,8 @@ GATES = ("G1", "G2", "G3", "G4", "G5", "G6a")
 
 
 def simulated(gates_passed: object) -> bool:
-    """Whether a record's ``gates_passed`` lists G6b: the one rule ``obtain`` and
-    ``runnable_reason`` share for ``require_simulation``. Never raises.
+    """Whether a record's ``gates_passed`` lists G6b: the rule ``procedures.admission``
+    applies for ``require_simulation``. Never raises.
     """
     return isinstance(gates_passed, list) and GATE_SIMULATION in gates_passed
 

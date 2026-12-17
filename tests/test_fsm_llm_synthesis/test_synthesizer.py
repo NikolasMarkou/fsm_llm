@@ -1084,15 +1084,56 @@ class TestApproval:
         with pytest.raises(SynthesisRefusedError) as err:
             synth.obtain(GOAL, return_keys=RET)
         assert err.value.code == "completion_unsupported"
-        (match,) = synth.library.search(
-            GOAL,
-            inputs_available=(),
-            return_keys=RET,
-            tools_allowed={"lookup"},
-            min_lifecycle="verified",
+
+    def test_a_compile_that_may_not_run_is_never_stored(self, tmp_path, valid_fsm):
+        """It passes every gate and is approved, and is refused before ``put``."""
+        synth, _ = _obtainer(
+            tmp_path,
+            [_text(_tool_fsm(valid_fsm))],
+            policy=SynthesisPolicy(allowed_tools={"lookup"}),
+            reviewer=lambda _r: True,
         )
-        assert match.record.signature["tools_used"] == ["lookup"]
-        assert match.record.provenance["approved_by"] == "reviewer"
+        with pytest.raises(SynthesisRefusedError) as err:
+            synth.obtain(GOAL, return_keys=RET)
+        assert err.value.code == "completion_unsupported"
+        assert (
+            synth.library.search(
+                GOAL,
+                inputs_available=(),
+                return_keys=RET,
+                tools_allowed={"lookup"},
+                min_lifecycle="draft",
+            )
+            == []
+        )
+
+    def test_a_stored_record_that_may_not_run_is_skipped_and_the_goal_recompiles(
+        self, tmp_path, valid_fsm
+    ):
+        """An older version stored such a record as verified: it must not hold the goal."""
+        lib = FSMLibrary(tmp_path / "lib")
+        stored = lib.put(
+            FSMDefinition(**_tool_fsm(valid_fsm)),
+            goal=GOAL,
+            inputs_required=(),
+            return_keys=RET,
+            approved_by="reviewer",
+            lifecycle="verified",
+        )
+        synth, llm = _obtainer(
+            tmp_path,
+            [_text(valid_fsm)],
+            library=lib,
+            policy=SynthesisPolicy(allowed_tools={"lookup"}),
+            reviewer=lambda _r: True,
+        )
+        proc = synth.obtain(GOAL, return_keys=RET)
+        assert proc.source == "compiled" and len(llm.requests) == 1
+        assert proc.digest != stored.digest
+        # the next request is served by the new record, past the skipped one
+        again = synth.obtain(GOAL, return_keys=RET)
+        assert again.source == "library" and again.digest == proc.digest
+        assert len(llm.requests) == 1
 
     def test_a_tool_procedure_with_no_allowed_tools_fails_g5(self, tmp_path, valid_fsm):
         policy = SynthesisPolicy(max_repair_rounds=0)
