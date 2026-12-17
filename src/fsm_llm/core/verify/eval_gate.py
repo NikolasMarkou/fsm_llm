@@ -25,7 +25,7 @@ from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from fsm_llm.constants import CONTEXT_KEY_VISITS, DEFAULT_COMPLETION_MESSAGES_KEY
+from fsm_llm.constants import DEFAULT_COMPLETION_MESSAGES_KEY
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.definitions.legacy import read_older_definition
 from fsm_llm.core.definitions.limits import (
@@ -33,10 +33,6 @@ from fsm_llm.core.definitions.limits import (
     EVAL_GRAPH_MAX_DEPTH,
     EVAL_GRAPH_MAX_NODES,
     EVAL_VERDICT_CACHE_SIZE,
-)
-from fsm_llm.core.definitions.transition import (
-    _walk_logic_nodes,
-    logic_referenced_keys,
 )
 from fsm_llm.logging import logger
 
@@ -148,26 +144,6 @@ def read_graph_value(value: object) -> GraphValue | str:
     return GraphValue(hashlib.sha256(text.encode()).hexdigest(), text)
 
 
-def _graph_reads(expression: object) -> Iterator[str]:
-    """The names a graph's expression reads, for judgement: the keys it reads and EVERY segment
-    of every ``var`` path (lambda bodies included), so ``cfg._hidden`` is judged as ``_hidden``
-    too. ``visits`` paths are left out: the visit counter is the engine's to give and may be read.
-    Malformed logic reads as nothing (the loader refuses it)."""
-    try:
-        paths = sorted(logic_referenced_keys(expression))
-        for operator, arguments in _walk_logic_nodes(expression):
-            listed = isinstance(arguments, (list, tuple))
-            path = next(iter(arguments), None) if listed else arguments
-            if operator == "var" and isinstance(path, str):
-                paths.append(path)
-    except (ValueError, TypeError, RecursionError):
-        return
-    for path in paths:
-        parts = [part for part in path.split(".") if part]
-        if parts and parts[0] != CONTEXT_KEY_VISITS:
-            yield from parts
-
-
 #: The positions whose names a graph value is judged by. A ``synthesize`` field and the 4.x
 #: ``completion`` field are not among them: the first is refused by presence, the second is
 #: read as ``llm`` before the gate runs.
@@ -180,8 +156,9 @@ _JUDGED = frozenset(Position) - {
 }
 
 
-def _read_names(position: Position, expression: object) -> Iterator[str]:
-    return _graph_reads(expression)
+def _read_names(position: Position, expression: object) -> list[str]:
+    """The names a graph's expression reads; the visit counter may be read anywhere."""
+    return expression_reads(expression, visits=False)[0]
 
 
 def _state_codes(

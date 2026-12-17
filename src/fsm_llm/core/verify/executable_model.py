@@ -176,12 +176,15 @@ def setting_refusals(state: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
             yield "regex-pattern", ""
 
 
-def expression_reads(expression: object) -> tuple[list[str], bool]:
+def expression_reads(
+    expression: object, *, visits: bool = True
+) -> tuple[list[str], bool]:
     """``(the sorted names a model-written expression is judged by, whether it reads a key by a
-    computed or empty name)``; ``([], False)`` for malformed logic (V3's and G1's finding)."""
+    computed or empty name)``; ``([], False)`` for malformed logic (V3's and G1's finding).
+    ``visits`` false leaves out the reads of the visit counter."""
     try:
         return (
-            sorted(logic_model_reads(expression)),
+            sorted(logic_model_reads(expression, visits=visits)),
             logic_has_unresolvable_reads(expression),
         )
     except (ValueError, TypeError, RecursionError):
@@ -189,9 +192,12 @@ def expression_reads(expression: object) -> tuple[list[str], bool]:
 
 
 def _v7_reads(position: Position, expression: object) -> list[str]:
-    """The names V7 judges an expression by: those of ``set`` and of the ``call`` inputs."""
+    """The names V7 judges an expression by. A condition may read the visit counter; a ``set``
+    or a ``call`` input may not."""
     if position in (Position.SET_READ, Position.INPUT_READ):
         return expression_reads(expression)[0]
+    if position is Position.CONDITION_READ:
+        return expression_reads(expression, visits=False)[0]
     return []
 
 
@@ -208,13 +214,33 @@ _V7_POSITIONS = frozenset(
 )
 
 
+#: The positions V7 judges for a reserved, internal or secret-looking name only. READING a
+#: handler-only key, in a condition above all, is a model's right.
+_V7_NAMED_POSITIONS = frozenset(
+    {
+        Position.FIELD,
+        Position.FIELD_CONTEXT,
+        Position.CLASSIFICATION,
+        Position.CLASSIFICATION_CONTEXT,
+        Position.REQUIRED,
+        Position.SCOPE_READ,
+        Position.SCOPE_WRITE,
+        Position.LLM_RESULT,
+        Position.CALL_RESULT,
+        Position.CONDITION_KEY,
+        Position.CONDITION_READ,
+    }
+)
+
+
 def _arrival_key_problems(
     where: str, state: Mapping[str, Any], handler_only: frozenset[str]
 ) -> list[str]:
-    """V7: the `set`, `clear` and `call.returns` keys of a RAW state, the names its expressions
-    and returned output paths read, and the secret-looking `call` parameters a model may not
-    use; also the two reads that show no name: a `set` of a computed or empty name and the
-    string form of `call.inputs`. A message names the key (capped) and never a value."""
+    """V7: the context keys a RAW state names (``key_positions``) that a model may not use and
+    the secret-looking `call` parameters; also the two reads that show no name: a `set` of a
+    computed or empty name and the string form of `call.inputs`. A handler-only name is refused
+    where the state writes it through `set`, `clear` or `call.returns` and where a `set` or
+    input expression reads it. A message names the key (capped) and never a value."""
     assignments = state.get("set")
     call = state.get("call")
     inputs = call.get("inputs") if isinstance(call, dict) else None
@@ -237,9 +263,10 @@ def _arrival_key_problems(
         )
     # a `returns` key is judged whatever its prefix (the loader admits an internal one, an llm
     # transcript); `value.<field>` of a tool result is a path too: no secret-looking field
+    uses = list(key_uses(state, _v7_reads))
     names = [
         use.name
-        for use in key_uses(state, _v7_reads)
+        for use in uses
         if use.position in _V7_POSITIONS
         or (
             use.position is Position.RETURN_PATH
@@ -255,6 +282,16 @@ def _arrival_key_problems(
             problems.append(
                 f"{where}: key {_shown(name)} is handler-only: a model may not use it"
             )
+    named = dict.fromkeys(
+        use.name
+        for use in uses
+        if use.position in _V7_NAMED_POSITIONS and not use.implicit
+    )
+    problems += [
+        f"{where}: key {_shown(name)} {kinds[0][1]}: a model may not use it"
+        for name in named
+        if (kinds := refused_key_kinds(name))
+    ]
     # the loader accepts a secret-looking PARAMETER name (an operator's tool schema); a model
     # may not write one
     problems += [

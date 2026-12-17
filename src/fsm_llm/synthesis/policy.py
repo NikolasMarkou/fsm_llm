@@ -32,7 +32,6 @@ from fsm_llm.core.definitions import (
     FSMDefinition,
     State,
     checked_key_names,
-    logic_referenced_keys,
 )
 from fsm_llm.core.definitions.kinds import RESERVED_KEY_NAMES
 from fsm_llm.core.verify.executable_model import (
@@ -233,14 +232,10 @@ def _edges(state: dict[str, Any]) -> Iterator[dict[str, Any]]:
 
 
 def _expression_names(position: Position, expression: object) -> Iterable[str]:
-    """The names G5 judges one expression by. Malformed logic is gate G1's finding, not G5's."""
-    if position in (Position.SET_READ, Position.INPUT_READ):
+    """The names G5 judges one expression by: every segment of a ``var`` path, as the eval gate
+    reads it, and the visit counter as a reserved name. Malformed logic is gate G1's finding."""
+    if position in (Position.SET_READ, Position.INPUT_READ, Position.CONDITION_READ):
         return expression_reads(expression)[0]
-    if position is Position.CONDITION_READ:
-        try:
-            return logic_referenced_keys(expression)
-        except (ValueError, TypeError, RecursionError):
-            pass
     return ()
 
 

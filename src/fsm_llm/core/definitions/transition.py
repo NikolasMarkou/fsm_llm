@@ -9,11 +9,11 @@ from pydantic import BaseModel, Field, model_validator
 
 from fsm_llm.constants import (
     ALLOWED_JSONLOGIC_OPERATIONS,
+    CONTEXT_KEY_VISITS,
     JSONLOGIC_LAMBDA_ARGUMENT_INDEX,
     JSONLOGIC_LAMBDA_OPERATIONS,
     JSONLOGIC_RAW_ARGUMENT_OPERATIONS,
     MAX_JSONLOGIC_DEPTH,
-    is_forbidden_context_entry,
 )
 
 from .limits import ASCII_IDENTIFIER_PATTERN, MAX_PRIORITY
@@ -197,28 +197,30 @@ def logic_referenced_keys(logic: Any) -> set[str]:
 # Do NOT judge a model-written expression by first segments alone: `{"var": "cfg.api_key"}` reads
 # `cfg` and hands the credential on. Do NOT skip lambda bodies either (`{"var": "api_key"}` under
 # `map` reads that field of every element).
-def logic_model_reads(logic: Any) -> set[str]:
-    """The names a model-written expression is judged by (V7 and synthesis G5):
-    `logic_referenced_keys` plus every secret-looking segment of any `var` path, lambda bodies
-    included (`is_forbidden_context_entry`, name only).
+def logic_model_reads(logic: Any, *, visits: bool = True) -> set[str]:
+    """The names a model-written expression is judged by (V7, synthesis G5 and the `call.eval`
+    gate): `logic_referenced_keys` plus EVERY segment of every `var` path, lambda bodies
+    included, so `cfg._hidden` is judged as `_hidden` too and `cfg.api_key` as `api_key`.
 
-    Contract: `logic` is a `set` or `call` input expression (any value; falsy reads nothing).
-    Returns: a set of names. A `var` of a whole object (`{"var": "cfg"}`) is not seen through:
-        what the object holds is known only at run time.
+    Contract: `logic` is a condition, a `set` or a `call` input expression (any value; falsy
+    reads nothing). With `visits` false a path into `visits` is left out: the visit counter is
+    the engine's to give. Returns: a set of names. A `var` of a whole object (`{"var": "cfg"}`)
+    is not seen through: what the object holds is known only at run time.
     Raises: ValueError exactly when `_walk_logic_nodes` does.
     """
-    names = logic_referenced_keys(logic)
+    paths = list(logic_referenced_keys(logic))
     if not logic:
-        return names
+        return set()
     for operator, arguments in _walk_logic_nodes(logic):
-        if operator != "var":
-            continue
         listed = isinstance(arguments, (list, tuple))
         path = next(iter(arguments), None) if listed else arguments
-        if isinstance(path, str):
-            names.update(
-                part for part in path.split(".") if is_forbidden_context_entry(part, "")
-            )
+        if operator == "var" and isinstance(path, str):
+            paths.append(path)
+    names: set[str] = set()
+    for path in paths:
+        parts = [part for part in path.split(".") if part]
+        if parts and (visits or parts[0] != CONTEXT_KEY_VISITS):
+            names.update(parts)
     return names
 
 
