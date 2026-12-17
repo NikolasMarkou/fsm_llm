@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from fsm_llm.llm import LLMInterface
     from fsm_llm.meta.builder import MetaBuilderAgent
 
+    from .binding import LibraryBinding
     from .checks import DraftCheck
     from .editlane import EditLane
     from .history import DraftHistory, DraftVersion
@@ -53,10 +54,7 @@ class _SessionSurface:
         _history: DraftHistory
         _library_dir: Path | None
         _env_file: str | Path | None
-        _overwrite_names: frozenset[str]
-        _loaded_name: str | None
-        _last_saved: str | None
-        _owned: set[tuple[str, str]]
+        _binding: LibraryBinding
         _run: tuple[DraftVersion, RunReport] | None
         _try_seconds: float | None
         _default_ports: dict[str, RunPort]
@@ -65,7 +63,6 @@ class _SessionSurface:
         save_port: SavePort | None
         _refused: tuple[DraftVersion, tuple[str, ...]] | None
         progress: Progress
-        _owned_digest: dict[tuple[str, str], str]
         _design_name: str | None
         _design_owned: set[str]
         _design_written: tuple[Any, ...] | None
@@ -107,7 +104,5 @@ class _SessionSurface:
         def _remember_check(self, version: DraftVersion, check: DraftCheck) -> None: ...
 
         def _carry_lines(self, lines: Iterable[str]) -> tuple[str, ...]: ...
-
-        def _own_entry(self, folder: str, name: str, document: Any = None) -> None: ...
 
         def _keep(self, text: str) -> str: ...

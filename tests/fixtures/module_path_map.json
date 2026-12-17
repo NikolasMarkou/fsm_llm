@@ -1121,6 +1121,7 @@
     "fsm_llm.meta.builder.judge",
     "fsm_llm.meta.builders",
     "fsm_llm.meta.definitions",
+    "fsm_llm.meta.design.binding",
     "fsm_llm.meta.exceptions",
     "fsm_llm.monitor",
     "fsm_llm.monitor.__main__",

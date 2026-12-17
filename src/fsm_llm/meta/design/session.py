@@ -100,6 +100,7 @@ from fsm_llm.meta.constants import META_BUILD_TRIGGERS
 from fsm_llm.meta.definitions import MetaBuilderConfig
 from fsm_llm.text import safe_text
 
+from .binding import LibraryBinding
 from .checks import DraftCheck, check_draft, plain
 from .diff import NO_CHANGE_TEXT, diff_artifacts
 from .editlane import EditLane
@@ -219,14 +220,9 @@ class DesignSession(
         self.save_port = save_port
         self._library_dir = Path(library_dir) if library_dir is not None else None
         self._env_file = env_file
-        self._overwrite_names = frozenset(_safe_names(overwrite_names))
         self._try_seconds = try_seconds
-        self._loaded_name = None
-        self._last_saved = None
-        # the (folder, name) files this session loaded or created: the only ones a save replaces
-        self._owned = set()
-        # the digest each owned library file had when this session loaded or saved it
-        self._owned_digest = {}
+        # the loaded and last saved names and the library files a save may replace
+        self._binding = LibraryBinding(_safe_names(overwrite_names))
         # the name the session is kept under (``save_session``), the names it created or resumed,
         # the state last written and the last failure line shown
         self._design_name = None
@@ -502,7 +498,7 @@ class DesignSession(
         return DesignSnapshot(
             active=True,
             kind=current.kind,
-            loaded_name=self._loaded_name,
+            loaded_name=self._binding.loaded_name,
             editable=editable,
             editable_reason=why,
             model_label=label,

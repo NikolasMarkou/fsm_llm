@@ -63,7 +63,6 @@ from fsm_llm.meta.output import format_artifact_json
 from .checks import KINDS, DraftCheck, plain, save_policy
 from .decompile import decompile
 from .reply import DesignReply, ReplyKind
-from .save_port import library_folder
 from .session_surface import NO_DRAFT, _SessionSurface, canon, count
 
 __all__ = [
@@ -294,13 +293,7 @@ class LibraryMixin(_SessionSurface):
             is_valid=check.is_valid,
         )
         self._remember_check(version, check)
-        self._loaded_name = stem
-        # a new draft lineage: a bare /save goes to the name just loaded, not to the name saved
-        # before (the owned rows stay, so an explicit /save of that name still works)
-        self._last_saved = None
-        folder = library_folder(kind)
-        self._owned.add((folder, stem))
-        self._own_entry(folder, stem, document)
+        self._binding.opened(kind, stem, document)
         kept_as, self._design_name = self._design_name, None
         editable, why = self._editable_of(version)
         lines = [f"Loaded the {kind} {stem!r} as version 1."]

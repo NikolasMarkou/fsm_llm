@@ -63,7 +63,9 @@ class TryMixin(_SessionSurface):
                 report = self._port(current.kind).run(
                     current.kind,
                     current.artifact,
-                    name=self._loaded_name or self._last_saved or "draft",
+                    name=self._binding.loaded_name
+                    or self._binding.last_saved
+                    or "draft",
                     messages=tuple(messages),
                     inputs=dict(inputs) if inputs else None,
                     max_seconds=seconds,

@@ -42,9 +42,8 @@ from fsm_llm.core.fsm_library import LibraryError, safe_name
 
 from .checks import plain
 from .reply import DesignReply, ReplyKind
-from .save_port import LibrarySavePort, SavePort, library_folder
+from .save_port import LibrarySavePort, SavePort
 from .session_surface import NO_DRAFT, _SessionSurface, count
-from .store import entry_digest
 
 __all__ = ["SaveMixin"]
 
@@ -74,7 +73,8 @@ class SaveMixin(_SessionSurface):
                 ReplyKind.REFUSED,
                 reason="invalid",
             )
-        wanted = name if name is not None else self._last_saved or self._loaded_name
+        bound = self._binding
+        wanted = name if name is not None else bound.last_saved or bound.loaded_name
         if not wanted:
             return self._reply(
                 "Say a name to save under: /save NAME.", ReplyKind.REFUSED
@@ -92,12 +92,10 @@ class SaveMixin(_SessionSurface):
                 f"Cannot save as {plain(wanted, 64)!r}: {plain(str(e), _MESSAGE_CHARS)}",
                 ReplyKind.REFUSED,
             )
-        key = (library_folder(current.kind), stem)
-        replace = overwrite or key in self._owned or stem in self._overwrite_names
-        if not overwrite and stem not in self._overwrite_names:
-            changed = self._changed_since(key)
-            if changed:
-                return self._reply(changed, ReplyKind.REFUSED, reason="changed")
+        root = self._library_dir
+        replace = overwrite or bound.may_replace(current.kind, stem)
+        if not overwrite and bound.changed_since(root, current.kind, stem):
+            return self._reply(self._changed(stem), ReplyKind.REFUSED, reason="changed")
         try:
             saved = port.save(current.kind, stem, current.artifact, overwrite=replace)
         except LibraryError as e:
@@ -113,32 +111,15 @@ class SaveMixin(_SessionSurface):
                 f"The save of {stem!r} failed ({type(e).__name__}); nothing was written.",
                 ReplyKind.REFUSED,
             )
-        self._owned.add(key)
-        self._own_entry(key[0], saved.name)
-        self._last_saved = saved.name
+        bound.saved(root, current.kind, stem, saved.name)
         return self._reply(self._told(saved, current.kind), ReplyKind.COMMAND)
 
-    def _changed_since(self, key: tuple[str, str]) -> str:
-        """The refusal text when the library file ``key`` is one this session owns but it no longer
-        has the digest the session recorded (somebody else changed it), else ``""``."""
-        # DECISION plan-2026-11-30T235344-030aea07/D-040
-        # Ownership is not by name alone: the digest recorded at ``load`` and after each ``save`` is
-        # compared at the NEXT save too, in a live session as at a resume (D-035), so a library entry
-        # somebody else changed meanwhile is never replaced unseen. ``overwrite`` and
-        # ``overwrite_names`` (the operator's own flags) still replace. Do NOT drop the check
-        # "because the session owns the name", and do NOT compare modified times.
-        recorded = self._owned_digest.get(key)
-        root = self._library_dir
-        if key not in self._owned or recorded is None or root is None:
-            return ""
-        now = entry_digest(root, key[0], key[1])
-        if now is None or now == recorded:
-            return ""
-        shown = plain(key[1], 64)
+    @staticmethod
+    def _changed(stem: str) -> str:
         return (
-            f"The library entry {shown!r} was changed after this session loaded or saved it, "
-            "so it is not replaced. Pick another name (/save OTHER-NAME), or /load it again to "
-            "see the change."
+            f"The library entry {plain(stem, 64)!r} was changed after this session loaded or "
+            "saved it, so it is not replaced. Pick another name (/save OTHER-NAME), or /load it "
+            "again to see the change."
         )
 
     def _save_port(self) -> SavePort | None:
