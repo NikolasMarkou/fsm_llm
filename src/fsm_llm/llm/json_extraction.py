@@ -114,12 +114,77 @@ def balanced_json_objects(text: str) -> list[str]:
     return spans
 
 
+# One backslash escape, scanned left to right so `\\` is consumed as a pair:
+# group 1 is set for an escape JSON defines, unset for one it does not (`\d` in a
+# regex, `\U` in `C:\Users`, `\u` without four hex digits).
+_JSON_ESCAPE = re.compile(r'\\(["\\/bfnrt]|u[0-9a-fA-F]{4})?')
+
+
+def _keep_undefined_escapes(text: str) -> str:
+    """Double every backslash that starts an escape JSON does not define."""
+    return _JSON_ESCAPE.sub(lambda m: m.group(0) if m.group(1) else "\\\\", text)
+
+
+def _decode_json_string_prefix(body: str) -> tuple[str, bool]:
+    """Decode the body of a JSON string literal that may be cut off.
+
+    Args:
+        body: the text after the opening quote.
+
+    Returns:
+        ``(text, complete)``. ``text`` is the unescaped text up to the closing
+        quote, or up to the cut when there is none (a dangling ``\\``, a
+        partial ``\\uXXXX`` and a trailing unpaired high surrogate are
+        dropped). An escape JSON does not define (``\\d``, ``\\U``) is kept
+        literally, and text that still cannot be decoded is returned raw, so
+        the model's characters are never lost. ``complete`` is True when the
+        closing quote was found.
+
+    Failure mode: none, never raises.
+    """
+    end = len(body)
+    complete = False
+    i = 0
+    while i < len(body):
+        ch = body[i]
+        if ch == "\\":
+            step = 6 if body[i + 1 : i + 2] == "u" else 2
+            if i + step > len(body):
+                end = i  # escape cut in half
+                break
+            i += step
+            continue
+        if ch == '"':
+            end = i
+            complete = True
+            break
+        i += 1
+    kept = body[:end]
+    decoder = json.JSONDecoder(strict=False)
+    decoded: Any = None
+    for candidate in (kept, _keep_undefined_escapes(kept)):
+        try:
+            decoded = decoder.decode(f'"{candidate}"')
+            break
+        except json.JSONDecodeError:
+            continue
+    text = decoded if isinstance(decoded, str) else kept
+    if not complete and text and "\ud800" <= text[-1] <= "\udbff":
+        # The cut fell between the two halves of a surrogate pair; a lone
+        # surrogate cannot be UTF-8 encoded by any writer downstream.
+        text = text[:-1]
+    return text, complete
+
+
 def extract_json_from_text(text: str) -> dict[str, Any] | None:
     """
     Enhanced JSON extraction from text with multiple fallback strategies.
 
     This function handles various formats of JSON that might be returned
     by LLMs, including code blocks, partial JSON, and embedded structures.
+    It is ``recover_json_object`` (a real JSON object found in the text) and,
+    when that finds none, ``salvage_envelope`` (known reply keys read out of
+    text that does not parse).
 
     Args:
         text: Text potentially containing JSON data
@@ -131,8 +196,36 @@ def extract_json_from_text(text: str) -> dict[str, Any] | None:
         ``None``; callers may rely on ``isinstance(result, dict)`` without a
         further check.
     """
+    result, unparsed = _recover(text)
+    if unparsed is None:
+        return result
+    salvaged = salvage_envelope(unparsed)
+    if salvaged is None:
+        logger.warning("All JSON extraction strategies failed")
+    return salvaged
+
+
+def recover_json_object(text: str) -> dict[str, Any] | None:
+    """The JSON object *text* holds: the whole text, a fenced block or a balanced span.
+
+    Interface contract (callers: ``extract_json_from_text`` through ``_recover``, and a
+    caller that must not accept envelope salvage, such as bulk extraction):
+        - Returns a ``dict`` that ``json.loads`` produced from *text* or from a part of it,
+          else ``None``. No key is ever read out of text that does not parse.
+        - Never raises.
+    """
+    return _recover(text)[0]
+
+
+def _recover(text: str) -> tuple[dict[str, Any] | None, str | None]:
+    """Strategies 1 to 3: ``(object, None)``, or ``(None, text for salvage)``.
+
+    ``(None, None)`` when there is nothing to salvage from either (empty text, or text
+    that parses cleanly to a non-object, D-010). The second item otherwise is *text* with
+    a fenced non-object blanked (D-029): the one string salvage may read.
+    """
     if not isinstance(text, str) or not text.strip():
-        return None
+        return None, None
 
     logger.debug("Attempting enhanced JSON extraction from text")
 
@@ -146,7 +239,7 @@ def extract_json_from_text(text: str) -> dict[str, Any] | None:
     # lie and Classifier._parse_single died on it with AttributeError.
     try:
         parsed = json.loads(text.strip())
-        return parsed if isinstance(parsed, dict) else None
+        return (parsed if isinstance(parsed, dict) else None), None
     except (json.JSONDecodeError, RecursionError):
         # RecursionError: a deeply nested payload is undecodable, not fatal
         pass
@@ -174,7 +267,7 @@ def extract_json_from_text(text: str) -> dict[str, Any] | None:
                 # D-010: a fenced non-object (`[1,2]`) is treated exactly like
                 # an undecodable fence and falls through to Strategy 3.
                 if isinstance(result, dict):
-                    return result
+                    return result, None
                 # RA-04: the fenced span is skipped, otherwise the brace scan
                 # would return the object inside a fenced array (`[{"a":1}]`).
                 # DECISION plan-2026-09-19T175721-21cd7f8e/D-029
@@ -192,7 +285,6 @@ def extract_json_from_text(text: str) -> dict[str, Any] | None:
                 logger.debug("Code block JSON parsing failed")
 
     # Strategy 3: Find balanced JSON objects
-    closing_index: dict[int, int] = {}  # Strategy 4 reads it as well
     try:
         # Find all potential JSON start positions
         brace_positions = [m.start() for m in re.finditer(r"\{", scan_text)]
@@ -256,7 +348,7 @@ def extract_json_from_text(text: str) -> dict[str, Any] | None:
                 logger.debug(
                     "Successfully extracted JSON using balanced brace matching"
                 )
-                return brace_result
+                return brace_result, None
             except json.JSONDecodeError:
                 # Skip nested positions inside this failed span
                 skip_until = end_pos
@@ -264,9 +356,26 @@ def extract_json_from_text(text: str) -> dict[str, Any] | None:
     except Exception as e:
         logger.debug(f"Error during balanced brace JSON extraction: {e}")
 
-    # Strategy 4: Extract key-value pairs using regex (fallback)
-    text = scan_text  # same string as Strategy 3 (D-029)
+    return None, scan_text
+
+
+def salvage_envelope(text: str) -> dict[str, Any] | None:
+    """Strategy 4: read the known reply keys out of text that holds no parseable object.
+
+    Interface contract (caller: ``extract_json_from_text``):
+        - *text*: the unparsed text ``_recover`` hands on (a fenced non-object already
+          blanked, D-029), never the raw reply.
+        - Returns the chat and classifier envelope keys found (``message``, ``intent``,
+          ``confidence``, ``reasoning``, ``selected_transition``, ``extracted_data``), the
+          last occurrence of each, or ``None`` when no meaningful key is left. A regex
+          read, so it is not an object the model wrote: a caller whose keys are free
+          (bulk extraction) must use ``recover_json_object`` instead.
+        - Never raises.
+    """
     try:
+        closing_index = _match_brace_partners(
+            text, [m.start() for m in re.finditer(r"\{", text)]
+        )
         # Patterns for simple string values
         string_patterns = [
             r'"message"\s*:\s*"([^"]*)"',
@@ -314,8 +423,8 @@ def extract_json_from_text(text: str) -> dict[str, Any] | None:
         # For extracted_data, find the key and then use balanced braces
         ed_match = re.search(r'"extracted_data"\s*:\s*\{', text)
         if ed_match:
-            # The object's closing brace is the one Strategy 3 already matched
-            # (`closing_index`, string/escape aware, same `scan_text`).
+            # The object's closing brace is the one Strategy 3 matches
+            # (`closing_index`, string/escape aware, over the same text).
             brace_start = text.index("{", ed_match.start())
             end_pos = closing_index.get(brace_start)
             if end_pos is not None:
@@ -376,5 +485,4 @@ def extract_json_from_text(text: str) -> dict[str, Any] | None:
     except Exception as e:
         logger.debug(f"Regex fallback extraction failed: {e}")
 
-    logger.warning("All JSON extraction strategies failed")
     return None

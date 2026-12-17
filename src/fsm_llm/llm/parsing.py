@@ -24,7 +24,11 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.logging import logger
 
-from .json_extraction import balanced_json_objects, extract_json_from_text
+from .json_extraction import (
+    _decode_json_string_prefix,
+    balanced_json_objects,
+    extract_json_from_text,
+)
 from .text import remove_think_blocks, strip_think_and_fences
 
 # Shown to the END USER when no human-readable text can be recovered from a
@@ -88,68 +92,6 @@ def _field_value(data: dict[str, Any], field_name: str) -> Any:
 _FIELD_ENVELOPE_PREFIX = re.compile(
     r'\{\s*"field_name"\s*:\s*"((?:[^"\\]|\\.)*)"\s*,\s*"value"\s*:\s*', re.DOTALL
 )
-
-
-# One backslash escape, scanned left to right so `\\` is consumed as a pair:
-# group 1 is set for an escape JSON defines, unset for one it does not (`\d` in a
-# regex, `\U` in `C:\Users`, `\u` without four hex digits).
-_JSON_ESCAPE = re.compile(r'\\(["\\/bfnrt]|u[0-9a-fA-F]{4})?')
-
-
-def _keep_undefined_escapes(text: str) -> str:
-    """Double every backslash that starts an escape JSON does not define."""
-    return _JSON_ESCAPE.sub(lambda m: m.group(0) if m.group(1) else "\\\\", text)
-
-
-def _decode_json_string_prefix(body: str) -> tuple[str, bool]:
-    """Decode the body of a JSON string literal that may be cut off.
-
-    Args:
-        body: the text after the opening quote.
-
-    Returns:
-        ``(text, complete)``. ``text`` is the unescaped text up to the closing
-        quote, or up to the cut when there is none (a dangling ``\\``, a
-        partial ``\\uXXXX`` and a trailing unpaired high surrogate are
-        dropped). An escape JSON does not define (``\\d``, ``\\U``) is kept
-        literally, and text that still cannot be decoded is returned raw, so
-        the model's characters are never lost. ``complete`` is True when the
-        closing quote was found.
-
-    Failure mode: none, never raises.
-    """
-    end = len(body)
-    complete = False
-    i = 0
-    while i < len(body):
-        ch = body[i]
-        if ch == "\\":
-            step = 6 if body[i + 1 : i + 2] == "u" else 2
-            if i + step > len(body):
-                end = i  # escape cut in half
-                break
-            i += step
-            continue
-        if ch == '"':
-            end = i
-            complete = True
-            break
-        i += 1
-    kept = body[:end]
-    decoder = json.JSONDecoder(strict=False)
-    decoded: Any = None
-    for candidate in (kept, _keep_undefined_escapes(kept)):
-        try:
-            decoded = decoder.decode(f'"{candidate}"')
-            break
-        except json.JSONDecodeError:
-            continue
-    text = decoded if isinstance(decoded, str) else kept
-    if not complete and text and "\ud800" <= text[-1] <= "\udbff":
-        # The cut fell between the two halves of a surrogate pair; a lone
-        # surrogate cannot be UTF-8 encoded by any writer downstream.
-        text = text[:-1]
-    return text, complete
 
 
 def _salvage_envelope_value(raw: str, field_name: str) -> tuple[bool, Any, bool]:
