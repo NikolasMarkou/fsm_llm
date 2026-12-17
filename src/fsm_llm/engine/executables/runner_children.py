@@ -348,6 +348,7 @@ class ChildrenMixin(EndsMixin):
         with self._lock:
             if self._hosts.get(host.handle) is host:
                 del self._hosts[host.handle]
+        self._forget_roots()
         host.done.set()
 
     async def _run_child(
@@ -539,6 +540,7 @@ class ChildrenMixin(EndsMixin):
     def _drop(self, child: str) -> None:
         with self._lock:
             self._owed.pop(child, None)
+        self._forget_roots()
 
     def _done_payload(self, child: str, parent: str) -> dict[str, Any] | None:
         """The payload of ``call_done`` of *child* for *parent*, read from the logs (worker), or

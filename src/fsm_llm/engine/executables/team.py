@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import dataclasses
 import uuid
+import weakref
 from typing import TYPE_CHECKING, Annotated, Any
 
 from fsm_llm.aio import SYNC, run_sync
@@ -225,7 +226,9 @@ class TeamMixin(SitesMixin):
     docstring)."""
 
     _team: bool
-    _trees: dict[str, WorkingMemory]
+    # weak: the contexts of a tree's runs hold its memory, so it lives as long as a run that is
+    # served here and is read back from the log after that
+    _trees: weakref.WeakValueDictionary[str, WorkingMemory]
 
     if TYPE_CHECKING:
 
@@ -235,7 +238,7 @@ class TeamMixin(SitesMixin):
 
     def _init_team(self, team: bool) -> None:
         self._team = team
-        self._trees = {}
+        self._trees = weakref.WeakValueDictionary()
 
     def _team_handle(self, executable: Any) -> str | None:
         """The id a new root run takes when its tools must be bound to it, else ``None``."""

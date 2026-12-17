@@ -26,6 +26,9 @@ so an async caller offloads it):
   log that cannot be read.
 - ``_root_of(handle, parent=None) -> str``: the root of the tree of the run *handle* (*parent* when
   the caller knows it and the run is not in the log yet), read from the ``run/start`` records.
+- ``_forget_roots()``: drop the cached roots of every tree this Runner no longer serves (no
+  indexed or hosted run, nothing owed, no start in flight). The cache is re-read from the logs, so
+  a later ``_root_of`` of a dropped run still answers. Never waits for a lock that is held.
 - ``_member_key(run, member) -> str``: the key of the roster entry of *member* in the memory that
   holds the roster of the tree of the run *run*. The host's memory holds every tree's entries, so
   the key names the tree.
@@ -77,6 +80,8 @@ class EndsMixin:
     _ending: set[str]  # runs that end `aborted/cancelled` as soon as nothing holds them
     _roots: dict[str, str]
     _tree_lock: threading.Lock
+    _owed: dict[str, str]
+    _starting: int
 
     if TYPE_CHECKING:
 
@@ -106,6 +111,21 @@ class EndsMixin:
         with self._tree_lock:
             self._roots[handle] = root
         return root
+
+    def _forget_roots(self) -> None:
+        # not waited for: a team memory is read and saved under this lock, and the next caller
+        # prunes what this one left
+        if not self._roots or not self._tree_lock.acquire(blocking=False):
+            return
+        try:
+            with self._lock:
+                if self._starting:  # a run being started is not in the index yet
+                    return
+                live = {*self._runs, *self._hosts, *self._owed, *self._owed.values()}
+            kept = {self._roots.get(handle, handle) for handle in live}
+            self._roots = {h: root for h, root in self._roots.items() if root in kept}
+        finally:
+            self._tree_lock.release()
 
     def _member_key(self, run: str, member: str) -> str:
         return f"{self._root_of(run)}/{member}"

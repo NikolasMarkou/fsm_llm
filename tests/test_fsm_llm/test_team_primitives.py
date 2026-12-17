@@ -8,6 +8,7 @@ Runner on scripted doubles (no network, no model). Each row names the mutant it 
 from __future__ import annotations
 
 import copy
+import gc
 import json
 import threading
 import time
@@ -808,6 +809,68 @@ class TestATreeWithNoNamedMember:
             assert not runner._memory_of(first.handle).has_buffer("metadata")
             assert use(runner, first.handle, name, **parameters) == expected
             runner.close()
+
+
+class TestWhatTheRunnerKeeps:
+    """A long-lived Runner keeps the tree roots and the team memories of the runs it still
+    serves and nothing of the trees that ended."""
+
+    @staticmethod
+    def _kept(runner: Runner) -> tuple[int, int]:
+        gc.collect()
+        return len(runner._roots), len(runner._trees)
+
+    def test_a_tree_that_ended_in_its_first_leg_leaves_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        """Kills: one root entry and one ``WorkingMemory`` kept for every run ever started."""
+        fsm = kc._fsm(
+            "Keeper",
+            "keep",
+            tool_state(
+                "keep", "team_remember", {"entry": "colour", "value": "teal"}, "done"
+            ),
+            *_endings(),
+        )
+        with EventLog(tmp_path / "log") as log:
+            runner = team_runner(registry(envelope("keeper", fsm)), log)
+            handles = []
+            for _ in range(3):
+                result = runner.start("keeper")
+                assert result.status is Status.OK, result
+                handles.append(result.handle)
+            assert self._kept(runner) == (0, 0)
+            # what was dropped is read back from the log when it is asked for
+            assert runner._root_of(handles[0]) == handles[0]
+            assert runner._memory_of(handles[0]).get("core", "colour") == "teal"
+            runner.close()
+
+    def test_a_tree_with_a_spawned_run_leaves_nothing_once_both_ended(
+        self, tmp_path: Path
+    ) -> None:
+        """Kills: a prune that knows root runs only (the child's entry would stay)."""
+        with EventLog(tmp_path / "log") as log:
+            runner = team_runner(registry(lead(), worker(hold=True)), log)
+            first = runner.start("lead", {"msg": {"v": "hello"}})
+            wait_children(runner)
+            runner.resume(first.handle, message="go")
+            until(lambda: ended(log, first.handle))
+            wait_children(runner)
+            assert self._kept(runner) == (0, 0)
+            runner.close()
+
+    def test_an_open_tree_keeps_its_one_memory_and_its_roots(self, crewed: Any) -> None:
+        """Kills: a prune of a tree whose runs still wait (two objects for one tree would
+        lose each other's writes)."""
+        runner, _log, root, scout = crewed
+        memory = runner._memory_of(root)
+        identity = id(memory)
+        del memory
+        gc.collect()
+        assert id(runner._memory_of(root)) == identity
+        assert runner._memory_of(root) is runner._memory_of(scout)
+        runner._close_if_idle()
+        assert runner._roots == {root: root, scout: root}
 
 
 class TestARestart:

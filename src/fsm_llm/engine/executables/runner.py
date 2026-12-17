@@ -539,7 +539,9 @@ class Runner(TeamMixin):
         return outcome
 
     def _close_if_idle(self) -> None:
-        """Close an owned log once the Runner is closed and nothing holds a run or a start."""
+        """Close an owned log once the Runner is closed and nothing holds a run or a start. Every
+        let-go comes here, so the roots of the trees it ended are dropped here too."""
+        self._forget_roots()
         with self._lock:
             busy = self._starting or any(run.busy for run in self._runs.values())
             idle = self._closed and not busy
