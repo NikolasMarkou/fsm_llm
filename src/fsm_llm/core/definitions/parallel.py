@@ -20,9 +20,15 @@ from pydantic import (
     model_validator,
 )
 
-from .kinds import CallApplication, checked_public_names, is_public_result_key
+from .kinds import (
+    CallApplication,
+    ResultKey,
+    StateId,
+    check_record_keys,
+    check_result_key,
+    checked_public_names,
+)
 from .limits import (
-    ASCII_IDENTIFIER_PATTERN,
     DEFAULT_PARALLEL_CONCURRENCY,
     DEFAULT_PARALLEL_RESULT_KEY,
     EXECUTABLE_ID_MAX_LENGTH,
@@ -166,14 +172,8 @@ class ParallelStateConfig(BaseModel):
     join: str | dict[str, int] | None = None
     aggregate: _AggregateTarget | None = None
     returns: dict[str, str] = Field(default_factory=dict)
-    on_failure: str = Field(
-        min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN
-    )
-    result_key: str = Field(
-        default=DEFAULT_PARALLEL_RESULT_KEY,
-        min_length=1,
-        max_length=SYNTHESIZE_KEY_MAX_LENGTH,
-    )
+    on_failure: StateId
+    result_key: ResultKey = DEFAULT_PARALLEL_RESULT_KEY
 
     @field_validator("returns", mode="before")
     @classmethod
@@ -254,13 +254,11 @@ class ParallelStateConfig(BaseModel):
             output.startswith(_AGGREGATE) for output in self.returns.values()
         ):
             raise ValueError("parallel returns of the aggregate need an aggregate tool")
-        if not is_public_result_key(self.result_key):
-            raise ValueError(
-                f"parallel result_key {self.result_key!r} must be a public, "
-                "non-reserved context key"
-            )
-        if self.result_key in {*self.returns, *self.reads}:
-            raise ValueError(
-                "parallel result_key cannot be a key the state reads or a return key"
-            )
+        check_result_key("parallel", self.result_key)
+        check_record_keys(
+            "parallel",
+            self.result_key,
+            {*self.returns, *self.reads},
+            "a key the state reads or a return key",
+        )
         return self

@@ -57,7 +57,13 @@ from pydantic import (
     model_validator,
 )
 
-from .kinds import checked_public_names, is_public_result_key
+from .kinds import (
+    ResultKey,
+    StateId,
+    check_record_keys,
+    check_result_key,
+    checked_public_names,
+)
 from .limits import (
     ASCII_IDENTIFIER_PATTERN,
     DEFAULT_WAIT_RESULT_KEY,
@@ -112,9 +118,7 @@ class WaitStateConfig(BaseModel):
         default=None, min_length=1, max_length=SYNTHESIZE_KEY_MAX_LENGTH
     )
     returns: dict[str, str] = Field(default_factory=dict)
-    on_failure: str = Field(
-        min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN
-    )
+    on_failure: StateId
     timeout_seconds: float | None = Field(
         default=None,
         gt=0,
@@ -125,11 +129,7 @@ class WaitStateConfig(BaseModel):
     on_timeout: str | None = Field(
         default=None, min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN
     )
-    result_key: str = Field(
-        default=DEFAULT_WAIT_RESULT_KEY,
-        min_length=1,
-        max_length=SYNTHESIZE_KEY_MAX_LENGTH,
-    )
+    result_key: ResultKey = DEFAULT_WAIT_RESULT_KEY
 
     @field_validator("mode", mode="before")
     @classmethod
@@ -214,13 +214,11 @@ class WaitStateConfig(BaseModel):
                 )
         if (self.timeout_seconds is None) != (self.on_timeout is None):
             raise ValueError("wait timeout_seconds and on_timeout go together")
-        if not is_public_result_key(self.result_key):
-            raise ValueError(
-                f"wait result_key {self.result_key!r} must be a public, "
-                "non-reserved context key"
-            )
-        if self.result_key in {*self.returns, self.correlation_key}:
-            raise ValueError(
-                "wait result_key cannot be the correlation key or a return key"
-            )
+        check_result_key("wait", self.result_key)
+        check_record_keys(
+            "wait",
+            self.result_key,
+            {*self.returns, self.correlation_key},
+            "the correlation key or a return key",
+        )
         return self

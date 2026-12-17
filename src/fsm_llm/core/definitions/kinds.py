@@ -5,7 +5,7 @@ The ``parallel`` models are in ``parallel.py`` (they extend ``CallApplication`` 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Annotated, Any
 
 from pydantic import (
@@ -97,6 +97,33 @@ def is_public_result_key(key: str) -> bool:
     return bool(
         key.strip() and not has_internal_prefix(key) and key not in RESERVED_KEY_NAMES
     )
+
+
+# The record keys of a result-key form: the state its failure edge goes to and the key its
+# record is written to. ``Annotated``, so a model adds only the default of its result key.
+StateId = Annotated[
+    str, Field(min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN)
+]
+ResultKey = Annotated[str, Field(min_length=1, max_length=SYNTHESIZE_KEY_MAX_LENGTH)]
+
+
+def check_result_key(kind: str, result_key: str, note: str = "") -> None:
+    """``ValueError`` unless *result_key* is a public, non-reserved context key. *kind* names
+    the form in the message and *note* is appended to it."""
+    if not is_public_result_key(result_key):
+        raise ValueError(
+            f"{kind} result_key {result_key!r} must be a public, "
+            f"non-reserved context key{note}"
+        )
+
+
+def check_record_keys(
+    kind: str, result_key: str, taken: Collection[object], what: str
+) -> None:
+    """``ValueError`` when *result_key* is one of *taken*, the keys the form reads or returns,
+    which *what* names in the message."""
+    if result_key in taken:
+        raise ValueError(f"{kind} result_key cannot be {what}")
 
 
 def checked_public_names(
@@ -282,11 +309,7 @@ class LLMStateConfig(BaseModel):
                     f"llm {field} {key!r} must be internal-prefixed so no "
                     "prompt, extraction or get_data reaches it"
                 )
-        if not is_public_result_key(self.result_key):
-            raise ValueError(
-                f"llm result_key {self.result_key!r} must be a public, "
-                "non-reserved context key (transitions read it)"
-            )
+        check_result_key("llm", self.result_key, " (transitions read it)")
         return self
 
 
@@ -337,14 +360,8 @@ class SynthesizeConfig(BaseModel):
     goal: str = Field(min_length=1, max_length=SYNTHESIZE_GOAL_MAX_LENGTH)
     inputs: tuple[str, ...] = ()
     return_keys: tuple[str, ...] = Field(min_length=1)
-    on_failure: str = Field(
-        min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN
-    )
-    result_key: str = Field(
-        default=DEFAULT_SYNTHESIS_RESULT_KEY,
-        min_length=1,
-        max_length=SYNTHESIZE_KEY_MAX_LENGTH,
-    )
+    on_failure: StateId
+    result_key: ResultKey = DEFAULT_SYNTHESIS_RESULT_KEY
     # A pattern, not a Literal: the validator sweep test reads Literal values as
     # annotation names (test_validator_unit.py `_nested_models`).
     min_lifecycle: str = Field(default="verified", pattern=r"^(verified|trusted)$")
@@ -358,13 +375,13 @@ class SynthesizeConfig(BaseModel):
     def _validate_config(self) -> SynthesizeConfig:
         if not self.goal.strip():
             raise ValueError("synthesize goal must not be blank")
-        if not is_public_result_key(self.result_key):
-            raise ValueError(
-                f"synthesize result_key {self.result_key!r} must be a public, "
-                "non-reserved context key"
-            )
-        if self.result_key in self.inputs + self.return_keys:
-            raise ValueError("synthesize result_key cannot be an input or return key")
+        check_result_key("synthesize", self.result_key)
+        check_record_keys(
+            "synthesize",
+            self.result_key,
+            self.inputs + self.return_keys,
+            "an input or return key",
+        )
         return self
 
 
@@ -640,14 +657,8 @@ class CallStateConfig(CallApplication):
 
     eval: CallEval | None = None
     returns: dict[str, str] = Field(default_factory=dict)
-    on_failure: str = Field(
-        min_length=1, max_length=100, pattern=ASCII_IDENTIFIER_PATTERN
-    )
-    result_key: str = Field(
-        default=DEFAULT_CALL_RESULT_KEY,
-        min_length=1,
-        max_length=SYNTHESIZE_KEY_MAX_LENGTH,
-    )
+    on_failure: StateId
+    result_key: ResultKey = DEFAULT_CALL_RESULT_KEY
     max_steps: int | None = Field(default=None, ge=1, strict=True)
     max_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     preserve_history: bool = Field(default=False, strict=True)
@@ -691,11 +702,7 @@ class CallStateConfig(CallApplication):
 
     @model_validator(mode="after")
     def _validate_config(self) -> CallStateConfig:
-        if not is_public_result_key(self.result_key):
-            raise ValueError(
-                f"call result_key {self.result_key!r} must be a public, "
-                "non-reserved context key"
-            )
+        check_result_key("call", self.result_key)
         self._check_spawn()
         if self.eval is not None and (problem := eval_problem(self)):
             raise ValueError(problem)
@@ -707,10 +714,9 @@ class CallStateConfig(CallApplication):
         }
         if self.choose is not None:
             taken.add(self.choose.key)
-        if self.result_key in taken:
-            raise ValueError(
-                "call result_key cannot be an input, a return key or the choose key"
-            )
+        check_record_keys(
+            "call", self.result_key, taken, "an input, a return key or the choose key"
+        )
         if self.handle_key is not None and (
             self.handle_key in taken or self.handle_key == self.result_key
         ):
