@@ -33,9 +33,18 @@ from fsm_llm.skills.constants import (
     SKILL_UNTRUSTED_LABEL,
 )
 from fsm_llm.text import capped_line, strip_unsafe_text, text_page
-from fsm_llm.tools import ToolAnnotations, ToolRegistry
+from fsm_llm.tools import ToolRegistry
 
-from .okf import _budget, _finish, _fit, _int
+from .untrusted_reply import (
+    clamp_int,
+    finish,
+    fit,
+    labelled,
+    page_or_marker,
+    register_read_only,
+    reply_budget,
+    with_next_offset,
+)
 
 __all__ = ["create_skill_tools"]
 
@@ -107,13 +116,12 @@ _CLAIM_CHARS = 120
 # `allowed-tools` is only ever shown, as a claim. See decisions.md D-030.
 def _label(catalog: SkillCatalog) -> str:
     """The untrusted label, plus the fixed incomplete-catalog note if any."""
-    note = incomplete_note(catalog)
-    return f"{SKILL_UNTRUSTED_LABEL}\n{note}" if note else SKILL_UNTRUSTED_LABEL
+    return labelled(SKILL_UNTRUSTED_LABEL, incomplete_note(catalog))
 
 
 def _start(offset: Any, high: int) -> int:
     """*offset* clamped to ``0..high``; a bool or a non-int is 0."""
-    return 0 if isinstance(offset, bool) else _int(offset, 0, 0, high)
+    return 0 if isinstance(offset, bool) else clamp_int(offset, 0, 0, high)
 
 
 def _claims(skill: AgentSkill) -> list[str]:
@@ -135,17 +143,17 @@ def _first_page(skill: AgentSkill, spare: int) -> list[str]:
     the description, then the files (count, names that fit, the fixed read hint),
     then the claims. Nothing is cut mid-line; what does not fit is left out."""
     desc = capped_line(skill.description, SKILL_CATALOG_DESCRIPTION_CHARS)
-    out, _ = _fit([f"description: {desc}"], spare)
+    out, _ = fit([f"description: {desc}"], spare)
     spare -= sum(len(line) + 1 for line in out)
     count = f"files ({len(skill.resources)}):"
     names = min(_FILES_CHARS, spare - len(count) - len(SKILL_READ_HINT) - _MORE_LINE)
     if skill.resources and names > 0:
-        shown, hidden = _fit([f"  {r}" for r in skill.resources], names)
+        shown, hidden = fit([f"  {r}" for r in skill.resources], names)
         more = [f'  ... {hidden} more: skill_read with path "" lists all']
         files = [count, *shown, *(more if hidden else []), SKILL_READ_HINT]
         out += files
         spare -= sum(len(line) + 1 for line in files)
-    return out + _fit(_claims(skill), spare)[0]
+    return out + fit(_claims(skill), spare)[0]
 
 
 def _tail(head: str, page: str, following: int | None) -> str:
@@ -154,15 +162,12 @@ def _tail(head: str, page: str, following: int | None) -> str:
     it is not stripped again (that would drop a joiner at its edge); the footer is
     never cut: callers size *page* to leave it room (a page is at least one
     character, so a reply always moves on)."""
-    out = strip_unsafe_text(head, multiline=True) + page
-    return out if following is None else f"{out}\nnext offset: {following}"
+    return with_next_offset(strip_unsafe_text(head, multiline=True) + page, following)
 
 
 def _reply(head: str, page: str, following: int | None, total: int, kind: str) -> str:
     """*head*, a page of text (or the end marker) and the footer, via ``_tail``."""
-    return _tail(
-        head, page or (f"(end of {kind})" if total else f"(empty {kind})"), following
-    )
+    return _tail(head, page_or_marker(page, total, kind), following)
 
 
 def create_skill_tools(
@@ -178,7 +183,7 @@ def create_skill_tools(
           the module constants.
         - Every reply starts with ``SKILL_UNTRUSTED_LABEL``, then the fixed
           ``incomplete_note`` (codes only) for a partial catalog, is
-          control-stripped and sized with the OKF ``_budget``. ``skill_load``:
+          control-stripped and sized with ``untrusted_reply.reply_budget``. ``skill_load``:
           name, then on the first page the description, the claims (never
           enforced) and the files; ``skill_read``: a file page, or the file list
           of a directory (``""`` is all). Pages end with ``next offset: N``
@@ -190,7 +195,7 @@ def create_skill_tools(
     tools = registry if registry is not None else ToolRegistry()
 
     def failed(why: str, budget: int) -> str:
-        return _finish(f"{_label(catalog)}\n{capped_line(why, 300)}", budget)
+        return finish(f"{_label(catalog)}\n{capped_line(why, 300)}", budget)
 
     def not_found(name: Any, budget: int) -> str:
         shown = capped_line(name, 80)
@@ -199,7 +204,7 @@ def create_skill_tools(
         return failed(f"No skill named {shown!r}.{hint}", budget)
 
     def skill_list(offset: Any = 0) -> str:
-        budget = _budget("skill_list", offset=offset)
+        budget = reply_budget("skill_list", offset=offset)
         skills = list(catalog)
         start = _start(offset, len(skills))
         notes = [_label(catalog), skipped_note(catalog)]
@@ -212,7 +217,7 @@ def create_skill_tools(
             f"{len(s.resources)} file(s)"
             for s in skills[start : start + SKILL_LIST_MAX_ITEMS]
         ]
-        lines, _ = _fit(entries, budget - len(head) - _FOOTER_RESERVE)
+        lines, _ = fit(entries, budget - len(head) - _FOOTER_RESERVE)
         lines = lines or entries[:1]  # a page always moves on
         more = start + len(lines) < len(skills)
         return _tail(
@@ -220,7 +225,7 @@ def create_skill_tools(
         )
 
     def skill_load(name: Any = "", offset: Any = 0) -> str:
-        budget = _budget("skill_load", name=name, offset=offset)
+        budget = reply_budget("skill_load", name=name, offset=offset)
         skill = catalog.get(name)
         if skill is None:
             return not_found(name, budget)
@@ -246,14 +251,14 @@ def create_skill_tools(
         return _reply(head, page, following, total, "body")
 
     def skill_read(name: Any = "", path: Any = "", offset: Any = 0) -> str:
-        budget = _budget("skill_read", name=name, path=path, offset=offset)
+        budget = reply_budget("skill_read", name=name, path=path, offset=offset)
         skill = catalog.get(name)
         if skill is None:
             return not_found(name, budget)
         files = catalog.files_under(skill.name, path)
         top = [_label(catalog), f"skill: {capped_line(skill.name, 64)}"]
         if not files and isinstance(path, str) and not path.strip("/"):
-            return _finish("\n".join([*top, "(no files)"]), budget)
+            return finish("\n".join([*top, "(no files)"]), budget)
         what = (
             f"files under {capped_line(path, 300)!r} ({len(files)})"
             if files
@@ -273,15 +278,10 @@ def create_skill_tools(
             return failed(str(refused), budget)
         return _reply(head, page, following, total, "file")
 
-    annotations = ToolAnnotations(
-        read_only=True, destructive=False, idempotent=True, open_world=False
+    register_read_only(
+        tools,
+        (skill_list, skill_load, skill_read),
+        SKILL_TOOL_DESCRIPTIONS,
+        SKILL_TOOL_PARAMETERS,
     )
-    for fn in (skill_list, skill_load, skill_read):
-        tools.register_function(
-            fn,
-            name=fn.__name__,
-            description=SKILL_TOOL_DESCRIPTIONS[fn.__name__],
-            parameter_schema=SKILL_TOOL_PARAMETERS[fn.__name__],
-            annotations=annotations,
-        )
     return tools

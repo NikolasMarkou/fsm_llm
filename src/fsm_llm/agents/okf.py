@@ -32,13 +32,21 @@ import json
 import math
 import re
 import secrets
-from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from fsm_llm.__version__ import __version__
-from fsm_llm.agents.constants import OBSERVATION_ENTRY, Defaults
+from fsm_llm.agents.untrusted_reply import (
+    clamp_int,
+    finish,
+    fit,
+    labelled,
+    page_or_marker,
+    register_read_only,
+    reply_budget,
+    with_next_offset,
+)
 from fsm_llm.constants import (
     OKF_SUMMARY_MAX_ITEMS,
 )
@@ -61,7 +69,7 @@ from fsm_llm.okf.constants import (
     OKF_READ_PAGE_CHARS,
 )
 from fsm_llm.text import capped_line, strip_unsafe_text
-from fsm_llm.tools import READ_ONLY_ANNOTATIONS, ToolRegistry, redact_secret_entries
+from fsm_llm.tools import ToolRegistry, redact_secret_entries
 
 from .semantic_memory import SemanticMemoryStore
 
@@ -158,21 +166,6 @@ OKF_TOOL_PARAMETERS: dict[str, dict[str, Any]] = {
     },
 }
 
-# DECISION plan-2026-10-21T140931-095ea5f8/D-016
-# The agent loop stores a reply as "[Step n] Tool: <name> | Input: <input> |
-# Result: <reply>" and cuts that whole entry at MAX_OBSERVATION_LENGTH
-# (recording.py). Do NOT size a reply from a flat number (1,900 cut `okf_read`
-# pages mid-text and kept the `next offset` line): size it from `_budget`,
-# which counts the echoed arguments. See decisions.md D-016.
-# DECISION plan-2026-10-21T140931-095ea5f8/D-017
-# `<input>` is the model's WHOLE tool input (the loop echoes it before the
-# tool drops keys its schema does not name), so a model-added key such as
-# `reason` costs room the tool cannot see: `_ECHO_MARGIN` reserves it. Do NOT
-# drop the margin (an 80-character `reason` cut ten pages of one concept) and
-# do NOT change the shared executor to cap the echo. See decisions.md D-017.
-_WRAPPER_MARGIN = 24  # a step number past 3 digits, a redacted input
-_ECHO_MARGIN = 300  # model-added keys: a `reason` or `thought` of a sentence
-_MIN_BUDGET = 1_000  # when the echoed input alone nearly fills the cap
 _FOOTER_RESERVE = 40
 _ID_CHARS = 200
 _TYPE_CHARS = 100
@@ -198,56 +191,6 @@ _RUN_TEXT_CHARS = 20_000
 _RUN_MAX_CALLS = 50
 _RUN_CALL_CHARS = 300
 _RUN_MAX_TAGS = 20
-
-
-def _int(value: Any, default: int, low: int, high: int) -> int:
-    """*value* as an int clamped to ``low..high``; *default* for a bool or non-int."""
-    if isinstance(value, bool):
-        return default
-    try:
-        number = int(value)
-    except (TypeError, ValueError, OverflowError):
-        return default
-    return min(max(number, low), high)
-
-
-def _fit(lines: Sequence[str], budget: int) -> tuple[list[str], int]:
-    """The leading *lines* that fit in *budget* characters, and how many are left."""
-    shown: list[str] = []
-    used = 0
-    for line in lines:
-        if used + len(line) + 1 > budget:
-            break
-        shown.append(line)
-        used += len(line) + 1
-    return shown, len(lines) - len(shown)
-
-
-def _budget(tool: str, **params: Any) -> int:
-    """Characters a *tool* reply may use so its observation entry is not cut.
-
-    The entry is ``[Step n] Tool: <tool> | Input: <input> | Result: <reply>``.
-    ``params`` (the arguments this tool received) stand in for ``<input>``, and
-    ``_ECHO_MARGIN`` characters are kept for keys the model added that the tool
-    never sees. Floor ``_MIN_BUDGET``.
-
-    Residual: a model that echoes more than the margin in unknown keys (or a
-    total input of about 600+ characters, where the floor applies) still gets
-    its entry cut by the loop. The cut is visible (``...[truncated N chars]...``
-    in the middle) and ``next offset`` never points past the page this tool
-    produced, so the model can re-read from the offset it was given. Text cut
-    from the middle of an over-long entry is not recovered.
-    """
-    wrapper = len(
-        OBSERVATION_ENTRY.format(step=999, tool=tool, input=params, result="")
-    )
-    room = Defaults.MAX_OBSERVATION_LENGTH - wrapper - _WRAPPER_MARGIN - _ECHO_MARGIN
-    return max(room, _MIN_BUDGET)
-
-
-def _finish(text: str, budget: int) -> str:
-    """Last gate of every tool reply: control-stripped, never over *budget*."""
-    return strip_unsafe_text(text, multiline=True)[:budget]
 
 
 def _warn_incomplete(bundle: OKFBundle, user: str) -> None:
@@ -310,7 +253,7 @@ def create_okf_tools(
           the call's echoed arguments and a margin for extra keys the model
           adds included) stays within ``Defaults.MAX_OBSERVATION_LENGTH`` and
           is not cut unless the echoed input is far larger than that margin
-          (then the loop's cut is visible; see ``_budget``). ``okf_read``
+          (then the loop's cut is visible; see ``untrusted_reply.reply_budget``). ``okf_read``
           gives a header (id, type, title, trust as claimed by the bundle,
           flags in capitals) then a body page of at most
           ``OKF_READ_PAGE_CHARS`` (shorter when the header or the echoed input
@@ -336,8 +279,7 @@ def create_okf_tools(
     # Do NOT add them, and do NOT drop the note to save reply budget.
     def label() -> str:
         """The untrusted label, plus the fixed incomplete-bundle note if any."""
-        note = incomplete_note(bundle)
-        return f"{OKF_UNTRUSTED_LABEL}\n{note}" if note else OKF_UNTRUSTED_LABEL
+        return labelled(OKF_UNTRUSTED_LABEL, incomplete_note(bundle))
 
     def not_found(wanted: str, budget: int) -> str:
         close = close_ids(bundle, wanted, include_deprecated=include_deprecated)
@@ -349,28 +291,29 @@ def create_okf_tools(
             lines.append(
                 "Close matches: " + ", ".join(capped_line(i, 120) for i in close)
             )
-        return _finish("\n".join(lines), budget)
+        return finish("\n".join(lines), budget)
 
     def okf_list(type: Any = "", prefix: Any = "", offset: Any = 0) -> str:
-        budget = _budget("okf_list", type=type, prefix=prefix, offset=offset)
+        budget = reply_budget("okf_list", type=type, prefix=prefix, offset=offset)
         concepts = bundle.list(
             type=type if isinstance(type, str) else None,
             prefix=prefix if isinstance(prefix, str) else None,
             include_deprecated=include_deprecated,
         )
-        start = _int(offset, 0, 0, len(concepts))
+        start = clamp_int(offset, 0, 0, len(concepts))
         page = concepts[start : start + OKF_LIST_MAX_ITEMS]
         head = f"{label()}\n{len(concepts)} concept(s), from {start}:"
         rows = [_concept_line(c) for c in page]
-        lines, _ = _fit(rows, budget - len(head) - _FOOTER_RESERVE)
+        lines, _ = fit(rows, budget - len(head) - _FOOTER_RESERVE)
         lines = lines or rows[:1]  # a page always moves on
-        out = [head, *lines]
-        if start + len(lines) < len(concepts):
-            out.append(f"next offset: {start + len(lines)}")
-        return _finish("\n".join(out), budget)
+        after = start + len(lines)
+        out = "\n".join([head, *lines])
+        return finish(
+            with_next_offset(out, after if after < len(concepts) else None), budget
+        )
 
     def okf_read(id: Any = "", offset: Any = 0) -> str:
-        budget = _budget("okf_read", id=id, offset=offset)
+        budget = reply_budget("okf_read", id=id, offset=offset)
         wanted = id if isinstance(id, str) else ""
         concept = bundle.get(wanted)
         if concept is None:
@@ -390,29 +333,27 @@ def create_okf_tools(
         )
         room = max(min(OKF_READ_PAGE_CHARS, budget - len(head) - _FOOTER_RESERVE), 1)
         page, following, total = body_page(concept, offset, room)
-        out = head + (page or ("(end of body)" if total else "(empty body)"))
-        if following is not None:
-            out += f"\nnext offset: {following}"
-        return _finish(out, budget)
+        out = head + page_or_marker(page, total, "body")
+        return finish(with_next_offset(out, following), budget)
 
     def okf_search(query: Any = "", limit: Any = 5) -> str:
-        budget = _budget("okf_search", query=query, limit=limit)
+        budget = reply_budget("okf_search", query=query, limit=limit)
         hits = bundle.search(
             query if isinstance(query, str) else "",
-            _int(limit, 5, 1, _MAX_SEARCH_LIMIT),
+            clamp_int(limit, 5, 1, _MAX_SEARCH_LIMIT),
             include_deprecated,
         )
         top = label()
         if not hits:
-            return _finish(f"{top}\nNo matching concepts.", budget)
-        lines, _ = _fit(
+            return finish(f"{top}\nNo matching concepts.", budget)
+        lines, _ = fit(
             [f"{score:.2f} | {_concept_line(c)}" for c, score in hits],
             budget - len(top) - _FOOTER_RESERVE,
         )
-        return _finish("\n".join([top, *lines]), budget)
+        return finish("\n".join([top, *lines]), budget)
 
     def okf_links(id: Any = "") -> str:
-        budget = _budget("okf_links", id=id)
+        budget = reply_budget("okf_links", id=id)
         wanted = id if isinstance(id, str) else ""
         if bundle.get(wanted) is None:
             return not_found(wanted, budget)
@@ -427,19 +368,17 @@ def create_okf_tools(
                 flags = " ".join(f.upper() for f in target.flags()) if target else ""
                 lines.append(f"  {capped_line(other, _LINE_ID_CHARS)} {flags}".rstrip())
         top = label()
-        shown, hidden = _fit(lines, budget - len(top) - _FOOTER_RESERVE)
+        shown, hidden = fit(lines, budget - len(top) - _FOOTER_RESERVE)
         if hidden:
             shown.append(f"... {hidden} more line(s) not shown")
-        return _finish("\n".join([top, *shown]), budget)
+        return finish("\n".join([top, *shown]), budget)
 
-    for fn in (okf_list, okf_read, okf_search, okf_links):
-        tools.register_function(
-            fn,
-            name=fn.__name__,
-            description=OKF_TOOL_DESCRIPTIONS[fn.__name__],
-            parameter_schema=OKF_TOOL_PARAMETERS[fn.__name__],
-            annotations=READ_ONLY_ANNOTATIONS,
-        )
+    register_read_only(
+        tools,
+        (okf_list, okf_read, okf_search, okf_links),
+        OKF_TOOL_DESCRIPTIONS,
+        OKF_TOOL_PARAMETERS,
+    )
     return tools
 
 
@@ -554,7 +493,7 @@ class OKFMemoryBackend:
         return hits[:k] or None
 
     def search(self, query: str, k: int = 5) -> list[tuple[str, float, dict[str, Any]]]:
-        count = _int(k, 5, 1, OKF_SUMMARY_MAX_ITEMS)
+        count = clamp_int(k, 5, 1, OKF_SUMMARY_MAX_ITEMS)
         text = query[:1000] if isinstance(query, str) else ""
         if not text.strip():
             return []

@@ -959,6 +959,7 @@
     "fsm_llm.agents.swarm_steps",
     "fsm_llm.agents.team_documents",
     "fsm_llm.agents.tool_registries",
+    "fsm_llm.agents.untrusted_reply",
     "fsm_llm.agents.verify_steps",
     "fsm_llm.aio",
     "fsm_llm.cli_support",

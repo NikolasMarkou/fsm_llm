@@ -11,14 +11,19 @@ from typing import Any
 
 import pytest
 
-from fsm_llm.agents import Agent, ToolRegistry, create_agent, create_skill_tools
+from fsm_llm.agents import (
+    Agent,
+    ToolRegistry,
+    create_agent,
+    create_skill_tools,
+    untrusted_reply,
+)
 from fsm_llm.agents import __all__ as agents_all
-from fsm_llm.agents import okf as agents_okf
 from fsm_llm.agents.agent_skills import SKILL_TOOL_DESCRIPTIONS, SKILL_TOOL_PARAMETERS
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.fsm_definitions.native_fc import native_system_message
-from fsm_llm.agents.okf import _budget
 from fsm_llm.agents.plan_execute_steps import StepTools
+from fsm_llm.agents.untrusted_reply import reply_budget
 from fsm_llm.core.definitions import (
     FieldExtractionRequest,
     FieldExtractionResponse,
@@ -208,7 +213,7 @@ class TestReplyBudget:
                 ("skill_read", {"name": long_name, "path": "../" * 90}),
             ):
                 reply = _run(registry, tool, **params)
-                assert len(reply) <= _budget(tool, **params)
+                assert len(reply) <= reply_budget(tool, **params)
                 entry = _observe(registry, tool, **params, **extra)
                 assert "...[truncated" not in entry, (tool, params, extra)
                 assert len(entry) <= Defaults.MAX_OBSERVATION_LENGTH
@@ -217,7 +222,7 @@ class TestReplyBudget:
         floor = {"name": "k" * 64, "offset": "0" * 3000}
         reply = _run(registry, "skill_load", **floor)
         assert reply.startswith(SKILL_UNTRUSTED_LABEL)
-        assert len(reply) <= _budget("skill_load", **floor)
+        assert len(reply) <= reply_budget("skill_load", **floor)
         assert "c" * 300 not in reply  # the description is cut in the header
 
     def _walk(
@@ -230,7 +235,10 @@ class TestReplyBudget:
         for _ in range(300):
             shown = str(offset).zfill(pad) if pad else offset
             reply = _run(registry, tool, **params, offset=shown)
-            assert len(reply) <= _budget(tool, **params, offset=shown), (tool, offset)
+            assert len(reply) <= reply_budget(tool, **params, offset=shown), (
+                tool,
+                offset,
+            )
             page = reply.split("\n\n", 1)[1]
             footer = re.search(r"\nnext offset: (\d+)\Z", page)
             pages.append(page[: footer.start()] if footer else page)
@@ -271,7 +279,7 @@ class TestReplyBudget:
         for _ in range(100):
             shown = str(offset).zfill(pad) if pad else offset
             reply = _run(registry, "skill_list", offset=shown)
-            assert len(reply) <= _budget("skill_list", offset=shown)
+            assert len(reply) <= reply_budget("skill_list", offset=shown)
             found = re.findall(r"^(skill-\d\d) \|.*$", reply, re.M)
             assert len(found) <= SKILL_LIST_MAX_ITEMS and len(reply) < 1700
             assert max(map(len, reply.split("\n")[1:])) < 160  # descriptions are cut
@@ -347,7 +355,7 @@ class TestReplyBudget:
         head = "\n".join([label, "skill: s", "files under 'd' (2)", "", ""])
         monkeypatch.setattr(Defaults, "MAX_OBSERVATION_LENGTH", 0)
         assert ToolDefaults.MAX_OBSERVATION_LENGTH == 0  # one configuration (D-045)
-        monkeypatch.setattr(agents_okf, "_MIN_BUDGET", len(head) + 10)
+        monkeypatch.setattr(untrusted_reply, "_MIN_BUDGET", len(head) + 10)
         # One character of the listing and the whole footer, never a negative slice.
         reply = _run(registry, "skill_read", name="s", path="d")
         assert reply == head + "d\nnext offset: 1"

@@ -306,7 +306,7 @@ class TestCapsAndPaging:
         head_and_row = _run(registry, "okf_list").splitlines()[:3]
         # Room for head + one row + the footer, but not the reserve the fit uses.
         budget = sum(len(ln) + 1 for ln in head_and_row) + 20
-        monkeypatch.setattr("fsm_llm.agents.okf._budget", lambda *a, **k: budget)
+        monkeypatch.setattr("fsm_llm.agents.okf.reply_budget", lambda *a, **k: budget)
         offset = 0
         for _ in range(5):
             out = _run(registry, "okf_list", offset=offset)
@@ -323,7 +323,7 @@ class TestCapsAndPaging:
     def test_read_room_has_a_floor(self, monkeypatch):
         # A head as long as the whole budget left a zero or negative page size
         # (an empty page whose `next offset` repeated or moved backwards).
-        monkeypatch.setattr("fsm_llm.agents.okf._budget", lambda *a, **k: 250)
+        monkeypatch.setattr("fsm_llm.agents.okf.reply_budget", lambda *a, **k: 250)
         sizes: list[int] = []
         real = okf_module.body_page
 
@@ -1008,7 +1008,7 @@ class TestObservationWrapper:
 
 # --------------------------------------------------------------
 # Step 7.2 (D-017): the loop echoes the model's WHOLE input, not just the keys
-# the tool names, so `_budget` keeps a fixed margin for extra keys
+# the tool names, so `reply_budget` keeps a fixed margin for extra keys
 # --------------------------------------------------------------
 
 _REASON = "I need to read the next page of this concept to answer the question "

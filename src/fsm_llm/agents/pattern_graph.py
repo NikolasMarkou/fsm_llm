@@ -186,6 +186,18 @@ def graph_step_ceiling(
     )
 
 
+def _serve_catalog(
+    out: dict[str, Any], roles: Any, tools: Any, instead_of: Any = None
+) -> None:
+    """Put a copy of the catalog *roles* that serves *tools* under ``out["roles"]``, when *roles* has
+    tools of its own (with *instead_of*: exactly that registry). The host's catalog is not changed."""
+    held = getattr(roles, "tools", None)
+    if held is None or (instead_of is not None and held is not instead_of):
+        return
+    out["roles"] = catalog = copy.copy(roles)
+    catalog.tools = tools
+
+
 def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
     """The ``tools`` and ``approver`` a graph run hands to its ``API`` (see the module text)."""
     out: dict[str, Any] = {}
@@ -195,10 +207,7 @@ def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
             agent,
             timeout_seconds=tool_timeout(agent._host.handler_timeout),
         )
-        roles = agent._host.roles
-        if getattr(roles, "tools", None) is not None:
-            out["roles"] = catalog = copy.copy(roles)
-            cast(Any, catalog).tools = private
+        _serve_catalog(out, agent._host.roles, private)
     elif found := check_host_tools(agent.envelope, agent._options, agent.tools):
         # the named tools' own registry, never the agent's: nothing else can name the tools
         out["tools"] = host_tool_registry(
@@ -211,10 +220,7 @@ def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
         out["tools"] = agent.tools
         if records_results(agent.envelope):
             out["tools"] = shown = ShownResults(agent.tools)
-            roles = agent._host.roles
-            if getattr(roles, "tools", None) is agent.tools:
-                out["roles"] = catalog = copy.copy(roles)
-                cast(Any, catalog).tools = shown
+            _serve_catalog(out, agent._host.roles, shown, instead_of=agent.tools)
         if step_primitives(agent.envelope):
             # the steps of a variant (memory, verify) beside the tools the run already shows, in one registry of the API
             before = out["tools"]
@@ -224,9 +230,7 @@ def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
                 base=before,
             )
             roles = out.get("roles", agent._host.roles)
-            if getattr(roles, "tools", None) is before:
-                out["roles"] = catalog = copy.copy(roles)
-                cast(Any, catalog).tools = overlay
+            _serve_catalog(out, roles, overlay, instead_of=before)
     if (tools := with_position_tool(agent.envelope, out.get("tools"))) is not None:
         out["tools"] = tools
     if agent.hitl is not None:

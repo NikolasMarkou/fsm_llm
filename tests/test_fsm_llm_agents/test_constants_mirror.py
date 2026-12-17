@@ -99,9 +99,9 @@ class _Recorder:
 
 
 def _probe_observation_length(mp: pytest.MonkeyPatch) -> object:
-    from fsm_llm.agents.okf import _budget
     from fsm_llm.agents.recording import record_tool_step
     from fsm_llm.agents.summarization import _default_summary
+    from fsm_llm.agents.untrusted_reply import reply_budget
 
     delta = record_tool_step(
         {},
@@ -116,7 +116,7 @@ def _probe_observation_length(mp: pytest.MonkeyPatch) -> object:
         len(ToolResult(tool_name="t", success=True, result="x" * 4000).observation),
         len(delta["observations"][0]),
         len(_default_summary(["z" * 4000])),
-        _budget("t"),
+        reply_budget("t"),
     )
 
 
