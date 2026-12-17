@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from collections.abc import Callable
+from typing import Any
 
 from loguru import logger
 
@@ -293,6 +294,71 @@ _SINKS = (LOG_SINK_STDERR, LOG_SINK_STDOUT, LOG_SINK_FILE)
 _FORMATS = (LOG_FORMAT_HUMAN, LOG_FORMAT_JSON)
 
 
+def _json_file_format(record) -> str:
+    """loguru ``format`` callable of a JSON file sink: the JSONL line as a literal template."""
+    # DECISION plan-2026-09-21T203800-8a03483a/D-021
+    # Do NOT stash the rendered line in record["extra"] (the old
+    # "_jsonl" key): loguru hands every handler the SAME record dict,
+    # so a later JSON sink copied that key into its own line. The line
+    # is rendered in a callable format and returned as a literal
+    # template (braces escaped), so it never touches the record.
+    # DECISION plan-2026-11-05T134105-5ed71cf2/D-018
+    # loguru parses the RETURNED string as colour markup, so `<` is
+    # written as the JSON escape `\u003c` (valid JSON, decodes back to
+    # `<`, nothing for the markup parser to read). Do NOT use a
+    # backslash-before-`<` escape: a JSON-escaped backslash directly
+    # before `<` would be halved. Do NOT end the template with
+    # `{exception}`: it appends a multi-line traceback after the JSON
+    # line, and the JSON already has exception_type/exception_message.
+    line = _record_to_json(record)
+    escaped = line.replace("{", "{{").replace("}", "}}")
+    return escaped.replace("<", "\\u003c") + "\n"
+
+
+def _add_file_sink(
+    format: str,
+    log_dir: str,
+    *,
+    rotation: str,
+    retention: str,
+    compression: str,
+    **shared: Any,
+) -> int:
+    """Register the rotating file sink of *format* in *log_dir* (created); the handler id.
+
+    *shared* are the ``logger.add`` keywords of every sink of ``setup_logging``.
+    """
+    os.makedirs(log_dir, exist_ok=True)
+    return logger.add(
+        os.path.join(log_dir, LOG_DEFAULT_FILE_PATTERN),
+        format=_json_file_format if format == LOG_FORMAT_JSON else LOG_FILE_FORMAT,
+        rotation=rotation,
+        retention=retention,
+        compression=compression,
+        filter=prepare_log_record,
+        **shared,
+    )
+
+
+def _add_stream_sink(sink: str, format: str, context: bool, **shared: Any) -> int:
+    """Register the stdout or stderr sink of *format*; the handler id.
+
+    *shared* are the ``logger.add`` keywords of every sink of ``setup_logging``.
+    """
+    output = sys.stdout if sink == LOG_SINK_STDOUT else sys.stderr
+    if format == LOG_FORMAT_JSON:
+        return logger.add(
+            _make_json_sink(output), filter=prepare_log_record, colorize=False, **shared
+        )
+    return logger.add(
+        output,
+        format=LOG_HUMAN_FORMAT_WITH_CONTEXT if context else LOG_HUMAN_FORMAT,
+        filter=prepare_log_record if sink == LOG_SINK_STDOUT else library_only,
+        colorize=True,
+        **shared,
+    )
+
+
 def setup_logging(
     *,
     sink: str = LOG_SINK_STDERR,
@@ -388,76 +454,18 @@ def setup_logging(
     if existing_id is not None and existing_id in _library_handler_ids:
         return -1
 
+    shared: dict[str, Any] = {"level": resolved_level, "diagnose": False}
     if sink == LOG_SINK_FILE:
-        os.makedirs(log_dir, exist_ok=True)
-        file_path = os.path.join(log_dir, LOG_DEFAULT_FILE_PATTERN)
-
-        if resolved_format == LOG_FORMAT_JSON:
-            # JSON file logging: use custom _record_to_json for flat JSONL
-            # compatible with log aggregation systems (Loki, ELK, Datadog).
-            # DECISION plan-2026-09-21T203800-8a03483a/D-021
-            # Do NOT stash the rendered line in record["extra"] (the old
-            # "_jsonl" key): loguru hands every handler the SAME record dict,
-            # so a later JSON sink copied that key into its own line. The line
-            # is rendered in a callable format and returned as a literal
-            # template (braces escaped), so it never touches the record.
-            # DECISION plan-2026-11-05T134105-5ed71cf2/D-018
-            # loguru parses the RETURNED string as colour markup, so `<` is
-            # written as the JSON escape `\u003c` (valid JSON, decodes back to
-            # `<`, nothing for the markup parser to read). Do NOT use a
-            # backslash-before-`<` escape: a JSON-escaped backslash directly
-            # before `<` would be halved. Do NOT end the template with
-            # `{exception}`: it appends a multi-line traceback after the JSON
-            # line, and the JSON already has exception_type/exception_message.
-            def _json_file_format(record):
-                line = _record_to_json(record)
-                escaped = line.replace("{", "{{").replace("}", "}}")
-                return escaped.replace("<", "\\u003c") + "\n"
-
-            handler_id = logger.add(
-                file_path,
-                format=_json_file_format,
-                rotation=rotation,
-                retention=retention,
-                compression=compression,
-                level=resolved_level,
-                diagnose=False,
-                filter=prepare_log_record,
-            )
-        else:
-            handler_id = logger.add(
-                file_path,
-                format=LOG_FILE_FORMAT,
-                rotation=rotation,
-                retention=retention,
-                compression=compression,
-                level=resolved_level,
-                diagnose=False,
-                filter=prepare_log_record,
-            )
+        handler_id = _add_file_sink(
+            resolved_format,
+            log_dir,
+            rotation=rotation,
+            retention=retention,
+            compression=compression,
+            **shared,
+        )
     else:
-        output = sys.stdout if sink == LOG_SINK_STDOUT else sys.stderr
-
-        if resolved_format == LOG_FORMAT_JSON:
-            # JSON streaming: use a custom sink function that writes flat JSONL
-            json_sink = _make_json_sink(output)
-            handler_id = logger.add(
-                json_sink,
-                level=resolved_level,
-                diagnose=False,
-                filter=prepare_log_record,
-                colorize=False,
-            )
-        else:
-            fmt = LOG_HUMAN_FORMAT_WITH_CONTEXT if context else LOG_HUMAN_FORMAT
-            handler_id = logger.add(
-                output,
-                format=fmt,
-                level=resolved_level,
-                diagnose=False,
-                filter=prepare_log_record if sink == LOG_SINK_STDOUT else library_only,
-                colorize=True,
-            )
+        handler_id = _add_stream_sink(sink, resolved_format, context, **shared)
 
     # Recorded only once logger.add succeeded: a failed add (bad level, bad
     # log_dir) must not block a later attempt at the same sink.
