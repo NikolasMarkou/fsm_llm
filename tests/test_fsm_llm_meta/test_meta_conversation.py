@@ -971,7 +971,7 @@ class TestMalformedBuildReplyIsAValidationError:
         def broken(*args: Any, **kwargs: Any) -> Any:
             raise RuntimeError("assembly bug")
 
-        monkeypatch.setattr(MetaBuilderAgent, "_assemble", broken)
+        monkeypatch.setattr("fsm_llm.meta.builder.judge.assemble_reply", broken)
         llm = ScriptedMetaLLM(builds=[_GOOD_FSM, _GOOD_FSM])
         agent = MetaBuilderAgent(llm_interface=llm)
         agent.start("a quiz bot")

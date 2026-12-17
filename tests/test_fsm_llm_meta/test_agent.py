@@ -8,7 +8,7 @@ import socket
 import pytest
 
 from fsm_llm.core.definitions import AgentError, CompletionResponse, LLMResponseError
-from fsm_llm.meta.builder import MetaBuilderAgent
+from fsm_llm.meta.builder import MetaBuilderAgent, assembly
 from fsm_llm.meta.builder.hints import _normalize_message
 from fsm_llm.meta.builders.executables import workflow_targets
 from fsm_llm.meta.constants import META_BUILD_PROMPT
@@ -47,20 +47,20 @@ class TestSchemaEchoRejection:
 
     def test_detects_schema_echo(self):
         # The exact shape observed in the meta_from_spec eval failure.
-        assert MetaBuilderAgent._is_schema_echo(
+        assert assembly._is_schema_echo(
             {"type": "object", "properties": {}, "required": []}
         )
-        assert MetaBuilderAgent._is_schema_echo({"properties": {"name": {}}})
-        assert MetaBuilderAgent._is_schema_echo({"$schema": "...", "type": "object"})
+        assert assembly._is_schema_echo({"properties": {"name": {}}})
+        assert assembly._is_schema_echo({"$schema": "...", "type": "object"})
 
     def test_concrete_specs_are_not_echoes(self):
-        assert not MetaBuilderAgent._is_schema_echo(
+        assert not assembly._is_schema_echo(
             {"name": "Bot", "states": [{"state_id": "start"}]}
         )
-        assert not MetaBuilderAgent._is_schema_echo(
+        assert not assembly._is_schema_echo(
             {"name": "Flow", "steps": [{"step_id": "s1"}]}
         )
-        assert not MetaBuilderAgent._is_schema_echo(
+        assert not assembly._is_schema_echo(
             {"name": "Agent", "tools": [{"name": "search"}]}
         )
 
@@ -602,7 +602,6 @@ class TestTriggersTolerateTrailingPunctuation:
 _AGENT_MODULE_OF = {
     "HintsMixin": "hints",
     "HandlersMixin": "handlers",
-    "AssemblyMixin": "assembly",
     "RunMixin": "runs",
     "SessionMixin": "session",
     "ResultsMixin": "results",
@@ -610,7 +609,6 @@ _AGENT_MODULE_OF = {
 _METHODS_OF = {
     "hints": ["_is_build_trigger", "_turn_hints"],
     "handlers": ["_create_api", "_targets_for", "_lookup", "_write_build_request", "_judge_build_reply"],
-    "assembly": ["_assemble", "_draft", "_assemble_fsm", "_assemble_roles", "_state_role", "_is_schema_echo"],
     "runs": ["arun", "run", "_advance_build", "_build_loop", "_repair_text", "_keep_build"],
     "session": ["start", "send", "_session", "_session_data", "_turn", "_build_turn", "_record_failed_build", "_collect_fallback"],
     "results": ["is_complete", "get_result", "get_draft", "get_internal_state", "run_interactive", "_result_from"],
@@ -619,7 +617,7 @@ _METHODS_OF = {
 
 class TestMetaBuilderAgentPackageLayout:
     """``meta/builder.py`` is a package at the same dotted path (step 90 of
-    plan d454fd62): ``MetaBuilderAgent`` is a shell over six mixins."""
+    plan d454fd62): ``MetaBuilderAgent`` is a shell over five mixins."""
 
     def test_the_facade_exports_exactly_the_two_public_names(self):
         import fsm_llm.meta.builder as facade
@@ -632,7 +630,7 @@ class TestMetaBuilderAgentPackageLayout:
         assert {"MetaBuilderAgent", "MetaBuilderConfig"} <= set(namespace)
         assert "_normalize_message" not in namespace
 
-    def test_the_agent_is_a_shell_over_six_mixins_each_in_its_module(self):
+    def test_the_agent_is_a_shell_over_five_mixins_each_in_its_module(self):
         mro = MetaBuilderAgent.__mro__
         assert MetaBuilderAgent.__module__ == "fsm_llm.meta.builder.agent"
         mixins = mro[1:-2]
@@ -709,7 +707,7 @@ class TestMetaBuilderAgentPackageLayout:
         sink = logger.add(lambda m: names.append(m.record["name"]), level="DEBUG")
         try:
             MetaBuilderAgent._write_build_request({"artifact_type": "fsm"})
-            MetaBuilderAgent._assemble(ArtifactType.FSM, "no json at all")
+            assembly.assemble_reply(ArtifactType.FSM, "no json at all")
         finally:
             logger.remove(sink)
             logger.disable("fsm_llm")
@@ -745,7 +743,7 @@ class TestHandlersAndAssemblyOnContexts:
         assert any("Unknown pattern 'nonsense'" in e for e in errors)
 
     def test_an_agent_spec_with_an_extends_is_never_a_schema_echo(self):
-        echo = MetaBuilderAgent._is_schema_echo
+        echo = assembly._is_schema_echo
         assert echo({"type": "object", "properties": {}, "required": ["name"]})
         # a real spec that happens to carry a `properties` key still holds content
         assert not echo({"extends": "plan_execute", "properties": {}})

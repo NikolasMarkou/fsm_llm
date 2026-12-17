@@ -266,7 +266,7 @@ def _request_cases(record: dict[str, str]) -> None:
 
 
 def _assembly_cases(record: dict[str, str]) -> None:
-    from fsm_llm.meta.builder import MetaBuilderAgent
+    from fsm_llm.meta.builder import MetaBuilderAgent, assembly
     from fsm_llm.meta.builder.specs import _FSMSpec
     from fsm_llm.meta.builders import FSMArtifactBuilder
     from fsm_llm.meta.constants import MetaContextKeys as K
@@ -276,12 +276,12 @@ def _assembly_cases(record: dict[str, str]) -> None:
         text = json.dumps(reply)
 
         def assemble(text: str = text) -> Any:
-            outcome, errors, draft = MetaBuilderAgent._assemble(ArtifactType.FSM, text)
+            outcome, errors, draft = assembly.assemble_reply(ArtifactType.FSM, text)
             # the builder itself, assembled again, for the three summary levels (a malformed
             # reply assembles nothing: an untouched builder)
             builder = FSMArtifactBuilder()
             if outcome != "malformed":
-                MetaBuilderAgent._assemble_fsm(
+                assembly._assemble_fsm(
                     _FSMSpec.model_validate(json.loads(text)), builder, None
                 )
             return {
@@ -307,7 +307,7 @@ def _assembly_cases(record: dict[str, str]) -> None:
 
 
 def _decompiled_cases(record: dict[str, str]) -> None:
-    from fsm_llm.meta.builder import MetaBuilderAgent
+    from fsm_llm.meta.builder import assembly
     from fsm_llm.meta.definitions import ArtifactType
     from fsm_llm.meta.design import decompile
 
@@ -323,7 +323,7 @@ def _decompiled_cases(record: dict[str, str]) -> None:
                 found = decompile("fsm", document)
                 if not found.editable:
                     return {"refused": found.editable_reason}
-                outcome, errors, draft = MetaBuilderAgent._assemble(
+                outcome, errors, draft = assembly.assemble_reply(
                     ArtifactType.FSM, json.dumps(found.spec)
                 )
                 return [outcome, [*errors, *draft.errors], draft.document]

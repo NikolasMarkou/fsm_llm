@@ -1116,6 +1116,7 @@
     "fsm_llm.memory",
     "fsm_llm.meta",
     "fsm_llm.meta.builder",
+    "fsm_llm.meta.builder.judge",
     "fsm_llm.meta.builders",
     "fsm_llm.meta.definitions",
     "fsm_llm.meta.exceptions",

@@ -585,7 +585,7 @@ class TestTheFiveCheckSitesTakeTheSameFacts:
         return spy
 
     def test_the_build_judge(self, monkeypatch):
-        spy = self._spy(monkeypatch, "builder.handlers")
+        spy = self._spy(monkeypatch, "builder.judge")
         context = {
             K.BUILD_REPLY: {"kind": "final", "text": json.dumps(REPLY), "calls": []},
             K.ARTIFACT_TYPE: "fsm",
@@ -596,7 +596,7 @@ class TestTheFiveCheckSitesTakeTheSameFacts:
         assert spy.catalogs == [FACTS]
 
     def test_the_repair_text(self, monkeypatch):
-        spy = self._spy(monkeypatch, "builder.runs")
+        spy = self._spy(monkeypatch, "builder.judge")
         data = {
             K.ARTIFACT: _ghost(),
             K.ARTIFACT_TYPE: "fsm",
@@ -662,8 +662,8 @@ class TestTheFiveCheckSitesTakeTheSameFacts:
         on = EditLane._judge(spec, False, FACTS)
         off = EditLane._judge(spec, False)
 
-        assert on[K.ARTIFACT]["roles"] == {"greeter": {"persona": "Warm."}}
-        assert "roles" not in off[K.ARTIFACT]
+        assert on.artifact["roles"] == {"greeter": {"persona": "Warm."}}
+        assert "roles" not in off.artifact
 
     def test_the_lane_holds_the_facts_it_was_given(self):
         assert EditLane(object(), roles=FACTS)._roles is FACTS  # type: ignore[arg-type]
@@ -684,8 +684,7 @@ class TestTheFiveCheckSitesTakeTheSameFacts:
         )
 
     def test_the_agent_hands_one_object_to_the_judge_and_the_repair(self, monkeypatch):
-        judge = self._spy(monkeypatch, "builder.handlers")
-        repair = self._spy(monkeypatch, "builder.runs")
+        spy = self._spy(monkeypatch, "builder.judge")
         warned = _reply()
         warned["roles"].append({"name": "spare", "persona": "Never used."})
         llm = ScriptedMetaLLM(builds=[json.dumps(warned), json.dumps(REPLY)])
@@ -693,5 +692,6 @@ class TestTheFiveCheckSitesTakeTheSameFacts:
 
         agent.run("a bot with two voices")
 
-        assert judge.catalogs and repair.catalogs
-        assert all(c is agent._roles for c in [*judge.catalogs, *repair.catalogs])
+        # the judge of the first reply, the repair text, the judge of the second reply
+        assert len(spy.catalogs) == 3
+        assert all(c is agent._roles for c in spy.catalogs)

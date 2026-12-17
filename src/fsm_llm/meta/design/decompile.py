@@ -28,7 +28,7 @@ Interface contract
 The round-trip rule (what ``editable`` means)
 ---------------------------------------------
 A document is editable when the spec read from it, compiled again through the REAL assembly
-(``AssemblyMixin._assemble``, the path the build judge uses, no model), gives back the
+(``assembly.assemble_reply``, the path the build judge uses, no model), gives back the
 document, compared after normalization: what only code writes is not compared (the version, the
 wrapper text of an FSM's per-key extraction, a gate's description, the id of a workflow or agent,
 the closing sentence of an agent's task text), nor are edge whitespace of texts and the order of
@@ -59,7 +59,7 @@ from typing import Any
 
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.meta.builder.assembly import AssemblyMixin
+from fsm_llm.meta.builder.assembly import assemble_reply
 from fsm_llm.meta.builders.executables import (
     AGENT_CLOSING,
     agent_bases,
@@ -292,7 +292,7 @@ def _rebuild(
             workflow_targets(registry) if kind == "workflow" else agent_bases(registry)
         )
         lookup = bases_lookup(registry) if kind == "agent" else None
-    outcome, assembly_errors, draft = AssemblyMixin._assemble(
+    outcome, assembly_errors, draft = assemble_reply(
         atype, json.dumps(spec, ensure_ascii=False), roles, targets, lookup
     )
     if outcome == MetaBuildOutcome.MALFORMED:

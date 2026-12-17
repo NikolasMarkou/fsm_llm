@@ -7,14 +7,14 @@ against the declaration here, and so is one that calls it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from fsm_llm import API
     from fsm_llm.core.verify.roles import RoleFacts
     from fsm_llm.engine.executables import ExecutableRegistry
-    from fsm_llm.meta.builders.executables import Draft, Target
+    from fsm_llm.meta.builders.executables import Target
     from fsm_llm.meta.definitions import (
         ArtifactType,
         MetaBuilderConfig,
@@ -55,17 +55,6 @@ class _MetaBuilderSurface:
         def _targets_for(self, artifact_type: ArtifactType) -> tuple[Target, ...]: ...
 
         def _lookup(self) -> Callable[[str], Any]: ...
-
-        # AssemblyMixin (assembly.py)
-        @classmethod
-        def _assemble(
-            cls,
-            artifact_type: ArtifactType,
-            text: str,
-            roles: RoleFacts | None = None,
-            targets: Iterable[Target] = (),
-            lookup: Callable[[str], Any] | None = None,
-        ) -> tuple[str, list[str], Draft]: ...
 
         # RunMixin (runs.py)
         @staticmethod

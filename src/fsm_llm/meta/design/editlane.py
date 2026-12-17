@@ -5,7 +5,7 @@ so the model never rewrites a whole spec and cannot touch what it was not asked 
 applies them to the decompiled spec, and the result is judged exactly as a build is: the real
 assembly compiles the spec and ``check_fsm`` (an FSM) or the check of the compiled document (a
 workflow or agent) judges it, through the build judge of
-``MetaBuilderAgent`` (``HandlersMixin._judge_build_reply``, no copy of it). A refused list or a
+``MetaBuilderAgent`` (``meta.builder.judge.judge_reply``, no copy of it). A refused list or a
 failed check gets at most ``max_rounds`` repair rounds, each re-sending the SAME edit prompt with
 the model's last reply and the ``repair_message`` of the findings. The loop contract is that of
 ``MetaBuilderAgent._build_loop`` (rounds and seconds decided BEFORE each call, a warning-only build
@@ -74,9 +74,7 @@ from fsm_llm.core.verify.check import CheckFinding, CheckReport, check_fsm
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import LLMInterface
-from fsm_llm.meta.builder.assembly import AssemblyMixin
-from fsm_llm.meta.builder.handlers import HandlersMixin
-from fsm_llm.meta.builder.runs import RunMixin
+from fsm_llm.meta.builder.judge import Verdict, judge_reply, repair_text
 from fsm_llm.meta.builders.executables import (
     Target,
     agent_bases,
@@ -84,7 +82,8 @@ from fsm_llm.meta.builders.executables import (
     default_registry,
     workflow_targets,
 )
-from fsm_llm.meta.constants import MetaBuildOutcome, MetaContextKeys, MetaDefaults
+from fsm_llm.meta.constants import MetaBuildOutcome, MetaDefaults
+from fsm_llm.meta.definitions import ArtifactType
 from fsm_llm.meta.prompts import repair_turn
 
 from .checks import KINDS, plain
@@ -95,16 +94,6 @@ from .ops_roles import response_format as role_response_format
 from .session_surface import canon
 
 __all__ = ["MAX_ERRORS", "EditLane", "EditOutcome", "EditResult", "finding_key"]
-
-_K = MetaContextKeys
-
-
-class _BuildJudge(HandlersMixin, AssemblyMixin, RunMixin):
-    """The three mixins of ``MetaBuilderAgent`` the lane reads (the build judge, the assembly it
-    calls and the repair text of a verdict), without the agent: ``meta.design`` imports the
-    submodules and never the ``meta_builder`` package, whose shell reaches the agent patterns
-    (contract ``meta-design-imports-no-pattern``)."""
-
 
 _NOTE_CHARS = 300
 _ERROR_CHARS = 300
@@ -176,12 +165,12 @@ class EditResult:
 @dataclass(frozen=True)
 class _Round:
     """What one model reply came to: ``kind`` is a ``MetaBuildOutcome`` (``valid``, ``repair``,
-    ``invalid``, ``malformed``), ``refused`` or ``unchanged``; ``data`` is the dict the repair
+    ``invalid``, ``malformed``), ``refused`` or ``unchanged``; ``verdict`` is what the repair
     text is read from (the judge's own, or a refusal in its shape); ``repair`` is the repair text
     of a ``repair`` round when only the findings the edit introduced are to be asked for."""
 
     kind: str
-    data: dict[str, Any]
+    verdict: Verdict
     spec: dict[str, Any] | None
     note: str
     ops_applied: int
@@ -270,13 +259,9 @@ class _Scope(NamedTuple):
 _FSM_SCOPE = _Scope("fsm")
 
 
-def _failed(outcome: str, errors: list[str], kind: str) -> dict[str, Any]:
-    """The judge's dict shape for a reply that never reached the judge."""
-    return {
-        _K.BUILD_OUTCOME: outcome,
-        _K.VALIDATION_ERRORS: errors,
-        _K.ARTIFACT_TYPE: kind,
-    }
+def _failed(outcome: str, errors: list[str]) -> Verdict:
+    """The verdict on a reply that never reached the judge."""
+    return Verdict(outcome, errors, [], None)
 
 
 class EditLane:
@@ -309,24 +294,17 @@ class EditLane:
         repair_open: bool,
         roles: RoleFacts | None = None,
         scope: _Scope = _FSM_SCOPE,
-    ) -> dict[str, Any]:
+    ) -> Verdict:
         """The build judge on ``spec`` as a reply text: assembly, then ``check_fsm`` (an FSM) or
         the check of the compiled document (a workflow or agent)."""
-        context = {
-            _K.BUILD_REPLY: {
-                "kind": "final",
-                "text": json.dumps(spec, ensure_ascii=False),
-                "calls": [],
-            },
-            _K.ARTIFACT_TYPE: scope.kind,
-            _K.REPAIR_OPEN: repair_open,
-        }
-        data = _BuildJudge._judge_build_reply(
-            context, lambda _: scope.targets, scope.lookup, roles
+        return judge_reply(
+            ArtifactType(scope.kind),
+            json.dumps(spec, ensure_ascii=False),
+            targets=scope.targets,
+            lookup=scope.lookup,
+            roles=roles,
+            repair_open=repair_open,
         )
-        # the judge does not write the type, and ``_BuildJudge._repair_text`` reads it
-        data[_K.ARTIFACT_TYPE] = scope.kind
-        return data
 
     @classmethod
     def _baseline(
@@ -337,8 +315,8 @@ class EditLane:
     ) -> _Baseline:
         """The findings and the error texts of the document compiled from ``spec``: what the
         input already had (empty when it does not assemble)."""
-        data = cls._judge(spec, False, roles, scope)
-        artifact = data.get(_K.ARTIFACT)
+        verdict = cls._judge(spec, False, roles, scope)
+        artifact = verdict.artifact
         if not isinstance(artifact, dict):
             return _Baseline(frozenset(), ())
         keys = (
@@ -348,7 +326,7 @@ class EditLane:
             if scope.kind == "fsm"
             else frozenset()
         )
-        errors = tuple(str(e) for e in data.get(_K.VALIDATION_ERRORS) or ())
+        errors = tuple(str(e) for e in verdict.errors)
         return _Baseline(keys, errors, canon(artifact))
 
     @staticmethod
@@ -381,7 +359,7 @@ class EditLane:
                 error += "; it was cut off at the token limit, so answer with fewer operations"
             return _Round(
                 _REFUSED,
-                _failed(MetaBuildOutcome.MALFORMED, [error], scope.kind),
+                _failed(MetaBuildOutcome.MALFORMED, [error]),
                 None,
                 note,
                 0,
@@ -389,12 +367,12 @@ class EditLane:
             )
         applied = apply_ops(base, ops, self._roles, scope.kind)
         if applied.errors:
-            data = _failed(MetaBuildOutcome.INVALID, list(applied.errors), scope.kind)
-            return _Round(_REFUSED, data, None, note, 0, text)
+            verdict = _failed(MetaBuildOutcome.INVALID, list(applied.errors))
+            return _Round(_REFUSED, verdict, None, note, 0, text)
         if applied.spec == base:
             return _Round(
                 _UNCHANGED,
-                {},
+                _failed(_UNCHANGED, []),
                 None,
                 note,
                 0,
@@ -404,17 +382,16 @@ class EditLane:
             )
         shown = len(spec_text(applied.spec))
         if shown > MetaDefaults.EDIT_ARTIFACT_CHARS:
-            data = _failed(
+            verdict = _failed(
                 MetaBuildOutcome.INVALID,
                 [
                     f"the edited {_noun(scope.kind)} would be {shown} characters; at most "
                     f"{MetaDefaults.EDIT_ARTIFACT_CHARS} can be edited again: make it smaller"
                 ],
-                scope.kind,
             )
-            return _Round(_REFUSED, data, None, note, 0, text)
-        data = self._judge(applied.spec, repair_open, self._roles, scope)
-        compiled = data.get(_K.ARTIFACT)
+            return _Round(_REFUSED, verdict, None, note, 0, text)
+        verdict = self._judge(applied.spec, repair_open, self._roles, scope)
+        compiled = verdict.artifact
         if isinstance(compiled, dict) and canon(compiled) == baseline().document:
             # Plan fbd481b2 step 9.1 (pass 4, concern 2): ops that change the spec and not the
             # document (a trailing space the assembly strips, a repeated required key) did
@@ -422,7 +399,7 @@ class EditLane:
             # caller's held-words and repair-round rules see it. Do NOT report it applied.
             return _Round(
                 _UNCHANGED,
-                {},
+                _failed(_UNCHANGED, []),
                 None,
                 note,
                 0,
@@ -430,8 +407,8 @@ class EditLane:
                 already=applied.already,
                 ops_listed=len(ops),
             )
-        kind = str(data.get(_K.BUILD_OUTCOME))
-        spec = applied.spec if isinstance(data.get(_K.ARTIFACT), dict) else None
+        kind = str(verdict.outcome)
+        spec = applied.spec if isinstance(compiled, dict) else None
         repair: str | None = None
         inherited: tuple[str, ...] = ()
         if kind == MetaBuildOutcome.INVALID and spec is not None:
@@ -443,29 +420,26 @@ class EditLane:
             # (code, state) alone (the loader's one ``schema`` error holds a LIST of names, so a
             # new orphan state would pass), do NOT accept any result "because the input was
             # invalid", and do NOT ask the model to fix errors nobody asked about.
-            errors = [str(e) for e in data.get(_K.VALIDATION_ERRORS) or ()]
+            errors = [str(e) for e in verdict.errors]
             old = baseline()
             if _inherits(errors, old.errors):
                 inherited = tuple(errors)
                 kind = MetaBuildOutcome.VALID
-                data = {**data, _K.BUILD_OUTCOME: kind}
                 if repair_open and scope.kind == "fsm":
-                    fresh = self._introduced(data[_K.ARTIFACT], old.keys, self._roles)
+                    fresh = self._introduced(compiled, old.keys, self._roles)
                     if fresh is not None:
                         kind = MetaBuildOutcome.REPAIR
-                        data = {**data, _K.BUILD_OUTCOME: kind}
                         repair = fresh.repair_text()
         if kind == MetaBuildOutcome.REPAIR and not inherited:
             # a warning only: a round is worth it only for what the edit introduced
-            fresh = self._introduced(data[_K.ARTIFACT], baseline().keys, self._roles)
+            fresh = self._introduced(compiled, baseline().keys, self._roles)
             if fresh is None:
                 kind = MetaBuildOutcome.VALID
-                data = {**data, _K.BUILD_OUTCOME: kind}
             else:
                 repair = fresh.repair_text()
         return _Round(
             kind,
-            data,
+            replace(verdict, outcome=kind),
             spec,
             note,
             applied.applied,
@@ -569,7 +543,10 @@ class EditLane:
                 break
             found = current.repair
             if found is None:
-                found = _BuildJudge._repair_text(current.data, self._roles)
+                verdict = current.verdict
+                found = repair_text(
+                    verdict.outcome, kind, verdict.errors, verdict.artifact, self._roles
+                )
             history = [*history, *repair_turn(text, found, ending=_REPAIR_ENDING)]
             previous = current
         if best is not None and (
@@ -604,9 +581,7 @@ class EditLane:
     def _finish(self, final: _Round, rounds: int, started: float) -> EditResult:
         """The ``EditResult`` of the round that stands."""
         if final.kind in (MetaBuildOutcome.VALID, MetaBuildOutcome.REPAIR):
-            artifact = final.data.get(_K.ARTIFACT)
-            progress = final.data.get(_K.BUILD_PROGRESS)
-            warned = progress.get("warnings") if isinstance(progress, dict) else ()
+            artifact = final.verdict.artifact
             return self._result(
                 EditOutcome.APPLIED,
                 final,
@@ -615,7 +590,7 @@ class EditLane:
                 rounds,
                 started,
                 artifact=artifact,
-                warnings=_lines(warned),
+                warnings=_lines(final.verdict.warnings),
                 inherited=_lines(final.inherited),
             )
         if final.kind == _UNCHANGED:
@@ -625,7 +600,7 @@ class EditLane:
             outcome,
             final,
             0,
-            _lines(final.data.get(_K.VALIDATION_ERRORS)),
+            _lines(final.verdict.errors),
             rounds,
             started,
         )

@@ -12,7 +12,6 @@ from typing import Any
 
 from fsm_llm import API
 from fsm_llm.context import clear_keys_delta
-from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.api.helpers import llm_settings_for
 from fsm_llm.llm.json_extraction import extract_json_from_text
@@ -39,6 +38,7 @@ from fsm_llm.meta.prompts import (
     build_review_presentation,
 )
 
+from .judge import judge_reply
 from .names import _K, _S
 from .surface import _MetaBuilderSurface
 
@@ -152,25 +152,21 @@ class HandlersMixin(_MetaBuilderSurface):
             ),
         }
 
-    @classmethod
+    @staticmethod
     def _judge_build_reply(
-        cls,
         context: dict[str, Any],
         targets_for: Callable[[ArtifactType], tuple[Target, ...]] = lambda _: (),
         lookup: Callable[[], Callable[[str], Any]] | None = None,
         roles: RoleFacts | None = None,
     ) -> dict[str, Any]:
-        """``build_reply`` committed: parse, assemble into a ``Draft``, judge.
+        """``build_reply`` committed: judge the reply (``judge.judge_reply``) and map the verdict
+        to context keys.
 
         Writes ``build_outcome``, ``artifact``, ``validation_errors``,
         ``build_progress``, ``build_summary`` and, for a valid build,
-        ``review_presentation``. The reply is untrusted: a JSON-schema echo
-        or a wrong-typed field is a ``malformed`` outcome whose errors name
-        the problem; nothing in the reply can make this handler raise. A workflow or agent is
-        judged by the check of the compiled document (``draft.errors``), for
-        which ``targets_for`` and ``lookup`` give the allow-list and the base patterns. ``roles``
-        is the operator's facts (``None``: a reply's roles are ignored): the SAME facts go to the
-        assembly and to ``check_fsm(catalog=)``, as at every other check of the build.
+        ``review_presentation``. The reply is untrusted: nothing in it can make this handler
+        raise. ``targets_for`` and ``lookup`` give the allow-list and the base patterns of a
+        workflow or agent, ``roles`` the operator's facts.
         """
         # DECISION plan-2026-10-01T093600-944e2692/D-035: every reply is
         # assembled on a fresh builder and every output goes into context.
@@ -186,52 +182,31 @@ class HandlersMixin(_MetaBuilderSurface):
             return {}
         artifact_type = ArtifactType(context[_K.ARTIFACT_TYPE])
         text = reply.get("text")
-        outcome, errors, draft = cls._assemble(
+        verdict = judge_reply(
             artifact_type,
             text if isinstance(text, str) else "",
-            roles,
-            targets_for(artifact_type),
-            lookup() if lookup and artifact_type == ArtifactType.AGENT else None,
+            targets=targets_for(artifact_type),
+            lookup=lookup,
+            roles=roles,
+            repair_open=bool(context.get(_K.REPAIR_OPEN)),
         )
-        errors = [*errors, *draft.errors]
-        warnings: list[str] = []
-        if artifact_type == ArtifactType.FSM and outcome != MetaBuildOutcome.MALFORMED:
-            # The real check (loader, validator, data flow, liveness, hollow and silent
-            # states) over the assembled FSM. Its errors join the verdict only when the
-            # assembly found none: the builder's own load already named a loader failure, and
-            # an edge it dropped makes the flow findings a cascade. Its warnings never
-            # invalidate a build. `check_fsm` never raises, as this handler must not.
-            # DECISION plan-2026-11-28T175224-276ef57a/D-004: `check_fsm` is the one verdict
-            # (loop, save, validate route). Do NOT run the flow analyses or `FSMValidator`
-            # beside it here, and do NOT turn a warning into an invalid build.
-            report = check_fsm(draft.document, catalog=roles)
-            warnings = report.warnings
-            if outcome == MetaBuildOutcome.VALID and not report.is_valid:
-                outcome, errors = MetaBuildOutcome.INVALID, [*errors, *report.errors]
-            elif (
-                outcome == MetaBuildOutcome.VALID
-                and report.needs_repair
-                and context.get(_K.REPAIR_OPEN)
-            ):
-                # A warning is worth a round only while the driver has one to spend:
-                # REPAIR takes the same failure edge as INVALID (D-016 of plan 276ef57a).
-                outcome = MetaBuildOutcome.REPAIR
-        progress = draft.progress
-        valid = outcome == MetaBuildOutcome.VALID
+        draft = verdict.draft
+        assert draft is not None  # judge_reply always assembles
+        valid = verdict.outcome == MetaBuildOutcome.VALID
         return {
-            _K.BUILD_OUTCOME: outcome,
+            _K.BUILD_OUTCOME: verdict.outcome,
             _K.ARTIFACT: draft.document,
             _K.BUILD_SPEC: _spec_text(text),
-            _K.VALIDATION_ERRORS: errors,
+            _K.VALIDATION_ERRORS: verdict.errors,
             _K.REVIEW_PRESENTATION: (
                 build_review_presentation(draft, artifact_type) if valid else None
             ),
             _K.BUILD_PROGRESS: {
-                "percentage": progress.percentage,
-                "completed": progress.completed,
-                "total_required": progress.total_required,
-                "missing": progress.missing,
-                "warnings": [*progress.warnings, *warnings],
+                "percentage": draft.progress.percentage,
+                "completed": draft.progress.completed,
+                "total_required": draft.progress.total_required,
+                "missing": draft.progress.missing,
+                "warnings": verdict.warnings,
             },
             _K.BUILD_SUMMARY: draft.summary,
         }

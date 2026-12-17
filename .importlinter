@@ -535,6 +535,7 @@ source_modules =
     fsm_llm.meta.builder.assembly
     fsm_llm.meta.builder.handlers
     fsm_llm.meta.builder.hints
+    fsm_llm.meta.builder.judge
     fsm_llm.meta.builder.names
     fsm_llm.meta.builder.results
     fsm_llm.meta.builder.runs

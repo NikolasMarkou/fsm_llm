@@ -17,11 +17,13 @@ prompt that closes every collect reply when the model dropped it).
 
 Modules:
 
-- ``agent``: ``MetaBuilderAgent`` (construction and the session attributes), composed of the six
+- ``agent``: ``MetaBuilderAgent`` (construction and the session attributes), composed of the five
   mixins below
 - ``hints``: ``HintsMixin``, the build-trigger hint, a pure function of one message
 - ``handlers``: ``HandlersMixin``, the core ``API`` over the meta FSM and its two handlers
-- ``assembly``: ``AssemblyMixin``, one build reply assembled into a ``Draft``
+- ``assembly``: ``assemble_reply``, one build reply assembled into a ``Draft``
+- ``judge``: ``judge_reply`` and ``repair_text``, the verdict on a build reply and what a repair
+  round says about it
 - ``runs``: ``RunMixin``, ``run`` and the build step
 - ``session``: ``SessionMixin``, the turn-by-turn session and the build prompt
 - ``results``: ``ResultsMixin``, completion, the result, the monitor's state, ``run_interactive``

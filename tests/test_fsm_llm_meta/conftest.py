@@ -15,7 +15,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm import LLMInterface
-from fsm_llm.meta.builder.assembly import AssemblyMixin
+from fsm_llm.meta.builder import assembly
 from fsm_llm.meta.builders import FSMArtifactBuilder
 from fsm_llm.meta.builders.executables import (
     Draft,
@@ -139,7 +139,7 @@ def assemble_reply(
         else ()
     )
     lookup = bases_lookup(registry) if artifact_type == ArtifactType.AGENT else None
-    outcome, errors, draft = AssemblyMixin._assemble(
+    outcome, errors, draft = assembly.assemble_reply(
         artifact_type, text, roles, targets, lookup
     )
     return outcome, [*errors, *draft.errors], draft

@@ -25,7 +25,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from fsm_llm.meta.builder.assembly import AssemblyMixin
+from fsm_llm.meta.builder.assembly import assemble_reply
 from fsm_llm.meta.builder.specs import _SPEC_MODELS
 from fsm_llm.meta.builders import FSMArtifactBuilder
 from fsm_llm.meta.builders import executables as _EXECUTABLES
@@ -69,7 +69,7 @@ def _build(kind: str, spec: dict[str, Any], registry=None) -> dict[str, Any]:
         else agent_bases(registry)
     )
     lookup = bases_lookup(registry) if kind == "agent" else None
-    outcome, _, draft = AssemblyMixin._assemble(
+    outcome, _, draft = assemble_reply(
         atype, json.dumps(spec, ensure_ascii=False), None, targets, lookup
     )
     assert outcome != "malformed", spec
@@ -1063,7 +1063,7 @@ class TestMutants:
 
 
 class TestOneValidationPerDecompile:
-    """``decompile`` compiles through ``AssemblyMixin._assemble``, so the assembled document is
+    """``decompile`` compiles through ``assembly.assemble_reply``, so the assembled document is
     validated once (the builder's ``validate_complete`` for an FSM, the one ``check_document``
     for a workflow or an agent)."""
 
@@ -1118,7 +1118,7 @@ class TestOneValidationPerDecompile:
         )
 
     def test_assemble_hands_the_assembly_errors_and_the_documents_apart(self):
-        outcome, assembly, draft = AssemblyMixin._assemble(
+        outcome, assembly, draft = assemble_reply(
             ArtifactType.FSM, self._unknown_edge_text()
         )
         assert outcome == "invalid"

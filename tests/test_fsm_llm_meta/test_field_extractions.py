@@ -13,7 +13,7 @@ from typing import Any
 from fsm_llm import API
 from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.core.verify.check import check_fsm
-from fsm_llm.meta.builder import MetaBuilderAgent
+from fsm_llm.meta.builder import assembly
 from fsm_llm.meta.builder.specs import _FSMSpec
 from fsm_llm.meta.builders import FSMArtifactBuilder
 from fsm_llm.meta.builders.fsm import (
@@ -64,9 +64,7 @@ def _build(text: str) -> tuple[str, list[str], FSMArtifactBuilder]:
     outcome, errors, _ = assemble_reply(ArtifactType.FSM, text)
     builder = FSMArtifactBuilder()
     if outcome != "malformed":
-        MetaBuilderAgent._assemble_fsm(
-            _FSMSpec.model_validate(json.loads(text)), builder, None
-        )
+        assembly._assemble_fsm(_FSMSpec.model_validate(json.loads(text)), builder, None)
     return outcome, errors, builder
 
 

@@ -14,7 +14,6 @@ from typing import Any
 from fsm_llm import API
 from fsm_llm.aio import aoffload
 from fsm_llm.core.definitions import LLMResponseError
-from fsm_llm.core.verify.check import check_fsm, with_fix
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.handlers import HandlerExecutionError
 from fsm_llm.logging import logger
@@ -27,6 +26,7 @@ from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
 from fsm_llm.meta.exceptions import BuilderError, MetaValidationError
 from fsm_llm.meta.prompts import repair_turn
 
+from .judge import repair_text
 from .names import _K
 from .surface import _MetaBuilderSurface
 
@@ -182,26 +182,14 @@ class RunMixin(_MetaBuilderSurface):
 
     @staticmethod
     def _repair_text(data: dict[str, Any], roles: RoleFacts | None = None) -> str:
-        """The findings of the judged build ``data``, one per line, for ``repair_message``.
-
-        The assembly's own errors when it found any (the checks would only add the cascade of
-        a dropped item, as the judge does), else the check's lines of the assembled FSM. A
-        workflow or agent has only errors: the judge's verdict already holds the check of the
-        document (``validate_complete``), so its lines are the report. ``roles`` is the operator's
-        facts: the SAME ones the judge passed to ``check_fsm(catalog=)``, or the lines the model is
-        told to fix would disagree with the verdict.
-        """
-        errors = list(dict.fromkeys(data.get(_K.VALIDATION_ERRORS) or []))
-        artifact = data.get(_K.ARTIFACT)
-        if (
-            data.get(_K.BUILD_OUTCOME) == MetaBuildOutcome.MALFORMED
-            or not isinstance(artifact, dict)
-            or data.get(_K.ARTIFACT_TYPE) != "fsm"
-        ):
-            return "\n".join(map(with_fix, errors))
-        report = check_fsm(artifact, catalog=roles)
-        own = [e for e in errors if e not in {*report.errors, *report.warnings}]
-        return "\n".join(map(with_fix, own)) if own else report.repair_text()
+        """``judge.repair_text`` of the verdict recorded in the context ``data``."""
+        return repair_text(
+            data.get(_K.BUILD_OUTCOME),
+            data.get(_K.ARTIFACT_TYPE),
+            data.get(_K.VALIDATION_ERRORS) or [],
+            data.get(_K.ARTIFACT),
+            roles,
+        )
 
     def _keep_build(
         self,
