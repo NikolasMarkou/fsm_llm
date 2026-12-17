@@ -580,6 +580,49 @@ class TestTheLedgerAndTheDepth:
             assert (result.status, result.reason) == (Status.FAILED, Reason.PUSH_FAILED)
             runner.close()
 
+    def test_a_named_spawn_refused_at_max_live_gives_its_name_back_outside_the_lock(
+        self, tmp_path: Path
+    ) -> None:
+        """The roster key is read under the lock of the tree roots, and the pruning of the roots
+        takes that lock first and the Runner's lock second: a refusal that reads the key while it
+        holds the Runner's lock deadlocks with a pruning on another thread. Kills: the refusal at
+        ``max_live`` undone inside the Runner's lock hold."""
+        fsm = kc._fsm(
+            "Idle",
+            "chat",
+            chat_state(),
+            join_state(),
+            kc._state("done", response_instructions="Bye."),
+            kc._state(
+                "failed", response_instructions="Sorry.", result={"status": "failed"}
+            ),
+            handler_only_keys=["child"],
+        )
+        with EventLog(tmp_path) as log:
+            reg = registry(worker(), envelope("idle", fsm))
+            ctx = RunContext(
+                llm_interface=Gated(block=None),
+                event_log=log,
+                registry=reg,
+                memory=WorkingMemory(),
+            )
+            runner = Runner(reg, context=ctx, max_live=1)
+            parent = runner.start("idle").handle
+            held: list[bool] = []
+            real = runner._tree.member_key
+
+            def watched(run: str, member: str) -> str:
+                held.append(runner._lock.locked())
+                return real(run, member)
+
+            runner._tree.member_key = watched
+            refused = run_sync(
+                runner.aspawn(parent, "worker", {}, handle="spawned-1", member="scout")
+            )
+            assert refused is Reason.PUSH_FAILED
+            assert held == [False, False]  # the reservation and its undoing
+            runner.close()
+
     def test_a_graph_that_spawns_itself_is_bounded_by_the_depth(
         self, tmp_path: Path
     ) -> None:

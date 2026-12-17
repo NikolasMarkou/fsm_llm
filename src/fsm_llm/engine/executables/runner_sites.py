@@ -302,15 +302,12 @@ class SitesMixin(ChildrenMixin):
         try:
             with self._lock:
                 self._check_open()
-                if len(self._runs) + self._starting >= self._max_live:
-                    logger.warning(
-                        f"Runner: at max_live, {executable.id!r} is not spawned"
-                    )
-                    return self._unspawn(
-                        parent_handle, member, handle, Reason.PUSH_FAILED
-                    )
-                self._starting += 1
-                reserved = True
+                full = len(self._runs) + self._starting >= self._max_live
+                self._starting += 0 if full else 1  # the reservation, in the same hold
+                reserved = not full
+            if full:  # outside the hold: giving the name back reads the tree's roots
+                logger.warning(f"Runner: at max_live, {executable.id!r} is not spawned")
+                return self._unspawn(parent_handle, member, handle, Reason.PUSH_FAILED)
             budget = self._context.budget
             if budget is not None:
                 try:
