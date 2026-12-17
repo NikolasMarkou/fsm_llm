@@ -137,6 +137,45 @@ def infer_schema_from_hints(fn: Callable[..., Any]) -> dict[str, Any]:
     return schema
 
 
+def required_names(definition: ToolDefinition) -> tuple[str, ...]:
+    """The parameters a call of *definition* must give: the one reading of ``required``.
+
+    Interface contract (callers: ``agents.tools.recover_tool_input``, ``agents.pattern_tools``):
+        - A ``required`` list of the ``parameter_schema`` is returned as written (its strings).
+        - With no ``required`` key, a schema that is the one inferred from the tool's own
+          function requires nothing: inference leaves the key out when every parameter has a
+          default. Any other schema (written by hand) requires every declared parameter,
+          including the keys of a flat ``{name: description}`` schema.
+        - Never raises for a well-formed definition.
+    """
+    schema = definition.parameter_schema or {}
+    listed = schema.get("required")
+    if isinstance(listed, list | tuple):
+        return tuple(name for name in listed if isinstance(name, str))
+    if defaulted_parameters(definition):
+        return ()
+    properties = schema.get("properties")
+    if isinstance(properties, Mapping):
+        return tuple(properties)
+    flat = "type" not in schema and all(isinstance(v, str) for v in schema.values())
+    return tuple(schema) if flat else ()
+
+
+def defaulted_parameters(definition: ToolDefinition) -> dict[str, Any]:
+    """Parameter name to function default, for a tool whose schema was inferred from a function
+    that gives every parameter a default; ``{}`` for any other tool. Never raises."""
+    schema, fn = definition.parameter_schema, definition.execute_fn
+    if not schema or fn is None or "required" in schema:
+        return {}
+    try:
+        if schema != infer_schema_from_hints(fn):
+            return {}
+        parameters = inspect.signature(fn).parameters
+        return {name: parameters[name].default for name in schema["properties"]}
+    except Exception:  # a callable with no readable signature was not inferred from
+        return {}
+
+
 # Keywords whose values are data, not schemas: never walked for ``title``.
 _SCHEMA_DATA_KEYWORDS = frozenset({"default", "enum", "const", "examples"})
 

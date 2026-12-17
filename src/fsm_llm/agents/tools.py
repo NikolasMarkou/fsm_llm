@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import inspect
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys, ErrorMessages
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.tools.models import ToolCall
+from fsm_llm.tools.schema import defaulted_parameters, required_names
 
 if TYPE_CHECKING:
     from fsm_llm.tools.registry import ToolRegistry
@@ -100,7 +101,8 @@ def recover_tool_input(
     Returns:
         *tool_input* itself (the same object) unless it is empty, the tool is known to
         *registry*, the task is non-empty and the tool has exactly one required parameter
-        (all declared parameters when the schema has no ``required``) whose type is a string
+        (``fsm_llm.tools.schema.required_names``; a lone parameter counts even when its
+        function gives it a default) whose type is a string
         (or untyped): then ``{param: task}``; an array parameter gets ``{param: [task]}``;
         any other type is not recovered. Never raises: a registry that cannot answer returns
         *tool_input* unchanged.
@@ -110,15 +112,14 @@ def recover_tool_input(
     try:
         if str(tool_name) not in registry:
             return tool_input
-        schema = registry.get(str(tool_name)).parameter_schema or {}
-        props = schema.get("properties", {})
+        definition = registry.get(str(tool_name))
+        props = (definition.parameter_schema or {}).get("properties", {})
         if not isinstance(props, dict):
             props = {}
-        # Handle flat {param: description} schemas (no "properties" wrapper)
-        if not props and schema and "type" not in schema:
-            if all(isinstance(v, str) for v in schema.values()):
-                props = {k: {} for k in schema}
-        required = schema.get("required", list(props.keys()))
+        required: Sequence[str] = required_names(definition)
+        lone = defaulted_parameters(definition)
+        if len(lone) == 1:  # a tool's only parameter takes the task even with a default
+            required = tuple(lone)
         if len(required) != 1:
             return tool_input
         param_name = required[0]

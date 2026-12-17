@@ -44,8 +44,9 @@ def _mcp_schema_to_parameter_schema(input_schema: dict[str, Any]) -> dict[str, A
     schema: dict[str, Any] = {}
     if "properties" in input_schema:
         schema["properties"] = input_schema["properties"]
-    if "required" in input_schema:
-        schema["required"] = input_schema["required"]
+    if "required" in input_schema or "properties" in input_schema:
+        # JSON Schema: no `required` means none; a graph pattern reads an absent key as all
+        schema["required"] = input_schema.get("required", [])
     return schema
 
 

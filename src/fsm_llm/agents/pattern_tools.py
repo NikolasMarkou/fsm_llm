@@ -16,11 +16,13 @@ Interface contract:
   value, which ends the call ``inputs_missing``.
   Each parameter is ``{"name", "required", "type", "source"}`` plus ``"default"`` when ``source`` is
   ``"default"``. ``type`` is the JSON Schema type (``""`` when the schema has none or several).
-  ``required`` follows ``recover_tool_input``: a name listed in ``required``, or every property when
-  the schema has no ``required`` key (``describe_tool`` reads that case as all optional; a graph
-  must pass the parameter). ``source``: ``"input"`` the model's ``tool_input.<name>``; ``"task"`` or
+  ``required`` is ``fsm_llm.tools.schema.required_names``: a name listed in ``required``; with no
+  ``required`` key none for a schema inferred from a function (every parameter has a default) and
+  every property for one written by hand (``describe_tool`` reads that case as all optional; a graph
+  must pass the parameter). A parameter with a function default of its schema type takes that
+  default as its schema default. ``source``: ``"input"`` the model's ``tool_input.<name>``; ``"task"`` or
   ``"task_list"`` the same, or the task text or a one-element list of it when the model gave no
-  input at all (the one required parameter of a string or array type); ``"default"`` an optional
+  input at all (the one required parameter, or the one parameter of the tool, of a string or array type); ``"default"`` an optional
   parameter whose schema default is a plain JSON scalar (the model's value when it gave one, else
   the default); ``"skip"`` an optional parameter with no usable default, never passed so the tool's
   own default applies.
@@ -62,6 +64,7 @@ from fsm_llm.core.definitions.kinds import checked_public_names
 from fsm_llm.core.definitions.limits import ARRIVAL_MAX_KEYS
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolCall, ToolDefinition, ToolRegistry, ToolResult
+from fsm_llm.tools.schema import defaulted_parameters, required_names
 
 __all__ = [
     "UNSHOWABLE_RESULT",
@@ -78,6 +81,13 @@ _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 # A tool is a `call` target, and a target id starts with a letter or a digit (`core.definitions` target pattern)
 _TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _SCALARS = (str, int, float, bool)
+# The Python types a function default may have to be passed for a parameter of a schema type.
+_DEFAULT_TYPES: Mapping[str, tuple[type, ...]] = {
+    "string": (str,),
+    "integer": (int,),
+    "number": (int, float),
+    "boolean": (bool,),
+}
 
 
 def _types(spec: Any) -> list[str]:
@@ -103,17 +113,23 @@ def _usable_default(name: str, spec: Any) -> bool:
     return not (isinstance(value, str) and "{{" in value)
 
 
-def _parameters(tool: str, schema: Any) -> list[dict[str, Any]]:
+def _with_default(spec: Any, types: list[str], default: Any) -> Any:
+    """*spec* with the function's *default*, when that is a value of the one type it declares."""
+    fitting = _DEFAULT_TYPES.get(types[0], ()) if len(types) == 1 else ()
+    if type(default) not in fitting or "default" in spec:
+        return spec
+    return {**spec, "default": default}
+
+
+def _parameters(tool: str, definition: ToolDefinition) -> list[dict[str, Any]]:
+    schema = definition.parameter_schema
     properties = schema.get("properties") if isinstance(schema, Mapping) else None
     if not isinstance(properties, Mapping):
         properties = {}
-    listed = schema.get("required") if isinstance(schema, Mapping) else None
-    required = (
-        {n for n in listed if isinstance(n, str)}
-        if isinstance(listed, list | tuple)
-        else set(properties)
-    )
-    only = [n for n in properties if n in required]
+    required = set(required_names(definition))
+    defaults = defaulted_parameters(definition)
+    # the parameters the task text may stand in for, when there is exactly one
+    only = [n for n in properties if n in required] or list(defaults)
     out: list[dict[str, Any]] = []
     for name, spec in properties.items():
         if not isinstance(name, str) or not _NAME.fullmatch(name):
@@ -122,20 +138,21 @@ def _parameters(tool: str, schema: Any) -> list[dict[str, Any]]:
                 "(it becomes a path in the graph): rename the parameter"
             )
         types = _types(spec)
+        if name in defaults:
+            spec = _with_default(spec, types, defaults[name])
         kind = types[0] if len(types) == 1 else ""
         entry: dict[str, Any] = {
             "name": name,
             "required": name in required,
             "type": kind,
         }
-        if name in required:
-            recoverable = len(only) == 1
-            if recoverable and (not types or "string" in types):
-                entry["source"] = "task"
-            elif recoverable and "array" in types:
-                entry["source"] = "task_list"
-            else:
-                entry["source"] = "input"
+        recoverable = only == [name]
+        if recoverable and (not types or "string" in types):
+            entry["source"] = "task"
+        elif recoverable and "array" in types:
+            entry["source"] = "task_list"
+        elif name in required:
+            entry["source"] = "input"
         elif _usable_default(name, spec):
             entry["source"] = "default"
             entry["default"] = spec["default"]
@@ -226,7 +243,7 @@ def tool_options(
     out: list[dict[str, Any]] = []
     for definition in _definitions(registry):
         name = _target_name(definition.name)
-        parameters = _parameters(name, definition.parameter_schema)
+        parameters = _parameters(name, definition)
         # DECISION plan-2026-12-07T050529-791517ca/D-017
         # A graph records these NAMES only, so the recorded texts of react.json and reflexion.json must
         # SAY the call was made with the model's earlier tool_input, and the denial that the same call is
