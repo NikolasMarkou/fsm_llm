@@ -27,6 +27,11 @@ Interface contract
   the library (other executables and unreadable files are skipped), sorted by folder then name, at
   most ``MAX_LIBRARY_ENTRIES``; ``[]`` with no library or an unreadable one. ``valid`` is the
   library's own verdict, ``editable`` the decompile round trip. No model call, never raises.
+``library_rows(root, bases)``, ``read_row(root, kind, name)`` and ``editable_fields(kind, document,
+*, registry, roles)``
+  the one listing of a library for a picker, shared by ``library_entries`` and the monitor's
+  ``GET /api/library``: which rows there are and of which kind, how a row's document is read and
+  what a row says about editing it. Each caller shapes its own rows.
 ``adopt_document(document) -> DesignReply``
   the user's hand edit of the current draft becomes a new version (source ``adopt``) and the next
   change starts from it. It is checked, not refused for errors: a draft with errors is adopted
@@ -37,6 +42,7 @@ Interface contract
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -49,6 +55,8 @@ from fsm_llm.core.fsm_library import (
     load_fsm,
     safe_name,
 )
+from fsm_llm.core.verify.roles import RoleFacts
+from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.meta.constants import MetaDefaults
 from fsm_llm.meta.output import format_artifact_json
 
@@ -99,6 +107,45 @@ def _document_kind(document: dict[str, Any]) -> str | None:
     if adapter_label(document) is None:
         return "fsm"
     return _executable_kind(document)
+
+
+def library_rows(
+    root: str | Path, bases: Callable[[], Callable[[str], Any]]
+) -> Iterator[tuple[str | None, dict[str, Any]]]:
+    """``(kind, row)`` for the FSMs and then the executables of the library ``root``, each ``row``
+    as its core store listed it.
+
+    ``kind`` is ``fsm``, or for an executable the session kind of its envelope label (``workflow``
+    or ``agent``) and ``None`` for a label a design session never edits. Lazy: the executables are
+    listed, and ``bases`` is called for their ``bases=``, only when the iteration reaches them.
+    Raises what the two listings and ``bases`` raise.
+    """
+    for row in list_fsms(root):
+        yield "fsm", row
+    for row in list_executables(root, bases=bases()):
+        yield _EXECUTABLE_KINDS.get(row.get("kind", "")), row
+
+
+def read_row(root: str | Path, kind: str, name: str) -> dict[str, Any]:
+    """The saved document of a listed row, from the folder ``kind`` names; ``LibraryError`` when
+    it cannot be read."""
+    return load_fsm(root, name) if kind == "fsm" else load_executable_doc(root, name)
+
+
+def editable_fields(
+    kind: str,
+    document: dict[str, Any],
+    *,
+    registry: ExecutableRegistry | None,
+    roles: RoleFacts | None,
+) -> dict[str, Any]:
+    """``editable`` and ``editable_reason`` of a saved document, in that order: the decompile
+    round trip with the session's ``roles`` facts, the reason defanged. No model call."""
+    read = decompile(kind, document, registry=registry, roles=roles)
+    return {
+        "editable": read.editable,
+        "editable_reason": plain(read.editable_reason, _REASON_CHARS),
+    }
 
 
 class SavedDocument(NamedTuple):
@@ -295,20 +342,15 @@ class LibraryMixin(_SessionSurface):
             return []
         rows: list[dict[str, Any]] = []
         try:
-            for row in list_fsms(root):
+            for kind, row in library_rows(
+                root,
+                lambda: save_policy("workflow", self._registry, self._only)["bases"],
+            ):
                 if len(rows) >= MAX_LIBRARY_ENTRIES:
                     break
-                entry = self._entry(row["name"], "fsm", bool(row["valid"]))
-                if entry is not None:
-                    rows.append(entry)
-            policy = save_policy("workflow", self._registry, self._only)
-            for row in list_executables(root, bases=policy["bases"]):
-                if len(rows) >= MAX_LIBRARY_ENTRIES:
-                    break
-                found = _EXECUTABLE_KINDS.get(row["kind"])
-                if found is None:
+                if kind is None:
                     continue
-                entry = self._entry(row["name"], found, bool(row["valid"]))
+                entry = self._entry(row["name"], kind, bool(row["valid"]))
                 if entry is not None:
                     rows.append(entry)
         except Exception:  # an unreadable library lists nothing, never breaks the page
@@ -317,24 +359,19 @@ class LibraryMixin(_SessionSurface):
 
     def _entry(self, name: str, kind: str, valid: bool) -> dict[str, Any] | None:
         """One picker row, ``None`` for a file that cannot be read as a JSON object."""
-        root = self._library_dir or ""
         try:
-            document = (
-                load_fsm(root, name)
-                if kind == "fsm"
-                else load_executable_doc(root, name)
-            )
+            document = read_row(self._library_dir or "", kind, name)
         except LibraryError:
             return None
         if kind != "fsm" and _executable_kind(document) != kind:
             return None
-        read = decompile(kind, document, registry=self._registry, roles=self._roles)
         return {
             "name": plain(name, 64),
             "kind": kind,
             "valid": valid,
-            "editable": read.editable,
-            "editable_reason": plain(read.editable_reason, _REASON_CHARS),
+            **editable_fields(
+                kind, document, registry=self._registry, roles=self._roles
+            ),
         }
 
     # ------------------------------------------------------------------ hand edit

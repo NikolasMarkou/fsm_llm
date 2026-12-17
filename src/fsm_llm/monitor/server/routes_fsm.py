@@ -10,22 +10,18 @@ from typing import Any
 from fastapi import HTTPException
 
 from fsm_llm.core.definitions.executable import adapter_label
-from fsm_llm.core.executable_library import (
-    list_executables,
-    load_executable_doc,
-    save_executable,
-)
-from fsm_llm.core.fsm_library import list_fsms, load_fsm, save_fsm
+from fsm_llm.core.executable_library import load_executable_doc, save_executable
+from fsm_llm.core.fsm_library import load_fsm, save_fsm
 from fsm_llm.core.verify.check import check_executable, check_fsm
 from fsm_llm.core.verify.roles import RoleFacts
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.meta.builders.executables import (
-    agent_bases,
-    bases_lookup,
-    workflow_targets,
+from fsm_llm.meta.builders.executables import bases_lookup
+from fsm_llm.meta.design import check_draft, find_saved, save_policy
+from fsm_llm.meta.design.session_library import (
+    editable_fields,
+    library_rows,
+    read_row,
 )
-from fsm_llm.meta.design import check_draft, decompile, find_saved
-from fsm_llm.meta.design.checks import plain
 
 from ..definitions import (
     EndConversationRequest,
@@ -125,9 +121,6 @@ async def api_fsm_conversations(instance_id: str) -> list[dict[str, Any]]:
 # --- REST API: FSM library and validation (`fsm-llm-monitor --library DIR`) ---
 
 
-# the design kind of an executable envelope label (the library names a workflow, a graph of ``call``
-# states, ``fsm`` and an agent preset ``pattern``)
-_DESIGN_KINDS = {"fsm": "workflow", "pattern": "agent"}
 _NOT_EDITED = "a design session edits an FSM, a workflow or an agent"
 
 
@@ -147,11 +140,7 @@ def _with_editable(
     if kind is None:
         return {**row, "editable": False, "editable_reason": _NOT_EDITED}
     try:
-        document = (
-            load_fsm(root, row["name"])
-            if kind == "fsm"
-            else load_executable_doc(root, row["name"])
-        )
+        document = read_row(root, kind, row["name"])
     except Exception:  # a file that cannot be read is listed, and is not editable
         return {**row, "editable": False, "editable_reason": "the file cannot be read"}
     # DECISION plan-2026-12-04T145454-32019baf/D-030
@@ -167,28 +156,17 @@ def _with_editable(
         and document.get("roles")
     ):
         row = {**row, "valid": check_draft(kind, document, roles=roles).is_valid}
-    read = decompile(kind, document, registry=registry, roles=roles)
-    return {
-        **row,
-        "editable": read.editable,
-        "editable_reason": plain(read.editable_reason, 300),
-    }
+    return {**row, **editable_fields(kind, document, registry=registry, roles=roles)}
 
 
 def _listing(root: Path) -> dict[str, Any]:
     registry = get_manager().executable_registry()
     roles = role_facts()  # one read per request, the facts the Builder session is given
-    return {
-        "fsms": [
-            _with_editable(root, row, "fsm", registry, roles) for row in list_fsms(root)
-        ],
-        "executables": [
-            _with_editable(
-                root, row, _DESIGN_KINDS.get(row.get("kind", "")), registry, roles
-            )
-            for row in list_executables(root, bases=bases_lookup(registry))
-        ],
-    }
+    listed: dict[str, Any] = {"fsms": [], "executables": []}
+    for kind, row in library_rows(root, lambda: bases_lookup(registry)):
+        folder = "fsms" if kind == "fsm" else "executables"
+        listed[folder].append(_with_editable(root, row, kind, registry, roles))
+    return listed
 
 
 @app.get("/api/library", dependencies=_GATED)
@@ -220,14 +198,12 @@ def _read_saved(root: Path, name: str, kind: str | None) -> dict[str, Any]:
         registry=registry,
         roles=roles,
     )
-    read = decompile(saved.kind, saved.document, registry=registry, roles=roles)
     return {
         "name": saved.name,
         "kind": saved.kind,
         "document": saved.document,
         "valid": verdict.is_valid,
-        "editable": read.editable,
-        "editable_reason": plain(read.editable_reason, 300),
+        **editable_fields(saved.kind, saved.document, registry=registry, roles=roles),
         "warnings": [f.message for f in verdict.warnings],
     }
 
@@ -255,23 +231,10 @@ async def api_library_get(name: str, kind: str | None = None) -> dict[str, Any]:
 
 # DECISION plan-2026-11-28T175224-276ef57a/D-058
 # The allow-list and the bases of a model's document come from the SERVER's registry
-# (`workflow_targets` or `agent_bases`, as `fsm-llm-meta --library` does), never from a request
+# (`save_policy` over it, as `fsm-llm-meta --library` does), never from a request
 # field: a document must not choose its own targets (invariant 3). Do NOT read `allow`, `bases` or
 # a path from the body, do NOT save at origin `operator`, and do NOT let the request `kind` stand
 # for the document's own (`_save_executable` refuses a document of another envelope kind).
-def _policy(registry: ExecutableRegistry, kind: str) -> dict[str, Any]:
-    """``allow`` and ``bases`` of a model's document of *kind*, both from the server's own
-    registry: the operator's allow-list, never a request field.
-    """
-    targets = (
-        workflow_targets(registry) if kind == "workflow" else agent_bases(registry)
-    )
-    return {
-        "allow": {"executables": [t.id for t in targets], "callables": [], "tools": []},
-        "bases": bases_lookup(registry),
-    }
-
-
 def _save_executable(root: Path, req: SaveLibraryRequest) -> Any:
     """``save_executable`` of ``req.document`` (origin ``model``); the registry is re-read after."""
     mgr = get_manager()
@@ -283,7 +246,7 @@ def _save_executable(root: Path, req: SaveLibraryRequest) -> Any:
         root,
         req.name,
         req.document,
-        **_policy(registry, req.kind),
+        **save_policy(req.kind, registry),
         reserved=mgr.library_reserved_ids(),
         overwrite=req.overwrite,
     )
@@ -332,7 +295,7 @@ def _check_executable(root: Path | None, req: ValidateFSMRequest) -> dict[str, A
     """The verdict of a saved executable (as an operator file loads) or of a model's ``document``
     (as a save would check it)."""
     registry = get_manager().executable_registry()
-    policy = _policy(registry, req.kind)
+    policy = save_policy(req.kind, registry)
     if req.library_name is not None:
         if root is None:
             raise LibraryNotConfiguredError("library not configured")
