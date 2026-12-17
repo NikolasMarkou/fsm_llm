@@ -16,6 +16,7 @@ from fsm_llm.core.definitions import ModelNotConfiguredError
 from fsm_llm.llm import resolve_model
 from fsm_llm.logging import logger
 from fsm_llm.meta.builder.agent import MetaBuilderAgent as _RealMetaBuilderAgent
+from fsm_llm.meta.definitions import ArtifactType
 from fsm_llm.meta.design import (
     DesignSession,
     ReplyKind,
@@ -105,6 +106,7 @@ def _get_builder_lock() -> asyncio.Lock:
 
 
 _NO_SESSION = "Builder session not found"
+_ARTIFACT_TYPES = tuple(t.value for t in ArtifactType)
 
 
 def _get_builder_internal_state(agent: Any) -> dict[str, Any]:
@@ -293,8 +295,14 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
     ``resume_name`` reopens a design session kept in the library (``/api/builder/sessions`` lists
     them): the versions, the undo position and the owned names come back and every document is
     checked again; a file the format refuses is a 400 with the plain reason, a missing one a 404,
-    and it cannot be combined with ``library_name`` or ``kind``.
+    and it cannot be combined with ``library_name`` or ``kind``. ``artifact_type`` is the
+    profile of a new chat (empty: ``fsm``); another value is a 400.
     """
+    if req.artifact_type and req.artifact_type not in _ARTIFACT_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"artifact_type must be one of: {', '.join(_ARTIFACT_TYPES)}",
+        )
     saved = await _find_saved(req)
     await _cleanup_stale_builder_sessions()
     token = uuid.uuid4().hex
@@ -342,8 +350,11 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
         begin = functools.partial(agent.open_design, saved)
     elif saved is not None:
         begin = functools.partial(agent.open_saved, saved)
+    elif req.artifact_type:
+        # a keyword: the first positional of `start` is the first user message
+        begin = functools.partial(agent.start, "", artifact_type=req.artifact_type)
     else:
-        begin = functools.partial(agent.start, req.artifact_type or "")
+        begin = functools.partial(agent.start, "")
     work = asyncio.ensure_future(asyncio.to_thread(begin))
     try:
         response = await asyncio.wait_for(

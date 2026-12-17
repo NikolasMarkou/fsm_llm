@@ -1091,7 +1091,7 @@ class TestStartNeverBuilds:
         configure()
         client = TestClient(app)
         try:
-            started = client.post("/api/builder/start", json={"artifact_type": "ok"})
+            started = client.post("/api/builder/start", json={"artifact_type": "fsm"})
             assert started.status_code == 200
             body = started.json()
             assert body["is_complete"] is False

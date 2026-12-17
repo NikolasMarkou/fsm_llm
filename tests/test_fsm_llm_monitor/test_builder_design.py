@@ -297,6 +297,37 @@ class TestStartFromTheLibrary:
         assert ok.status_code == 200
 
 
+class TestStartWithAnArtifactType:
+    """``artifact_type`` is the profile of the session, a keyword of ``start``: its first
+    positional is the first user message."""
+
+    @pytest.mark.parametrize("kind", ["fsm", "workflow", "agent"])
+    def test_the_type_is_the_profile_and_not_the_first_message(self, rig, kind):
+        data = rig.start(artifact_type=kind)
+        assert data["is_complete"] is False
+        assert data["internal_state"]["artifact_type"] == kind
+        assert rig.model_calls() == 0  # no message: the welcome text, no turn
+
+    def test_no_type_is_an_fsm_session(self, rig):
+        data = rig.start()
+        assert data["internal_state"]["artifact_type"] == "fsm"
+        assert rig.model_calls() == 0
+
+    @pytest.mark.parametrize("value", ["bogus", "Workflow", " ", "build it"])
+    def test_an_unknown_type_is_a_400_before_any_agent_or_slot(self, rig, value):
+        resp = rig.client.post(
+            "/api/builder/start", json={**START, "artifact_type": value}
+        )
+        assert resp.status_code == 400, resp.text
+        assert (
+            resp.json()["detail"]
+            == "artifact_type must be one of: fsm, workflow, agent"
+        )
+        assert rig.agents == [] and rig.model_calls() == 0
+        assert routes_builder._builder_sessions == {}
+        assert routes_builder._builder_starting == set()
+
+
 # --------------------------------------------------------------------------- (b) send
 
 

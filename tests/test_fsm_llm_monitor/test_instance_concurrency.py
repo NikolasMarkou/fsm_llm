@@ -7,7 +7,7 @@ registry snapshot and the usage fold are single scopes (the classes from
 Interface contract of the doubles: ``_Rig.agent_class()`` is a stand-in for
 ``MetaBuilderAgent`` whose ``start`` and ``send`` block on ``rig.gate`` (a
 ``threading.Event`` waited with a hard bound) and count how many workers entered
-(``rig.entered``). The message decides the rest: ``"boom"`` fails at once,
+(``rig.entered``). The message (of a start: the model name) decides the rest: ``"boom"`` fails at once,
 ``"late-boom"`` fails after the gate opens, anything else answers ``"hello"``. No
 test here decides an outcome by a sleep: an Event, a counter and the state of the
 slot table decide, and the one poll helper (``_until``) only bounds a wait.
@@ -81,7 +81,8 @@ class _Rig:
                 return "hello"
 
             def start(self, message):
-                return self._work(message)
+                # a start carries no message: a test steers it through the model name
+                return self._work(getattr(self.config, "model", ""))
 
             def send(self, message):
                 return self._work(message)
@@ -147,10 +148,9 @@ def _client() -> httpx.AsyncClient:
     )
 
 
-async def _start(client: httpx.AsyncClient, artifact_type: str = ""):
-    return await client.post(
-        "/api/builder/start", json={"artifact_type": artifact_type}
-    )
+async def _start(client: httpx.AsyncClient, mode: str = ""):
+    """One start. ``mode`` is the model name, which the rig's double reads as its cue."""
+    return await client.post("/api/builder/start", json={"model": mode or "m"})
 
 
 async def _status_of(call) -> int:
@@ -224,7 +224,7 @@ class TestAStartReservesItsSlotBeforeTheModelCall:
 
         async def main():
             with pytest.raises(HTTPException) as refused:
-                await routes_builder.api_builder_start(BuilderStartRequest())
+                await routes_builder.api_builder_start(BuilderStartRequest(model="m"))
             assert refused.value.status_code == 429
             assert not _pending()
 
@@ -269,7 +269,7 @@ class TestATimedOutOrCancelledStartKeepsItsSlotUntilTheWorkerEnds:
     def test_a_cancelled_request_leaves_the_slot_until_the_worker_ends(self, rig):
         async def main():
             task = asyncio.ensure_future(
-                routes_builder.api_builder_start(BuilderStartRequest())
+                routes_builder.api_builder_start(BuilderStartRequest(model="m"))
             )
             await _until(lambda: rig.entered == 1, "the worker entered start")
             task.cancel()
@@ -391,7 +391,7 @@ class TestEveryOtherExitReleasesTheSlotAtOnce:
 
         async def main():
             with pytest.raises(HTTPException) as refused:
-                await routes_builder.api_builder_start(BuilderStartRequest())
+                await routes_builder.api_builder_start(BuilderStartRequest(model="m"))
             assert refused.value.status_code == 501
             assert not _pending()
 
@@ -405,7 +405,7 @@ class TestEveryOtherExitReleasesTheSlotAtOnce:
 
         async def main():
             with pytest.raises(HTTPException) as refused:
-                await routes_builder.api_builder_start(BuilderStartRequest())
+                await routes_builder.api_builder_start(BuilderStartRequest(model="m"))
             assert refused.value.status_code == 400
             assert refused.value.detail == "no model is set"
             assert not _pending()
@@ -422,7 +422,7 @@ class TestEveryOtherExitReleasesTheSlotAtOnce:
         async def main():
             assert (
                 await _status_of(
-                    routes_builder.api_builder_start(BuilderStartRequest())
+                    routes_builder.api_builder_start(BuilderStartRequest(model="m"))
                 )
                 == 500
             )
@@ -480,7 +480,7 @@ class TestEveryOtherExitReleasesTheSlotAtOnce:
 
         async def main():
             with pytest.raises(asyncio.CancelledError):
-                await routes_builder.api_builder_start(BuilderStartRequest())
+                await routes_builder.api_builder_start(BuilderStartRequest(model="m"))
             assert not _pending()
 
         _run(rig, main)
@@ -507,9 +507,7 @@ class TestAFailureAfterTheRequestGaveUpIsRetrieved:
 
         async def main():
             status = await _status_of(
-                routes_builder.api_builder_start(
-                    BuilderStartRequest(artifact_type="late-boom")
-                )
+                routes_builder.api_builder_start(BuilderStartRequest(model="late-boom"))
             )
             assert status == 504
             records = await self._after_the_worker_failed(rig, lambda: not _pending())
@@ -620,7 +618,7 @@ class TestNoPathLeaksASlot:
         async def attempt(client):
             if path == "cancel":
                 task = asyncio.ensure_future(
-                    routes_builder.api_builder_start(BuilderStartRequest())
+                    routes_builder.api_builder_start(BuilderStartRequest(model="m"))
                 )
                 await _until(lambda: rig.entered == 1, "the worker entered")
                 task.cancel()
@@ -628,7 +626,9 @@ class TestNoPathLeaksASlot:
                     await task
             elif path in ("no_model", "no_meta_builder", "construction"):
                 with pytest.raises(Exception):
-                    await routes_builder.api_builder_start(BuilderStartRequest())
+                    await routes_builder.api_builder_start(
+                        BuilderStartRequest(model="m")
+                    )
             else:
                 await _start(client, kind)
 
