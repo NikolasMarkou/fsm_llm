@@ -1688,6 +1688,7 @@ _OLD_MEMBERS = frozenset(
         "_run_agent",
         "_setup_loguru_sink",
         "_snapshot_from_api",
+        "_successor",
         "_teardown",
         "_usage_found",
         "_usage_total",

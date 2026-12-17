@@ -390,6 +390,36 @@ class InstanceManager(
                 logger.warning(f"Failed to tear down instance {inst.instance_id}: {e}")
         self._global_collector.cleanup()
 
+    def _successor(self) -> InstanceManager:
+        """A fresh manager carrying what the caller gave this one: what the server's
+        lifespan serves in place of a closed manager (D-055).
+
+        Contract: no arguments; returns a new, open manager with this one's config,
+        event log, library, role catalog, knowledge roots, dashboard config and the
+        registry given to ``attach_executables``. A registry this manager built for
+        itself is NOT carried: attached is what lets an FSM with a ``call`` state
+        launch, so the successor builds its own again on first use. Instances and
+        the attached API are not carried. Raises what the constructor raises.
+        """
+        fresh = InstanceManager(self.config)
+        if (log := self.event_log) is not None:
+            fresh.attach_event_log(log)
+        with self._catalog_lock:
+            registry = self._executables if self._executables_attached else None
+        if registry is not None:
+            fresh.attach_executables(registry)
+        if (library := self.library) is not None:
+            fresh.attach_library(library)
+        if (catalog := self.roles) is not None:
+            fresh.attach_roles(catalog)
+        if (okf_root := self.okf_root) is not None:
+            fresh.attach_okf(okf_root)
+        if (skills_root := self.skills_root) is not None:
+            fresh.attach_skills(skills_root)
+        if self.dashboard_config is not None:
+            fresh.dashboard_config = self.dashboard_config
+        return fresh
+
     def _new_collector(self) -> EventCollector:
         return EventCollector(
             max_events=self._config.max_events,

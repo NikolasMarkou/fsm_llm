@@ -64,3 +64,52 @@ class TestClosedManagerIsNotServedAgain:
         with TestClient(app):
             assert application.get_manager() is mgr
             assert not mgr.closed
+
+
+class TestTheSelfBuiltRegistryIsNotCarried:
+    """Only a registry the operator attached lets an FSM with a ``call`` state launch;
+    the default the manager builds for its agent list must stay self-built."""
+
+    def _launch(self, client):
+        from tests.test_fsm_llm_monitor.test_library_routes import _kind_fsm
+
+        return client.post(
+            "/api/fsm/launch", json={"fsm_json": _kind_fsm("call"), "model": "m"}
+        )
+
+    def test_a_call_state_stays_refused_after_a_restart(self):
+        mgr = _manager()
+        configure(manager=mgr)
+        with TestClient(app) as client:
+            assert client.get("/api/agent/types").status_code == 200
+            assert mgr.executables is not None  # the lazily self-built default
+            assert self._launch(client).status_code == 400
+        assert mgr.closed
+
+        with TestClient(app) as client:
+            fresh = application.get_manager()
+            try:
+                assert fresh is not mgr
+                resp = self._launch(client)
+                assert resp.status_code == 400, resp.text
+                assert "cannot run" in resp.json()["detail"]
+                assert fresh.list_instances(None) == []
+            finally:
+                fresh.close()
+
+    def test_a_registry_built_with_the_library_is_built_again_not_attached(
+        self, tmp_path
+    ):
+        mgr = _manager()
+        mgr.attach_library(tmp_path)
+        built = mgr.executable_registry()
+        configure(manager=mgr)
+        mgr.close()
+        with TestClient(app):
+            fresh = application.get_manager()
+            try:
+                assert fresh.library == tmp_path
+                assert fresh.executables is None
+                assert fresh.executable_registry() is not built
+            finally:
+                fresh.close()
