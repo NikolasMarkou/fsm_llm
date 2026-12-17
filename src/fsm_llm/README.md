@@ -1,123 +1,122 @@
 # fsm_llm
 
-The `fsm_llm` package at `src/fsm_llm` is the whole FSM-LLM framework. Its top level is the core engine: it runs chatbots defined as finite state machines, where a large language model (LLM) reads each user message, pulls out data, and writes the reply. The subpackages built on that core add reasoning, workflows, agents, a web dashboard, evaluation tools, runtime FSM synthesis, and public test doubles.
-
-## Where it lives
-
-This directory is the Python package `fsm_llm` (the standard `src/` layout): `pyproject.toml` finds it with `[tool.setuptools.packages.find]`, so the file `src/fsm_llm/engine/api/conversation.py` is imported as `fsm_llm.engine.api.conversation`. Users install it with `pip install llm-fsm`; contributors use the editable install in CONTRIBUTING.md (re-run it after pulling the change that moved the package back to `src/fsm_llm/`). The generated `src/fsm_llm.egg-info/` is ignored by git and is removed by `make clean`. Do not add this directory to `sys.path` by hand: it holds modules named like standard-library ones, such as `logging.py`.
+`fsm_llm` is the Python package of FSM-LLM, at `src/fsm_llm/` in the repository. It runs chatbots and agents described as finite state machines: JSON states and rules decide the flow, and a large language model (LLM) reads the user's messages and writes the replies.
 
 ## What it is for
 
-A plain LLM chat has no built-in structure: it can forget what it asked, skip steps, or wander off topic. A finite state machine (FSM) is a fixed set of named states, each with its own job, plus rules for moving from one state to another. This package combines the two. You describe the conversation as states in a JSON file (for example "greeting", "collect email", "confirm", "goodbye"). The LLM does the language work: pulling facts out of what the user typed and phrasing replies. Plain rules decide when to move between states, so the flow stays predictable and testable.
-
-The subpackages reuse the same engine for bigger jobs: multi-step reasoning, agents that call tools, async pipelines, live monitoring, and measuring how well a model does.
+A plain LLM chat can skip steps, forget what it asked or wander off topic. A finite state machine (FSM) is a fixed set of named states, each with its own job, plus rules for moving from one state to the next. This package combines the two. You describe the conversation as states, the model does the language work, and plain Python rules decide when the state changes. The same engine also runs tool-using agents, multi-step reasoning and workflows, and the package ships a web dashboard, evaluation tools and test helpers for all of it.
 
 ## How it works
 
-Each user message goes through two LLM passes:
+Every user message is one turn with two passes:
 
-```mermaid
-flowchart TD
-    U[User message] --> P1[Pass 1: extract data from the message]
-    P1 --> C[Store extracted values in the conversation context]
-    C --> CL[Optional: classify the message into an intent]
-    CL --> T{Evaluate transition rules}
-    T -- one clear winner --> S[Move to the new state]
-    T -- several tie --> L[Ask the LLM to pick one] --> S
-    T -- none fit --> K[Stay in the current state]
-    S --> P2[Pass 2: write the reply for the state we are now in]
-    K --> P2
-    P2 --> R[Reply to user]
+```text
+                     user message (str)
+                             │
+                             ▼
+                 ┌──────────────────────┐
+                 │ Pass 1: extract      │
+                 │ LLM pulls values out │
+                 │ into the context     │
+                 └──────────────────────┘
+                             │
+                             ▼
+                 ┌──────────────────────┐
+                 │ evaluate transitions │     several tie:
+                 │ JsonLogic rules on   │     the LLM picks one
+                 │ the context          │     none pass: stay
+                 └──────────────────────┘
+                             │
+                             ▼
+                 ┌──────────────────────┐
+                 │ Pass 2: reply        │     no response_instructions:
+                 │ LLM answers from the │     no call, reply is ""
+                 │ state we are now in  │
+                 └──────────────────────┘
+                             │
+                             ▼
+                        reply (str)
 ```
 
-- **Pass 1** asks the LLM to pull named values (such as `name` or `email`) out of the message and stores them in the conversation's context, a dictionary of everything collected so far.
-- **Transition rules** are written in JsonLogic, a small JSON rule language (for example `{">=": [{"var": "age"}, 18]}`). They are checked in plain Python, not by the LLM. If several transitions pass, the one with the lowest `priority` number wins; the LLM is asked only when two or more tie at that lowest priority.
-- **Pass 2** writes the reply from the state the conversation ends up in, so the bot never answers from a state it has already left. A state with empty `response_instructions` skips Pass 2: it makes no LLM call, replies with the empty string and adds nothing to the history.
-- **Steps without a user message**: `api.advance(conv_id)` runs the same two passes with no user message and returns an `AdvanceResult` (`state_before`, `state_after`, `transition_outcome`, `response`, `ended`, `result`, `suspended`). `api.run_until_terminal(conv_id, max_steps=N)` repeats it until a terminal state and raises `RunBudgetExceededError` when `max_steps` or `max_seconds` runs out; a run that changed nothing for three steps in a row (it waits for a user message) returns early, its last result marked `suspended` (`dwell_steps`, `None` turns it off), and so does a run that waits for a notice (a `wait` state) or for the host's approver. The agents and the reasoning engine are driven this way.
-- **Handlers** are your own Python functions that run at fixed points in this flow (start, before and after processing, before and after a transition, on context update, at the end, on error).
-- **FSM stacking** lets one conversation temporarily hand control to a second FSM (for example an address form) and come back with its results.
-- **Tool calling and structured output**: a state with the optional `llm` field makes its Pass 1 a single native tool-calling or JSON-schema call over a message list your handlers keep in the context. The reply (`{kind, text, calls}`) is stored under a key the transitions read; your handler runs the tools and appends the results with `tool_exchange`. The core never runs a tool itself. The `native_fc` agent and the meta-builder are built this way.
-- **Synthesize states**: a state with the optional `synthesize` field (`goal`, `return_keys`, `on_failure`) names work a model writes a child FSM for. It is a derived form: the loader checks that the state's edges read the result key (`synthesis_result`) and expands the state into `call` states, which an `API` runs with `**fsm_llm.synthesis.SynthesisRegistry(...).api_options()`; a bare `API` refuses them with `MissingExecutorError`. See `synthesis/README.md`.
+The context is a dict of everything collected so far. JsonLogic is a small JSON rule language, for example `{">=": [{"var": "age"}, 18]}`. Of the transitions whose conditions pass, the one with the lowest `priority` number wins.
 
-How the subpackages sit on the core:
+A state can also do other things than talk: make one tool-calling model call (`llm`), run a tool or a child FSM (`call`), run several at once (`parallel`), or wait for an outside event (`wait`).
 
-```mermaid
-flowchart TD
-    core[fsm_llm core: API, FSMManager, MessagePipeline]
-    reasoning[fsm_llm.reasoning] --> core
-    workflows[fsm_llm.workflows] --> core
-    agents[fsm_llm.agents] --> core
-    agents -. reasoning_react .-> reasoning
-    monitor[fsm_llm.monitor] --> core
-    monitor -. launches .-> agents
-    eval[fsm_llm.eval] --> core
-    synthesis[fsm_llm.synthesis] --> core
-    synthesis --> agents
-    synthesis --> eval
-    testing[fsm_llm.testing] --> core
+The code is split into layers. A layer imports only the layers below it:
+
+```text
+ ┌─────────────────────────────────────────────────────┐
+ │ monitor   eval                                      │  dashboard, evals
+ ├─────────────────────────────────────────────────────┤
+ │ meta                                                │  builds FSMs for you
+ ├─────────────────────────────────────────────────────┤
+ │ agents   synthesis   workflows   reasoning          │  built on the engine
+ ├─────────────────────────────────────────────────────┤
+ │ simulation                                          │  scripted runs
+ ├─────────────────────────────────────────────────────┤
+ │ engine                                              │  API, turns, stacks
+ ├─────────────────────────────────────────────────────┤
+ │ handlers                                            │  your hooks
+ ├─────────────────────────────────────────────────────┤
+ │ policy                                              │  human approval
+ ├─────────────────────────────────────────────────────┤
+ │ context   okf   skills   tools                      │  prompts, tools
+ ├─────────────────────────────────────────────────────┤
+ │ runtime                                             │  opt-in event log
+ ├─────────────────────────────────────────────────────┤
+ │ llm                                                 │  model calls
+ ├─────────────────────────────────────────────────────┤
+ │ core                                                │  rules, checks
+ └─────────────────────────────────────────────────────┘
+   kernel modules at the side: security, constants, logging, ...
+
+   testing: test doubles for your code; no library module imports it
 ```
 
-The core is itself layered, and a layer imports only the layers below it: `engine` (the `API`, the `FSMManager`, the turn), `handlers`, `policy` (approval and human-in-the-loop), then `context`, `okf`, `skills` and `tools` side by side, then `runtime` (the opt-in event log), then `llm`, then `core` (the models, JsonLogic, the validator); the kernel modules (`constants`, `logging`, `security`, `text`, `env`, `fileio`, `frontmatter`, `memory`) import no layer. The rules are in `.importlinter`.
+## Folders
 
-`import fsm_llm` loads only the core layers (`core`, `engine`, `handlers`, `context`, `llm`, `runtime`, `security` and a few kernel modules); `okf`, `skills`, `tools`, `policy` and every subpackage load when you import them. Each subpackage is imported on its own, for example `from fsm_llm.agents import Agent`.
-
-## Subpackages
-
-| Subpackage | What it does | Entry points |
-| --- | --- | --- |
-| `reasoning/` | Solves a problem step by step: an orchestrator FSM picks one of the reasoning strategies (calculator, deductive, analogical, ...), runs it as a pushed FSM of a `call` state, checks the answer and retries up to 3 times | `solve(problem, model=...) -> RunResult`, `python -m fsm_llm.reasoning "problem"` |
-| `workflows/` | A builder that writes a workflow as an ordinary FSM plus the tools its states apply (steps, branches, parallel, retry, wait, call); `API` runs it, there is no engine | `Workflow` |
-| `agents/` | Agent patterns (ReAct, ReWOO, Reflexion, plan and execute, debate, ...), mostly JSON pattern files (`agents/patterns/`) that one `Agent` runs, with presets and a user directory for your own; tools, human approval, memory, MCP and HTTP integration, OKF knowledge-bundle tools, a memory backend and exporters, Agent Skills read tools | `create_agent`, `Agent`, `ToolRegistry`, `@tool`, `create_okf_tools`, `create_skill_tools` |
-| `meta/` | The meta-builder: designs an FSM, workflow or agent from a chat or one request | `MetaBuilderAgent`, `fsm-llm-meta` |
-| `monitor/` | FastAPI web dashboard to launch, watch and talk to FSMs and agents; optional OpenTelemetry export | `fsm-llm-monitor` (http://127.0.0.1:8420), `InstanceManager.attach_api`, `OTELExporter` |
-| `eval/` | Runs the repository examples and scores them 0 to 4, or runs scripted conversations against any FSM over several trials and reports pass rates with confidence intervals | `fsm-llm-eval examples`, `fsm-llm-eval run cases.json`, `run_dataset` |
-| `synthesis/` | Runtime FSM synthesis: a state names a goal, a model writes a child FSM for it, static checks and a bounded simulation judge it, a file-backed library stores it and the engine runs it as a child of the host conversation | `SynthesisRegistry`, `FSMLibrary`, `SynthesisPolicy` |
-| `testing/` | Public test helpers for code built on FSM-LLM: fake LLM interfaces (`MockLLM2Interface`, `PromptGroundedLLM`, `ScriptedLLM`), reply builders, `hash_embed`, `ScriptedUser`/`ConversationRun`/`advance_until_terminal` to drive a conversation and record its path, the assertions `assert_state`/`assert_context`/`assert_path`/`assert_result` and the opt-in `PathRecorder`; imports the core only, never pytest | `fsm_llm.testing` (import by name) |
+- `core/` - what an FSM definition is, the loader, the validator, JsonLogic, the transition rule, diagrams. No model calls.
+- `llm/` - `LLMInterface` and its litellm implementation (OpenAI, Anthropic, Ollama and others), reply parsing, usage counters.
+- `runtime/` - the durable event log, off by default. With it a conversation can be resumed after a crash or forked from an earlier turn.
+- `context/` - cleaning and filtering of conversation data, history compaction and the prompt builders.
+- `tools/` - `@tool` and `ToolRegistry`: Python functions as named tools with a JSON schema.
+- `okf/` - read, check, search and edit Open Knowledge Format bundles (folders of markdown files with YAML headers). Command `fsm-llm-okf`.
+- `skills/` - read and edit Agent Skills folders (folders with a `SKILL.md`). Command `fsm-llm-skills`.
+- `policy/` - `HumanInTheLoop`: ask a person before a sensitive tool call runs.
+- `handlers/` - your own functions run at fixed points of a conversation (before a turn, on a transition, on error, ...).
+- `engine/` - `API`, the class you normally use, plus the turn pipeline, FSM stacking, sessions, the classifier and the runner of executables (runnable documents with an id).
+- `simulation/` - plays scripted user messages against an FSM and computes pass rates.
+- `agents/` - agent patterns (ReAct, ReWOO, Reflexion, debate and more) as JSON files that one `Agent` class runs; MCP and HTTP integration.
+- `reasoning/` - `solve(problem)`: picks one of nine reasoning strategies and works the problem through.
+- `workflows/` - a `Workflow` builder that writes a series of Python steps as an ordinary FSM.
+- `synthesis/` - a model writes a child FSM for a goal at run time; static checks judge it before it runs.
+- `meta/` - builds an FSM, workflow or agent from a description or a chat. Command `fsm-llm-meta`.
+- `monitor/` - web dashboard to launch, watch and talk to FSMs and agents. Command `fsm-llm-monitor`.
+- `eval/` - scores the repository examples and runs conversation test cases over several trials. Command `fsm-llm-eval`.
+- `testing/` - fake LLM interfaces, a scripted user and assertions for testing code built on this package.
+- `security/` - the one place that decides which context keys are internal or look like secrets, plus path confinement and the API-key check.
 
 ## Files
 
-- `engine/api/` - `API`, the class you use (the old `api.py`, split into a package at step 81): start conversations, send messages, read data, push and pop FSMs, save and restore sessions.
-- `engine/fsm/` - `FSMManager`: keeps conversations, their locks, and a cache of FSM definitions (`manager.py` the class, `starts.py` the start path, `turns.py` the turn path, `snapshots.py` the reads and snapshots, `helpers.py`).
-- `engine/turn/` - `MessagePipeline`: the two-pass processing for each message (`message_pipeline.py` the class, `driver.py` the turn drivers, `pass1.py` the Pass-1 seam, `transitions.py` the transition evaluation, `pass2.py` the reply, `records.py`, `surface.py`). The conversation kind's extraction is in `engine/kinds/conversation/` since step 80.
-- `core/definitions/` - Pydantic data models (states, transitions, FSM definition, context, classification results) and the error classes, including `BuildError`.
-- `core/transition_evaluator.py` - decides whether a transition is certain, ambiguous, or blocked.
-- `core/expressions/` - the JsonLogic rule evaluator (a package: one module per operator group).
-- `engine/classification.py` - intent classification with an LLM (`Classifier`, `HierarchicalClassifier`); `engine/intent_router.py` - `IntentRouter`. Inside a conversation the classifier uses the conversation's own LLM interface, so a custom `llm_interface` is honoured.
-- `handlers/` - the handler system, its fluent builder, `BaseHandler`, the hook points and error modes (a package; `fsm_llm.handlers` is still the import path).
-- `llm/` - the one place that talks to LLM providers, through litellm (OpenAI, Anthropic, Ollama, and many more), split by concern at step 73 of plan d454fd62: `interface.py`, `usage.py`, `parsing.py`, `providers/` (`litellm.py`, `request.py`, `call.py`, `embedder.py`), `ollama.py`, `text.py`, `json_extraction.py`; `from fsm_llm.llm import LiteLLMInterface` still works. It covers replies, extraction, the `complete()` call for tool calling and structured output, embeddings (`LiteLLMEmbedder`), and per-interface call and token counters (`usage()`). Only `llm/providers/litellm.py` imports litellm. Importing `fsm_llm.llm` sets `litellm.suppress_debug_info = True`, so litellm's "Give Feedback" banner does not print to your stdout when a provider call fails (set it back to False after importing `fsm_llm` if you want it). A reply the provider cut off at `max_tokens` (`finish_reason` `length`) is logged as a WARNING, named in the extraction and classification errors, and a cut JSON envelope that cannot be read is not shown as the reply (a cut reply that opens with `{` or `[` and does not parse becomes a cut-off message; a cut envelope whose `message` can be read is shipped as read, so that text may be partial); the reply models carry `truncated` (set on every cut reply, whichever rung read it) and the pipeline notes a cut turn in the internal context key `_cut_off` (`definitions.CONTEXT_KEY_CUT_OFF`), which an agent run turns into `stop_reason="truncated"`; raise `max_tokens` (or `LLM_MAX_TOKENS`) when you see it.
-- `context/layout/` - builds the prompts for extraction, reply, field, and classification calls (one module per pass).
-- `context/` - context cleaning and `ContextCompactor` for trimming context (`__init__.py`), plus `filtering.py`: the shared context-tree filter and the redaction walk.
-- `memory.py` - `WorkingMemory`: named buffers for agent-style scratch data.
-- `engine/session.py` - save and restore conversations to JSON files (the root frame only), and `EventLogSessionStore`, which restores from the event log.
-- `runtime/` - the opt-in durable event log (`API(event_log=)`, off by default): one append-only file per conversation tree, plus `API.fork` (a new conversation from the state at the end of turn N), `API.resume` (the same conversation after a crash, a pushed FSM stack included), privacy levels with a redaction hook, `EventLog.prune`, and the usage fold. The log also keeps the continuation of a run that stopped to wait: `API.detach` lets go of its conversation, `run/start` and `run/end` bound an executable run and `notice/send` and `notice/deliver` keep a notice until a `wait` state takes it. Read the log directory as private as the session directory.
-- `core/verify/` (the validator), `core/visualize/` (the visualizer) - check an FSM file for problems (`fsm-llm-validate` is `fsm_llm.core.verify.cli:main_cli`); draw it as ASCII art, or as Mermaid or DOT through the graph data of `build_fsm_graph`.
-- `core/definitions/executable.py`, `core/definitions/executable_pattern.py`, `core/definitions/executable_preset.py`, `core/verify/executable.py`, `core/verify/executable_pattern.py` - the executable envelope 2.0 (a JSON document around an FSM body, with a contract, operator variables and two identities; a pattern document adds templates over typed options, variants and presets by `extends`; a 1.x document is refused and `fsm-llm-validate --upgrade` converts it) and its load sequence `load_executable`; `fsm-llm-validate` reads such a document too. Imported by name. See `docs/executables.md`.
-- `engine/context.py`, `engine/executables/` - running executables: `RunContext`, `CancelToken` and `RunBudget` (a context is also taken as `context=` by the agents, `reasoning.solve` and, by attribute, `API`: one log, one cancel read between steps and one shared ledger), `GraphExecutable` (a document body run on a fresh `API` with the message-free step loop; with an event log in the context a run that stops to wait is `running` with a handle and `resume` continues it), `CodeBackedExecutable`, `Agent.as_executable` (a configured agent as a `call` frame target, `agents/frames.py`), the `Runner` (the one host of such runs: `start`, `resume`, `notify`, `publish`, `load`) and `ExecutableRegistry` (serve by id, reload atomically, retain templates only, weighted aliases) with the `executable_kinds` and `executable_sources` namespaces, and `load_directory_registry` (a user directory loaded beside the built-ins). Imported by name; `import fsm_llm` loads none of it. See `docs/executables.md`.
-- `core/results.py`, `core/names.py`, `core/definitions/patch.py` - the `RunResult` and `Identity` envelope of a run, the `NameRegistry` primitive (the engine's state-kind table and `ToolRegistry` use it) and the generic JSON patch applier. See `docs/results_and_names.md`.
-- `core/verify/flow.py` - static analysis of an FSM graph: `strongly_connected_components` (shared with `core/verify/graph.py`), and the data-flow and liveness checks `analyze_data_flow` and `analyze_liveness` that runtime synthesis uses as gates. It imports only `core.definitions` and `core.state_kinds`, never logs, and the validator does not call the two analyses.
-- `core/state_kinds.py` - the registry of state kinds: one frozen `KindSpec` per kind (`conversation`, `llm`, `call`, `parallel`, `wait`; `synthesize` is a derived form over `call`) holding the rules the loader, the validator, the data-flow and liveness analyses, the dry-run gate and the pipeline read instead of testing `state.completion` or `state.synthesize`, plus `kind_of(state)`, `get_kind` and `State.kind`, a plain property that is never serialised. A leaf (standard library only) and internal: it is not exported from `fsm_llm`.
-- `engine/roles.py`, `core/definitions/role.py`, `core/verify/roles.py`, `core/verify/role_file.py` - roles per phase: a `roles` table and `State.role` (definition version 4.4) name a persona, instructions, a model by connection name and, for a `call` state, tools, an approval and a time budget; `RoleCatalog` (`API(roles=)`) holds the objects behind the names and the checks (`check_fsm(catalog=)`) judge them. See `docs/agents_in_fsm.md`.
-- `engine/kinds/` - what a state's kind does in Pass 1 of a turn (the old flat `executors.py`; `__init__.py` re-exports `StateExecutor`, `ConversationExecutor`, `LLMExecutor`, `executor_for`, `register_executor`, `check_executors`): `base.py` (`StateExecutor`: `extract`, `cleans_extracted`, `after_transition`), `registry.py` (the module table and `executor_for`), `targets.py` (`TargetResolver`, `ResolvedTarget`: how a `call` state reaches a registry), `completion.py` (the completion executor: one `complete` call over a consumer-owned transcript), `conversation/` (the conversation executor, which owns the field, bulk, classification and post-transition extraction, bound to the services of one pipeline by `ConversationPass1`), `services.py` (`_PipelineServices`, the protocol of what an executor may ask of the pipeline) and `records.py`. The pipeline picks the executor with `executor_for(state, self._executors)` at its one Pass-1 seam (a keyword-only per-instance `executors={kind_name: StateExecutor}` on `API`, `FSMManager` and `MessagePipeline` wins over the module table); the package never imports the turn pipeline and is internal.
-- `runner.py`, `__main__.py` - the interactive command-line chat.
-- `llm/text.py`, `llm/json_extraction.py` - reply-text cleanup and JSON extraction from LLM text; `core/coerce.py` - number, confidence and bool-word coercion; `core/loaders.py` - FSM file loading and summaries (the old `utilities.py`, split by layer).
-- `security/` - a package (`names.py`, `paths.py`, `api_keys.py`, `patterns.py`, `shape_data.py`, `shapes.py`; its `__init__` re-exports the public names). It holds the key checks every context filter uses: internal keys (`has_internal_prefix`) and secret-looking keys (`is_forbidden_context_entry`), and `resolve_within`, the shared check that a path stays inside a directory (used by the OKF loader and writer and the Agent Skills reads).
-- `constants.py` - defaults, limits, environment variable names and shared key names; it also re-exports the public names from `security/`.
-- `okf/` - Open Knowledge Format (OKF) support, a package of `models`, `parser`, `links`, `bundle`, `loader`, `checker`, `writer`, `reading` and `cli` behind one import surface: read a bundle (a directory of markdown files with YAML frontmatter) with `load_bundle`, look up concepts, follow links and search them through `OKFBundle`, check it with `check_bundle`, write it with `write_bundle` (it refuses what it cannot render within its size caps, so a loaded bundle is not always writable). It follows OKF v0.2 (SPEC.md at commit ad30107, pre-1.0 and mutable). Bundle text is untrusted and is never executed. Import it by name: `from fsm_llm.okf import load_bundle`.
-- `engine/okf_bridge.py` - show capped concept summaries to a plain FSM with `create_okf_handler`, and re-export `bundle_from_memory_entries` (turn memory entries into a bundle), which is defined in `okf/memory_export.py` since step 95. Import it by name: `from fsm_llm.engine.okf_bridge import create_okf_handler`.
-- `okf/cli.py` - the `fsm-llm-okf` command (`fsm_llm.okf.cli:main_cli`): `validate`, `list`, `show`, `search` and `export` for OKF bundles.
-- `aio.py` - the async helpers of interface authors (`run_sync`, `iterate_sync`, `aiterate`, `acall`, `acall_stream`, `asteps`, `SYNC`), a kernel module `import fsm_llm` loads: an `async def` body runs from sync code with no event loop, so the sync name of a method is a thin wrapper over its async twin.
-- `text.py` - the text hygiene of every output path (`strip_unsafe_text`, `capped_line`, `safe_text`, `capped_issues`, `capped_note`, `text_page`, `iso_utc`), a kernel module that `okf` re-exports.
-- `fileio.py` - the one atomic file write (temp file, fsync, publish), the Windows replace retry and the bounded file read, a kernel module (standard library only) behind the session store, the saved memories, the libraries and the OKF and Agent Skills writers.
-- `frontmatter.py` - the one YAML frontmatter reader that `okf/parser.py` and `skills/catalog.py` share: split the `---` block and load it with a safe loader (no aliases or anchors, timestamps stay strings) under size and depth limits the caller passes.
-- `skills/` - Agent Skills support, a package of `catalog` and `cli` behind a facade `__init__` (`from fsm_llm.skills import load_skills`; a folder with a `SKILL.md`: YAML frontmatter plus markdown, the open standard at agentskills.io as read on 2026-10-23, unversioned and mutable). `load_skills(paths)` reads the paths you name (a folder of skills, or one skill) into a `SkillCatalog` that keeps only names, descriptions and file lists; `read_body` and `read_resource` re-read a page from disk, and `render_catalog()` gives a labelled block for a task string. Read-only: nothing in a skill is run or imported, `allowed-tools` is reported and not enforced, and a problem is a `SkillIssue`, not an exception.
-- `skills/cli.py` - the `fsm-llm-skills` command (`fsm_llm.skills.cli:main_cli`): `validate` (`--strict` checks portability against the Anthropic API rules), `list` and `show` for skill folders (`show --file DIR` lists a directory, as the agents tool `skill_read` does through `SkillCatalog.files_under`).
-- `tools/` - the tool layer, a package behind a facade `__init__` (`from fsm_llm.tools import ToolRegistry`; `fsm_llm.agents` re-exports the public names): `models` (`ToolDefinition`, `ToolCall`, `ToolResult`, `ToolAnnotations`), `registry` (`ToolRegistry`), `decorator` (`@tool`), `schema` (JSON parameter schemas from type hints), `arguments` (call arguments from what a model sent, `redact_secret_entries`), `hints`, `timeouts` (per-call timeouts), `errors` (`ToolExecutionError`, `ToolNotFoundError`), `limits` (`require_int_limit`, `bounded_repr`), `truncation` (`smart_truncate`) and `constants`. It imports the kernel and core, never `agents` or the engine.
-- `policy/` - the approval and human-in-the-loop layer, a package behind a facade `__init__` (`from fsm_llm.policy import HumanInTheLoop`; `fsm_llm.agents` re-exports the names): `approval` (`ApprovalRequest`, `ApprovalPolicy`, `ApprovalCallback`, `ApprovalDeniedError`), `hitl` (`HumanInTheLoop`, `EscalationCallback`) and `constants`. It imports the kernel, core and `fsm_llm.tools`, never `agents` or the engine.
-- `cli_support.py` - the small skeleton `fsm-llm-okf` and `fsm-llm-skills` share: exit codes (0, 1, 130), BrokenPipe handling, escaping of text the console cannot encode, and the `--max-seconds` argument type.
-- `logging.py` - loguru setup (logging is off until you turn it on; turning it on also replaces loguru's default handler so a library record prints once).
-- `__init__.py`, `__version__.py`, `py.typed` - public exports, version (0.16.0, shared by all subpackages), type-hint marker.
+- `__init__.py` - the public names of `import fsm_llm`. It loads the core layers only; subpackages are imported by name.
+- `__main__.py` - the `fsm-llm` command: run, validate or visualize an FSM file.
+- `runner.py` - the interactive chat behind `fsm-llm`.
+- `run_cli.py` - the `fsm-llm-run` command: run an agent preset, a strategy or a saved document by id.
+- `aio.py` - helpers that let one `async def` body serve both the sync and the async form of a method.
+- `cli_support.py` - shared command-line plumbing: exit codes, `--env-file`, safe output.
+- `constants.py` - defaults, limits, environment variable names, the JsonLogic operator allow-list.
+- `env.py` - `load_env`, the only place a `.env` file is read, and only when asked.
+- `fileio.py` - the shared atomic file write and bounded file read.
+- `frontmatter.py` - the one YAML frontmatter reader, used by `okf/` and `skills/`.
+- `logging.py` - loguru setup. Library logging is off until you turn it on.
+- `memory.py` - `WorkingMemory`, named buffers for scratch and agent data.
+- `text.py` - cleaning and capping of untrusted text before it is printed or shown to a model.
+- `__version__.py` - the package version (0.16.0, shared by all subpackages).
+- `py.typed` - marks the package as typed.
 
 ## How to use it
+
+Install with `pip install llm-fsm` (`fsm-llm` on PyPI is a different project). Python 3.11 or newer.
 
 Save this as `greeter.json`:
 
@@ -138,7 +137,13 @@ Save this as `greeter.json`:
         {
           "target_state": "farewell",
           "description": "User has given their name",
-          "conditions": [{"description": "Name is available", "requires_context_keys": ["name"], "logic": {"has_context": "name"}}]
+          "conditions": [
+            {
+              "description": "Name is available",
+              "requires_context_keys": ["name"],
+              "logic": {"has_context": "name"}
+            }
+          ]
         }
       ]
     },
@@ -159,24 +164,13 @@ Run it from Python:
 from fsm_llm import API
 
 api = API.from_file("greeter.json", model="ollama_chat/qwen3.5:4b")
-conv_id, reply = api.start_conversation()
+conversation_id, reply = api.start_conversation()
 print(reply)
-print(api.converse("Hi, I'm Alice", conv_id))
-print(api.get_data(conv_id))            # {'name': 'Alice', ...}
-print(api.has_conversation_ended(conv_id))
-api.end_conversation(conv_id)
+print(api.converse("Hi, I'm Alice", conversation_id))
+print(api.get_data(conversation_id))  # for example {'name': 'Alice'}
+print(api.has_conversation_ended(conversation_id))
+api.end_conversation(conversation_id)
 ```
-
-Or from the command line:
-
-```bash
-export LLM_MODEL=ollama_chat/qwen3.5:4b
-fsm-llm --fsm greeter.json               # chat interactively
-fsm-llm-validate --fsm greeter.json      # check for problems
-fsm-llm-visualize --fsm greeter.json     # draw it
-```
-
-To try it without a model, pass your own `llm_interface=` (a subclass of `fsm_llm.LLMInterface`); the repository's tests do this with the fakes in `fsm_llm.testing` (guide: `docs/testing.md`).
 
 Run code at a point in the flow with a handler:
 
@@ -191,49 +185,47 @@ api.register_handler(
 )
 ```
 
-### Settings and builders
-
-`API` and `FSMManager` take every setting as a keyword argument; there is no builder for them:
-
-```python
-api = API.from_file(
-    "greeter.json",                                  # or API(a path, a dict or an FSMDefinition)
-    model="ollama_chat/qwen3.5:4b",
-    max_history_size=10,
-    seed=7,                                          # any other litellm keyword
-    handlers=[create_handler("audit").at(HandlerTiming.POST_TRANSITION).do(lambda ctx: {})],
-)
-```
-
-What is assembled out of many parts has a builder: `HandlerBuilder` (core). Its setters only record and `build()` is the only check; it raises `BuildError` (a `FSMError` and a `ValueError`, with `.errors` listing the problems). `fsm_llm.workflows.Workflow` is the other builder: its `build()` raises `WorkflowDefinitionError`. The meta-builder's `FSMArtifactBuilder` is the one exception: it refuses a bad call immediately.
-
-The subpackages have their own commands:
+Or use the commands:
 
 ```bash
+export LLM_MODEL=ollama_chat/qwen3.5:4b
+fsm-llm --fsm greeter.json                        # chat
+fsm-llm-validate --fsm greeter.json               # check the file
+fsm-llm-visualize --fsm greeter.json              # draw it
+fsm-llm-run --list --library ./library            # saved executables
+fsm-llm-meta --output my_bot.json                 # design an FSM by chatting
+fsm-llm-monitor                                   # dashboard, needs llm-fsm[monitor]
+fsm-llm-eval examples --category basic            # from the repository root
+fsm-llm-okf validate ./my_bundle
+fsm-llm-skills validate ./skills
 python -m fsm_llm.reasoning "What is 15% of 240?"
-fsm-llm-meta --output my_bot.json        # design an FSM by chatting
-fsm-llm-monitor                          # needs: pip install "llm-fsm[monitor]"
-fsm-llm-eval examples --category basic   # run from the repository root
-fsm-llm-okf validate ./my_bundle         # check an Open Knowledge Format bundle
-fsm-llm-skills validate ./skills         # check Agent Skills folders (also list, show)
 ```
+
+## How to work on it
+
+From the repository root, with the project virtualenv in `.venv`:
+
+```bash
+make install-dev     # editable install with all extras
+make test            # pytest
+make lint            # ruff
+make type-check      # mypy
+make lint-imports    # the layer rules above, from .importlinter
+make build           # wheel and sdist
+```
+
+Tests live in `tests/`, one folder per subpackage (`tests/test_fsm_llm/` for the core layers, `tests/test_fsm_llm_agents/` for agents, and so on). The default tests make no model call.
 
 ## Things to know
 
-- Any provider litellm supports works. There is no default model anywhere: pass `model=` or set `LLM_MODEL` (without either, `ModelNotConfiguredError`; `fsm-llm-eval` exits 1 and a monitor launch answers 400). Importing `fsm_llm` loads no `.env` file (call `fsm_llm.load_env()`, or pass `--env-file PATH` to `fsm-llm`, `fsm-llm-eval`, `fsm-llm-meta`, `python -m fsm_llm.reasoning` or `fsm-llm-monitor`, to read one on purpose). API keys come from the usual provider environment variables.
-- To use your own LLM client, pass `llm_interface=` to `API`. Do not pass `model`, `temperature`, `max_tokens` or other LLM settings beside it: `API` refuses them, because the interface owns them.
-- Core installs need loguru, litellm, pydantic, python-dotenv and pyyaml (>=6.0, for OKF and Agent Skills frontmatter).
-- Extras: `reasoning`, `workflows`, `agents`, `eval`, `synthesis` and `testing` add no packages; `monitor` adds fastapi, uvicorn and jinja2; `mcp`, `otel` and `a2a` add optional integrations for agents and the monitor.
-- A state with no transitions is terminal: once reached, `converse` and `advance` raise an error.
-- `required_context_keys` only says what to extract. To block a transition until data exists, add a condition with `logic`.
-- Context keys starting with `_`, `system_`, `internal_`, or `__` are internal and hidden from `get_data()`. Keys that look like passwords, tokens, or API keys are filtered out of prompts.
-- The library logs nothing until you call `setup_logging()` or `enable_debug_logging()`. This covers the subpackages too.
-- `FileSessionStore` saves state to JSON, so values like `datetime` come back as strings.
-- One conversation can only process one message at a time, whether the calls come from threads or from tasks of one event loop. A second concurrent call for the same conversation raises an error instead of waiting. From async code use `await api.aconverse(...)`, `aadvance`, `astart_conversation`, `aconverse_stream`, `aadvance_stream` and `arun_until_terminal`: the loop runs other tasks while the model call is suspended, handlers still run inline on the loop, and a task cancelled mid turn rolls the whole turn back. A read such as `get_data` made from a sibling task during an async turn raises `ConversationBusyError`; read after the turn.
-- Errors from the core, reasoning, workflows, agents, eval, synthesis and monitor all derive from `FSMError`, and so does `BuildError`.
-
-## Where to go next
-
-- Each subpackage has its own README: `reasoning/README.md`, `workflows/README.md`, `agents/README.md`, `synthesis/README.md`, `testing/README.md` (next to this file).
-- `examples/` at the repository root: the runnable examples, by category (`basic`, `intermediate`, `advanced`, `classification`, `agents`, `meta`, `reasoning`, `workflows`).
-- `docs/quickstart.md`, `docs/fsm_design.md`, and `docs/handlers.md`: guides.
+- There is no default model. Pass `model=`, set `LLM_MODEL`, or pass your own `llm_interface=`. Without one of these you get `ModelNotConfiguredError`.
+- Importing `fsm_llm` reads no `.env` file. Call `fsm_llm.load_env()` or pass `--env-file PATH` to a command that calls a model.
+- A state with no transitions is terminal. Once it is reached, `converse` raises.
+- `required_context_keys` only says what to extract. To hold a transition back until data exists, add a condition with `logic`.
+- Context keys starting with `_`, `system_`, `internal_` or `__` are internal and hidden from `get_data()`. Entries that look like passwords, tokens or API keys are kept out of prompts. The secret filter is heuristic.
+- One conversation processes one message at a time. A second concurrent turn on it raises instead of waiting. Async code uses the `a` twins: `await api.aconverse(...)`.
+- A failure in Pass 2, a cancel or a `KeyboardInterrupt` undoes the whole turn. Side effects of your handlers that already ran are not undone.
+- Session files and event logs hold conversation text and data. Keep their directories private.
+- The library logs nothing until you call `setup_logging()` or `enable_debug_logging()`.
+- Most of the framework's own errors derive from `FSMError`, but `except FSMError` does not catch everything. For example `aio.SuspendedInSyncModeError` is a `RuntimeError`, the monitor's `RoleConnectionError` is a `ValueError`, and a bad argument can raise a plain `ValueError`.
+- Do not put `src/fsm_llm/` itself on `sys.path`: it holds `logging.py`, which would shadow the standard library module.
