@@ -1073,20 +1073,25 @@ class TestApproval:
     ):
         allow = SynthesisPolicy(allowed_tools={"lookup"})
         tool = _text(_tool_fsm(valid_fsm))
+        # a procedure holds no llm state, so no approval could make it run: the refusal comes
+        # first, with no reviewer and with one that is never asked
         synth, _ = _obtainer(tmp_path, [tool], policy=allow)
         with pytest.raises(SynthesisRefusedError) as err:
             synth.obtain(GOAL, return_keys=RET)
-        assert err.value.code == "approval_required"
-        # approved, it is stored with its tool and still may not run: a procedure holds no llm state
+        assert err.value.code == "completion_unsupported"
+        asked: list[Any] = []
         synth, _ = _obtainer(
-            tmp_path / "ok", [tool], policy=allow, reviewer=lambda _r: True
+            tmp_path / "ok",
+            [tool],
+            policy=allow,
+            reviewer=lambda request: asked.append(request) or True,
         )
         with pytest.raises(SynthesisRefusedError) as err:
             synth.obtain(GOAL, return_keys=RET)
-        assert err.value.code == "completion_unsupported"
+        assert err.value.code == "completion_unsupported" and asked == []
 
     def test_a_compile_that_may_not_run_is_never_stored(self, tmp_path, valid_fsm):
-        """It passes every gate and is approved, and is refused before ``put``."""
+        """It passes every gate and is refused before ``put``."""
         synth, _ = _obtainer(
             tmp_path,
             [_text(_tool_fsm(valid_fsm))],

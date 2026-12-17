@@ -303,6 +303,18 @@ class _Run:
         # a deprecated digest is refused BEFORE the approver is asked: nothing leaves deprecated
         if stored is not None and stored.lifecycle == LIFECYCLE_DEPRECATED:
             return {**out, "refused": Reason.LIFECYCLE_TOO_LOW.value}
+        # and so is a procedure no approval could make runnable (``approved`` is what is asked next)
+        refused = admission(
+            report.definition,
+            policy=self.policy,
+            lifecycle=LIFECYCLE_VERIFIED,
+            min_lifecycle=LIFECYCLE_VERIFIED,
+            inputs=ins,
+            return_keys=keys,
+            approved=True,
+        )
+        if refused is not None:
+            return {**out, "refused": refused}
         needs = needs_approval(report.data, self.policy)
         with self._lock:
             ran = digest in self._simulated
