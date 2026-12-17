@@ -38,8 +38,6 @@ Interface contract:
   (``pattern_tools.records_results``). A file that applies ``debate_position`` gets that primitive
   added (``debate_position.with_position_tool``). The engine takes one tool source, so a
   ``roles=`` catalog is copied with the private or shown registry in place of its own.
-  ``AgentError`` when the caller put ``tools`` or ``approver`` into the API keywords (one value
-  would silently beat the other, and a swapped approver is a security hole).
 - ``graph_definition(...) -> dict``: the FSM of one run (the contract is at the function).
 - ``cut_observations(api, conversation_id)``: each recorded observation longer than
   ``Defaults.MAX_OBSERVATION_LENGTH`` is cut with ``smart_truncate`` (a graph builds the entry by an
@@ -67,8 +65,8 @@ Interface contract:
   key; the first step of a run resets it. The run loop reads it back when its last turn has no record, so a cut reply
   is judged as in any agent run and an earlier turn's cut never is.
 - ``refuse_unsupported(agent)``: ``AgentError`` for what a graph run has no form for:
-  a pattern that applies host tools and also runs tools, a tool the registry lacks or a bad extra-keys option (``check_host_tools``); an
-  ``approver`` keyword or a catalog with tools beside ``debate_position``; a file that applies a
+  a pattern that applies host tools and also runs tools, a tool the registry lacks or a bad extra-keys option (``check_host_tools``); a
+  catalog with tools beside ``debate_position``; a file that applies a
   private primitive and also records the run's tool calls; and a host callable (``callables=``) that
   is not read by a private primitive (``worker_factory``, the ``memory`` store): a graph holds no callable.
 
@@ -126,6 +124,7 @@ from fsm_llm.tools import ToolRegistry, smart_truncate
 
 if TYPE_CHECKING:
     from .agent import Agent
+    from .run_guards import RunScope
 
 __all__ = [
     "CARRIED_CUT_OFF",
@@ -189,19 +188,14 @@ def graph_step_ceiling(
 
 def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
     """The ``tools`` and ``approver`` a graph run hands to its ``API`` (see the module text)."""
-    if clash := sorted({"tools", "approver"} & set(agent._api_kwargs)):
-        raise AgentError(
-            f"{type(agent).__name__} sets {clash} itself in a graph run: they cannot be "
-            "given as keywords (pass tools= and hitl= to the agent)"
-        )
     out: dict[str, Any] = {}
     if applied_primitives(agent.envelope):
         # the primitives' own registry; the agent's tools are what they run, never what is named
         out["tools"] = private = primitive_registry(
             agent,
-            timeout_seconds=tool_timeout(agent._api_kwargs.get("handler_timeout")),
+            timeout_seconds=tool_timeout(agent._host.handler_timeout),
         )
-        roles = agent._api_kwargs.get("roles")
+        roles = agent._host.roles
         if getattr(roles, "tools", None) is not None:
             out["roles"] = catalog = copy.copy(roles)
             cast(Any, catalog).tools = private
@@ -210,14 +204,14 @@ def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
         out["tools"] = host_tool_registry(
             found,
             cast(ToolRegistry, agent.tools),
-            tool_timeout(agent._api_kwargs.get("handler_timeout")),
+            tool_timeout(agent._host.handler_timeout),
         )
     elif agent.tools is not None and not is_chain(agent.envelope):
         # a chain with no gate applies no tool: the run's API gets none of the registry
         out["tools"] = agent.tools
         if records_results(agent.envelope):
             out["tools"] = shown = ShownResults(agent.tools)
-            roles = agent._api_kwargs.get("roles")
+            roles = agent._host.roles
             if getattr(roles, "tools", None) is agent.tools:
                 out["roles"] = catalog = copy.copy(roles)
                 cast(Any, catalog).tools = shown
@@ -226,10 +220,10 @@ def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
             before = out["tools"]
             out["tools"] = overlay = primitive_registry(
                 agent,
-                timeout_seconds=tool_timeout(agent._api_kwargs.get("handler_timeout")),
+                timeout_seconds=tool_timeout(agent._host.handler_timeout),
                 base=before,
             )
-            roles = out.get("roles", agent._api_kwargs.get("roles"))
+            roles = out.get("roles", agent._host.roles)
             if getattr(roles, "tools", None) is before:
                 out["roles"] = catalog = copy.copy(roles)
                 cast(Any, catalog).tools = overlay
@@ -241,20 +235,16 @@ def graph_api_kwargs(agent: Agent) -> dict[str, Any]:
 
 
 def _refuse_beside_position_tool(agent: Agent) -> None:
-    """``AgentError`` for a host approver or catalog tools on a graph that brings its own tool."""
-    # Said here, before the generic keyword refusal of `graph_api_kwargs` and the engine's
-    # two-registries `ValueError`: both name `tools=` and `hitl=`, which such an agent refuses.
-    if not applies_position_tool(agent.envelope):
-        return
-    remedies = []
-    if "approver" in agent._api_kwargs:
-        remedies.append("drop approver=")
-    if getattr(agent._api_kwargs.get("roles"), "tools", None) is not None:
-        remedies.append("give roles= a RoleCatalog without tools")
-    if remedies:
+    """``AgentError`` for catalog tools on a graph that brings its own tool."""
+    # Said here, before the engine's two-registries `ValueError`: that one names `tools=`, which such
+    # an agent refuses.
+    if (
+        applies_position_tool(agent.envelope)
+        and getattr(agent._host.roles, "tools", None) is not None
+    ):
         raise AgentError(
             f"{type(agent).__name__}: a debate runs no host tool and has no role: "
-            + " and ".join(remedies)
+            "give roles= a RoleCatalog without tools"
         )
 
 
@@ -271,7 +261,7 @@ def refuse_unsupported(agent: Agent) -> None:
             "calls the run's tools: a run has one or the other"
         )
     if primitives or found:
-        tool_timeout(agent._api_kwargs.get("handler_timeout"))
+        tool_timeout(agent._host.handler_timeout)
     if extra := sorted(
         str(n) for n in agent._callables if n not in primitive_callables(agent.envelope)
     ):
@@ -407,7 +397,7 @@ def graph_upkeep(
     envelope: ExecutableEnvelope,
     *,
     hitl: Any = None,
-    scope: Mapping[str, Any] | None = None,
+    scope: RunScope | None = None,
 ) -> Callable[[str, int], None]:
     """The before-step upkeep of one graph run of ``agents.agent.Agent``: one ``hook(conversation_id, step)``.
 

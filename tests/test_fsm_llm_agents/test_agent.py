@@ -918,9 +918,10 @@ class TestOneSettingsPathForEveryPatternFile:
 class TestAdaptSelfConsistencyRuns:
     def test_a_spent_clock_is_a_value_for_a_subrun_never_a_raise(self) -> None:
         from fsm_llm.agents.adapt_subtasks import sub_run
+        from fsm_llm.agents.run_guards import RunScope
 
         agent = Agent("adapt", llm_interface=ScriptedModel())
-        attempt = agent._for_attempt({"run_task": "task", "run_deadline": 0.0})
+        attempt = agent._for_attempt(RunScope(task="task", deadline=0.0))
         assert attempt._scope is not None
         sub = sub_run(attempt, "subtask", 1)
         assert isinstance(sub, RunResult)

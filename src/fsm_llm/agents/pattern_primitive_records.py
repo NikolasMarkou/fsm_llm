@@ -15,11 +15,12 @@ Interface contract:
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 from fsm_llm.agents.pattern_chain import raw_context
-from fsm_llm.agents.pattern_primitives import _PRIMITIVES, _RAISED, RECORD_TOOL
+from fsm_llm.agents.pattern_primitives import _PRIMITIVES, RECORD_TOOL
+from fsm_llm.agents.run_guards import RunScope
 from fsm_llm.core.definitions import DEFAULT_CALL_RESULT_KEY, AgentError
 from fsm_llm.core.definitions.limits import DEFAULT_PARALLEL_RESULT_KEY
 
@@ -43,14 +44,14 @@ def failed_critical_call(
     api: Any,
     conversation_id: str,
     names: Sequence[str],
-    scope: Mapping[str, Any] | None,
+    scope: RunScope | None,
 ) -> Exception | None:
     """The error of a critical private call that did not end ``ok`` (see the module text)."""
     critical = [name for name in names if _PRIMITIVES[name].critical]
     record = _record(api, conversation_id, critical)
     if record is None or record.get("status") not in ("failed", "aborted"):
         return None
-    raised: Exception | None = (scope or {}).get(_RAISED)
+    raised = None if scope is None else scope.primitive_error
     return raised or AgentError(
         f"the step {record['target']!r} failed ({record.get('reason')})"
     )

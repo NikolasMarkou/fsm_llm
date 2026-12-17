@@ -541,7 +541,6 @@ class TestConstructorKwargRejection:
         from fsm_llm.agents import create_agent
 
         agent = create_agent(pattern=pattern, tools=[self._tool])
-        assert "tools" not in agent._api_kwargs
         assert "_tool" in agent.tools.tool_names
 
     def test_create_agent_hands_tools_to_the_patterns_that_take_them_only(self):

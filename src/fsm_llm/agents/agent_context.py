@@ -2,8 +2,9 @@
 pure move out of ``agent.py``, which has to stay under its size ceiling).
 
 Interface contract (a mixin of ``Agent``: it reads ``config``, ``tools``, ``envelope`` and the private ``_interface``,
-``_event_log``, ``_context`` and ``_api_kwargs`` the class sets):
+``_event_log``, ``_context`` and ``_host`` the class sets):
 
+- ``HostObjects``: what the host gave the agent for the ``API`` of its runs, beside its interface (``_interface``).
 - ``_make_interface(model=None) -> LiteLLMInterface``: the interface the agent builds when none was given (of one run,
   and of the solve of a ``reason`` call), for *model* or ``config.model``.
 - ``_run_context(ceiling, graph_kwargs) -> RunContext``: the ``RunContext`` of one run: the agent's settings over the cancel token
@@ -24,6 +25,7 @@ from __future__ import annotations
 import copy
 import math
 from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from fsm_llm import API
@@ -61,7 +63,33 @@ TRANSIENT_KEYS = (
     ContextKeys.TOOL_ERROR,
 )
 
-__all__ = ["TRANSIENT_KEYS", "AgentRunContext"]
+__all__ = ["TRANSIENT_KEYS", "AgentRunContext", "HostObjects"]
+
+
+@dataclass(frozen=True)
+class HostObjects:
+    """The ``API`` keywords of an agent's runs that the host gave, beside the interface (``Agent._interface``).
+
+    A field at its default was not given: ``api_kwargs()`` leaves it out.
+    """
+
+    handler_timeout: float | None = None
+    seed: int | None = None
+    handlers: tuple[Any, ...] = ()
+    roles: Any = None
+
+    def api_kwargs(self) -> dict[str, Any]:
+        """The given fields under their ``API`` keyword names, in a new dict."""
+        given: dict[str, Any] = {}
+        if self.handler_timeout is not None:
+            given["handler_timeout"] = self.handler_timeout
+        if self.seed is not None:
+            given["seed"] = self.seed
+        if self.handlers:
+            given["handlers"] = list(self.handlers)
+        if self.roles is not None:
+            given["roles"] = self.roles
+        return given
 
 
 def _handler_seconds(value: Any) -> Any:
@@ -85,7 +113,7 @@ class AgentRunContext:
     _interface: Any
     _event_log: Any
     _context: RunContext | None
-    _api_kwargs: dict[str, Any]
+    _host: HostObjects
     envelope: ExecutableEnvelope
     #: The registry the run's ``API`` resolves ``call`` targets in (the members of a swarm).
     _targets: Any
@@ -97,7 +125,7 @@ class AgentRunContext:
         # ignored silently), and do NOT let core's refusal name a `caching` kwarg the caller never passed. See D-038.
         if self.config.enable_prompt_cache and self._interface is not None:
             raise AgentError(ErrorMessages.PROMPT_CACHE_WITH_INTERFACE)
-        if "seed" in self._api_kwargs and self._interface is not None:
+        if self._host.seed is not None and self._interface is not None:
             raise AgentError(
                 "seed is a setting of the LLM interface an agent builds: it cannot be given beside llm_interface"
             )
@@ -107,8 +135,8 @@ class AgentRunContext:
         extra: dict[str, Any] = (
             {"caching": True} if self.config.enable_prompt_cache else {}
         )
-        if "seed" in self._api_kwargs:
-            extra["seed"] = self._api_kwargs["seed"]
+        if self._host.seed is not None:
+            extra["seed"] = self._host.seed
         return LiteLLMInterface(
             model=model or self.config.model,
             temperature=self.config.temperature,
@@ -131,9 +159,7 @@ class AgentRunContext:
             settings["max_history_size"] = self.config.max_history_size
         if self.config.transition_config is not None:
             settings["transition_config"] = self.config.transition_config
-        if (
-            timeout := _handler_seconds(self._api_kwargs.get("handler_timeout"))
-        ) is not None:
+        if (timeout := _handler_seconds(self._host.handler_timeout)) is not None:
             settings["handler_timeout"] = timeout
         # the registry the run's `API` serves: the agent's, a view of it, or a private one
         tools = graph_kwargs.get("tools")
@@ -165,15 +191,12 @@ class AgentRunContext:
         self._refuse_prompt_cache_with_injected_interface()
         if self._context:  # a cancelled context starts nothing, not even a greeting
             self._context.cancel.raise_if_cancelled()
-        kwargs = dict(self._api_kwargs)
+        kwargs = {"llm_interface": self._interface, **self._host.api_kwargs()}
         if self.config.transition_config is not None:
             kwargs["transition_config"] = self.config.transition_config
-        if (
-            self.config.max_history_size is not None
-            and "max_history_size" not in kwargs
-        ):
+        if self.config.max_history_size is not None:
             kwargs["max_history_size"] = self.config.max_history_size
-        if self.config.enable_prompt_cache and "caching" not in kwargs:
+        if self.config.enable_prompt_cache:
             kwargs["caching"] = True
         try:
             return API.from_definition(

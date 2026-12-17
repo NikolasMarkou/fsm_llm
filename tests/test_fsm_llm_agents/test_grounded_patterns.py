@@ -2143,7 +2143,7 @@ class TestOrchestratorWorkers:
 
         agent = self._agent(worker, max_workers=1)
         agent.run("Plan the trip")
-        llm = agent._api_kwargs["llm_interface"]
+        llm = agent._interface
 
         collects = _field_requests(llm, ContextKeys.ALL_COLLECTED)
         assert collects

@@ -5,7 +5,7 @@ decides when to use structured reasoning and when to use a regular tool. The sol
 ``ExecutableRegistry``: this module imports no ``fsm_llm.reasoning`` (the entry point ``fsm_llm.executable_sources``
 names it; the forbidden contract ``agents-import-no-reasoning`` holds).
 
-Interface contract (a mixin: it reads ``config``, ``_api_kwargs``, ``_context`` and ``_make_interface``, which the
+Interface contract (a mixin: it reads ``config``, ``_interface``, ``_context`` and ``_make_interface``, which the
 agent has):
 
 - ``_reason_view(tools) -> ToolRegistry``: the agent's view of *tools* with the ``reason`` tool in it (the
@@ -48,7 +48,7 @@ class ReasonToolMixin:
     """The ``reason`` tool methods of a reasoning agent (see the module docstring)."""
 
     config: AgentSettings
-    _api_kwargs: dict[str, Any]
+    _interface: Any
     _context: RunContext | None
     _registry: ExecutableRegistry | None
     _solve_context: RunContext
@@ -111,7 +111,7 @@ class ReasonToolMixin:
         """The context every ``reason`` call runs under: the agent's own (one cancel stops the
         inner solve too and a shared ledger counts its steps, plan 7efd5cb4 D-009) with the
         interface and event log of the agent."""
-        llm = self._api_kwargs.get("llm_interface")
+        llm = self._interface
         if llm is None:
             llm = self._make_interface(
                 resolve_model(reasoning_model or self.config.model)

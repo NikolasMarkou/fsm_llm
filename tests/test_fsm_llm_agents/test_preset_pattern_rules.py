@@ -13,6 +13,7 @@ import pytest
 
 from fsm_llm.agents import Agent
 from fsm_llm.agents import executables as ae
+from fsm_llm.agents.run_guards import RunScope
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import ExecutableEnvelope
 from fsm_llm.engine.executables import ExecutableRegistry
@@ -86,7 +87,7 @@ def test_a_preset_owns_the_run_output_keys_of_its_base(base):
 def test_a_caller_seeds_a_preset_with_what_it_seeds_its_base_with(base):
     agent = Agent(base, **_keywords(base))
     forged = dict.fromkeys(agent._run_output_keys, "FORGED")
-    scope: dict[str, Any] = {}
+    scope = RunScope()
     wanted = agent._for_attempt(scope)._prepare_run("do it", forged).seed
     preset = Agent(_preset(base), **_keywords(base))
     assert preset._for_attempt(scope)._prepare_run("do it", forged).seed == wanted
@@ -122,7 +123,7 @@ def test_a_preset_over_debate_takes_the_personas():
         critic_persona="a patient gardener",
         **runs._kw(runs.ScriptedModel()),
     )
-    plan = agent._for_attempt({})._prepare_run("do it", None)
+    plan = agent._for_attempt(RunScope())._prepare_run("do it", None)
     assert "a patient gardener" in plan.definition.model_dump_json()
 
 

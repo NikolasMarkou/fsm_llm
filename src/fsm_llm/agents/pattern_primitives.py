@@ -72,7 +72,7 @@ from fsm_llm.agents.plan_execute_steps import (
     make_result_checker,
 )
 from fsm_llm.agents.rewoo_plan import execute_plans
-from fsm_llm.agents.run_guards import RUN_DEADLINE, RUN_SEED, run_holder
+from fsm_llm.agents.run_guards import RunScope, scope_of
 from fsm_llm.agents.self_consistency_steps import take_sample, tally
 from fsm_llm.agents.tool_registries import OverlayToolRegistry
 from fsm_llm.agents.tools import has_tools
@@ -142,9 +142,6 @@ NATIVE_TURN_TOOL = "native_fc_turn"
 NATIVE_FORCED_TOOL = "native_fc_forced"
 NATIVE_REPAIR_TOOL = "native_fc_repair"
 
-#: Where the error a critical primitive's body raised is kept, in the attempt's scope.
-_RAISED = "primitive_error"
-
 _Body = Callable[[dict[str, Any]], dict[str, Any]]
 
 
@@ -200,7 +197,7 @@ def _bind_delegate(agent: Agent) -> _Body:
             agent._options.get("max_workers", Defaults.MAX_WORKERS),
             minimum=1,
         ),
-        holder=run_holder({} if agent._scope is None else agent._scope),
+        holder=scope_of(agent).holder,
     )
 
 
@@ -209,25 +206,25 @@ def _bind_adapt(agent: Agent) -> _Body:
         adapt_subtasks,
         run_subtask=partial(sub_run, agent),
         max_depth=agent._options["max_depth"],
-        holder=run_holder({} if agent._scope is None else agent._scope),
+        holder=scope_of(agent).holder,
     )
 
 
 def _bind_sample(agent: Agent) -> _Body:
-    scope = {} if agent._scope is None else agent._scope
+    scope = scope_of(agent)
     return partial(
         take_sample,
         # the one API seam, without the graph's own tools and approver: a sample is a plain FSM run
         create_api=agent._create_api,
         seed=filter_caller_inputs(
-            scope.get(RUN_SEED),
+            scope.seed,
             side=InputSide.IN_PROCESS,
             source="self_consistency initial_context",
             owned=run_owned_keys(pattern_run_output_keys(agent)),
         ),
-        deadline=scope.get(RUN_DEADLINE, math.inf),
+        deadline=math.inf if scope.deadline is None else scope.deadline,
         timeout_seconds=agent.config.timeout_seconds,
-        holder=run_holder(scope),
+        holder=scope.holder,
     )
 
 
@@ -460,7 +457,7 @@ _PRIMITIVES: Mapping[str, _Primitive] = {
     # run-ending error of a subtask stops the next one. Do NOT make it a graph recursion (a `pattern` is
     # never a frame, and JsonLogic cannot index a list by a context value), do NOT mark it as running the
     # agent's tools (ADaPT runs none) and do NOT read the sub-run's seed or clock from `self` (a shared
-    # agent would race): both come from the attempt's scope (`RUN_SEED`, `RUN_DEADLINE`). See decisions.md D-020.
+    # agent would race): both come from the attempt's scope (`RunScope.seed`, `RunScope.deadline`). See decisions.md D-020.
     ADAPT_TOOL: _Primitive(
         reads=(ContextKeys.SUBTASKS, ContextKeys.OPERATOR, ContextKeys.CURRENT_DEPTH),
         writes=(ContextKeys.SUBTASK_RESULTS,),
@@ -700,14 +697,14 @@ def primitive_registry(
     return registry
 
 
-def _keeping_error(body: _Body, scope: dict[str, Any]) -> _Body:
+def _keeping_error(body: _Body, scope: RunScope) -> _Body:
     """*body*, with what it raises kept in the attempt's *scope* (a tool never raises)."""
 
     def run(context: dict[str, Any]) -> dict[str, Any]:
         try:
             return body(context)
         except Exception as error:
-            scope[_RAISED] = error
+            scope.primitive_error = error
             raise
 
     return run

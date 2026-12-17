@@ -122,9 +122,7 @@
       "recorded_forced_reason": "fsm_llm.agents.outcome",
       "with_feedback": "fsm_llm.agents.recording"
     },
-    "fsm_llm.agents.handlers.context": {
-      "RUN_TASK": "fsm_llm.agents.run_guards"
-    },
+    "fsm_llm.agents.handlers.context": "fsm_llm.agents.run_guards",
     "fsm_llm.agents.handlers.forced": "fsm_llm.agents.outcome",
     "fsm_llm.agents.handlers.freshness": "fsm_llm.agents.outcome",
     "fsm_llm.agents.handlers.limiters": "fsm_llm.agents.outcome",

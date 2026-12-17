@@ -257,15 +257,6 @@ class TestConstructionRefusals:
                 model=runs.ScriptedModel(),
             )
 
-    @pytest.mark.parametrize("keyword", ["tools", "approver"])
-    def test_a_caller_keyword_that_the_agent_sets_itself_is_refused(self, keyword):
-        # `tools=` is the agent's argument, so only the API keyword route can collide; a swapped
-        # approver riding in the API keywords would beat or be beaten by the agent's own
-        agent = _agent()
-        agent._api_kwargs[keyword] = object()
-        with pytest.raises(AgentError, match=r"sets .* itself"):
-            agent.run("go")
-
     def test_the_approval_variant_is_never_an_option(self):
         with pytest.raises(AgentError, match="approval"):
             _agent(options={"approval": True})

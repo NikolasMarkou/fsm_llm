@@ -182,11 +182,11 @@ class TestOrchestratorIsAPatternAgent:
 
 class TestTheSeedAndTheRunAreCallLocal:
     def test_the_holder_is_the_one_of_the_scope_of_its_run(self):
-        scope: dict[str, Any] = {}
+        scope = run_guards.RunScope()
 
-        assert run_guards.run_holder(scope) is run_guards.run_holder(scope)
-        assert run_guards.run_holder({}) is not run_guards.run_holder(scope)
-        assert run_guards.run_holder(scope).error is None
+        assert scope.holder is scope.holder
+        assert run_guards.RunScope().holder is not scope.holder
+        assert scope.holder.error is None
 
 
 class TestTheDelegation:

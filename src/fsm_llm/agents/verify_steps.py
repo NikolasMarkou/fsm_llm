@@ -29,13 +29,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys
-from fsm_llm.agents.run_guards import (
-    RUN_OUTPUTS,
-    RUN_RECALLED,
-    RUN_REPLY,
-    RUN_TASK,
-    run_cancelled,
-)
+from fsm_llm.agents.run_guards import run_cancelled, scope_of
 from fsm_llm.logging import logger
 from fsm_llm.tools import require_int_limit
 
@@ -151,13 +145,13 @@ def verify_step(
 
 def bind_verify(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """``verify_step`` bound to *agent* (see the module text)."""
-    scope = {} if agent._scope is None else agent._scope
+    scope = scope_of(agent)
     step = partial(
         verify_step,
         verifier=agent.config.verification_fn,
         # read when the step runs: the readers are put in the scope once the run's `API` exists
-        answer=lambda: scope.get(RUN_REPLY, str)(),
-        outputs=lambda: scope.get(RUN_OUTPUTS, dict)(),
+        answer=lambda: scope.reply(),
+        outputs=lambda: scope.outputs(),
         max_retries=require_int_limit(
             "max_verify_retries",
             agent._options.get("max_verify_retries", DEFAULT_MAX_VERIFY_RETRIES),
@@ -170,6 +164,7 @@ def bind_verify(agent: Any) -> Callable[[dict[str, Any]], dict[str, Any]]:
             task = str(context.get(ContextKeys.TASK, ""))
             return {"task": task, "verdict": {"ok": False, "retry": False}}
         # a retry keeps the recalled block of a memory file
-        return step(context, base_task=scope.get(RUN_RECALLED, scope.get(RUN_TASK)))
+        recalled = scope.recalled_task
+        return step(context, base_task=scope.task if recalled is None else recalled)
 
     return verify

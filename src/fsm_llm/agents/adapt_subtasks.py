@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 from fsm_llm.agents.constants import ContextKeys, Defaults
 from fsm_llm.agents.exceptions import AgentTimeoutError
-from fsm_llm.agents.run_guards import RUN_DEADLINE, RUN_SEED, stopped_result
+from fsm_llm.agents.run_guards import scope_of, stopped_result
 from fsm_llm.logging import logger
 from fsm_llm.tools.timeouts import call_abandoned
 
@@ -104,15 +104,15 @@ def adapt_subtasks(
 
 def sub_run(agent: Agent, subtask: str, depth: int) -> RunResult:
     """One run of *subtask* by a copy of *agent* at *depth*; see the module text."""
-    scope = agent._scope or {}
-    remaining = scope.get(RUN_DEADLINE, 0.0) - time.monotonic()
+    scope = scope_of(agent)
+    remaining = (scope.deadline or 0.0) - time.monotonic()
     if remaining <= 0:
         # an ``Agent`` ends a sub-run it cannot start as the value of a spent clock (D-024)
         return stopped_result(AgentTimeoutError(agent.config.timeout_seconds))
     child = copy.copy(agent)
     child._options = {**agent._options, "depth": depth}
     child.config = agent.config.updated(timeout_seconds=remaining)
-    return child.run(subtask, scope.get(RUN_SEED))
+    return child.run(subtask, scope.seed)
 
 
 # Moved here with the class that carried it (plan f2de25c6 step 7.1, D-038): the rule binds the file, not a class.

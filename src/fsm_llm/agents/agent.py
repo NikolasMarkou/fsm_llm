@@ -70,7 +70,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from fsm_llm import API
-from fsm_llm.agents.agent_context import AgentRunContext
+from fsm_llm.agents.agent_context import AgentRunContext, HostObjects
 from fsm_llm.agents.agent_hitl import HitlGateMixin
 from fsm_llm.agents.agent_verdict import AgentVerdict
 from fsm_llm.agents.auto_memory_steps import (
@@ -125,15 +125,7 @@ from fsm_llm.agents.pattern_primitives import (
 )
 from fsm_llm.agents.pattern_specs import spec_of
 from fsm_llm.agents.reasoning_tool import ReasonToolMixin
-from fsm_llm.agents.run_guards import (
-    RUN_DEADLINE,
-    RUN_OUTPUTS,
-    RUN_REPLY,
-    RUN_SEED,
-    RUN_TASK,
-    run_holder,
-    stopped_result,
-)
+from fsm_llm.agents.run_guards import RunScope, stopped_result
 from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.agents.swarm_steps import (
     is_swarm,
@@ -189,7 +181,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     """Run a graph pattern file on ``FsmInstance.arun``; see the module docstring."""
 
     #: The scope of the attempt a private primitive keeps its error and its seed in (``_for_attempt``).
-    _scope: dict[str, Any] | None = None
+    _scope: RunScope | None = None
     #: The label of a run in logs and errors when it is not the id of the file (``reasoning_react``).
     _agent_type: str | None = None
 
@@ -346,17 +338,14 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         self.config: AgentSettings = config
         self.tools = tools
         self.hitl = hitl
-        self._api_kwargs: dict[str, Any] = {"llm_interface": self._interface}
-        if handler_timeout is not None:
-            self._api_kwargs["handler_timeout"] = handler_timeout
-        if seed is not None:
-            self._api_kwargs["seed"] = seed
-        if handlers:
-            # the host's handlers (the monitor's event capture): registered on the run's API before the lifecycle ones
-            self._api_kwargs["handlers"] = list(handlers)
-        if roles is not None:
-            # the host's role catalog: handed to the run's API through the executable, as `hitl` is
-            self._api_kwargs["roles"] = roles
+        # the handlers (the monitor's event capture) are registered on the run's API before the lifecycle
+        # ones, and the role catalog is handed to that API through the executable, as `hitl` is
+        self._host = HostObjects(
+            handler_timeout=handler_timeout,
+            seed=seed,
+            handlers=tuple(handlers or ()),
+            roles=roles,
+        )
         if spec_of(envelope).native:
             # standing instructions of the system message, read at run time; the answer parser of the primitives
             policy = extras.get("system_policy")
@@ -430,7 +419,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     # No per-run state on `self` (the scope of a run lives on a copy, see below): an object shared
     # across concurrent run() calls is the D-004/D-014 race. Each call builds its own call-LOCAL
     # scope.
-    def _for_attempt(self, scope: dict[str, Any]) -> Agent:
+    def _for_attempt(self, scope: RunScope) -> Agent:
         """``self``, or for a file with a private primitive a shallow copy that holds this attempt's *scope*
         (the task, the caller's ``initial_context``, the instant the clock runs out, and where a primitive
         keeps the error that ends the run): a copy per run, so a shared agent races nothing."""
@@ -450,7 +439,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         # runs, D-014).
         if self._scope is None:
             return None
-        error = run_holder(self._scope).error
+        error = self._scope.holder.error
         return None if error is None else stopped_result(error, run)
 
     def _outputs_so_far(self, api: API) -> dict[str, Any]:
@@ -475,15 +464,15 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     ) -> RunResult:
         """Run the pattern on *task* (the one body; see the module docstring)."""
         self._refuse_run_start()
-        scope: dict[str, Any] = {
-            RUN_TASK: task,
-            RUN_SEED: initial_context,
-            RUN_DEADLINE: time.monotonic() + self.config.timeout_seconds,
-        }
+        scope = RunScope(
+            task=task,
+            seed=initial_context,
+            deadline=time.monotonic() + self.config.timeout_seconds,
+        )
         return await self._arun_once(task, initial_context, scope)
 
     async def _arun_once(
-        self, task: str, initial_context: dict[str, Any] | None, scope: dict[str, Any]
+        self, task: str, initial_context: dict[str, Any] | None, scope: RunScope
     ) -> RunResult:
         """One attempt on *task*: ``_arun_attempt`` on the copy that holds the *scope*, and the value of
         the run-ending error a worker left in the holder (it outranks the failure it caused, D-024)."""
@@ -591,10 +580,10 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         if self._scope is not None and step_primitives(self.envelope):
             # `memory_remember` and `verify_answer` read the last reply of the run, and the verifier the public
             # context so far: readers, never the conversation itself
-            self._scope[RUN_REPLY] = partial(last_reply, api)
-            self._scope[RUN_OUTPUTS] = partial(self._outputs_so_far, api)
+            self._scope.reply = partial(last_reply, api)
+            self._scope.outputs = partial(self._outputs_so_far, api)
         if register:
-            for handler in self._api_kwargs.get("handlers", ()):
+            for handler in self._host.handlers:
                 api.register_handler(handler)
             self._register_lifecycle_handlers(api, agent_type)
         hook = graph_upkeep(api, self.envelope, hitl=self.hitl, scope=self._scope)
@@ -611,7 +600,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             GraphExecutable(
                 self.envelope,
                 approver=plan.graph_kwargs.get("approver"),
-                roles=plan.graph_kwargs.get("roles", self._api_kwargs.get("roles")),
+                roles=plan.graph_kwargs.get("roles", self._host.roles),
             ),
             plan.definition,
             plan.record,

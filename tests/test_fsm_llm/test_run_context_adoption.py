@@ -428,7 +428,7 @@ class TestAgentUnderContext:
 
         r = _Rig(tmp_path)
         agent = Agent(load_envelope("summarize"), _agent_tools(), context=r.ctx)
-        assert agent._context is r.ctx and agent._api_kwargs["llm_interface"] is r.model
+        assert agent._context is r.ctx and agent._interface is r.model
 
     def test_a_cancelled_adapt_subtask_ends_the_run(self, tmp_path: Path) -> None:
         """Kills: `RunCancelledError` missing from `RUN_ENDING_ERRORS` and from ADaPT's `except`."""
@@ -448,7 +448,7 @@ class TestAgentUnderContext:
 
         r = _Rig(tmp_path)
         agent = Agent("reasoning_react", pr._tools(), **pr._config(), context=r.ctx)
-        assert agent._api_kwargs["llm_interface"] is r.model
+        assert agent._interface is r.model
         assert agent._solve_context.llm_interface is r.model
         assert agent._solve_context.event_log is r.log
 
@@ -1428,7 +1428,7 @@ class TestNoGrant:
         assert not any(ContextKeys.DRIVER_APPROVAL in keys for keys in writes)
         held = [
             *vars(t.agent).values(),
-            *t.agent._api_kwargs.values(),
+            *vars(t.agent._host).values(),
         ]
         assert not any(v is hitl for v in held)
         assert t.agent.hitl is None and t.agent._hitl_active is False

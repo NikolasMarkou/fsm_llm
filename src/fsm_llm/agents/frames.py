@@ -34,7 +34,7 @@ from fsm_llm.agents.pattern_primitives import (
     last_reply,
     step_primitives,
 )
-from fsm_llm.agents.run_guards import RUN_DEADLINE, RUN_SEED, RUN_TASK
+from fsm_llm.agents.run_guards import RunScope
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import AgentError, FSMDefinition
 from fsm_llm.core.definitions.executable_instance import render_inputs
@@ -60,13 +60,12 @@ _API_SETTINGS = (
     "max_history_size",
     "transition_config",
 )
-#: The keywords of an agent's run ``API`` a frame can honour.
-_FRAME_API_KWARGS = frozenset({"llm_interface", "handler_timeout"})
 
 
 def refuse_unframeable(agent: Agent) -> None:
     """``AgentError`` naming every setting of *agent* that only a run of its own can honour."""
-    unframeable = sorted(set(agent._api_kwargs) - _FRAME_API_KWARGS)
+    # of the host's keywords for a run's `API`, a frame honours `handler_timeout` alone
+    unframeable = sorted(set(agent._host.api_kwargs()) - {"handler_timeout"})
     unframeable += [name for name in _API_SETTINGS if getattr(agent.config, name)]
     if agent._context is not None:
         unframeable.append("context")
@@ -161,16 +160,13 @@ class _AgentProgram:
     def _prepare(self, task: str, llm_interface: Any) -> _Prepared:
         agent = self.agent
         agent._refuse_run_start()
-        scope: dict[str, Any] = {
-            RUN_TASK: task,
-            RUN_SEED: None,
-            RUN_DEADLINE: time.monotonic() + agent.config.timeout_seconds,
-        }
+        scope = RunScope(
+            task=task, deadline=time.monotonic() + agent.config.timeout_seconds
+        )
         # a copy per frame: its own scope, and the caller's interface for what a private
         # step runs by itself (a sample, a subtask)
         attempt = copy.copy(agent._for_attempt(scope))
         attempt._interface = llm_interface
-        attempt._api_kwargs = {**agent._api_kwargs, "llm_interface": llm_interface}
         return _Prepared(attempt, attempt._prepare_run(task, None))
 
 

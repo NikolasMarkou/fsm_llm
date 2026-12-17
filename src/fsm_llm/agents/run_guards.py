@@ -1,24 +1,14 @@
 """Run-level guards of the agent patterns: the holder that carries a budget or timeout error out of
 a handler or a private primitive.
 
-``run_holder(scope)`` is the one holder of a run, kept in the run's ``scope`` (a dict ``Agent.arun``
-makes per run); ``Agent._held_stop`` ends the run with it as a value (``stopped_result``).
-
-The ``scope`` keys the run sets:
-
-- ``RUN_TASK``: the caller's task. ``RUN_RECALLED``: that task with the block ``memory_recall`` put before it
-  (the task of a verification retry). ``RUN_SEED``: the caller's ``initial_context`` (``None`` when none was
-  given). ``RUN_DEADLINE``: the ``time.monotonic()`` reading at which the run's wall clock
-  (``config.timeout_seconds``) is spent; a private primitive that runs the agent again
-  (``adapt_subtasks``) reads the last two.
-- ``RUN_REPLY``: put in once the run's ``API`` exists, a reader of the last reply of the run (a zero argument
-  callable returning text, ``""`` when none): the one thing of the conversation a private primitive
-  (``memory_remember``, ``verify_answer``) reads.
-- ``RUN_OUTPUTS``: the reader of the public context of the run so far (a zero argument callable returning a
-  new dict: what ``RunResult.outputs`` would hold), which ``verify_answer`` hands to the host's verifier."""
+A ``RunScope`` is the state of ONE attempt (``Agent.arun`` and a frame make one per run), kept on the
+attempt's copy of the agent; ``scope_of(agent)`` reads it. ``Agent._held_stop`` ends the run with the error
+its ``holder`` took, as a value (``stopped_result``)."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from fsm_llm.agents.constants import StopReason
@@ -27,14 +17,6 @@ from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunCancelledError
 from fsm_llm.logging import logger
-
-RUN_TASK = "run_task"
-RUN_RECALLED = "run_recalled_task"
-RUN_SEED = "run_seed"
-RUN_DEADLINE = "run_deadline"
-RUN_REPLY = "run_reply"
-RUN_OUTPUTS = "run_outputs"
-
 
 # Errors that end a whole run even when a sub-agent raises them inside a handler (a cancelled
 # context included: D-008 of plan 7efd5cb4).
@@ -53,7 +35,7 @@ class RunEndingErrorHolder:
     raises, so a sub-agent's error cannot propagate from inside the code that ran it. That code
     stores it here and stops starting new work; the driver reads it after the run loop.
 
-    Interface contract (ADaPT subtasks; Orchestrator workers through ``run_holder``):
+    Interface contract (ADaPT subtasks and Orchestrator workers, through ``RunScope.holder``):
         - One per ``run()`` call. Never store it on ``self``: agents are shared across threads and
           recursive runs.
         - ``capture(exc)``: True when ``exc`` is one of ``RUN_ENDING_ERRORS`` (the first one is
@@ -88,12 +70,33 @@ class RunEndingErrorHolder:
         return True
 
 
-def run_holder(scope: dict[str, Any]) -> RunEndingErrorHolder:
-    """The one ``RunEndingErrorHolder`` of a run, kept in its *scope*."""
-    holder: RunEndingErrorHolder = scope.setdefault(
-        "run_ending_error_holder", RunEndingErrorHolder()
-    )
-    return holder
+@dataclass
+class RunScope:
+    """What one attempt of an ``Agent`` run holds beside the agent's settings. Every field has the value of
+    an agent that is in no run."""
+
+    #: the caller's task
+    task: str | None = None
+    #: the caller's ``initial_context``, ``None`` when none was given
+    seed: dict[str, Any] | None = None
+    #: the ``time.monotonic()`` reading at which the run's wall clock (``config.timeout_seconds``) is spent
+    deadline: float | None = None
+    #: the task with the block ``memory_recall`` put before it (the task of a verification retry)
+    recalled_task: str | None = None
+    #: set once the run's ``API`` exists: the reader of the last reply of the run (``""`` when none)
+    reply: Callable[[], str] = str
+    #: set with ``reply``: the reader of the public context so far (what ``RunResult.outputs`` would hold)
+    outputs: Callable[[], dict[str, Any]] = dict
+    #: where a worker or sub-run leaves the error that ends the run
+    holder: RunEndingErrorHolder = field(default_factory=RunEndingErrorHolder)
+    #: what the body of a critical private primitive raised
+    primitive_error: Exception | None = None
+
+
+def scope_of(agent: Any) -> RunScope:
+    """The scope of the attempt *agent* is the copy of; a new empty one for an agent in no run."""
+    scope: RunScope | None = agent._scope
+    return RunScope() if scope is None else scope
 
 
 # DECISION plan-2026-12-12T001207-8c77cf9e/D-191
