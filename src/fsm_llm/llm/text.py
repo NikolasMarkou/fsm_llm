@@ -94,6 +94,65 @@ def remove_think_blocks(content: str) -> str:
     return "".join(parts)
 
 
+class LeadingThinkStripper:
+    """Drop the ``<think>...</think>`` blocks in front of a STREAMED reply.
+
+    Interface contract (caller: ``LiteLLMInterface.agenerate_response_stream``;
+    one instance per stream):
+        - ``feed(chunk)`` returns the chunks to show now. Text is held back only
+          while it may still be leading reasoning: whitespace, the start of an
+          opening tag, or an unclosed think block. Tags may be split across
+          chunks anywhere. After the first character of the reply itself every
+          chunk is returned as it came, a later think tag included.
+        - ``close()`` returns what is still held when the stream ended normally:
+          nothing once the reply has started, else what the non-stream parser
+          shows for the same text (``remove_think_blocks(text).strip()``, and the
+          text itself when that is empty, so an unclosed ``<think>`` is kept).
+        - Linear in the length of the stream. Never raises for ``str`` chunks.
+    """
+
+    _OPEN, _CLOSE = "<think>", "</think>"
+
+    def __init__(self) -> None:
+        self._replying = False
+        self._in_block = False
+        self._removed = False
+        self._held: list[str] = []  # everything received, until the reply starts
+        self._lead = ""  # text since the last closed block, outside a block
+        self._tail = ""  # end of a block's text, where a split closing tag begins
+
+    def feed(self, chunk: str) -> list[str]:
+        if self._replying:
+            return [chunk]
+        self._held.append(chunk)
+        text = chunk
+        while True:
+            if self._in_block:
+                window = self._tail + text
+                end = window.find(self._CLOSE)
+                if end == -1:
+                    self._tail = window[1 - len(self._CLOSE) :]
+                    return []
+                text = window[end + len(self._CLOSE) :]
+                self._in_block, self._removed, self._lead = False, True, ""
+            self._lead += text
+            head = self._lead.lstrip()
+            if head.startswith(self._OPEN):
+                self._in_block, self._tail = True, ""
+                text = head[len(self._OPEN) :]
+            elif not head or self._OPEN.startswith(head):
+                return []
+            else:
+                out = head if self._removed else self._lead
+                self._replying, self._held, self._lead = True, [], ""
+                return [out]
+
+    def close(self) -> str:
+        raw = "".join(self._held)
+        self._replying, self._held = True, []
+        return remove_think_blocks(raw).strip() or raw
+
+
 def strip_think_and_fences(content: str) -> str:
     """Strip a ``<think>...</think>`` block, then any surrounding code fence.
 

@@ -85,7 +85,11 @@ from fsm_llm.llm.parsing import (
     _flag_cut_off,
     cut_off_note,
 )
-from fsm_llm.llm.text import resolve_reasoning_trace, strip_think_and_fences
+from fsm_llm.llm.text import (
+    LeadingThinkStripper,
+    resolve_reasoning_trace,
+    strip_think_and_fences,
+)
 from fsm_llm.llm.usage import _Metered
 from fsm_llm.logging import logger
 
@@ -356,6 +360,9 @@ class LiteLLMInterface(
 
             accumulated: list[str] = []
             reasoning_parts: list[str] = []
+            # Inline reasoning in front of the reply is not shown (nor stored in
+            # history), as in `_parse_response_generation_response`.
+            shown = LeadingThinkStripper()
             async with aclosing(aiterate(response)) as chunks:
                 async for chunk in chunks:
                     # DECISION plan-2026-09-20T114608-a8e47b88/D-022
@@ -386,7 +393,12 @@ class LiteLLMInterface(
                     content = getattr(delta, "content", None)
                     if content is not None:
                         accumulated.append(content)
-                        yield content
+                        for text in shown.feed(content):
+                            yield text
+
+            held = shown.close()
+            if held:
+                yield held
 
             # Same two tail guards _make_llm_call applies: a stream whose every
             # delta.content is "" is a FAILURE, not a silent empty reply. Recover

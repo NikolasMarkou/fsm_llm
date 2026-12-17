@@ -2589,3 +2589,122 @@ class TestBulkExtractionTakesNoEnvelopeSalvage:
     def test_a_fenced_object_after_prose_is_still_recovered(self):
         content = 'Here:\n```json\n{"extracted_data": {"name": "Ann"}}\n```'
         assert self._extract(content).extracted_data == {"name": "Ann"}
+
+
+def _stream_out(parts: list[str]) -> list[str]:
+    llm = LiteLLMInterface(model="gpt-4o", api_key="k")
+    request = ResponseGenerationRequest(system_prompt="s", user_message="u")
+    with patch(
+        "fsm_llm.llm.providers.litellm.completion",
+        return_value=iter(_stream_chunks(parts)),
+    ):
+        return list(llm.generate_response_stream(request))
+
+
+class TestStreamStripsLeadingThinkBlocks:
+    """B2: a streamed reply strips the inline ``<think>`` blocks in front of it, as the
+    non-stream reply does; the tags may be split across chunks anywhere."""
+
+    _TEXTS = (
+        "<think>plan it</think>Hello there",
+        "<think>plan\nit</think>\n\nHello there",
+        "  <think>a</think> <think>b</think>Hello",
+        "<think></think>Hi",
+        "<think>only</think>",
+        "<think>a</think>  ",
+        "<think>unterminated plan",
+        "<think>a</think><think>unterminated",
+        "<thi",
+        "<thinking is hard> yes",
+    )
+
+    def test_two_chunk_splits_match_the_non_stream_reply(self, subtests):
+        for text in self._TEXTS:
+            expected = _generate_counted(text)[1]
+            for cut in range(len(text) + 1):
+                with subtests.test(text=text, cut=cut):
+                    out = _stream_out([text[:cut], text[cut:]])
+                    assert "".join(out) == expected
+
+    def test_one_character_chunks_match_the_non_stream_reply(self, subtests):
+        for text in self._TEXTS:
+            with subtests.test(text=text):
+                assert "".join(_stream_out(list(text))) == _generate_counted(text)[1]
+
+    async def test_the_async_stream_strips_them_too(self):
+        async def chunks():
+            for chunk in _stream_chunks(
+                ["<th", "ink>secret plan</th", "ink>Hel", "lo"]
+            ):
+                yield chunk
+
+        llm = LiteLLMInterface(model="gpt-4o", api_key="k")
+        request = ResponseGenerationRequest(system_prompt="s", user_message="u")
+
+        async def acompletion(**kwargs):
+            return chunks()
+
+        with patch("fsm_llm.llm.providers.litellm.acompletion", acompletion):
+            out = [c async for c in llm.agenerate_response_stream(request)]
+        assert out == ["Hel", "lo"]
+
+    def test_a_normal_reply_keeps_its_chunks(self):
+        assert _stream_out(["Hel", "lo ", "<think>x</think>"]) == [
+            "Hel",
+            "lo ",
+            "<think>x</think>",
+        ]
+
+    def test_only_a_possible_tag_is_held_back(self):
+        llm = LiteLLMInterface(model="gpt-4o", api_key="k")
+        request = ResponseGenerationRequest(system_prompt="s", user_message="u")
+        pulled: list[str] = []
+
+        def provider():
+            for chunk in _stream_chunks(["<", "b>bold", "</b>", " tail"]):
+                pulled.append(chunk.choices[0].delta.content)
+                yield chunk
+
+        with patch("fsm_llm.llm.providers.litellm.completion", return_value=provider()):
+            stream = llm.generate_response_stream(request)
+            assert next(stream) == "<b>bold"
+            assert pulled == ["<", "b>bold"]
+            assert list(stream) == ["</b>", " tail"]
+
+    def test_history_holds_the_stripped_reply(self):
+        fsm = {
+            "name": "t",
+            "description": "t",
+            "initial_state": "a",
+            "states": {
+                "a": {
+                    "id": "a",
+                    "description": "only",
+                    "purpose": "talk",
+                    "response_instructions": "Say hi",
+                    "transitions": [
+                        {
+                            "target_state": "b",
+                            "description": "never",
+                            "conditions": [
+                                {"description": "never", "logic": {"==": [1, 2]}}
+                            ],
+                        }
+                    ],
+                },
+                "b": {"id": "b", "description": "end", "purpose": "end"},
+            },
+        }
+        with patch(
+            "fsm_llm.llm.providers.litellm.completion",
+            return_value=_fake_response("Welcome"),
+        ) as provider:
+            api = API.from_definition(fsm, model="gpt-4o", api_key="test")
+            cid, _ = api.start_conversation()
+            provider.return_value = iter(
+                _stream_chunks(["<think>the user ", "is rude</think>", "Hello!"])
+            )
+            out = list(api.converse_stream("hi", cid))
+            instance = api.fsm_manager.instances[cid]
+        assert out == ["Hello!"]
+        assert instance.context.conversation.exchanges[-1] == {"system": "Hello!"}
