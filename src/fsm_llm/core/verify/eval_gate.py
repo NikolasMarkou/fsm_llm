@@ -44,11 +44,15 @@ from .executable_model import (
     declared_names,
     document_refusals,
     expression_reads,
-    form_written_keys,
-    items_of,
     refused_key_kinds,
     setting_refusals,
     state_claim_refusals,
+)
+from .key_positions import (
+    Kind,
+    Position,
+    form_written_keys,
+    key_uses,
     strings_of,
 )
 
@@ -164,62 +168,20 @@ def _graph_reads(expression: object) -> Iterator[str]:
             yield from parts
 
 
-def _entry_names(state: Mapping[str, Any]) -> Iterator[str]:
-    """The context key names a RAW state extracts, requires, scopes or gates on."""
-    yield from strings_of(state.get("required_context_keys"))
-    for channel in ("field_extractions", "classification_extractions"):
-        for entry in items_of(state.get(channel)):
-            if isinstance(entry, dict):
-                if isinstance(entry.get("field_name"), str):
-                    yield entry["field_name"]
-                yield from strings_of(entry.get("context_keys"))
-    scope = state.get("context_scope")
-    if isinstance(scope, dict):
-        yield from strings_of(scope.get("read_keys"))
-        yield from strings_of(scope.get("write_keys"))
-    for edge in items_of(state.get("transitions")):
-        for condition in items_of(
-            edge.get("conditions") if isinstance(edge, dict) else None
-        ):
-            if isinstance(condition, dict):
-                yield from strings_of(condition.get("requires_context_keys"))
-                yield from _graph_reads(condition.get("logic"))
+#: The positions whose names a graph value is judged by. A ``synthesize`` field and the 4.x
+#: ``completion`` field are not among them: the first is refused by presence, the second is
+#: read as ``llm`` before the gate runs.
+_JUDGED = frozenset(Position) - {
+    Position.COMPLETION_RESULT,
+    Position.INPUT_OBJECT,
+    Position.SYNTHESIZE_INPUT,
+    Position.SYNTHESIZE_RETURN,
+    Position.SYNTHESIZE_RESULT,
+}
 
 
-def _written_names(state: Mapping[str, Any]) -> Iterator[str]:
-    """The context key names a RAW state writes by itself: ``set``, ``clear`` and the parent side
-    of a call's ``returns``, plus the result key of a call."""
-    yield from strings_of(state.get("clear"))
-    assignments = state.get("set")
-    if isinstance(assignments, dict):
-        yield from (str(key) for key in assignments)
-    call = state.get("call")
-    if isinstance(call, dict):
-        returns = call.get("returns")
-        if isinstance(returns, dict):
-            yield from (str(key) for key in returns)
-        if isinstance(call.get("result_key"), str):
-            yield call["result_key"]
-
-
-def _call_reads(call: Mapping[str, Any]) -> Iterator[str]:
-    """The context key names a RAW call config reads or hands on."""
-    inputs = call.get("inputs")
-    if isinstance(inputs, dict):
-        yield from (str(name) for name in inputs)
-        for expression in inputs.values():
-            yield from _graph_reads(expression)
-    else:
-        yield from strings_of(inputs)
-    choose = call.get("choose")
-    if isinstance(choose, dict) and isinstance(choose.get("key"), str):
-        yield choose["key"]
-    nested = call.get("eval")
-    if isinstance(nested, dict):
-        yield from _graph_reads(nested.get("graph"))
-    returns = call.get("returns")
-    for output in returns.values() if isinstance(returns, dict) else ():
-        yield from (part for part in str(output).split(".") if part)
+def _read_names(position: Position, expression: object) -> Iterator[str]:
+    return _graph_reads(expression)
 
 
 def _state_codes(
@@ -232,12 +194,10 @@ def _state_codes(
     for form in ("synthesize", "parallel", "wait"):
         if form in state:
             yield f"{form}-state"
-    names = [*_entry_names(state), *_written_names(state)]
     assignments = state.get("set")
     for expression in assignments.values() if isinstance(assignments, dict) else ():
         if expression_reads(expression)[1]:
             yield "computed-read"
-        names += _graph_reads(expression)
     llm = state.get("llm")
     if isinstance(llm, dict):
         if "response_format_key" in llm:
@@ -245,8 +205,6 @@ def _state_codes(
         messages_key = llm.get("messages_key", DEFAULT_COMPLETION_MESSAGES_KEY)
         if messages_key != DEFAULT_COMPLETION_MESSAGES_KEY:
             yield "internal-key"
-        if isinstance(llm.get("result_key"), str):
-            names.append(llm["result_key"])
     call = state.get("call")
     if isinstance(call, dict):
         for field in _EVAL_CALL_SETTINGS:
@@ -254,7 +212,6 @@ def _state_codes(
                 yield "call-setting"
         if isinstance(call.get("inputs"), str):
             yield "inputs-object"
-        names += _call_reads(call)
         nested = call.get("eval")
         if nested is not None:
             listed = nested.get("allow", ()) if isinstance(nested, dict) else None
@@ -262,10 +219,12 @@ def _state_codes(
                 isinstance(name, str) and name in allow for name in listed
             ):
                 yield "eval-allow-wider"
-    for name in dict.fromkeys(names):
+    uses = [u for u in key_uses(state, _read_names) if u.position in _JUDGED]
+    for name in dict.fromkeys(u.name for u in uses if not u.implicit):
         for code, _words in refused_key_kinds(name):
             yield code
-    for name in (*_written_names(state), *form_written_keys(state)):
+    written = [u.name for u in uses if u.kind is Kind.WRITE]
+    for name in (*written, *form_written_keys(state)):
         if name in handler_only:
             yield "handler-only-key"
 

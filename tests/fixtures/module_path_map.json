@@ -1007,6 +1007,7 @@
     "fsm_llm.core.verify.executable_model",
     "fsm_llm.core.verify.executable_pattern",
     "fsm_llm.core.verify.graph",
+    "fsm_llm.core.verify.key_positions",
     "fsm_llm.core.verify.role_file",
     "fsm_llm.core.verify.roles",
     "fsm_llm.core.verify.team",

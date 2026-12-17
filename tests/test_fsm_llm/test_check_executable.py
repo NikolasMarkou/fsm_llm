@@ -241,6 +241,7 @@ class TestSharedModelOriginPredicates:
         ]
 
     def test_a_tuple_valued_clear_is_read_as_a_list_by_both_gates(self) -> None:
-        from fsm_llm.core.verify.executable_model import arrival_names
+        from fsm_llm.core.verify.key_positions import key_uses
 
-        assert list(arrival_names({"clear": ("api_key", "_z")})) == ["api_key", "_z"]
+        uses = key_uses({"clear": ("api_key", "_z")}, lambda position, expression: ())
+        assert [use.name for use in uses] == ["api_key", "_z"]

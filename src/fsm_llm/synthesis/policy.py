@@ -24,7 +24,7 @@ per-field list would miss the next field.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -37,14 +37,18 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.definitions.kinds import RESERVED_KEY_NAMES
 from fsm_llm.core.verify.executable_model import (
     MODEL_SETTING_KEYS,
-    arrival_names,
     declared_names,
     document_refusals,
-    form_written_keys,
-    items_of,
+    expression_reads,
     refused_key_kinds,
     setting_refusals,
     state_claim_refusals,
+)
+from fsm_llm.core.verify.key_positions import (
+    Position,
+    form_written_keys,
+    items_of,
+    key_uses,
     strings_of,
 )
 from fsm_llm.okf import capped_line, has_lone_surrogate, strip_unsafe_text
@@ -228,49 +232,38 @@ def _edges(state: dict[str, Any]) -> Iterator[dict[str, Any]]:
     return (t for t in items_of(state.get("transitions")) if isinstance(t, dict))
 
 
+def _expression_names(position: Position, expression: object) -> Iterable[str]:
+    """The names G5 judges one expression by. Malformed logic is gate G1's finding, not G5's."""
+    if position in (Position.SET_READ, Position.INPUT_READ):
+        return expression_reads(expression)[0]
+    if position is Position.CONDITION_READ:
+        try:
+            return logic_referenced_keys(expression)
+        except (ValueError, TypeError, RecursionError):
+            pass
+    return ()
+
+
+#: The positions whose names G5 judges. The rest belong to a ``call`` state, which G5 refuses
+#: whole, but for what its inputs read and name.
+_JUDGED = frozenset(Position) - {
+    Position.COMPLETION_RESULT,
+    Position.INPUT_NAME,
+    Position.CHOOSE,
+    Position.EVAL_READ,
+    Position.CALL_RESULT,
+    Position.RETURN_KEY,
+    Position.RETURN_PATH,
+}
+
+
 def _key_names(state: dict[str, Any]) -> Iterator[str]:
-    """Every context-key name a state declares or reads, at every position."""
-    for extraction in items_of(state.get("field_extractions")):
-        if isinstance(extraction, dict):
-            yield from strings_of([extraction.get("field_name")])
-            yield from strings_of(extraction.get("context_keys"))
-    for extraction in items_of(state.get("classification_extractions")):
-        if isinstance(extraction, dict):
-            yield from strings_of([extraction.get("field_name")])
-            yield from strings_of(extraction.get("context_keys"))
-    yield from strings_of(state.get("required_context_keys"))
-    scope = state.get("context_scope")
-    if isinstance(scope, dict):
-        yield from strings_of(scope.get("read_keys"))
-        yield from strings_of(scope.get("write_keys"))
-    llm = state.get("llm")
-    if isinstance(llm, dict):
-        yield from strings_of([llm.get("result_key")])
-    # the `set` keys, the keys its expressions read and the `clear` keys (schema 5.0): a model
-    # may write only a public name, and may not read an internal one either
-    yield from arrival_names(state)
-    call = state.get("call")
-    inputs = call.get("inputs") if isinstance(call, dict) else None
-    if isinstance(inputs, str):  # the key of the argument object is a read too
-        yield inputs.split(".", 1)[0]
-    # a model may not write a secret parameter name (791517ca D-004)
-    yield from (
-        (n for n in inputs if isinstance(n, str)) if isinstance(inputs, dict) else ()
+    """Every context-key name G5 judges of a state, in the order of ``key_positions``."""
+    return (
+        use.name
+        for use in key_uses(state, _expression_names)
+        if use.position in _JUDGED and not use.implicit
     )
-    nested = state.get("synthesize")
-    if isinstance(nested, dict):  # read at any depth; an absent result_key is fine
-        yield from strings_of(nested.get("inputs"))
-        yield from strings_of(nested.get("return_keys"))
-        yield from strings_of([nested.get("result_key")])
-    for edge in _edges(state):
-        for cond in items_of(edge.get("conditions")):
-            if not isinstance(cond, dict):
-                continue
-            yield from strings_of(cond.get("requires_context_keys"))
-            try:
-                yield from logic_referenced_keys(cond.get("logic"))
-            except (ValueError, TypeError, RecursionError):
-                pass  # malformed logic is gate G1's finding, not G5's
 
 
 def _extracted_names(state: dict[str, Any]) -> set[str]:
@@ -544,7 +537,11 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         judge_names(sid, _key_names(state))
         # a key the document lists handler-only is closed to a model, whichever way the state
         # would write it: only a handler or the host writes it
-        arrival = set(arrival_names(state, reads=False))
+        arrival = {
+            use.name
+            for use in key_uses(state, lambda _position, _expression: ())
+            if use.position in (Position.CLEAR, Position.SET)
+        }
         for name in sorted(
             (arrival | set(form_written_keys(state))) & listed_handler_only
         ):

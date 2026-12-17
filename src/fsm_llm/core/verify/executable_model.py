@@ -16,10 +16,10 @@ predicates below.
 
 It is also the ONE home of the predicates V7 shares with synthesis gate G5
 (``synthesis/policy.py`` imports them): ``refused_key_kinds``, ``document_refusals``,
-``state_claim_refusals``, ``setting_refusals``, ``arrival_names``, ``declared_names``,
-``form_written_keys``, ``MODEL_SETTING_KEYS``. A predicate answers with G5's refusal codes; V7 words its own line for
-a code and G5 its own message, and each keeps its positions (V7 the allow-lists, G5 the limits,
-shapes and name tables).
+``state_claim_refusals``, ``setting_refusals``, ``declared_names``, ``MODEL_SETTING_KEYS``.
+A predicate answers with G5's refusal codes; V7 words its own line for a code and G5 its own
+message, and each keeps its own policy (V7 the allow-lists, G5 the limits and shapes). Where a
+raw state names a context key is read through ``key_positions``, as by G5 and the eval gate.
 
 Imports no engine module and no ``synthesis``; lazy like ``core.verify.executable``,
 which imports it.
@@ -30,22 +30,25 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
-from fsm_llm.constants import (
-    DEFAULT_COMPLETION_RESULT_KEY,
-    has_internal_prefix,
-    is_forbidden_context_entry,
-)
+from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.core.codes import Lifecycle
 from fsm_llm.core.definitions.expand import template_syntax_found
 from fsm_llm.core.definitions.kinds import RESERVED_KEY_NAMES
 from fsm_llm.core.definitions.legacy import read_older_definition
-from fsm_llm.core.definitions.limits import DEFAULT_CALL_RESULT_KEY
 from fsm_llm.core.definitions.transition import (
     logic_has_unresolvable_reads,
     logic_model_reads,
 )
 from fsm_llm.core.state_kinds import raw_kinds
 from fsm_llm.text import capped_line
+
+from .key_positions import (
+    Position,
+    form_written_keys,
+    items_of,
+    key_uses,
+    strings_of,
+)
 
 if TYPE_CHECKING:
     from fsm_llm.core.definitions.executable import ExecutableEnvelope
@@ -86,16 +89,6 @@ def _declared_entries(
         if isinstance(state, dict)
         for name in declared_names(state, reader)
     ]
-
-
-def items_of(value: object) -> list[Any]:
-    """A list or tuple (a dumped definition holds tuples) as a list, else ``[]``."""
-    return list(value) if isinstance(value, (list, tuple)) else []
-
-
-def strings_of(value: object) -> Iterator[str]:
-    """The string items of a list or tuple."""
-    return (item for item in items_of(value) if isinstance(item, str))
 
 
 #: The keys of a classification entry that pick a model or tune its calls: always refused.
@@ -195,44 +188,24 @@ def expression_reads(expression: object) -> tuple[list[str], bool]:
         return [], False
 
 
-def arrival_names(state: Mapping[str, Any], *, reads: bool = True) -> Iterator[str]:
-    """The keys a RAW state's `clear` and `set` write and, unless *reads* is false, the names
-    its `set` and `call` input expressions read (a part of the wrong shape reads as empty)."""
-    yield from strings_of(state.get("clear"))
-    assignments = state.get("set")
-    for key, expression in assignments.items() if isinstance(assignments, dict) else ():
-        yield str(key)
-        if reads:
-            yield from expression_reads(expression)[0]
-    call = state.get("call")
-    inputs = call.get("inputs") if isinstance(call, dict) else None
-    for expression in inputs.values() if isinstance(inputs, dict) and reads else ():
-        yield from expression_reads(expression)[0]
+def _v7_reads(position: Position, expression: object) -> list[str]:
+    """The names V7 judges an expression by: those of ``set`` and of the ``call`` inputs."""
+    if position in (Position.SET_READ, Position.INPUT_READ):
+        return expression_reads(expression)[0]
+    return []
 
 
-#: The forms of a RAW state that write a result record, with the key each writes when the
-#: document names none. ``completion`` is the 4.x spelling of ``llm``.
-_RESULT_KEY_FORMS = (
-    ("call", DEFAULT_CALL_RESULT_KEY),
-    ("llm", DEFAULT_COMPLETION_RESULT_KEY),
-    ("completion", DEFAULT_COMPLETION_RESULT_KEY),
+#: The positions V7 judges for a refused or handler-only name (a returned output path only
+#: for a secret-looking segment).
+_V7_POSITIONS = frozenset(
+    {
+        Position.CLEAR,
+        Position.SET,
+        Position.SET_READ,
+        Position.INPUT_READ,
+        Position.RETURN_KEY,
+    }
 )
-
-
-def form_written_keys(state: Mapping[str, Any]) -> Iterator[str]:
-    """The context keys a RAW state writes through its form or a classification: the effective
-    ``result_key`` of a ``call`` or ``llm`` state and every classification ``field_name``.
-
-    With ``set``, ``clear`` and ``call.returns`` these are the ways a state puts a value into a
-    key. A result record replaces whatever the key held and a classification writes a listed key
-    by design, so V7, G5 and the eval gate all refuse one that is handler-only."""
-    for form, default in _RESULT_KEY_FORMS:
-        config = state.get(form)
-        if isinstance(config, dict):
-            yield from strings_of([config.get("result_key", default)])
-    for entry in items_of(state.get("classification_extractions")):
-        if isinstance(entry, dict):
-            yield from strings_of([entry.get("field_name")])
 
 
 def _arrival_key_problems(
@@ -245,7 +218,6 @@ def _arrival_key_problems(
     assignments = state.get("set")
     call = state.get("call")
     inputs = call.get("inputs") if isinstance(call, dict) else None
-    returns = call.get("returns") if isinstance(call, dict) else None
     problems = [
         f"{where}: set {_shown(key)} reads a key by a computed or empty name: "
         "a model may not"
@@ -263,16 +235,17 @@ def _arrival_key_problems(
             f"{where}: call inputs is a string (the whole argument object): "
             "a model may not use it"
         )
-    names = list(arrival_names(state))
-    # the loader admits an internal return key (an llm transcript); a model may not write one
-    names += [str(n) for n in returns] if isinstance(returns, dict) else []
-    # `value.<field>` of a tool result is a path too: no secret-looking field
-    for output in returns.values() if isinstance(returns, dict) else ():
-        names += [
-            part
-            for part in str(output).split(".")
-            if is_forbidden_context_entry(part, "")
-        ]
+    # a `returns` key is judged whatever its prefix (the loader admits an internal one, an llm
+    # transcript); `value.<field>` of a tool result is a path too: no secret-looking field
+    names = [
+        use.name
+        for use in key_uses(state, _v7_reads)
+        if use.position in _V7_POSITIONS
+        or (
+            use.position is Position.RETURN_PATH
+            and is_forbidden_context_entry(use.name, "")
+        )
+    ]
     for name in dict.fromkeys(names):
         if kinds := refused_key_kinds(name):
             problems.append(
