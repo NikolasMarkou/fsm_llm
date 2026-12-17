@@ -35,12 +35,14 @@ Interface contract:
 - ``refuse_resume(executable_id, kind)``: raises the ``ExecutableError`` of a kind that holds no
   continuation, the one text of the ``resume`` and ``aresume`` of the code-backed
   adapters and of the solve document.
+- ``NonResumableMixin``: ``arun``, ``resume`` and ``aresume`` of such an executable (a class with
+  ``id``, ``kind`` and ``instantiate``): the default instance's run, and the two refusals.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from typing import Any, NoReturn, Protocol, runtime_checkable
+from typing import Any, NoReturn, Protocol, cast, runtime_checkable
 
 from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.codes import Lifecycle
@@ -155,6 +157,42 @@ def refuse_resume(executable_id: str, kind: str) -> NoReturn:
         "FSM-body executable that stopped to wait can be resumed",
         details={"executable": executable_id, "kind": kind},
     )
+
+
+class NonResumableMixin:
+    """The methods of an executable that holds no continuation (see the module docstring).
+
+    Listed before any base that can resume, so that these are the ones found.
+    """
+
+    async def arun(
+        self, inputs: Mapping[str, Any], *, context: RunContext | None = None
+    ) -> RunResult:
+        """The default instance's run."""
+        result: RunResult = (
+            await cast(Any, self).instantiate().arun(inputs, context=context)
+        )
+        return result
+
+    def resume(
+        self,
+        handle: str,
+        *,
+        context: RunContext | None = None,
+        message: str | None = None,
+    ) -> RunResult:
+        """Refused: the executable holds no continuation (``ExecutableError``)."""
+        refuse_resume(cast(Any, self).id, cast(Any, self).kind)
+
+    async def aresume(
+        self,
+        handle: str,
+        *,
+        context: RunContext | None = None,
+        message: str | None = None,
+    ) -> RunResult:
+        """Refused: the executable holds no continuation (``ExecutableError``)."""
+        refuse_resume(cast(Any, self).id, cast(Any, self).kind)
 
 
 def check_input_keys(

@@ -42,7 +42,7 @@ from fsm_llm.core.verify.executable import load_executable
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import Executable, ExecutableRegistry
 from fsm_llm.engine.executables.adapters import FsmInstance, GraphExecutable
-from fsm_llm.engine.executables.protocol import check_input_keys, refuse_resume
+from fsm_llm.engine.executables.protocol import NonResumableMixin, check_input_keys
 
 from .constants import SOLVE_ID, ContextKeys
 from .primitives import private_primitives
@@ -147,35 +147,10 @@ class _SolveRun(FsmInstance):
         )
 
 
-class _SolveDocument(GraphExecutable):
-    """``reasoning.solve``: the orchestrator document, run by ``asolve``, never resumable."""
-
-    async def arun(
-        self, inputs: Mapping[str, Any], *, context: RunContext | None = None
-    ) -> RunResult:
-        """The run of ``asolve`` (a solve owns no continuation, plan 9ee64bbc D-004: a stalled
-        solve is ``aborted/needs_user_input`` whatever log the context holds)."""
-        return await self.instantiate().arun(inputs, context=context)
-
-    def resume(
-        self,
-        handle: str,
-        *,
-        context: RunContext | None = None,
-        message: str | None = None,
-    ) -> RunResult:
-        """Refused: a solve holds no continuation (``ExecutableError``)."""
-        refuse_resume(self.id, self.kind)
-
-    async def aresume(
-        self,
-        handle: str,
-        *,
-        context: RunContext | None = None,
-        message: str | None = None,
-    ) -> RunResult:
-        """Refused: a solve holds no continuation (``ExecutableError``)."""
-        refuse_resume(self.id, self.kind)
+class _SolveDocument(NonResumableMixin, GraphExecutable):
+    """``reasoning.solve``: the orchestrator document, run by ``asolve``, never resumable
+    (a solve owns no continuation, plan 9ee64bbc D-004: a stalled solve is
+    ``aborted/needs_user_input`` whatever log the context holds)."""
 
     def instantiate(
         self,

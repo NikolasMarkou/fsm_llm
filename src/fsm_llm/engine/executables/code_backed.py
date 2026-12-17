@@ -58,7 +58,7 @@ from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.context import RunCancelledError, RunContext
 from fsm_llm.llm.failures import reason_of_llm_error
 
-from .protocol import check_input_keys, refuse_resume, require_callables
+from .protocol import NonResumableMixin, check_input_keys, require_callables
 
 __all__ = [
     "STOP_ERRORS",
@@ -112,7 +112,7 @@ def cause_chain(error: BaseException) -> Iterator[BaseException]:
         current = current.__cause__
 
 
-class CodeBackedExecutable(ABC):
+class CodeBackedExecutable(NonResumableMixin, ABC):
     """A template whose body is code. See the module docstring."""
 
     def __init__(
@@ -178,32 +178,6 @@ class CodeBackedExecutable(ABC):
     ) -> RunResult:
         """The default instance's run, driven with no event loop."""
         return run_sync(self.arun(inputs, context=context))
-
-    async def arun(
-        self, inputs: Mapping[str, Any], *, context: RunContext | None = None
-    ) -> RunResult:
-        """The default instance's run."""
-        return await self.instantiate().arun(inputs, context=context)
-
-    def resume(
-        self,
-        handle: str,
-        *,
-        context: RunContext | None = None,
-        message: str | None = None,
-    ) -> RunResult:
-        """Refused: a code-backed body holds no continuation (``ExecutableError``)."""
-        refuse_resume(self.id, self.kind)
-
-    async def aresume(
-        self,
-        handle: str,
-        *,
-        context: RunContext | None = None,
-        message: str | None = None,
-    ) -> RunResult:
-        """Refused: a code-backed body holds no continuation (``ExecutableError``)."""
-        refuse_resume(self.id, self.kind)
 
     def stopped(
         self,
