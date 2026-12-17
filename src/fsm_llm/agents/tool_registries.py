@@ -39,14 +39,21 @@ from .tools import refuse_execute_without_gated
 
 
 def _freeze(value: Any) -> Any:
-    """Return a hashable, order-stable representation of ``value``."""
+    """Return a hashable key of ``value``: order-stable for a dict or a set, and injective.
+
+    Every level carries its type: ``1``, ``True`` and ``1.0`` are equal in Python and a dict
+    can look like a list of pairs, but they are different calls of a tool. A float is keyed by
+    its ``repr``, which also tells ``0.0`` from ``-0.0``.
+    """
     if isinstance(value, dict):
-        return tuple(sorted((k, _freeze(v)) for k, v in value.items()))
+        return (dict, frozenset((_freeze(k), _freeze(v)) for k, v in value.items()))
     if isinstance(value, (list, tuple)):
-        return tuple(_freeze(v) for v in value)
-    if isinstance(value, set):
-        return tuple(sorted(_freeze(v) for v in value))
-    return value
+        return (type(value), tuple(_freeze(v) for v in value))
+    if isinstance(value, (set, frozenset)):
+        return (set, frozenset(_freeze(v) for v in value))
+    if isinstance(value, float):
+        return (type(value), repr(value))
+    return (type(value), value)
 
 
 class CachingToolRegistry(ToolRegistry):
