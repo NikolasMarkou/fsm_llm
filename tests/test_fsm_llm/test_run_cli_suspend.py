@@ -543,7 +543,7 @@ class TestTheRunnerSeams:
             runner = spawn.runner_of(reg, log, quiet)
             report = runner.load(drive=False)
             assert report["loaded"] == [parent]
-            assert runner.drain() is True and runner._owed == {}
+            assert runner.drain() is True and runner._table.owed == {}
             runner.close()
             assert _work(log) == before
         assert quiet.call_history == []

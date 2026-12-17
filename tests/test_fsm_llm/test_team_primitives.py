@@ -201,7 +201,7 @@ def use(runner: Runner, handle: str, name: str, **parameters: Any) -> Any:
 
 
 def members(runner: Runner, handle: str) -> dict[str, str]:
-    return runner._roster(handle)
+    return runner._board.roster(handle)
 
 
 def until(condition: Any) -> None:
@@ -742,7 +742,7 @@ class TestStatusAndCancel:
         assert answer == {"cancelled": True, "reason": None}
         _start, end = run_marks(log.read(scout))
         assert (end["status"], end["reason"]) == ("aborted", "cancelled")
-        assert runner._owed == {scout: root}
+        assert runner._table.owed == {scout: root}
         assert scout not in runner.list_waiting()
         assert use(runner, root, "team_status", member="scout") == {
             "status": "aborted",
@@ -897,7 +897,7 @@ class TestARestart:
                 "by": "scout",
             }
             assert members(runner, root) == {"scout": scout}
-            taken = runner._reserve_member("scout", "another-run", root)
+            taken = runner._spawns._reserve_member("scout", "another-run", root)
             assert taken is Reason.PUSH_FAILED
             runner.close()
 

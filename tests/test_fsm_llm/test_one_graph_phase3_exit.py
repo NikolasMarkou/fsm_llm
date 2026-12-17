@@ -240,7 +240,7 @@ class TestAnAgentCallsAWorkflow:
             flow = _children(log, root)["review"]
             _until(
                 lambda: (
-                    not runner._hosts
+                    not runner._table.hosts
                     and runner.list_waiting().get(flow, {}).get("notice") == "approve"
                 ),
                 "the workflow to reach its wait",

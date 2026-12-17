@@ -1057,6 +1057,7 @@
     "fsm_llm.engine.executables.runner_children",
     "fsm_llm.engine.executables.runner_ends",
     "fsm_llm.engine.executables.runner_sites",
+    "fsm_llm.engine.executables.runner_table",
     "fsm_llm.engine.executables.runner_trees",
     "fsm_llm.engine.executables.team",
     "fsm_llm.engine.fsm",

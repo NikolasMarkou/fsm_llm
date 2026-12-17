@@ -349,8 +349,8 @@ class TestTheCap:
         the cap checked outside the lock."""
         with EventLog(tmp_path) as log:
             runner = _runner(_registry(_pay()), log, max_live=1)
-            real = runner._lock
-            runner._lock = _MeetFirst(real)
+            real = runner._table.lock
+            runner._table.lock = _MeetFirst(real)
             results: list[Any] = []
             threads = [
                 threading.Thread(target=lambda: results.append(runner.start("pay")))
@@ -360,7 +360,7 @@ class TestTheCap:
                 thread.start()
             for thread in threads:
                 thread.join(_BOUND)
-            runner._lock = real
+            runner._table.lock = real
             assert sorted((r.status.value, r.reason.value) for r in results) == [
                 ("failed", "push_failed"),
                 ("running", "awaiting_notice"),
@@ -1364,7 +1364,7 @@ def test_the_unreadable_log_of_a_held_run_is_a_warning_not_silence(tmp_path):
         runner = _runner(_registry(_pay()), log)
         with patch.object(log, "read", side_effect=OSError("disk")):
             with patch.object(runner_ends, "logger") as logged:
-                assert runner._leg_over("handle-1") is False
+                assert runner._ends.leg_over("handle-1") is False
         runner.close()
     (call,) = logged.warning.call_args_list
     assert "handle-1" in call.args[0] and "OSError" in call.args[0]

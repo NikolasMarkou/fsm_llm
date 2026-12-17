@@ -26,6 +26,7 @@ from fsm_llm.constants import RUN_UNTRUSTED_LABEL
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.engine.context import CancelToken, RunBudget, RunContext
 from fsm_llm.engine.executables import GraphExecutable, Runner
+from fsm_llm.engine.executables.runner_children import ChildHost
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
@@ -193,7 +194,7 @@ class TestTheEndToEndRun:
             assert parent is not None
             assert await asyncio.to_thread(llm.entered.wait, BOUND)
             (child,) = _children(log, parent)
-            (host,) = runner._hosts.values()
+            (host,) = runner._table.hosts.values()
             assert host.task is not None and host.thread is None
             leg = await runner.aresume(parent, message="hello")  # the loop is free
             assert (leg.status, leg.reason) == (RUNNING, USER)
@@ -213,7 +214,7 @@ class TestTheEndToEndRun:
             runner, _ = _boot(log, llm)
             runner.start("boss")
             assert llm.entered.wait(BOUND)
-            (host,) = runner._hosts.values()
+            (host,) = runner._table.hosts.values()
             assert host.thread is not None and host.task is None
             assert host.thread is not threading.current_thread() and host.thread.daemon
             llm.gate.set()
@@ -336,11 +337,11 @@ def _prepare_the_debt(root: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str,
     """A log root whose parent waits at ``join`` and whose child ended, with ``call_done`` NOT sent
     (the flush is switched off while it is built): the state the delivery sweep starts from."""
 
-    async def idle(self: Runner, owner: str | None = None) -> None:
+    async def idle(self: ChildHost, owner: str | None = None) -> None:
         return None
 
     with monkeypatch.context() as patch:
-        patch.setattr(Runner, "_flush_owed", idle)
+        patch.setattr(ChildHost, "flush_owed", idle)
         with EventLog(root) as log:
             runner, _ = _boot(log, Gated(block=None))
             parent = runner.start("boss").handle
@@ -472,7 +473,7 @@ class TestTheParentCancelsTheChild:
             runner, _ = _boot(log, llm, cancel=token)
             parent = runner.start("boss").handle
             assert parent is not None and llm.entered.wait(BOUND)
-            (host,) = runner._hosts.values()
+            (host,) = runner._table.hosts.values()
             assert host.token is not token and not host.token.cancelled
             host.token.cancel()
             assert host.token.cancelled and not token.cancelled
@@ -612,7 +613,7 @@ class TestTheLedgerAndTheDepth:
             real = runner._tree.member_key
 
             def watched(run: str, member: str) -> str:
-                held.append(runner._lock.locked())
+                held.append(runner._table.lock.locked())
                 return real(run, member)
 
             runner._tree.member_key = watched
@@ -848,7 +849,7 @@ class TestAChildThatCannotStart:
             result = runner.start("boss")
             assert (result.status, result.reason) == (Status.FAILED, Reason.PUSH_FAILED)
             assert memory.get_buffer("metadata") == {}  # the name is free again
-            (host,) = runner._hosts.values()
+            (host,) = runner._table.hosts.values()
             assert host.token.cancelled
             llm.gate.set()  # the greeting comes back; the child stops at its first step
             wait_children(runner)
@@ -873,7 +874,7 @@ class TestAChildThatCannotStart:
             result = runner.start("boss")
             assert result.status is Status.FAILED
             wait_children(runner)
-            assert runner._owed == {}
+            assert runner._table.owed == {}
             runner.close()
 
 
@@ -889,12 +890,12 @@ class TestClose:
             parent = runner.start("boss").handle
             assert parent is not None and llm.entered.wait(BOUND)
             (child,) = _children(log, parent)
-            (host,) = runner._hosts.values()
+            (host,) = runner._table.hosts.values()
             assert host.thread is not None
             threading.Timer(0.2, llm.gate.set).start()
             runner.close()
             assert not host.thread.is_alive() and host.done.is_set()
-            assert runner._hosts == {} and not ended(log, child)
+            assert runner._table.hosts == {} and not ended(log, child)
 
     def test_close_never_waits_for_ever_on_a_stuck_child(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -909,7 +910,7 @@ class TestClose:
             runner, _ = _boot(log, llm)
             runner.start("boss")
             assert llm.entered.wait(BOUND)
-            (host,) = runner._hosts.values()
+            (host,) = runner._table.hosts.values()
             runner.close()  # returns although the child is parked
             assert host.thread is not None and host.thread.is_alive()
             llm.gate.set()  # let it go before the log closes
@@ -922,7 +923,7 @@ class TestClose:
             runner, _ = _boot(log, llm)
             await runner.astart("boss")
             assert await asyncio.to_thread(llm.entered.wait, BOUND)
-            (host,) = runner._hosts.values()
+            (host,) = runner._table.hosts.values()
             assert host.task is not None
             threading.Timer(0.2, llm.gate.set).start()
             await runner.aclose()
@@ -1306,7 +1307,7 @@ class TestAChildThatStartsTooLate:
             assert ended(log, child)
             end = run_marks(log.read(child))[1]
             assert end is not None and end["status"] == "failed"
-            assert runner._owed == {}
+            assert runner._table.owed == {}
             runner.close()
 
         llm = Gated(block=None)
@@ -1344,7 +1345,7 @@ class TestAParentThatEndsWithoutJoining:
             parent = finished.handle
             assert ended(log, parent) and llm.entered.wait(BOUND)
             (child,) = _children(log, parent)
-            (host,) = runner._hosts.values()
+            (host,) = runner._table.hosts.values()
             assert host.token.cancelled
             llm.gate.set()
             wait_children(runner)

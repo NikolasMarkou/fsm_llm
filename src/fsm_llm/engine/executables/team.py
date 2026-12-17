@@ -43,7 +43,8 @@ Interface contract:
   ``context.memory`` (its tree's memory) and ``context.runner`` (a ``Runner`` with ``team=True``);
   ``ExecutableError`` for a context with neither.
 - ``TeamTree``: the ``TreePolicy`` of a ``Runner(team=True)`` (the memory and the tools of a tree).
-- ``TeamMixin``: the part of ``Runner`` behind the tools (the deliveries, the cancel).
+- ``TeamBoard(driver, table, log, ends, tree)``: the part of a ``Runner`` behind the tools (the
+  roster, the deliveries, the cancel).
 """
 
 from __future__ import annotations
@@ -73,19 +74,15 @@ from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
 
 from .adapters import GraphExecutable
-from .protocol import Executable
 from .run_outcome import RunHeldError
-from .runner_children import _NOT_FOR_RUNS
-from .runner_ends import _apart
-from .runner_sites import SitesMixin
+from .runner_ends import RunEnds, _apart
+from .runner_table import NOT_FOR_RUNS, Driver, Run, RunTable
 from .runner_trees import TreePolicy
 
 if TYPE_CHECKING:
     from fsm_llm.tools import ToolRegistry
 
-    from .runner import _Run
-
-__all__ = ["TeamMixin", "TeamTree", "team_tools"]
+__all__ = ["TeamBoard", "TeamTree", "team_tools"]
 
 #: The most characters of team memory text one recall or listing gives back.
 _MAX_RECALL_CHARS = 8_000
@@ -111,8 +108,8 @@ def team_tools(context: RunContext, handle: str) -> ToolRegistry:
     from fsm_llm.tools.memory import memory_tool_definitions
 
     memory: WorkingMemory | None = context.memory
-    runner: Any = context.runner
-    if memory is None or not isinstance(runner, TeamMixin):
+    board = getattr(context.runner, "_board", None)
+    if memory is None or not isinstance(board, TeamBoard):
         raise ExecutableError(
             "team tools need the memory of a tree and a Runner built with team=True"
         )
@@ -125,7 +122,7 @@ def team_tools(context: RunContext, handle: str) -> ToolRegistry:
         prefix="team_",
         present=_labelled,
         recall_annotations=reads,
-        changed=lambda: runner._tree.memory_changed(handle),
+        changed=lambda: board.memory_changed(handle),
     )
     registry.register(recall)
     registry.register(list_memories)
@@ -156,7 +153,7 @@ def team_tools(context: RunContext, handle: str) -> ToolRegistry:
         payload: Annotated[dict | None, "The data of the notice"] = None,
     ) -> dict:
         """Send a notice to another member of the team, or to the run that started this one."""
-        reason = runner._team_notify(handle, to, notice, payload)
+        reason = board.notify(handle, to, notice, payload)
         return {"sent": reason is None, "reason": reason}
 
     @tool
@@ -166,18 +163,18 @@ def team_tools(context: RunContext, handle: str) -> ToolRegistry:
         correlation: Annotated[str | None, "The correlation value, if any"] = None,
     ) -> dict:
         """Send a notice to every member of the team that is waiting for it now."""
-        return {"delivered": runner._team_publish(handle, notice, payload, correlation)}
+        return {"delivered": board.publish(handle, notice, payload, correlation)}
 
     @tool
     def team_claim(entry: Annotated[str, "The name of the work to take"]) -> dict:
         """Take a piece of work for this member. Only one member of the team gets each entry."""
-        owner = runner._team_name(handle)
+        owner = board.name_of(handle)
         claimed = memory.set_if(CLAIMS_BUFFER, entry, MISSING, owner)
         if claimed:
-            runner._tree.memory_changed(handle)
+            board.memory_changed(handle)
         by = memory.get(CLAIMS_BUFFER, entry)
         # a name of the roster or nothing of what is stored: never text of another run
-        if by != "root" and by not in runner._roster(handle):
+        if by != "root" and by not in board.roster(handle):
             by = "member"
         return {"claimed": claimed, "by": by}
 
@@ -195,19 +192,19 @@ def team_tools(context: RunContext, handle: str) -> ToolRegistry:
             BUFFER_CORE, entry, MISSING if expected is None else expected, value
         )
         if updated:
-            runner._tree.memory_changed(handle)
+            board.memory_changed(handle)
         return {"updated": updated}
 
     @tool(annotations=reads)
     def team_status(member: Annotated[str, "The member name"]) -> dict:
         """How the run of a team member stands."""
-        status, reason = runner._team_status(handle, member)
+        status, reason = board.status(handle, member)
         return {"status": status, "reason": reason}
 
     @tool
     def team_cancel(member: Annotated[str, "The member name"]) -> dict:
         """Stop the run of a team member that this member started."""
-        reason = runner._team_cancel(handle, member)
+        reason = board.cancel(handle, member)
         return {"cancelled": reason is None, "reason": reason}
 
     for function in (
@@ -273,25 +270,36 @@ class TeamTree(TreePolicy):
         return dataclasses.replace(bound, tools=tools)
 
 
-class TeamMixin(SitesMixin):
-    """What the team tools of a ``Runner`` do (see the module docstring)."""
+class TeamBoard:
+    """What the team tools of the runs of one ``Runner`` do (see the module docstring)."""
 
-    if TYPE_CHECKING:
+    def __init__(
+        self,
+        driver: Driver,
+        table: RunTable,
+        log: EventLog,
+        ends: RunEnds,
+        tree: TreePolicy,
+    ) -> None:
+        self._driver = driver
+        self._table = table
+        self._log = log
+        self._ends = ends
+        self._tree = tree
 
-        def _executable(self, run: _Run) -> Executable: ...
-        async def _taken_api(self, handle: str, run: _Run, use: Any) -> Any: ...
-        def _resume_open_child(self, handle: str, run: _Run) -> None: ...
+    def memory_changed(self, handle: str) -> None:
+        self._tree.memory_changed(handle)
 
-    def _roster(self, handle: str) -> dict[str, str]:
+    def roster(self, handle: str) -> dict[str, str]:
         memory = self._tree.memory_of(handle)
         if not memory.has_buffer(BUFFER_METADATA):  # no run of the tree has a name yet
             return {}
         roster = memory.get_buffer(BUFFER_METADATA)
         return {k: v for k, v in roster.items() if isinstance(v, str)}
 
-    def _team_name(self, handle: str) -> str:
+    def name_of(self, handle: str) -> str:
         """The roster name of the run *handle*, ``root`` for the root run, else ``member``."""
-        for name, member in self._roster(handle).items():
+        for name, member in self.roster(handle).items():
             if member == handle:
                 return name
         return "root" if self._tree.root_of(handle) == handle else "member"
@@ -302,27 +310,25 @@ class TeamMixin(SitesMixin):
             start, _ = run_marks(self._log.read(handle))
             parent = start.get("parent") if start is not None else None
             return parent if isinstance(parent, str) else None
-        found = self._roster(handle).get(name)
+        found = self.roster(handle).get(name)
         if found is None or self._tree.root_of(found) != self._tree.root_of(handle):
             return None
         return found
 
     # ---- notices ------------------------------------------------------------------------------
 
-    def _team_send(
-        self, target: str, entry: dict[str, Any], waiting: bool
-    ) -> str | None:
+    def _send(self, target: str, entry: dict[str, Any], waiting: bool) -> str | None:
         """Give the run *target* the checked notice *entry* without driving it on this thread;
         a run it wakes gets one hosted leg. ``None`` when it was delivered, else why not. With
         *waiting* only a run that waits for it now takes it."""
-        with self._lock:
-            self._check_open()
-            run = self._runs.get(target)
-            if run is None or target in self._ending:
-                return "ended" if target not in self._hosts else "busy"
+        with self._table.lock:
+            self._table.check_open()
+            run = self._table.runs.get(target)
+            if run is None or target in self._table.ending:
+                return "ended" if target not in self._table.hosts else "busy"
             if run.busy:
                 return "busy"
-            if run.reason in _NOT_FOR_RUNS:
+            if run.reason in NOT_FOR_RUNS:
                 if not waiting:
                     logger.warning(
                         f"Runner: a team notice is refused: run {target} waits for its "
@@ -342,7 +348,9 @@ class TeamMixin(SitesMixin):
             return None
 
         try:
-            outcome = _apart(lambda: run_sync(self._taken_api(target, run, give)))
+            outcome = _apart(
+                lambda: run_sync(self._driver._taken_api(target, run, give))
+            )
         except RunHeldError:
             return "busy"
         except FSMError as error:
@@ -351,24 +359,24 @@ class TeamMixin(SitesMixin):
             )
             return "refused"
         finally:
-            with self._lock:
+            with self._table.lock:
                 run.busy = False
-            _apart(lambda: self._close_ending(target))  # cancelled while it was held
+            _apart(
+                lambda: self._ends.close_ending(target)
+            )  # cancelled while it was held
         if outcome is not None and not isinstance(outcome, str):
             return "ended"  # its body no longer rebuilds: left open, not served
         if woke:
             _apart(lambda: self._host_leg(target, run))
         return outcome
 
-    def _host_leg(self, handle: str, run: _Run) -> None:
+    def _host_leg(self, handle: str, run: Run) -> None:
         """One leg of the run a notice woke, on a thread of its own (the caller is a tool)."""
         SYNC.set(True)
         run.reason, run.wait, run.deadline = None, None, None
-        self._resume_open_child(handle, run)
+        self._driver._resume_open_child(handle, run)
 
-    def _team_notify(
-        self, handle: str, to: str, notice: str, payload: Any
-    ) -> str | None:
+    def notify(self, handle: str, to: str, notice: str, payload: Any) -> str | None:
         target = self._resolve(handle, to)
         if target is None or target == handle:
             logger.warning(
@@ -379,9 +387,9 @@ class TeamMixin(SitesMixin):
             entry = notice_entry(notice, payload, None, MessageSource.RUN)
         except ValueError:
             return "invalid"
-        return self._team_send(target, entry, False)
+        return self._send(target, entry, False)
 
-    def _team_publish(
+    def publish(
         self, handle: str, notice: str, payload: Any, correlation: str | None
     ) -> int:
         try:
@@ -389,22 +397,24 @@ class TeamMixin(SitesMixin):
         except ValueError:
             return 0
         root = self._tree.root_of(handle)
-        with self._lock:
-            idle = [h for h, run in self._runs.items() if not run.busy and h != handle]
+        with self._table.lock:
+            idle = [
+                h for h, run in self._table.runs.items() if not run.busy and h != handle
+            ]
         tree = [h for h in idle if self._tree.root_of(h) == root]
-        return sum(self._team_send(h, dict(entry), True) is None for h in tree)
+        return sum(self._send(h, dict(entry), True) is None for h in tree)
 
     # ---- status and cancel --------------------------------------------------------------------
 
-    def _team_status(self, handle: str, member: str) -> tuple[str, str | None]:
+    def status(self, handle: str, member: str) -> tuple[str, str | None]:
         target = self._resolve(handle, member)
         if target is None:
             return "unknown_member", None
         _, end = run_marks(self._log.read(target))
         if end is not None:
             return str(end.get("status")), end.get("reason")
-        with self._lock:
-            run = self._runs.get(target)
+        with self._table.lock:
+            run = self._table.runs.get(target)
             reason = None if run is None or run.reason is None else run.reason.value
         return Status.RUNNING.value, reason
 
@@ -412,8 +422,8 @@ class TeamMixin(SitesMixin):
     # A run ends only runs it spawned itself. Do NOT resolve the name through `_resolve` (it maps
     # `parent`, and any model in the tree could then end the root) and do NOT accept a sibling: the
     # spawner on the target's own `run/start` decides. See decisions.md D-012.
-    def _team_cancel(self, handle: str, member: str) -> str | None:
-        target = self._roster(handle).get(member)
+    def cancel(self, handle: str, member: str) -> str | None:
+        target = self.roster(handle).get(member)
         if target is None:
             logger.warning(
                 f"Runner: run {handle} names no member {member[:64]!r} to cancel"
@@ -429,11 +439,11 @@ class TeamMixin(SitesMixin):
             return "unknown_member"
         if end is not None:
             return "ended"
-        with self._lock:
-            run = self._runs.get(target)
-            held = target in self._hosts or (run is not None and run.busy)
-        if _apart(lambda: self._stop_run(target)) or held:
+        with self._table.lock:
+            run = self._table.runs.get(target)
+            held = target in self._table.hosts or (run is not None and run.busy)
+        if _apart(lambda: self._ends.stop_run(target)) or held:
             return None  # closed now, or by the holder of its leg when that stops
-        with self._lock:  # another process holds its log: nothing is pending
-            self._ending.discard(target)
+        with self._table.lock:  # another process holds its log: nothing is pending
+            self._table.ending.discard(target)
         return "busy"

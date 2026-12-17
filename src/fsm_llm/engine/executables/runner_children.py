@@ -1,4 +1,4 @@
-"""``ChildrenMixin`` of ``Runner``: the runs a ``call`` state SPAWNS (plan b437dce8 step 11, D-001).
+"""``ChildHost`` of a ``Runner``: the runs a ``call`` state SPAWNS (plan b437dce8 step 11, D-001).
 
 A spawned child is a ROOT run: its own conversation tree, its own event log (``run/start`` names the
 spawner as ``parent``, source ``run``), resumable by the ordinary ``Runner`` machinery. It is not a
@@ -43,12 +43,12 @@ Interface contract (the public names are on ``Runner``; ``docs/executables.md`` 
 
 The notice ``call_done`` (source ``run``, correlation the child's handle, payload ``{handle, status,
 reason, outputs}``, strings labelled untrusted when the parent takes it, D-016) is OWED to the parent
-from the moment the child's log holds its ``run/end``: kept in ``_owed`` (child handle to parent
-handle) and delivered through ``anotify`` at the first touch that finds the parent indexed, idle and
+from the moment the child's log holds its ``run/end``: kept in ``RunTable.owed`` (child handle to
+parent handle) and delivered through ``anotify`` at the first touch that finds the parent indexed, idle and
 not waiting for its approver or user (a run notice is refused to those, D-016): the end of any
 ``_hold``, ``aload``. A woken parent gets one leg. Delivery is AT LEAST ONCE: the payload is read from
 the child's log (``run/end``, ``outputs_ref``), a parent whose log already holds a ``call_done`` of
-that child is never sent a second, and ``aload`` rebuilds ``_owed`` from the log after a restart. A
+that child is never sent a second, and ``aload`` rebuilds ``owed`` from the log after a restart. A
 duplicate after a crash stays queued and harmless (the wait takes the first).
 """
 
@@ -60,7 +60,7 @@ import dataclasses
 import threading
 import time
 from collections.abc import Callable, Coroutine, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.aio import SYNC, aoffload, run_sync
@@ -74,32 +74,25 @@ from fsm_llm.engine.api.notices import notice_entry
 from fsm_llm.engine.api.parallel_spawn import was_dropped
 from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.logging import logger
-from fsm_llm.memory import BUFFER_METADATA, MISSING
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
 from fsm_llm.runtime.constants import LANE_WAIT_SECONDS
 
-from .registry import ExecutableRegistry
 from .run_outcome import SPAWN_ABANDONED, record_mark, waits_for_user, was_abandoned
-from .runner_ends import EndsMixin
-from .runner_trees import TreePolicy
+from .runner_ends import RunEnds
+from .runner_table import NOT_FOR_RUNS, Driver, Host, Run, RunTable
 
 if TYPE_CHECKING:
     from .adapters import GraphExecutable
-    from .runner import _Run
 
 __all__ = [
-    "ChildrenMixin",
+    "ChildHost",
 ]
 
 #: The most unclaimed results ``take_result`` keeps (the oldest is dropped).
 _MAX_RESULTS = 1024
 #: The longest one wait of ``adrain`` on one child, so a host without a deadline stays interruptible.
 _DRAIN_SLICE_SECONDS = 1.0
-#: A run in one of these waits is answered by its approver or its user alone, never by a notice of
-#: another run (plan b437dce8 D-016): ``Runner`` refuses a run notice to it, and a ``call_done``
-#: stays owed (no WARNING per touch) until the parent is somewhere else.
-_NOT_FOR_RUNS = frozenset({Reason.AWAITING_APPROVAL, Reason.NEEDS_USER_INPUT})
 
 
 class _Abandoned(Exception):
@@ -151,18 +144,6 @@ class _Waiting:
     signal: _Started
 
 
-@dataclass
-class _Host:
-    """One hosted child: its cancel token and the thread or task that runs it."""
-
-    handle: str
-    token: CancelToken
-    parent: str | None = None
-    done: threading.Event = field(default_factory=threading.Event)
-    thread: threading.Thread | None = None
-    task: asyncio.Task[None] | None = None
-
-
 def _start_reason(error: BaseException) -> Reason:
     """The refusal a child's start that raised maps to (the type only, never the text)."""
     if isinstance(error, ValueError):
@@ -170,140 +151,37 @@ def _start_reason(error: BaseException) -> Reason:
     return Reason.PUSH_FAILED
 
 
-class ChildrenMixin(EndsMixin):
-    """The spawned-run half of ``Runner`` (see the module docstring)."""
+class ChildHost:
+    """The children a ``Runner`` hosts and what their end owes (see the module docstring)."""
 
-    _lock: threading.Lock
-    _runs: dict[str, _Run]
-    _starting: int
-    _closed: bool
-    _max_live: int
-    _log: EventLog
-    _context: RunContext
-    _registry: ExecutableRegistry
-    _hosts: dict[str, _Host]
-    _owed: dict[
-        str, str
-    ]  # child handle -> parent handle: a call_done not delivered yet
-    _sending: set[str]  # child handles whose call_done is being delivered now
-    _flushing: bool
-    _again: bool
-    _results: dict[str, RunResult]
-    _tree: TreePolicy
-
-    if TYPE_CHECKING:
-
-        def _check_open(self) -> None: ...
-        def _forget_roots(self) -> None: ...
-        def _open_run(self, handle: str) -> bool: ...
-        def _close_if_idle(self) -> None: ...
-        async def _begin(
-            self,
-            executable: Any,
-            inputs: Mapping[str, Any],
-            context: RunContext,
-            *,
-            parent: str | None = None,
-            handle: str | None = None,
-            on_start: Any = None,
-        ) -> RunResult: ...
-        async def _hold(self, handle: str, run: _Run, work: Any) -> Any: ...
-        async def _leg(
-            self, handle: str, run: _Run, message: str | None
-        ) -> RunResult: ...
-
-        def _claim(self, handle: str) -> _Run: ...
-        async def anotify(
-            self,
-            handle: str,
-            notice: str,
-            payload: Any = None,
-            *,
-            correlation: str | int | None = None,
-            source: MessageSource | str = MessageSource.USER,
-        ) -> RunResult | None: ...
-
-    def _init_children(self) -> None:
-        self._init_ends()
-        self._hosts = {}
-        self._owed = {}
-        self._sending = set()
+    def __init__(
+        self,
+        driver: Driver,
+        table: RunTable,
+        log: EventLog,
+        context: RunContext,
+        ends: RunEnds,
+    ) -> None:
+        self._driver = driver
+        self._table = table
+        self._log = log
+        self._context = context
+        self._ends = ends
+        self._sending: set[str] = (
+            set()
+        )  # children whose call_done is being delivered now
         self._flushing = False
         self._again = False
-        self._results = {}
-
-    # ---- the spawn ---------------------------------------------------------------------------
-
-    def _child_state(self, handle: str, parent: str, target: str) -> bool | None:
-        """``None``: the log holds nothing of *handle* (a fresh start). ``True``: it holds the
-        ``run/start`` of this parent and target. ``False``: events but no start, or another
-        parent's or target's run (worker)."""
-        events = list(self._log.read(handle))
-        if not events:
-            return None
-        start, _ = run_marks(events)
-        if start is None:
-            logger.warning(
-                f"Runner: the log of {handle} holds no run/start: not reused"
-            )
-            return False
-        return start.get("parent") == parent and start.get("target") == target
-
-    def _reserve_member(
-        self, member: str | None, handle: str, parent: str
-    ) -> Reason | None:
-        """Write the roster entry ``{member: handle}`` into the hidden ``metadata`` buffer of the
-        tree's memory (a name is used once per tree); ``push_failed`` when it is taken by another
-        child. With no memory, or no member, nothing is written."""
-        memory = self._tree.memory_of(parent)
-        if member is None or memory is None:
-            return None
-        key = self._tree.member_key(parent, member)
-        if memory.set_if(BUFFER_METADATA, key, MISSING, handle):
-            self._tree.memory_changed(parent)
-            return None
-        if memory.get(BUFFER_METADATA, key) == handle:  # this very child, asked again
-            return None
-        logger.warning(
-            f"Runner: the member name {member!r} is already taken in this tree"
-        )
-        return Reason.PUSH_FAILED
-
-    def _unspawn(
-        self,
-        parent: str,
-        member: str | None,
-        handle: str,
-        reason: Reason,
-        reserved: bool = False,
-    ) -> Reason:
-        """Undo a spawn that did not happen: the roster entry (only if it is still this child's)
-        and the start reservation; returns *reason*."""
-        if member is not None:
-            memory = self._tree.memory_of(parent)
-            key = None if memory is None else self._tree.member_key(parent, member)
-            if memory is not None and memory.get(BUFFER_METADATA, key) == handle:
-                memory.delete(BUFFER_METADATA, key)
-                self._tree.memory_changed(parent)
-        if reserved:
-            self._release_reservation()
-        return reason
-
-    def _release_reservation(self) -> None:
-        with self._lock:
-            self._starting -= 1
-        self._close_if_idle()
+        self._results: dict[str, RunResult] = {}
 
     # ---- hosting -----------------------------------------------------------------------------
 
-    def _launch(
-        self, host: _Host, make: Callable[[], Coroutine[Any, Any, None]]
-    ) -> None:
+    def launch(self, host: Host, make: Callable[[], Coroutine[Any, Any, None]]) -> None:
         """Run ``make()`` as the host's own task (async caller) or worker thread (sync caller), in
         a FRESH Context (no turn scope of the spawner leaks into the child)."""
-        with self._lock:
-            self._check_open()
-            self._hosts[host.handle] = host
+        with self._table.lock:
+            self._table.check_open()
+            self._table.hosts[host.handle] = host
         if SYNC.get():
 
             def body() -> None:
@@ -336,20 +214,20 @@ class ChildrenMixin(EndsMixin):
             main(), context=contextvars.Context()
         )
 
-    def _host_done(self, host: _Host) -> None:
+    def _host_done(self, host: Host) -> None:
         # before the host leaves the table: a run marked for its end while its leg was returning
-        with self._lock:
-            run = self._runs.get(host.handle)
+        with self._table.lock:
+            run = self._table.runs.get(host.handle)
             idle = run is None or not run.busy
         if idle:
-            self._close_ending(host.handle)
-        with self._lock:
-            if self._hosts.get(host.handle) is host:
-                del self._hosts[host.handle]
-        self._forget_roots()
+            self._ends.close_ending(host.handle)
+        with self._table.lock:
+            if self._table.hosts.get(host.handle) is host:
+                del self._table.hosts[host.handle]
+        self._driver._forget_roots()
         host.done.set()
 
-    async def _run_child(
+    async def run_child(
         self,
         executable: GraphExecutable,
         inputs: Mapping[str, Any],
@@ -377,7 +255,7 @@ class ChildrenMixin(EndsMixin):
                 raise _Abandoned(handle)
 
         try:
-            result = await self._begin(
+            result = await self._driver._begin(
                 executable, inputs, context, parent=parent, handle=handle, on_start=on_start
             )  # fmt: skip
         except _Abandoned:
@@ -394,44 +272,48 @@ class ChildrenMixin(EndsMixin):
             self._keep_result(handle, result)
         finally:
             signal.fail(Reason.PUSH_FAILED)  # never leave the spawner waiting
-        if await aoffload(self._orphaned, parent):  # its spawner ended while it started
-            await aoffload(self._stop_run, handle)
-        if await aoffload(self._leg_over, handle):
-            self._owe(handle, parent)
-        await self._flush_owed()
+        if await aoffload(
+            self._ends.orphaned, parent
+        ):  # its spawner ended while it started
+            await aoffload(self._ends.stop_run, handle)
+        if await aoffload(self._ends.leg_over, handle):
+            self._table.owe(handle, parent)
+        await self.flush_owed()
 
-    async def _resume_child(self, handle: str, run: _Run) -> None:
+    async def _resume_child(self, handle: str, run: Run) -> None:
         """The body of the host of a child ``load`` found open and not waiting: one leg."""
         try:
-            result = await self._hold(handle, run, self._leg(handle, run, None))
+            result = await self._driver._hold(
+                handle, run, self._driver._leg(handle, run, None)
+            )
         except Exception as error:
             logger.warning(
                 f"Runner: resumed child {handle} failed ({type(error).__name__})"
             )
             return
         self._keep_result(handle, result)
-        if run.parent is not None and await aoffload(self._leg_over, handle):
-            self._owe(handle, run.parent)
-            await self._flush_owed()
+        if run.parent is not None and await aoffload(self._ends.leg_over, handle):
+            self._table.owe(handle, run.parent)
+            await self.flush_owed()
 
-    def _host_resumed(self, handle: str, run: _Run) -> None:
+    def host_resumed(self, handle: str, run: Run) -> None:
         """Host one leg of the held child *handle* (``load``)."""
         token = run.context.cancel if run.context is not None else self._context.cancel
-        host = _Host(handle, token, run.parent)
-        self._launch(host, lambda: self._resume_child(handle, run))
+        host = Host(handle, token, run.parent)
+        self.launch(host, lambda: self._resume_child(handle, run))
 
-    def _child_stop(self, handle: str, parent: str) -> Reason | bool:
+    def child_stop(self, handle: str, parent: str) -> Reason | bool:
         """Why ``load`` gives the open child *handle* no leg (worker): ``NEEDS_USER_INPUT`` for one
         whose last leg waited for a user message, ``True`` for one that was abandoned or whose
         spawner has ended, ``False`` for one that resumes by itself."""
         events = list(self._log.read(handle))
-        if was_abandoned(events) or not self._open_run(parent):
+        if was_abandoned(events) or not self._driver._open_run(parent):
             return True
         if was_dropped(self._log.read(parent), handle):
             return True  # the join of its spawner no longer waits for it
         return Reason.NEEDS_USER_INPUT if waits_for_user(events) else False
 
-    def _child_context(self, parent: str, depth: int) -> RunContext:
+    def child_context(self, parent: str, depth: int) -> RunContext:
         """The context a child indexed by ``load`` runs under: the Runner's, one level down, with a
         token linked to the Runner's own (the spawner's token died with its process)."""
         return dataclasses.replace(
@@ -445,7 +327,7 @@ class ChildrenMixin(EndsMixin):
         """Keep the result of a leg nobody waits for until ``take_result`` (bounded)."""
         if result is None:
             return
-        with self._lock:
+        with self._table.lock:
             self._results.pop(handle, None)
             self._results[handle] = result
             while len(self._results) > _MAX_RESULTS:
@@ -453,23 +335,18 @@ class ChildrenMixin(EndsMixin):
 
     def take_result(self, handle: str) -> RunResult | None:
         """The result a leg the Runner drove on its own account left for the run *handle*, once."""
-        with self._lock:
+        with self._table.lock:
             return self._results.pop(handle, None)
 
     # ---- the end of a child: call_done -------------------------------------------------------
 
-    def _owe(self, child: str, parent: str) -> None:
-        """Record (under the leaf lock) that *child* ended and its spawner is owed ``call_done``."""
-        with self._lock:
-            self._owed[child] = parent
-
-    async def _flush_owed(self, owner: str | None = None) -> RunResult | None:
+    async def flush_owed(self, owner: str | None = None) -> RunResult | None:
         """Deliver what is owed to every parent that can take it now. Not re-entrant: a delivery
         wakes a parent whose leg may end more children, and the loop here picks them up; a call
         while another is running only asks it to look again. Returns the result of the leg a
         delivery gave the run *owner* (a caller that waits for that run), the others are kept for
         ``take_result``."""
-        with self._lock:
+        with self._table.lock:
             if self._flushing:
                 self._again = True
                 return None
@@ -477,9 +354,9 @@ class ChildrenMixin(EndsMixin):
         mine: RunResult | None = None
         try:
             while True:
-                with self._lock:
+                with self._table.lock:
                     self._again = False
-                    pending = list(self._owed.items())
+                    pending = list(self._table.owed.items())
                 for child, parent in pending:
                     result = await self._deliver_done(child, parent)
                     if result is None:
@@ -488,34 +365,34 @@ class ChildrenMixin(EndsMixin):
                         mine = result
                     else:
                         self._keep_result(parent, result)
-                with self._lock:
+                with self._table.lock:
                     if not self._again:
                         self._flushing = False
                         return mine
         except BaseException:
-            with self._lock:
+            with self._table.lock:
                 self._flushing = False
             raise
 
     async def _deliver_done(self, child: str, parent: str) -> RunResult | None:
         """Give *parent* the ``call_done`` of *child* when it can take it; ``None`` when it was kept
         for later, dropped, or the parent was not woken. Never raises an ``Exception``."""
-        with self._lock:
-            run = self._runs.get(parent)
-            ready = run is not None and not run.busy and run.reason not in _NOT_FOR_RUNS
+        with self._table.lock:
+            run = self._table.runs.get(parent)
+            ready = run is not None and not run.busy and run.reason not in NOT_FOR_RUNS
             fresh = child not in self._sending
             if ready and fresh:
                 self._sending.add(child)
         if not (ready and fresh):
-            if run is None and not await aoffload(self._open_run, parent):
+            if run is None and not await aoffload(self._driver._open_run, parent):
                 self._drop(child)  # the spawner ended: nobody to tell
             return None
         try:
-            payload = await aoffload(self._done_payload, child, parent)
+            payload = await aoffload(self.done_payload, child, parent)
             if payload is None:
                 self._drop(child)  # not ended, not its parent's, or already told
                 return None
-            result = await self.anotify(
+            result = await self._driver.anotify(
                 parent,
                 NOTICE_CALL_DONE,
                 payload,
@@ -530,17 +407,17 @@ class ChildrenMixin(EndsMixin):
             )
             return None
         finally:
-            with self._lock:
+            with self._table.lock:
                 self._sending.discard(child)
         self._drop(child)
         return result
 
     def _drop(self, child: str) -> None:
-        with self._lock:
-            self._owed.pop(child, None)
-        self._forget_roots()
+        with self._table.lock:
+            self._table.owed.pop(child, None)
+        self._driver._forget_roots()
 
-    def _done_payload(self, child: str, parent: str) -> dict[str, Any] | None:
+    def done_payload(self, child: str, parent: str) -> dict[str, Any] | None:
         """The payload of ``call_done`` of *child* for *parent*, read from the logs (worker), or
         ``None`` when the child's log holds no ``run/end``, names another parent, the parent has
         ended, or the parent's log already holds a ``call_done`` for this child (told once)."""
@@ -598,16 +475,12 @@ class ChildrenMixin(EndsMixin):
 
     # ---- closing -----------------------------------------------------------------------------
 
-    def drain(self, max_seconds: float | None = None) -> bool:
-        """The sync name of ``adrain``."""
-        return run_sync(self.adrain(max_seconds))
-
     async def adrain(self, max_seconds: float | None = None) -> bool:
         """Wait until no spawned run is hosted here (see the module docstring)."""
         deadline = None if max_seconds is None else time.monotonic() + max_seconds
         while True:
-            with self._lock:
-                host = next(iter(self._hosts.values()), None)
+            with self._table.lock:
+                host = next(iter(self._table.hosts.values()), None)
             if host is None:
                 return True
             left = _DRAIN_SLICE_SECONDS
@@ -617,16 +490,16 @@ class ChildrenMixin(EndsMixin):
                     return False
             await aoffload(host.done.wait, left)
 
-    def _stop_children(self) -> list[_Host]:
+    def stop_hosts(self) -> list[Host]:
         """Set every child's token (it stops between steps and stays open in its log) and return
         the hosts."""
-        with self._lock:
-            hosts = list(self._hosts.values())
+        with self._table.lock:
+            hosts = list(self._table.hosts.values())
         for host in hosts:
             host.token.cancel()
         return hosts
 
-    def _join_threads(self, hosts: list[_Host]) -> None:
+    def _join_threads(self, hosts: list[Host]) -> None:
         for host in hosts:
             thread = host.thread
             if thread is not None and thread is not threading.current_thread():
@@ -634,12 +507,9 @@ class ChildrenMixin(EndsMixin):
                 if thread.is_alive():
                     logger.warning(f"Runner: child {host.handle} is still running")
 
-    async def aclose(self) -> None:
-        """The async twin of ``close``: tokens set, threads joined and tasks awaited (bounded)."""
-        with self._lock:
-            self._closed = True
-            self._runs = {h: run for h, run in self._runs.items() if run.busy}
-        hosts = self._stop_children()
+    async def astop(self) -> None:
+        """The child half of ``aclose``: tokens set, threads joined and tasks awaited (bounded)."""
+        hosts = self.stop_hosts()
         await aoffload(self._join_threads, hosts)
         tasks = [h.task for h in hosts if h.task is not None and not h.task.done()]
         if tasks:
@@ -650,13 +520,12 @@ class ChildrenMixin(EndsMixin):
                 task.cancel()
             if pending:
                 await asyncio.wait(pending, timeout=LANE_WAIT_SECONDS)
-        self._close_if_idle()
 
-    def _close_children(self) -> None:
+    def stop(self) -> None:
         """The child half of the sync ``close``: tokens set, threads joined (bounded), tasks of
         another thread's loop waited for; a task of THIS thread's loop cannot be awaited here
         (``aclose`` does)."""
-        hosts = self._stop_children()
+        hosts = self.stop_hosts()
         self._join_threads(hosts)
         try:
             here = asyncio.get_running_loop()

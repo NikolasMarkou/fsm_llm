@@ -28,6 +28,7 @@ from fsm_llm.core.verify.check import check_fsm
 from fsm_llm.engine.api.events import close_run
 from fsm_llm.engine.context import RunBudget, RunContext
 from fsm_llm.engine.executables import ExecutableRegistry, GraphExecutable, Runner
+from fsm_llm.engine.executables.runner_sites import Spawns
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
 from fsm_llm.runtime.usage import usage_by_role
@@ -482,7 +483,7 @@ class TestTheLosers:
                 if s["target"] == "s"
             ]
             assert dropped_of(log, first.handle) == slow
-            host = runner._hosts.get(slow[0])
+            host = runner._table.hosts.get(slow[0])
             assert host is None or host.token.cancelled
             llm.gate.set()
             wait_children(runner)
@@ -504,7 +505,7 @@ class TestTheLosers:
             while not dropped_of(log, first.handle) and time.monotonic() < deadline:
                 time.sleep(0.02)
             (loser,) = dropped_of(log, first.handle)
-            host = runner._hosts[loser]
+            host = runner._table.hosts[loser]
             while not host.token.cancelled and time.monotonic() < deadline:
                 time.sleep(0.02)  # the mark is logged first, then the token is set
             assert host.token.cancelled
@@ -540,7 +541,7 @@ class TestTheLosers:
             document = holding(targets("a", "s", join="any"))
             runner = runner_of(registry(document, leaf("a"), slow_leaf("s")), log)
             assert close_run(log, loser, target="s", status="ok", reason=None)
-            assert runner._done_payload(loser, parent) is None
+            assert runner._children.done_payload(loser, parent) is None
             runner.load()
             wait_children(runner)
             told = [
@@ -1046,7 +1047,7 @@ class TestARolePerBranch:
             (5.0, 2.0, 2.0),
             (None, 7.0, 7.0),
         ):
-            worn = Runner._worn(
+            worn = Spawns._worn(
                 RunContext(max_seconds=own), site, AmbientRole("r", max_seconds=role)
             )
             assert worn.max_seconds == expected
@@ -1061,7 +1062,7 @@ class TestARestart:
             first = runner.start("panel")
             assert first.status is Status.RUNNING
             assert llm.entered.wait(BOUND)
-            runner._stop_children()
+            runner._children.stop_hosts()
             llm.gate.set()
             wait_children(runner)
             runner.close()
@@ -1142,7 +1143,7 @@ class TestARestart:
             runner = runner_of(reg, log)
             first = runner.start("panel")
             assert conn.entered.wait(BOUND)
-            runner._stop_children()
+            runner._children.stop_hosts()
             conn.gate.set()
             wait_children(runner)
             runner.close()

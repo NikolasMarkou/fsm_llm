@@ -186,7 +186,7 @@ class TestWhatFollowsAnEnd:
             llm.gate.set()
             wait_children(runner)
             assert _end(log, scout) == ("aborted", "cancelled")
-            assert scout not in runner._runs
+            assert scout not in runner._table.runs
             assert sorted(runner.list_waiting()) == [first.handle]
             runner.close()
 

@@ -1,4 +1,4 @@
-"""``SitesMixin`` of ``Runner``: how a run is spawned, and the spawned runs that are read from a
+"""``Spawns`` of a ``Runner``: how a run is spawned, and the spawned runs that are read from a
 place in their spawner. The rest of the life of a child (its host, ``call_done``, closing) is in
 ``runner_children.py``, whose docstring states the rules of ``aspawn``.
 
@@ -11,6 +11,8 @@ and again after a restart. Nothing of the graph or the role is stored.
 
 Interface contract:
 
+- ``Spawns(driver, table, log, context, registry, ends, children, tree)``: the part of one
+  ``Runner`` behind its ``aspawn``, ``aspawn_all`` and ``drop_runs``.
 - ``_from_site(parent_handle, site, target) -> (GraphExecutable, AmbientRole | None)`` (a worker
   call): the executable of the run (*target* from the registry, or with ``None`` the inline graph
   of the branch, under the spawner executable's own tools, approver and roles) and the ambient
@@ -36,7 +38,7 @@ Interface contract:
   holds no send of user source for (matched by name and logged payload, one send per entry), and
   gives a run that woke one hosted leg. ``None`` once nothing is missing; ``push_failed`` when the
   run stayed held for ``MAX_SPAWN_START_SECONDS``.
-- ``_drop_let_go(parent)`` (a worker call): ``drop_runs`` of the hosted and idle runs of *parent*
+- ``drop_let_go(parent)`` (a worker call): ``drop_runs`` of the hosted and idle runs of *parent*
   that its log names as dropped. A join decided in a take-back (the delivery of the last
   ``call_done``) has no Runner to tell, so the Runner asks the log. Never raises.
 """
@@ -46,7 +48,7 @@ from __future__ import annotations
 import dataclasses
 import time
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from fsm_llm.aio import aoffload
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
@@ -62,6 +64,7 @@ from fsm_llm.engine.context import CancelToken, RunContext
 from fsm_llm.engine.kinds.targets import tighter
 from fsm_llm.engine.roles import AmbientRole, ambient_role
 from fsm_llm.logging import logger
+from fsm_llm.memory import BUFFER_METADATA, MISSING
 from fsm_llm.runtime import EventLog, EventType, filter_context, to_jsonable
 from fsm_llm.runtime.checkpoint import run_marks
 from fsm_llm.runtime.stores.jsonl import check_conversation_id
@@ -70,17 +73,12 @@ from .adapters import GraphExecutable
 from .protocol import ExecutableEvictedError, ExecutableNotFoundError
 from .registry import ExecutableRegistry
 from .run_outcome import RunHeldError
-from .runner_children import (
-    ChildrenMixin,
-    _Host,
-    _Started,
-    _Waiting,
-)
+from .runner_children import ChildHost, _Started, _Waiting
+from .runner_ends import RunEnds
+from .runner_table import Driver, Host, Run, RunTable
+from .runner_trees import TreePolicy
 
-if TYPE_CHECKING:
-    from .runner import _Run
-
-__all__ = ["MAX_SPAWN_START_SECONDS", "SitesMixin"]
+__all__ = ["MAX_SPAWN_START_SECONDS", "Spawns"]
 
 #: How long ``aspawn`` waits for a child's ``run/start`` (its greeting is a model call).
 MAX_SPAWN_START_SECONDS = 600.0
@@ -192,20 +190,91 @@ def _ambient_at(
     )
 
 
-class SitesMixin(ChildrenMixin):
+class Spawns:
     """The spawn of a child run, and the runs read off their spawner (see the module docstring
     and that of ``runner_children``)."""
 
-    if TYPE_CHECKING:
+    def __init__(
+        self,
+        driver: Driver,
+        table: RunTable,
+        log: EventLog,
+        context: RunContext,
+        registry: ExecutableRegistry,
+        ends: RunEnds,
+        children: ChildHost,
+        tree: TreePolicy,
+    ) -> None:
+        self._driver = driver
+        self._table = table
+        self._log = log
+        self._context = context
+        self._registry = registry
+        self._ends = ends
+        self._children = children
+        self._tree = tree
 
-        async def _taken_api(self, handle: str, run: _Run, use: Any) -> Any: ...
-        def _resume_open_child(self, handle: str, run: _Run) -> None: ...
+    def _child_state(self, handle: str, parent: str, target: str) -> bool | None:
+        """``None``: the log holds nothing of *handle* (a fresh start). ``True``: it holds the
+        ``run/start`` of this parent and target. ``False``: events but no start, or another
+        parent's or target's run (worker)."""
+        events = list(self._log.read(handle))
+        if not events:
+            return None
+        start, _ = run_marks(events)
+        if start is None:
+            logger.warning(
+                f"Runner: the log of {handle} holds no run/start: not reused"
+            )
+            return False
+        return start.get("parent") == parent and start.get("target") == target
+
+    def _reserve_member(
+        self, member: str | None, handle: str, parent: str
+    ) -> Reason | None:
+        """Write the roster entry ``{member: handle}`` into the hidden ``metadata`` buffer of the
+        tree's memory (a name is used once per tree); ``push_failed`` when it is taken by another
+        child. With no memory, or no member, nothing is written."""
+        memory = self._tree.memory_of(parent)
+        if member is None or memory is None:
+            return None
+        key = self._tree.member_key(parent, member)
+        if memory.set_if(BUFFER_METADATA, key, MISSING, handle):
+            self._tree.memory_changed(parent)
+            return None
+        if memory.get(BUFFER_METADATA, key) == handle:  # this very child, asked again
+            return None
+        logger.warning(
+            f"Runner: the member name {member!r} is already taken in this tree"
+        )
+        return Reason.PUSH_FAILED
+
+    def _unspawn(
+        self,
+        parent: str,
+        member: str | None,
+        handle: str,
+        reason: Reason,
+        reserved: bool = False,
+    ) -> Reason:
+        """Undo a spawn that did not happen: the roster entry (only if it is still this child's)
+        and the start reservation; returns *reason*."""
+        if member is not None:
+            memory = self._tree.memory_of(parent)
+            key = None if memory is None else self._tree.member_key(parent, member)
+            if memory is not None and memory.get(BUFFER_METADATA, key) == handle:
+                memory.delete(BUFFER_METADATA, key)
+                self._tree.memory_changed(parent)
+        if reserved:
+            self._table.unreserve()
+            self._driver._close_if_idle()
+        return reason
 
     # DECISION plan-2026-12-16T004830-b437dce8/D-001
     # The Runner, a HOST object, owns the child's task or worker thread; the engine owns none, and
-    # no lock is held across a child's start, a log write or a model call (`_lock` is a leaf: the
-    # table and the counters only). Do NOT start the child as a pushed frame, do NOT hold `_lock`
-    # across `aspawn`'s awaits, do NOT start the child in the caller's Context (a turn scope of the
+    # no lock is held across a child's start, a log write or a model call (the lock of the
+    # `RunTable` is a leaf: the table and the counters only). Do NOT start the child as a pushed
+    # frame, do NOT hold that lock across `aspawn`'s awaits, do NOT start the child in the caller's Context (a turn scope of the
     # PARENT would write the child's calls into the parent's log: start it in a fresh Context), do
     # NOT charge the ledger before the cheap refusals or give a charge back, do NOT deliver
     # `call_done` to a parent that waits for its approver or user (D-016) or hold the flush across
@@ -254,13 +323,13 @@ class SitesMixin(ChildrenMixin):
     ) -> _Waiting | Reason | None:
         """Check and LAUNCH one child without waiting for it: a refusal, ``None`` for a child that
         is already in, or the ``_Waiting`` that ``_await_child`` resolves."""
-        with self._lock:
-            self._check_open()
+        with self._table.lock:
+            self._table.check_open()
         try:
             check_conversation_id(handle)
         except Exception:
             return Reason.PUSH_FAILED
-        if not await aoffload(self._open_run, parent_handle):
+        if not await aoffload(self._driver._open_run, parent_handle):
             logger.warning(
                 f"Runner: run {parent_handle} spawns {executable_id or 'a graph'!r} but is not an "
                 "open run of this Runner's log: nothing starts"
@@ -300,12 +369,10 @@ class SitesMixin(ChildrenMixin):
             return taken
         reserved = False
         try:
-            with self._lock:
-                self._check_open()
-                full = len(self._runs) + self._starting >= self._max_live
-                self._starting += 0 if full else 1  # the reservation, in the same hold
-                reserved = not full
-            if full:  # outside the hold: giving the name back reads the tree's roots
+            reserved = self._table.reserve()
+            if (
+                not reserved
+            ):  # no lock is held: giving the name back reads the tree's roots
                 logger.warning(f"Runner: at max_live, {executable.id!r} is not spawned")
                 return self._unspawn(parent_handle, member, handle, Reason.PUSH_FAILED)
             budget = self._context.budget
@@ -326,11 +393,11 @@ class SitesMixin(ChildrenMixin):
             if site is not None:
                 child_context = self._worn(child_context, site, ambient)
             signal = _Started()
-            host = _Host(handle, token, parent_handle)
+            host = Host(handle, token, parent_handle)
             inbox_copy = list(inbox)
-            self._launch(
+            self._children.launch(
                 host,
-                lambda: self._run_child(
+                lambda: self._children.run_child(
                     executable,
                     inputs,
                     child_context,
@@ -384,8 +451,6 @@ class SitesMixin(ChildrenMixin):
     ) -> Reason | None:
         """Send the started child *handle* what its log lacks of *inbox* (see the module
         docstring). One caller holds a run at a time, so a child whose leg runs is waited for."""
-        from .runner import _Run  # here: `runner` imports this module
-
         deadline = time.monotonic() + MAX_SPAWN_START_SECONDS
         woke = False
 
@@ -404,12 +469,12 @@ class SitesMixin(ChildrenMixin):
                 )
 
         while inbox and await aoffload(self._missing_inbox, handle, inbox):
-            with self._lock:
-                self._check_open()
-                if handle in self._ending:
+            with self._table.lock:
+                self._table.check_open()
+                if handle in self._table.ending:
                     return Reason.CANCELLED
-                run = self._runs.get(handle)
-                free = handle not in self._hosts and (run is None or not run.busy)
+                run = self._table.runs.get(handle)
+                free = handle not in self._table.hosts and (run is None or not run.busy)
                 if free and run is not None:
                     run.busy = True
             if not free:
@@ -420,27 +485,27 @@ class SitesMixin(ChildrenMixin):
                     return Reason.PUSH_FAILED
                 await aoffload(time.sleep, _HELD_POLL_SECONDS)
                 continue
-            taking = run or _Run(
+            taking = run or Run(
                 executable.id,
                 parent=parent_handle,
-                context=self._child_context(parent_handle, 1),
+                context=self._children.child_context(parent_handle, 1),
                 executable=executable,
             )
             try:
-                outcome = await self._taken_api(handle, taking, give)
+                outcome = await self._driver._taken_api(handle, taking, give)
             except RunHeldError:  # another process: look again
                 await aoffload(time.sleep, _HELD_POLL_SECONDS)
                 continue
             finally:
                 if run is not None:
-                    with self._lock:
+                    with self._table.lock:
                         run.busy = False
-                    await aoffload(self._close_ending, handle)
+                    await aoffload(self._ends.close_ending, handle)
             if isinstance(outcome, RunResult):
                 return Reason.RUN_LOST
             if woke and run is not None:
                 run.reason, run.wait, run.deadline = None, None, None
-                self._resume_open_child(handle, run)
+                self._driver._resume_open_child(handle, run)
             break
         return None
 
@@ -485,7 +550,7 @@ class SitesMixin(ChildrenMixin):
         object.__setattr__(worn, "ambient", ambient)
         return worn
 
-    async def _reload_site(self, handle: str, run: _Run, site: Site) -> None:
+    async def reload_site(self, handle: str, run: Run, site: Site) -> None:
         """Give the run *handle* a restart indexed its worn context and, for an inline graph, its
         executable, both read from its spawner (``aload``)."""
         parent = run.parent
@@ -527,28 +592,28 @@ class SitesMixin(ChildrenMixin):
 
     def drop_runs(self, handles: Sequence[str]) -> None:
         """Let go of runs a decided join no longer waits for (see the module docstring)."""
-        with self._lock:
+        with self._table.lock:
             tokens = []
             for handle in handles:
-                self._owed.pop(handle, None)
-                host = self._hosts.get(handle)
+                self._table.owed.pop(handle, None)
+                host = self._table.hosts.get(handle)
                 if host is not None:
                     tokens.append(host.token)
-                run = self._runs.get(handle)
+                run = self._table.runs.get(handle)
                 if run is not None and not run.busy:
-                    del self._runs[handle]
+                    del self._table.runs[handle]
         for token in tokens:
             token.cancel()
         logger.debug(f"Runner: {len(handles)} runs dropped by their spawner's join")
 
-    def _drop_let_go(self, parent: str) -> None:
+    def drop_let_go(self, parent: str) -> None:
         """Drop the runs of *parent* that its log says its join let go (see the module
         docstring)."""
-        with self._lock:
-            runs = [h for h, host in self._hosts.items() if host.parent == parent]
+        with self._table.lock:
+            runs = [h for h, host in self._table.hosts.items() if host.parent == parent]
             runs += [
                 h
-                for h, run in self._runs.items()
+                for h, run in self._table.runs.items()
                 if run.parent == parent and not run.busy
             ]
         if not runs:

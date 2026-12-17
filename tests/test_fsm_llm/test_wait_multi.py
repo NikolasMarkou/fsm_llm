@@ -427,7 +427,7 @@ class TestTheRuleOfMatching:
         self, tmp_path: Any
     ) -> None:
         """``list_waiting`` names the list, and a ``publish`` of one listed name is taken by the
-        wait (it stays waiting for the others). Kills: ``Runner._waits_for`` reading ``notice``
+        wait (it stays waiting for the others). Kills: ``runner_table.waits_for`` reading ``notice``
         only (a broadcast would skip the run)."""
         from fsm_llm.core.codes import Status
         from fsm_llm.engine.context import RunContext

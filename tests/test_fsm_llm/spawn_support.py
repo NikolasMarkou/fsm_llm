@@ -266,8 +266,8 @@ def wait_children(runner: Runner) -> None:
     """Block until the hosted children of *runner* are all done, the ones they spawn included
     (a bound, never for ever)."""
     deadline = time.monotonic() + BOUND
-    while runner._hosts:
-        for host in list(runner._hosts.values()):
+    while runner._table.hosts:
+        for host in list(runner._table.hosts.values()):
             assert host.done.wait(max(0.01, deadline - time.monotonic())), (
                 f"child {host.handle} did not finish"
             )

@@ -89,7 +89,7 @@ def _members(log: EventLog, root: str) -> dict[str, str]:
 
 def _quiet(runner: Runner) -> None:
     """Block until no hosted member of *runner* is running a leg."""
-    _until(lambda: not runner._hosts, "the members to stop")
+    _until(lambda: not runner._table.hosts, "the members to stop")
 
 
 def _finish(runner: Runner, log: EventLog, root: str) -> None:

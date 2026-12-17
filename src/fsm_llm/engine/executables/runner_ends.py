@@ -1,4 +1,4 @@
-"""``EndsMixin`` of ``Runner``: the end of the runs below a run that ended or was cancelled (plan
+"""``RunEnds`` of a ``Runner``: the end of the runs below a run that ended or was cancelled (plan
 b437dce8 step 20).
 
 A spawned run never outlives its spawner: once the spawner's log holds a ``run/end``, or the run is
@@ -6,32 +6,31 @@ cancelled by name (``team_cancel``), its ``run/end`` is ``aborted/cancelled``, a
 every run below it. A run that only STOPS (its token is set, the Runner closes, a budget is spent)
 is not ended: it stays open and a later ``load`` resumes it.
 
-Interface contract (module private to ``engine.executables``; the host is ``Runner``, ``_lock`` is
-its leaf lock and ``_ending`` is read and written under it; every method reads or writes the log,
-so an async caller offloads it):
+Interface contract (module private to ``engine.executables``; ``RunEnds(table, log)`` is a part of
+one ``Runner`` and works on its ``RunTable``; every method reads or writes the log, so an async
+caller offloads it):
 
-- ``_stop_run(handle) -> bool``: have the open run *handle* end ``aborted/cancelled``: now when no
+- ``stop_run(handle) -> bool``: have the open run *handle* end ``aborted/cancelled``: now when no
   leg of it is running (True: its ``run/end`` is in the log), else by the holder of that leg when
   it lets go (False; a spawned run's token is set, so the leg stops between its steps). Its
-  children follow. From the call on no new leg of the run starts (``_ending``).
-- ``_stop_children_of(parent)``: ``_stop_run`` of every indexed or hosted run *parent* spawned.
+  children follow. From the call on no new leg of the run starts (``RunTable.ending``).
+- ``stop_children_of(parent)``: ``stop_run`` of every indexed or hosted run *parent* spawned.
   Never raises an ``Exception``.
-- ``_close_ending(handle) -> bool``: write the ``run/end`` of a run ``_stop_run`` marked, once
+- ``close_ending(handle) -> bool``: write the ``run/end`` of a run ``stop_run`` marked, once
   nothing holds it; True when the run has ended. A run it closed leaves the index and its spawner
   is owed ``call_done``. A log another caller holds leaves the mark for the next try.
-- ``_leg_over(handle) -> bool``: what the holder of a run calls when its work is done:
-  ``_close_ending``, and whether the log holds the run's ``run/end`` (then its children are
+- ``leg_over(handle) -> bool``: what the holder of a run calls when its work is done:
+  ``close_ending``, and whether the log holds the run's ``run/end`` (then its children are
   stopped).
-- ``_orphaned(parent) -> bool``: whether *parent* or a run above it has a ``run/end``. False for a
+- ``orphaned(parent) -> bool``: whether *parent* or a run above it has a ``run/end``. False for a
   log that cannot be read.
 """
 
 from __future__ import annotations
 
 import contextvars
-import threading
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.engine.api.events import close_run
@@ -39,13 +38,10 @@ from fsm_llm.logging import logger
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
 
+from .runner_table import RunTable
 from .runner_trees import _spawner_of
 
-if TYPE_CHECKING:
-    from .runner import _Run
-    from .runner_children import _Host
-
-__all__ = ["EndsMixin"]
+__all__ = ["RunEnds"]
 
 
 def _apart(work: Callable[[], Any]) -> Any:
@@ -58,23 +54,14 @@ def _apart(work: Callable[[], Any]) -> Any:
     return contextvars.Context().run(body)
 
 
-class EndsMixin:
+class RunEnds:
     """The end of the runs below an ended or cancelled run (see the module docstring)."""
 
-    _lock: threading.Lock
-    _runs: dict[str, _Run]
-    _hosts: dict[str, _Host]
-    _log: EventLog
-    _ending: set[str]  # runs that end `aborted/cancelled` as soon as nothing holds them
+    def __init__(self, table: RunTable, log: EventLog) -> None:
+        self._table = table
+        self._log = log
 
-    if TYPE_CHECKING:
-
-        def _owe(self, child: str, parent: str) -> None: ...
-
-    def _init_ends(self) -> None:
-        self._ending = set()
-
-    def _orphaned(self, parent: str) -> bool:
+    def orphaned(self, parent: str) -> bool:
         above: str | None = parent
         seen: set[str] = set()
         while above is not None and above not in seen:
@@ -97,14 +84,14 @@ class EndsMixin:
     # A spawned run never outlives its spawner's `run/end`, and the end is WRITTEN. Do NOT only set
     # the child's token (a child that waits is hosted by nobody: it kept its `max_live` slot and
     # `expire`, `notify` and the team tools drove it, model calls included), do NOT close a run a
-    # leg still holds (its holder closes it in `_leg_over`: a `run/end` under a running leg would
+    # leg still holds (its holder closes it in `leg_over`: a `run/end` under a running leg would
     # be followed by that leg's events), and do NOT mark a run for its end on a cancel token or a
     # close of the Runner (those stops stay resumable). See decisions.md D-001.
-    def _stop_run(self, handle: str) -> bool:
-        with self._lock:
-            self._ending.add(handle)
-            host = self._hosts.get(handle)
-            run = self._runs.get(handle)
+    def stop_run(self, handle: str) -> bool:
+        with self._table.lock:
+            self._table.ending.add(handle)
+            host = self._table.hosts.get(handle)
+            run = self._table.runs.get(handle)
             tokens = [] if host is None else [host.token]
             # a spawned run's own token; a root's context carries the Runner's, never set here
             if run is not None and run.parent is not None and run.context is not None:
@@ -113,25 +100,29 @@ class EndsMixin:
         for token in tokens:
             token.cancel()
         if busy:
-            self._stop_children_of(handle)
+            self.stop_children_of(handle)
             return False
-        return self._close_ending(handle)
+        return self.close_ending(handle)
 
-    def _stop_children_of(self, parent: str) -> None:
-        with self._lock:
-            children = [h for h, host in self._hosts.items() if host.parent == parent]
-            children += [h for h, run in self._runs.items() if run.parent == parent]
+    def stop_children_of(self, parent: str) -> None:
+        with self._table.lock:
+            children = [
+                h for h, host in self._table.hosts.items() if host.parent == parent
+            ]
+            children += [
+                h for h, run in self._table.runs.items() if run.parent == parent
+            ]
         for child in dict.fromkeys(children):
             try:
-                self._stop_run(child)
+                self.stop_run(child)
             except Exception as error:
                 logger.warning(
                     f"Runner: the child run {child} is not stopped ({type(error).__name__})"
                 )
 
-    def _close_ending(self, handle: str) -> bool:
-        with self._lock:
-            if handle not in self._ending:
+    def close_ending(self, handle: str) -> bool:
+        with self._table.lock:
+            if handle not in self._table.ending:
                 return False
         try:
             start, end = run_marks(self._log.read(handle))
@@ -141,9 +132,9 @@ class EndsMixin:
             )
             return False
         if start is None:  # not started yet: its host closes it, or it never starts
-            with self._lock:
-                if handle not in self._hosts:
-                    self._ending.discard(handle)
+            with self._table.lock:
+                if handle not in self._table.hosts:
+                    self._table.ending.discard(handle)
             return False
         if end is None:
             fields = {
@@ -160,19 +151,19 @@ class EndsMixin:
                     f"Runner: the cancelled run {handle} is not closed ({type(error).__name__})"
                 )
                 return False
-        with self._lock:
-            self._ending.discard(handle)
-            run = self._runs.get(handle)
+        with self._table.lock:
+            self._table.ending.discard(handle)
+            run = self._table.runs.get(handle)
             if run is not None and not run.busy:
-                del self._runs[handle]
+                del self._table.runs[handle]
         parent = _spawner_of(start)
         if parent is not None:
-            self._owe(handle, parent)
-        self._stop_children_of(handle)
+            self._table.owe(handle, parent)
+        self.stop_children_of(handle)
         return True
 
-    def _leg_over(self, handle: str) -> bool:
-        if self._close_ending(handle):
+    def leg_over(self, handle: str) -> bool:
+        if self.close_ending(handle):
             return True
         try:
             ended = run_marks(self._log.read(handle))[1] is not None
@@ -182,7 +173,7 @@ class EndsMixin:
             )
             return False
         if ended:
-            with self._lock:
-                self._ending.discard(handle)
-            self._stop_children_of(handle)
+            with self._table.lock:
+                self._table.ending.discard(handle)
+            self.stop_children_of(handle)
         return ended

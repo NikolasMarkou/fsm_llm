@@ -184,7 +184,7 @@ class TestTheTeamView:
             root = runner.start("crew").handle
             assert root is not None
             spawn.wait_children(runner)
-            scout = runner._roster(root)["scout"]
+            scout = runner._board.roster(root)["scout"]
             use = team_rows.use
             use(runner, root, "team_remember", entry="plan", value="hunter2")
             use(runner, scout, "team_remember", entry="owner", value="hunter2")
