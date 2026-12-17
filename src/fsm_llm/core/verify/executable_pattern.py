@@ -44,6 +44,7 @@ from fsm_llm.core.definitions.expand import (
     option_reads,
 )
 from fsm_llm.text import capped_line
+from fsm_llm.text import shown as _shown
 
 __all__ = [
     "TEXT_KEYS",
@@ -69,12 +70,6 @@ TEXT_KEYS = (
     "extraction_instructions",
     "response_instructions",
 )
-
-_NAME_CHARS = 60
-
-
-def _shown(value: object) -> str:
-    return repr(capped_line(value, _NAME_CHARS))
 
 
 @dataclass(frozen=True)

@@ -59,7 +59,7 @@ from pydantic import (
 )
 
 from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
-from fsm_llm.text import capped_line
+from fsm_llm.text import shown as _shown
 
 from .errors import FSMError
 from .limits import EXECUTABLE_MAX_ITEMS, EXECUTABLE_NAME_MAX_LENGTH
@@ -90,7 +90,6 @@ MAX_JSON_DEPTH = 24  # levels of one ``json`` entry (D-021)
 MAX_JSON_NODES = 20_000  # values of one ``json`` entry, containers included
 MAX_VARIANT_OPS = 64
 MAX_VARIANT_CHARS = 200_000
-_SHOWN_CHARS = 60
 
 _NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
 _Name = Annotated[str, Field(min_length=1, max_length=EXECUTABLE_NAME_MAX_LENGTH)]
@@ -117,10 +116,6 @@ class PatternBodyError(FSMError, ValueError):
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-def _shown(text: object) -> str:
-    return repr(capped_line(text, _SHOWN_CHARS))
 
 
 # ---- the options subset ---------------------------------------------------------------------

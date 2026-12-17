@@ -61,7 +61,7 @@ from fsm_llm.meta.builders.executables import (
     default_registry,
     workflow_targets,
 )
-from fsm_llm.text import safe_text
+from fsm_llm.text import capped_lines, safe_text
 
 __all__ = [
     "KINDS",
@@ -181,19 +181,15 @@ class DraftCheck:
         (``code (where): message``), cut at ``cap`` characters with an ``and K more`` line."""
         status = "valid" if self.is_valid else "not valid"
         found = [*self.errors, *self.warnings]
-        lines = [
+        head = (
             f"The {self.kind} is {status}: {len(self.errors)} error(s), "
             f"{len(self.warnings)} warning(s)."
+        )
+        rows = [
+            f"- {f.severity} {f.code}{f' ({f.where})' if f.where else ''}: {f.line()}"
+            for f in found
         ]
-        used = len(lines[0]) + 1
-        for i, f in enumerate(found):
-            where = f" ({f.where})" if f.where else ""
-            line = f"- {f.severity} {f.code}{where}: {f.line()}"
-            if used + len(line) + 1 > cap - _RESERVE:
-                lines.append(f"and {len(found) - i} more")
-                break
-            lines.append(line)
-            used += len(line) + 1
+        lines = [head, *capped_lines(rows, cap, _RESERVE, used=len(head) + 1)]
         return "\n".join(lines)[:cap]
 
     def as_dict(self) -> dict[str, Any]:

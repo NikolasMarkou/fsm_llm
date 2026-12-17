@@ -27,7 +27,7 @@ import copy
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from fsm_llm.text import capped_line
+from fsm_llm.text import shown as _shown
 
 from .executable import ExecutableEnvelope
 from .executable_pattern import PatternBodyError
@@ -53,10 +53,6 @@ BaseLookup = Callable[[str], ExecutableEnvelope | None]
 
 class PresetError(PatternBodyError):
     """A preset could not be resolved (the message names ids, never a value)."""
-
-
-def _shown(name: object) -> str:
-    return repr(capped_line(name, 60))
 
 
 def _merged(*lists: Iterable[Any]) -> list[Any]:

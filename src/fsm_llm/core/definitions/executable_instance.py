@@ -46,8 +46,6 @@ value):
 from __future__ import annotations
 
 import copy
-import hashlib
-import json
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
@@ -74,7 +72,7 @@ from .executable_pattern import (
     resolve_options,
 )
 from .expand import ExpansionError, expand_with_options
-from .fsm import FSMDefinition, definition_digest
+from .fsm import FSMDefinition, definition_digest, sorted_json_digest
 from .limits import nests_deeper_than
 
 __all__ = [
@@ -110,13 +108,9 @@ class TemplateExpansionError(InstantiationError):
 
 
 def canonical_digest(payload: Mapping[str, Any]) -> str:
-    """The 64-hex sha256 of ``json.dumps(payload, sort_keys=True)``: the one non-FSM recipe.
-
-    It is the recipe of ``definition_canonical``, which cannot import this lazy module and
-    must not change a byte (it makes every conversation's ``fsm_id``); the test
-    ``test_the_canonical_digest_of_an_fsm_dump_is_the_fsm_recipe`` holds the two equal.
-    """
-    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    """The 64-hex digest of *payload* by ``fsm.sorted_json_digest``, the recipe that also makes
+    every conversation's ``fsm_id``."""
+    return sorted_json_digest(payload)[0]
 
 
 def _instance_digest(instance: FSMDefinition | Mapping[str, Any]) -> str:

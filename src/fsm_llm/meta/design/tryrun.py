@@ -52,6 +52,7 @@ from fsm_llm.core.definitions import MissingExecutorError
 from fsm_llm.engine.api.conversation import API
 from fsm_llm.llm import LiteLLMInterface, LLMInterface, resolve_model
 from fsm_llm.simulation import play
+from fsm_llm.text import capped_lines
 
 from .checks import KINDS, plain
 
@@ -301,16 +302,9 @@ class RunReport:
                 body.append(f"Output {k}: {v}")
             if self.answer:
                 body.append(f"Answer: {self.answer}")
-        lines = list(head)
-        used = sum(len(x) + 1 for x in lines)
-        room = cap - 40 - sum(len(x) + 1 for x in tail)
-        for i, line in enumerate(body):
-            if used + len(line) + 1 > room:
-                lines.append(f"and {len(body) - i} more")
-                break
-            lines.append(line)
-            used += len(line) + 1
-        lines.extend(tail)
+        used = sum(len(x) + 1 for x in head)
+        reserve = 40 + sum(len(x) + 1 for x in tail)
+        lines = [*head, *capped_lines(body, cap, reserve, used=used), *tail]
         return "\n".join(lines)[:cap]
 
     def digest(self, cap: int = 600) -> str:

@@ -1,8 +1,8 @@
 """
 Untrusted-text hygiene shared by every output path (a kernel module).
 
-Interface contract (every name is also re-exported by ``fsm_llm.okf``, where the
-helpers began):
+Interface contract (every name of ``__all__`` is also re-exported by ``fsm_llm.okf``,
+where the helpers began):
     - ``strip_unsafe_text(text, *, multiline=False)`` -> ``str``: ANSI escapes and
       control (Cc), format (Cf) and surrogate (Cs) characters removed, except
       ZWNJ, ZWJ and soft hyphen between two visible characters; a line break or
@@ -19,6 +19,12 @@ helpers began):
       callback that passes at most *cap* warnings to *emit*, then one info.
     - ``text_page(text, offset, size)`` -> ``(page, next offset or None, length)``.
     - ``iso_utc(value)`` -> ISO 8601 text with an explicit UTC offset.
+Two more are imported by name and are not part of ``__all__``:
+    - ``shown(value, cap=60)`` -> ``str``: ``repr`` of ``capped_line(value, cap)``, how a
+      name from an untrusted document appears inside a message.
+    - ``capped_lines(lines, cap, reserve, used=0)`` -> ``list[str]``: the leading *lines*
+      that fit in ``cap - reserve`` characters, then one ``and K more`` line when one
+      did not.
 Standard library and ``fsm_llm.constants`` only (``frontmatter`` for a type name
 under ``TYPE_CHECKING``); no OKF or Agent Skills model, no logging, never raises
 on text content. Not imported by ``fsm_llm/__init__.py``.
@@ -29,7 +35,7 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
-from collections.abc import Callable, Container, Iterable
+from collections.abc import Callable, Container, Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -109,6 +115,31 @@ def strip_unsafe_text(text: str, *, multiline: bool = False) -> str:
 def capped_line(value: object, cap: int = OKF_SUMMARY_FIELD_CHARS) -> str:
     """Control-stripped, trimmed, capped one-line text; ``""`` for a non-string."""
     return strip_unsafe_text(value).strip()[:cap] if isinstance(value, str) else ""
+
+
+def shown(value: object, cap: int = 60) -> str:
+    """A name from an untrusted document as it may appear in a message: capped,
+    control-stripped, quoted."""
+    return repr(capped_line(value, cap))
+
+
+def capped_lines(
+    lines: Sequence[str | None], cap: int, reserve: int, used: int = 0
+) -> list[str]:
+    """The leading *lines* of a text that is cut at *cap* characters, *reserve* of them kept
+    free for the ``and K more`` line that replaces the first line that does not fit and all
+    after it. A line costs its length plus one for the newline, and *used* characters are
+    spent already. A ``None`` entry is left out and costs nothing, but counts in ``K``."""
+    kept: list[str] = []
+    for index, line in enumerate(lines):
+        if line is None:
+            continue
+        if used + len(line) + 1 > cap - reserve:
+            kept.append(f"and {len(lines) - index} more")
+            break
+        kept.append(line)
+        used += len(line) + 1
+    return kept
 
 
 # DECISION plan-2026-11-25T074601-c720601d/D-007

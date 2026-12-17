@@ -97,8 +97,9 @@ from fsm_llm.core.definitions.executable_instance import (
 from fsm_llm.core.definitions.executable_pattern import PatternBodyError
 from fsm_llm.core.definitions.executable_preset import BaseLookup, resolve_extends
 from fsm_llm.text import capped_line
+from fsm_llm.text import shown as _shown
 
-from .executable_model import _declared_entries, _model_problems, _shown
+from .executable_model import _declared_entries, _model_problems
 from .executable_pattern import (
     build_instances,
     hitl_problems,

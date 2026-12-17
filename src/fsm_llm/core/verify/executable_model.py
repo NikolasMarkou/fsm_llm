@@ -6,9 +6,8 @@ off the allow-list, and the settings of a body it may not carry (persona, roles,
 settings, regex patterns, synthesize, parallel and wait states, ``origin``, reserved,
 internal, secret-looking or handler-only ``set``, ``clear`` and ``call.returns`` keys, and a
 ``call`` that evaluates a graph).
-``_declared_entries`` reads the tool names or call targets the RAW states declare, and
-``_shown`` renders one model-authored name for a message (capped, control-stripped,
-quoted). Every function is pure: it reads the dicts it is given, calls no model and
+``_declared_entries`` reads the tool names or call targets the RAW states declare. A
+model-authored name reaches a message through ``fsm_llm.text.shown``. Every function is pure: it reads the dicts it is given, calls no model and
 executes nothing from the document.
 
 The policy gate of a graph that is a VALUE (``call.eval``) is ``eval_gate.py``, built on the
@@ -40,7 +39,7 @@ from fsm_llm.core.definitions.transition import (
     logic_model_reads,
 )
 from fsm_llm.core.state_kinds import KINDS, raw_kinds
-from fsm_llm.text import capped_line
+from fsm_llm.text import shown as _shown
 
 from .key_positions import (
     Position,
@@ -52,13 +51,6 @@ from .key_positions import (
 
 if TYPE_CHECKING:
     from fsm_llm.core.definitions.executable import ExecutableEnvelope
-
-_NAME_CHARS = 60  # one model-authored name inside a message
-
-
-def _shown(value: object) -> str:
-    """A model-authored name as it may appear in a message: capped, control-stripped, quoted."""
-    return repr(capped_line(value, _NAME_CHARS))
 
 
 def declared_names(

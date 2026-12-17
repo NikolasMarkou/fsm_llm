@@ -57,7 +57,6 @@ raises ``too_deep`` and never ``RecursionError``.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import re
@@ -74,6 +73,7 @@ from fsm_llm.constants import (
 from fsm_llm.core.expressions import evaluate_logic
 
 from .errors import FSMError
+from .fsm import sorted_json_digest
 from .limits import STATE_ORIGIN_MAX_LENGTH
 from .transition import _logic_read_names, check_logic_operators
 
@@ -523,7 +523,7 @@ def expand_document(doc: Any, options: Mapping[str, Any] | None = None) -> Any:
 def template_identity(doc: Any, options: Mapping[str, Any] | None = None) -> str:
     """The 64-hex digest of the template document plus its effective options.
 
-    The recipe of ``definition_digest``: sha256 of ``json.dumps(payload, sort_keys=True)``.
+    By the recipe of ``definition_digest`` (``fsm.sorted_json_digest``).
     """
     if not is_template(doc):
         raise ExpansionError("not a template: no template header", code="bad_header")
@@ -533,4 +533,4 @@ def template_identity(doc: Any, options: Mapping[str, Any] | None = None) -> str
         "template": _copy_json(doc, budget, "the template"),
         "options": _copy_json(effective, budget, "the options"),
     }
-    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    return sorted_json_digest(payload)[0]

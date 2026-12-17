@@ -24,7 +24,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.core.loaders import expand_if_template
 from fsm_llm.core.state_kinds import kind_of
-from fsm_llm.text import safe_text
+from fsm_llm.text import capped_lines, safe_text
 
 from .flow import _guaranteed, _proven, analyze_data_flow, analyze_liveness
 from .result import _Finding
@@ -223,11 +223,9 @@ class CheckReport:
         name cannot spell a fence or tag. The message and the fix are each kept to
         ``_REPAIR_PART_CHARS``, so a long state name in the message can never cut the fix away.
         Never raises."""
-        shown = self._repairable()
-        lines: list[str] = []
-        used = 0
+        lines: list[str | None] = []
         seen: set[str] = set()
-        for i, f in enumerate(shown):
+        for f in self._repairable():
             fixed = (
                 f"{safe_text(f.message, _REPAIR_PART_CHARS)} "
                 f"({safe_text(f.fix, _REPAIR_PART_CHARS)})"
@@ -235,15 +233,9 @@ class CheckReport:
                 else safe_text(with_fix(f.message))
             )
             line = f"{safe_text(f.code)} [{safe_text(f.state)}]: {fixed}"
-            if line in seen:
-                continue  # the same finding, said twice
+            lines.append(None if line in seen else line)  # a finding said twice
             seen.add(line)
-            if used + len(line) + 1 > cap - 30:  # room for the "and K more" line
-                lines.append(f"and {len(shown) - i} more")
-                break
-            lines.append(line)
-            used += len(line) + 1
-        return "\n".join(lines)[:cap]
+        return "\n".join(capped_lines(lines, cap, 30))[:cap]
 
 
 def _gated(edge: Transition) -> bool:

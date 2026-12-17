@@ -29,7 +29,7 @@ from fsm_llm.core.definitions import FSMDefinition, logic_has_extra_negation_ope
 from fsm_llm.core.verify import FSMValidator
 from fsm_llm.core.verify.flow import analyze_data_flow, analyze_liveness
 from fsm_llm.okf import capped_line
-from fsm_llm.text import safe_text
+from fsm_llm.text import capped_lines, safe_text
 
 from .constants import GATE_SIMULATION
 from .dryrun import analyze_dryrun
@@ -114,20 +114,15 @@ class GateReport:
         ]
 
         lines: list[str] = []
-        used = 0
         noted: set[tuple[str, str]] = set()
-        for i, f in enumerate(shown):
+        for f in shown:
             line = f"{f.gate} {safe_text(f.code)} [{safe_text(f.state)}]: {_message(f)}"
             key = (f.gate, f.code)
             if key in _NOTES and key not in noted:
                 line = f"{line} {_NOTES[key]}"
                 noted.add(key)
-            if used + len(line) + 1 > cap - 30:  # room for the "and K more" line
-                lines.append(f"and {len(shown) - i} more")
-                break
             lines.append(line)
-            used += len(line) + 1
-        return "\n".join(lines)[:cap]
+        return "\n".join(capped_lines(lines, cap, 30))[:cap]
 
 
 # DECISION plan-2026-11-10T194139-2cefeb61/D-099

@@ -346,6 +346,14 @@ class FSMDefinition(BaseModel):
                 raise ValueError(f"State '{state.id}': {problem}")
 
 
+def sorted_json_digest(value: Any) -> tuple[str, str]:
+    """``(digest, text)``: ``json.dumps`` of *value* with sorted keys and the 64-hex sha256 of
+    that text. The one recipe of an FSM's identity, an executable document's and a template's.
+    Raises what ``json.dumps`` raises."""
+    text = json.dumps(value, sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest(), text
+
+
 def definition_canonical(definition: FSMDefinition) -> tuple[str, str]:
     """``(digest, canonical text)`` of *definition*: the one identity recipe.
 
@@ -362,8 +370,7 @@ def definition_canonical(definition: FSMDefinition) -> tuple[str, str]:
     # explicit default and an omitted field then hash differently) or
     # `exclude_none` (an explicit None merges into a non-None default).
     # See D-030.
-    text = json.dumps(definition.model_dump(exclude_defaults=True), sort_keys=True)
-    return hashlib.sha256(text.encode()).hexdigest(), text
+    return sorted_json_digest(definition.model_dump(exclude_defaults=True))
 
 
 def definition_digest(definition: FSMDefinition) -> str:
