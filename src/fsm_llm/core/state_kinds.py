@@ -62,9 +62,10 @@ Interface contract:
     each declared on every path to the state (``undeclared-input``); a read is not a write.
     Empty for ``synthesize`` too: G3 does not judge its ``inputs`` (the executor checks them
     at run time).
-  - ``sample_results(state)``: ``((label, result), ...)`` the loader runs the state's edges
-    on, ``None`` for "no result yet", shaped as the kind writes its result key. Empty for a
-    kind with none.
+  - ``edge_rule(state)``: the ``kind_call.EdgeRule`` the loader judges the state's edges by,
+    ``None`` for a kind whose edges it does not judge. ``sample_results(state)`` is its samples:
+    ``((label, result), ...)`` the edges are run on, ``None`` for "no result yet", shaped as
+    the kind writes its result key; empty for a kind with no rule.
   - ``check_definition(definition, state, evaluator, logic_keys)``: the cross-state rule: a
     message or ``None``. The loader hands in the two services this leaf may not import, the
     real ``TransitionEvaluator`` and ``definitions.logic_referenced_keys``. The edge check
@@ -140,27 +141,28 @@ from enum import Enum
 from typing import Any, TypeVar
 
 from fsm_llm.core.kind_call import (
-    CALL_SAMPLES,
-    PARALLEL_SAMPLES,
-    call_check_definition,
+    EdgeRule,
+    call_edge_rule,
     call_lint_raw,
     call_raw_declared_targets,
     call_raw_result_key,
     call_read_keys,
+    check_result_edges,
     parallel_check_definition,
+    parallel_edge_rule,
     parallel_raw_declared_targets,
     parallel_raw_result_key,
     parallel_read_keys,
-    wait_check_definition,
+    wait_edge_rule,
     wait_raw_declared_targets,
     wait_raw_result_key,
     wait_read_keys,
-    wait_samples,
 )
 from fsm_llm.core.kind_hooks import (
     _mentioned_keys,
     _no_declared_tools,
     _no_definition_problem,
+    _no_edge_rule,
     _no_lint,
     _no_minted_keys,
     _no_raw_declared_targets,
@@ -168,7 +170,6 @@ from fsm_llm.core.kind_hooks import (
     _no_raw_result_key,
     _no_read_keys,
     _no_result_key,
-    _no_samples,
     _no_state_problem,
     _on_failure_check,
     _result_key_of,
@@ -324,36 +325,40 @@ def owned_result_keys(states: Iterable[Any]) -> dict[str, str]:
     }
 
 
-def _with_owned(check: Callable[..., str | None]) -> Callable[..., str | None]:
-    """A spec's ``check_definition`` from a ``kind_call`` check: it is also handed the result
-    keys the states of the definition own."""
-
-    def bound(
-        definition: Any, state: Any, evaluator: Any, logic_keys: Any
-    ) -> str | None:
-        states = getattr(definition, "states", {})
-        owned = lambda: owned_result_keys(states.values())  # noqa: E731
-        return check(definition, state, evaluator, logic_keys, owned)
-
-    return bound
-
-
-def _call_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
-    return CALL_SAMPLES
-
-
-_call_check_definition = _with_owned(call_check_definition)
-
-
-def _parallel_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
-    return PARALLEL_SAMPLES
+def _edge_problem(
+    rule: EdgeRule,
+    definition: Any,
+    state: Any,
+    evaluator: Any,
+    logic_keys: Callable[[Any], set[str]],
+) -> str | None:
+    """``kind_call.check_result_edges`` of *state* within *definition*: its handler-only keys
+    and the result keys its states own."""
+    states = getattr(definition, "states", {})
+    return check_result_edges(
+        rule,
+        state.transitions,
+        getattr(definition, "handler_only_keys", None) or (),
+        evaluator,
+        logic_keys,
+        lambda: owned_result_keys(states.values()),
+    )
 
 
-_parallel_check_definition = _with_owned(parallel_check_definition)
+def _call_check_definition(
+    definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
+) -> str | None:
+    return _edge_problem(
+        call_edge_rule(state), definition, state, evaluator, logic_keys
+    )
 
 
-def _wait_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
-    return wait_samples(state)
+def _parallel_check_definition(
+    definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
+) -> str | None:
+    return parallel_check_definition(definition, state) or _edge_problem(
+        parallel_edge_rule(state), definition, state, evaluator, logic_keys
+    )
 
 
 # DECISION plan-2026-12-11T071623-9ee64bbc/D-043
@@ -366,10 +371,11 @@ def _wait_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
 def _wait_check_definition(
     definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
 ) -> str | None:
-    """Cross-state rules for a wait state: ``kind_call.wait_check_definition``, then the
-    correlation key is host-owned (above)."""
-    check = _with_owned(wait_check_definition)
-    problem = check(definition, state, evaluator, logic_keys)
+    """Cross-state rules for a wait state: the edge rule, then the correlation key is
+    host-owned (above)."""
+    problem = _edge_problem(
+        wait_edge_rule(state), definition, state, evaluator, logic_keys
+    )
     key = state.wait.correlation_key
     if problem is not None or key is None:
         return problem
@@ -411,9 +417,7 @@ class KindSpec:
     minted_keys: Callable[[Any], tuple[str, ...]] = _no_minted_keys
     produced_keys: Callable[..., frozenset[str]] = _produced_keys
     check_state: Callable[[Any], str | None] = _no_state_problem
-    sample_results: Callable[[Any], tuple[tuple[str, dict[str, Any] | None], ...]] = (
-        _no_samples
-    )
+    edge_rule: Callable[[Any], EdgeRule | None] = _no_edge_rule
     check_definition: Callable[
         [Any, Any, Any, Callable[[Any], set[str]]], str | None
     ] = _no_definition_problem
@@ -433,6 +437,13 @@ class KindSpec:
     requires_targets: bool = False
     read_keys: Callable[[Any], tuple[str, ...]] = _no_read_keys
     role_fields: tuple[str, ...] = ()
+
+    def sample_results(
+        self, state: Any
+    ) -> tuple[tuple[str, dict[str, Any] | None], ...]:
+        """The samples of the state's ``edge_rule``, empty for a kind with none."""
+        rule = self.edge_rule(state)
+        return () if rule is None else rule.samples
 
 
 # The extraction channels a kind that replaces Pass 1 cannot also declare: they
@@ -482,7 +493,7 @@ CALL = KindSpec(
     forbidden_declarations=("llm", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
     check_state=_on_failure_check("call"),
-    sample_results=_call_samples,
+    edge_rule=call_edge_rule,
     check_definition=_call_check_definition,
     produced_keys=_produced_with_returns("call"),
     lint_raw=call_lint_raw,
@@ -513,7 +524,7 @@ PARALLEL = KindSpec(
     forbidden_declarations=("llm", "call", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
     check_state=_on_failure_check("parallel"),
-    sample_results=_parallel_samples,
+    edge_rule=parallel_edge_rule,
     check_definition=_parallel_check_definition,
     produced_keys=_produced_with_returns("parallel"),
     raw_result_key=parallel_raw_result_key,
@@ -543,7 +554,7 @@ WAIT = KindSpec(
     ),
     dryrun_judged=False,
     check_state=_on_failure_check("wait", "on_failure", "on_timeout"),
-    sample_results=_wait_samples,
+    edge_rule=wait_edge_rule,
     check_definition=_wait_check_definition,
     produced_keys=_produced_with_returns("wait"),
     raw_result_key=wait_raw_result_key,

@@ -10,12 +10,11 @@ the four wording parameters, the lazy `owned` callable and the rule order.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 
 from fsm_llm.core.definitions import logic_referenced_keys
 from fsm_llm.core.definitions.synthesize_form import _SAMPLES as SYNTHESIZE_SAMPLES
-from fsm_llm.core.kind_call import check_result_edges
+from fsm_llm.core.kind_call import EdgeRule, check_result_edges
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 
 RESULT_KEY = "call_result"
@@ -70,8 +69,6 @@ def _check(
     owned: Any = None,
     **words: str,
 ) -> str | None:
-    state = SimpleNamespace(transitions=transitions)
-    definition = SimpleNamespace(handler_only_keys=list(handler_only), states={})
     params: dict[str, Any] = {
         "kind": "call",
         "producer": "the child run",
@@ -79,18 +76,21 @@ def _check(
         "return_entry": "returns",
     }
     params.update(words)
-    return check_result_edges(
-        definition,
-        state,
-        TransitionEvaluator(),
-        logic_referenced_keys,
+    rule = EdgeRule(
         result_key=RESULT_KEY,
         on_failure="apology",
+        samples=SYNTHESIZE_SAMPLES,
         inputs=inputs,
         return_names=returns,
-        samples=SYNTHESIZE_SAMPLES,
-        owned=owned if owned is not None else dict,
         **params,
+    )
+    return check_result_edges(
+        rule,
+        transitions,
+        handler_only,
+        TransitionEvaluator(),
+        logic_referenced_keys,
+        owned if owned is not None else dict,
     )
 
 

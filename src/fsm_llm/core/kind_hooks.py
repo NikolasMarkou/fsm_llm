@@ -116,8 +116,8 @@ def _on_failure_check(config_field: str, *edges: str) -> Callable[[Any], str | N
     return check
 
 
-def _no_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
-    return ()
+def _no_edge_rule(state: Any) -> None:
+    return None
 
 
 def _no_definition_problem(

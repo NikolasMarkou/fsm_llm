@@ -39,7 +39,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from fsm_llm.core.kind_call import check_result_edges
+from fsm_llm.core.kind_call import EdgeRule, check_result_edges
 
 from .kinds import SynthesizeConfig
 from .limits import DEFAULT_SYNTHESIS_RESULT_KEY, DEFAULT_SYNTHESIZE_MAX_STEPS
@@ -171,8 +171,6 @@ def _edge_problem(
     data: Mapping[str, Any], state: Mapping[str, Any], config: SynthesizeConfig
 ) -> str | None:
     """The result-edge rule of the form, run by the real evaluator on the author's edges."""
-    from types import SimpleNamespace
-
     from fsm_llm.core.transition_evaluator import (
         TransitionEvaluator,  # circular at import
     )
@@ -180,21 +178,24 @@ def _edge_problem(
     from .transition import Transition, logic_referenced_keys
 
     edges = [Transition.model_validate(edge) for edge in state["transitions"]]
-    return check_result_edges(
-        SimpleNamespace(handler_only_keys=tuple(data.get("handler_only_keys") or ())),
-        SimpleNamespace(transitions=edges),
-        TransitionEvaluator(),
-        logic_referenced_keys,
+    rule = EdgeRule(
         kind="synthesize",
         producer="the run",
         outcome="the procedure",
         result_key=config.result_key,
         on_failure=config.on_failure,
+        samples=_SAMPLES,
         inputs=config.inputs,
         return_names=config.return_keys,
         return_entry="return_keys",
-        samples=_SAMPLES,
-        owned=lambda: _owned_keys(data),
+    )
+    return check_result_edges(
+        rule,
+        edges,
+        data.get("handler_only_keys") or (),
+        TransitionEvaluator(),
+        logic_referenced_keys,
+        lambda: _owned_keys(data),
     )
 
 

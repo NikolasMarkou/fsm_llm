@@ -39,7 +39,7 @@ Interface contract:
   (how many notices complete the state). A bad field raises pydantic's ``ValidationError``; the
   model reads no context, clock or model. With no timeout a wait waits until its notice arrives
   or the host cancels the run (plan 9ee64bbc D-009). Core only LOADS it: the loader judges the
-  state's edges by the result-edge rule of ``core/kind_call.py`` (``wait_check_definition``), and a
+  state's edges by the result-edge rule of ``core/kind_call.py`` (``wait_edge_rule``), and a
   model-written document may not hold a wait state (G5 through
   ``KindSpec.raw_declared_targets``, V7).
 """
