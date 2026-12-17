@@ -2555,3 +2555,37 @@ class TestEnvelopeSalvageIsEscapeAware:
         with cpu_timer() as timer:
             assert extract_json_from_text(text) is None
         assert timer.elapsed < _LINEAR_BUDGET_S * timing_factor
+
+
+class TestBulkExtractionTakesNoEnvelopeSalvage:
+    """B4: bulk extraction keys are free, so keys read out of an unparseable reply
+    by the chat envelope salvage are not an extraction. The call raises."""
+
+    @staticmethod
+    def _extract(content: str):
+        llm = LiteLLMInterface(model=OLLAMA_MODEL)
+        request = BulkExtractionRequest(system_prompt="extract", user_message="hi")
+        with patch(
+            "fsm_llm.llm.providers.litellm.completion",
+            return_value=_fake_response(content),
+        ):
+            return llm.extract_bulk_data(request)
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            '{"extracted_data": {"name": "Alice", "city": "Paris",}, "confidence": 0.9}',
+            '{"name": "Alice", "message": "refund please", "age": 30,}',
+            '{"name": "Alice", "reasoning": "the user gave a name",}',
+            '{"intent": "buy", "confidence": 0.9,}',
+            'garbled "extracted_data": {"name": "Alice",} and no object around it',
+        ],
+        ids=["wrapped", "flat-message", "flat-reasoning", "intent", "loose-key"],
+    )
+    def test_an_unparseable_reply_raises(self, content):
+        with pytest.raises(LLMResponseError, match="Bulk data extraction failed"):
+            self._extract(content)
+
+    def test_a_fenced_object_after_prose_is_still_recovered(self):
+        content = 'Here:\n```json\n{"extracted_data": {"name": "Ann"}}\n```'
+        assert self._extract(content).extracted_data == {"name": "Ann"}

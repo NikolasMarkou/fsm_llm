@@ -76,7 +76,7 @@ from fsm_llm.llm.interface import (
     _completion_response,
     is_malformed_tool_call_error,
 )
-from fsm_llm.llm.json_extraction import extract_json_from_text
+from fsm_llm.llm.json_extraction import recover_json_object
 from fsm_llm.llm.ollama import build_ollama_response_format, is_ollama_model
 from fsm_llm.llm.parsing import (
     _GENERIC_FALLBACK_MESSAGE,
@@ -484,9 +484,10 @@ class LiteLLMInterface(
               ``LLMResponseError``.
             - Non-object JSON (``[1, 2]``, ``null``, ``42``) is the same
               "found nothing" case and resolves to an empty response.
-            - When ``json.loads`` fails on the stripped text, the shared
-              ``extract_json_from_text`` ladder is tried ONCE (prose around a
-              JSON object, e.g. ``Sure! {"a": 1}``) before giving up.
+            - When ``json.loads`` fails on the stripped text,
+              ``recover_json_object`` is tried ONCE (prose around a JSON object,
+              e.g. ``Sure! {"a": 1}``) before giving up. Envelope salvage is
+              not: an object that does not parse (a trailing comma) is a failure.
             - Any actual failure (unparseable text, transport/parsing error)
               raises ``LLMResponseError``, wrapping the underlying cause.
             - Filtering of ``None``/empty-string/empty-dict values out of
@@ -517,10 +518,12 @@ class LiteLLMInterface(
                     data = json.loads(content)
                 except json.JSONDecodeError as e:
                     # One recovery rung (D-010): prose around a JSON object.
-                    # `extract_json_from_text` returns a dict or None, so a
-                    # None means there is genuinely nothing parseable and the
-                    # original decode error is raised below as before.
-                    data = extract_json_from_text(content)
+                    # `recover_json_object`, not `extract_json_from_text`: the
+                    # keys here are free, so keys the chat envelope salvage
+                    # reads out of unparseable text are not an extraction.
+                    # None means there is nothing parseable and the original
+                    # decode error is raised below.
+                    data = recover_json_object(content)
                     if data is None:
                         if _finish_reason(response) == FINISH_REASON_LENGTH:
                             raise LLMResponseError(
