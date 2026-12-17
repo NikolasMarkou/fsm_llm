@@ -98,10 +98,12 @@ from fsm_llm.agents.host_tools import (
 from fsm_llm.agents.outcome import caller_prompt_keys
 from fsm_llm.agents.pattern_chain import is_chain, keep_gate_turn, raw_context
 from fsm_llm.agents.pattern_inputs import pattern_fsm
-from fsm_llm.agents.pattern_primitives import (
-    applied_primitives,
+from fsm_llm.agents.pattern_primitive_records import (
     drop_record_value,
     failed_critical_call,
+)
+from fsm_llm.agents.pattern_primitives import (
+    applied_primitives,
     primitive_callables,
     primitive_registry,
     primitive_writes,
