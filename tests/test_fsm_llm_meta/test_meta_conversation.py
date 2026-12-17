@@ -1079,7 +1079,11 @@ class TestStartNeverBuilds:
         from fastapi.testclient import TestClient
 
         import fsm_llm.meta.builder as meta_module
-        from fsm_llm.monitor.server import app, configure, routes_builder
+        from fsm_llm.monitor.server import (
+            app,
+            builder_sessions,
+            configure,
+        )
 
         llm = ScriptedMetaLLM(builds=[_GOOD_FSM])
 
@@ -1106,8 +1110,8 @@ class TestStartNeverBuilds:
             assert sent.json()["is_complete"] is True
             assert set(sent.json()["artifact"]["states"]) == {"q1", "end"}
         finally:
-            routes_builder._builder_sessions.clear()
-            routes_builder._builder_busy.clear()
+            builder_sessions._builder_store.sessions.clear()
+            builder_sessions._builder_store.busy.clear()
 
 
 class TestBuildPromptNeverDoubled:

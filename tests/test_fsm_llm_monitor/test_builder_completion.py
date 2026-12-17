@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 
 import fsm_llm.meta.builder as meta_builder
 from fsm_llm.meta import ArtifactType, MetaBuilderResult
-from fsm_llm.monitor.server import app, configure, routes_builder
+from fsm_llm.monitor.server import app, builder_sessions, configure, routes_builder
 from fsm_llm.monitor.server.support import LLM_TIMEOUT_DETAIL, timeout_detail
 from tests.test_fsm_llm_monitor.support import _manager
 
@@ -67,10 +67,10 @@ class _Agent:
 
 
 def _reset() -> None:
-    routes_builder._builder_sessions.clear()
-    routes_builder._builder_busy.clear()
-    routes_builder._builder_starting.clear()
-    routes_builder._builder_sessions_lock = None
+    builder_sessions._builder_store.sessions.clear()
+    builder_sessions._builder_store.busy.clear()
+    builder_sessions._builder_store.starting.clear()
+    builder_sessions._builder_store._lock = None
 
 
 @pytest.fixture
@@ -97,7 +97,7 @@ def _built(client) -> str:
 def _seed(sid: str, *, complete: bool, ts: float | None = None) -> _Agent:
     agent = _Agent()
     agent.done = complete
-    routes_builder._builder_sessions[sid] = (
+    builder_sessions._builder_store.sessions[sid] = (
         agent,
         time.time() if ts is None else ts,
     )
@@ -112,7 +112,7 @@ class TestRepairSecondsStayUnderTheRouteBound:
         sid = client.post("/api/builder/start", json={"model": "m"}).json()[
             "session_id"
         ]
-        agent, _ = routes_builder._builder_sessions[sid]
+        agent, _ = builder_sessions._builder_store.sessions[sid]
         assert agent.config.max_repair_seconds == 240.0
         assert (
             agent.config.max_repair_seconds < routes_builder._BUILDER_OPERATION_TIMEOUT
@@ -126,21 +126,23 @@ class TestRepairSecondsStayUnderTheRouteBound:
             "session_id"
         ]
         assert (
-            routes_builder._builder_sessions[sid][0].config.max_repair_seconds == 440.0
+            builder_sessions._builder_store.sessions[sid][0].config.max_repair_seconds
+            == 440.0
         )
         monkeypatch.setattr(routes_builder, "_BUILDER_OPERATION_TIMEOUT", 70.0)
         sid = client.post("/api/builder/start", json={"model": "m"}).json()[
             "session_id"
         ]
         assert (
-            routes_builder._builder_sessions[sid][0].config.max_repair_seconds == 30.0
+            builder_sessions._builder_store.sessions[sid][0].config.max_repair_seconds
+            == 30.0
         )
 
 
 class TestACompletedSessionStaysReadable:
     def test_the_result_is_readable_right_after_the_build(self, client):
         sid = _built(client)
-        assert sid in routes_builder._builder_sessions
+        assert sid in builder_sessions._builder_store.sessions
         got = client.get(f"/api/builder/result/{sid}")
         assert got.status_code == 200
         body = got.json()
@@ -173,7 +175,7 @@ class TestACompletedSessionStaysReadable:
 
     def test_a_failed_result_read_keeps_the_shape_and_says_so(self, client):
         sid = _built(client)
-        agent = routes_builder._builder_sessions[sid][0]
+        agent = builder_sessions._builder_store.sessions[sid][0]
 
         def boom():
             raise RuntimeError("secret detail")
@@ -214,7 +216,7 @@ async def _gated_scenario(agent, *during, timeout=None):
     runs, then open the gate. ``(send outcome, what ``during`` saw, busy after)``."""
     from fsm_llm.monitor.definitions import BuilderSendRequest
 
-    routes_builder._builder_sessions["c1"] = (agent, 0.0)
+    builder_sessions._builder_store.sessions["c1"] = (agent, 0.0)
     if timeout is not None:
         routes_builder._BUILDER_OPERATION_TIMEOUT = timeout
     send = asyncio.ensure_future(
@@ -233,16 +235,16 @@ async def _gated_scenario(agent, *during, timeout=None):
         outcome = e
     agent.gate.set()
     for _ in range(300):
-        if "c1" not in routes_builder._builder_busy:
+        if "c1" not in builder_sessions._builder_store.busy:
             break
         await asyncio.sleep(0.01)
-    return outcome, seen, set(routes_builder._builder_busy)
+    return outcome, seen, set(builder_sessions._builder_store.busy)
 
 
 class TestASendToACompletedSession:
     def test_it_is_a_send_and_carries_the_result_fields(self, client):
         sid = _built(client)
-        agent = routes_builder._builder_sessions[sid][0]
+        agent = builder_sessions._builder_store.sessions[sid][0]
         again = client.post(
             "/api/builder/send", json={"session_id": sid, "message": "more"}
         )
@@ -255,7 +257,7 @@ class TestASendToACompletedSession:
     def test_the_send_leaves_no_slot_and_the_result_readable(self, client):
         sid = _built(client)
         client.post("/api/builder/send", json={"session_id": sid, "message": "x"})
-        assert routes_builder._builder_busy == set()
+        assert builder_sessions._builder_store.busy == set()
         assert client.get(f"/api/builder/result/{sid}").json()["is_complete"] is True
 
     def test_the_slot_is_held_while_it_runs_a_second_send_is_409_and_nothing_evicts_it(
@@ -276,12 +278,12 @@ class TestASendToACompletedSession:
             return await routes_builder.api_builder_result("c1")
 
         async def evict():
-            async with routes_builder._get_builder_lock():
-                routes_builder._evict_completed(5)
-            return "c1" in routes_builder._builder_sessions
+            async with builder_sessions._builder_store.lock():
+                builder_sessions._builder_store.evict_completed(5)
+            return "c1" in builder_sessions._builder_store.sessions
 
         async def busy():
-            return set(routes_builder._builder_busy)
+            return set(builder_sessions._builder_store.busy)
 
         outcome, seen, after = asyncio.run(
             _gated_scenario(agent, busy, second, read, evict)
@@ -293,7 +295,7 @@ class TestASendToACompletedSession:
         assert outcome["response"] == "late reply" and after == set()
         assert agent.sent == ["change"]  # the refused send never reached the agent
         assert (
-            routes_builder._builder_sessions["c1"][1] > 0.0
+            builder_sessions._builder_store.sessions["c1"][1] > 0.0
         )  # the release refreshed it
 
     def test_a_send_that_outlives_the_route_bound_keeps_the_slot_until_it_ends(
@@ -303,7 +305,7 @@ class TestASendToACompletedSession:
         agent = _GatedSend()
 
         async def held():
-            return set(routes_builder._builder_busy)
+            return set(builder_sessions._builder_store.busy)
 
         outcome, seen, after = asyncio.run(_gated_scenario(agent, held, timeout=0.05))
         assert outcome.status_code == 504
@@ -317,7 +319,7 @@ class TestASendToACompletedSession:
         assert outcome.status_code == 500
         assert outcome.detail == "Internal server error"
         assert "provider detail" not in str(outcome.detail)
-        assert after == set() and "c1" in routes_builder._builder_sessions
+        assert after == set() and "c1" in builder_sessions._builder_store.sessions
 
     def test_a_busy_session_is_refused_as_busy_and_its_agent_is_not_asked(self, client):
         agent = _seed("b", complete=True)
@@ -326,7 +328,7 @@ class TestASendToACompletedSession:
             raise AssertionError("is_complete read while a send is in flight")
 
         agent.is_complete = never  # a worker thread is mutating the agent
-        routes_builder._builder_busy.add("b")
+        builder_sessions._builder_store.busy.add("b")
         refused = client.post(
             "/api/builder/send", json={"session_id": "b", "message": "again"}
         )
@@ -350,7 +352,7 @@ class TestTheResultKeepsItsKind:
         self, client
     ):
         sid = _built(client)
-        agent = routes_builder._builder_sessions[sid][0]
+        agent = builder_sessions._builder_store.sessions[sid][0]
         agent.get_result = lambda: _RESULT.model_copy(
             update={"artifact_type": ArtifactType.WORKFLOW}
         )
@@ -365,7 +367,7 @@ class TestTheResultKeepsItsKind:
 
     def test_an_invalid_fsm_is_not_runnable(self, client):
         sid = _built(client)
-        agent = routes_builder._builder_sessions[sid][0]
+        agent = builder_sessions._builder_store.sessions[sid][0]
         agent.get_result = lambda: _RESULT.model_copy(
             update={"is_valid": False, "validation_errors": ["no terminal state"]}
         )
@@ -377,20 +379,22 @@ class TestTheResultKeepsItsKind:
 class TestACompletedSessionHoldsNoSlot:
     def test_it_is_neither_busy_nor_starting_after_the_build(self, client):
         _built(client)
-        assert routes_builder._builder_busy == set()
-        assert routes_builder._builder_starting == set()
+        assert builder_sessions._builder_store.busy == set()
+        assert builder_sessions._builder_store.starting == set()
 
     def test_it_does_not_count_against_the_abandoned_bound(self, client, monkeypatch):
         monkeypatch.setattr(routes_builder, "MAX_ABANDONED_BUILDERS", 1)
         _built(client)
         _built(client)  # the second start runs with a completed session in the table
-        assert len(routes_builder._builder_sessions) == 2
+        assert len(builder_sessions._builder_store.sessions) == 2
 
     def test_it_counts_against_the_session_cap_below_the_cap(self, client, monkeypatch):
         monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 3)
         _built(client)
         _built(client)
-        assert len(routes_builder._builder_sessions) == 2  # kept, not dropped early
+        assert (
+            len(builder_sessions._builder_store.sessions) == 2
+        )  # kept, not dropped early
 
 
 class TestTheCapDropsCompletedSessionsFirst:
@@ -404,8 +408,8 @@ class TestTheCapDropsCompletedSessionsFirst:
         _seed("running", complete=False, ts=now - 500)  # the oldest of all
         started = client.post("/api/builder/start", json={"model": "m"})
         assert started.status_code == 200
-        assert "old-done" not in routes_builder._builder_sessions
-        assert {"new-done", "running"} <= set(routes_builder._builder_sessions)
+        assert "old-done" not in builder_sessions._builder_store.sessions
+        assert {"new-done", "running"} <= set(builder_sessions._builder_store.sessions)
         assert client.get("/api/builder/result/old-done").status_code == 404
 
     def test_a_running_session_is_never_dropped_for_a_start(self, client, monkeypatch):
@@ -415,34 +419,34 @@ class TestTheCapDropsCompletedSessionsFirst:
         refused = client.post("/api/builder/start", json={"model": "m"})
         assert refused.status_code == 429
         assert refused.json() == {"detail": "too many builder sessions (max 2)"}
-        assert set(routes_builder._builder_sessions) == {"r1", "r2"}
+        assert set(builder_sessions._builder_store.sessions) == {"r1", "r2"}
 
     def test_a_busy_session_is_not_dropped_even_when_its_agent_says_complete(
         self, client, monkeypatch
     ):
         monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 1)
         _seed("busy", complete=True)
-        routes_builder._builder_busy.add("busy")
+        builder_sessions._builder_store.busy.add("busy")
         assert client.post("/api/builder/start", json={"model": "m"}).status_code == 429
-        assert "busy" in routes_builder._builder_sessions
+        assert "busy" in builder_sessions._builder_store.sessions
 
     def test_a_start_in_flight_still_counts_against_the_cap(self, client, monkeypatch):
         monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 2)
         _seed("done", complete=True)
-        routes_builder._builder_starting.add("token")
+        builder_sessions._builder_store.starting.add("token")
         # one completed + one start in flight = 2: dropping the completed one makes room
         assert client.post("/api/builder/start", json={"model": "m"}).status_code == 200
-        assert "done" not in routes_builder._builder_sessions
+        assert "done" not in builder_sessions._builder_store.sessions
 
     def test_a_start_in_flight_plus_a_running_session_fill_the_cap(
         self, client, monkeypatch
     ):
         monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 2)
         _seed("running", complete=False)
-        routes_builder._builder_starting.add("token")
+        builder_sessions._builder_store.starting.add("token")
         refused = client.post("/api/builder/start", json={"model": "m"})
         assert refused.status_code == 429
-        assert set(routes_builder._builder_sessions) == {"running"}
+        assert set(builder_sessions._builder_store.sessions) == {"running"}
 
     def test_only_a_real_true_from_the_agent_counts_as_complete(
         self, client, monkeypatch
@@ -450,9 +454,9 @@ class TestTheCapDropsCompletedSessionsFirst:
         from unittest import mock
 
         monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 1)
-        routes_builder._builder_sessions["m"] = (mock.MagicMock(), time.time())
+        builder_sessions._builder_store.sessions["m"] = (mock.MagicMock(), time.time())
         assert client.post("/api/builder/start", json={"model": "m"}).status_code == 429
-        assert "m" in routes_builder._builder_sessions
+        assert "m" in builder_sessions._builder_store.sessions
 
     def test_one_start_drops_only_as_many_as_it_needs(self, client, monkeypatch):
         monkeypatch.setattr(routes_builder, "MAX_BUILDER_SESSIONS", 3)
@@ -460,28 +464,28 @@ class TestTheCapDropsCompletedSessionsFirst:
         for i in range(3):
             _seed(f"d{i}", complete=True, ts=now - 100 + i)
         assert client.post("/api/builder/start", json={"model": "m"}).status_code == 200
-        assert {"d1", "d2"} <= set(routes_builder._builder_sessions)
-        assert "d0" not in routes_builder._builder_sessions
+        assert {"d1", "d2"} <= set(builder_sessions._builder_store.sessions)
+        assert "d0" not in builder_sessions._builder_store.sessions
 
 
 class TestTheTtlSweepsACompletedSession:
     def test_an_expired_completed_session_is_swept_and_a_fresh_one_kept(self, client):
         sid = _built(client)
-        old = time.time() - 2 * routes_builder._BUILDER_SESSION_TTL
-        routes_builder._builder_sessions[sid] = (
-            routes_builder._builder_sessions[sid][0],
+        old = time.time() - 2 * builder_sessions.SESSION_TTL_SECONDS
+        builder_sessions._builder_store.sessions[sid] = (
+            builder_sessions._builder_store.sessions[sid][0],
             old,
         )
         fresh = _built(client)
         asyncio.run(routes_builder._cleanup_stale_builder_sessions())
-        assert sid not in routes_builder._builder_sessions
-        assert fresh in routes_builder._builder_sessions
+        assert sid not in builder_sessions._builder_store.sessions
+        assert fresh in builder_sessions._builder_store.sessions
         assert client.get(f"/api/builder/result/{sid}").status_code == 404
         assert client.get(f"/api/builder/result/{fresh}").status_code == 200
 
     def test_the_clock_starts_at_the_completing_send(self, client):
         sid = _built(client)
-        stamp = routes_builder._builder_sessions[sid][1]
+        stamp = builder_sessions._builder_store.sessions[sid][1]
         assert abs(time.time() - stamp) < 60  # refreshed when the send released
 
 
@@ -517,7 +521,7 @@ class TestTheBuilderTimeoutTexts:
             "session_id"
         ]
         agent = _SlowAgent()
-        routes_builder._builder_sessions[sid] = (agent, time.time())
+        builder_sessions._builder_store.sessions[sid] = (agent, time.time())
         monkeypatch.setattr(routes_builder, "_BUILDER_OPERATION_TIMEOUT", 0.05)
         response = client.post(
             "/api/builder/send", json={"session_id": sid, "message": "hi"}

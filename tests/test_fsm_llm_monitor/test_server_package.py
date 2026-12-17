@@ -47,7 +47,13 @@ _ROUTE_MODULES = (
     "routes_knowledge",
     "websocket",
 )
-_ALL_MODULES = ("application", "support", "design_wire", *_ROUTE_MODULES)
+_ALL_MODULES = (
+    "application",
+    "support",
+    "design_wire",
+    "builder_sessions",
+    *_ROUTE_MODULES,
+)
 
 
 _FSM = {
@@ -301,14 +307,12 @@ _STATE_HOMES = {
     "_CORS_ORIGIN_REGEX": "application",
     "_requests_processed": "application",
     "_tick_pool": "application",  # made on the first tick, dropped by _lifespan (D-018)
-    "_builder_sessions_lock": "routes_builder",
     "_preset_cache": "routes_visualize",
     # mutated in place: still one object, so one binding
     "_CORS_ORIGINS": "application",
     "_TRUSTED_HOSTS": "application",
-    "_builder_sessions": "routes_builder",
-    "_builder_busy": "routes_builder",
-    "_background_tasks": "routes_builder",
+    # the session table, its busy ids, its lock and its background tasks
+    "_builder_store": "builder_sessions",
 }
 
 
@@ -459,31 +463,33 @@ class TestSharedStateHasOneHome:
         assert client.get("/api/auth").json() == {"auth_required": False}
 
     def test_the_builder_store_is_one_object_for_the_routes_and_the_sweep(self):
-        from fsm_llm.monitor.server import routes_builder, websocket
+        from fsm_llm.monitor.server import builder_sessions, routes_builder, websocket
 
+        store = builder_sessions._builder_store
         assert websocket._cleanup_stale_builder_sessions is (
             routes_builder._cleanup_stale_builder_sessions
         )
-        routes_builder._builder_sessions["stale"] = (mock.MagicMock(), 0.0)
+        store.sessions["stale"] = (mock.MagicMock(), 0.0)
         try:
             import asyncio
 
             asyncio.run(websocket._cleanup_stale_builder_sessions())
-            assert "stale" not in routes_builder._builder_sessions
+            assert "stale" not in store.sessions
         finally:
-            routes_builder._builder_sessions.pop("stale", None)
+            store.sessions.pop("stale", None)
 
     def test_the_builder_lock_is_created_once_and_kept(self):
         # a lock made anew on every call would guard nothing
-        from fsm_llm.monitor.server import routes_builder
+        from fsm_llm.monitor.server import builder_sessions
 
-        routes_builder._builder_sessions_lock = None
+        store = builder_sessions._builder_store
+        store._lock = None
         try:
-            first = routes_builder._get_builder_lock()
-            assert routes_builder._builder_sessions_lock is first
-            assert routes_builder._get_builder_lock() is first
+            first = store.lock()
+            assert store._lock is first
+            assert store.lock() is first
         finally:
-            routes_builder._builder_sessions_lock = None
+            store._lock = None
 
     def test_the_preset_cache_is_one_binding_across_requests(self):
         from fsm_llm.monitor.server import routes_visualize
@@ -505,11 +511,12 @@ _SIBLING_IMPORTS = {
     "application": set(),
     "support": {"application"},
     "design_wire": set(),
+    "builder_sessions": set(),
     "routes_monitoring": {"application", "support"},
     "routes_fsm": {"application", "support"},
     "routes_agent": {"application", "support"},
     "routes_visualize": {"application", "support"},
-    "routes_builder": {"application", "support", "design_wire"},
+    "routes_builder": {"application", "support", "design_wire", "builder_sessions"},
     "routes_knowledge": {"application", "support"},
     "websocket": {"application", "routes_builder"},
 }
@@ -543,8 +550,10 @@ class TestServerPackageLayout:
             siblings = set()
             for node in ast.walk(ast.parse(text)):
                 if isinstance(node, ast.ImportFrom):
-                    if node.level == 1:
-                        siblings.add(node.module or "")
+                    if node.level == 1 and node.module is None:
+                        siblings |= {a.name for a in node.names}
+                    elif node.level == 1:
+                        siblings.add(node.module)
                     else:
                         # an absolute import of the package or of a module of it
                         # reaches the facade (a chain to every route module)

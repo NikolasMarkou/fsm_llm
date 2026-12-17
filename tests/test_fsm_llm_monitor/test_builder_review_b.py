@@ -20,7 +20,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from fsm_llm.monitor.server import app, routes_builder
+from fsm_llm.monitor.server import app, builder_sessions
 
 from .test_builder_design import _FakePort
 
@@ -55,8 +55,8 @@ class TestAClientThatStopsWaitingKeepsItsDesignSession:
                 task.cancel()  # the page aborts its fetch
                 with pytest.raises(asyncio.CancelledError):
                     await task
-                seen["kept"] = sid in routes_builder._builder_sessions
-                seen["busy"] = sid in routes_builder._builder_busy
+                seen["kept"] = sid in builder_sessions._builder_store.sessions
+                seen["busy"] = sid in builder_sessions._builder_store.busy
                 meanwhile = await client.post(
                     "/api/builder/command",
                     json={"session_id": sid, "command": "show", "args": {}},
@@ -64,10 +64,10 @@ class TestAClientThatStopsWaitingKeepsItsDesignSession:
                 seen["meanwhile"] = meanwhile.status_code
                 gate.set()
                 for _ in range(200):
-                    if sid not in routes_builder._builder_busy:
+                    if sid not in builder_sessions._builder_store.busy:
                         break
                     await asyncio.sleep(0.05)
-                seen["freed"] = sid not in routes_builder._builder_busy
+                seen["freed"] = sid not in builder_sessions._builder_store.busy
                 shown = await client.post(
                     "/api/builder/command",
                     json={"session_id": sid, "command": "show", "args": {}},
@@ -92,7 +92,7 @@ class TestTheDiscardOfAnAbandonedDesignSession:
             assert rig.client.delete(f"/api/builder/{sid}{query}").json() == {
                 "deleted": True
             }
-            assert sid not in routes_builder._builder_sessions
+            assert sid not in builder_sessions._builder_store.sessions
             assert rig.client.get(f"/api/builder/result/{sid}").status_code == 404
             assert rig.command(sid, "show").status_code == 404
 
@@ -105,11 +105,11 @@ class TestTheDiscardOfAnAbandonedDesignSession:
         wrong = bare.delete(f"/api/builder/{sid}", headers={"X-API-Key": "nope"})
         assert wrong.status_code == 401
         assert (
-            sid in routes_builder._builder_sessions
+            sid in builder_sessions._builder_store.sessions
         )  # a refused request frees nothing
         ok = client.delete(f"/api/builder/{sid}?force=true")
         assert ok.status_code == 200 and ok.json() == {"deleted": True}
-        assert sid not in routes_builder._builder_sessions
+        assert sid not in builder_sessions._builder_store.sessions
 
     def test_a_second_discard_of_the_same_id_is_a_harmless_false(self, rig):
         sid = rig.open_saved("pizza")

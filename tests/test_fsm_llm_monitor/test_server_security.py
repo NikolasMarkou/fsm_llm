@@ -29,6 +29,7 @@ from fsm_llm.monitor.instance_manager import InstanceManager, validate_preset_id
 from fsm_llm.monitor.instance_manager.managed import ManagedAgent, ManagedFSM
 from fsm_llm.monitor.server import (
     app,
+    builder_sessions,
     configure,
     routes_builder,
     routes_monitoring,
@@ -350,20 +351,20 @@ class TestDashboardConfig:
 class TestBuilderGuards:
     def test_busy_session_reports_busy_and_refuses_delete(self):
         client = _client()
-        routes_builder._builder_sessions["b1"] = (mock.MagicMock(), 0.0)
-        routes_builder._builder_busy.add("b1")
+        builder_sessions._builder_store.sessions["b1"] = (mock.MagicMock(), 0.0)
+        builder_sessions._builder_store.busy.add("b1")
         try:
             assert client.get("/api/builder/result/b1").json()["busy"] is True
             assert client.delete("/api/builder/b1").status_code == 409
         finally:
-            routes_builder._builder_busy.discard("b1")
-            routes_builder._builder_sessions.pop("b1", None)
+            builder_sessions._builder_store.busy.discard("b1")
+            builder_sessions._builder_store.sessions.pop("b1", None)
 
     def test_a_second_send_to_a_busy_session_is_refused(self):
         client = _client()
         agent = mock.MagicMock()
-        routes_builder._builder_sessions["b2"] = (agent, 0.0)
-        routes_builder._builder_busy.add("b2")
+        builder_sessions._builder_store.sessions["b2"] = (agent, 0.0)
+        builder_sessions._builder_store.busy.add("b2")
         try:
             resp = client.post(
                 "/api/builder/send", json={"session_id": "b2", "message": "again"}
@@ -374,25 +375,28 @@ class TestBuilderGuards:
             }
             agent.send.assert_not_called()
         finally:
-            routes_builder._builder_busy.discard("b2")
-            routes_builder._builder_sessions.pop("b2", None)
+            builder_sessions._builder_store.busy.discard("b2")
+            builder_sessions._builder_store.sessions.pop("b2", None)
 
     def test_the_stale_sweep_keeps_a_session_with_a_send_in_flight(self):
         import asyncio
         import time
 
-        old = time.time() - 2 * routes_builder._BUILDER_SESSION_TTL
-        routes_builder._builder_sessions["idle"] = (mock.MagicMock(), old)
-        routes_builder._builder_sessions["busy"] = (mock.MagicMock(), old)
-        routes_builder._builder_sessions["fresh"] = (mock.MagicMock(), time.time())
-        routes_builder._builder_busy.add("busy")
+        old = time.time() - 2 * builder_sessions.SESSION_TTL_SECONDS
+        builder_sessions._builder_store.sessions["idle"] = (mock.MagicMock(), old)
+        builder_sessions._builder_store.sessions["busy"] = (mock.MagicMock(), old)
+        builder_sessions._builder_store.sessions["fresh"] = (
+            mock.MagicMock(),
+            time.time(),
+        )
+        builder_sessions._builder_store.busy.add("busy")
         try:
             asyncio.run(routes_builder._cleanup_stale_builder_sessions())
-            assert sorted(routes_builder._builder_sessions) == ["busy", "fresh"]
+            assert sorted(builder_sessions._builder_store.sessions) == ["busy", "fresh"]
         finally:
-            routes_builder._builder_busy.discard("busy")
+            builder_sessions._builder_store.busy.discard("busy")
             for sid in ("idle", "busy", "fresh"):
-                routes_builder._builder_sessions.pop(sid, None)
+                builder_sessions._builder_store.sessions.pop(sid, None)
 
 
 _GOOD_DASHBOARD = {
@@ -562,7 +566,7 @@ class TestACancelledBuilderSendReleasesTheSession:
         from fsm_llm.monitor.definitions import BuilderSendRequest
 
         agent = _GatedAgent()
-        routes_builder._builder_sessions["b1"] = (agent, 0.0)
+        builder_sessions._builder_store.sessions["b1"] = (agent, 0.0)
 
         async def scenario() -> bool:
             request = BuilderSendRequest(session_id="b1", message="hello")
@@ -571,25 +575,27 @@ class TestACancelledBuilderSendReleasesTheSession:
                 if agent.started.is_set():
                     break
                 await asyncio.sleep(0.01)
-            assert agent.started.is_set() and "b1" in routes_builder._builder_busy
+            assert (
+                agent.started.is_set() and "b1" in builder_sessions._builder_store.busy
+            )
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
             # still busy while the worker thread is running: no second send
-            assert "b1" in routes_builder._builder_busy
+            assert "b1" in builder_sessions._builder_store.busy
             agent.gate.set()
             for _ in range(500):
-                if "b1" not in routes_builder._builder_busy:
+                if "b1" not in builder_sessions._builder_store.busy:
                     break
                 await asyncio.sleep(0.01)
-            return "b1" not in routes_builder._builder_busy
+            return "b1" not in builder_sessions._builder_store.busy
 
         try:
             return asyncio.run(scenario())
         finally:
             agent.gate.set()
-            routes_builder._builder_busy.discard("b1")
-            routes_builder._builder_sessions.pop("b1", None)
+            builder_sessions._builder_store.busy.discard("b1")
+            builder_sessions._builder_store.sessions.pop("b1", None)
 
     def test_the_session_is_released_when_the_worker_ends(self):
         assert self._cancel_then_finish() is True

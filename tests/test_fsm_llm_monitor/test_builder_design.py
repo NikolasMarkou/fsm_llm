@@ -43,7 +43,7 @@ from fsm_llm.meta.builder.agent import MetaBuilderAgent as RealAgent
 from fsm_llm.meta.design import RunReport
 from fsm_llm.meta.design import session as session_module
 from fsm_llm.monitor.definitions import BuilderCommandRequest
-from fsm_llm.monitor.server import app, configure, routes_builder
+from fsm_llm.monitor.server import app, builder_sessions, configure, routes_builder
 from tests.test_fsm_llm_meta.test_design_session import CountingLLM, _ops, say
 from tests.test_fsm_llm_meta.test_meta_fsm import _clean, _hollow
 from tests.test_fsm_llm_monitor.support import _manager
@@ -100,10 +100,10 @@ class _Rig:
             mgr.attach_library(self.lib)
             mgr.attach_executables(_registry(self.lib))
         configure(manager=mgr, api_key=api_key)
-        routes_builder._builder_sessions.clear()
-        routes_builder._builder_busy.clear()
-        routes_builder._builder_starting.clear()
-        routes_builder._builder_sessions_lock = None
+        builder_sessions._builder_store.sessions.clear()
+        builder_sessions._builder_store.busy.clear()
+        builder_sessions._builder_store.starting.clear()
+        builder_sessions._builder_store._lock = None
         self.client = TestClient(app)
         return self.client
 
@@ -141,7 +141,7 @@ class _Rig:
         )
 
     def session(self, sid: str) -> Any:
-        return routes_builder._builder_sessions[sid][0]
+        return builder_sessions._builder_store.sessions[sid][0]
 
     def model_calls(self) -> int:
         return len(self.llm.requests) + len(self.llm.replies)
@@ -232,7 +232,7 @@ class TestStartFromTheLibrary:
             assert text in resp.json()["detail"], (name, resp.json())
             if "/" in name or "\x00" in name:
                 assert name not in resp.json()["detail"]
-        assert routes_builder._builder_sessions == {}  # nothing was left behind
+        assert builder_sessions._builder_store.sessions == {}  # nothing was left behind
 
     def test_a_name_over_the_request_bound_is_a_validation_error(self, rig):
         resp = rig.client.post(
@@ -261,7 +261,7 @@ class TestStartFromTheLibrary:
             "/api/builder/start", json={**START, "resume_name": "pizza"}
         )
         assert resp.status_code == 404 and "pizza" in resp.json()["detail"]
-        assert routes_builder._builder_sessions == {}
+        assert builder_sessions._builder_store.sessions == {}
 
     def test_a_start_with_no_name_is_a_chat_with_an_inactive_design(self, rig):
         data = rig.start()
@@ -324,8 +324,8 @@ class TestStartWithAnArtifactType:
             == "artifact_type must be one of: fsm, workflow, agent"
         )
         assert rig.agents == [] and rig.model_calls() == 0
-        assert routes_builder._builder_sessions == {}
-        assert routes_builder._builder_starting == set()
+        assert builder_sessions._builder_store.sessions == {}
+        assert builder_sessions._builder_store.starting == set()
 
 
 # --------------------------------------------------------------------------- (b) send
@@ -659,7 +659,9 @@ class TestBadCommandsAndArguments:
         assert resp.status_code == 400, (command, args, resp.text)
         assert isinstance(resp.json()["detail"], str) and resp.json()["detail"]
         assert rig.model_calls() == before
-        assert sid not in routes_builder._builder_busy  # a bad request took no slot
+        assert (
+            sid not in builder_sessions._builder_store.busy
+        )  # a bad request took no slot
 
     def test_the_unknown_command_lists_the_commands(self, rig):
         sid = rig.built()
@@ -710,10 +712,13 @@ class TestTheBusySlot:
         assert rig.client.get("/api/builder/progress/builder-nope").status_code == 404
 
     def test_a_session_that_is_not_a_design_session_is_a_400(self, rig):
-        routes_builder._builder_sessions["old"] = (mock.MagicMock(), time.time())
+        builder_sessions._builder_store.sessions["old"] = (
+            mock.MagicMock(),
+            time.time(),
+        )
         resp = rig.command("old", "show")
         assert resp.status_code == 400 and "no design commands" in resp.json()["detail"]
-        assert "old" not in routes_builder._builder_busy
+        assert "old" not in builder_sessions._builder_store.busy
 
     def test_a_command_during_a_command_is_a_409_and_the_slot_is_given_back(self, rig):
         sid = rig.built()
@@ -732,7 +737,7 @@ class TestTheBusySlot:
         worker.start()
         try:
             assert port.started.wait(10)
-            assert sid in routes_builder._builder_busy
+            assert sid in builder_sessions._builder_store.busy
             second = rig.command(sid, "show")
             assert second.status_code == 409
             sent = rig.client.post(
@@ -747,7 +752,7 @@ class TestTheBusySlot:
             gate.set()
             worker.join(10)
         assert first["resp"].status_code == 200
-        assert sid not in routes_builder._builder_busy
+        assert sid not in builder_sessions._builder_store.busy
         assert rig.command(sid, "show").status_code == 200
 
     def test_a_command_during_a_send_is_a_409(self, rig):
@@ -779,7 +784,8 @@ class TestTheBusySlot:
             gate.set()
             worker.join(10)
         assert (
-            out["resp"].status_code == 200 and sid not in routes_builder._builder_busy
+            out["resp"].status_code == 200
+            and sid not in builder_sessions._builder_store.busy
         )
 
     def test_a_timed_out_command_keeps_the_slot_until_its_worker_ends(
@@ -799,17 +805,17 @@ class TestTheBusySlot:
                 await routes_builder.api_builder_command(tried)
             assert late.value.status_code == 504
             assert "timed out" in late.value.detail
-            assert sid in routes_builder._builder_busy  # the worker still runs
+            assert sid in builder_sessions._builder_store.busy  # the worker still runs
             shown = BuilderCommandRequest(session_id=sid, command="show", args={})
             with pytest.raises(HTTPException) as busy:
                 await routes_builder.api_builder_command(shown)
             assert busy.value.status_code == 409
             gate.set()
             for _ in range(200):
-                if sid not in routes_builder._builder_busy:
+                if sid not in builder_sessions._builder_store.busy:
                     break
                 await asyncio.sleep(0.02)
-            assert sid not in routes_builder._builder_busy
+            assert sid not in builder_sessions._builder_store.busy
             assert (await routes_builder.api_builder_command(shown))["reply"]
 
         asyncio.run(scenario())
@@ -826,7 +832,7 @@ class TestTheBusySlot:
         resp = rig.command(sid, "show")
         assert resp.status_code == 500
         assert resp.json() == {"detail": "Internal server error"}
-        assert sid not in routes_builder._builder_busy
+        assert sid not in builder_sessions._builder_store.busy
 
     @pytest.mark.parametrize("path", ["send", "command"])
     def test_the_log_line_of_a_failed_worker_names_its_path(
@@ -876,7 +882,7 @@ class TestTheBusySlot:
         finally:
             gate.set()
             worker.join(10)
-        assert sid not in routes_builder._builder_sessions
+        assert sid not in builder_sessions._builder_store.sessions
 
 
 # --------------------------------------------------------------------------- (e) result, progress
@@ -919,14 +925,14 @@ class TestResultAndProgress:
 
     def test_progress_answers_while_the_session_is_busy(self, rig):
         sid = rig.start()["session_id"]
-        routes_builder._builder_busy.add(sid)
+        builder_sessions._builder_store.busy.add(sid)
         try:
             assert (
                 rig.client.get(f"/api/builder/progress/{sid}").json()["progress"]
                 is None
             )
         finally:
-            routes_builder._builder_busy.discard(sid)
+            builder_sessions._builder_store.busy.discard(sid)
 
 
 # --------------------------------------------------------------------------- (f) library read
@@ -1074,7 +1080,7 @@ class TestPlantedMutants:
         worker.start()
         try:
             assert port.started.wait(10)
-            assert sid in routes_builder._builder_busy
+            assert sid in builder_sessions._builder_store.busy
         finally:
             gate.set()
             worker.join(10)
@@ -1083,7 +1089,7 @@ class TestPlantedMutants:
         sid = rig.built()
         monkeypatch.setattr(type(rig.session(sid)), "check", lambda self: 1 / 0)
         assert rig.command(sid, "check").status_code == 500
-        assert sid not in routes_builder._builder_busy
+        assert sid not in builder_sessions._builder_store.busy
         monkeypatch.undo()
 
     def test_mutant_a_command_that_reads_the_agents_result_instead_of_the_version(

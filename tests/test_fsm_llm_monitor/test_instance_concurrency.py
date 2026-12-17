@@ -46,7 +46,13 @@ from fsm_llm.monitor.instance_manager import InstanceManager
 from fsm_llm.monitor.instance_manager import agent as agent_mod
 from fsm_llm.monitor.instance_manager import lifecycle as lifecycle_mod
 from fsm_llm.monitor.instance_manager.managed import ManagedAgent, ManagedFSM
-from fsm_llm.monitor.server import app, configure, routes_builder, support
+from fsm_llm.monitor.server import (
+    app,
+    builder_sessions,
+    configure,
+    routes_builder,
+    support,
+)
 from tests.test_fsm_llm_monitor.support import _manager
 
 _BOUND_SECONDS = 20.0  # a hard bound on every wait, never the thing that decides
@@ -98,14 +104,14 @@ class _Rig:
 
 def _pending() -> set:
     """The reserved starts."""
-    return set(routes_builder._builder_starting)
+    return set(builder_sessions._builder_store.starting)
 
 
 def _reset() -> None:
-    routes_builder._builder_sessions.clear()
-    routes_builder._builder_busy.clear()
-    routes_builder._builder_starting.clear()
-    routes_builder._builder_sessions_lock = None
+    builder_sessions._builder_store.sessions.clear()
+    builder_sessions._builder_store.busy.clear()
+    builder_sessions._builder_store.starting.clear()
+    builder_sessions._builder_store._lock = None
 
 
 @pytest.fixture
@@ -193,7 +199,7 @@ class TestAStartReservesItsSlotBeforeTheModelCall:
                 rest = [t for t in tasks if not t.done()]
                 codes = [r.status_code for r in await asyncio.gather(*rest)]
                 assert codes == [200] * 3
-            assert len(routes_builder._builder_sessions) == 3
+            assert len(builder_sessions._builder_store.sessions) == 3
             assert not _pending()
 
         _run(rig, main)
@@ -213,7 +219,7 @@ class TestAStartReservesItsSlotBeforeTheModelCall:
                 "internal_state",
             }
             assert body["response"] == "hello"
-            assert body["session_id"] in routes_builder._builder_sessions
+            assert body["session_id"] in builder_sessions._builder_store.sessions
             assert not _pending()
 
         _run(rig, main)
@@ -262,7 +268,7 @@ class TestATimedOutOrCancelledStartKeepsItsSlotUntilTheWorkerEnds:
                 monkeypatch.setattr(routes_builder, "_LLM_OPERATION_TIMEOUT", 30.0)
                 fourth = await _start(client)
                 assert fourth.status_code == 200
-            assert len(routes_builder._builder_sessions) == 1
+            assert len(builder_sessions._builder_store.sessions) == 1
 
         _run(rig, main)
 
@@ -280,7 +286,7 @@ class TestATimedOutOrCancelledStartKeepsItsSlotUntilTheWorkerEnds:
             assert len(_pending()) == 1  # the thread runs on: the slot is held
             rig.gate.set()
             await _until(lambda: not _pending(), "the slot released")
-            assert routes_builder._builder_sessions == {}
+            assert builder_sessions._builder_store.sessions == {}
 
         _run(rig, main)
 
@@ -377,11 +383,11 @@ class TestEveryOtherExitReleasesTheSlotAtOnce:
                 await _until(lambda: rig.entered == 1, "a worker inside start")
                 done = await _start(client, "fast")
                 assert done.status_code == 200
-                assert len(routes_builder._builder_sessions) == 1
+                assert len(builder_sessions._builder_store.sessions) == 1
                 assert len(_pending()) == 1  # the blocked start still holds its slot
                 rig.gate.set()
                 assert (await blocked).status_code == 200
-            assert len(routes_builder._builder_sessions) == 2
+            assert len(builder_sessions._builder_store.sessions) == 2
             assert not _pending()
 
         _run(rig, main)
@@ -512,13 +518,13 @@ class TestAFailureAfterTheRequestGaveUpIsRetrieved:
             assert status == 504
             records = await self._after_the_worker_failed(rig, lambda: not _pending())
             assert [r for r in records if "never retrieved" in r] == []
-            assert routes_builder._builder_sessions == {}
+            assert builder_sessions._builder_store.sessions == {}
 
         _run(rig, main)
 
     def test_a_send_that_fails_after_its_504(self, rig, monkeypatch):
         monkeypatch.setattr(routes_builder, "_BUILDER_OPERATION_TIMEOUT", 0.05)
-        routes_builder._builder_sessions["s1"] = (rig.agent_class()(), 0.0)
+        builder_sessions._builder_store.sessions["s1"] = (rig.agent_class()(), 0.0)
 
         async def main():
             status = await _status_of(
@@ -528,7 +534,7 @@ class TestAFailureAfterTheRequestGaveUpIsRetrieved:
             )
             assert status == 504
             records = await self._after_the_worker_failed(
-                rig, lambda: "s1" not in routes_builder._builder_busy
+                rig, lambda: "s1" not in builder_sessions._builder_store.busy
             )
             assert [r for r in records if "never retrieved" in r] == []
 
@@ -539,11 +545,11 @@ class TestTheLockBelongsToTheRunningLoop:
     @staticmethod
     async def _contended() -> object:
         """Hold the builder lock while a second task has to wait for it."""
-        lock = routes_builder._get_builder_lock()
-        assert routes_builder._get_builder_lock() is lock  # one lock per loop
+        lock = builder_sessions._builder_store.lock()
+        assert builder_sessions._builder_store.lock() is lock  # one lock per loop
 
         async def second():
-            async with routes_builder._get_builder_lock():
+            async with builder_sessions._builder_store.lock():
                 return True
 
         async with lock:
@@ -558,8 +564,8 @@ class TestTheLockBelongsToTheRunningLoop:
         assert first is not second
 
     def test_the_getter_outside_a_loop_still_keeps_one_lock(self, rig):
-        first = routes_builder._get_builder_lock()
-        assert routes_builder._get_builder_lock() is first
+        first = builder_sessions._builder_store.lock()
+        assert builder_sessions._builder_store.lock() is first
 
 
 _PATHS = (
@@ -580,10 +586,12 @@ class TestNoPathLeaksASlot:
 
     @staticmethod
     async def _check(client, expected: int, *, refused: bool) -> None:
-        assert len(routes_builder._builder_sessions) + len(_pending()) == expected
+        assert (
+            len(builder_sessions._builder_store.sessions) + len(_pending()) == expected
+        )
         response = await _start(client)
         assert response.status_code == (429 if refused else 200), response.text
-        routes_builder._builder_sessions.clear()  # forget the probe's own session
+        builder_sessions._builder_store.sessions.clear()  # forget the probe's own session
 
     @staticmethod
     def _inject(fault, path: str) -> None:

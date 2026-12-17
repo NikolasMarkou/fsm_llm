@@ -14,7 +14,7 @@ import pytest
 
 from fsm_llm import RoleCatalog
 from fsm_llm.monitor.definitions import BuilderStartRequest
-from fsm_llm.monitor.server import get_manager, routes_builder
+from fsm_llm.monitor.server import builder_sessions, get_manager
 from fsm_llm.testing import ScriptedLLM
 
 pytestmark = pytest.mark.usefixtures("reset_app")
@@ -105,7 +105,7 @@ class TestTheDesignSession:
 
         sid, _ = _build(rig)
 
-        session = routes_builder._builder_sessions[sid][0]
+        session = builder_sessions._builder_store.sessions[sid][0]
         assert session._roles is not None
         assert session._roles.connections == ("fast", "strong")
         assert session._roles == rig.agents[-1]._roles
@@ -115,7 +115,7 @@ class TestTheDesignSession:
     ):
         sid, _ = _build(rig, roles=["clerk"], allow_roles=True)
 
-        assert routes_builder._builder_sessions[sid][0]._roles is None
+        assert builder_sessions._builder_store.sessions[sid][0]._roles is None
 
 
 class TestWithoutACatalog:

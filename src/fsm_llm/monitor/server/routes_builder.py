@@ -1,12 +1,12 @@
-"""Routes: meta-agent builder sessions, and the session store they share with the
-dashboard push (``websocket.py`` sweeps stale sessions)."""
+"""Routes: meta-agent builder sessions. Parsing, the worker threads and the HTTP mapping are
+here; which sessions exist, which are busy and what counts against the caps is
+``builder_sessions.BuilderSessions``, shared with the dashboard push (``websocket.py`` sweeps
+stale sessions)."""
 
 from __future__ import annotations
 
 import asyncio
 import functools
-import time
-import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -32,6 +32,7 @@ from ..definitions import (
     BuilderSendRequest,
     BuilderStartRequest,
 )
+from . import builder_sessions
 from .application import app, get_manager
 from .design_wire import RelativeSavePort, design_body, parse_command
 from .support import (
@@ -56,55 +57,6 @@ _MIN_REPAIR_SECONDS = 30.0
 
 # --- Builder (Meta-Agent) ---
 
-# Session store: session_id -> (agent, last_used_timestamp)
-_builder_sessions: dict[str, tuple[Any, float]] = {}
-_BUILDER_SESSION_TTL = 3600.0  # 1 hour since last use
-# Session IDs with an in-flight `send` — guards against concurrent sends to the
-# same MetaBuilderAgent corrupting its internal state (the agent is not
-# re-entrant). Mutated only under _get_builder_lock().
-_builder_busy: set[str] = set()
-# Strong references to fire-and-forget tasks (the loop keeps only weak ones).
-_background_tasks: set[asyncio.Future[Any]] = set()
-# DECISION plan-2026-11-27T102400-1f0925d2/D-004
-# Extends the D-054 anchor in api_builder_start to a start in flight. Reserved
-# starts (one token each). A start reserves its token in the SAME lock block as the
-# cap check, before agent.start, so a burst cannot pass the cap. A token counts
-# against the session cap AND MAX_ABANDONED_BUILDERS from the reservation to the end
-# of its thread: a start that times out (504) or is cancelled keeps its thread, so
-# counting only the ones already given up lets a burst of starts leave every one of
-# them running. Do NOT release at the 504 (the thread still runs, D-054), do NOT
-# count only the detached ones, do NOT check and reserve in two lock blocks, and do
-# NOT await in the arm that detaches (a cancel is raised).
-_builder_starting: set[str] = set()
-
-
-class _LoopLock(asyncio.Lock):
-    """An asyncio.Lock that remembers its loop (None: made with no loop running)."""
-
-    def __init__(self, loop: asyncio.AbstractEventLoop | None) -> None:
-        super().__init__()
-        self.owner = loop
-
-
-# Lock protecting _builder_sessions. Initialized lazily (not at module import
-# time) to avoid creating an asyncio.Lock before an event loop exists (Python
-# deprecated that pattern in 3.10; the floor is 3.11). One per running loop: a
-# contended Lock binds to one loop and raises on another.
-_builder_sessions_lock: _LoopLock | None = None
-
-
-def _get_builder_lock() -> asyncio.Lock:
-    """Return the lock for _builder_sessions, made anew for another running loop."""
-    global _builder_sessions_lock
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        loop = None
-    if _builder_sessions_lock is None or _builder_sessions_lock.owner is not loop:
-        _builder_sessions_lock = _LoopLock(loop)
-    return _builder_sessions_lock
-
-
 _NO_SESSION = "Builder session not found"
 _ARTIFACT_TYPES = tuple(t.value for t in ArtifactType)
 
@@ -122,38 +74,7 @@ def _get_builder_internal_state(agent: Any) -> dict[str, Any]:
 async def _cleanup_stale_builder_sessions() -> None:
     """Remove builder sessions unused for longer than the TTL (never one with
     a send in flight)."""
-    now = time.time()
-    async with _get_builder_lock():
-        stale = [
-            sid
-            for sid, (_, ts) in _builder_sessions.items()
-            if now - ts > _BUILDER_SESSION_TTL and sid not in _builder_busy
-        ]
-        for sid in stale:
-            _builder_sessions.pop(sid, None)
-            logger.debug(f"Cleaned up stale builder session: {sid}")
-
-
-# DECISION plan-2026-11-28T175224-276ef57a/D-025
-# A completed build is a session like any other: it stays in _builder_sessions with its
-# result until its TTL (or a delete), counts against the session cap, and is never in
-# _builder_busy, _builder_starting or the abandoned bound (it holds no worker). At the
-# cap a start drops the OLDEST idle completed sessions to make room, never a running one
-# (a session with a send in flight, a start in flight, an unfinished build). Do NOT pop
-# the session at completion (GET /api/builder/result answered 404 right after "build
-# it"), do NOT count a completed session as a running slot, do NOT evict a session that
-# is busy or not complete.
-def _evict_completed(count: int) -> None:
-    """Drop up to *count* idle completed sessions, oldest first. The caller holds the
-    session lock; an idle agent is not being mutated, so ``is_complete`` is safe."""
-    done = sorted(
-        (ts, sid)
-        for sid, (agent, ts) in _builder_sessions.items()
-        if sid not in _builder_busy and agent.is_complete() is True
-    )
-    for _, sid in done[:count]:
-        del _builder_sessions[sid]
-        logger.debug(f"Evicted completed builder session at the cap: {sid}")
+    await builder_sessions._builder_store.sweep()
 
 
 def _build_start_agent(req: BuilderStartRequest) -> Any:
@@ -206,11 +127,11 @@ def _build_start_agent(req: BuilderStartRequest) -> Any:
 # DECISION plan-2026-11-30T235344-030aea07/D-023
 # A builder session is a DesignSession when its agent is a real MetaBuilderAgent: the session
 # wraps THAT agent (built by `_build_start_agent`, so the config, the registry and every existing
-# patch of the builder class are untouched) and is the object stored in `_builder_sessions`. Any
+# patch of the builder class are untouched) and is the object stored in `BuilderSessions`. Any
 # other object (a double, a MagicMock) is stored as it is and keeps the older behaviour, with no
 # `design` in its replies. Do NOT build a second agent inside the session (it would not see the
 # route's config or a test's patch), do NOT keep a side table of sessions beside
-# `_builder_sessions` (two tables could disagree about which sessions exist or are busy), and
+# `BuilderSessions` (two tables could disagree about which sessions exist or are busy), and
 # do NOT let a route read the agent of a design session: it is read through the session.
 def _design_of(agent: Any, mgr: Any) -> Any:
     """The session a start stores: a ``DesignSession`` around a real meta-agent, else the object."""
@@ -239,18 +160,6 @@ def _design_of(agent: Any, mgr: Any) -> Any:
             else None
         ),
     )
-
-
-def _detach_start(token: str, work: asyncio.Future[Any]) -> None:
-    """The request gave up on a start whose thread runs on: its slot is held until the
-    thread ends. No await: callable from an except arm."""
-
-    def _ended(fut: asyncio.Future[Any]) -> None:
-        if not fut.cancelled():
-            fut.exception()  # retrieved: a late failure is not logged by the loop
-        _builder_starting.discard(token)
-
-    work.add_done_callback(_ended)  # a future already done runs it on the next tick
 
 
 async def _find_saved(req: BuilderStartRequest) -> Any:
@@ -305,33 +214,24 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
         )
     saved = await _find_saved(req)
     await _cleanup_stale_builder_sessions()
-    token = uuid.uuid4().hex
-    async with _get_builder_lock():
-        # DECISION plan-2026-11-19T025425-51fde95b/D-054
-        # A force-deleted build whose worker still runs stays COUNTED until the
-        # thread ends (an id in _builder_busy with no live session), against the
-        # session cap and MAX_ABANDONED_BUILDERS. Do NOT stop counting it on the
-        # delete (hidden model loops starve the shared thread pool), and do NOT add
-        # an executor or a thread cancel for it (a model call cannot be stopped).
-        orphans = len(_builder_busy - _builder_sessions.keys())
-        running = orphans + len(_builder_starting)
-        held = len(_builder_sessions) + running
-        if held >= MAX_BUILDER_SESSIONS:
-            _evict_completed(held - MAX_BUILDER_SESSIONS + 1)  # D-025
-            if len(_builder_sessions) + running >= MAX_BUILDER_SESSIONS:
-                raise HTTPException(
-                    status_code=429,
-                    detail=f"too many builder sessions (max {MAX_BUILDER_SESSIONS})",
-                )
-        if running >= MAX_ABANDONED_BUILDERS:
-            raise HTTPException(
-                status_code=429,
-                detail=(
-                    f"{running} builds are still running "
-                    f"(max {MAX_ABANDONED_BUILDERS}); try again when one ends"
-                ),
-            )
-        _builder_starting.add(token)  # reserved before the model call
+    store = builder_sessions._builder_store
+    try:
+        token = await store.reserve(
+            max_sessions=MAX_BUILDER_SESSIONS, max_running=MAX_ABANDONED_BUILDERS
+        )
+    except builder_sessions.SessionCapReached:
+        raise HTTPException(
+            status_code=429,
+            detail=f"too many builder sessions (max {MAX_BUILDER_SESSIONS})",
+        ) from None
+    except builder_sessions.RunningCapReached as e:
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                f"{e.running} builds are still running "
+                f"(max {MAX_ABANDONED_BUILDERS}); try again when one ends"
+            ),
+        ) from None
 
     try:
         agent = _design_of(_build_start_agent(req), get_manager())
@@ -340,7 +240,7 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
                 status_code=501, detail="Design sessions are not available here."
             )
     except BaseException as e:
-        _builder_starting.discard(token)  # no await in this arm: a cancel is raised
+        store.drop_start(token)  # no await in this arm: a cancel is raised
         if isinstance(e, Exception):
             _raise_http(e, "start builder")  # logged, and a JSON detail
         raise
@@ -361,28 +261,21 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
             asyncio.shield(work), timeout=_LLM_OPERATION_TIMEOUT
         )
     except TimeoutError:
-        _detach_start(token, work)
+        store.detach_start(token, work)
         raise HTTPException(status_code=504, detail=LLM_TIMEOUT_DETAIL) from None
     except Exception as e:
-        _builder_starting.discard(token)  # the worker is over
+        store.drop_start(token)  # the worker is over
         logger.error(f"Builder start failed: {e}")
         raise HTTPException(status_code=500, detail="Internal server error") from e
     except BaseException:  # cancelled: the thread runs on
-        _detach_start(token, work)
+        store.detach_start(token, work)
         raise
 
     if isinstance(saved, SavedDesign) and response.kind is ReplyKind.REFUSED:
-        _builder_starting.discard(
-            token
-        )  # a version could not be read: no session is made
+        store.drop_start(token)  # a version could not be read: no session is made
         raise HTTPException(status_code=400, detail=response.text)
 
-    session_id = f"builder-{uuid.uuid4().hex[:8]}"
-    try:
-        async with _get_builder_lock():
-            _builder_sessions[session_id] = (agent, time.time())
-    finally:
-        _builder_starting.discard(token)
+    session_id = await store.commit(token, agent)
 
     if isinstance(agent, DesignSession):
         return {
@@ -398,39 +291,37 @@ async def api_builder_start(req: BuilderStartRequest) -> dict[str, Any]:
     }
 
 
+def _is_design(agent: Any) -> bool:
+    return isinstance(agent, DesignSession)
+
+
 async def _claim_session(session_id: str, *, design_only: bool = False) -> Any:
     """Take the one slot of a session: its agent.
 
     404 for an unknown id, 409 when a send or a command already holds the slot (the agent of a busy
     session is not asked anything), and, with ``design_only``, 400 for a session that is not a
-    design session. The check and the slot are ONE lock scope; the caller releases with
-    ``_release_slot`` when its worker ends (``_await_slot`` does that for a timeout or a cancel).
+    design session. The caller releases with ``_release_slot`` when its worker ends
+    (``_await_slot`` does that for a timeout or a cancel).
     """
-    async with _get_builder_lock():
-        entry = _builder_sessions.get(session_id)
-        busy = entry is not None and session_id in _builder_busy
-        design = entry is not None and isinstance(entry[0], DesignSession)
-        if entry is not None and not busy and (design or not design_only):
-            _builder_busy.add(session_id)
-    if entry is None:
-        raise HTTPException(status_code=404, detail=_NO_SESSION)
-    if busy:
+    try:
+        return await builder_sessions._builder_store.claim(
+            session_id, _is_design if design_only else None
+        )
+    except builder_sessions.UnknownSession:
+        raise HTTPException(status_code=404, detail=_NO_SESSION) from None
+    except builder_sessions.SessionBusy:
         raise HTTPException(
             status_code=409, detail="Builder session is processing another message"
-        )
-    if design_only and not design:
+        ) from None
+    except builder_sessions.SessionNotEligible:
         raise HTTPException(
             status_code=400, detail="This builder session has no design commands"
-        )
-    return entry[0]
+        ) from None
 
 
 async def _release_slot(session_id: str, agent: Any) -> None:
     """Give the slot of a session back and stamp its last use (a deleted session stays deleted)."""
-    async with _get_builder_lock():
-        _builder_busy.discard(session_id)
-        if session_id in _builder_sessions:
-            _builder_sessions[session_id] = (agent, time.time())
+    await builder_sessions._builder_store.release(session_id, agent)
 
 
 async def _await_slot(
@@ -439,26 +330,19 @@ async def _await_slot(
     """Run ``step(*args)`` in a worker thread for a session whose slot was claimed; its result.
 
     The bound is ``_BUILDER_OPERATION_TIMEOUT`` (504 past it). A timeout or a cancel leaves the
-    worker running and the session busy until it really ends (``_release_slot`` is then run by the
-    done callback), so a second request can never run on the non-re-entrant agent; a failure
-    releases the slot and is a 500 with the generic detail. On success the CALLER releases, after it
-    has read the agent for its reply.
+    worker running and the session busy until it really ends (the store then releases it), so a
+    second request can never run on the non-re-entrant agent; a failure releases the slot and is a
+    500 with the generic detail. On success the CALLER releases, after it has read the agent for
+    its reply.
     """
+    store = builder_sessions._builder_store
     work = asyncio.ensure_future(asyncio.to_thread(step, *args))
-
-    def _release_when_done(fut: asyncio.Future[Any]) -> None:
-        if not fut.cancelled():
-            fut.exception()  # retrieved: a late failure is not logged by the loop
-        task = asyncio.ensure_future(_release_slot(session_id, agent))
-        _background_tasks.add(task)
-        task.add_done_callback(_background_tasks.discard)
-
     try:
         return await asyncio.wait_for(
             asyncio.shield(work), timeout=_BUILDER_OPERATION_TIMEOUT
         )
     except TimeoutError:
-        work.add_done_callback(_release_when_done)
+        store.release_when_done(session_id, agent, work)
         raise HTTPException(
             status_code=504,
             detail=timeout_detail(_BUILDER_OPERATION_TIMEOUT, "Builder operation"),
@@ -470,7 +354,7 @@ async def _await_slot(
     except BaseException:
         # Cancelled: the worker thread keeps running, so the session is
         # released when it ends (as for a timeout), never left busy for good.
-        work.add_done_callback(_release_when_done)
+        store.release_when_done(session_id, agent, work)
         raise
 
 
@@ -547,11 +431,10 @@ async def api_builder_progress(session_id: str) -> dict[str, Any]:
     # an await. Do NOT take the slot or ``_claim_session`` here (it would answer 409 while the
     # call runs, the one moment it is asked), and do NOT read ``agent.get_internal_state()``
     # for a stage (it is the LAST finished build, and the agent is being mutated).
-    async with _get_builder_lock():
-        entry = _builder_sessions.get(session_id)
-    if entry is None:
+    found = await builder_sessions._builder_store.lookup(session_id)
+    if found is None:
         raise HTTPException(status_code=404, detail=_NO_SESSION)
-    agent = entry[0]
+    agent, _ = found
     stage = agent.progress.current() if isinstance(agent, DesignSession) else None
     return {"session_id": session_id, "progress": stage}
 
@@ -629,14 +512,12 @@ async def api_builder_result(session_id: str) -> dict[str, Any]:
     While a send is in flight the agent is being mutated by a worker thread,
     so only ``{"busy": true}`` is reported.
     """
-    async with _get_builder_lock():
-        entry = _builder_sessions.get(session_id)
-        busy = session_id in _builder_busy
-    if entry is None:
+    found = await builder_sessions._builder_store.lookup(session_id)
+    if found is None:
         raise HTTPException(status_code=404, detail=_NO_SESSION)
+    agent, busy = found
     if busy:
         return {"session_id": session_id, "busy": True}
-    agent = entry[0]
 
     if isinstance(agent, DesignSession):
         return {
@@ -653,14 +534,14 @@ async def api_builder_delete(session_id: str, force: bool = False) -> dict[str, 
     """Delete a builder session (409 while a send is in flight, unless ``force``).
 
     A forced delete drops the session at once but cannot stop the worker thread:
-    the model call runs on and the id stays busy until it ends (``_release``
+    the model call runs on and the id stays busy until it ends (a release
     never puts the session back). Meanwhile it still counts against the session
     cap and against ``MAX_ABANDONED_BUILDERS`` (``start`` answers 429, D-054).
     """
-    async with _get_builder_lock():
-        if session_id in _builder_busy and not force:
-            raise HTTPException(
-                status_code=409, detail="Builder session is processing a message"
-            )
-        removed = _builder_sessions.pop(session_id, None)
-    return {"deleted": removed is not None}
+    try:
+        removed = await builder_sessions._builder_store.delete(session_id, force=force)
+    except builder_sessions.SessionBusy:
+        raise HTTPException(
+            status_code=409, detail="Builder session is processing a message"
+        ) from None
+    return {"deleted": removed}

@@ -26,7 +26,7 @@ import pytest
 
 from fsm_llm.core.design_library import save_design
 from fsm_llm.meta.design import session_durable
-from fsm_llm.monitor.server import routes_builder
+from fsm_llm.monitor.server import builder_sessions, routes_builder
 from tests.conftest import symlink_or_skip
 from tests.test_fsm_llm_meta.test_design_session import _ops
 
@@ -229,7 +229,7 @@ class TestSaveSessionCommand:
         sid = rig.open_saved("pizza")
         resp = rig.command(sid, "save_session", **args)
         assert resp.status_code == 400 and resp.json()["detail"]
-        assert sid not in routes_builder._builder_busy
+        assert sid not in builder_sessions._builder_store.busy
         assert not (rig.lib / "design").exists()
 
     def test_the_command_makes_no_model_call(self, rig):
@@ -268,7 +268,7 @@ class TestSaveSessionCommand:
         body = resp.json()
         assert body["reply_kind"] == "edit" and "could not be written" in body["reply"]
         assert body["design"]["versions"][-1]["number"] == 2
-        assert sid not in routes_builder._builder_busy
+        assert sid not in builder_sessions._builder_store.busy
 
     def test_a_command_during_a_try_is_a_409_and_the_keep_waits_its_turn(self, rig):
         gate = threading.Event()
@@ -341,7 +341,7 @@ class TestResume:
             "v1"
         )
         assert rig.model_calls() == calls  # no model call
-        assert data["session_id"] in routes_builder._builder_sessions
+        assert data["session_id"] in builder_sessions._builder_store.sessions
 
     def test_undo_and_redo_work_across_the_restart_and_move_the_stored_cursor(
         self, rig
@@ -427,9 +427,9 @@ class TestResume:
 
 class TestRefusedResumes:
     def _nothing_held(self) -> None:
-        assert routes_builder._builder_sessions == {}
-        assert routes_builder._builder_starting == set()
-        assert routes_builder._builder_busy == set()
+        assert builder_sessions._builder_store.sessions == {}
+        assert builder_sessions._builder_store.starting == set()
+        assert builder_sessions._builder_store.busy == set()
 
     def test_a_missing_session_is_a_404(self, rig):
         resp = _resume(rig, "nope")
