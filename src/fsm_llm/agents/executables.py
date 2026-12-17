@@ -63,10 +63,12 @@ from functools import cached_property
 from typing import Any
 
 from fsm_llm.agents import Agent, create_agent
+from fsm_llm.agents.auto_memory_steps import MEMORY_CALLABLE, is_memory_file
 from fsm_llm.agents.frames import frame_program, refuse_unframeable
 from fsm_llm.agents.pattern_chain import CHAIN_DERIVED_OPTIONS
 from fsm_llm.agents.pattern_files import PATTERN_ORDER, load_envelope
 from fsm_llm.agents.pattern_inputs import pattern_fsm, step_variants, takes_tools
+from fsm_llm.agents.pattern_specs import spec_of
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions.executable import (
     Capability,
@@ -93,14 +95,6 @@ __all__ = [
 #: The id of the ``react`` file with a ``reason`` tool: served as its own executable, run by ``create_agent``.
 _REASONING_REACT = "reasoning_react"
 _AGENT_IMPL = f"{Agent.__module__}.{Agent.__qualname__}"
-
-#: The host objects a built-in pattern FILE reads when present beyond ``tools`` and ``hitl`` (which the
-#: file's own claims decide): the workers of ``orchestrator`` and the store of ``auto_memory``.
-_FILE_OPTIONAL: dict[str, tuple[str, ...]] = {
-    "orchestrator": ("worker_factory",),
-    "auto_memory": ("memory",),
-}
-
 
 #: The ``detail`` keys of an ``Agent`` result that a pattern executable never reported.
 _BODY_ONLY_DETAIL = frozenset({"steps", "final_state", "trace"})
@@ -212,7 +206,7 @@ class PatternExecutable(CodeBackedExecutable):
         ``template_identity`` is the digest of the document (never of a release or a caller),
         the lifecycle is the document's, and the objects read are its ``requires.callables``
         plus the optional ``tools`` (when the file may use some), ``hitl`` (a file that claims
-        the capability) and, for a built-in id, the optional objects of ``_FILE_OPTIONAL``; ``tools`` is
+        the capability) and, for a built-in id, what its pattern serves and the store of a memory file; ``tools`` is
         optional for a file that ``takes_tools``. ``reasoning_react`` keeps the digest of its code
         row (id, claims and the agent class), because its document is the ``react`` file.
         """
@@ -227,7 +221,8 @@ class PatternExecutable(CodeBackedExecutable):
         if self._builtin:
             # a pattern may name host objects it reads when present (orchestrator: worker_factory); a
             # file's requires.callables are REQUIRED ones (D-018)
-            optional += _FILE_OPTIONAL.get(envelope.id, ())
+            memory = (MEMORY_CALLABLE,) if is_memory_file(envelope) else ()
+            optional += (*spec_of(envelope).served, *memory)
         super().__init__(
             id=self.pattern,
             kind="pattern",

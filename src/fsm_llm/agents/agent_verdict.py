@@ -7,7 +7,7 @@ Interface contract:
   run that reached its end; ``result`` is the engine's ``RunResult``, ``data`` the public context. Never raises for a
   well-formed run.
 - ``AgentVerdict._run_cut_off(api, conversation_id) -> dict``: the cut-off record the run is judged on.
-- The class is a mixin of ``Agent`` and reads its ``envelope`` and ``config`` (the answer rules of ``prompt_chain``, ``adapt`` and ``native_fc`` are read by pattern id, moved here from the deleted ``pattern_judges.JudgedOutcome``, step 9.6).
+- The class is a mixin of ``Agent`` and reads its ``envelope`` and ``config`` (the answer and success rules of a pattern are those its ``pattern_specs.PatternSpec`` names in ``pattern_judges.RULES``).
 """
 
 from __future__ import annotations
@@ -25,17 +25,8 @@ from fsm_llm.agents.constants import (
 from fsm_llm.agents.outcome import OutcomeMixin, RunTrace
 from fsm_llm.agents.pattern_chain import chain_cut_off, is_chain, raw_context
 from fsm_llm.agents.pattern_graph import answer_marked_cut, carried_cut_off
-from fsm_llm.agents.pattern_inputs import pattern_of
-from fsm_llm.agents.pattern_judges import (
-    adapt_answer,
-    adapt_cut_off_applies,
-    adapt_outcome,
-    adapt_source_keys,
-    chain_answer,
-    chain_source_keys,
-    native_answer,
-    native_clean,
-)
+from fsm_llm.agents.pattern_judges import RULES
+from fsm_llm.agents.pattern_specs import spec_of
 from fsm_llm.agents.swarm_steps import swarm_end
 from fsm_llm.constants import is_forbidden_context_entry
 from fsm_llm.core.codes import status_of_stop_reason
@@ -161,37 +152,29 @@ class AgentVerdict(OutcomeMixin):
         responses: list[str],
         extra_keys: list[str] | None = None,
     ) -> str:
-        pattern = pattern_of(self.envelope)
-        if pattern == "prompt_chain":
-            return chain_answer(super()._extract_answer, final_context, responses)
-        if pattern == "adapt":
-            return adapt_answer(final_context, responses)
-        if pattern == "native_fc":
-            return native_answer(final_context)
-        return super()._extract_answer(final_context, responses, extra_keys)
+        rule = RULES[spec_of(self.envelope).judge].answer
+        if rule is None:
+            return super()._extract_answer(final_context, responses, extra_keys)
+        return rule(super()._extract_answer, final_context, responses)
 
     def _build_trace(self, final_context: dict[str, Any], iteration: int) -> RunTrace:
-        """The base trace, taken after a ``native_fc`` run's final context is cleaned (``native_clean``)."""
-        if pattern_of(self.envelope) == "native_fc":
-            native_clean(final_context)
+        """The base trace, taken after the pattern cleaned the run's final context (``native_fc``)."""
+        if (clean := RULES[spec_of(self.envelope).judge].clean) is not None:
+            clean(final_context)
         return super()._build_trace(final_context, iteration)
 
     def _answer_source_keys(
         self, final_context: dict[str, Any], extra_answer_keys: list[str] | None
     ) -> list[str] | None:
-        pattern = pattern_of(self.envelope)
-        if pattern == "prompt_chain":
-            return chain_source_keys(final_context)
-        if pattern == "adapt":
-            return adapt_source_keys(final_context)
+        if (rule := RULES[spec_of(self.envelope).judge].source_keys) is not None:
+            return rule(final_context)
         return super()._answer_source_keys(final_context, extra_answer_keys)
 
     def _answer_was_cut_off(
         self, final_context: dict[str, Any], extra_answer_keys: list[str] | None
     ) -> bool:
-        if pattern_of(self.envelope) == "adapt" and not adapt_cut_off_applies(
-            final_context
-        ):
+        applies = RULES[spec_of(self.envelope).judge].cut_off_applies
+        if applies is not None and not applies(final_context):
             return False
         return super()._answer_was_cut_off(final_context, extra_answer_keys)
 
@@ -201,13 +184,12 @@ class AgentVerdict(OutcomeMixin):
         """The schema is for the run's answer; a subtask of ADaPT (``depth`` above 0) gives its to its parent.
         A ``native_fc`` run takes the answer alone: a context key named like a schema field (a caller's
         ``initial_context`` entry) must never stand in for what the model answered."""
-        if pattern_of(self.envelope) == "adapt" and getattr(self, "_options", {}).get(
-            "depth"
-        ):
+        spec = spec_of(self.envelope)
+        if spec.unparsed and getattr(self, "_options", {}).get(spec.unparsed):
             return None
-        if pattern_of(self.envelope) == "native_fc":
-            return super()._try_parse_structured_output(answer)
-        return super()._try_parse_structured_output(answer, context)
+        return super()._try_parse_structured_output(
+            answer, None if spec.native else context
+        )
 
     def _run_outcome_of(
         self,
@@ -220,9 +202,12 @@ class AgentVerdict(OutcomeMixin):
         answer_cut_off: bool,
         answered: bool,
     ) -> tuple[bool, StopReason]:
-        """``(success, stop_reason)``: the rule of ``adapt`` for it, else the one rule of ``OutcomeMixin``."""
-        if pattern_of(self.envelope) == "adapt":
-            return adapt_outcome(final_context, trace, answer_cut_off)
+        """``(success, stop_reason)``: the rule of the pattern, else the one rule of ``OutcomeMixin``."""
+        if (rule := RULES[spec_of(self.envelope).judge].outcome) is not None:
+            outcome: tuple[bool, StopReason] = rule(
+                final_context, trace, answer_cut_off
+            )
+            return outcome
         return OutcomeMixin._run_outcome(
             final_context,
             trace,

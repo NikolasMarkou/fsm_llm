@@ -24,8 +24,8 @@ Interface contract:
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import Any, NamedTuple
 
 from fsm_llm.agents.adapt_subtasks import normalize_operator
 from fsm_llm.agents.constants import (
@@ -242,3 +242,32 @@ def native_answer(final_context: dict[str, Any]) -> str:
     """The answer of a ``native_fc`` run exactly as its turns recorded it (``""`` if none)."""
     answer = final_context.get(_N.ANSWER)
     return answer if isinstance(answer, str) else ""
+
+
+_Context = dict[str, Any]
+
+
+class Rules(NamedTuple):
+    """The answer and success rules of one pattern; ``None`` is the rule of ``OutcomeMixin``."""
+
+    answer: Callable[[Callable[..., str], _Context, list[str]], str] | None = None
+    clean: Callable[[_Context], None] | None = None
+    source_keys: Callable[[_Context], list[str] | None] | None = None
+    cut_off_applies: Callable[[_Context], bool] | None = None
+    outcome: Callable[[_Context, RunTrace, bool], tuple[bool, StopReason]] | None = None
+
+
+#: ``PatternSpec.judge`` -> the rules it names.
+RULES: Mapping[str, Rules] = {
+    "": Rules(),
+    "prompt_chain": Rules(answer=chain_answer, source_keys=chain_source_keys),
+    "adapt": Rules(
+        answer=lambda _, context, replies: adapt_answer(context, replies),
+        source_keys=adapt_source_keys,
+        cut_off_applies=adapt_cut_off_applies,
+        outcome=adapt_outcome,
+    ),
+    "native_fc": Rules(
+        answer=lambda _, context, replies: native_answer(context), clean=native_clean
+    ),
+}

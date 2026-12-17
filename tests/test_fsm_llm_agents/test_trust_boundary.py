@@ -24,7 +24,7 @@ from fsm_llm.agents import Agent
 from fsm_llm.agents.constants import RUN_OUTPUT_KEYS, ContextKeys
 from fsm_llm.agents.definitions import EvaluationResult
 from fsm_llm.agents.outcome import pattern_run_output_keys, run_owned_keys
-from fsm_llm.agents.pattern_inputs import PATTERN_RUN_OUTPUTS
+from fsm_llm.agents.pattern_specs import SPECS
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
     AgentError,
@@ -1038,7 +1038,7 @@ _FORGERY_IDS = ["maker_checker", "evaluator_optimizer", "debate"]
 
 def _agent_of(pattern: str) -> Agent:
     """The ``Agent`` of *pattern* with the least it needs to be built (``pattern_run_output_keys`` reads the
-    ``_run_output_keys`` it holds: the entry of ``PATTERN_RUN_OUTPUTS`` for its file)."""
+    ``_run_output_keys`` it holds: the entry of ``PatternSpec.run_outputs`` for its file)."""
     from tests.pattern_runs import _chain, _gates, _passing, _tools
 
     extras: dict[str, Any] = {
@@ -1111,14 +1111,13 @@ class TestPatternRunOutputsUnforgeable:
 
     @pytest.mark.parametrize(
         ("pattern", "keys"),
-        [(p[0], p[2]) for p in _PATTERN_KEYS if p[0] in PATTERN_RUN_OUTPUTS],
-        ids=[p[0] for p in _PATTERN_KEYS if p[0] in PATTERN_RUN_OUTPUTS],
+        [(p[0], p[2]) for p in _PATTERN_KEYS if p[0] in SPECS],
+        ids=[p[0] for p in _PATTERN_KEYS if p[0] in SPECS],
     )
     def test_agent_declares_the_run_outputs_of_its_pattern(self, pattern, keys):
-        assert keys <= PATTERN_RUN_OUTPUTS[pattern]
-        assert (
-            not {"task", "domain", "suggested_tool", "_sensitive"}
-            & (PATTERN_RUN_OUTPUTS[pattern])
+        assert keys <= SPECS[pattern].run_outputs
+        assert not {"task", "domain", "suggested_tool", "_sensitive"} & (
+            SPECS[pattern].run_outputs
         )
 
     def test_maker_checker_init_context_keeps_caller_hints(self):

@@ -34,14 +34,9 @@ as a fresh dict (key order is the template's).
   a context key that is ``agent_trace`` or internal-prefixed and ``InstantiationError`` for what the
   envelope refuses.
 
-The per-pattern tables of ``agents.agent.Agent`` (plan f2de25c6 steps 3 and 4) live here too:
+What a pattern has beyond its file (keywords, run outputs, verdict rules) is its ``pattern_specs.PatternSpec``;
+this module reads the keywords and options of an ``Agent`` by it:
 
-- ``pattern_of(envelope) -> str``: the pattern id every table below is read by. A preset runs under
-  the rules of the pattern it extends: never read a table by ``envelope.id``.
-- ``PATTERN_RUN_OUTPUTS``: pattern id -> the context keys the run writes for itself, which a caller's
-  ``initial_context`` may not seed (the ``_run_output_keys`` of the class the file replaced).
-- ``PATTERN_SEED_EXTRAS``: pattern id -> the keys a run starts with beyond the file's ``context_seed``
-  (a value the file cannot hold, such as an empty dict).
 - ``pattern_keywords(envelope, keywords, given) -> (options, extras)``: the keywords an ``Agent``
   was given besides its settings. A name the file declares as an option is an option (an integer
   option with a ``minimum`` is checked with ``require_int_limit``, so a bool, a float and a huge int are
@@ -51,12 +46,9 @@ The per-pattern tables of ``agents.agent.Agent`` (plan f2de25c6 steps 3 and 4) l
 - ``memory_keywords(envelope)``: the keywords a file that takes a memory store asks of an ``Agent`` (``memory`` and
   ``enable_respond``); ``extra_callables`` carries the store.
 - ``pattern_iterations(envelope, options, default) -> int``: the iterations the step ceiling of a run is
-  figured on: *default* (the config's ``max_iterations``) except for ``debate``, whose turns are rounds
-  (its ``max_rounds``).
+  figured on: *default* (the config's ``max_iterations``) unless the spec names an option and the run has it.
 - ``extra_texts(envelope, extras, options) -> dict[str, str]`` and ``extra_callables(envelope,
-  extras) -> dict[str, Any]``: the text variables the file declares beyond the derived ones (``debate``:
-  the three personas; ``maker_checker``: the two instruction texts) and the host callables it names
-  (``orchestrator``: ``worker_factory``).
+  extras) -> dict[str, Any]``: the text variables and the host callables the pattern's own keywords give.
 """
 
 from __future__ import annotations
@@ -70,28 +62,18 @@ from fsm_llm.agents.auto_memory_steps import (
     MEMORY_VARIANT,
     is_memory_file,
 )
-from fsm_llm.agents.constants import (
-    NATIVE_FC_HANDLER_ONLY_KEYS,
-    ContextKeys,
-    ErrorMessages,
-)
+from fsm_llm.agents.constants import ContextKeys, ErrorMessages
 from fsm_llm.agents.fsm_definitions._loop import (
     _schema_field_names,
     loop_field_context_keys,
 )
-from fsm_llm.agents.fsm_definitions.debate import (
-    DEFAULT_CRITIC_PERSONA,
-    DEFAULT_JUDGE_PERSONA,
-    DEFAULT_PROPOSER_PERSONA,
-    debate_texts,
-)
-from fsm_llm.agents.fsm_definitions.maker_checker import maker_checker_texts
 from fsm_llm.agents.host_tools import applies_host_tools
 from fsm_llm.agents.pattern_chain import (
     CHAIN_DERIVED_OPTIONS,
     chain_instance,
     chain_options,
 )
+from fsm_llm.agents.pattern_specs import SPECS, PatternSpec, spec_of
 from fsm_llm.agents.pattern_tools import tool_options, tool_targets
 from fsm_llm.agents.prompts import (
     build_execute_step_instructions,
@@ -120,9 +102,6 @@ from fsm_llm.tools import ToolRegistry, require_int_limit
 __all__ = [
     "APPROVAL_VARIANT",
     "DERIVED_OPTIONS",
-    "OPTIONAL_TOOLS",
-    "PATTERN_RUN_OUTPUTS",
-    "PATTERN_SEED_EXTRAS",
     "REFLECT_VARIANT",
     "STRUCTURED_VARIANT",
     "TOOLLESS_VARIANT",
@@ -134,7 +113,6 @@ __all__ = [
     "pattern_fsm",
     "pattern_iterations",
     "pattern_keywords",
-    "pattern_of",
     "refuse_reserved_options",
     "resolved_options",
     "takes_tools",
@@ -194,195 +172,14 @@ _KEYS_TEXT = "context_names"
 DERIVED_VARIABLES = frozenset({*_TOOL_TEXTS, _KEYS_TEXT})
 
 
-_K = ContextKeys
-
-# DECISION plan-2026-09-29T103145-06a5ec0a/D-052 (moved here from the deleted base class, plan f2de25c6 step
-# 7.2): each pattern lists the context keys its run writes for itself (answer, draft, verdict, success and progress keys). Caller context and hand-offs
-# never seed them: core skips an extraction while the key is set, so a forged `draft_output` or
-# `generated_output` shipped as a successful answer with no work done. Do NOT fold these into the global
-# RUN_OUTPUT_KEYS (a pattern's run output can be a legitimate input of another pattern) and do NOT list a
-# key a caller legitimately supplies (task, domain hints). This table replaces the `_run_output_keys`
-# class attributes of the pattern classes (they read it).
-PATTERN_RUN_OUTPUTS: Mapping[str, frozenset[str]] = {
-    "reflexion": frozenset(
-        {
-            _K.EVALUATION_PASSED,
-            _K.EVALUATION_SCORE,
-            _K.EVALUATION_FEEDBACK,
-            _K.REFLECTION,
-            _K.LESSONS,
-            _K.EPISODIC_MEMORY,
-            _K.REFLECTION_COUNT,
-        }
-    ),
-    "rewoo": frozenset(
-        {
-            _K.PLAN_BLUEPRINT,
-            _K.EVIDENCE,
-            _K.EVIDENCE_STATUS,
-            _K.PLAN_CUT_OFF,
-            _K.REWOO_TRACE,
-        }
-    ),
-    "debate": frozenset(
-        {
-            _K.PROPOSITION,
-            _K.CRITIQUE,
-            _K.COUNTER_ARGUMENT,
-            _K.JUDGE_VERDICT,
-            _K.CONSENSUS_REACHED,
-            _K.DEBATE_ROUNDS,
-            _K.CURRENT_ROUND,
-        }
-    ),
-    "maker_checker": frozenset(
-        {
-            _K.DRAFT_OUTPUT,
-            _K.CHECKER_FEEDBACK,
-            _K.CHECKER_PASSED,
-            _K.QUALITY_SCORE,
-            _K.REVISION_COUNT,
-            _K.PREVIOUS_DRAFT,
-        }
-    ),
-    "evaluator_optimizer": frozenset(
-        {
-            _K.GENERATED_OUTPUT,
-            _K.EVALUATION_PASSED,
-            _K.EVALUATION_RESULT,
-            _K.EVALUATION_SCORE,
-            _K.EVALUATION_FEEDBACK,
-            _K.REFINEMENT_FEEDBACK,
-            _K.REFINEMENT_COUNT,
-            _K.PREVIOUS_OUTPUT,
-        }
-    ),
-    "plan_execute": frozenset(
-        {
-            _K.PLAN_STEPS,
-            _K.CURRENT_STEP_INDEX,
-            _K.STEP_RESULTS,
-            _K.STEP_RESULT,
-            _K.ALL_STEPS_COMPLETE,
-            _K.STEP_FAILED,
-            _K.CURRENT_STEP_DESCRIPTION,
-            _K.PREVIOUS_PLAN_STEPS,
-        }
-    ),
-    "prompt_chain": frozenset(
-        {
-            _K.CHAIN_STEP_INDEX,
-            _K.CHAIN_STEP_RESULT,
-            _K.CHAIN_RESULTS,
-            _K.GATE_PASSED,
-        }
-    ),
-    "orchestrator": frozenset(
-        {
-            _K.SUBTASKS,
-            _K.WORKER_RESULTS,
-            _K.SKIPPED_SUBTASKS,
-            _K.ALL_COLLECTED,
-        }
-    ),
-    "adapt": frozenset(
-        {
-            _K.ATTEMPT_RESULT,
-            _K.ATTEMPT_SUCCEEDED,
-            _K.SUBTASKS,
-            _K.SUBTASK_RESULTS,
-            _K.CURRENT_DEPTH,
-            # decides how subtasks run and whether the run succeeds (AND/OR)
-            _K.OPERATOR,
-        }
-    ),
-    "self_consistency": frozenset({_K.SAMPLES, _K.AGGREGATED_ANSWER}),
-    "swarm": frozenset(
-        {
-            "handoff",
-            "swarm_agent",
-            "swarm_answer",
-            "swarm_call",
-            "swarm_context",
-            "swarm_done_hops",
-            "swarm_hops",
-            "swarm_message",
-            "swarm_next",
-            "swarm_previous",
-        }
-    ),
-    # `tool_calls` is the list `select` reads: a seeded value is a set key (skip-if-set), so the
-    # think extraction would be skipped and the caller's calls would run with no model choice
-    "parallel_react": frozenset({_K.TOOL_CALLS}),
-    # the result keys of the three llm states and the keys the native primitives write (a caller seeds none)
-    "native_fc": frozenset(NATIVE_FC_HANDLER_ONLY_KEYS),
-}
-
-#: The patterns that take a tool registry beside a file that claims none (``requires.tools`` ``none``):
-#: ``plan_execute`` runs the step's tool and has a toolless variant; ``orchestrator`` and ``adapt`` store it
-#: for the host's workers and never advertise or run it. A file that applies host tools by name
-#: (``host_tools.applies_host_tools``) takes one too (``takes_tools``).
-OPTIONAL_TOOLS = frozenset({"plan_execute", "orchestrator", "adapt"})
-
-
-def pattern_of(envelope: ExecutableEnvelope) -> str:
-    """The pattern whose rules *envelope* runs under: the name of its template (``<name>_graph``,
-    which a preset has from its base), and the document's own id for a file with no such template."""
-    fsm = envelope.body.fsm
-    header = fsm.get("template") if isinstance(fsm, Mapping) else None
-    template = header.get("id") if isinstance(header, Mapping) else None
-    if isinstance(template, str) and template.endswith("_graph"):
-        return template.removesuffix("_graph")
-    return envelope.id
-
-
 def takes_tools(envelope: ExecutableEnvelope) -> bool:
-    """Whether a file takes a ``tools`` registry: it claims tools, reads them in a private step
-    (``OPTIONAL_TOOLS``) or applies host tools by name."""
+    """Whether a file takes a ``tools`` registry: it claims tools, its pattern takes them
+    (``PatternSpec.takes_tools``) or it applies host tools by name."""
     return (
         envelope.requires.tools != "none"
-        or pattern_of(envelope) in OPTIONAL_TOOLS
+        or spec_of(envelope).takes_tools
         or applies_host_tools(envelope)
     )
-
-
-#: Keys a run starts with beyond the file's ``context_seed`` (a seed value of a file is a scalar or a
-#: list: ``rewoo``'s evidence store is a dict).
-PATTERN_SEED_EXTRAS: Mapping[str, Mapping[str, Any]] = {"rewoo": {_K.EVIDENCE: {}}}
-
-#: The keywords of ``Agent`` that are no setting and no option of the file, by pattern id: the text
-#: variables, the host callables, and which of them a run cannot start without.
-_TEXT_KEYWORDS: Mapping[str, tuple[str, ...]] = {
-    "debate": ("proposer_persona", "critic_persona", "judge_persona"),
-    "maker_checker": ("maker_instructions", "checker_instructions"),
-    # the standing instructions of the system message: read at run time, so no text variable is built from it here
-    "native_fc": ("system_policy",),
-}
-_CALLABLE_KEYWORDS: Mapping[str, tuple[str, ...]] = {
-    "orchestrator": ("worker_factory",),
-    "self_consistency": ("aggregation_fn",),
-}
-#: The other keywords a pattern takes: the chain of ``prompt_chain`` (its options are derived from it) and
-#: the sample count of ``self_consistency`` (its ``temperatures`` are derived from it).
-_DERIVING_KEYWORDS: Mapping[str, tuple[str, ...]] = {
-    "prompt_chain": ("chain",),
-    "self_consistency": ("num_samples",),
-}
-_REQUIRED_KEYWORDS: Mapping[str, tuple[str, ...]] = {
-    "maker_checker": ("maker_instructions", "checker_instructions"),
-}
-#: The keywords the SHIPPED file alone cannot start without, by its id: its defaults are placeholders,
-#: and a preset or a copy may pin its own (the ``steps`` of a chain).
-_PLACEHOLDER_KEYWORDS: Mapping[str, tuple[str, ...]] = {"prompt_chain": ("chain",)}
-#: A pattern whose turns are not config iterations: its step ceiling is figured on this option (``debate``:
-#: its rounds; ``prompt_chain``: the three iterations per step ``derived_options`` sets).
-_ITERATION_OPTION: Mapping[str, str] = {
-    "debate": "max_rounds",
-    "prompt_chain": "max_iterations",
-}
-#: An option an ``Agent`` of the pattern selects when neither keyword nor ``options=`` gave it: the
-#: revision-cap variant is how ``maker_checker`` always ran.
-_OPTION_DEFAULTS: Mapping[str, Mapping[str, Any]] = {"maker_checker": {"cap": True}}
 
 
 #: The keyword of ``Agent`` that registers the ``respond`` tool for a file that takes the memory steps (the
@@ -450,87 +247,50 @@ def resolved_options(
 
 
 def file_callables(envelope: ExecutableEnvelope) -> tuple[str, ...]:
-    """The host callables a file names in its own ``requires.callables`` beyond ``tools`` and the keywords the
-    tables above already carry: a user file that needs a host object takes it by that name,
+    """The host callables a file names in its own ``requires.callables`` beyond ``tools`` and the keywords of
+    its pattern: a user file that needs a host object takes it by that name,
     the way ``PatternExecutable`` hands the objects of a run (``()`` for a shipped file)."""
-    handled = {
-        *_TEXT_KEYWORDS.get(pattern_of(envelope), ()),
-        *_CALLABLE_KEYWORDS.get(pattern_of(envelope), ()),
-        *_DERIVING_KEYWORDS.get(pattern_of(envelope), ()),
-    }
-    return tuple(
-        n for n in envelope.requires.callables if n != "tools" and n not in handled
-    )
+    handled = {"tools", *spec_of(envelope).keywords}
+    return tuple(n for n in envelope.requires.callables if n not in handled)
 
 
 def pattern_keywords(
     envelope: ExecutableEnvelope, keywords: Mapping[str, Any], given: Mapping[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The ``(options, extras)`` of an ``Agent`` from its keywords and its ``options=`` (see the module text)."""
+    spec = spec_of(envelope)
     properties = envelope.body.options_schema.properties
     extras = {k: v for k, v in keywords.items() if k not in properties}
-    allowed = (
-        *_TEXT_KEYWORDS.get(pattern_of(envelope), ()),
-        *_CALLABLE_KEYWORDS.get(pattern_of(envelope), ()),
-        *_DERIVING_KEYWORDS.get(pattern_of(envelope), ()),
-        *file_callables(envelope),
-        *memory_keywords(envelope),
-    )
+    allowed = (*spec.keywords, *file_callables(envelope), *memory_keywords(envelope))
     # a removed keyword that a plain `**` could swallow is refused by name, never dropped
-    if pattern_of(envelope) == "reflexion" and "evaluation_fn" in extras:
-        raise AgentError(
-            "reflexion takes no evaluation_fn: the evaluation is the model's own evaluate state of the "
-            "graph (a graph holds no callable). Put the judgement into the task text or a tool the "
-            "agent can call"
-        )
-    if pattern_of(envelope) == "evaluator_optimizer" and "evaluation_fn" in extras:
-        raise AgentError(
-            "evaluator_optimizer takes no evaluation_fn: register the function as a tool and name it, "
-            "Agent('evaluator_optimizer', tools=registry, evaluator='NAME') (agents.host_tools)"
-        )
+    for name, refusal in spec.refused.items():
+        if name in extras:
+            raise AgentError(refusal)
     if unknown := sorted(set(extras) - set(allowed)):
         raise TypeError(
             f"Agent({envelope.id!r}) got unexpected keyword arguments {unknown}: the pattern's options "
             f"are {sorted(properties)} and its own keywords are {sorted(allowed)}"
         )
-    required = (
-        *_REQUIRED_KEYWORDS.get(pattern_of(envelope), ()),
-        *_PLACEHOLDER_KEYWORDS.get(envelope.id, ()),
-    )
+    required = (*spec.required, *SPECS.get(envelope.id, PatternSpec()).placeholders)
     if missing := [n for n in required if n not in extras]:
         raise TypeError(f"Agent({envelope.id!r}) needs the keyword arguments {missing}")
     options = {k: v for k, v in keywords.items() if k in properties}
     for name, value in options.items():
-        spec = properties[name]
-        if spec.type == "integer" and spec.minimum is not None:
-            options[name] = require_int_limit(name, value, minimum=int(spec.minimum))
+        schema = properties[name]
+        if schema.type == "integer" and schema.minimum is not None:
+            options[name] = require_int_limit(name, value, minimum=int(schema.minimum))
     if both := sorted(set(options) & set(given)):
         raise AgentError(
             f"the options {both} are given both as keywords and in options="
         )
-    return {
-        **_OPTION_DEFAULTS.get(pattern_of(envelope), {}),
-        **given,
-        **options,
-    }, extras
+    return {**spec.defaults, **given, **options}, extras
 
 
 def extra_texts(
     envelope: ExecutableEnvelope, extras: Mapping[str, Any], options: Mapping[str, Any]
 ) -> dict[str, str]:
     """The text variables the pattern's own keywords build (``{}`` for a pattern with none)."""
-    if pattern_of(envelope) == "debate":
-        return debate_texts(
-            str(extras.get("proposer_persona") or DEFAULT_PROPOSER_PERSONA),
-            str(extras.get("critic_persona") or DEFAULT_CRITIC_PERSONA),
-            str(extras.get("judge_persona") or DEFAULT_JUDGE_PERSONA),
-            options["max_rounds"],
-        )
-    if pattern_of(envelope) == "maker_checker":
-        return maker_checker_texts(
-            extras["maker_instructions"], extras["checker_instructions"]
-        )
-    return {}
+    return spec_of(envelope).texts(extras, options)
 
 
 def extra_callables(
@@ -539,7 +299,7 @@ def extra_callables(
     """The host callables the pattern's own keywords carry (``{}`` for a pattern with none): the ones the file
     wraps as a tool and the store a memory file reads (``memory``)."""
     names = (
-        *_CALLABLE_KEYWORDS.get(pattern_of(envelope), ()),
+        *spec_of(envelope).callables,
         *file_callables(envelope),
         *((MEMORY_CALLABLE,) if is_memory_file(envelope) else ()),
     )
@@ -577,7 +337,7 @@ def pattern_iterations(
     envelope: ExecutableEnvelope, options: Mapping[str, Any], default: int
 ) -> int:
     """The iterations a run's step ceiling is figured on (see the module text)."""
-    name = _ITERATION_OPTION.get(pattern_of(envelope))
+    name = spec_of(envelope).iterations
     return int(options[name]) if name is not None and name in options else default
 
 

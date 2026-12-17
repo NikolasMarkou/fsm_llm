@@ -40,7 +40,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from fsm_llm.agents.outcome import run_owned_keys
-from fsm_llm.agents.pattern_inputs import PATTERN_RUN_OUTPUTS
+from fsm_llm.agents.pattern_specs import SPECS
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import AgentError
 from fsm_llm.core.definitions.executable import ExecutableEnvelope
@@ -135,9 +135,7 @@ def swarm_upkeep(
                 handed,
                 side=InputSide.REMOTE,
                 source="swarm handoff_context",
-                owned=run_owned_keys(
-                    PATTERN_RUN_OUTPUTS["swarm"], frozenset({"answer"})
-                ),
+                owned=run_owned_keys(SPECS["swarm"].run_outputs, frozenset({"answer"})),
             )
             if kept != handed:
                 api.update_context(conversation_id, {"swarm_context": kept})

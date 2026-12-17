@@ -40,7 +40,7 @@ from fsm_llm.agents.outcome import (
     _prompt_overflow_error,
     _with_instructions,
 )
-from fsm_llm.agents.pattern_inputs import PATTERN_SEED_EXTRAS, pattern_of
+from fsm_llm.agents.pattern_specs import spec_of
 from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.agents.summarization import make_observation_summarizer
 from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
@@ -53,8 +53,6 @@ from fsm_llm.handlers import HandlerTiming
 from fsm_llm.llm import LiteLLMInterface
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolRegistry
-
-_NATIVE_FC = "native_fc"
 
 #: The keys of one step that are dropped before the next (a run's compactor, and a frame's upkeep).
 TRANSIENT_KEYS = (
@@ -157,7 +155,7 @@ class AgentRunContext:
         for ``native_fc``, ``NativeFCStates.SECONDS_EXEMPT`` (once the model loop is done the run finishes,
         so an answer in hand is never lost, D-032 of plan 944e2692). Ids the FSM does not have (a removal
         variant dropped them) are left out, as the core run loop refuses an unknown id."""
-        if pattern_of(self.envelope) != _NATIVE_FC:
+        if not spec_of(self.envelope).native:
             return frozenset()
         return frozenset(NativeFCStates.SECONDS_EXEMPT & set(states))
 
@@ -218,13 +216,9 @@ class AgentRunContext:
         if response_format is not None:
             seed[CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT] = response_format
         # the file's seed, a deep copy, over the pattern's own extras (a seed value of a file holds no dict)
-        seed.update(
-            copy.deepcopy(dict(PATTERN_SEED_EXTRAS.get(pattern_of(self.envelope), {})))
-        )
+        seed.update(copy.deepcopy(dict(spec_of(self.envelope).seed)))
         seed.update(copy.deepcopy(dict(self.envelope.body.agent_block.context_seed)))
-        return (
-            native_seed(seed, task) if pattern_of(self.envelope) == _NATIVE_FC else seed
-        )
+        return native_seed(seed, task) if spec_of(self.envelope).native else seed
 
     def _register_lifecycle_handlers(self, api: API, agent_type: str) -> None:
         """Register the ERROR, context-compactor and summarizer handlers.

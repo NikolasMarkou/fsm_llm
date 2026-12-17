@@ -954,6 +954,7 @@
     "fsm_llm.agents.pattern_inputs",
     "fsm_llm.agents.pattern_judges",
     "fsm_llm.agents.pattern_primitives",
+    "fsm_llm.agents.pattern_specs",
     "fsm_llm.agents.pattern_tools",
     "fsm_llm.agents.prompts",
     "fsm_llm.agents.python_tools",
