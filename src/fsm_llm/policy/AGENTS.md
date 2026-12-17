@@ -39,7 +39,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `__init__.py` | Import surface | Static `__all__` of six names |
 | `approval.py` | Vocabulary | `ApprovalRequest` (pydantic), `ApprovalCallback`, `ApprovalPolicy`, `ApprovalDeniedError` |
-| `hitl.py` | Manager | `HumanInTheLoop`, `EscalationCallback`; holds DECISION anchors `plan-2026-11-24T193347-3f4530d3/D-007`, `plan-2026-09-29T103145-06a5ec0a/D-016` and `plan-2026-07-20T040150-876e7164/D-003 [STALE]` |
+| `hitl.py` | Manager | `HumanInTheLoop`, `EscalationCallback`; holds `# DECISION` anchors; read them before editing |
 | `constants.py` | Constants | `Defaults.CONFIDENCE_THRESHOLD = 0.3`; `LogMessages.APPROVAL_REQUESTED`, `APPROVAL_RESULT`, `ESCALATION`; both classes use the `MirroredConstants` metaclass |
 
 ## Public interface
