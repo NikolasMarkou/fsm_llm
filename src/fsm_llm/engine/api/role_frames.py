@@ -40,6 +40,8 @@ from fsm_llm.engine.kinds.call_records import is_running_in_mode
 from fsm_llm.engine.kinds.targets import TARGET_MODE_FRAME
 from fsm_llm.engine.roles import AmbientRole, ambient_role
 
+from .frame_stacks import frame_stacks
+
 if TYPE_CHECKING:
     from .surface import _ApiSurface
 
@@ -72,8 +74,7 @@ def ambient_for_call(
 
 def restore_ambient(api: _ApiSurface, root_id: str, child_id: str) -> None:
     """Re-derive the ambient role of the rebuilt frame *child_id* (see the module docstring)."""
-    with api._stack_lock:
-        stack = list(api.conversation_stacks.get(root_id) or ())
+    stack = frame_stacks(api).snapshot(root_id)
     ids = [frame.conversation_id for frame in stack]
     if child_id not in ids or ids.index(child_id) == 0:
         return

@@ -72,6 +72,7 @@ from fsm_llm.runtime.stores.session import public_context
 from .budget import budget_kwargs
 from .eval_run import restore_scope
 from .events import event_scope, record_forked, record_restored_frame, record_resumed
+from .frame_stacks import frame_stacks
 from .helpers import (
     _require_classifier_interface,
     _require_roles,
@@ -268,9 +269,7 @@ class ForkMixin(_ApiSurface):
         log = self._event_log
         if log is None:
             raise FSMError("resume needs an event log: build the API with event_log=")
-        with self._stack_lock:
-            live = conversation_id in self.conversation_stacks
-        if live:
+        if frame_stacks(self).holds(conversation_id):
             raise FSMError(f"conversation '{conversation_id}' is live in this API")
         try:
             log.open_existing(conversation_id)  # the lock comes BEFORE any read
@@ -301,10 +300,10 @@ class ForkMixin(_ApiSurface):
             def record(root_id: str) -> None:
                 for frame in prepared:
                     self._add_restored_frame(root_id, frame, keep_id=True)
-                with self._stack_lock:
-                    top = self.conversation_stacks[root_id]
-                    top_id, top_frame = top[-1].conversation_id, len(top) - 1
-                record_resumed(self, root_id, top_id, top_frame, lineage, unknown)
+                top, depth = frame_stacks(self).top_and_depth(root_id)
+                record_resumed(
+                    self, root_id, top.conversation_id, depth - 1, lineage, unknown
+                )
                 restore_inbox(self, root_id, inbox)
 
             self._restore_conversation(state, record, conversation_id=conversation_id)

@@ -103,6 +103,7 @@ from fsm_llm.runtime import (
 from fsm_llm.runtime.checkpoint import undelivered_notices
 
 from .events import arecord_notice_send, record_notice_deliver
+from .frame_stacks import frame_stacks
 from .notice_payload import taken_payload
 from .parallel_spawn import ChildJoin, waiting_join
 from .primitive_approval import cancelled, holds_run
@@ -508,9 +509,8 @@ def _write_several(
 
 def _top(api: _ApiSurface, conversation_id: str) -> tuple[State, Any, Any, Any] | None:
     """``(state, config, record, data)`` of a top frame in a ``wait``, ``call`` or ``parallel``
-    state, or ``None``; reads through ``_stack_lock``, ``peek_turn`` and ``copy_raw_context_data``."""
-    with api._stack_lock:
-        frames = list(api.conversation_stacks.get(conversation_id) or ())
+    state, or ``None``; reads through ``FrameStacks``, ``peek_turn`` and ``copy_raw_context_data``."""
+    frames = frame_stacks(api).snapshot(conversation_id)
     if not frames:
         return None
     top = frames[-1]

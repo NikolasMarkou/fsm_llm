@@ -67,6 +67,7 @@ from fsm_llm.engine.kinds.targets import TARGET_MODE_FRAME, EvalScope, tighter
 from fsm_llm.engine.roles import AmbientRole
 from fsm_llm.logging import logger
 
+from .frame_stacks import frame_stacks
 from .pop_outcome import _outcome
 from .role_frames import ambient_below, ambient_for_call
 from .settle_site import SettleSite
@@ -354,8 +355,7 @@ def popped_eval(
 # decisions.md D-014.
 def restore_scope(api: _ApiSurface, root_id: str, child_id: str) -> None:
     """Re-derive the bound of the rebuilt frame *child_id* (see the module docstring)."""
-    with api._stack_lock:
-        stack = list(api.conversation_stacks.get(root_id) or ())
+    stack = frame_stacks(api).snapshot(root_id)
     ids = [frame.conversation_id for frame in stack]
     if child_id not in ids or ids.index(child_id) == 0:
         return

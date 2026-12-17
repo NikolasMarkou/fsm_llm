@@ -74,6 +74,7 @@ from fsm_llm.engine.kinds.call_records import chosen_target
 from fsm_llm.logging import logger
 
 from .events import event_scope
+from .frame_stacks import frame_stacks
 from .frames import approvers_of, ungrantable
 
 if TYPE_CHECKING:
@@ -270,10 +271,8 @@ def _fresh(
     peek = api.fsm_manager.peek_turn(top.conversation_id)
     if peek is None or peek[1] or peek[0] != state.id:
         return None  # gone, a turn in flight, or the state changed
-    with api._stack_lock:
-        frames = api.conversation_stacks.get(root_id) or ()
-        if not frames or frames[-1].conversation_id != top.conversation_id:
-            return None
+    if not frame_stacks(api).is_top(root_id, top.conversation_id):
+        return None
     data = api.fsm_manager.copy_raw_context_data(top.conversation_id)
     if not data or data.get(config.result_key) != record:
         return None

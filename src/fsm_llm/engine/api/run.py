@@ -36,6 +36,7 @@ from fsm_llm.engine.fsm.budget import (
 )
 
 from .calls import pops_ended_child, settle
+from .frame_stacks import frame_stacks
 from .helpers import context_run
 from .surface import _ApiSurface
 from .suspension import _DwellWatch, settled_suspension
@@ -222,11 +223,9 @@ async def _run_rounds(
 def _stack_depth(api: _ApiSurface, conversation_id: str) -> int:
     """Frames on the stack of ``conversation_id``; 0 once it is closed.
 
-    Contract: reads ``api.conversation_stacks`` under ``api._stack_lock``
-    (held for that read only); never raises and refreshes no idle timer.
+    Contract: one ``FrameStacks`` read; never raises and refreshes no idle timer.
     """
-    with api._stack_lock:
-        return len(api.conversation_stacks.get(conversation_id, ()))
+    return frame_stacks(api).depth(conversation_id)
 
 
 # DECISION plan-2026-11-23T122249-baa37f40/D-024
@@ -643,8 +642,7 @@ class RunMixin(_ApiSurface):
             # Raises ValueError for an unknown ID or an empty (corrupted) stack.
             self._get_current_fsm_conversation_id(conversation_id)
         if exempt:
-            with self._stack_lock:
-                stack = list(self.conversation_stacks.get(conversation_id, ()))
+            stack = frame_stacks(self).snapshot(conversation_id)
             frames = stack[:-1] if ended else stack[-1:]
             if frames:
                 _check_exempt_states(exempt, [frame.fsm_definition for frame in frames])

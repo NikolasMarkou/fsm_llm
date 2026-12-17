@@ -29,6 +29,7 @@ from fsm_llm.core.definitions.arrival import definition_reads_visits
 from fsm_llm.engine.fsm.helpers import _strip_internal_mapping
 
 from .calls import pops_ended_child, settle
+from .frame_stacks import frame_stacks
 from .notices import NoticesMixin, suspension_of
 from .surface import _ApiSurface
 
@@ -105,13 +106,12 @@ def _top_view(
     in place shows as a change. ``_visits`` is the counter only when the top frame's definition
     reads ``visits`` (``definition_reads_visits``), else ``None``: a counter nothing reads can
     change no decision, so a self-loop that only bumps it stands still (D-019). It reads the
-    stack under ``_stack_lock``, then ``peek_turn`` and ``copy_raw_context_data``
+    stack through ``FrameStacks``, then ``peek_turn`` and ``copy_raw_context_data``
     (``fsm_manager._lock`` only, never a conversation lock). The view is ``None`` (never equal
     to another) when the frame or its instance is gone, or when the filter or the copy refuses
     the data; the frame id is ``None`` when the stack is gone.
     """
-    with api._stack_lock:
-        frames = list(api.conversation_stacks.get(conversation_id) or ())
+    frames = frame_stacks(api).snapshot(conversation_id)
     if not frames:
         return None, None
     top = frames[-1].conversation_id

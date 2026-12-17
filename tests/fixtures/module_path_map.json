@@ -1021,6 +1021,7 @@
     "fsm_llm.engine.api.eval_run",
     "fsm_llm.engine.api.events",
     "fsm_llm.engine.api.forks",
+    "fsm_llm.engine.api.frame_stacks",
     "fsm_llm.engine.api.frames",
     "fsm_llm.engine.api.ledger",
     "fsm_llm.engine.api.notice_payload",

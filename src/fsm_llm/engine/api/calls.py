@@ -79,6 +79,7 @@ from fsm_llm.engine.kinds.targets import (
 
 from .call_push import _SETTLED_KINDS, _settled_state, _try_push
 from .eval_run import lost_frame, popped_eval
+from .frame_stacks import frame_stacks
 from .frames import (
     before_turn,
     frame_status,
@@ -153,8 +154,7 @@ async def settle(
 ) -> Settled:
     """Apply the call record at the top of ``root_id``'s stack (see the module docstring)."""
     settled = Settled()
-    with api._stack_lock:
-        frames = list(api.conversation_stacks.get(root_id) or ())
+    frames = frame_stacks(api).snapshot(root_id)
     if not any(_call_states(frame) for frame in frames):
         return settled
     marks = api._call_marks
@@ -232,8 +232,7 @@ async def _round(
     api: _ApiSurface, root_id: str, greetings: list[str], waiting_only: bool = False
 ) -> bool:
     """One pop or one push; ``True`` when the stack or the record changed."""
-    with api._stack_lock:
-        frames = list(api.conversation_stacks.get(root_id) or ())
+    frames = frame_stacks(api).snapshot(root_id)
     if not frames:
         return False
     top = frames[-1]
@@ -282,8 +281,7 @@ def _pop_request(
 def pops_ended_child(api: _ApiSurface, root_id: str) -> bool:
     """True when the top of ``root_id``'s stack is a child of a ``call`` state
     that settle pops once it has ended (False for a shallow or closed stack)."""
-    with api._stack_lock:
-        frames = list(api.conversation_stacks.get(root_id) or ())
+    frames = frame_stacks(api).snapshot(root_id)
     return len(frames) >= 2 and _pop_request(api, *frames[-2:]) is not None
 
 

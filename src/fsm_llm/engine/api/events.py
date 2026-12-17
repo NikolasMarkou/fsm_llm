@@ -160,6 +160,7 @@ from fsm_llm.runtime.events import LogReleasedError
 from fsm_llm.runtime.scope import current_scope, detach
 
 from .budget import logged_limits
+from .frame_stacks import frame_stacks
 from .surface import _ApiSurface
 
 #: One shared, reusable no-op context for the log-off path.
@@ -196,10 +197,8 @@ def _scope_of(api: _ApiSurface, conversation_id: str) -> TurnScope | None:
     log = getattr(api, "_event_log", None)
     if log is None:
         return None
-    with api._stack_lock:
-        stack = api.conversation_stacks.get(conversation_id)
-        frame = len(stack) - 1 if stack else None
-    return None if frame is None else TurnScope(log, conversation_id, frame)
+    depth = frame_stacks(api).depth(conversation_id)
+    return TurnScope(log, conversation_id, depth - 1) if depth else None
 
 
 def event_scope(api: _ApiSurface, conversation_id: str) -> AbstractContextManager[Any]:
@@ -227,12 +226,8 @@ def child_event_scope(
     log = getattr(api, "_event_log", None)
     if log is None:
         return _log_off()
-    with api._stack_lock:
-        stack = api.conversation_stacks.get(conversation_id)
-        frame = len(stack) if stack else None
-    return (
-        _NO_SCOPE if frame is None else activate(TurnScope(log, conversation_id, frame))
-    )
+    depth = frame_stacks(api).depth(conversation_id)
+    return activate(TurnScope(log, conversation_id, depth)) if depth else _NO_SCOPE
 
 
 def start_event_id(

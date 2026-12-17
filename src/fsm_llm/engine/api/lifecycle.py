@@ -16,6 +16,7 @@ from fsm_llm.handlers import HandlerExecutionError
 from fsm_llm.logging import logger
 
 from .events import record_pop, release_event_writer
+from .frame_stacks import frame_stacks
 from .helpers import _read_or_ended, handle_conversation_errors
 from .ledger import release_dropped_frames
 from .notices import drop_inbox
@@ -128,15 +129,7 @@ class LifecycleMixin(_ApiSurface):
         is the stack length right after that frame's removal (the depth its ``stack/pop`` logs)."""
         if not ended:
             return []
-        dropped: list[tuple[FSMStackFrame, FSMStackFrame, int]] = []
-        with self._stack_lock:
-            stack = self.conversation_stacks.get(conversation_id)
-            if stack is not None:
-                for index in range(len(stack) - 1, 0, -1):
-                    if stack[index].conversation_id in ended:
-                        dropped.append((stack[index], stack[index - 1], index))
-                stack[:] = [f for f in stack if f.conversation_id not in ended]
-        return dropped
+        return frame_stacks(self).drop(conversation_id, ended)
 
     @handle_conversation_errors("Failed to end conversation")
     def end_conversation(self, conversation_id: str) -> None:
@@ -195,8 +188,7 @@ class LifecycleMixin(_ApiSurface):
                 )
                 ended_cache = None
 
-        with self._stack_lock:
-            stack = list(self.conversation_stacks.get(conversation_id) or [])
+        stack = frame_stacks(self).snapshot(conversation_id)
         frame_ids = [f.conversation_id for f in reversed(stack)] or [conversation_id]
         ended: set[str] = set()
         end_error: Exception | None = None
@@ -325,8 +317,7 @@ class LifecycleMixin(_ApiSurface):
 
     def list_active_conversations(self) -> list[str]:
         """List all active conversation IDs."""
-        with self._stack_lock:
-            return list(self.conversation_stacks)
+        return frame_stacks(self).roots()
 
     def cleanup_stale_conversations(
         self, max_idle_seconds: float = 3600.0

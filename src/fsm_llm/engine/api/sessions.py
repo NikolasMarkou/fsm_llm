@@ -25,6 +25,7 @@ from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime.stores.session import public_context
 
 from .events import record_restored, release_event_writer
+from .frame_stacks import frame_stacks
 from .notices import drop_inbox
 from .surface import _ApiSurface
 
@@ -58,10 +59,7 @@ class SessionsMixin(_ApiSurface):
         # that does not exist in the root definition and auto-save then
         # overwrote the last good session. Do NOT "fix" this by saving the child
         # under the child id: restore has no path that rebuilds stacks.
-        with self._stack_lock:
-            current_fsm_id = self.conversation_stacks[conversation_id][
-                0
-            ].conversation_id
+        current_fsm_id = frame_stacks(self).root_frame(conversation_id).conversation_id
 
         # DECISION plan-2026-09-20T114608-a8e47b88/D-005
         # ONE atomic read (state + data + history + working memory +
@@ -369,10 +367,7 @@ class SessionsMixin(_ApiSurface):
         marks here. Calling the private ``FSMManager._cleanup_conversation_resources`` is on
         purpose: it is the one cleanup that runs no handler.
         """
-        with self._stack_lock:
-            frame_ids = [
-                f.conversation_id for f in self.conversation_stacks.get(conv_id, [])
-            ]
+        frame_ids = [f.conversation_id for f in frame_stacks(self).snapshot(conv_id)]
         for frame_id in dict.fromkeys([*reversed(frame_ids), conv_id]):
             self.fsm_manager._cleanup_conversation_resources(frame_id)
         with self._stack_lock:

@@ -26,6 +26,8 @@ from fsm_llm.engine.kinds.call_records import final_record, shared_budget_extra
 from fsm_llm.engine.kinds.targets import ResolvedPrimitive, ResolvedTarget
 from fsm_llm.logging import logger
 
+from .frame_stacks import frame_stacks
+
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
     from .surface import _ApiSurface
@@ -46,9 +48,7 @@ def frame_is_top(
     peek = api.fsm_manager.peek_turn(top.conversation_id)
     if peek is None or peek[1] or peek[0] != state_id:
         return False
-    with api._stack_lock:
-        frames = api.conversation_stacks.get(root_id) or []
-        return bool(frames) and frames[-1].conversation_id == top.conversation_id
+    return frame_stacks(api).is_top(root_id, top.conversation_id)
 
 
 @dataclass(frozen=True)

@@ -29,6 +29,7 @@ from .events import (
     record_pop,
     record_push,
 )
+from .frame_stacks import frame_stacks
 from .helpers import (
     _require_classifier_interface,
     _require_roles,
@@ -373,32 +374,29 @@ class StackMixin(PushSupportMixin):
                     raise
                 end_error = error
 
-            with self._stack_lock:  # re-acquired only to mutate the stack
-                inner_stack = self.conversation_stacks.get(conversation_id) or []
-                for idx in range(len(inner_stack) - 1, -1, -1):
-                    if inner_stack[idx] is current_frame:
-                        del inner_stack[idx]
-                        break
-                else:
-                    logger.debug(
-                        f"pop_fsm: frame {current_frame.conversation_id} already "
-                        f"absent from stack {conversation_id}; nothing to remove"
-                    )
-                    if end_error is not None:
-                        # DECISION plan-2026-12-01T194323-0bcc06f1/D-012
-                        # Another pop took this frame off the stack and tore it down (the end
-                        # above found no instance): its pop already released the frame and wrote
-                        # the `stack/pop`. Do NOT count this frame as
-                        # this call's pop: no second `stack/pop` (it would fold as a phantom
-                        # pop), no `release_dropped_frames`. Never hold
-                        # `_stack_lock` across a manager call to close the race (D-001 of plan
-                        # d9092060, anchored above). The merge into the parent above already
-                        # happened and is not undone: claiming the frame before the merge is
-                        # the full fix (it would reorder D-056 of baa37f40 and D-006 of
-                        # 8525c797), out of scope.
-                        raise end_error
-                # the depth this pop logs: the stack right after ITS removal
-                stack_depth = len(inner_stack)
+            # the lock is re-acquired only to mutate the stack, and the depth this pop logs is
+            # the stack right after ITS removal, read in that hold
+            removed, stack_depth = frame_stacks(self).remove(
+                conversation_id, current_frame
+            )
+            if not removed:
+                logger.debug(
+                    f"pop_fsm: frame {current_frame.conversation_id} already "
+                    f"absent from stack {conversation_id}; nothing to remove"
+                )
+                if end_error is not None:
+                    # DECISION plan-2026-12-01T194323-0bcc06f1/D-012
+                    # Another pop took this frame off the stack and tore it down (the end
+                    # above found no instance): its pop already released the frame and wrote
+                    # the `stack/pop`. Do NOT count this frame as
+                    # this call's pop: no second `stack/pop` (it would fold as a phantom
+                    # pop), no `release_dropped_frames`. Never hold
+                    # `_stack_lock` across a manager call to close the race (D-001 of plan
+                    # d9092060, anchored above). The merge into the parent above already
+                    # happened and is not undone: claiming the frame before the merge is
+                    # the full fix (it would reorder D-056 of baa37f40 and D-006 of
+                    # 8525c797), out of scope.
+                    raise end_error
             # the frame is gone: its call marks and temp definitions go (D-006 of plan 8525c797)
             release_dropped_frames(self, [current_frame.conversation_id])
 

@@ -68,6 +68,7 @@ from fsm_llm.logging import logger
 from fsm_llm.runtime import to_jsonable
 
 from .events import event_scope
+from .frame_stacks import frame_stacks
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -274,11 +275,10 @@ def bind_frame(
 
 def before_turn(api: _ApiSurface, root_id: str) -> bool:
     """The upkeep of the top program frame before its next turn (see the module docstring)."""
-    with api._stack_lock:
-        frames = api.conversation_stacks.get(root_id) or []
-        if len(frames) < 2:
-            return False
-        top = frames[-1]
+    frames = frame_stacks(api).snapshot(root_id)
+    if len(frames) < 2:
+        return False
+    top = frames[-1]
     opened = api.fsm_manager._bindings.frames.get(top.conversation_id)
     if opened is None or opened.failed is not None:
         return False
