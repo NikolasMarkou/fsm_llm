@@ -1,0 +1,5109 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Finite state machines for large language models">
+      
+      
+      
+        <link rel="canonical" href="https://nikolasmarkou.github.io/fsm_llm/0.16.0/2026_roadmap/">
+      
+      
+        <link rel="prev" href="../changelog/">
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+    
+    
+      
+        <title>2026 roadmap - FSM-LLM</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#fsm_llm-roadmap-2026-version-2-one-kernel-state-in-the-runtime" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="FSM-LLM" class="md-header__button md-logo" aria-label="FSM-LLM" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            FSM-LLM
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              2026 roadmap
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/NikolasMarkou/fsm_llm" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    NikolasMarkou/fsm_llm
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="FSM-LLM" class="md-nav__button md-logo" aria-label="FSM-LLM" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    FSM-LLM
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/NikolasMarkou/fsm_llm" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    NikolasMarkou/fsm_llm
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick Start
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fsm_design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FSM Design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../executables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Executables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents_in_fsm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agents in an FSM
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results_and_names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runs, results and names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../synthesis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime FSM synthesis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5_5" id="__nav_5_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmaps
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Roadmaps
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2026 roadmap
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2026 roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#contents" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Contents
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-summary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Summary
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Summary">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#11-six-rules-that-order-the-work" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.1 Six rules that order the work
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#12-the-one-drawing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.2 The one drawing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#13-moves-in-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.3 Moves, in order
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-principles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Principles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-contracts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Contracts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-baseline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Baseline
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-target-architecture" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Target architecture
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. Target architecture">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#51-the-language" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.1 The language
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#52-the-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.2 The state
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#53-the-four-forms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.3 The four forms
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#54-executables" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.4 Executables
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#55-eval-graphs-as-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.5 eval: graphs as values
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#56-macros" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.6 Macros
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#57-continuations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.7 Continuations
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#58-roles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.8 Roles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#59-coordination" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.9 Coordination
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#510-the-checker" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.10 The checker
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#511-the-library-written-in-the-language" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.11 The library, written in the language
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#512-packages-and-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.12 Packages and layers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#513-run-and-step-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.13 Run and step lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#514-the-prompt-is-a-projection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.14 The prompt is a projection
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#515-memory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.15 Memory
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#516-containment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.16 Containment
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-work-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Work plan
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="6. Work plan">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#track-k-the-kernel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Track K: the kernel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-0-foundation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 0: foundation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-1-durable-runtime" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 1: durable runtime
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-2-the-prompt-as-a-projection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 2: the prompt as a projection
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-3-memory-and-knowledge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 3: memory and knowledge
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-4-containment-then-capabilities" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 4: containment, then capabilities
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-5-interop-and-serving" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 5: interop and serving
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-6-evaluation-that-looks-like-the-job" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 6: evaluation that looks like the job
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-7-synthesis-hardening" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 7: synthesis hardening
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#workstream-o-graphs-as-python-classes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Workstream O: graphs as Python classes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-runtime-synthesis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Runtime synthesis
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-sequencing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Sequencing
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="8. Sequencing">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#81-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8.1 Order
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#82-the-two-gates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8.2 The two gates
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#83-critical-path-and-cut-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8.3 Critical path and cut order
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-success-metrics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Success metrics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-risks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Risks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#11-compatibility-and-release-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. Compatibility and release policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#12-out-of-scope" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12. Out of scope
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#13-open-decisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13. Open decisions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#appendix-a-row-index" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Appendix A: row index
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#appendix-b-migration-tables" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Appendix B: migration tables
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Appendix B: migration tables">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#b1-agent-results-and-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        B.1 Agent results and settings
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#b2-the-swarm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        B.2 The swarm
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#b3-saved-documents" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        B.3 Saved documents
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#b4-role-frames" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        B.4 Role frames
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#appendix-c-references" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Appendix C: references
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#contents" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Contents
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-summary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Summary
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Summary">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#11-six-rules-that-order-the-work" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.1 Six rules that order the work
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#12-the-one-drawing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.2 The one drawing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#13-moves-in-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.3 Moves, in order
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-principles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Principles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-contracts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Contracts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-baseline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Baseline
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-target-architecture" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Target architecture
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. Target architecture">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#51-the-language" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.1 The language
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#52-the-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.2 The state
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#53-the-four-forms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.3 The four forms
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#54-executables" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.4 Executables
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#55-eval-graphs-as-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.5 eval: graphs as values
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#56-macros" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.6 Macros
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#57-continuations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.7 Continuations
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#58-roles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.8 Roles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#59-coordination" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.9 Coordination
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#510-the-checker" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.10 The checker
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#511-the-library-written-in-the-language" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.11 The library, written in the language
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#512-packages-and-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.12 Packages and layers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#513-run-and-step-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.13 Run and step lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#514-the-prompt-is-a-projection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.14 The prompt is a projection
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#515-memory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.15 Memory
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#516-containment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.16 Containment
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-work-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Work plan
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="6. Work plan">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#track-k-the-kernel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Track K: the kernel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-0-foundation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 0: foundation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-1-durable-runtime" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 1: durable runtime
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-2-the-prompt-as-a-projection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 2: the prompt as a projection
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-3-memory-and-knowledge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 3: memory and knowledge
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-4-containment-then-capabilities" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 4: containment, then capabilities
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-5-interop-and-serving" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 5: interop and serving
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-6-evaluation-that-looks-like-the-job" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 6: evaluation that looks like the job
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#phase-7-synthesis-hardening" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 7: synthesis hardening
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#workstream-o-graphs-as-python-classes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Workstream O: graphs as Python classes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-runtime-synthesis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Runtime synthesis
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-sequencing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Sequencing
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="8. Sequencing">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#81-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8.1 Order
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#82-the-two-gates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8.2 The two gates
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#83-critical-path-and-cut-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8.3 Critical path and cut order
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-success-metrics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Success metrics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-risks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Risks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#11-compatibility-and-release-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. Compatibility and release policy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#12-out-of-scope" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12. Out of scope
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#13-open-decisions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13. Open decisions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#appendix-a-row-index" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Appendix A: row index
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#appendix-b-migration-tables" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Appendix B: migration tables
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Appendix B: migration tables">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#b1-agent-results-and-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        B.1 Agent results and settings
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#b2-the-swarm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        B.2 The swarm
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#b3-saved-documents" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        B.3 Saved documents
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#b4-role-frames" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        B.4 Role frames
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#appendix-c-references" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Appendix C: references
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="fsm_llm-roadmap-2026-version-2-one-kernel-state-in-the-runtime">fsm_llm Roadmap 2026, version 2: one kernel, state in the runtime<a class="headerlink" href="#fsm_llm-roadmap-2026-version-2-one-kernel-state-in-the-runtime" title="Permanent link">&para;</a></h1>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Document version</td>
+<td>2.0</td>
+</tr>
+<tr>
+<td>Date</td>
+<td>2026-12-07</td>
+</tr>
+<tr>
+<td>Measured against</td>
+<td>fsm_llm <code>4fdb3bb</code> (release v0.15.0)</td>
+</tr>
+<tr>
+<td>Planning basis</td>
+<td>Dependency order only. No effort or calendar estimates</td>
+</tr>
+<tr>
+<td>Row identifiers</td>
+<td>Stable: code and import contracts cite them. A row is done, open or retired into another row, never renumbered. Appendix A resolves every identifier ever used</td>
+</tr>
+<tr>
+<td>Status cells</td>
+<td><code>Done</code>, <code>Partial</code> (what remains is stated) or <code>Open</code>, as last measured. The plan that closes a row keeps its cell true</td>
+</tr>
+</tbody>
+</table>
+<h2 id="contents">Contents<a class="headerlink" href="#contents" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Summary</li>
+<li>Principles</li>
+<li>Contracts</li>
+<li>Baseline</li>
+<li>Target architecture</li>
+<li>Work plan</li>
+<li>Runtime synthesis</li>
+<li>Sequencing</li>
+<li>Success metrics</li>
+<li>Risks</li>
+<li>Compatibility and release policy</li>
+<li>Out of scope</li>
+<li>Open decisions</li>
+</ol>
+<p>Appendix A: row index. Appendix B: migration tables. Appendix C: references.</p>
+<hr />
+<h2 id="1-summary">1. Summary<a class="headerlink" href="#1-summary" title="Permanent link">&para;</a></h2>
+<p><strong>Positioning.</strong> fsm_llm is the framework for deterministic, durable, auditable agents and conversations: rules decide control flow, the model extracts, decides within closed choices and talks, and every definition is checked before it runs. Other harnesses run an open model loop or a model-written program; none offers rule-based, statically checkable, replayable control. That is the moat. Every row below widens it or removes a reason not to adopt the library.</p>
+<p><strong>The problem.</strong> Capability is not the gap; consistency is. Conversations, agents, reasoning, workflows and synthesized procedures each grew a runner, a definition format and a result shape. Budgets, approval, resume, logging, verification and serving are therefore wired once per runner or not at all, and every new feature adds code in several places.</p>
+<p><strong>The answer.</strong> One kernel. Every runnable thing is a graph whose states each use one of four forms, run by one evaluator on one stack, named in one registry, logged in one event log, returning one result. Agents, workflows, reasoning strategies, synthesis and the meta-builder become documents and primitives written in that language. The model decides; the runtime keeps the state.</p>
+<h3 id="11-six-rules-that-order-the-work">1.1 Six rules that order the work<a class="headerlink" href="#11-six-rules-that-order-the-work" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Rule</th>
+<th>What it means here</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Get the loop right first</td>
+<td>Model call, call, observation, repeat, as three states of a graph on one evaluator. If a feature cannot be placed on the drawing of 1.2, it is too clever</td>
+<td>Track K, Section 5.1 to 5.6</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Move state out of the transcript</td>
+<td>Task state is the context, the stack and the event log. The prompt is a projection of that state, not a growing transcript. A killed process resumes from stored state. Code as action keeps its namespace as runtime state</td>
+<td>Phase 1, K3, Phase 2, row 4.4</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Memory starts dumb</td>
+<td>The append-only event log, full-text search over it and read-only SQL come first. Summaries, consolidation and vectors are added only with a measured latency or cost reason</td>
+<td>Rows 3.10 to 3.12</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Containment before autonomy</td>
+<td>One policy, a real sandbox, tripwires that end a run on read, least-privilege credentials and egress rules land before any row that gives a model more freedom</td>
+<td>Rows 4.1, 4.2, 4.9 to 4.11; the gate of Section 8.2</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Evals that look like the job</td>
+<td>Replay real traces, score end state, and report cost per solved task, not cost per token or a leaderboard position</td>
+<td>Phase 6</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Serving awareness</td>
+<td>Agents are bursty and reuse long prefixes. Prompts keep a stable prefix, a conversation tree carries a routing key, fan-out is admitted, and time to first token and cached share are measured</td>
+<td>Rows 2.3, 2.4, 2.8, 1.6, Phase 5</td>
+</tr>
+</tbody>
+</table>
+<h3 id="12-the-one-drawing">1.2 The one drawing<a class="headerlink" href="#12-the-one-drawing" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>          function + inputs
+ ┌───────────────┐ ────────► ┌───────────────┐
+ │ think  (llm)  │           │ act   (call)  │        other forms: parallel (many calls, one join)
+ └───────┬───────┘ ◄──────── └───────────────┘                     wait     (suspend until a notice)
+         │ done     observation = one result record
+         ▼
+ ┌───────────────┐
+ │ conclude (llm)│ ───► RunResult
+ └───────────────┘
+
+ The evaluator: enter state → bind `set` → run the form → write one record → evaluate transitions → next state.
+ The runtime keeps: context, stack, budgets, roles, the event log. The model sees: a projection of that state.
+</code></pre></div>
+<p>A conversation, a workflow and a team of agents are the same loop with different states.</p>
+<h3 id="13-moves-in-order">1.3 Moves, in order<a class="headerlink" href="#13-moves-in-order" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Move</th>
+<th>Rows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Build the kernel and prove it on <code>react</code>; port agents and reasoning onto it</td>
+<td>K0 to K2</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Make state durable: suspension, <code>wait</code>, <code>parallel</code>, workflows as graphs; the event log as the default</td>
+<td>K3, Phase 1</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Make the prompt a projection: value references, stable prefix, epochs, serving-aware requests</td>
+<td>Phase 2</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Memory from the log: full-text search and read-only SQL</td>
+<td>3.10 to 3.12</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Containment: policy, sandbox, tripwires, credentials, egress</td>
+<td>4.1, 4.2, 4.9 to 4.11</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Autonomy, behind the containment gate: teams, model-written graphs with tools, code as action</td>
+<td>K4, K5, 4.4, P7.5</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Evaluation that gates everything else: trace replay, end-state scoring, cost per solved task</td>
+<td>Phase 6, from K0 on</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Serve the registry: MCP first, then Open Responses, A2A, AG-UI</td>
+<td>Phase 5</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Author graphs as typed Python classes</td>
+<td>Workstream O</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Harden runtime synthesis and run the experiment that can falsify it</td>
+<td>Phase 7</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="2-principles">2. Principles<a class="headerlink" href="#2-principles" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>Model-visible means logged.</strong> Every input a model sees is an event; every prompt can be rebuilt from the log.</li>
+<li><strong>The runtime keeps the state.</strong> Context, stack, budgets and open work live in the runtime and the log. The model sees a projection and never has to reread a transcript to learn what holds now.</li>
+<li><strong>Fail closed.</strong> A missing approver, an unknown outcome, an unresolved name, an unverified generated graph: stop and report a code.</li>
+<li><strong>Verify the world, not the self-report.</strong> Tests and evals check end state: the state reached, the context, side effects and result codes.</li>
+<li><strong>Model proposes, Python disposes.</strong> Every model-produced value (an extraction, a choice, a generated graph, a code result) is typed and checked by deterministic code before it takes effect.</li>
+<li><strong>One loop, four forms.</strong> One evaluator, one stack, one registry, one log, one result. A new behaviour is a document or a primitive, not a new form and not a new runner.</li>
+<li><strong>Code is data, behind a gate.</strong> A graph is a value. It becomes a running program only through the checker, under a policy.</li>
+<li><strong>JSON names, Python implements.</strong> A document names executables, roles and forms; each name resolves to something Python registered. A new combination needs no code; a new primitive does.</li>
+<li><strong>Containment before autonomy.</strong> No row that widens what a model may do ships before the containment rows it depends on.</li>
+<li><strong>Security boundaries stay in code.</strong> The approval grant, the mandatory gates, tripwires and untrusted labels hold whatever a document, a policy file or a caller says. A role is a claim, never authority.</li>
+<li><strong>Caller input is data.</strong> What a caller, a user, a parent run or a peer supplies enters as a declared input. It never becomes instruction text and never changes the identity of what runs.</li>
+<li><strong>Provenance travels with every message.</strong> Each message records whether a human, a run, a remote client or the simulator sent it. Only a policy approver answers an approval.</li>
+<li><strong>Pass by reference, keep prefixes stable.</strong> Large values stay out of prompts behind bounded previews; prompts grow only at the end.</li>
+<li><strong>Start dumb, add machinery on evidence.</strong> The log and a query over it come before any derived store. A summary, an index or a vector store needs a recorded measurement that justifies it.</li>
+<li><strong>Shape by default, values by opt-in.</strong> Shared stores keep names, types, codes and counts; values need an explicit setting.</li>
+<li><strong>Integrate, do not reimplement.</strong> Protocols come from their official SDKs; heavy retrieval comes from an optional backend; fsm_llm owns control flow.</li>
+<li><strong>Optional heavy dependencies.</strong> Core installs with a few small packages; providers, retrieval, serving and telemetry are extras.</li>
+<li><strong>Registries are values.</strong> Every API, runner and server takes the registry it uses; the module default is built once and can be frozen.</li>
+</ol>
+<hr />
+<h2 id="3-contracts">3. Contracts<a class="headerlink" href="#3-contracts" title="Permanent link">&para;</a></h2>
+<p>Every row builds on these. A feature that needs something outside them extends a contract with a recorded schema or format version, or it is out of scope.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Contract</th>
+<th>Definition</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>Definition</td>
+<td><code>FSMDefinition</code> is the one program. JSON files, templates, Python classes, the meta-builder and the synthesizer are front ends. Every field is registered with the schema version that introduced it. Identity is <code>definition_digest</code> of the expanded graph; <code>fsm_id</code> is a display name</td>
+<td>Partial: fields versioned to 5.0; the front ends of Workstream O are open</td>
+</tr>
+<tr>
+<td>C2</td>
+<td>Forms</td>
+<td>A state has at most one form: <code>llm</code>, <code>call</code>, <code>parallel</code>, <code>wait</code>. Each form declares its config, its handler-only result key, its read and write sets, its liveness rule, sample values and an executor. Derived forms (<code>conversation</code>, <code>synthesize</code>, <code>retry</code>) expand to these before checking</td>
+<td>Done: the four forms exist, <code>synthesize</code> is a derived form over <code>call</code>, <code>retry</code> is written by the workflow builder; <code>conversation</code> stays a native form (recorded no-go, K7.1)</td>
+</tr>
+<tr>
+<td>C3</td>
+<td>Context namespaces</td>
+<td>Public keys are extractable and typed. Handler-only keys are written only by forms and host handlers. Internal keys are never shown to a model. Every fact routing reads is a public key or a handler-only result record</td>
+<td>Partial: enforced for today's kinds</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Event log</td>
+<td>Append-only, versioned, one log per conversation tree. Every model-visible input is an event; large payloads are content-addressed blobs. Every message records its source. Two privacy levels, <code>shape</code> and <code>values</code>. Sessions, monitor, usage, telemetry, traces, jobs and memory search are projections</td>
+<td>Partial: opt-in; the default flip is row 1.1</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>LLM interface</td>
+<td>One <code>LLMInterface</code> with sync methods and async twins. Every request declares a purpose; every failure carries a closed code. Retry and admission wrap the interface. Usage is a projection of events</td>
+<td>Partial: retry and admission (1.6) and native providers (5.4) open</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>Checker</td>
+<td>One module runs the gates of Section 5.10 over the expanded graph and returns one report type</td>
+<td>Partial: G1 to G6a in core; one path arrives with K2 and K5</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>Simulator</td>
+<td>One goal- and persona-driven user simulator with a judge distinct from executor and compiler, driving any executable through the protocol</td>
+<td>Partial: row 6.6</td>
+</tr>
+<tr>
+<td>C8</td>
+<td>Codes</td>
+<td>Closed <code>str</code> enums for status, reason, LLM failure, tool error and completion kind. Wire values change only as a recorded breaking change. Callers branch on codes, never on text</td>
+<td>Partial: the suspension reasons exist; 4.9 adds reasons</td>
+</tr>
+<tr>
+<td>C9</td>
+<td>Policy</td>
+<td>One policy object: approval mode, allow-list of executables, sandbox profile, budgets, egress and tripwires. Approvers return a coded outcome; a missing approver fails closed. The grant check lives in the <code>call</code> form</td>
+<td>Partial: approval and HITL exist; the object is row 4.1</td>
+</tr>
+<tr>
+<td>C10</td>
+<td>Names</td>
+<td>One <code>NameRegistry</code> primitive with namespaces, freezing and lazy entry points. Namespaces: <code>executable_sources</code>, <code>tools</code>, <code>generators</code>, <code>gates</code>, <code>providers</code>, <code>stores</code>, <code>approvers</code></td>
+<td>Partial: K2 removes the namespaces the kernel no longer needs</td>
+</tr>
+<tr>
+<td>C11</td>
+<td>Executable</td>
+<td>One envelope with one body; one protocol (<code>instantiate</code>, <code>run</code>, <code>arun</code>, <code>resume</code>); one registry with sources, atomic reload, template retention and weighted aliases. Primitives and graphs share the namespace</td>
+<td>Done: envelope 2.0, <code>resume</code>, one namespace for primitives and graphs</td>
+</tr>
+<tr>
+<td>C12</td>
+<td>Run context</td>
+<td>One frozen value for every run: interface or factory, event log, policy, budget ledger, registry, cancel token, parent, depth, team memory, privacy level. A child derives its context from its parent</td>
+<td>Partial: depth, memory, the run count and linked tokens exist; the policy object is row 4.1</td>
+</tr>
+<tr>
+<td>C13</td>
+<td>Result</td>
+<td><code>RunResult</code>: <code>status</code>, <code>reason</code>, <code>outputs</code> (declared keys only), <code>answer</code>, <code>detail</code>, <code>identity</code>, <code>handle</code>. Every form record is a projection of it</td>
+<td>Partial: the one result type arrives with K2 and K3</td>
+</tr>
+<tr>
+<td>C14</td>
+<td>Roles</td>
+<td>A role names who speaks: persona, instructions, connection, visible executables, approval, read scope, time budget. The host catalog holds the real connections, tools and approvals</td>
+<td>Done for conversation states, frames and spawned runs; delegated calls are gone</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Rules that follow.</strong></p>
+<ol>
+<li>Routing reads only public keys and handler-only result records.</li>
+<li>A new behaviour is a document, a primitive or a derived form. A fifth form needs an owner decision and a written argument that the four cannot do it.</li>
+<li>A new runtime fact is an event first and a projection second. No subsystem keeps a private counter or a private store.</li>
+<li>A new result is a <code>RunResult</code> with closed codes.</li>
+<li>A new field is registered with its schema version before it can load, and classified as allowed or refused for model-written graphs.</li>
+<li>A new name is registered in a namespace. No package keeps a private name table.</li>
+<li>No package outside <code>engine</code> loops over states, holds a stack or starts a thread for a run.</li>
+<li>Nothing is added to the language without deleting what it replaces in the same phase.</li>
+<li>A row that would push a module over 800 lines splits it first in a pure-move commit.</li>
+</ol>
+<hr />
+<h2 id="4-baseline">4. Baseline<a class="headerlink" href="#4-baseline" title="Permanent link">&para;</a></h2>
+<p><strong>What exists at v0.15.0.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Distribution</td>
+<td>PyPI <code>llm-fsm</code>, import <code>fsm_llm</code>, CI on Linux and Windows, trusted publishing with attestations and an SBOM</td>
+</tr>
+<tr>
+<td>Engineering gates</td>
+<td>Import contracts, the 800-line module cap, decision anchors, changelog check, public API snapshot, coverage ratchet, supply-chain audits</td>
+</tr>
+<tr>
+<td>Core</td>
+<td>Definitions with a schema registry, JsonLogic transitions, the two-pass conversation turn, state kinds <code>conversation</code>, <code>completion</code>, <code>call</code>, <code>synthesize</code>, the checker gates G1 to G6a</td>
+</tr>
+<tr>
+<td>Runtime</td>
+<td>Opt-in event log with blobs, privacy levels and retention; fork and resume; turn and frame budgets; usage from events; async twins of the LLM layer and the core turn; a shared budget ledger and cancel token in <code>RunContext</code></td>
+</tr>
+<tr>
+<td>Executables</td>
+<td>One envelope with five kinds, a registry with reload and weighted aliases, a <code>call</code> state in frame mode (FSM bodies) and delegated mode (a thread polled across turns)</td>
+</tr>
+<tr>
+<td>Agents</td>
+<td>Patterns partly as files and partly as classes, a handler library, HITL approval, MCP and A2A clients, Agent Skills, OKF, working memory and semantic memory</td>
+</tr>
+<tr>
+<td>Roles</td>
+<td>A role per state: persona, instructions, connection, tools, approval, scope, time budget; a host <code>RoleCatalog</code>; role checks in <code>check_fsm</code></td>
+</tr>
+<tr>
+<td>Workflows</td>
+<td>An async engine of its own with typed steps, events, timers and a loader</td>
+</tr>
+<tr>
+<td>Reasoning</td>
+<td>The strategies, a classifier and an orchestrator as files; an engine class around them</td>
+</tr>
+<tr>
+<td>Synthesis</td>
+<td>A compiler with gates, a content-addressed library with a lifecycle, simulation and trace-driven repair</td>
+</tr>
+<tr>
+<td>Meta-builder</td>
+<td>Three builders and a design session with versioned history</td>
+</tr>
+<tr>
+<td>Monitor, eval</td>
+<td>A dashboard that browses the log and launches by id; live runs, cases and statistics</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Strengths to preserve.</strong> Deterministic control. Verification in core. One LLM layer. The security posture (internal prefixes and secret-looking values stay out of prompts, the approval grant cannot be forged, handler-only keys cannot be extracted, untrusted labels on generated and retrieved text). Evaluation honesty (pre-registered blocks, intervals, inconclusive verdicts reported as such). The engineering gates. A test suite that runs without a model.</p>
+<p><strong>Gaps.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Gap</th>
+<th>Closed by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Several run loops, body formats and result types; two call modes; a thread host for delegated runs</td>
+<td>K1 to K3</td>
+</tr>
+<tr>
+<td>No resume for agents and workflows; workflow instances live in memory</td>
+<td>K3</td>
+</tr>
+<tr>
+<td>Parallel agents run on threads; no cancel of a single branch; no depth limit for a tree of runs</td>
+<td>K3, K4</td>
+</tr>
+<tr>
+<td>The meta-builder's workflow and agent artifacts have their own schemas and no shared loader</td>
+<td>K6</td>
+</tr>
+<tr>
+<td>The event log is opt-in; fork and resume need it</td>
+<td>1.1</td>
+</tr>
+<tr>
+<td>A redacted value restores as a placeholder</td>
+<td>1.11</td>
+</tr>
+<tr>
+<td>No retry policy or admission control beyond the provider SDK</td>
+<td>1.6</td>
+</tr>
+<tr>
+<td>The history window slides, so the prompt prefix changes every turn once it is full; observations are cut at a fixed length</td>
+<td>2.2 to 2.4</td>
+</tr>
+<tr>
+<td>Memory is a JSON file searched by linear scan; the log cannot be searched by an agent</td>
+<td>3.10, 3.11</td>
+</tr>
+<tr>
+<td>No single policy object; no sandbox; no tripwires; credentials and egress are the host's problem</td>
+<td>4.1, 4.2, 4.9 to 4.11</td>
+</tr>
+<tr>
+<td>Message provenance is recorded and read by nothing</td>
+<td>K4, 5.3</td>
+</tr>
+<tr>
+<td>No server; the MCP client speaks stdio and legacy SSE; A2A is a custom client</td>
+<td>Phase 5</td>
+</tr>
+<tr>
+<td>Evaluation runs on one local model; scoring reads text; no cost per solved task</td>
+<td>Phase 6</td>
+</tr>
+<tr>
+<td>The synthesis benchmark has not separated a synthesized graph from ReAct</td>
+<td>P7.9</td>
+</tr>
+<tr>
+<td>No macOS CI leg; breaking entries link no upgrade guide</td>
+<td>0.2, 0.5</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="5-target-architecture">5. Target architecture<a class="headerlink" href="#5-target-architecture" title="Permanent link">&para;</a></h2>
+<h3 id="51-the-language">5.1 The language<a class="headerlink" href="#51-the-language" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Concept</th>
+<th>Here</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Value</td>
+<td>JSON. A graph is JSON, so a graph is a value: it can sit in a context key, be passed, returned, patched and run</td>
+</tr>
+<tr>
+<td>Expression</td>
+<td>JsonLogic: pure, bounded, evaluated by the one evaluator. The array operators <code>map</code>, <code>filter</code>, <code>reduce</code>, <code>merge</code>, <code>all</code>, <code>some</code>, <code>none</code> are allowed with size bounds</td>
+</tr>
+<tr>
+<td>Graph</td>
+<td>An <code>FSMDefinition</code>: states and transitions</td>
+</tr>
+<tr>
+<td>Form</td>
+<td>What a state does: <code>llm</code>, <code>call</code>, <code>parallel</code>, <code>wait</code>, or nothing</td>
+</tr>
+<tr>
+<td>Executable</td>
+<td>A named function with a contract. Primitive (Python) or compound (a graph)</td>
+</tr>
+<tr>
+<td>Macro</td>
+<td>A template or a derived form, expanded before the checker runs</td>
+</tr>
+<tr>
+<td>Environment</td>
+<td>The context of a frame: declared inputs in, declared returns out</td>
+</tr>
+<tr>
+<td>Capability scope</td>
+<td>A role</td>
+</tr>
+<tr>
+<td>Continuation</td>
+<td>A handle: the stack and its contexts, held by the event log</td>
+</tr>
+<tr>
+<td>Message</td>
+<td>A notice: sent with <code>notify</code> or <code>publish</code>, received by <code>wait</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="52-the-state">5.2 The state<a class="headerlink" href="#52-the-state" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>Name</td>
+</tr>
+<tr>
+<td><code>set</code></td>
+<td><code>{key: expression}</code>, bound on entry, in order</td>
+</tr>
+<tr>
+<td><code>clear</code></td>
+<td>Keys dropped on entry</td>
+</tr>
+<tr>
+<td><code>say</code></td>
+<td>An expression or template rendered to the user with no model call</td>
+</tr>
+<tr>
+<td><code>role</code></td>
+<td>Name of an entry of the definition's <code>roles</code> table</td>
+</tr>
+<tr>
+<td>one form, or none</td>
+<td>A state with no form is pure: it binds and routes</td>
+</tr>
+<tr>
+<td><code>transitions</code></td>
+<td>Ordered; conditions are expressions</td>
+</tr>
+<tr>
+<td><code>result</code></td>
+<td>Terminal states only: <code>{status, reason}</code>, default <code>ok</code></td>
+</tr>
+<tr>
+<td><code>origin</code></td>
+<td>Written by the expander: the source state and macro</td>
+</tr>
+</tbody>
+</table>
+<p>The evaluator keeps a visit count per state, readable as <code>visits.&lt;state_id&gt;</code>, never extractable, never in a prompt. Every form writes one handler-only record <code>{status, reason, value, state}</code> under its <code>result_key</code>, declares <code>on_failure</code>, and may map fields of <code>value</code> to keys with <code>returns</code>. Failure is a value a transition routes.</p>
+<h3 id="53-the-four-forms">5.3 The four forms<a class="headerlink" href="#53-the-four-forms" title="Permanent link">&para;</a></h3>
+<p><strong><code>llm</code></strong>: one model call. Instructions and messages, optional tools, a response format; <code>extract</code> (declared fields the reply fills); <code>say</code> (the text is the reply to the user: history and stream); <code>functions</code> (executables offered to the model, schemas from their contracts; a closed list or an expression that selects from one at run time).</p>
+<p><strong><code>call</code></strong>: apply an executable.</p>
+<div class="highlight"><pre><span></span><code><span class="nt">"call"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"target"</span><span class="p">:</span><span class="w"> </span><span class="s2">"search"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"inputs"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"query"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"var"</span><span class="p">:</span><span class="w"> </span><span class="s2">"topic"</span><span class="p">}},</span>
+<span class="w">  </span><span class="nt">"returns"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"answer"</span><span class="p">:</span><span class="w"> </span><span class="s2">"final_answer"</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"result_key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"call_result"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"on_failure"</span><span class="p">:</span><span class="w"> </span><span class="s2">"recover"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"max_steps"</span><span class="p">:</span><span class="w"> </span><span class="mi">50</span><span class="p">,</span><span class="w"> </span><span class="nt">"max_seconds"</span><span class="p">:</span><span class="w"> </span><span class="mi">60</span>
+<span class="p">}</span>
+</code></pre></div>
+<ul>
+<li>Exactly one of <code>target</code> (a name), <code>choose</code> (a name read from a key, from a closed list, with an optional fallback) and <code>eval</code> (a graph value, Section 5.5).</li>
+<li>A primitive runs in place. A graph is pushed as a frame with only the declared inputs, filtered (internal prefixes, forbidden entries, the callee's own outputs), and popped with one merge of the declared returns.</li>
+<li>Approval is enforced here and nowhere else: an executable flagged <code>requires_approval</code> runs only after the policy approver grants that exact call, and the cancel token is read again after the ask.</li>
+<li><code>spawn: true</code> starts the graph as a child conversation run by the <code>Runner</code>, records its handle and moves on; completion arrives as the notice <code>call_done</code>, which a later <code>wait</code> joins. <code>as</code> gives the child a roster name.</li>
+<li><code>inbox</code> pre-loads notices for the child. <code>preserve_history</code> starts the callee with the caller's conversation history.</li>
+</ul>
+<p><strong><code>parallel</code></strong>: apply many, join once. <code>branches</code> (a fixed list; each names a target or holds an inline graph) or <code>map</code> (<code>over</code> a list, one target or a <code>choose</code> per item, <code>item_input</code>, <code>collect</code>, <code>max_concurrency</code>); <code>join</code> is <code>all</code>, <code>any</code> or <code>{"quorum": n}</code>; <code>aggregate</code> names a primitive over the branch records. Each child is its own conversation in the tree with a derived budget and a linked cancel token. Losers of <code>any</code> and of a quorum are cancelled. The record holds one entry per branch, and a failed or dropped branch lowers the status. Branches run concurrently for sync callers too, on a private event loop the engine owns and joins. A branch may wear a role. A branch may not hold a <code>wait</code>; a <code>parallel</code> interrupted by a restart ends <code>failed/run_lost</code>.</p>
+<p><strong><code>wait</code></strong>: suspend until a notice or a deadline. <code>notice</code> (one) or <code>notices</code> with <code>mode</code> <code>any</code>, <code>all</code> or <code>{"count": n}</code>; <code>correlation_key</code>; <code>timeout_seconds</code> and <code>on_timeout</code>; <code>returns</code>. A user message, an external event, a timer, an out-of-band approval and the end of a spawned call are all notices.</p>
+<h3 id="54-executables">5.4 Executables<a class="headerlink" href="#54-executables" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>One namespace.</strong> Anything callable is an executable: <code>{id, version, contract, requires_approval, body}</code>. A tool is a primitive executable; <code>ToolRegistry</code> stores and invokes primitives and is mounted into <code>ExecutableRegistry</code> as a source. A name present twice is refused. MCP tools, remote A2A agents, skills and memory tools are primitives from sources. A model's tool list is a list of names, so it can pick a workflow or another agent with no bridge.</li>
+<li><strong>One envelope</strong> (<code>schema_version</code> 2.0): <code>id</code>, <code>version</code>, <code>contract</code> (<code>inputs</code>, <code>outputs</code>, <code>answer_key</code>), <code>requires</code>, <code>capabilities</code>, <code>lifecycle</code>, <code>metadata</code>, and one <code>body</code>: a graph, or a template with <code>options_schema</code>, <code>options</code>, <code>variants</code> and <code>extends</code>.</li>
+<li><strong>One protocol</strong>: <code>instantiate(options)</code>, <code>run</code>, <code>arun</code>, <code>resume(handle)</code>. One adapter, <code>GraphExecutable</code>.</li>
+<li><strong>One registry</strong>: sources (package data, user directories, the synthesis library, a tool registry), atomic reload that keeps the previous version of a failing file, template retention with pins for unfinished runs, weighted aliases that are deterministic per conversation.</li>
+<li><strong>Two identities</strong> on every run: the template (digest of the document) and the instance (digest of the expanded graph). A resumed run refuses a rebuilt instance whose digest differs.</li>
+</ul>
+<h3 id="55-eval-graphs-as-values">5.5 <code>eval</code>: graphs as values<a class="headerlink" href="#55-eval-graphs-as-values" title="Permanent link">&para;</a></h3>
+<p><code>call</code> with <code>eval</code> runs a graph that is a value. It is the one place data becomes code:</p>
+<ol>
+<li>The value is expanded with derived forms only; template operators are refused.</li>
+<li>It is checked under a policy: allowed forms, allowed derived forms, allowed executable names, eval depth, budgets. It carries no <code>roles</code> table and no <code>role</code>.</li>
+<li>It runs as a frame of origin <code>model</code> and lifecycle <code>draft</code>, inside the role of the <code>call</code> that evaluates it; the allow-list is the intersection of the policy and that role's tools. The record holds its digest; a resume re-reads the value and refuses a different digest.</li>
+</ol>
+<p>Any graph that did not come from the registry is origin <code>model</code>. A checked digest is cached.</p>
+<h3 id="56-macros">5.6 Macros<a class="headerlink" href="#56-macros" title="Permanent link">&para;</a></h3>
+<p>Macros run at load. The checker, the digest, the drawer and the evaluator see only core graphs.</p>
+<ul>
+<li><strong>Templates</strong> (for a whole document): <code>{"$": expression over the options}</code> and <code>{"$each": {"in": expression, "as": name, "do": fragment}}</code>, plus <code>variants</code> (RFC 6902 patches) and <code>extends</code> (a preset: partial application). Expansion is pure, deterministic and bounded.</li>
+<li><strong>Derived forms</strong> (for one state; a closed set registered in Python):</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Derived form</th>
+<th>Expands to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conversation</code></td>
+<td><code>llm</code> with <code>say</code>, <code>wait</code> for a message, <code>llm</code> with <code>extract</code>, then the transitions</td>
+</tr>
+<tr>
+<td><code>synthesize</code></td>
+<td><code>call synthesis.compile</code>, then <code>call</code> with <code>eval</code> on what it returned</td>
+</tr>
+<tr>
+<td><code>retry</code></td>
+<td>The wrapped <code>call</code>, a visit bound, a <code>wait</code> timer for backoff</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Source maps</strong>: every emitted state carries <code>origin</code>; <code>current_state</code>, events, findings and drawings report the source state.</li>
+</ul>
+<p>The pipeline is always: read (parse, refuse, upgrade old files) → expand → check → evaluate.</p>
+<h3 id="57-continuations">5.7 Continuations<a class="headerlink" href="#57-continuations" title="Permanent link">&para;</a></h3>
+<ul>
+<li>A run can stop without ending. The step result carries a reason: <code>awaiting_notice</code>, <code>awaiting_approval</code> or <code>needs_user_input</code>. The run loop returns instead of spending its budget.</li>
+<li>The executable returns <code>RunResult(status=running, handle=...)</code>. <code>resume(handle)</code> continues after a notice or a process restart; <code>fork</code> copies a continuation.</li>
+<li><code>Runner</code> (<code>engine/executables/runner.py</code>) holds an <code>API</code>, starts and resumes runs, runs spawned children, wakes timers, caps the live runs of a tree and routes notices. The evaluator starts no background task.</li>
+<li><code>notify(handle, notice, payload)</code> targets one run. <code>publish(notice, payload, correlation=None)</code> reaches every waiting run of the tree that matches. A targeted notice that arrives early waits in a bounded inbox. The index of waiting runs is rebuilt from the log on start. Every notice is two events, <code>notice/send</code> and <code>notice/deliver</code>.</li>
+<li><code>converse(message)</code> is <code>notify</code> with the user's message plus a run to the next suspension.</li>
+</ul>
+<h3 id="58-roles">5.8 Roles<a class="headerlink" href="#58-roles" title="Permanent link">&para;</a></h3>
+<p>A role is a claim on a document; the host <code>RoleCatalog</code> is where authority lives (connections, the superset of tools, approvals).</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>On an <code>llm</code> state</th>
+<th>On a <code>call</code> state or a <code>parallel</code> branch</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>persona</code>, <code>instructions</code></td>
+<td>The role section of the prompt</td>
+<td>The instruction prefix of the callee frame, appended, never replacing</td>
+</tr>
+<tr>
+<td><code>model</code></td>
+<td>The connection that serves the call</td>
+<td>The default connection of the callee frame</td>
+</tr>
+<tr>
+<td><code>tools</code></td>
+<td>The executables the model may be offered</td>
+<td>The names the callee can resolve; omitted keeps the host binding, <code>[]</code> gives none</td>
+</tr>
+<tr>
+<td><code>approval</code></td>
+<td>Refused</td>
+<td>Gates flagged executables inside the callee</td>
+</tr>
+<tr>
+<td><code>context_scope</code></td>
+<td>Intersected with the state's own</td>
+<td>Refused: inputs are explicit</td>
+</tr>
+<tr>
+<td><code>max_seconds</code></td>
+<td>Refused</td>
+<td>Narrows the budget</td>
+</tr>
+</tbody>
+</table>
+<p>A <code>call</code> that wears a role pushes its callee with an ambient role. A state inside the callee speaks with its own persona, connection and scope; its tools, approval and budget can only narrow the ambient role. A child never reads its parent's <code>roles</code> table, and the role is re-read from the parent's call state at every site, never from a record. <code>wait</code> and pure states take no role. A definition with no role produces byte-identical requests.</p>
+<h3 id="59-coordination">5.9 Coordination<a class="headerlink" href="#59-coordination" title="Permanent link">&para;</a></h3>
+<p>A team is a tree of runs that share a budget, a memory and a roster and exchange notices. It adds no form.</p>
+<table>
+<thead>
+<tr>
+<th>Need</th>
+<th>Object</th>
+<th>Addition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One budget for the tree</td>
+<td><code>RunBudget</code>, one ledger shared through <code>derive</code></td>
+<td>A run count beside steps and seconds; a refused start ends <code>failed/budget_spent</code></td>
+</tr>
+<tr>
+<td>A depth limit</td>
+<td><code>RunContext</code></td>
+<td><code>depth</code>, set by <code>derive</code>; over the cap ends <code>failed/depth_refused</code></td>
+</tr>
+<tr>
+<td>Cancel one child or all</td>
+<td><code>CancelToken</code></td>
+<td>A token may name a parent and reads as cancelled when it or an ancestor is set. Checked between steps</td>
+</tr>
+<tr>
+<td>Shared state</td>
+<td><code>WorkingMemory</code> with its hidden <code>metadata</code> buffer</td>
+<td>One instance on <code>RunContext</code>, shared through <code>derive</code>; an atomic <code>set_if</code></td>
+</tr>
+<tr>
+<td>Addressing</td>
+<td>The roster</td>
+<td><code>spawn</code> with <code>as</code> records <code>{member: handle}</code> in <code>metadata</code>. A model names a member from a closed list and never sees a handle</td>
+</tr>
+</tbody>
+</table>
+<p>Primitives, all ordinary executables (logged as tool events, gated by a role's <code>tools</code>, allow-listed for model-written graphs): <code>team.notify(to, notice, payload)</code>, <code>team.publish(notice, payload)</code>, <code>team.remember</code>, <code>team.recall</code>, <code>team.forget</code>, <code>team.list_memories</code>, <code>team.claim(key)</code>, <code>team.update_if(key, expected, value)</code>, <code>team.status(member)</code>, <code>team.cancel(member)</code>, <code>agents.vote</code>, <code>agents.rank</code>.</p>
+<p>Rules held in the kernel:</p>
+<ul>
+<li>A notice whose source is <code>run</code> never satisfies a <code>wait</code> for approval and never counts as the user's message.</li>
+<li>Text another run wrote (a notice payload, a <code>team.recall</code> result) reaches a prompt only under the run-untrusted label, and is annotated <code>open_world</code>, so the role taint check covers it.</li>
+<li><code>publish</code> stays inside one tree; <code>notify</code> reaches roster members and the parent.</li>
+<li>The team memory is saved with the root conversation's session; its <code>metadata</code> buffer never reaches a model.</li>
+</ul>
+<p>Limits: the <code>Runner</code> is one process (a team across processes waits for a shared store, rows 1.2 and P7.2); no token budget until row 2.1; no provider pacing until row 1.6.</p>
+<h3 id="510-the-checker">5.10 The checker<a class="headerlink" href="#510-the-checker" title="Permanent link">&para;</a></h3>
+<p>One path over the expanded graph. Mandatory gates are ordered and cannot be dropped by an operator file.</p>
+<table>
+<thead>
+<tr>
+<th>Gate</th>
+<th>Check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>G1 Loads</td>
+<td>The document parses, every field is registered for its schema version, the graph loads exactly as <code>API</code> loads it</td>
+</tr>
+<tr>
+<td>G2 Structure and names</td>
+<td>The validator reports no error; every executable, role, connection and approval named resolves</td>
+</tr>
+<tr>
+<td>G3 Data flow</td>
+<td>Every key a transition or a form reads is produced earlier on every path or is a declared input; every declared output is guaranteed at the end</td>
+</tr>
+<tr>
+<td>G4 Liveness</td>
+<td>No trap, no loop without a firing exit, no permanent tie, no path over the turn limit; a <code>wait</code> has a sender or a timeout</td>
+</tr>
+<tr>
+<td>G5 Policy</td>
+<td>For origin <code>model</code>: allowed forms and derived forms, allow-listed executable names, limits, no roles, no template operators, no settings</td>
+</tr>
+<tr>
+<td>G6a Dead edges</td>
+<td>Sample values per key through the real evaluator; an edge no assignment can fire is reported</td>
+</tr>
+<tr>
+<td>G6b Simulation</td>
+<td>By policy: the simulator drives the executable with stubbed primitives; pass rate at or above the threshold</td>
+</tr>
+<tr>
+<td>G7 Approval</td>
+<td>By policy, and always when a model-written graph names an executable flagged for approval; fails closed</td>
+</tr>
+</tbody>
+</table>
+<h3 id="511-the-library-written-in-the-language">5.11 The library, written in the language<a class="headerlink" href="#511-the-library-written-in-the-language" title="Permanent link">&para;</a></h3>
+<p>Each package holds documents, primitives and thin sugar. None holds a runner.</p>
+<table>
+<thead>
+<tr>
+<th>Package</th>
+<th>Documents</th>
+<th>Primitives</th>
+<th>Sugar</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agents</code></td>
+<td>The patterns as templates and presets (<code>react</code>, <code>reflexion</code>, <code>rewoo</code>, <code>plan_execute</code>, <code>prompt_chain</code>, <code>debate</code>, <code>maker_checker</code>, <code>evaluator_optimizer</code>, <code>orchestrator</code>, <code>self_consistency</code>, <code>parallel_react</code>, <code>swarm</code>, <code>adapt</code>, <code>native_fc</code>, <code>team</code>, ...)</td>
+<td>Plan parsing, voting, scoring, memory, MCP, A2A, OKF, skills</td>
+<td><code>create_agent</code>, one <code>Agent</code> class returning <code>RunResult</code></td>
+</tr>
+<tr>
+<td><code>workflows</code></td>
+<td>None</td>
+<td>None</td>
+<td>A builder that writes a graph: sequences, switches, dependency waves as <code>parallel</code> states, nested branches as inline graphs</td>
+</tr>
+<tr>
+<td><code>reasoning</code></td>
+<td>The strategies, the classifier, <code>reasoning.solve</code></td>
+<td>Their calculators</td>
+<td><code>solve()</code></td>
+</tr>
+<tr>
+<td><code>synthesis</code></td>
+<td><code>synthesis.compile</code>, <code>synthesis.repair</code></td>
+<td><code>graph.check</code>, <code>graph.patch</code>, <code>graph.simulate</code>, <code>library.search</code>, <code>library.get</code>, <code>library.put</code></td>
+<td>The policy object, a CLI</td>
+</tr>
+<tr>
+<td><code>meta</code></td>
+<td><code>meta.build</code></td>
+<td>Uses <code>graph.*</code> and <code>library.*</code></td>
+<td>The design session, a CLI</td>
+</tr>
+</tbody>
+</table>
+<p><code>synthesis.compile</code> is a graph: search the library; on a hit re-check the stored form; on a miss an <code>llm</code> state writes a graph, <code>graph.check</code> returns findings as data, a transition loops back to the writer while the visit count is under the repair limit, then simulation, approval and <code>library.put</code>. <code>meta.build</code> is the same loop with a conversation in it, where each user message becomes <code>graph.patch</code> operations. Its three artifact types are profiles: a starting template and the forms the model may use.</p>
+<h3 id="512-packages-and-layers">5.12 Packages and layers<a class="headerlink" href="#512-packages-and-layers" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>src/fsm_llm/
+├── core/         # L0: definitions, schema registry, envelope, expander, JsonLogic, checker, codes, RunResult, names
+├── llm/          # L1: LLMInterface and twins; providers; parsing; purposes and failure codes
+├── runtime/      # L2: event log, blobs, privacy, retention, checkpoint, stores, usage, retry, admission, exporters
+├── context/      # L3: value references and previews; prompt layout; state projection; compaction
+├── retrieval/    # L3: history search, read-only SQL, knowledge search, optional backends
+├── okf/ skills/  # L3: knowledge bundles, Agent Skills
+├── tools/        # L3: ToolRegistry (primitives), workspace toolset, MCP client
+├── policy/       # L3 above tools: Policy, approval, sandbox seam, tripwires, credentials, egress, operator files
+├── handlers/     # L4 below engine: host handler system
+├── engine/       # L4: API; the evaluator; forms; derived forms; RunContext; executables (registry, GraphExecutable, Runner)
+├── simulation/   # L5: user simulator and judge
+├── oo/           # L5: Python class front end
+├── agents/  reasoning/  synthesis/  workflows/     # L6: documents, primitives, sugar
+├── meta/         # above L6: meta-builder and design session
+├── serve/  monitor/  eval/                          # L7
+├── testing/      # outside the layers
+└── (kernel)      # security, constants, logging, text, env, frontmatter, memory, cli_support, aio
+</code></pre></div>
+<p>A row imports only rows below it; peers in a row import nothing from each other and meet through executable names. The engine finds a package's built-ins through the <code>executable_sources</code> namespace, never by importing it. <code>serve</code> reaches agents and reasoning only through the registry.</p>
+<h3 id="513-run-and-step-lifecycle">5.13 Run and step lifecycle<a class="headerlink" href="#513-run-and-step-lifecycle" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>registry.resolve(name, conversation_id)   → event executable/resolve (name, version label, template identity)
+executable.instantiate(options)           → expand; the document passed the checker at load
+executable.run(inputs, context)           → event run/start (handle, both identities, inputs by reference, source)
+  each step:  enter state → set, clear, say → form:
+      llm       llm/request (purpose) → llm/response            (checkpoint first)
+      call      primitive: tool/call → approval/* → tool/result (checkpoint first); graph: stack/push ... stack/pop
+      parallel  run/start per child ... run/end per child, one merge
+      wait      suspend; later notice/deliver
+    → one result record → transitions → next state
+→ RunResult                               → event run/end; outputs copied by declared returns only
+projections: sessions, monitor, usage by purpose and by role, token meter, telemetry, traces, jobs, memory search
+</code></pre></div>
+<h3 id="514-the-prompt-is-a-projection">5.14 The prompt is a projection<a class="headerlink" href="#514-the-prompt-is-a-projection" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Segment</th>
+<th>Content</th>
+<th>Changes when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prefix</td>
+<td>Root persona, policy text, executable schemas (the union across states, in a deterministic order; per-state availability is enforced by the form, not by editing the list)</td>
+<td>Never within a conversation</td>
+</tr>
+<tr>
+<td>History</td>
+<td>Turns, and runtime-context records for transitions, pushes, pops and compaction epochs</td>
+<td>Appended only</td>
+</tr>
+<tr>
+<td>Suffix</td>
+<td>The state projection: the pass task, current state instructions, the role section, current context with value previews, and open work (pending waits, running children, unanswered approvals)</td>
+<td>Every request</td>
+</tr>
+</tbody>
+</table>
+<p>History grows until the token meter crosses a threshold, then one compaction starts a new epoch. A value over a size threshold is a blob held in context as a typed reference with a bounded preview. Each request carries a stable routing key for its conversation tree where the provider or gateway accepts one, so a cache-aware router keeps the tree on a warm replica.</p>
+<h3 id="515-memory">5.15 Memory<a class="headerlink" href="#515-memory" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Tier</th>
+<th>What</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>The event log</td>
+<td>The only source of truth. Nothing is compressed at write time</td>
+</tr>
+<tr>
+<td>2</td>
+<td>A full-text index and read-only SQL over the log, as primitives a model can call</td>
+<td>A projection of tier 1, available on <code>values</code>-level logs. Results are value references under the untrusted label</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Working memory per frame and per team</td>
+<td>Explicit keys an agent or a document writes; bounded</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Summaries, consolidation, vector stores</td>
+<td>Added only through the evidence gate of row 3.12</td>
+</tr>
+</tbody>
+</table>
+<p>Knowledge search over documents (OKF bundles, an optional backend) is separate from memory and feeds routing only as calibrated, handler-only facts.</p>
+<h3 id="516-containment">5.16 Containment<a class="headerlink" href="#516-containment" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Mechanism</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Decision</td>
+<td>One policy object: approval mode, allow-list, budgets. Every gated call has a logged request and a coded outcome</td>
+</tr>
+<tr>
+<td>Capability</td>
+<td>Roles narrow what a state or a frame can name. Credentials are held by the host catalog per role and injected per call; they never enter context or a prompt</td>
+</tr>
+<tr>
+<td>Isolation</td>
+<td>A sandbox seam with real isolation backends (a container runtime with a user-space kernel, or a micro-VM), session-scoped writable directories, tool files run out of process</td>
+</tr>
+<tr>
+<td>Network</td>
+<td>Egress denied by default; a sandbox profile lists allowed hosts; an <code>open_world</code> primitive needs a rule</td>
+</tr>
+<tr>
+<td>Tripwires</td>
+<td>Random strings planted where a run has no reason to look. Every model request and every result entering context is scanned; a hit cancels the whole tree, writes a <code>tripwire/hit</code> event and ends the run <code>aborted/tripwire</code>. A tripwire is not a wall: it complements the sandbox and never replaces it</td>
+</tr>
+<tr>
+<td>Text</td>
+<td>Provenance on every message; untrusted labels on retrieved, generated and peer-written text; the taint check from open-world inputs to side effects</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="6-work-plan">6. Work plan<a class="headerlink" href="#6-work-plan" title="Permanent link">&para;</a></h2>
+<p>Every row has the same shape: what changes, what it depends on, its status, and a test that proves it done.</p>
+<p><strong>Rules for the work.</strong></p>
+<ul>
+<li>In place on main, strangler order: build the new path, port onto it, prove parity, delete the old path in the same phase. No phase ends with two live implementations of one thing. While Track K runs, no other plan adds a runner, a form, a body format or a handler binding.</li>
+<li><strong>Model-visible requests are the invariant.</strong> The scripted request corpus (<code>tests/pattern_runs.py</code>, <code>tests/fixtures/executables/pattern_request_bytes.json</code>, the role corpus) holds the requests a model saw and the outcome. A port reproduces them byte for byte; a request that must change is reviewed and recorded.</li>
+<li><strong>Evaluation gates each phase.</strong> The examples evaluation, and the trace-replay evaluation once Phase 6 lands it, runs before K1 and after K2, K3, K5 and K7; a drop of more than two points in a category stops the phase.</li>
+<li><strong>Containment gate</strong> and <strong>evidence gate</strong>: Section 8.2.</li>
+<li>Delete, do not shim. Tests go with the code they cover. The security suites (HITL, trust boundary, roles) are ported, never dropped.</li>
+</ul>
+<h3 id="track-k-the-kernel">Track K: the kernel<a class="headerlink" href="#track-k-the-kernel" title="Permanent link">&para;</a></h3>
+<p><strong>Goal:</strong> Section 5 is the code.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Item</th>
+<th>Depends on</th>
+<th>Status</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>K0.1</td>
+<td>Extend the request corpus to the reasoning strategies and <code>reasoning.solve</code>, the monitor workflow presets, one workflow per step type, a meta-builder build per profile, a synthesis compile with one repair round, the conversation examples</td>
+<td>none</td>
+<td>Open</td>
+<td>The corpus is green on the parent commit</td>
+</tr>
+<tr>
+<td>K0.2</td>
+<td>Record the evaluation baseline with today's examples evaluation on the owner's model</td>
+<td>none</td>
+<td>Done; Run 011 of <code>EVALUATE.md</code>, taken before the envelope 2.0 slice</td>
+<td>A baseline scorecard is stored</td>
+</tr>
+<tr>
+<td>K0.3</td>
+<td>Inventory: every handler, hook, callable, thread and Python-object argument of every pattern, strategy, workflow preset, synthesis stage and builder stage, with its target (a form, <code>set</code>, a visit bound, a primitive, a template operator, a derived form); every public result and settings field (Appendix B)</td>
+<td>none</td>
+<td>Open</td>
+<td>No row of the inventory reads unknown</td>
+</tr>
+<tr>
+<td>K1.1</td>
+<td>State shape: <code>set</code>, <code>clear</code>, <code>say</code>, the visit counter, terminal <code>result</code>, the uniform result record, the array operators; definition schema 5.0</td>
+<td>K0</td>
+<td>Done</td>
+<td>Loader, validator and model-origin tests cover every new field</td>
+</tr>
+<tr>
+<td>K1.2</td>
+<td>One namespace: primitives mounted from <code>ToolRegistry</code>; the tools of a <code>RoleCatalog</code> are the same source</td>
+<td>K1.1</td>
+<td>Done</td>
+<td>One resolver finds a tool and a graph by name; a duplicate name is refused</td>
+</tr>
+<tr>
+<td>K1.3</td>
+<td><code>call</code> applies primitives in place: <code>inputs</code> as expressions, <code>choose</code> over both sorts, the approval grant in the form, the cancel token re-read after the ask</td>
+<td>K1.2</td>
+<td>Done</td>
+<td>The HITL and trust-boundary suites pass on a bare <code>API</code></td>
+</tr>
+<tr>
+<td>K1.4</td>
+<td><code>llm</code> (today's <code>completion</code>) with <code>extract</code>, <code>functions</code> and the role fields; the reader upgrades old files; <code>fsm-llm-validate --upgrade</code> rewrites them</td>
+<td>K1.1</td>
+<td>Partial: the <code>llm</code> form exists with the reader and <code>--upgrade</code>; <code>extract</code> and <code>functions</code> are not fields of it</td>
+<td>Old files load; the role suites pass unchanged</td>
+</tr>
+<tr>
+<td>K1.5</td>
+<td><code>react</code> (with its approval variant) and the pattern the inventory marks hardest run as plain graphs with no handler. <strong>Go or no-go for the track</strong></td>
+<td>K1.3, K1.4</td>
+<td>Done</td>
+<td>Both pass their corpus rows at equal request bytes</td>
+</tr>
+<tr>
+<td>K2.1</td>
+<td>The expand stage: template operators, variants, <code>extends</code>, bounds, source maps, both digests</td>
+<td>K1</td>
+<td>Partial: the expand stage exists; <code>origin</code> holds the template id only, so no finding or drawing names a source state</td>
+<td>Expansion is deterministic; findings name source states</td>
+</tr>
+<tr>
+<td>K2.2</td>
+<td>Envelope 2.0 with one body; <code>GraphExecutable</code>; the <code>pattern</code> body model, verifier and adapter deleted</td>
+<td>K2.1</td>
+<td>Partial: envelope 2.0 and <code>GraphExecutable</code> exist; the <code>pattern</code> body model, its verifier and <code>PatternExecutable</code> remain</td>
+<td>Every shipped document loads through one path</td>
+</tr>
+<tr>
+<td>K2.3</td>
+<td>Port every file pattern and preset as a template, and the patterns that need only <code>call</code>: <code>adapt</code>, <code>agent_graph</code>, <code>swarm</code>, <code>orchestrator</code>. Python-object arguments become an executable name or an expression</td>
+<td>K2.2</td>
+<td>Partial: every pattern file is a template and the swarm suite passes; <code>agent_graph</code> was deleted, not ported, and <code>worker_factory=</code> of <code>orchestrator</code> is still a Python object</td>
+<td>Corpus rows pass; the swarm suite passes</td>
+</tr>
+<tr>
+<td>K2.4</td>
+<td>The frame input filter in the engine, on every frame input</td>
+<td>K1.3</td>
+<td>Done</td>
+<td>A model-written input cannot seed a run output or an internal key</td>
+</tr>
+<tr>
+<td>K2.5</td>
+<td>Reasoning: strategy primitives; <code>reasoning.solve</code> as the orchestrator document; <code>solve()</code>; the engine class deleted; <code>reasoning_react</code> as a pattern that offers <code>reasoning.solve</code></td>
+<td>K2.2</td>
+<td>Done</td>
+<td>The reasoning rows pass; <code>agents</code> imports no <code>reasoning</code></td>
+</tr>
+<tr>
+<td>K2.6</td>
+<td><code>Agent</code> and <code>create_agent</code> on the registry, with every row of Appendix B.1. The handler library, the pattern builders and the modules of ported patterns deleted. <code>self_consistency</code> and <code>parallel_react</code> keep the old base classes and delegated mode alive until K3.5</td>
+<td>K2.3</td>
+<td>Done; the private tool modules of the fan-out patterns stay (K3.5)</td>
+<td>No shipped document binds a handler</td>
+</tr>
+<tr>
+<td>K2.7</td>
+<td>Role frames (Section 5.8, Appendix B.4): a role on a <code>call</code> to a graph runs as a frame</td>
+<td>K2.2</td>
+<td>Done</td>
+<td>A role phase with an approved tool survives a restart and honours a cancel that lands during the ask</td>
+</tr>
+<tr>
+<td>K2.8</td>
+<td>The converter for saved 1.x documents (Appendix B.3): <code>fsm</code>, <code>strategy</code>, <code>procedure</code>, presets, files with roles</td>
+<td>K2.2</td>
+<td>Done; <code>fsm-llm-validate --upgrade</code></td>
+<td>Every converted document passes the checker; an unconvertible one is refused with a finding</td>
+</tr>
+<tr>
+<td>K2.9</td>
+<td>Agents examples, docs and the monitor's agent launch</td>
+<td>K2.6</td>
+<td>Done; evaluation in Run 012 and Run 015 of <code>EVALUATE.md</code></td>
+<td>Examples run; evaluation holds</td>
+</tr>
+<tr>
+<td>K3.1</td>
+<td>Suspension alone: the suspended step result, the three reasons, the run loop, <code>RunResult(status=running)</code>, <code>resume</code>, <code>API.notify</code>, the notice events</td>
+<td>K2</td>
+<td>Done</td>
+<td>A run that needs a user message returns instead of spending its budget</td>
+</tr>
+<tr>
+<td>K3.2</td>
+<td><code>wait</code> and <code>Runner</code>: targeted notices, <code>publish</code>, the inbox, the waiting index from the log, timers, the cap on live runs; out-of-band approval through the same path</td>
+<td>K3.1</td>
+<td>Done; a deadline is read when a run is touched or by <code>Runner.expire()</code>, there is no timer</td>
+<td>One published notice wakes two runs; an early notice is consumed on arrival</td>
+</tr>
+<tr>
+<td>K3.3</td>
+<td><code>spawn</code>, <code>as</code> and <code>inbox</code> on <code>call</code>; <code>call_done</code></td>
+<td>K3.2</td>
+<td>Done</td>
+<td>A parent conversation answers two user messages while a spawned agent runs, then joins it; the same after a restart</td>
+</tr>
+<tr>
+<td>K3.4</td>
+<td><code>parallel</code>: child conversations, derived budgets, linked tokens, one merge, inline graphs, <code>choose</code> per item, <code>aggregate</code>, roles per branch, the private loop for sync callers, loser cancel</td>
+<td>K3.1</td>
+<td>Done; a compound branch is a spawned run under the <code>Runner</code>, not a child conversation of the parent's tree</td>
+<td>A sync caller of two slow branches takes about the time of one; <code>join: any</code> cancels its losers; the lock-order and turn-gate tests pass</td>
+</tr>
+<tr>
+<td>K3.5</td>
+<td>Port <code>self_consistency</code> and <code>parallel_react</code>; <code>orchestrator</code> gets a <code>map</code>. Then delete their modules, the old agent base classes and result types, the code-backed adapter and delegated mode with its thread host</td>
+<td>K3.4</td>
+<td>Partial: the old base classes, result types and delegated mode are gone and the two patterns are graph templates; their ports onto branches that are runs are a recorded no-go and their private tools stay</td>
+<td>No thread pool in <code>agents</code>; one call mode</td>
+</tr>
+<tr>
+<td>K3.6</td>
+<td>The <code>retry</code> derived form. <code>workflows</code> becomes the builder. The converter for <code>workflow</code> documents. The workflow engine, steps, models and loader deleted</td>
+<td>K3.2, K3.4</td>
+<td>Done</td>
+<td>An agent calls a workflow that fans out to two agents, waits for a notice and returns, and survives a restart at the wait</td>
+</tr>
+<tr>
+<td>K4.1</td>
+<td>The tree objects of Section 5.9: the run count, <code>depth</code>, team memory on the context, linked tokens, <code>set_if</code> (after a pure-move split of <code>memory.py</code>)</td>
+<td>K3</td>
+<td>Done</td>
+<td>A start over the run or depth cap ends that state with the right code and takes <code>on_failure</code></td>
+</tr>
+<tr>
+<td>K4.2</td>
+<td><code>wait</code> for several notices; <code>preserve_history</code> on <code>call</code></td>
+<td>K3.2</td>
+<td>Done</td>
+<td>A <code>wait</code> with <code>count</code> returns the arrivals in order and keeps a partial list on timeout</td>
+</tr>
+<tr>
+<td>K4.3</td>
+<td>The roster and the <code>team.*</code> primitives, <code>agents.vote</code>, <code>agents.rank</code>; the run-untrusted label; the two kernel refusals of a <code>run</code> notice</td>
+<td>K4.1, K4.2, 4.1, 4.9</td>
+<td>Done; the primitives are spelled with <code>_</code> (<code>team_notify</code>, <code>agents_vote</code>)</td>
+<td>A peer's notice to an approval <code>wait</code> is refused and logged; recalled peer text appears under the label and trips the taint check</td>
+</tr>
+<tr>
+<td>K4.4</td>
+<td>Team memory in the root conversation's session; restore and fork</td>
+<td>K4.1</td>
+<td>Done; the team memory is a stream of its own in the event log, copied by a fork</td>
+<td>A team survives a restart with its memory</td>
+</tr>
+<tr>
+<td>K4.5</td>
+<td>Checks: a notify to a name outside the declared members is an error; a <code>wait</code> nobody can satisfy and a <code>spawn</code> never joined are warnings</td>
+<td>K4.3</td>
+<td>Done</td>
+<td>Each check has a failing fixture</td>
+</tr>
+<tr>
+<td>K4.6</td>
+<td>Finish <code>swarm</code> (Appendix B.2); add <code>agents.team</code> (a supervisor with spawned members, a shared todo list, one join, stragglers cancelled); a blackboard and a contract-net as examples</td>
+<td>K4.3</td>
+<td>Done</td>
+<td>Three members claim five entries with none taken twice and survive a restart mid-run</td>
+</tr>
+<tr>
+<td>K5.1</td>
+<td>The <code>eval</code> target and the policy gate of Section 5.5: origin tracking, the digest cache, the depth bound, the ambient role as the outer limit</td>
+<td>K2</td>
+<td>Done</td>
+<td>A graph naming anything off the allow-list is refused at every depth</td>
+</tr>
+<tr>
+<td>K5.2</td>
+<td>The primitives <code>graph.check</code>, <code>graph.patch</code>, <code>graph.simulate</code>, <code>library.search</code>, <code>library.get</code>, <code>library.put</code> over the existing gate, patch, simulation and library code</td>
+<td>K5.1</td>
+<td>Done; the primitives are spelled with <code>_</code></td>
+<td>Each returns findings or results as data</td>
+</tr>
+<tr>
+<td>K5.3</td>
+<td><code>synthesis.compile</code> and <code>synthesis.repair</code> as documents; the <code>synthesize</code> derived form; the synthesizer, executor and procedure tools deleted as Python; the result wire shape kept</td>
+<td>K5.2</td>
+<td>Done; the repair rounds are a loop of the compile document</td>
+<td>The synthesis suite and the reference tasks pass</td>
+</tr>
+<tr>
+<td>K5.4</td>
+<td>One library store behind one registry source, lifecycle kept</td>
+<td>K5.2</td>
+<td>Done</td>
+<td>A verified procedure is callable by name and offered to a model like any executable</td>
+</tr>
+<tr>
+<td>K6.1</td>
+<td>The meta-builder moves to <code>fsm_llm.meta</code> (its own extra, layer and console script)</td>
+<td>K5</td>
+<td>Done</td>
+<td>Import contracts hold</td>
+</tr>
+<tr>
+<td>K6.2</td>
+<td><code>meta.build</code> as a document; profiles replace artifact types; the three builders and their schemas deleted; the role gate and role operations carried over</td>
+<td>K6.1</td>
+<td>Partial: a parent graph calls the primitive <code>meta_build</code>; the builder stays code and there is no <code>meta.build</code> id</td>
+<td>Chat, edit, resume and request modes work for the three profiles; a parent graph calls <code>meta.build</code> and reads the artifact from <code>returns</code></td>
+</tr>
+<tr>
+<td>K6.3</td>
+<td>The converter for design session files; the session keeps history, diff, store, chat and try</td>
+<td>K6.2</td>
+<td>Moot: the session file format did not change</td>
+<td>A saved session opens after conversion with its versions</td>
+</tr>
+<tr>
+<td>K7.1</td>
+<td>Spike: <code>conversation</code> as a derived form at equal request bytes over the whole conversation corpus, with the host handler timings and the role behaviour unchanged. <strong>Go or no-go; nothing else depends on it</strong></td>
+<td>K3</td>
+<td>Done: recorded no-go</td>
+<td>Equal bytes, or a recorded no-go</td>
+</tr>
+<tr>
+<td>K7.2</td>
+<td>If it holds: the only path, and the turn pipeline shrinks to what the forms need</td>
+<td>K7.1</td>
+<td>Not taken: K7.1 is a no-go</td>
+<td>One evaluator path for every state</td>
+</tr>
+<tr>
+<td>K8.1</td>
+<td>Monitor: one launch path and one drawing path by name; suspended runs, notices, roster and team memory shown; <code>call</code> states run in the chat</td>
+<td>K3, K4</td>
+<td>Partial: a read-only runs view over the log and <code>call</code> states in the chat; only patterns launch and draw by name</td>
+<td>Every registered executable launches and draws</td>
+</tr>
+<tr>
+<td>K8.2</td>
+<td><code>fsm-llm-run</code> runs, suspends, notifies and resumes any name; evaluation and simulation drive executables through the protocol</td>
+<td>K3</td>
+<td>Done; simulation stays driven by an <code>API</code></td>
+<td>One CLI covers every executable</td>
+</tr>
+<tr>
+<td>K8.3</td>
+<td>Examples, docs, guides for every breaking change</td>
+<td>all</td>
+<td>Open</td>
+<td>Docs build strict; every example runs</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Exit:</strong> one evaluator, one stack, one registry, one result; every shipped agent, strategy, workflow, procedure and builder is a document; nothing in the K0.3 inventory is left unported.</p>
+<h3 id="phase-0-foundation">Phase 0: foundation<a class="headerlink" href="#phase-0-foundation" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Item</th>
+<th>Depends on</th>
+<th>Status</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.2</td>
+<td>CI on three operating systems</td>
+<td>none</td>
+<td>Partial: no macOS leg</td>
+<td>All legs green</td>
+</tr>
+<tr>
+<td>0.5</td>
+<td>Every <code>**BREAKING:**</code> entry links an upgrade guide: the change, who observes it, migration steps, how to verify</td>
+<td>none</td>
+<td>Partial: no guides</td>
+<td>CI fails on a breaking entry without a guide</td>
+</tr>
+<tr>
+<td>0.10</td>
+<td>Supply chain: declared ranges equal tested pins; each refresh proposal merged or refused with a reason within one cycle</td>
+<td>none</td>
+<td>Partial: <code>mcp</code> and <code>litellm</code> proposals not landed</td>
+<td>No stale proposal</td>
+</tr>
+<tr>
+<td>0.18</td>
+<td>Module headroom: a pure-move split before a row adds code to a module near the cap</td>
+<td>none</td>
+<td>Ongoing</td>
+<td>The size guard never fails on a feature commit</td>
+</tr>
+</tbody>
+</table>
+<h3 id="phase-1-durable-runtime">Phase 1: durable runtime<a class="headerlink" href="#phase-1-durable-runtime" title="Permanent link">&para;</a></h3>
+<p><strong>Goal:</strong> every run is an append-only sequence of events and everything else is a projection.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Item</th>
+<th>Depends on</th>
+<th>Status</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.1</td>
+<td>The event log as the default for every run, with a producer for every event type in product code and a read-only history query</td>
+<td>K3</td>
+<td>Partial: opt-in; parity matrix passes; the flip waits on open decision 1</td>
+<td>Any past prompt rebuilds byte-identical; fork and resume work with no setup</td>
+</tr>
+<tr>
+<td>1.2</td>
+<td>Sessions as projections: JSONL and SQLite; versioned format with adjacent migrations</td>
+<td>1.1</td>
+<td>Partial: SQLite projection open</td>
+<td>A migration test across format versions passes</td>
+</tr>
+<tr>
+<td>1.4</td>
+<td>Fork records its parent source; a time-travel view in the monitor</td>
+<td>1.1</td>
+<td>Partial: the view is open</td>
+<td>A fork stays unchanged when its parent continues</td>
+</tr>
+<tr>
+<td>1.6</td>
+<td>Retry policy per provider, each attempt logged before backoff; admission control with shared pacing and overload cooldown, so a fan-out of a team or a <code>parallel</code> is admitted, not fired at once</td>
+<td>0.18</td>
+<td>Open</td>
+<td>A load test against a rate-limited mock stays within limits; retries are visible in the log</td>
+</tr>
+<tr>
+<td>1.9</td>
+<td>Record and replay: fixtures keyed by a canonical request hash over the layout segments; replay fails on an unmatched request</td>
+<td>1.1, 2.3</td>
+<td>Open</td>
+<td>The replay suite runs keyless in default CI</td>
+</tr>
+<tr>
+<td>1.10</td>
+<td>Telemetry spans generated from events; trace context propagated into MCP and A2A calls</td>
+<td>1.1</td>
+<td>Partial: the exporter reads its own collector</td>
+<td>One trace per turn; a call into an MCP server joins it</td>
+</tr>
+<tr>
+<td>1.11</td>
+<td>A value redacted at write restores as absent, never as a placeholder</td>
+<td>none</td>
+<td>Partial</td>
+<td>A <code>missing</code> gate after resume sees a redacted key as missing</td>
+</tr>
+<tr>
+<td>1.12</td>
+<td>ATIF trajectory export from events</td>
+<td>1.1</td>
+<td>Open</td>
+<td>Exports validate with the reference validator</td>
+</tr>
+<tr>
+<td>1.16</td>
+<td>Tool outcome codes: <code>denied</code> and <code>sandbox_violation</code> get producers; diagnosis and analytics read codes only</td>
+<td>4.1, 4.2</td>
+<td>Partial</td>
+<td>A denial and a sandbox violation are coded on <code>tool/result</code></td>
+</tr>
+<tr>
+<td>1.17</td>
+<td>Provenance is read, not only recorded: <code>run</code> text is untrusted and answers no approval (K4.3); <code>remote_client</code> the same (5.3); trace-to-eval simulates only <code>user</code> turns (6.4)</td>
+<td>K4.3, 5.3</td>
+<td>Partial: a <code>run</code> notice is labelled untrusted and answers no approval; <code>remote_client</code> waits for 5.3</td>
+<td>A parent model cannot answer a child's approval; sources are distinct in the log</td>
+</tr>
+<tr>
+<td>1.18</td>
+<td>Log I/O off the event loop and bounded</td>
+<td>none</td>
+<td>Partial: the remaining inline writes are listed in the row's plan</td>
+<td>Blocking I/O per logged turn stays within the 6.5 budget</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Exit:</strong> the log is the default; crash-safe resume and keyless replay run in CI; a logged turn does not stall the loop.</p>
+<h3 id="phase-2-the-prompt-as-a-projection">Phase 2: the prompt as a projection<a class="headerlink" href="#phase-2-the-prompt-as-a-projection" title="Permanent link">&para;</a></h3>
+<p><strong>Goal:</strong> the library knows what fills the window, keeps large values out of it, and keeps prompts cache-valid. Prevention (2.2 to 2.4) comes before cure (2.5).</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Item</th>
+<th>Depends on</th>
+<th>Status</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2.1</td>
+<td>Token meter from events: pressure per layout segment and purpose; a model catalog with window, output limit and pricing, cached input included</td>
+<td>1.1</td>
+<td>Open</td>
+<td><code>api.measure(conversation_id)</code> returns a deterministic breakdown</td>
+</tr>
+<tr>
+<td>2.2</td>
+<td>Value references: a value over a threshold is a blob held as a typed reference; prompts render a bounded preview; <code>read_ref</code> reads more</td>
+<td>1.1</td>
+<td>Open</td>
+<td>A large tool result never enters a prompt in full; a long skill is readable in a few calls</td>
+</tr>
+<tr>
+<td>2.3</td>
+<td>Prompt layout registry for Section 5.14: ordered sections; variables that fail the call when unresolved; schemas in a deterministic order; the state projection with open work. User, tool and retrieved text never enter instruction sections</td>
+<td>K1</td>
+<td>Open</td>
+<td>Prompt diffs are reviewable per section; the two passes of a conversation share a byte-identical prefix</td>
+</tr>
+<tr>
+<td>2.4</td>
+<td>Cache-valid transcripts: append-only history, runtime-context records, epochs in place of the sliding window, provider cache hints</td>
+<td>2.3</td>
+<td>Open</td>
+<td>The prefix hash is constant across a long conversation with transitions, a push and a pop; cached share is reported per turn</td>
+</tr>
+<tr>
+<td>2.5</td>
+<td>Compaction as a fallback and a cache epoch, triggered only under pressure after 2.2 to 2.4; collapsed events stay readable</td>
+<td>2.1, 2.4</td>
+<td>Open</td>
+<td>A long conversation survives near the window limit with at most one epoch per crossing</td>
+</tr>
+<tr>
+<td>2.6</td>
+<td>Advisory repeat-call reminder before the existing stalled stop</td>
+<td>none</td>
+<td>Open</td>
+<td>A loop test escapes without a forced stop</td>
+</tr>
+<tr>
+<td>2.7</td>
+<td>Opt-in <code>AGENTS.md</code> instruction section with a byte budget and the untrusted label</td>
+<td>2.3</td>
+<td>Open</td>
+<td>Budget and labelling tested</td>
+</tr>
+<tr>
+<td>2.8</td>
+<td>Serving-aware requests: a stable routing key per conversation tree passed where the provider or gateway accepts one; time to first token, decode time and cached tokens recorded on <code>llm/response</code></td>
+<td>2.4</td>
+<td>Open</td>
+<td>A replayed tree shows one routing key; the three measures are in the usage projection</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Exit:</strong> no silent truncation; no large value in a prompt in full; the prefix is stable within an epoch.</p>
+<h3 id="phase-3-memory-and-knowledge">Phase 3: memory and knowledge<a class="headerlink" href="#phase-3-memory-and-knowledge" title="Permanent link">&para;</a></h3>
+<p><strong>Goal:</strong> an agent can find what happened, and a conversation can ground replies in evidence, with the least machinery that works.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Item</th>
+<th>Depends on</th>
+<th>Status</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.10</td>
+<td>History search: a full-text index over the event log (a projection of 1.2, <code>values</code> level only) and a primitive that searches it; results are value references under the untrusted label</td>
+<td>1.2, 2.2</td>
+<td>Open</td>
+<td>An agent finds a fact from an earlier session with one call; a <code>shape</code> log refuses with a code</td>
+</tr>
+<tr>
+<td>3.11</td>
+<td>Read-only SQL over the log projection as a primitive: <code>SELECT</code> only, row and time limits, a read-only connection</td>
+<td>3.10</td>
+<td>Open</td>
+<td>A write, a pragma and an oversized result are refused; counting and filtering questions are answered from the log</td>
+</tr>
+<tr>
+<td>3.12</td>
+<td>The evidence gate: a summary store, consolidation or a vector store is added only with a recorded run of the trace-replay evals showing a latency or cost gain over 3.10 and 3.11 at equal success</td>
+<td>6.4, 6.9</td>
+<td>Open</td>
+<td>Each heavier memory component cites its run</td>
+</tr>
+<tr>
+<td>3.4</td>
+<td>Retrieval before a reply: a <code>call</code> to a knowledge-search primitive writes a handler-only record (<code>status</code>, <code>top_score</code>, <code>coverage</code>, <code>calibrated</code>, passages by reference); capped, labelled passages enter the suffix</td>
+<td>K1</td>
+<td>Open</td>
+<td>An example answers from a bundle with citations</td>
+</tr>
+<tr>
+<td>3.5</td>
+<td>Evidence-aware routing on calibrated scores only; the checker refuses a numeric threshold when the store does not declare calibrated scores</td>
+<td>3.4</td>
+<td>Open</td>
+<td>Routing tests run without a model; the refusal is tested</td>
+</tr>
+<tr>
+<td>3.9</td>
+<td>Decisions with confidence: the <code>llm</code> extract record carries <code>choice</code> and <code>confidence</code>; a state may declare a low-confidence edge, and G4 checks it exists</td>
+<td>K1</td>
+<td>Open</td>
+<td>A low-confidence choice routes to clarification</td>
+</tr>
+<tr>
+<td>3.8</td>
+<td>Retrieval hygiene: provenance and optional expiry on memory entries; retrieved text always labelled</td>
+<td>2.3</td>
+<td>Open</td>
+<td>Retrieved instructions are not followed in the injection test</td>
+</tr>
+<tr>
+<td>3.2</td>
+<td>Behind 3.12: a store protocol with declared capabilities checked before any write; the existing semantic memory moves to <code>retrieval</code></td>
+<td>3.12</td>
+<td>Open</td>
+<td>A write the backend cannot perform is refused before any change</td>
+</tr>
+<tr>
+<td>3.1, 3.3, 3.6, 3.7</td>
+<td>Behind 3.12: the optional txtai backend, hybrid search for OKF bundles, ingestion of PDFs and HTML into bundles, an optional reranker with a retrieval eval</td>
+<td>3.2</td>
+<td>Open</td>
+<td>Each ships with its measurement</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Exit:</strong> an agent recalls from its own log; a grounded example with evidence-gated routing passes offline tests and a live eval.</p>
+<h3 id="phase-4-containment-then-capabilities">Phase 4: containment, then capabilities<a class="headerlink" href="#phase-4-containment-then-capabilities" title="Permanent link">&para;</a></h3>
+<p><strong>Goal:</strong> nothing touches the outside world except under one audited policy, inside real isolation.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Item</th>
+<th>Depends on</th>
+<th>Status</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4.1</td>
+<td>The policy object (C9): modes <code>ask</code>, <code>never</code>, <code>auto</code>; permission presets; coded outcomes; every request and outcome an event; operator files may tighten, never exceed the ceilings in code</td>
+<td>K1.3</td>
+<td>Partial: approval and HITL exist; no object, no modes</td>
+<td>Every gated call has an audited request and a coded outcome; a missing answerer fails closed</td>
+</tr>
+<tr>
+<td>4.2</td>
+<td>The sandbox seam with subprocess, container (a user-space kernel such as gVisor) and micro-VM (such as Firecracker) backends; session-scoped writable directories; profiles named by the policy; tool files run out of process</td>
+<td>4.1</td>
+<td>Open</td>
+<td>Tool files run outside the host process; the escape suite passes on each backend</td>
+</tr>
+<tr>
+<td>4.9</td>
+<td>Tripwires (Section 5.16): planted tokens in sandbox directories, credential maps and host lists; a scan of every model request and every result entering context; a hit cancels the tree, logs <code>tripwire/hit</code> and ends <code>aborted/tripwire</code></td>
+<td>K3.4, 4.1</td>
+<td>Open</td>
+<td>A run that lists a planted directory stops before its next model call; a clean run never trips</td>
+</tr>
+<tr>
+<td>4.10</td>
+<td>Least-privilege credentials: held by the host catalog per role, injected per call into the primitive or the sandbox, never in context, a prompt or the log; short-lived where the provider allows</td>
+<td>4.1, K2.7</td>
+<td>Open</td>
+<td>A role without a credential cannot obtain it; a credential value never appears in a request or an event</td>
+</tr>
+<tr>
+<td>4.11</td>
+<td>Network egress rules: denied by default in every sandbox profile; an allow-list of hosts; an <code>open_world</code> primitive needs a rule</td>
+<td>4.2</td>
+<td>Open</td>
+<td>A call to a host off the list is refused with <code>sandbox_violation</code></td>
+</tr>
+<tr>
+<td>4.3</td>
+<td>Opt-in workspace toolset (read, write, edit, glob, grep, shell): read-only tools marked concurrency-safe; writes gated by 4.1; paths confined to the run's working directory</td>
+<td>4.1, 4.2</td>
+<td>Open</td>
+<td>Path-escape, boundary, policy and parallel-read tests pass</td>
+</tr>
+<tr>
+<td>4.8</td>
+<td>Cancellation from the host: one call on the <code>Runner</code> or the handle sets the token of a run or a tree; a pattern reports a late cancellation</td>
+<td>K3</td>
+<td>Partial: linked tokens reach spawned runs and <code>team_cancel</code> ends a member; no host method; the monitor does not use it</td>
+<td>Each run stops at its next step; the session stays usable</td>
+</tr>
+<tr>
+<td>4.4</td>
+<td>Code as action, behind the containment gate: a <code>call</code> to a sandboxed Python primitive with two formats, a one-shot program and a persistent session. The session's namespace is runtime state: checkpointed, restored after a kill, and shown to the model as bounded previews, with every sub-call settled on the log</td>
+<td>2.2, 4.2, 4.9 to 4.11</td>
+<td>Open</td>
+<td>On a multi-tool suite it beats <code>react</code> on success, or on cost at equal success; a killed session resumes with its values</td>
+</tr>
+<tr>
+<td>4.6</td>
+<td>A durable goal and a todo list as keys of the team memory under compare-and-set; plan mode as a <code>wait</code> for human review</td>
+<td>K4</td>
+<td>Open</td>
+<td>A goal survives a restart</td>
+</tr>
+<tr>
+<td>4.7</td>
+<td>Layered skill registry: several providers with precedence; read-only, untrusted</td>
+<td>none</td>
+<td>Open</td>
+<td>Duplicate skill names resolve predictably</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Exit:</strong> no side effect without a logged policy decision; the containment gate of Section 8.2 is satisfied before 4.4, K4.6 and P7.5 ship.</p>
+<h3 id="phase-5-interop-and-serving">Phase 5: interop and serving<a class="headerlink" href="#phase-5-interop-and-serving" title="Permanent link">&para;</a></h3>
+<p><strong>Goal:</strong> any registered executable is one config file away from a service.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Item</th>
+<th>Depends on</th>
+<th>Status</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5.1</td>
+<td><code>app.yml</code>, validated with unknown keys refused: server, model, registry directories, named tool sources, policy and profiles. A profile binds an executable name, its options and its allow-list</td>
+<td>4.1, K2</td>
+<td>Open</td>
+<td>One file boots the server; an unknown key, a path escape and a missing executable are refused at start</td>
+</tr>
+<tr>
+<td>5.3</td>
+<td>MCP server on the current stateless specification. Tools: <code>list_profiles</code>, <code>start_run</code>, <code>start_conversation</code>, <code>send_message</code>, <code>get_job</code>, <code>cancel_job</code>, <code>list_jobs</code>, <code>end_conversation</code>. Every call returns at once; a job is a <code>Runner</code> handle and its state is a projection of run events, so a restarted server lists its jobs</td>
+<td>5.1, K3, 4.8</td>
+<td>Open</td>
+<td>An MCP host starts a run, polls it, holds a three-turn conversation and cancels a long run</td>
+</tr>
+<tr>
+<td>5.2</td>
+<td>HTTP: Open Responses with stateful continuation, then chat completions as a compatibility route</td>
+<td>5.1, 1.1</td>
+<td>Open</td>
+<td>The compliance suite passes for the supported subset</td>
+</tr>
+<tr>
+<td>5.4</td>
+<td>Native providers for Open Responses and Anthropic Messages; litellm becomes an extra</td>
+<td>1.6</td>
+<td>Open</td>
+<td>Core installs and runs without litellm</td>
+</tr>
+<tr>
+<td>5.5</td>
+<td>Entry-point plugins for providers, stores, approvers, gates and executable sources</td>
+<td>none</td>
+<td>Partial: no entry point wired or tested</td>
+<td>A third-party package adds a provider and an executable source with no core edit</td>
+</tr>
+<tr>
+<td>5.9</td>
+<td>MCP client on the current specification: streamable HTTP, explicit handles, input-required answers, cached tool lists; legacy SSE removed</td>
+<td>0.10</td>
+<td>Partial: stdio and legacy SSE</td>
+<td>A current server is driven over streamable HTTP</td>
+</tr>
+<tr>
+<td>5.6</td>
+<td>A2A on the official SDK; a remote agent is an executable from a source</td>
+<td>1.10</td>
+<td>Open</td>
+<td>Interop test against the reference implementation</td>
+</tr>
+<tr>
+<td>5.7</td>
+<td>Schedules: a timer source of the <code>Runner</code></td>
+<td>K3.2</td>
+<td>Open</td>
+<td>A scheduled run survives a restart</td>
+</tr>
+<tr>
+<td>5.8</td>
+<td>AG-UI event stream projected from the log</td>
+<td>1.1</td>
+<td>Open</td>
+<td>A reference UI renders a live turn</td>
+</tr>
+</tbody>
+</table>
+<p>Serving rules: the caller picks a profile and sends a task or a message, and never sets the model, tools, budgets, instructions or code. Caller text is logged with source <code>remote_client</code> and is untrusted. Approval is operator policy only. Capacity limits refuse with a code and never queue without bound. The server binds loopback by default; any other bind needs a key; an <code>Origin</code> allow-list guards against rebinding. A failure returns a generic message and an error id.</p>
+<h3 id="phase-6-evaluation-that-looks-like-the-job">Phase 6: evaluation that looks like the job<a class="headerlink" href="#phase-6-evaluation-that-looks-like-the-job" title="Permanent link">&para;</a></h3>
+<p><strong>Goal:</strong> every quality claim is a replayed real task, scored by its outcome, with its cost.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Item</th>
+<th>Depends on</th>
+<th>Status</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>6.2</td>
+<td>Score end state, not text: the state reached, the context, the path, result codes and side effects; the text scorer retired</td>
+<td>1.1</td>
+<td>Open</td>
+<td>Scores agree with manual review on a sample</td>
+</tr>
+<tr>
+<td>6.4</td>
+<td>Trace-to-eval: a logged session becomes a regression case with one command; deterministic parts replayed, <code>user</code> turns simulated, <code>run</code> and <code>remote_client</code> turns replayed as recorded</td>
+<td>1.11, 1.17, 6.6</td>
+<td>Open</td>
+<td>A production trace is a test the same day</td>
+</tr>
+<tr>
+<td>6.6</td>
+<td>One simulator: personas, goals seeded from logged sessions, paired and repeated comparisons, a judge distinct from executor and compiler, driving any executable through the protocol</td>
+<td>K2</td>
+<td>Partial: the package and the turn loop exist; no persona, no independent judge, definitions only</td>
+<td>Simulated runs reproduce logged outcome rates within interval</td>
+</tr>
+<tr>
+<td>6.9</td>
+<td>Cost per solved task as the headline number: tokens and price from the usage projection, by purpose and by role, divided by tasks whose end state verified; reported per executable identity</td>
+<td>6.2, 2.1</td>
+<td>Open</td>
+<td>Every eval report leads with it</td>
+</tr>
+<tr>
+<td>6.10</td>
+<td>State-mechanism ablation: the same tasks with the projection of Section 5.14 and with transcript replay, at equal success</td>
+<td>2.4, 6.9</td>
+<td>Open</td>
+<td>The cost difference is reported with intervals</td>
+</tr>
+<tr>
+<td>6.5</td>
+<td>CI budgets on replay fixtures: model calls and tokens per turn, cached share, framework overhead, blocking log I/O</td>
+<td>1.9, 1.18, 2.4</td>
+<td>Open</td>
+<td>A regression fails the build</td>
+</tr>
+<tr>
+<td>6.1</td>
+<td>A live matrix on three models (a hosted frontier model, a hosted mid-tier model, a small local model) under a budget cap</td>
+<td>5.4</td>
+<td>Open</td>
+<td>Results published per run</td>
+</tr>
+<tr>
+<td>6.7</td>
+<td>Per-model capability tests: typed extraction, choice calibration, instruction following, compile success</td>
+<td>6.1</td>
+<td>Open</td>
+<td>A capability table per model</td>
+</tr>
+<tr>
+<td>6.8</td>
+<td>Discipline: pre-registration with source pins; each claim names its block; held-out tasks never used for fixes; results grouped by identity</td>
+<td>none</td>
+<td>Partial: practice, no registered block</td>
+<td>README claims cite a registered block on three models</td>
+</tr>
+<tr>
+<td>6.3</td>
+<td>A public conformance set with expected state paths. Optional, and never the headline</td>
+<td>6.2</td>
+<td>Open</td>
+<td>Published with a hidden split</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Exit:</strong> README claims cite trace-replay results with cost per solved task on three models.</p>
+<h3 id="phase-7-synthesis-hardening">Phase 7: synthesis hardening<a class="headerlink" href="#phase-7-synthesis-hardening" title="Permanent link">&para;</a></h3>
+<p>Rows P7.x and E6.1 are in Section 7.</p>
+<h3 id="workstream-o-graphs-as-python-classes">Workstream O: graphs as Python classes<a class="headerlink" href="#workstream-o-graphs-as-python-classes" title="Permanent link">&para;</a></h3>
+<p><strong>Goal:</strong> developers write a typed class and get the same document, so the checker, the drawer, the registry and synthesis work unchanged. <strong>The rule:</strong> routing compiles to JsonLogic. A guard outside the translatable subset is a compile error, never a runtime fallback.</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">VisaIntake</span><span class="p">(</span><span class="n">ConversationFSM</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""You are a concise visa intake assistant."""</span>          <span class="c1"># persona</span>
+    <span class="n">passport_no</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>                          <span class="c1"># context_schema</span>
+    <span class="n">purpose</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"tourism"</span><span class="p">,</span> <span class="s2">"business"</span><span class="p">,</span> <span class="s2">"study"</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+
+    <span class="nd">@state</span><span class="p">(</span><span class="n">initial</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">extracts</span><span class="o">=</span><span class="p">[</span><span class="s2">"passport_no"</span><span class="p">])</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">ask_passport</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Ask for the passport number and nothing else."""</span>  <span class="c1"># a conversation state</span>
+        <span class="o">...</span>
+
+    <span class="nd">@transition</span><span class="p">(</span><span class="n">source</span><span class="o">=</span><span class="s2">"ask_passport"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"done"</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">passport_given</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">passport_no</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>                  <span class="c1"># {"!==": [{"var": "passport_no"}, null]}</span>
+
+    <span class="nd">@state</span><span class="p">(</span><span class="n">terminal</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">done</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">"Recorded passport </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">passport_no</span><span class="si">}</span><span class="s2">."</span>      <span class="c1"># a pure state with `say`</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Item</th>
+<th>Depends on</th>
+<th>Status</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>O1</td>
+<td>Typed context: a <code>context_schema</code> field (JSON Schema); extraction validated against it with bounded retry; types feed G3</td>
+<td>K1.1</td>
+<td>Open</td>
+<td>An invalid extraction is retried, then logged as a miss</td>
+</tr>
+<tr>
+<td>O2</td>
+<td>The compiler: class docstring to persona, typed fields to schema and contract, <code>...</code> bodies to conversation states, string returns to <code>say</code>, <code>@state(call=...)</code> to <code>call</code>, <code>@tool</code> to a primitive, guards to JsonLogic</td>
+<td>O1, K2</td>
+<td>Open</td>
+<td>Representative examples rewritten as classes compile to documents equal to their JSON</td>
+</tr>
+<tr>
+<td>O3</td>
+<td>Round trip: any document renders as a reviewable class and compiles back identically</td>
+<td>O2</td>
+<td>Open</td>
+<td>Property test over every example and stored procedure</td>
+</tr>
+<tr>
+<td>O4</td>
+<td>The conversation as a typed object: start, resume, converse, typed reads, backed by the log</td>
+<td>O2, Phase 1</td>
+<td>Open</td>
+<td>Kill the process, resume, typed state intact</td>
+</tr>
+<tr>
+<td>O5</td>
+<td>Optional interop extra with an object-agent framework, isolated behind environment markers</td>
+<td>O4</td>
+<td>Open</td>
+<td>Importing core never pulls it in</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="7-runtime-synthesis">7. Runtime synthesis<a class="headerlink" href="#7-runtime-synthesis" title="Permanent link">&para;</a></h2>
+<p><strong>Concept.</strong> An agent acts as a compiler and the graph is a verified program. When a conversation needs a structured sub-flow that no registered executable covers, a strong model writes one, the gates check it, and the host's model runs it as a child frame. Verified procedures go to a library and are reused, so the expensive step is paid once per kind of task.</p>
+<p><strong>In the kernel</strong> it is the <code>synthesize</code> derived form over <code>synthesis.compile</code> and <code>eval</code> (Sections 5.5, 5.11). The compile target is any graph the policy allows, so a procedure can be a conversation, a tool loop or a workflow.</p>
+<p><strong>Evidence so far.</strong> Three registered blocks on one local model for every role, sixteen judge-free tasks, all inconclusive: no block shows a synthesized graph beating ReAct, and with one model no cost split could appear. Library reuse worked.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Item</th>
+<th>Depends on</th>
+<th>Status</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E6.1</td>
+<td>The synthesis policy and the gate pipeline as operator data: mandatory gates present and in order, host gates by name after G6a, G6b and G7 by policy; a file may tighten, never exceed</td>
+<td>4.1</td>
+<td>Open</td>
+<td>A file that drops or reorders a mandatory gate or exceeds a ceiling is refused</td>
+</tr>
+<tr>
+<td>P7.2</td>
+<td>The library on the runtime store: records, counters, traces and scenarios as events and SQLite projections; atomic counters across processes; a corrupt record quarantined</td>
+<td>1.2, K5.4</td>
+<td>Open</td>
+<td>Two processes keep exact counters</td>
+</tr>
+<tr>
+<td>P7.3</td>
+<td>Diagnosis from events: provider error codes replace usage heuristics</td>
+<td>1.1</td>
+<td>Partial: inert with the log off</td>
+<td>An outage is never diagnosed as a procedure fault</td>
+</tr>
+<tr>
+<td>P7.5</td>
+<td>Tool-using procedures, behind the containment gate: a synthesized graph may call allow-listed executables under the policy and the sandbox; G5 and G7 stay mandatory</td>
+<td>K5, 4.1, 4.2, 4.9 to 4.11</td>
+<td>Open</td>
+<td>A procedure that calls an allow-listed tool runs with an audited approval</td>
+</tr>
+<tr>
+<td>P7.6</td>
+<td>An independent judge for G6b and repair admission; a gate report names compiler, executor and judge</td>
+<td>6.6</td>
+<td>Partial: the roles are named and same-model use is refused by name only</td>
+<td>Same-model judging is refused unless explicitly allowed</td>
+</tr>
+<tr>
+<td>P7.7</td>
+<td>Typed procedures: compile output carries <code>context_schema</code>; approval requests show the graph as a Python class</td>
+<td>O1, O3</td>
+<td>Open</td>
+<td>The approval text includes the class rendering</td>
+</tr>
+<tr>
+<td>P7.8</td>
+<td>Counterfactual routing replay on <code>values</code> logs: logged extractions through patched rules with no model call, exact only up to the first divergence [12]</td>
+<td>1.11</td>
+<td>Open</td>
+<td>A seeded routing defect is found before any simulation</td>
+</tr>
+<tr>
+<td>P7.9</td>
+<td>Experiment v2 (below)</td>
+<td>P7.6, 6.1, 6.8</td>
+<td>Open</td>
+<td>A registered block reports SUPPORTED or the falsifier fires</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Repair.</strong> Signals from the log point at defects: dwell in one state (a missing or unsatisfiable transition), a high extraction-miss rate on a field (vague instructions), frequent ties or low confidence (ambiguous priorities), abandonment in one state (poor step design), frequent out-of-scope intents (a missing branch), repeated failures of one call target (a wrong target or contract). A patch is admitted only after the gates pass on the patched child, the stored failing scenarios replay, and a paired simulated comparison shows no regression. Repair is propose-only by default, and a repaired child is never <code>trusted</code>.</p>
+<p><strong>Security.</strong> The goal is untrusted caller text and reaches the compiler only inside a fenced, length-capped block. Model-written text never becomes a setting. A model-written graph names only allow-listed executables, carries no roles and passes the same gate at every depth. Return keys are the only way data leaves a child, and only on success. Synthesis depth defaults to 1. Every executed graph is recorded by identity.</p>
+<p><strong>Experiment v2.</strong> Hypothesis: a small model running a frontier-compiled, verified graph matches frontier ReAct on structured conversational tasks at a fraction of the cost. Roles: a hosted frontier compiler, a small local executor, a third model as scenario writer and judge. Tasks: a fresh held-out set never used for fixes. Arms: small ReAct; small model with a hand-written graph; small model with an offline task-level graph; small model with a runtime-synthesized graph; frontier ReAct. Metric: cost per solved task including compile cost amortized over reuse, with pass^k, stuck conversations and policy violations. Falsifier: if the runtime-synthesized arm does not beat the offline arm on cost at equal success, the feature is scoped down to the checker and the library as developer tools.</p>
+<p><strong>Novelty.</strong> Runtime synthesis is not new as a concept: designing a state machine from a task [1], state machines as control for LLM task solving [2], per-query generated systems [3], static verification of generated workflows [4][5], plan caching for cheaper models [6], workflows induced from traces [7][8], gated self-repair [9][10] and dialogue logic from flow descriptions [11] are published. The open slice is the combination: synthesis inside a live multi-turn conversation with a typed return contract, a rule-driven executor, slot-level data-flow and liveness guarantees, and a frontier-compiles, small-model-runs split measured on dialogue. The first three are built; the fourth is P7.9. No public claim before it reports.</p>
+<hr />
+<h2 id="8-sequencing">8. Sequencing<a class="headerlink" href="#8-sequencing" title="Permanent link">&para;</a></h2>
+<h3 id="81-order">8.1 Order<a class="headerlink" href="#81-order" title="Permanent link">&para;</a></h3>
+<pre class="mermaid"><code>flowchart LR
+  K0[K0 corpus, baseline, inventory] --&gt; K1[K1 kernel on react]
+  K1 --&gt; K2[K2 macros, agents, reasoning]
+  K2 --&gt; K3[K3 suspension, wait, parallel, workflows]
+  K2 --&gt; K5[K5 eval and synthesis as programs]
+  K3 --&gt; P1[Phase 1: log as default, replay]
+  K1 --&gt; P2[Phase 2: prompt as projection]
+  P1 --&gt; M[3.10 to 3.12 memory from the log]
+  K1 --&gt; C[4.1 policy] --&gt; S[4.2 sandbox, 4.9 to 4.11]
+  K3 --&gt; K4[K4 coordination]
+  C --&gt; K4
+  S --&gt; A[4.4 code as action, P7.5, auto approval]
+  K5 --&gt; K6[K6 meta-builder]
+  K3 --&gt; K7[K7 conversation as a derived form]
+  K3 --&gt; V[Phase 5 serving]
+  P1 --&gt; E[Phase 6 evaluation]
+  E --&gt; X[P7.9 experiment]
+  K2 --&gt; O[Workstream O]</code></pre>
+<h3 id="82-the-two-gates">8.2 The two gates<a class="headerlink" href="#82-the-two-gates" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Containment gate.</strong> These rows ship only after 4.1, 4.2 and 4.9 to 4.11 are done: 4.4 (code as action), P7.5 (tool-using synthesized graphs), the <code>auto</code> approval mode for anything with a side effect. K4.6 (<code>agents.team</code>) and the <code>team.*</code> primitives need 4.1 and 4.9.</li>
+<li><strong>Evidence gate.</strong> A summary store, consolidation, a vector store or any other derived memory ships only with a recorded trace-replay run showing a latency or cost gain at equal success (row 3.12).</li>
+</ul>
+<h3 id="83-critical-path-and-cut-order">8.3 Critical path and cut order<a class="headerlink" href="#83-critical-path-and-cut-order" title="Permanent link">&para;</a></h3>
+<p>Critical path: K0 → K1 (go or no-go) → K2 → K3 → 1.1 → 6.2, 6.4, 6.9. The kernel and the log gate more rows than anything else; protect both from scope creep.</p>
+<p>If capacity is short, defer in this order: 5.6 to 5.8, 6.3, O5, P7.8, 3.1, 3.3, 3.6, 3.7, 1.12, 4.7, K7, 4.6. Never defer K0, K1, the request corpus, 4.1, 4.9, 1.1, 6.2 or 6.9.</p>
+<hr />
+<h2 id="9-success-metrics">9. Success metrics<a class="headerlink" href="#9-success-metrics" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Today</th>
+<th>Target</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Run loops outside the engine</td>
+<td>Several (agents, workflows, reasoning, graph and swarm runners, a thread host)</td>
+<td>None</td>
+</tr>
+<tr>
+<td>Body formats behind the envelope</td>
+<td>Five</td>
+<td>One</td>
+</tr>
+<tr>
+<td>Call modes</td>
+<td>Two</td>
+<td>One</td>
+</tr>
+<tr>
+<td>Public result types</td>
+<td>Several, projecting onto <code>RunResult</code></td>
+<td><code>RunResult</code></td>
+</tr>
+<tr>
+<td>Shipped documents that bind a handler</td>
+<td>The agent patterns and two strategies</td>
+<td>None</td>
+</tr>
+<tr>
+<td>Runs that resume after a kill</td>
+<td>Conversations with a log</td>
+<td>Every run, spawned children and teams included</td>
+</tr>
+<tr>
+<td>Explaining the harness</td>
+<td>Per package</td>
+<td>The drawing of Section 1.2</td>
+</tr>
+<tr>
+<td>Event log</td>
+<td>Opt-in</td>
+<td>Default for every run</td>
+</tr>
+<tr>
+<td>Prompt prefix</td>
+<td>Changes every turn once the history window is full</td>
+<td>Constant within an epoch</td>
+</tr>
+<tr>
+<td>Large values in prompts</td>
+<td>Cut at a fixed length</td>
+<td>References with bounded previews</td>
+</tr>
+<tr>
+<td>Cached share and time to first token</td>
+<td>Not measured</td>
+<td>Reported per turn and gated</td>
+</tr>
+<tr>
+<td>Agent memory</td>
+<td>A JSON file, linear scan</td>
+<td>The log with full-text search and read-only SQL; heavier stores only through the evidence gate</td>
+</tr>
+<tr>
+<td>Side effects under a logged policy decision</td>
+<td>Approval requests logged as evidence</td>
+<td>All</td>
+</tr>
+<tr>
+<td>Isolation</td>
+<td>Host process</td>
+<td>Sandbox backends with an escape suite</td>
+</tr>
+<tr>
+<td>Tripwire coverage</td>
+<td>None</td>
+<td>Every sandbox profile plants tokens; every request is scanned</td>
+</tr>
+<tr>
+<td>Credential values in prompts or events</td>
+<td>Not tested</td>
+<td>Zero, by test</td>
+</tr>
+<tr>
+<td>Headline quality number</td>
+<td>Text score on one local model</td>
+<td>Cost per solved task on three models from replayed traces</td>
+</tr>
+<tr>
+<td>Synthesis evidence</td>
+<td>Three inconclusive blocks</td>
+<td>A registered v2 block: supported, or falsified and scoped down</td>
+</tr>
+<tr>
+<td>Interop</td>
+<td>MCP client (stdio, legacy SSE), custom A2A client, no server</td>
+<td>MCP server and client on the current specification, Open Responses, A2A on the SDK, AG-UI</td>
+</tr>
+<tr>
+<td>CI</td>
+<td>Linux and Windows</td>
+<td>Plus macOS</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="10-risks">10. Risks<a class="headerlink" href="#10-risks" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Risk</th>
+<th>Mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Some agent logic does not reduce to <code>set</code>, visit bounds and primitives, and handlers return under another name</td>
+<td>The K0 inventory, the K1.5 hard-pattern port, and the go or no-go. Primitives are the allowed escape; hooks are not</td>
+</tr>
+<tr>
+<td>The language grows into an inner platform</td>
+<td>Rule 8 of Section 3; two template operators; three derived forms; a fifth form needs an owner decision</td>
+</tr>
+<tr>
+<td><code>parallel</code> and suspension break the turn gate, the lock order or rollback</td>
+<td>Suspension lands alone first; the lock and gate tests are extended before <code>parallel</code></td>
+</tr>
+<tr>
+<td>A port changes a prompt by one character and quality drifts</td>
+<td>The request corpus per port; evaluation per phase</td>
+</tr>
+<tr>
+<td>The approval boundary moves into the <code>call</code> form and loses a guarantee</td>
+<td>The HITL and role suites are ported before any pattern moves; the model-origin field tests stay closed</td>
+</tr>
+<tr>
+<td><code>eval</code> widens the attack surface</td>
+<td>One gate at every depth, allow-lists by name, origin tracked, digest re-read on resume, the ambient role as the outer limit</td>
+</tr>
+<tr>
+<td>Coordination grows into a second runtime</td>
+<td>No form, no store, no pool: every addition is a field or a method on an object that exists</td>
+</tr>
+<tr>
+<td>A team loops or forks without bound</td>
+<td>The run count, the depth cap, the cap on live runs, visit bounds on every loop</td>
+</tr>
+<tr>
+<td>Peer or retrieved text steers an agent</td>
+<td>Untrusted labels, <code>open_world</code> annotations, the taint check, provenance read by the kernel</td>
+</tr>
+<tr>
+<td>A tripwire is treated as the sandbox</td>
+<td>It is one layer of Section 5.16; the containment gate requires the sandbox rows too</td>
+</tr>
+<tr>
+<td>Tripwire false positives end good runs</td>
+<td>Tokens are random and planted only where a run has no reason to look; a clean-run test per profile</td>
+</tr>
+<tr>
+<td>Making the log the default costs latency or disk</td>
+<td>Producers first, parity tests, row 1.18 before the flip, <code>shape</code> privacy for shared stores, retention</td>
+</tr>
+<tr>
+<td>The new prompt layout changes model behaviour</td>
+<td>The evaluation matrix before and after 2.3 and 2.4; the old layout behind a flag for one minor release</td>
+</tr>
+<tr>
+<td>Memory from the log is too slow at scale</td>
+<td>It is the baseline the evidence gate measures against; heavier stores are allowed once they win</td>
+</tr>
+<tr>
+<td>A saved document converts to something that behaves differently</td>
+<td>Converter output must pass the checker; fixtures of real builds; what cannot be mapped is refused</td>
+</tr>
+<tr>
+<td>Code as action runs model-written code</td>
+<td>Sandbox only, behind the containment gate; budgets per run; approval for side effects</td>
+</tr>
+<tr>
+<td>The MCP server exposes agents on a network</td>
+<td>Loopback default, a key for any other bind, an <code>Origin</code> allow-list, operator-only approval, generic errors</td>
+</tr>
+<tr>
+<td>Making litellm optional loses provider coverage</td>
+<td>It stays an extra; native adapters only for two dialects</td>
+</tr>
+<tr>
+<td>Phase 7 does not beat the offline baseline</td>
+<td>The falsifier of Section 7</td>
+</tr>
+<tr>
+<td>Same-model judging inflates results</td>
+<td>An independent judge (P7.6); reports name every model</td>
+</tr>
+<tr>
+<td>Benchmark overfitting</td>
+<td>Held-out tasks never used for fixes; real traces as the main source</td>
+</tr>
+<tr>
+<td>Main keeps moving under Track K</td>
+<td>The freeze of Section 6; each phase starts by reading the changelog since the last</td>
+</tr>
+<tr>
+<td>Maintainer bandwidth</td>
+<td>Tracks are independent after K3; the cut order of 8.3</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="11-compatibility-and-release-policy">11. Compatibility and release policy<a class="headerlink" href="#11-compatibility-and-release-policy" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Topic</th>
+<th>Policy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Versioning</td>
+<td>Semantic versioning. Default mapping by content: 0.16 = K0 to K2; 0.17 = K3 and the log as default; 0.18 = containment (4.1, 4.2, 4.9 to 4.11), K4 and K5; 0.19 = Phase 2, memory from the log, K6; 0.20 = serving and Workstream O; 1.0 = trace-replay evaluation with cost per solved task on three models, and a served registry</td>
+</tr>
+<tr>
+<td>Breaking changes</td>
+<td>Clean breaks, no shims. Every <code>**BREAKING:**</code> changelog entry names the old and the new form and links an upgrade guide. Moves are recorded in <code>tests/fixtures/module_path_map.json</code></td>
+</tr>
+<tr>
+<td>Definition schema</td>
+<td>5.0 with the kernel. The reader upgrades 4.x files on load and <code>fsm-llm-validate --upgrade</code> rewrites them. Every <code>fsm_id</code> and library digest moves once</td>
+</tr>
+<tr>
+<td>Envelope schema</td>
+<td>2.0, one body. The loader refuses 1.x and names the converter</td>
+</tr>
+<tr>
+<td>Event and session formats</td>
+<td>Versioned with adjacent migrations; readers keep old formats loadable</td>
+</tr>
+<tr>
+<td>Wire strings</td>
+<td>Result keys, status and reason codes, event types, message sources and the role label change only as a recorded breaking change</td>
+</tr>
+<tr>
+<td>Python</td>
+<td>Add a CPython version within a month of its release; drop one at its end of life</td>
+</tr>
+<tr>
+<td>Protocol targets</td>
+<td>The current MCP specification, A2A on its SDK, Open Responses, AG-UI, ATIF, telemetry conventions pinned to a commit. A newer target is adopted with an upgrade guide</td>
+</tr>
+<tr>
+<td>Benchmarks</td>
+<td>A change to a pinned file voids re-reporting of the blocks that pin it; a test refuses a block whose pins name missing paths</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="12-out-of-scope">12. Out of scope<a class="headerlink" href="#12-out-of-scope" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A fifth form, or third-party forms</td>
+<td>Extension is by executables, sources and derived forms the library owns</td>
+</tr>
+<tr>
+<td>User-defined inline macros</td>
+<td>Reuse is <code>call</code>; templates cover whole documents</td>
+</tr>
+<tr>
+<td>Python methods as the routing layer; code inside JSON beyond JsonLogic</td>
+<td>Routing stays checkable, drawable and synthesizable</td>
+</tr>
+<tr>
+<td>In-process execution of model-written code</td>
+<td>Syntax checks are not containment; code runs only in the sandbox</td>
+</tr>
+<tr>
+<td>A model choosing roles, settings or bindings</td>
+<td>Roles and settings come from operators and hosts</td>
+</tr>
+<tr>
+<td>Teams across processes</td>
+<td>Waits for a shared store (rows 1.2 and P7.2)</td>
+</tr>
+<tr>
+<td>An own vector database</td>
+<td>An optional backend, and only through the evidence gate</td>
+</tr>
+<tr>
+<td>GUI, desktop, terminal and voice clients; browser and computer use</td>
+<td>Product scope, not library scope</td>
+</tr>
+<tr>
+<td>A plugin microkernel</td>
+<td>Entry-point namespaces give extensibility at a fraction of the cost</td>
+</tr>
+<tr>
+<td>Multi-tenant hosting, user management, billing</td>
+<td>Belongs to applications built on the library</td>
+</tr>
+<tr>
+<td>A TypeScript port</td>
+<td>The HTTP and MCP surfaces cover non-Python callers</td>
+</tr>
+<tr>
+<td>Gate code as JSON</td>
+<td>Gates are code; their order, parameters and host gates are data</td>
+</tr>
+<tr>
+<td>Definition files dropped into the installed package</td>
+<td>User directories instead</td>
+</tr>
+<tr>
+<td>Deprecated MCP features and transports</td>
+<td>Removed by the current specification</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="13-open-decisions">13. Open decisions<a class="headerlink" href="#13-open-decisions" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Decision</th>
+<th>Options</th>
+<th>Default if undecided</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>When the event log becomes the default</td>
+<td>With K3 at <code>shape</code> privacy for shared stores; or at 1.0</td>
+<td>With K3</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Whether K7 (<code>conversation</code> as a derived form) is wanted</td>
+<td>Run the spike; or keep the native form</td>
+<td>Closed 2026-12-16: the spike ran and the native form is kept</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Release numbering</td>
+<td>The mapping of Section 11; or 1.0 at the kernel</td>
+<td>Section 11</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Whether saved 1.x documents exist outside the repository</td>
+<td>Full converter; or fixtures and builder shapes only</td>
+<td>Full converter</td>
+</tr>
+<tr>
+<td>5</td>
+<td>First sandbox backends</td>
+<td>Subprocess and container first; or micro-VM first</td>
+<td>Subprocess and container</td>
+</tr>
+<tr>
+<td>6</td>
+<td>What a tripwire hit stops</td>
+<td>The whole tree; or the frame that read it</td>
+<td>The whole tree</td>
+</tr>
+<tr>
+<td>7</td>
+<td>The measure for the evidence gate</td>
+<td>Cost per solved task at equal success; or latency at equal success</td>
+<td>Either, recorded with the run</td>
+</tr>
+<tr>
+<td>8</td>
+<td>MCP server authorization beyond a bearer token</td>
+<td>OAuth in the second slice; or bearer behind a gateway</td>
+<td>The second slice</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Where full-text search runs</td>
+<td>SQLite in the log projection; or the optional backend</td>
+<td>SQLite</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="appendix-a-row-index">Appendix A: row index<a class="headerlink" href="#appendix-a-row-index" title="Permanent link">&para;</a></h2>
+<p>Every identifier used by this roadmap or its predecessor, so a citation in code resolves.</p>
+<table>
+<thead>
+<tr>
+<th>Rows</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.1, 0.3, 0.4, 0.6 to 0.9, 0.11, 0.12, 0.15</td>
+<td>Done</td>
+</tr>
+<tr>
+<td>0.13, 0.16</td>
+<td>Retired into K2.6 and K3.5 (one result type, closed codes)</td>
+</tr>
+<tr>
+<td>0.14</td>
+<td>Retired: forms are closed (Section 12)</td>
+</tr>
+<tr>
+<td>0.17</td>
+<td>Retired into K2.2 and K6.2 (the namespaces the kernel keeps; the last private table goes with the builders)</td>
+</tr>
+<tr>
+<td>0.2, 0.5, 0.10, 0.18</td>
+<td>Section 6, Phase 0</td>
+</tr>
+<tr>
+<td>1.3, 1.7, 1.13, 1.15</td>
+<td>Done</td>
+</tr>
+<tr>
+<td>1.5, 1.8, 1.14</td>
+<td>Retired into K3 (one async evaluator, persisted runs, one runner under a context)</td>
+</tr>
+<tr>
+<td>1.1, 1.2, 1.4, 1.6, 1.9 to 1.12, 1.16 to 1.18</td>
+<td>Section 6, Phase 1</td>
+</tr>
+<tr>
+<td>2.1 to 2.8</td>
+<td>Section 6, Phase 2</td>
+</tr>
+<tr>
+<td>3.1 to 3.12</td>
+<td>Section 6, Phase 3</td>
+</tr>
+<tr>
+<td>4.1 to 4.4, 4.6 to 4.11</td>
+<td>Section 6, Phase 4</td>
+</tr>
+<tr>
+<td>4.5</td>
+<td>Retired into K3.4, K4.1 and K4.3 (identity, depth, cancel, delivery, failure routing, dropped subtasks)</td>
+</tr>
+<tr>
+<td>5.1 to 5.9</td>
+<td>Section 6, Phase 5</td>
+</tr>
+<tr>
+<td>6.1 to 6.10</td>
+<td>Section 6, Phase 6</td>
+</tr>
+<tr>
+<td>E0.1 to E0.3, E1.2, E3.1, E3.3 to E3.5, E4.3, E4.5, E4.8</td>
+<td>Done</td>
+</tr>
+<tr>
+<td>E4.1, E4.4</td>
+<td>Done; what they built (the handler library, composition hooks) is removed by K2.6</td>
+</tr>
+<tr>
+<td>E1.1, E1.3, E2.1 to E2.4</td>
+<td>Retired into K2.1 and K2.2 (one body, one check path, one adapter, built-ins from sources)</td>
+</tr>
+<tr>
+<td>E3.2, E4.7, E5.3</td>
+<td>Retired into K2.7 and K3 (frames only, resume)</td>
+</tr>
+<tr>
+<td>E4.2</td>
+<td>Retired into K2.3 and K3.5 (every pattern a template)</td>
+</tr>
+<tr>
+<td>E4.6</td>
+<td>Retired into K6.2</td>
+</tr>
+<tr>
+<td>E4.9</td>
+<td>Retired into K2.7</td>
+</tr>
+<tr>
+<td>E5.1, E5.2</td>
+<td>Retired into K3.6</td>
+</tr>
+<tr>
+<td>E6.1</td>
+<td>Section 7</td>
+</tr>
+<tr>
+<td>E6.2, E6.3, E6.4</td>
+<td>Retired into K5.3 and K5.4 (one compile target; the library as a source)</td>
+</tr>
+<tr>
+<td>E7.1 to E7.3</td>
+<td>Retired into K3.4 and K3.5; concurrent simulation trials follow from <code>parallel</code> and row 1.6</td>
+</tr>
+<tr>
+<td>O1 to O5</td>
+<td>Section 6, Workstream O</td>
+</tr>
+<tr>
+<td>P7.1, P7.4</td>
+<td>Done</td>
+</tr>
+<tr>
+<td>P7.2, P7.3, P7.5 to P7.9</td>
+<td>Section 7</td>
+</tr>
+<tr>
+<td>K0.1 to K8.3</td>
+<td>Section 6, Track K</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="appendix-b-migration-tables">Appendix B: migration tables<a class="headerlink" href="#appendix-b-migration-tables" title="Permanent link">&para;</a></h2>
+<h3 id="b1-agent-results-and-settings">B.1 Agent results and settings<a class="headerlink" href="#b1-agent-results-and-settings" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Today</th>
+<th>Target</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AgentResult.answer</code>, <code>status</code>, <code>reason</code>, <code>stop_reason</code></td>
+<td><code>RunResult.answer</code> (<code>contract.answer_key</code>), <code>status</code> and <code>reason</code> from the terminal <code>result</code>; every stop reason maps to a reason code</td>
+</tr>
+<tr>
+<td><code>final_context</code></td>
+<td><code>RunResult.outputs</code> holds the declared keys; the full context is read through the handle</td>
+</tr>
+<tr>
+<td><code>trace</code></td>
+<td>The event log by handle; the sugar builds a step and call summary into <code>detail.trace</code></td>
+</tr>
+<tr>
+<td><code>structured_output</code>, <code>output_schema</code></td>
+<td>The sugar turns the model class into a schema option; the concluding <code>llm</code> state extracts against it, a primitive validates, a visit-bounded edge retries; <code>Agent.parsed(result)</code> returns the instance</td>
+</tr>
+<tr>
+<td><code>verification_fn</code></td>
+<td>A primitive called by a verify state with a retry edge</td>
+</tr>
+<tr>
+<td><code>reflect_every_n</code>, <code>auto_summarize_after</code></td>
+<td>An <code>llm</code> state gated by an expression over <code>visits</code> or the context length</td>
+</tr>
+<tr>
+<td><code>force_final_tool</code></td>
+<td>A template option: the conclusion routes through a <code>call</code></td>
+</tr>
+<tr>
+<td><code>max_iterations</code>, <code>timeout_seconds</code></td>
+<td>The visit bound of the loop; <code>max_seconds</code> of the run</td>
+</tr>
+<tr>
+<td>Model, temperature, token limit, history size, prompt cache, transition settings</td>
+<td>Run settings on the context, with optional overrides on an <code>llm</code> state</td>
+</tr>
+<tr>
+<td><code>HumanInTheLoop</code></td>
+<td>The policy of the run: <code>call</code> enforces approval; an escalation is a <code>wait</code> or a primitive</td>
+</tr>
+<tr>
+<td>Python callables passed as arguments</td>
+<td>The sugar registers each as a primitive under a generated name and passes the name</td>
+</tr>
+</tbody>
+</table>
+<h3 id="b2-the-swarm">B.2 The swarm<a class="headerlink" href="#b2-the-swarm" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th><code>SwarmAgent</code> today</th>
+<th>Template <code>agents.swarm</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A mapping of members and an entry member</td>
+<td>Options <code>members: {name: {target, role}}</code> and <code>entry</code></td>
+</tr>
+<tr>
+<td>Run a member, read <code>next_agent</code>, run the next</td>
+<td>A <code>call</code> with <code>choose</code> over the member names, in a loop; each frame pops before the next is pushed</td>
+</tr>
+<tr>
+<td>Every member works on the original task; the handoff message (default: the previous answer), the previous agent and its answer travel with it</td>
+<td>Declared inputs of every member call: <code>task</code>, <code>handoff_message</code>, <code>previous_agent</code>, <code>previous_answer</code>, <code>handoff_context</code></td>
+</tr>
+<tr>
+<td>Routing keys are never forwarded, and an echoed handoff message is not a new one</td>
+<td>Routing keys are declared outputs, read once and dropped by <code>clear</code> on each hop</td>
+</tr>
+<tr>
+<td><code>handoff_context</code> is model-written and filtered</td>
+<td>The frame input filter; it arrives as one input value and is never spread into keys</td>
+</tr>
+<tr>
+<td><code>max_handoffs</code> allowed; one more is a forced stop</td>
+<td>A visit bound and a terminal <code>result</code> that is <code>failed</code> with the mapped reason</td>
+</tr>
+<tr>
+<td>An unknown next member ends with no result</td>
+<td><code>choose</code> over a closed list ends <code>failed/unknown_target</code> and takes <code>on_failure</code></td>
+</tr>
+<tr>
+<td>Members own their models and tools</td>
+<td>Each member wears a role</td>
+</tr>
+<tr>
+<td><code>current_agent</code> and <code>handoff_count</code> in the caller's memory</td>
+<td>The same keys in the <code>metadata</code> buffer of the team memory</td>
+</tr>
+<tr>
+<td>The handoff chain, traces and elapsed time in the final context</td>
+<td><code>detail</code> of the <code>RunResult</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="b3-saved-documents">B.3 Saved documents<a class="headerlink" href="#b3-saved-documents" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Saved document</th>
+<th>Converter result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fsm</code>, <code>strategy</code>, <code>procedure</code> envelope</td>
+<td>2.0 envelope; the body upgraded as a plain definition</td>
+</tr>
+<tr>
+<td>A preset over a shipped pattern</td>
+<td>A preset over the template of the same name, options carried over</td>
+</tr>
+<tr>
+<td>A <code>workflow</code> of executable steps</td>
+<td>A graph of <code>call</code> states with the same inputs and returns</td>
+</tr>
+<tr>
+<td>A definition with roles</td>
+<td>Roles kept; a role on a delegated call becomes a role on a frame call</td>
+</tr>
+<tr>
+<td>A design session file</td>
+<td>Upgraded with its artifact, versions kept</td>
+</tr>
+<tr>
+<td>A hand-written <code>pattern</code> with handler bindings, or a <code>workflow</code> naming host callables</td>
+<td>Refused, with one finding per name to register as a primitive first</td>
+</tr>
+</tbody>
+</table>
+<h3 id="b4-role-frames">B.4 Role frames<a class="headerlink" href="#b4-role-frames" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>In the kernel</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A role's environment for a child frame</td>
+<td>The ambient role, kept beside the frame budgets, dropped in the one cleanup funnel</td>
+</tr>
+<tr>
+<td>The child's result as an answer and a status</td>
+<td>Terminal <code>result</code> and <code>contract.answer_key</code></td>
+</tr>
+<tr>
+<td>Approval inside the child</td>
+<td>The <code>call</code> form, with the cancel token re-read after the ask</td>
+</tr>
+<tr>
+<td>Driving a child that needs no user</td>
+<td>The run loop drives a frame to its next suspension; who is asked follows from the suspension reason</td>
+</tr>
+<tr>
+<td>Cancel</td>
+<td>Leaves the child pushed and its record <code>running</code>; the next entry resumes it</td>
+</tr>
+<tr>
+<td>Restore</td>
+<td>Re-derive from the parent's call state; accept only an equal digest</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="appendix-c-references">Appendix C: references<a class="headerlink" href="#appendix-c-references" title="Permanent link">&para;</a></h2>
+<p><strong>Design sources</strong></p>
+<ul>
+<li>Wang et al. <em>Perdura: The Model Decides, the Runtime Keeps State.</em> arXiv 2612.05288, December 2026. https://arxiv.org/abs/2612.05288</li>
+<li>Kumar. <em>The bitter lesson for agent memory.</em> Hatchery, 2 December 2026 (the vendor's own benchmark numbers).</li>
+<li>Anthropic Frontier Red Team. <em>Containing AI agents with honeytokens.</em> 3 December 2026 (results from the authors' own replayed evaluation).</li>
+<li>llm-d, distributed inference with prefix-cache aware routing and prefill and decode disaggregation: https://developers.redhat.com/articles/2025/10/07/master-kv-cache-aware-routing-llm-d-efficient-ai-inference</li>
+<li>txtai: https://github.com/neuml/txtai</li>
+<li>deepseek-harness: https://github.com/deepseek-ai/deepseek-harness</li>
+<li>NVIDIA Object-Oriented Agents: https://github.com/NVIDIA-NeMo/labs-OO-Agents</li>
+</ul>
+<p><strong>Standards</strong></p>
+<ul>
+<li>MCP specification: https://modelcontextprotocol.io/specification/2026-07-28</li>
+<li>A2A specification: https://a2a-protocol.org/latest/specification/</li>
+<li>Open Responses specification: https://www.openresponses.org/specification/2026-04-24</li>
+<li>OpenTelemetry GenAI semantic conventions: https://github.com/open-telemetry/semantic-conventions-genai</li>
+<li>ATIF in Harbor: https://github.com/laude-institute/harbor</li>
+<li>AG-UI protocol: https://pypi.org/project/ag-ui-protocol/</li>
+<li>RFC 6902, JSON Patch: https://www.rfc-editor.org/rfc/rfc6902</li>
+</ul>
+<p><strong>Prior art (Section 7)</strong></p>
+<ol>
+<li>Zhang, Liu, Xiao. <em>MetaAgent: Automatically Constructing Multi-Agent Systems Based on Finite State Machines.</em> ICML 2025. https://proceedings.mlr.press/v267/zhang25bc.html</li>
+<li>Wu et al. <em>StateFlow: Enhancing LLM Task-Solving through State-Driven Workflows.</em> NeurIPS 2024 Workshops. https://mlanthology.org/neuripsw/2024/wu2024neuripsw-stateflow</li>
+<li>Gao et al. <em>FlowReasoner: Reinforcing Query-Level Meta-Agents.</em> 2025. https://github.com/sail-sg/FlowReasoner</li>
+<li><em>Lean4Agent: Formal Modeling and Verification for Agent Workflow and Trajectory.</em> arXiv 2606.06523. https://arxiv.org/html/2606.06523v1</li>
+<li><em>Guardians: static verification for AI agent workflows.</em> https://github.com/metareflection/guardians</li>
+<li>Zhang et al. <em>Agentic Plan Caching.</em> NeurIPS 2025. https://arxiv.org/pdf/2506.14852v2</li>
+<li>Wang et al. <em>Agent Workflow Memory.</em> ICML 2025. https://arxiv.org/pdf/2409.07429</li>
+<li><em>WISE-Flow.</em> arXiv 2601.08158. https://arxiv.org/html/2601.08158</li>
+<li><em>GRASP: Gated Regression-Aware Skill Proposer.</em> arXiv 2605.29668. https://arxiv.org/pdf/2605.29668</li>
+<li><em>Self-Healing Harness for Runtime Oversight of Agent Self-Modification.</em> arXiv 2609.24130. https://arxiv.org/pdf/2609.24130</li>
+<li><em>CoDial: Interpretable Task-Oriented Dialogue Systems Through Dialogue Flow Alignment.</em> arXiv 2506.02264. https://arxiv.org/pdf/2506.02264</li>
+<li><em>On Evaluating and Improving Conversational Agents in Production.</em> arXiv 2609.32092. https://arxiv.org/html/2609.32092</li>
+</ol>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "search.suggest"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

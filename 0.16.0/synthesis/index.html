@@ -1,0 +1,1929 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Finite state machines for large language models">
+      
+      
+      
+        <link rel="canonical" href="https://nikolasmarkou.github.io/fsm_llm/0.16.0/synthesis/">
+      
+      
+        <link rel="prev" href="../handlers/">
+      
+      
+        <link rel="next" href="../testing/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+    
+    
+      
+        <title>Runtime FSM synthesis - FSM-LLM</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#runtime-fsm-synthesis" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="FSM-LLM" class="md-header__button md-logo" aria-label="FSM-LLM" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            FSM-LLM
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Runtime FSM synthesis
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/NikolasMarkou/fsm_llm" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    NikolasMarkou/fsm_llm
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="FSM-LLM" class="md-nav__button md-logo" aria-label="FSM-LLM" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    FSM-LLM
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/NikolasMarkou/fsm_llm" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    NikolasMarkou/fsm_llm
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick Start
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fsm_design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FSM Design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../executables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Executables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents_in_fsm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agents in an FSM
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results_and_names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runs, results and names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../handlers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Handlers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime FSM synthesis
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime FSM synthesis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#when-to-use-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When to use it
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-host-with-a-synthesize-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A host with a synthesize state
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-compile" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The compile
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The compile">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-gates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The gates
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-verified-means" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What verified means
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-library" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The library
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The library">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reuse" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reuse
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#graph-and-library-primitives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Graph and library primitives
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#running-a-procedure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Running a procedure
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#approval" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Approval
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#live-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Live results
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#safety-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Safety model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#known-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Known limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_5" id="__nav_5_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmaps
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Roadmaps
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../2026_roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2026 roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#when-to-use-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When to use it
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-host-with-a-synthesize-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A host with a synthesize state
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-compile" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The compile
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The compile">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-gates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The gates
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-verified-means" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What verified means
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-library" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The library
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The library">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reuse" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reuse
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#graph-and-library-primitives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Graph and library primitives
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#running-a-procedure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Running a procedure
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#approval" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Approval
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#live-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Live results
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#safety-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Safety model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#known-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Known limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="runtime-fsm-synthesis">Runtime FSM Synthesis<a class="headerlink" href="#runtime-fsm-synthesis" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p>Covers FSM-LLM v0.16.0</p>
+</blockquote>
+<p>Some conversations cannot be written ahead of time. "Collect what this visa form needs" depends on a goal that only shows up at run time. <code>fsm_llm.synthesis</code> lets a host conversation ask for a procedure by goal: a model writes a finite state machine (FSM) for it, a stack of checks decides whether that FSM may run, a library stores it, and the engine runs it as a child of the host conversation. The compile is itself an FSM document and the run is a <code>call</code> with <code>eval</code>; a <code>SynthesisRegistry</code> gives an <code>API</code> what both need.</p>
+<p><strong>Status of the evidence.</strong> The code is tested offline with scripted models. The pre-registered live comparison (a compiled FSM against an in-context ReAct agent, with a hand-written FSM as a harness check; its script and rows were deleted and live in git history) ran three blocks, <code>s0</code>, <code>s1</code> and <code>s2</code>, and every verdict is INCONCLUSIVE. Every role and every arm used the same model, <code>ollama_chat/bonsai-2:27b</code> (Q2_0, 2-bit): there is NO strong/cheap split, so no strong-compile/cheap-run cost asymmetry was tested. No result in these docs says a compiled procedure helps; see "Live results" below.</p>
+<h2 id="when-to-use-it">When to use it<a class="headerlink" href="#when-to-use-it" title="Permanent link">&para;</a></h2>
+<p>Use it when the shape of a sub-conversation is known only at run time and you want the host's own, usually cheaper, model to run it with guardrails. Do not use it when you can write the FSM yourself: a hand-written FSM is cheaper, easier to review and is what the bench will compare against. A procedure cannot call tools (a compile that holds an <code>llm</code> state may not run), cannot set a persona and cannot be longer than the policy allows (12 states by default).</p>
+<p><code>import fsm_llm</code> loads no synthesis code. Import it by name:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fsm_llm.synthesis</span><span class="w"> </span><span class="kn">import</span> <span class="n">FSMLibrary</span><span class="p">,</span> <span class="n">SynthesisRegistry</span>
+</code></pre></div>
+<p>The <code>synthesis</code> extra adds no dependency and there is no console script or command line: compile from Python or from a <code>synthesize</code> state. Importing <code>fsm_llm.synthesis</code> loads no agents, reasoning or eval module (a test pins it) and nothing in core imports it back.</p>
+<h2 id="a-host-with-a-synthesize-state">A host with a synthesize state<a class="headerlink" href="#a-host-with-a-synthesize-state" title="Permanent link">&para;</a></h2>
+<p>A host FSM names a procedure with a <code>synthesize</code> state. The state is silent (no <code>response_instructions</code>), carries the goal and the key names, and routes on <code>synthesis_result.status</code>. Save this as <code>concierge.json</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Concierge"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Greets a guest and books a table with a procedure written on demand"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"initial_state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"greet"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"persona"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A calm, friendly concierge"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"states"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"greet"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"greet"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Welcome the guest"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"purpose"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Greet the guest"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"response_instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Welcome the guest to the venue."</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"transitions"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"target_state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"gather"</span><span class="p">,</span><span class="w"> </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Always continue"</span><span class="p">}]</span>
+<span class="w">    </span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"gather"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"gather"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Run the booking procedure"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"purpose"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Collect the party size and the date"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"response_instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">""</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"synthesize"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="nt">"goal"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Book a table: ask the party size and the date."</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"inputs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"venue"</span><span class="p">],</span>
+<span class="w">        </span><span class="nt">"return_keys"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"party_size"</span><span class="p">,</span><span class="w"> </span><span class="s2">"visit_date"</span><span class="p">],</span>
+<span class="w">        </span><span class="nt">"on_failure"</span><span class="p">:</span><span class="w"> </span><span class="s2">"sorry"</span>
+<span class="w">      </span><span class="p">},</span>
+<span class="w">      </span><span class="nt">"transitions"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"target_state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"done"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The procedure returned the booking"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"priority"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"conditions"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span>
+<span class="w">            </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The procedure finished"</span><span class="p">,</span>
+<span class="w">            </span><span class="nt">"requires_context_keys"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"synthesis_result"</span><span class="p">],</span>
+<span class="w">            </span><span class="nt">"logic"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"=="</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"var"</span><span class="p">:</span><span class="w"> </span><span class="s2">"synthesis_result.status"</span><span class="p">},</span><span class="w"> </span><span class="s2">"ok"</span><span class="p">]}</span>
+<span class="w">          </span><span class="p">}]</span>
+<span class="w">        </span><span class="p">},</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"target_state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"sorry"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The procedure failed or was stopped"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"priority"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"conditions"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span>
+<span class="w">            </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The procedure did not finish"</span><span class="p">,</span>
+<span class="w">            </span><span class="nt">"requires_context_keys"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"synthesis_result"</span><span class="p">],</span>
+<span class="w">            </span><span class="nt">"logic"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"in"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"var"</span><span class="p">:</span><span class="w"> </span><span class="s2">"synthesis_result.status"</span><span class="p">},</span><span class="w"> </span><span class="p">[</span><span class="s2">"failed"</span><span class="p">,</span><span class="w"> </span><span class="s2">"aborted"</span><span class="p">]]}</span>
+<span class="w">          </span><span class="p">}]</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">      </span><span class="p">]</span>
+<span class="w">    </span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"done"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"done"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Booking confirmed"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"purpose"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Confirm the booking"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"response_instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Confirm the booking using party_size and visit_date."</span>
+<span class="w">    </span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"sorry"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"sorry"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Booking failed"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"purpose"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Apologise"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"response_instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Apologise and say the booking could not be made."</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>The loader checks a synthesize state against the real transition evaluator, so a wrong edge fails at load, not in production:</p>
+<ul>
+<li>Every edge of the state must read <code>synthesis_result</code> (or a <code>handler_only_keys</code> entry), or it would fire before a result was written.</li>
+<li>No edge may pass while the result is absent or <code>running</code>.</li>
+<li>The edge to <code>on_failure</code> must pass for <code>status</code> <code>failed</code> AND for <code>aborted</code>. Write it as <code>status in [failed, aborted]</code>. A bare <code>== "failed"</code> is refused, because an aborted procedure would otherwise strand the host.</li>
+<li>That edge must also WIN at both samples: it is the unique winner of the real ranking (the lowest <code>priority</code> number among the passing edges). An edge with a lower number that also passes, or a tie at the lowest number, is refused (a tie would go to the classifier model on the failure path). The failure edge reads the result key only; a retry gate belongs on a retry edge with a LOWER number. For the same reason a separate edge for <code>aborted</code> (<code>status == aborted</code> to another state, ahead of the failure edge) is refused: make <code>on_failure</code> a router state whose own edges read <code>synthesis_result.status</code> and branch on <code>aborted</code> and on <code>failed</code> (a snippet is in the synthesize section of <a href="../fsm_design/">fsm_design.md</a>). The router costs one turn: it is silent and a transition runs on the turn after the state is entered, so after a failure the conversation stops in the router and the next turn, a user message or an <code>advance</code>, gets an empty reply before it moves on to the route. The single failure edge <code>status in [failed, aborted]</code> straight to a reply state has no such turn, and it sends both outcomes to one state.</li>
+<li>A synthesize state declares no extraction, no <code>llm</code> and no <code>call</code>, wears no role, and <code>on_failure</code> must be one of its own transition targets.</li>
+</ul>
+<p><code>synthesize</code> is a derived form: the loader expands the state into <code>call</code> states before the definition is validated. A state <code>gather</code> becomes four:</p>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>gather</code></td>
+<td>applies the executable <code>synthesis.compile</code> with the goal and the key names; a missing input ends it before any model call</td>
+</tr>
+<tr>
+<td><code>gather__run</code></td>
+<td>runs the graph the compile returned (<code>call.eval</code>, an empty allow-list) with the declared inputs, under a budget of 40 turns, and merges the declared return keys</td>
+</tr>
+<tr>
+<td><code>gather__count</code></td>
+<td>writes <code>{status, procedure_id, version, reason}</code> to <code>synthesis_result</code> and applies the tool <code>synthesis_record_run</code> (the run counters of the library); a compile that gave no procedure comes here too</td>
+</tr>
+<tr>
+<td><code>gather__done</code></td>
+<td>drops the keys the form wrote for itself and carries the transitions the author wrote</td>
+</tr>
+</tbody>
+</table>
+<p>The keys <code>synthesis_result_graph</code>, <code>_id</code>, <code>_version</code>, <code>_compile</code>, <code>_run</code> and <code>_count</code> (the result key plus a suffix) belong to the form and exist only while it runs: after it, only <code>synthesis_result</code> and the return keys are left in the context and in later prompts. A state id the form needs may not exist in the definition.</p>
+<p>A <code>SynthesisRegistry</code> serves the executable and the tool: pass <code>**registry.api_options()</code> to the <code>API</code>. This runs offline with scripted interfaces (<code>Strong</code> stands in for the strong model, <code>Host</code> for the host's cheap model); with real models you pass <code>SynthesisRegistry(model="...")</code> and an <code>API</code> built the usual way:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">tempfile</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">fsm_llm</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fsm_llm.core.definitions</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">CompletionResponse</span><span class="p">,</span>
+    <span class="n">FieldExtractionResponse</span><span class="p">,</span>
+    <span class="n">ResponseGenerationResponse</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fsm_llm.llm</span><span class="w"> </span><span class="kn">import</span> <span class="n">LLMInterface</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fsm_llm.synthesis</span><span class="w"> </span><span class="kn">import</span> <span class="n">FSMLibrary</span><span class="p">,</span> <span class="n">SynthesisRegistry</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fsm_llm.synthesis.prompts</span><span class="w"> </span><span class="kn">import</span> <span class="n">EXAMPLE_FSM</span>
+
+<span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"concierge.json"</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+    <span class="n">host</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">f</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Strong</span><span class="p">(</span><span class="n">LLMInterface</span><span class="p">):</span>  <span class="c1"># the compiler: returns a ready FSM as JSON text</span>
+    <span class="n">calls</span> <span class="o">=</span> <span class="mi">0</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">complete</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">request</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">calls</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="k">return</span> <span class="n">CompletionResponse</span><span class="p">(</span><span class="n">kind</span><span class="o">=</span><span class="s2">"final"</span><span class="p">,</span> <span class="n">text</span><span class="o">=</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">EXAMPLE_FSM</span><span class="p">))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">generate_response</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">request</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">NotImplementedError</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Host</span><span class="p">(</span><span class="n">LLMInterface</span><span class="p">):</span>  <span class="c1"># the cheap model that runs the host and the child</span>
+    <span class="n">answers</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"party_size"</span><span class="p">:</span> <span class="mi">4</span><span class="p">,</span> <span class="s2">"visit_date"</span><span class="p">:</span> <span class="s2">"Friday"</span><span class="p">}</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">generate_response</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">request</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">ResponseGenerationResponse</span><span class="p">(</span><span class="n">message</span><span class="o">=</span><span class="s2">"ok"</span><span class="p">,</span> <span class="n">message_type</span><span class="o">=</span><span class="s2">"response"</span><span class="p">,</span> <span class="n">reasoning</span><span class="o">=</span><span class="s2">""</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">extract_field</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">request</span><span class="p">):</span>
+        <span class="n">value</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">answers</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">field_name</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">FieldExtractionResponse</span><span class="p">(</span>
+            <span class="n">field_name</span><span class="o">=</span><span class="n">request</span><span class="o">.</span><span class="n">field_name</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="n">value</span><span class="p">,</span> <span class="n">is_valid</span><span class="o">=</span><span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">,</span>
+            <span class="n">confidence</span><span class="o">=</span><span class="mf">1.0</span> <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="mf">0.0</span><span class="p">,</span> <span class="n">reasoning</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">complete</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">request</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">NotImplementedError</span>
+
+
+<span class="n">strong</span> <span class="o">=</span> <span class="n">Strong</span><span class="p">()</span>
+<span class="k">with</span> <span class="n">tempfile</span><span class="o">.</span><span class="n">TemporaryDirectory</span><span class="p">()</span> <span class="k">as</span> <span class="n">root</span><span class="p">:</span>
+    <span class="n">registry</span> <span class="o">=</span> <span class="n">SynthesisRegistry</span><span class="p">(</span><span class="n">strong</span><span class="p">,</span> <span class="n">library</span><span class="o">=</span><span class="n">FSMLibrary</span><span class="p">(</span><span class="n">root</span><span class="p">))</span>
+    <span class="n">api</span> <span class="o">=</span> <span class="n">API</span><span class="o">.</span><span class="n">from_definition</span><span class="p">(</span><span class="n">host</span><span class="p">,</span> <span class="n">llm_interface</span><span class="o">=</span><span class="n">Host</span><span class="p">(),</span> <span class="o">**</span><span class="n">registry</span><span class="o">.</span><span class="n">api_options</span><span class="p">())</span>
+    <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">2</span><span class="p">):</span>
+        <span class="n">conv_id</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">api</span><span class="o">.</span><span class="n">start_conversation</span><span class="p">({</span><span class="s2">"venue"</span><span class="p">:</span> <span class="s2">"Luna"</span><span class="p">})</span>
+        <span class="n">api</span><span class="o">.</span><span class="n">run_until_terminal</span><span class="p">(</span><span class="n">conv_id</span><span class="p">,</span> <span class="n">max_steps</span><span class="o">=</span><span class="mi">120</span><span class="p">)</span>  <span class="c1"># message-free</span>
+        <span class="nb">print</span><span class="p">(</span><span class="n">api</span><span class="o">.</span><span class="n">get_current_state</span><span class="p">(</span><span class="n">conv_id</span><span class="p">),</span> <span class="n">api</span><span class="o">.</span><span class="n">get_data</span><span class="p">(</span><span class="n">conv_id</span><span class="p">)[</span><span class="s2">"synthesis_result"</span><span class="p">][</span><span class="s2">"status"</span><span class="p">])</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">strong</span><span class="o">.</span><span class="n">calls</span><span class="p">)</span>                            <span class="c1"># 1: the second booking reused the stored procedure</span>
+</code></pre></div>
+<p>The output is <code>done ok</code> twice, then <code>1</code>. An <code>API</code> with no <code>targets=</code> refuses the definition with <code>MissingExecutorError</code>.</p>
+<h2 id="the-compile">The compile<a class="headerlink" href="#the-compile" title="Permanent link">&para;</a></h2>
+<p><code>SynthesisRegistry(llm=None, *, model=None, policy=None, library=None, reviewer=None, embed=None, simulator=None, targets=None, tools=None)</code> is the host side. <code>llm</code> (anything implementing <code>complete</code>) or <code>model</code> (it builds a <code>LiteLLMInterface</code>) is the strong model; with neither, a compile speaks on the host <code>API</code>'s interface. <code>targets</code> is the host's own resolver for its other call targets and <code>tools</code> its own <code>ToolRegistry</code>.</p>
+<p>The compile is the document <code>fsm_llm/synthesis/documents/compile.json</code>, run as a frame with private tools: look in the library, build the request, ask the strong model for FSM JSON, run the gates and, when they fail, send the failures back as text for up to <code>policy.max_repair_rounds</code> more rounds, ask for approval, store. A reply cut at <code>max_tokens</code> is a failed round and is never parsed. A provider outage is raised to the host, with no retry.</p>
+<p><code>registry.obtain(goal, *, inputs=(), return_keys, min_lifecycle="verified") -&gt; Obtained</code> runs the same document with no host conversation (<code>aobtain</code> is its async body; it needs <code>llm</code> or <code>model</code>). <code>Obtained</code> has <code>digest</code>, <code>data</code>, <code>definition</code>, <code>version</code> and <code>rounds</code> (the failure codes of each round that did not pass). It raises <code>ValueError</code> for a bad goal or key name before any call, <code>SynthesisRefusedError</code> with a reason <code>code</code> for a refusal and <code>SynthesisError</code> for a compile that never passed (<code>details["rounds"]</code>) or an outage (chained from <code>LLMResponseError</code>).</p>
+<h3 id="the-gates">The gates<a class="headerlink" href="#the-gates" title="Permanent link">&para;</a></h3>
+<p>Every compile runs these checks, in this order, and reports all failures, not just the first:</p>
+<ol>
+<li><strong>G1, loads.</strong> The JSON loads as a core <code>FSMDefinition</code>, exactly as <code>API</code> would load it.</li>
+<li><strong>G2, structure.</strong> The core <code>FSMValidator</code> reports no error. Its warnings never fail a compile, and G2 is never stricter than the loader.</li>
+<li><strong>G3, data flow</strong> (<code>fsm_llm.core.verify.flow</code>). A key an edge reads must be extracted earlier on every path, or be a declared input. Each return key must be guaranteed when the procedure ends.</li>
+<li><strong>G4, liveness</strong> (<code>fsm_llm.core.verify.flow</code>). No trap, no loop without an exit that can fire, no edge hidden behind an unconditional edge of lower priority number, no permanent tie, no path longer than <code>policy.max_turns</code>.</li>
+<li><strong>G5, policy</strong> (<code>policy.check_policy</code>). Limits on states, edges, fields and text; reserved names; no persona; no <code>roles</code> table and no state <code>role</code> (<code>roles-set</code>, <code>role-set</code>: a role names a connection, tools and an approval object of the host, so a compile may not write one, not even a persona-only role; an empty table passes); no secret-looking or internal key names; no model setting on a classification entry; no regular expression in a validation rule; completion tools only from <code>policy.allowed_tools</code>; no <code>synthesize</code> state inside a procedure; no <code>call</code> state in a procedure at any depth (<code>call-state</code>: the policy has no allow-list of executables to judge a target against, so a compile may not name one). It is an allow-list of fields, so a field nobody thought of is refused.</li>
+<li><strong>G6a, dead edges</strong> (<code>dryrun.py</code>). It tries a small pool of values per key through the real evaluator and reports an edge no assignment can fire. No model call. It is coarse on purpose: anything outside the fragment it understands counts as possibly firing, so it never rejects a good procedure for what it cannot read. One syntactic refusal sits beside the search: <code>!</code> or <code>!!</code> with more than one operand (<code>negation-operands</code>), because <code>!</code> reads only the first operand (and <code>!!</code> is always false with more than one), and the pool holds falsy values (0, <code>False</code>) for which such an edge passes, so a wrong edge such as <code>{"!": [{"var": "urgency"}, "high"]}</code> for "low or medium" looked fireable and reached <code>verified</code> (live, 9b); write <code>!=</code> or one operand.</li>
+<li><strong>G6b, simulation</strong> (<code>simulation.py</code>), only when a <code>fsm_llm.simulation.Simulator</code> is given. A scripted happy path built from the definition, plus scenarios written by one model call (<code>missing_info</code>, <code>correction</code>, <code>off_topic</code>, <code>adversarial</code>), are played against the procedure on the simulator's interface. It passes when the happy path and the overall pass rate both reach <code>policy.min_pass_rate</code> (default 0.5) and the happy path moves past the first state. For an edge outside the dead-edge fragment (arithmetic such as <code>a + b &gt; 10</code>, one key against another) the happy path searches for a value through the real evaluator, a bounded best effort that never changes a G6a verdict; a dotted read keeps the filler. <code>require_simulation=True</code> makes it mandatory.</li>
+</ol>
+<p>The simulator is the generic <code>fsm_llm.simulation.Simulator(executor, judge=None, *, allow_same_model=False)</code>; G6b is the function <code>run_g6b(simulator, definition, ...)</code>, and the verdict (the pass rates and the happy path) is code owned by the gate, never read from a model. The <code>judge</code> is the interface that writes the scenarios (default: the executor). Roles: a judge that is the same object as the executor or the compiler, has an equal model name (<code>interface_model</code>, compared as the part after the last <code>/</code>, case folded, zero width characters removed: <code>Bonsai-2:27b</code>, <code>ollama/bonsai-2:27b</code> and <code>bonsai-2:27b</code> are one name), or whose model has no name is refused (<code>SimulationError</code> at the simulator, <code>SynthesisRefusedError</code> with code <code>judge_not_distinct</code> at <code>SynthesisRegistry(llm, simulator=...)</code>), and a compiler equal to the executor is allowed. The check fails closed on a double or interface with no <code>model</code>, so give each model a name or pass <code>allow_same_model=True</code> once; the single-model local setup does that and <code>SimulationReport.roles.same_model_allowed</code> then says so. It compares names only (in that form): a deeper alias, such as a deployment name of the same model, or two servers behind one name, pass, so it is a guard against the default and not a proof of independence. The names ride <code>SimulationReport.roles</code>, never <code>LibraryRecord.provenance</code>. The model that writes the scenarios does not judge the outcome of a run: no judge call exists yet.
+8. <strong>G7, approval.</strong> Required when <code>policy.require_approval</code> is set or an <code>llm</code> state lists tools. See Approval below.</p>
+<p>Classification states: <code>SynthesisPolicy(allow_classification=True)</code> adds one rule to the compile prompt that tells the model it may route on what the user means with <code>classification_extractions</code> (at least two intents, a fallback, never <code>model</code> or <code>prompt_config</code>). It is off by default and G5 is unchanged either way; turn it on only when the interface that runs the procedures implements <code>complete</code> (a classifying state on one that does not fails G6b and its run).</p>
+<p>There is no abort path: the engine bounds the child with the lifetime turn budget of its frame (40 turns). An older version injected a silent <code>abort</code> terminal state with a priority 0 edge on every non-terminal state; it was removed (plan b437dce8 D-005), so a procedure stored with it fails G5 on that edge, is skipped with a warning and the goal is compiled again. The name <code>synthesis_result</code> is reserved: a compile may not declare, read or write it.</p>
+<h3 id="what-verified-means">What <code>verified</code> means<a class="headerlink" href="#what-verified-means" title="Permanent link">&para;</a></h3>
+<p>A compiled procedure that is admitted is stored as <code>verified</code>. That means the gates above passed: static checks, a dead-edge check and, if you passed a simulator, a bounded simulation over scenarios that a model wrote. It does not mean the procedure is correct. If the simulator runs on the same model that wrote the procedure, a passing simulation is partly the model agreeing with itself, which is a weaker signal than a separate judge. Review what matters before you trust it (see Approval).</p>
+<h2 id="the-library">The library<a class="headerlink" href="#the-library" title="Permanent link">&para;</a></h2>
+<p><code>FSMLibrary(path)</code> is a directory. Each procedure is stored under the sha256 of its canonical definition: <code>definitions/&lt;sha256&gt;.json</code> and <code>records/&lt;sha256&gt;.json</code>, with nothing else beside them. Every write goes to a temp file, is synced, then replaced into place; a corrupt file raises <code>LibraryError</code> and is never overwritten, and a symlink is refused. Two processes on one directory are last writer wins on the run counters.</p>
+<p>A record has a lifecycle: <code>draft</code>, <code>verified</code>, <code>trusted</code>, <code>deprecated</code>. A compile that passes the admission check is stored <code>verified</code>; one it refuses (a state of a kind a procedure may not hold, a failed re-verification, a missing approval) is not stored. A human moves it to <code>trusted</code> with <code>library.approve(digest, by)</code>, or run counts do when <code>policy.trust_after_successes</code> is set (never for a record whose provenance names a <code>repair</code>, an old library may hold one). Nothing leaves <code>deprecated</code>: a compile that reproduces a deprecated digest is refused with <code>lifecycle_too_low</code> (the compile is spent), and one that reproduces a <code>draft</code> digest returns it <code>verified</code>. A synthesize state's <code>min_lifecycle</code> (<code>verified</code> or <code>trusted</code>) says which stored procedures it will run.</p>
+<h3 id="reuse">Reuse<a class="headerlink" href="#reuse" title="Permanent link">&para;</a></h3>
+<p><code>search</code> first filters on the signature (every required input available, the return keys covered, the tools allowed, the lifecycle high enough), then scores the survivors against the stored goal:</p>
+<ul>
+<li>With no embedder, only an identical goal reuses (lowercased, whitespace normalised; punctuation counts).</li>
+<li>With an embedder (a function from a list of texts to vectors, <code>embed=</code>), the score is a cosine and a stored procedure is reused at or above <code>policy.reuse_min_score</code> (default 0.8). That is a similarity claim: cosine ignores negation, so "book a table" and "do not book a table" can match. For exact reuse, leave <code>embed=None</code> or set <code>reuse_min_score=1.0</code>.</li>
+</ul>
+<p>A hit is re-verified (G1 to G6a on the stored form) before it runs. A hit that fails, or that admission refuses for another reason (a state of a kind a procedure may not hold, a lifecycle below <code>min_lifecycle</code>, no G6b record under <code>require_simulation</code>, no approver where the policy needs one), is skipped with a warning and a compile follows.</p>
+<p>The procedures that may run are also executables: <code>fsm_llm.synthesis.procedure_source(library, policy=None)</code> is a source factory for an <code>ExecutableRegistry</code> (register it in the registry's <code>sources</code> namespace). It offers each <code>verified</code> or <code>trusted</code> record that a compile's reuse would run, under the id <code>procedure.&lt;first 12 of the digest&gt;</code>, and never a <code>draft</code>, a <code>deprecated</code> record or one that needs an approval it does not have.</p>
+<p>A compile after a miss may be shown a near miss: a stored procedure with the same lifecycle and tools filter and the same goal score (the reuse threshold of the same scale), refused only because its input or return key names differ. Its definition, if it passes G5, goes into the compile request as one fenced block under the untrusted procedure label, as data; it is never reused or remapped, and the new compile goes through every gate and approval as any other. A library that cannot give one does not fail the compile.</p>
+<h2 id="graph-and-library-primitives">Graph and library primitives<a class="headerlink" href="#graph-and-library-primitives" title="Permanent link">&para;</a></h2>
+<p>A graph that builds or repairs another graph can apply the gates, the patch applier, the simulator and the library as steps. <code>fsm_llm.synthesis.create_graph_tools(*, library, policy=None, simulator=None, embed=None, approve_put=False, verified_put=False)</code> returns six <code>ToolDefinition</code>s; register them on the <code>ToolRegistry</code> of <code>API(tools=)</code> and name them as <code>call</code> targets. The names use an underscore because a tool name allows no dot (<code>graph_check</code>, not <code>graph.check</code>). They are thin shells over <code>run_gates</code> and <code>check_fsm</code>, <code>apply_json_patch</code>, <code>run_g6b</code> and <code>FSMLibrary</code>; the library, policy, simulator and embedder are the host's and no call input names one.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Arguments</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>graph_check</code></td>
+<td><code>definition</code>, <code>inputs</code>, <code>return_keys</code></td>
+<td><code>{ok, findings, more}</code>: a finding is <code>{source, code, state, message, repair_text}</code>, <code>source</code> a gate id or <code>check</code>, at most 20 rows</td>
+</tr>
+<tr>
+<td><code>graph_patch</code></td>
+<td><code>definition</code>, <code>patch</code> (RFC 6902: <code>add</code>, <code>remove</code>, <code>replace</code>, <code>test</code>)</td>
+<td><code>{status: ok, definition}</code>, or <code>failed/malformed_output</code> with the patch <code>code</code> and the <code>op</code> index</td>
+</tr>
+<tr>
+<td><code>graph_simulate</code></td>
+<td><code>definition</code>, <code>goal</code>, <code>inputs</code>, <code>return_keys</code></td>
+<td><code>{status, reason, findings, happy, overall, generated, calls}</code>; no simulator, or one whose judge is not a different model, is <code>failed/not_simulated</code>, a spent <code>policy.max_simulation_rounds</code> is <code>failed/budget_spent</code>, an outage <code>failed/provider_error</code></td>
+</tr>
+<tr>
+<td><code>library_search</code></td>
+<td><code>goal</code>, <code>inputs_available</code>, <code>return_keys</code>, <code>min_lifecycle</code>, <code>top_k</code></td>
+<td><code>{status: ok, matches}</code>: digest, name, version, lifecycle, score, signature; the signature filter runs first, tools stay within <code>policy.allowed_tools</code> and <code>min_lifecycle</code> is <code>verified</code> or <code>trusted</code></td>
+</tr>
+<tr>
+<td><code>library_get</code></td>
+<td><code>digest</code></td>
+<td><code>{status: ok, definition, digest, name, version, lifecycle}</code> or <code>failed/library_error</code></td>
+</tr>
+<tr>
+<td><code>library_put</code></td>
+<td><code>definition</code>, <code>goal</code>, <code>inputs_required</code>, <code>return_keys</code></td>
+<td><code>{status: ok, digest, name, version, lifecycle}</code>, or <code>failed/compile_failed</code> with the findings (nothing stored)</td>
+</tr>
+</tbody>
+</table>
+<p>A definition passed in is untrusted: <code>graph_check</code>, <code>graph_simulate</code> and <code>library_put</code> run the gates at the model origin (G5 refuses a <code>call</code> state, a persona, a <code>roles</code> table), and a definition over 200,000 characters of JSON is refused. A definition in a result is never edited: if an internal-prefixed or secret-looking entry would be redacted, the call ends <code>failed/malformed_output</code> instead. A failure is a value, so a <code>returns</code> of a field it lacks ends the call <code>failed/return_keys_missing</code>; a malformed argument (a blank goal, a list of the wrong shape) raises. The gates do not judge that a definition fits the goal its caller names, so <code>library_put</code> stores a <code>draft</code>: no search and no compile's reuse serves it. It stores <code>verified</code> only when the host said so: <code>approve_put=True</code> flags the tool, so a human grants each put, and <code>verified_put=True</code> leaves it unflagged, for a host whose only caller of the put is its own gated compile document. There is no lifecycle argument, so a call never chooses <code>verified</code> and a primitive never sets <code>trusted</code>.</p>
+<p>Stored procedure text leaves the library under the untrusted procedure label: the <code>definition</code> of <code>library_get</code> is an object with one key, the label, whose value is the definition (so a prompt that renders the result, or a <code>returns</code> of it, shows the label first), and a stored <code>goal</code> or <code>name</code> in a result starts with the label. <code>graph_check</code>, <code>graph_patch</code>, <code>graph_simulate</code> and <code>library_put</code> take the labelled form back as it is, and a patch of it stays labelled. Build one factory result per run: the simulation counter lives in it.</p>
+<h2 id="running-a-procedure">Running a procedure<a class="headerlink" href="#running-a-procedure" title="Permanent link">&para;</a></h2>
+<p>The compile and the steps around the run are turns of the conversation. <code>api.run_until_terminal(conversation_id, *, max_steps)</code> needs nothing more (leave room in <code>max_steps</code>: a compile is about ten steps, more with repair rounds). A host that answers one user message per turn calls <code>registry.drive(api, conversation_id)</code> after each message: it advances while a synthesize state is at work and no procedure waits for the user, and returns the replies of those steps.</p>
+<p>The child gets only the declared <code>inputs</code>, speaks with the host's persona and runs on the host's own interface. When it ends, only the declared <code>return_keys</code> come back, and only if every one is present and the child was not stopped. The result <code>synthesis_result</code> is <code>{status, procedure_id, version, reason}</code>: <code>status</code> is <code>ok</code>, <code>failed</code> or <code>aborted</code>, and <code>reason</code> is a fixed code or <code>None</code>, never exception text. A compile that gave no procedure is <code>failed</code> with <code>inputs_missing</code>, <code>compile_failed</code>, <code>library_error</code>, <code>approval_required</code>, <code>approval_denied</code>, <code>completion_unsupported</code>, <code>lifecycle_too_low</code>, <code>not_simulated</code>, <code>run_lost</code> (a restart, resume or fork in the middle of the compile: its private tools are memory only) or <code>push_failed</code>, or <code>aborted</code> with <code>budget_spent</code> (<code>policy.max_synthesis_seconds</code>). A run that failed carries the reason of its call: <code>return_keys_missing</code>, <code>push_failed</code>, <code>unknown_target</code> (the graph names something off the empty allow-list) or <code>budget_spent</code> for a child that spent its turns. Branch on the code, not on any message.</p>
+<p>The graph the compile returned is a public context value until it runs, so two things happen before it does. The registry is asked whether the value may run (<code>admits_graph_value</code>): under <code>require_approval</code> only the graph it handed out as the approved procedure may, and any other value ends <code>failed/run_lost</code> (so does a value compiled before a restart, and any value under a resolver that cannot answer). Then the <code>eval</code> gate judges the value, whatever put it into the context. A run that ended <code>ok</code> or <code>failed</code> is counted in the library once, and only for a procedure this registry handed out and only for the value it handed out; an <code>aborted</code> run and a lost one are not counted.</p>
+<p>The monitor runs such a host too, under <code>fsm-llm-monitor --library DIR</code> only: it builds the registry in server code (the launch's model, a library at <code>DIR/synthesis</code>, the default policy with <code>max_synthesis_seconds</code> 90, no reviewer, no simulator) and drives the synthesize states after each message. A <code>call</code> state of the host's own stays refused there.</p>
+<h2 id="approval">Approval<a class="headerlink" href="#approval" title="Permanent link">&para;</a></h2>
+<p>A compile needs approval when <code>policy.require_approval</code> is set or it lists a tool. The compile document then calls the flagged tool <code>approve_procedure</code>, and the registry's <code>reviewer</code> answers it: a callback that takes an <code>ApprovalRequest</code> and approves only by returning <code>True</code>. <code>request.parameters["review"]</code> holds what to show (a Mermaid diagram of the procedure, the gate verdicts, the goal and a size summary, under a fixed untrusted label) and <code>request.parameters["digest"]</code> the digest. It fails closed: no reviewer and a reviewer that raises are <code>approval_required</code>, any other answer than <code>True</code> is <code>approval_denied</code>, and nothing is stored. The <code>approver</code> of the host <code>API</code> is never asked for a procedure. A stored procedure that the current policy needs approved and whose record has no approver is not reused; an approved one is reused without asking again.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fsm_llm.synthesis</span><span class="w"> </span><span class="kn">import</span> <span class="n">SynthesisPolicy</span><span class="p">,</span> <span class="n">SynthesisRegistry</span>
+
+<span class="n">registry</span> <span class="o">=</span> <span class="n">SynthesisRegistry</span><span class="p">(</span>
+    <span class="n">strong</span><span class="p">,</span>
+    <span class="n">library</span><span class="o">=</span><span class="n">library</span><span class="p">,</span>
+    <span class="n">policy</span><span class="o">=</span><span class="n">SynthesisPolicy</span><span class="p">(</span><span class="n">require_approval</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+    <span class="n">reviewer</span><span class="o">=</span><span class="k">lambda</span> <span class="n">request</span><span class="p">:</span> <span class="nb">input</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">parameters</span><span class="p">[</span><span class="s2">"review"</span><span class="p">]</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">run it? "</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"yes"</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<p>Approval records that the reviewer approved (<code>approved_by</code>) as provenance. It does NOT make the record <code>trusted</code>: that needs <code>library.approve(digest, by)</code>, a separate human edge.</p>
+<h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
+<p><code>SynthesisPolicy</code> is a frozen dataclass; a bad value raises <code>SynthesisError</code> at construction and is never clamped. The ones to know:</p>
+<ul>
+<li>Size of a procedure: <code>max_states</code> 12, <code>max_transitions_per_state</code> 6, <code>max_fields_per_state</code> 10, <code>max_text_chars</code> 600.</li>
+<li>Compile: <code>max_repair_rounds</code> 3, <code>max_compile_tokens</code> 8192, <code>max_synthesis_seconds</code> 300.</li>
+<li>Run: the child has 40 turns in total (the <code>max_steps</code> of the emitted <code>call</code>); <code>max_turns</code> 40 bounds the longest path G4 accepts.</li>
+<li>Simulation: <code>max_sim_turns</code> 12, <code>sim_trials</code> 2, <code>min_pass_rate</code> 0.5, <code>max_simulation_calls</code> 400.</li>
+</ul>
+<h2 id="live-results">Live results<a class="headerlink" href="#live-results" title="Permanent link">&para;</a></h2>
+<p>Three blocks of the comparison ran against <code>ollama_chat/bonsai-2:27b</code> on a local Ollama server (bench id <code>synthesis</code>; the script, rows, summaries, reports and pre-registrations were deleted from the tree and live in git history). The compiler, scenario writer, the bench's own runner of the time (the harness that drove a compiled procedure, since replaced by the executor of this page), ReAct agent and hand-written arm are ONE model: there is no strong/cheap split, a G6b pass is partly the model agreeing with itself, and no cost saving from a cheaper runner could appear. 16 judge-free tasks in four families (collect, route, branch, retry), 3 trials each; the primary unit is the first trial of each task. The verdict rule (SUPPORTED needs S above R with Fisher p under 0.05) is byte-identical in all three blocks.</p>
+<table>
+<thead>
+<tr>
+<th>Block</th>
+<th>S first trial (Wilson 95%)</th>
+<th>H first trial</th>
+<th>R first trial</th>
+<th>All trials S / H / R of 48</th>
+<th>pass^3 S / H / R</th>
+<th>S first-trial failures</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>s0</td>
+<td>6 of 16 (0.18 to 0.61)</td>
+<td>8 of 16</td>
+<td>14 of 16</td>
+<td>27 / 26 / 40</td>
+<td>6 / 8 / 12</td>
+<td>10 (8 compile)</td>
+<td>INCONCLUSIVE (h = 8 of 16, below 10)</td>
+</tr>
+<tr>
+<td>s1</td>
+<td>15 of 16 (0.72 to 0.99)</td>
+<td>15 of 16</td>
+<td>16 of 16</td>
+<td>45 / 45 / 45</td>
+<td>14 / 15 / 14</td>
+<td>1 (compile)</td>
+<td>INCONCLUSIVE (ceiling: s = 15 and r = 16)</td>
+</tr>
+<tr>
+<td>s2</td>
+<td>15 of 16 (0.72 to 0.99)</td>
+<td>16 of 16</td>
+<td>16 of 16</td>
+<td>47 / 47 / 46</td>
+<td>15 / 15 / 15</td>
+<td>1 (compile)</td>
+<td>INCONCLUSIVE (ceiling: s = 15 and r = 16)</td>
+</tr>
+</tbody>
+</table>
+<p>Cost per block (prompt plus completion tokens over all 144 rows, wall time of the arm):</p>
+<table>
+<thead>
+<tr>
+<th>Block</th>
+<th>S tokens</th>
+<th>S wall</th>
+<th>H tokens</th>
+<th>H wall</th>
+<th>R tokens</th>
+<th>R wall</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>s0</td>
+<td>826,182 + 186,111</td>
+<td>5,433 s</td>
+<td>183,186 + 27,663</td>
+<td>945 s</td>
+<td>536,759 + 92,680</td>
+<td>2,869 s</td>
+</tr>
+<tr>
+<td>s1</td>
+<td>616,130 + 133,987</td>
+<td>3,923 s</td>
+<td>175,211 + 26,435</td>
+<td>869 s</td>
+<td>536,759 + 93,411</td>
+<td>2,848 s</td>
+</tr>
+<tr>
+<td>s2</td>
+<td>613,642 + 130,506</td>
+<td>3,991 s</td>
+<td>157,326 + 23,863</td>
+<td>822 s</td>
+<td>536,759 + 92,601</td>
+<td>2,902 s</td>
+</tr>
+</tbody>
+</table>
+<p>How to read this:</p>
+<ul>
+<li>No block shows a compiled procedure beating the ReAct agent. In s1 and s2 the three arms are within one task of each other on 16 tasks that this model has saturated, so the ceiling clause fires and the data cannot separate them. S is also the most expensive arm here: it pays a compile call and a bounded simulation (over 1,000 simulation calls per block), and with one model a reused procedure saves no cheaper-model cost. Reuse itself worked: 31 of 48 S rows in s1 and s2 made no compile call.</li>
+<li>s0 to s1 to s2 are NOT independent tests. After each block the failures were read in the raw calls and fixed, and the next block ran on the same 16 tasks. The gain of S from 6 to 15 of 16 shows the diagnosed defects were real and fixed on those tasks; it does not show the approach generalises.</li>
+<li>The hand-written arm and the ReAct arm are not comparable across blocks: the grader (s1) and two hand-written hints (s1, s2) changed between blocks, each disclosed in the pre-registration of the block that first used it.</li>
+<li>Single trials of this model are noisy: S r2 passed trial 1 and failed trials 2 and 3 of s1 on the same stored procedure; the ReAct arm (r1, two trials) and the hand-written arm (y2, one trial) ran out of turns re-asking in s2.</li>
+</ul>
+<p>What each round changed (generic changes under <code>src/fsm_llm/synthesis/</code>, no task text there; a hygiene test checks it):</p>
+<ul>
+<li>s0 to s1 (D-091 to D-105): a compile-time instruction that names the key a gated state extracts; deterministic repair of a mismatched closing bracket in a compile reply; the loader's allowed JsonLogic operators in the compile prompt and in plain ASCII in the repair text; a note on what a key name is when a gate reads a computed one. Harness v2 (one grader for all arms, hand-written branch detail from the state's own question).</li>
+<li>s1 to s2 (D-106, D-107): a compile prompt rule that a key the goal says to decide needs a value gate over the allowed values; the hand-written route hint says to pick the label that fits the need.</li>
+<li>After s2 (D-108, D-109), NOT covered by any registered block: the compile prompt says <code>missing</code> is true only when a key is absent; a dead-edge repair line says the same once, and a failing happy-path repair line says that a key chosen from a list needs an <code>in</code> gate. They were checked by short smokes only (y2 passed without a repair; y3 passed after one round; S r4 failed twice before the second note existed; the smoke meant to check that second note was stopped at close before it ran a trial, so D-109 has no live check at all). No fourth block was run, so their effect is unmeasured.</li>
+</ul>
+<p>Which rows predate which fix: every s0 row predates all of the above; s1 rows predate D-106 to D-109; s2 rows predate D-108 and D-109. The manifests of a block pin the source it ran against, so after later source edits <code>report &lt;block&gt;</code> refuses by design and the committed <code>REPORT_&lt;block&gt;.txt</code> is the record.</p>
+<h2 id="safety-model">Safety model<a class="headerlink" href="#safety-model" title="Permanent link">&para;</a></h2>
+<ol>
+<li>The goal is untrusted caller text. It reaches the strong model only inside a fenced block, cut to 2,000 characters, control characters stripped and the characters <code>[ ] &lt; &gt;</code> replaced, so it cannot spell a marker. It is never a setting or an instruction. System prompts are built from the policy alone.</li>
+<li>Model-written text never becomes a setting. G5 is an allow-list, and the persona, model, prompt settings and regular expressions of a compile are refused. Text from a compile, a receipt or an approval request reaches a model or a person under a fixed untrusted label.</li>
+<li>Return keys are the only way data leaves a child, and only on success. No goal, compile text, reply or provider text goes into an exception message, a finding or a result.</li>
+<li>A compiled edge needs priority 1 or more, and the procedure ends only at a terminal state or at the budget of its frame.</li>
+</ol>
+<h2 id="known-limits">Known limits<a class="headerlink" href="#known-limits" title="Permanent link">&para;</a></h2>
+<ul>
+<li>The live comparison is inconclusive: three blocks, one model for every role and arm, 16 tasks the model has saturated, the later two in-sample after fixes made from earlier failures, and no fourth block. There is no measured claim that a compiled procedure beats a ReAct agent or saves anything; see "Live results".</li>
+<li>Open defects seen live: a G6b false rejection when a label-restricted extraction instruction meets an edge with no value gate (the gate feeds the filler "sample"; D-106 and D-109 push the model toward an <code>in</code> gate, unmeasured); G6b passes some compiles that fail at run time; the 2-bit compiler repeats a dead edge when a repair line gives no reason; the ReAct and hand-written arms sometimes re-ask past <code>max_iterations</code>; G6a has an over-cap residual and the outage detection has blind spots (see above).</li>
+<li><code>verified</code> is not proof of correctness (see above). G6a is coarse and G6b is only as good as the scenarios a model wrote.</li>
+<li>Procedures cannot call tools. A compile may list <code>llm</code> tools (and then needs approval), but it is refused as <code>completion_unsupported</code> and never runs.</li>
+<li>A corrupt library file blocks retrieval for the whole library until a human fixes it. <code>procedure_source</code> leaves that one record out, with a warning, and offers the others.</li>
+<li>A <code>call</code> state (not a <code>synthesize</code> state) whose target resolves to a <code>procedure</code> executable runs it with no provenance check and no lifecycle check but <code>deprecated</code> (refused, <code>failed/unknown_target</code>): the call kind trusts the ids its author or its closed <code>choose</code> list names. Do not list a model-written procedure in a <code>choose</code> list that an untrusted value can reach; a <code>synthesize</code> state judges <code>min_lifecycle</code> when it obtains the procedure and the <code>eval</code> gate judges the graph when it runs.</li>
+<li>A provider outage raises to the host, in the compile and inside the run of a procedure alike, and leaves the frame open: the next step after the outage continues it. No edge fires for an outage. Only a spent frame budget is <code>aborted/budget_spent</code>, which is never counted.</li>
+<li>The <code>eval</code> gate runs the loader, the validator and the flow analyses on the thread that settles the call, the event loop's for an async host. A graph near the size limit takes 0.3 to 0.8 s the first time it is seen (the verdict is cached by digest), so a loop that yields a new value each pass pays it each time.</li>
+<li><code>import fsm_llm.synthesis</code> loads no <code>fsm_llm.agents</code>, <code>fsm_llm.reasoning</code>, <code>fsm_llm.workflows</code> or <code>fsm_llm.monitor</code> module (<code>tests/test_fsm_llm_regression/test_import_laziness.py</code>, one fresh process; the embedding helpers it reads are <code>fsm_llm.llm</code> names) and imports no <code>fsm_llm.eval</code> module (the layers contract of <code>.importlinter</code>, which names no ignore line for <code>synthesis</code>); it loads the layer package <code>fsm_llm.simulation</code>.</li>
+</ul>
+<p>See <code>src/fsm_llm/synthesis/README.md</code> and <code>src/fsm_llm/synthesis/AGENTS.md</code> for the file list and the contracts.</p>
+<h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
+<ul>
+<li>The <a href="../fsm_design/">FSM Design Guide</a> covers the host machine around a <code>synthesize</code> state.</li>
+<li><a href="../testing/">Testing</a> shows how to test a host conversation with scripted models.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "search.suggest"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
