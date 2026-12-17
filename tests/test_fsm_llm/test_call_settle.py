@@ -595,6 +595,79 @@ class TestEveryFailureHasItsReason:
         assert (await flow.api.aadvance(flow.cid)).state_after == "apology"
 
 
+class TestTheStackMovedOn:
+    """What settle writes or pops after the top frame changed under it: ``update_context`` and
+    ``pop_fsm`` both act on the top, so each must look again."""
+
+    @staticmethod
+    def _side() -> dict[str, Any]:
+        # a frame that has not ended: settle must have no reason of its own to pop it
+        never = kc._when("never", {"==": [{"var": "never"}, True]})
+        waits = kc._go("t", conditions=never)
+        return kc._fsm(
+            "Side",
+            "s",
+            kc._state("s", response_instructions="", transitions=[waits]),
+            kc._state("t", response_instructions=""),
+        )
+
+    @pytest.mark.parametrize(
+        "error", [LLMResponseError("down"), ValueError("refused")], ids=["llm", "push"]
+    )
+    async def test_a_refusal_after_the_greeting_await_is_not_written_into_another_frame(
+        self, error
+    ):
+        """A sibling task pushes a frame while the child's greeting is awaited, then the greeting
+        fails. Kills: a ``failed`` record written without looking again (it landed in the
+        sibling's frame)."""
+        llm = ScriptedLLM(default_response="r")
+        flow = await _flow(greeting="Hello.", llm=llm, steps=2)
+        api = flow.api
+
+        async def greet(*args: Any, **kwargs: Any) -> str:
+            with patch.object(api, "apush_fsm", original):
+                await api.apush_fsm(flow.cid, self._side(), inherit_context=False)
+            raise error
+
+        original = api.apush_fsm
+        api.apush_fsm = greet  # type: ignore[method-assign]
+        try:
+            await api.aadvance(flow.cid)
+        finally:
+            api.apush_fsm = original  # type: ignore[method-assign]
+        assert flow.depth() == 2
+        side = api.fsm_manager.copy_raw_context_data(flow.child_frame())
+        assert "call_result" not in side
+        assert flow.record()["status"] == "running"
+
+    async def test_a_pop_does_not_take_a_frame_pushed_after_the_child_was_judged(self):
+        """The outcome of the ended child is computed and then ``pop_fsm`` reads the top again.
+        Kills: a pop that takes the frame pushed in between and merges the call's final record
+        into the ended child."""
+        from fsm_llm.engine.api import calls
+
+        flow = await _flow(steps=1)
+        api = flow.api
+        await api.aadvance(flow.cid)  # the request and the push
+        child = flow.child_frame()
+        real = calls._outcome
+        pending = [True]
+
+        def judged(*args: Any, **kwargs: Any) -> Any:
+            merged = real(*args, **kwargs)
+            if pending:
+                pending.clear()
+                api.push_fsm(flow.cid, self._side(), inherit_context=False)
+            return merged
+
+        with patch.object(calls, "_outcome", judged):
+            await api.aadvance(flow.cid)  # the child's last step, then its pop
+        assert not pending
+        assert flow.depth() == 3
+        assert "call_result" not in api.fsm_manager.copy_raw_context_data(child)
+        assert flow.record()["status"] == "running"
+
+
 class TestTheRecordIsNotTrusted:
     @staticmethod
     def _forge(flow: Flow, **fields: Any) -> None:

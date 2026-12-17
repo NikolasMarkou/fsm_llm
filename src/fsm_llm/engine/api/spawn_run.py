@@ -190,17 +190,18 @@ async def settle_spawn(
         context=context,
         **({} if site is None else {"site": site}),
     )
+    # a refusal and a success are both written to the top frame, and the ask was awaited
+    if not frame_is_top(api, root_id, top, state.id):
+        logger.warning(
+            f"Call state {state.id!r}: the conversation moved on while {target!r} started; "
+            "the record is not written (the next entry asks again with the same id)"
+        )
+        return False
     if reason is not None:
         return await end(
             reason,
             **({"shared_budget": "runs"} if reason is Reason.BUDGET_SPENT else {}),
         )
-    if not frame_is_top(api, root_id, top, state.id):
-        logger.warning(
-            f"Call state {state.id!r}: the conversation moved on while {target!r} started; "
-            "the record is not written (the next entry accepts the same child)"
-        )
-        return False
     final = final_record(
         state.id,
         Status.OK,

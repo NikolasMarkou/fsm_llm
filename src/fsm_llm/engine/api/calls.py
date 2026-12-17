@@ -86,7 +86,7 @@ from .frames import (
 )
 from .notices import suspension_of
 from .pop_outcome import _outcome, _pushed_target
-from .primitive_run import awaits_approval, settle_primitive
+from .primitive_run import awaits_approval, frame_is_top, settle_primitive
 
 if TYPE_CHECKING:
     from .stack import FSMStackFrame
@@ -349,6 +349,9 @@ async def _try_pop(
             ended=ended,
             parent_definition=parent.fsm_definition,
         )
+    # `pop_fsm` takes whatever is on top: a frame pushed since `top` was judged is not this child
+    if not frame_is_top(api, root_id, top, top_state_id):
+        return False
     try:
         api.pop_fsm(root_id, context_to_return)
     except Exception:

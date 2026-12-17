@@ -358,6 +358,37 @@ class TestSettleAsksTheRunner:
         other.advance(cid2)
         assert "shared_budget" not in _record(other, cid2)
 
+    def test_a_refusal_that_comes_after_the_stack_moved_on_is_not_written(self):
+        """A frame pushed while the runner was asked is the top when the refusal comes back, and
+        ``update_context`` writes to the top. Kills: a ``failed`` record written without looking
+        again (it landed in the new frame and the parent kept waiting)."""
+        side = kc._fsm("Side", "s", kc._state("s", response_instructions=""))
+        runner = _FakeRunner(Reason.PUSH_FAILED)
+        api = _api(runner)
+        cid, _ = api.start_conversation()
+        ask = runner.aspawn
+
+        async def moved(*args: Any, **kwargs: Any) -> Reason | None:
+            await api.apush_fsm(cid, copy.deepcopy(side), inherit_context=False)
+            return await ask(*args, **kwargs)
+
+        runner.aspawn = moved  # type: ignore[method-assign]
+        api.advance(cid)
+        parent, child = (f.conversation_id for f in api.conversation_stacks[cid])
+        manager = api.fsm_manager
+        assert "call_result" not in manager.copy_raw_context_data(child)
+        record = manager.copy_raw_context_data(parent)["call_result"]
+        assert (record["status"], record["handle"]) == (
+            "running",
+            runner.calls[0]["handle"],
+        )
+        runner.aspawn = ask  # type: ignore[method-assign]
+        api.pop_fsm(cid)
+        api.advance(cid)  # the parent is the top again: asked with the same id
+        first, second = runner.calls
+        assert first["handle"] == second["handle"]
+        assert _record(api, cid)["reason"] == "push_failed"
+
     def test_a_role_on_a_spawning_call_is_asked_for_with_its_site(self):
         """A role on a spawn is served by the Runner, which reads it off the parent's own
         definition: settle names the place (and no role). Kills: a spawn that runs a child with

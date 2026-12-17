@@ -74,7 +74,7 @@ from .frames import (
 )
 from .notices import settle_wait
 from .parallel_run import settle_parallel
-from .primitive_run import settle_primitive
+from .primitive_run import frame_is_top, settle_primitive
 from .role_frames import ambient_for_call
 from .spawn_run import settle_spawn
 
@@ -312,8 +312,9 @@ async def _push_plan(
     them). ``ambient`` is the role of the call state (``role_frames.py``), kept under the
     child's id BEFORE the child starts so its greeting speaks under it. ``bound`` is the scope of
     an evaluated graph value (``eval_run.py``), kept the same way; with none, a frame pushed from
-    inside an evaluated graph inherits that graph's scope. Always ``True`` (the stack or the record
-    changed); a refusal is written by ``refuse``."""
+    inside an evaluated graph inherits that graph's scope. ``True`` when the stack or the record
+    changed; a refusal is written by ``refuse``, except one that comes after the greeting was
+    awaited and finds another frame on top: nothing is written, ``False``."""
     top = frames[-1]
     if len(frames) >= DEFAULT_MAX_STACK_DEPTH:
         await refuse(Reason.DEPTH_REFUSED)
@@ -358,15 +359,15 @@ async def _push_plan(
     except LLMResponseError as error:
         # the push rolled itself back (D-020): an outage of the greeting is a final `failed`
         # record, so the failure edge fires on the next turn (D-026 (6)); it is not asked again
-        await refuse(reason_of_llm_error(error))
-        return True
+        return await _refused_push(
+            api, root_id, top, state, refuse, reason_of_llm_error(error)
+        )
     except (FSMError, ValueError) as error:
         logger.warning(
             f"State '{state.id}' could not push its child: "
             f"{type(error).__name__}: {error}"
         )
-        await refuse(Reason.PUSH_FAILED)
-        return True
+        return await _refused_push(api, root_id, top, state, refuse, Reason.PUSH_FAILED)
     finally:
         if child is not None and not pushed:
             api.fsm_manager._frames.pop(child, None)
@@ -380,6 +381,26 @@ async def _push_plan(
         with api._stack_lock:
             child_id = api.conversation_stacks[root_id][-1].conversation_id
             api._call_marks.pushed[child_id] = resolved
+    return True
+
+
+async def _refused_push(
+    api: _ApiSurface,
+    root_id: str,
+    top: FSMStackFrame,
+    state: State,
+    refuse: Callable[[Reason], Awaitable[None]],
+    reason: Reason,
+) -> bool:
+    """End a push that failed, unless a frame was pushed on top while its greeting was awaited:
+    the record would land in that frame, so it stays ``running`` and a later entry asks again."""
+    if not frame_is_top(api, root_id, top, state.id):
+        logger.warning(
+            f"State '{state.id}': the conversation moved on while its child was pushed; "
+            "the refusal is not written"
+        )
+        return False
+    await refuse(reason)
     return True
 
 
