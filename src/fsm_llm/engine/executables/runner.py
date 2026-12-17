@@ -91,7 +91,8 @@ from .protocol import Executable, ExecutableEvictedError, refuse_resume
 from .registry import ExecutableRegistry
 from .run_outcome import RunHeldError, _release, held, taken, wear
 from .runner_children import _NOT_FOR_RUNS
-from .team import TeamMixin
+from .runner_trees import TreePolicy
+from .team import TeamMixin, TeamTree
 
 __all__ = ["Runner"]
 
@@ -151,8 +152,8 @@ class Runner(TeamMixin):
         self._runs: dict[str, _Run] = {}
         self._starting = 0
         self._closed = False
+        self._tree = (TeamTree if team else TreePolicy)(self._log, self._context)
         self._init_children()
-        self._init_team(team)
 
     def start(
         self, executable_id: str, inputs: Mapping[str, Any] | None = None
@@ -174,12 +175,12 @@ class Runner(TeamMixin):
             return RunResult(
                 status=Status.FAILED, reason=Reason.PUSH_FAILED, detail=detail
             )
-        handle = self._team_handle(executable)
+        handle = self._tree.new_root_handle(executable)
         context = self._context
         if (
             handle is not None
         ):  # the run's tools are bound to its id, so it is minted here
-            context = await aoffload(self._team_context, context, handle, None)
+            context = await aoffload(self._tree.context_for, context, handle, None)
         return await self._begin(executable, dict(inputs or {}), context, handle=handle)
 
     async def _begin(
@@ -426,7 +427,7 @@ class Runner(TeamMixin):
         """The take-back of a run ``aload`` indexed; True when lost. A run spawned from a *site*
         is first read off its spawner (its inline graph, its role)."""
         run.context = await aoffload(
-            self._team_context, run.context or self._context, handle, run.parent
+            self._tree.context_for, run.context or self._context, handle, run.parent
         )
         if isinstance(site, Mapping):
             await self._reload_site(handle, run, site)
@@ -537,6 +538,18 @@ class Runner(TeamMixin):
         if later is not None and isinstance(outcome, RunResult):
             return cast(T, later)
         return outcome
+
+    def _forget_roots(self) -> None:
+        """Drop the cached roots of every tree this Runner no longer serves."""
+        self._tree.forget_roots(self._served)
+
+    def _served(self) -> set[str] | None:
+        """The runs that keep their tree alive here: indexed, hosted or owed a ``call_done``;
+        ``None`` while a start is in flight (that run is not in the index yet)."""
+        with self._lock:
+            if self._starting:
+                return None
+            return {*self._runs, *self._hosts, *self._owed, *self._owed.values()}
 
     def _close_if_idle(self) -> None:
         """Close an owned log once the Runner is closed and nothing holds a run or a start. Every

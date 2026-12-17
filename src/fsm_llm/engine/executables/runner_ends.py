@@ -1,5 +1,5 @@
-"""``EndsMixin`` of ``Runner``: the tree a spawned run belongs to, and the end of the runs below a
-run that ended or was cancelled (plan b437dce8 step 20).
+"""``EndsMixin`` of ``Runner``: the end of the runs below a run that ended or was cancelled (plan
+b437dce8 step 20).
 
 A spawned run never outlives its spawner: once the spawner's log holds a ``run/end``, or the run is
 cancelled by name (``team_cancel``), its ``run/end`` is ``aborted/cancelled``, and so is the end of
@@ -24,14 +24,6 @@ so an async caller offloads it):
   stopped).
 - ``_orphaned(parent) -> bool``: whether *parent* or a run above it has a ``run/end``. False for a
   log that cannot be read.
-- ``_root_of(handle, parent=None) -> str``: the root of the tree of the run *handle* (*parent* when
-  the caller knows it and the run is not in the log yet), read from the ``run/start`` records.
-- ``_forget_roots()``: drop the cached roots of every tree this Runner no longer serves (no
-  indexed or hosted run, nothing owed, no start in flight). The cache is re-read from the logs, so
-  a later ``_root_of`` of a dropped run still answers. Never waits for a lock that is held.
-- ``_member_key(run, member) -> str``: the key of the roster entry of *member* in the memory that
-  holds the roster of the tree of the run *run*. The host's memory holds every tree's entries, so
-  the key names the tree.
 """
 
 from __future__ import annotations
@@ -46,6 +38,8 @@ from fsm_llm.engine.api.events import close_run
 from fsm_llm.logging import logger
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
+
+from .runner_trees import _spawner_of
 
 if TYPE_CHECKING:
     from .runner import _Run
@@ -64,12 +58,6 @@ def _apart(work: Callable[[], Any]) -> Any:
     return contextvars.Context().run(body)
 
 
-def _spawner_of(start: Any) -> str | None:
-    """The run that spawned the run of the ``run/start`` *start*, or ``None``."""
-    parent = None if start is None else start.get("parent")
-    return parent if isinstance(parent, str) and start.get("source") == "run" else None
-
-
 class EndsMixin:
     """The end of the runs below an ended or cancelled run (see the module docstring)."""
 
@@ -78,10 +66,6 @@ class EndsMixin:
     _hosts: dict[str, _Host]
     _log: EventLog
     _ending: set[str]  # runs that end `aborted/cancelled` as soon as nothing holds them
-    _roots: dict[str, str]
-    _tree_lock: threading.Lock
-    _owed: dict[str, str]
-    _starting: int
 
     if TYPE_CHECKING:
 
@@ -89,46 +73,6 @@ class EndsMixin:
 
     def _init_ends(self) -> None:
         self._ending = set()
-        self._roots = {}
-        self._tree_lock = threading.Lock()
-
-    # ---- the tree -----------------------------------------------------------------------------
-
-    def _root_of(self, handle: str, parent: str | None = None) -> str:
-        with self._tree_lock:
-            known = self._roots.get(handle)
-        if known is not None:
-            return known
-        up = parent
-        if up is None:
-            up = _spawner_of(run_marks(self._log.read(handle))[0])
-        root = handle
-        seen = {handle}
-        while up is not None and up not in seen:
-            root = up
-            seen.add(up)
-            up = _spawner_of(run_marks(self._log.read(up))[0])
-        with self._tree_lock:
-            self._roots[handle] = root
-        return root
-
-    def _forget_roots(self) -> None:
-        # not waited for: a team memory is read and saved under this lock, and the next caller
-        # prunes what this one left
-        if not self._roots or not self._tree_lock.acquire(blocking=False):
-            return
-        try:
-            with self._lock:
-                if self._starting:  # a run being started is not in the index yet
-                    return
-                live = {*self._runs, *self._hosts, *self._owed, *self._owed.values()}
-            kept = {self._roots.get(handle, handle) for handle in live}
-            self._roots = {h: root for h, root in self._roots.items() if root in kept}
-        finally:
-            self._tree_lock.release()
-
-    def _member_key(self, run: str, member: str) -> str:
-        return f"{self._root_of(run)}/{member}"
 
     def _orphaned(self, parent: str) -> bool:
         above: str | None = parent

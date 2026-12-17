@@ -42,7 +42,8 @@ Interface contract:
 - ``team_tools(context, handle) -> ToolRegistry``: the tools of the run *handle*, bound to
   ``context.memory`` (its tree's memory) and ``context.runner`` (a ``Runner`` with ``team=True``);
   ``ExecutableError`` for a context with neither.
-- ``TeamMixin``: the part of ``Runner`` behind them (the trees, the deliveries, the cancel).
+- ``TeamTree``: the ``TreePolicy`` of a ``Runner(team=True)`` (the memory and the tools of a tree).
+- ``TeamMixin``: the part of ``Runner`` behind the tools (the deliveries, the cancel).
 """
 
 from __future__ import annotations
@@ -68,6 +69,7 @@ from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.kinds.primitives import with_private_tools
 from fsm_llm.logging import logger
 from fsm_llm.memory import BUFFER_CORE, BUFFER_METADATA, MISSING, WorkingMemory
+from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.checkpoint import run_marks
 
 from .adapters import GraphExecutable
@@ -76,13 +78,14 @@ from .run_outcome import RunHeldError
 from .runner_children import _NOT_FOR_RUNS
 from .runner_ends import _apart
 from .runner_sites import SitesMixin
+from .runner_trees import TreePolicy
 
 if TYPE_CHECKING:
     from fsm_llm.tools import ToolRegistry
 
     from .runner import _Run
 
-__all__ = ["TeamMixin", "team_tools"]
+__all__ = ["TeamMixin", "TeamTree", "team_tools"]
 
 #: The most characters of team memory text one recall or listing gives back.
 _MAX_RECALL_CHARS = 8_000
@@ -122,7 +125,7 @@ def team_tools(context: RunContext, handle: str) -> ToolRegistry:
         prefix="team_",
         present=_labelled,
         recall_annotations=reads,
-        changed=lambda: runner._memory_changed(handle),
+        changed=lambda: runner._tree.memory_changed(handle),
     )
     registry.register(recall)
     registry.register(list_memories)
@@ -171,7 +174,7 @@ def team_tools(context: RunContext, handle: str) -> ToolRegistry:
         owner = runner._team_name(handle)
         claimed = memory.set_if(CLAIMS_BUFFER, entry, MISSING, owner)
         if claimed:
-            runner._memory_changed(handle)
+            runner._tree.memory_changed(handle)
         by = memory.get(CLAIMS_BUFFER, entry)
         # a name of the roster or nothing of what is stored: never text of another run
         if by != "root" and by not in runner._roster(handle):
@@ -192,7 +195,7 @@ def team_tools(context: RunContext, handle: str) -> ToolRegistry:
             BUFFER_CORE, entry, MISSING if expected is None else expected, value
         )
         if updated:
-            runner._memory_changed(handle)
+            runner._tree.memory_changed(handle)
         return {"updated": updated}
 
     @tool(annotations=reads)
@@ -221,32 +224,17 @@ def team_tools(context: RunContext, handle: str) -> ToolRegistry:
     return registry
 
 
-class TeamMixin(SitesMixin):
-    """The trees of a ``Runner(team=True)`` and what their team tools do (see the module
-    docstring)."""
+class TeamTree(TreePolicy):
+    """The trees of a ``Runner(team=True)``: each has a memory of its own, kept in the log, and
+    its runs get the team tools."""
 
-    _team: bool
-    # weak: the contexts of a tree's runs hold its memory, so it lives as long as a run that is
-    # served here and is read back from the log after that
-    _trees: weakref.WeakValueDictionary[str, WorkingMemory]
-
-    if TYPE_CHECKING:
-
-        def _executable(self, run: _Run) -> Executable: ...
-        async def _taken_api(self, handle: str, run: _Run, use: Any) -> Any: ...
-        def _resume_open_child(self, handle: str, run: _Run) -> None: ...
-
-    def _init_team(self, team: bool) -> None:
-        self._team = team
-        self._trees = weakref.WeakValueDictionary()
-
-    def _team_handle(self, executable: Any) -> str | None:
-        """The id a new root run takes when its tools must be bound to it, else ``None``."""
-        if self._team and isinstance(executable, GraphExecutable):
-            return str(uuid.uuid4())
-        return None
-
-    # ---- the tree -----------------------------------------------------------------------------
+    def __init__(self, log: EventLog, context: RunContext) -> None:
+        super().__init__(log, context)
+        # weak: the contexts of a tree's runs hold its memory, so it lives as long as a run that
+        # is served here and is read back from the log after that
+        self._trees: weakref.WeakValueDictionary[str, WorkingMemory] = (
+            weakref.WeakValueDictionary()
+        )
 
     def _tree_memory(self, root: str) -> WorkingMemory:
         with self._tree_lock:
@@ -255,37 +243,47 @@ class TeamMixin(SitesMixin):
                 memory = self._trees[root] = load_team_memory(self._log, root)
             return memory
 
-    def _memory_of(self, run: str) -> Any:
-        if not self._team:
-            return super()._memory_of(run)
-        return self._tree_memory(self._root_of(run))
+    def new_root_handle(self, executable: Any) -> str | None:
+        # the run's tools are bound to its id, so it is minted before the run starts
+        if isinstance(executable, GraphExecutable):
+            return str(uuid.uuid4())
+        return None
 
-    def _member_key(self, run: str, member: str) -> str:
+    def memory_of(self, run: str) -> Any:
+        return self._tree_memory(self.root_of(run))
+
+    def member_key(self, run: str, member: str) -> str:
         # a team tree has a memory of its own, so its roster is keyed by the name alone
-        return member if self._team else super()._member_key(run, member)
+        return member
 
-    def _memory_changed(self, run: str) -> None:
-        if not self._team:
-            return
-        root = self._root_of(run)
+    def memory_changed(self, run: str) -> None:
+        root = self.root_of(run)
         memory = self._tree_memory(root)
         with self._tree_lock:  # snapshots of one tree are appended in order
             save_team_memory(self._log, root, memory)
 
-    def _team_context(
+    def context_for(
         self, context: RunContext, handle: str, parent: str | None
     ) -> RunContext:
-        if not self._team:
-            return context
-        memory = self._tree_memory(self._root_of(handle, parent))
+        memory = self._tree_memory(self.root_of(handle, parent))
         bound = dataclasses.replace(context, memory=memory)
         tools = with_private_tools(
             team_tools(bound, handle), context.registry, self._context.tools
         )
         return dataclasses.replace(bound, tools=tools)
 
+
+class TeamMixin(SitesMixin):
+    """What the team tools of a ``Runner`` do (see the module docstring)."""
+
+    if TYPE_CHECKING:
+
+        def _executable(self, run: _Run) -> Executable: ...
+        async def _taken_api(self, handle: str, run: _Run, use: Any) -> Any: ...
+        def _resume_open_child(self, handle: str, run: _Run) -> None: ...
+
     def _roster(self, handle: str) -> dict[str, str]:
-        memory = self._memory_of(handle)
+        memory = self._tree.memory_of(handle)
         if not memory.has_buffer(BUFFER_METADATA):  # no run of the tree has a name yet
             return {}
         roster = memory.get_buffer(BUFFER_METADATA)
@@ -296,7 +294,7 @@ class TeamMixin(SitesMixin):
         for name, member in self._roster(handle).items():
             if member == handle:
                 return name
-        return "root" if self._root_of(handle) == handle else "member"
+        return "root" if self._tree.root_of(handle) == handle else "member"
 
     def _resolve(self, handle: str, name: str) -> str | None:
         """The run of the tree of *handle* that *name* names, or ``None``."""
@@ -305,7 +303,7 @@ class TeamMixin(SitesMixin):
             parent = start.get("parent") if start is not None else None
             return parent if isinstance(parent, str) else None
         found = self._roster(handle).get(name)
-        if found is None or self._root_of(found) != self._root_of(handle):
+        if found is None or self._tree.root_of(found) != self._tree.root_of(handle):
             return None
         return found
 
@@ -390,10 +388,10 @@ class TeamMixin(SitesMixin):
             entry = notice_entry(notice, payload, correlation, MessageSource.RUN)
         except ValueError:
             return 0
-        root = self._root_of(handle)
+        root = self._tree.root_of(handle)
         with self._lock:
             idle = [h for h, run in self._runs.items() if not run.busy and h != handle]
-        tree = [h for h in idle if self._root_of(h) == root]
+        tree = [h for h in idle if self._tree.root_of(h) == root]
         return sum(self._team_send(h, dict(entry), True) is None for h in tree)
 
     # ---- status and cancel --------------------------------------------------------------------

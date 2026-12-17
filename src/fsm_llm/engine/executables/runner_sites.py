@@ -201,13 +201,6 @@ class SitesMixin(ChildrenMixin):
         async def _taken_api(self, handle: str, run: _Run, use: Any) -> Any: ...
         def _resume_open_child(self, handle: str, run: _Run) -> None: ...
 
-    def _team_context(
-        self, context: RunContext, handle: str, parent: str | None
-    ) -> RunContext:
-        """*context* as the run *handle* gets it; ``TeamMixin`` adds the tools and the memory of
-        its tree (worker)."""
-        return context
-
     # DECISION plan-2026-12-16T004830-b437dce8/D-001
     # The Runner, a HOST object, owns the child's task or worker thread; the engine owns none, and
     # no lock is held across a child's start, a log write or a model call (`_lock` is a leaf: the
@@ -331,7 +324,7 @@ class SitesMixin(ChildrenMixin):
                 self._context, cancel=token, depth=depth + 1, parent=parent_handle
             )
             child_context = await aoffload(
-                self._team_context, child_context, handle, parent_handle
+                self._tree.context_for, child_context, handle, parent_handle
             )
             if site is not None:
                 child_context = self._worn(child_context, site, ambient)

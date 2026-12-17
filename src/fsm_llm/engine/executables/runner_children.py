@@ -82,6 +82,7 @@ from fsm_llm.runtime.constants import LANE_WAIT_SECONDS
 from .registry import ExecutableRegistry
 from .run_outcome import SPAWN_ABANDONED, record_mark, waits_for_user, was_abandoned
 from .runner_ends import EndsMixin
+from .runner_trees import TreePolicy
 
 if TYPE_CHECKING:
     from .adapters import GraphExecutable
@@ -188,11 +189,12 @@ class ChildrenMixin(EndsMixin):
     _flushing: bool
     _again: bool
     _results: dict[str, RunResult]
+    _tree: TreePolicy
 
     if TYPE_CHECKING:
 
         def _check_open(self) -> None: ...
-        def _memory_changed(self, run: str) -> None: ...
+        def _forget_roots(self) -> None: ...
         def _open_run(self, handle: str) -> bool: ...
         def _close_if_idle(self) -> None: ...
         async def _begin(
@@ -247,22 +249,18 @@ class ChildrenMixin(EndsMixin):
             return False
         return start.get("parent") == parent and start.get("target") == target
 
-    def _memory_of(self, run: str) -> Any:
-        """The memory that holds the roster of the tree of the run *run*, or ``None``."""
-        return self._context.memory
-
     def _reserve_member(
         self, member: str | None, handle: str, parent: str
     ) -> Reason | None:
         """Write the roster entry ``{member: handle}`` into the hidden ``metadata`` buffer of the
         tree's memory (a name is used once per tree); ``push_failed`` when it is taken by another
         child. With no memory, or no member, nothing is written."""
-        memory = self._memory_of(parent)
+        memory = self._tree.memory_of(parent)
         if member is None or memory is None:
             return None
-        key = self._member_key(parent, member)
+        key = self._tree.member_key(parent, member)
         if memory.set_if(BUFFER_METADATA, key, MISSING, handle):
-            self._memory_changed(parent)
+            self._tree.memory_changed(parent)
             return None
         if memory.get(BUFFER_METADATA, key) == handle:  # this very child, asked again
             return None
@@ -282,11 +280,11 @@ class ChildrenMixin(EndsMixin):
         """Undo a spawn that did not happen: the roster entry (only if it is still this child's)
         and the start reservation; returns *reason*."""
         if member is not None:
-            memory = self._memory_of(parent)
-            key = None if memory is None else self._member_key(parent, member)
+            memory = self._tree.memory_of(parent)
+            key = None if memory is None else self._tree.member_key(parent, member)
             if memory is not None and memory.get(BUFFER_METADATA, key) == handle:
                 memory.delete(BUFFER_METADATA, key)
-                self._memory_changed(parent)
+                self._tree.memory_changed(parent)
         if reserved:
             self._release_reservation()
         return reason
