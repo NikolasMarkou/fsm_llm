@@ -1,48 +1,61 @@
 # fsm_llm.monitor
 
-A web dashboard for FSM-LLM, in `src/fsm_llm/monitor`. It lets you launch, watch, and talk to FSM chatbots and agents from a browser, and it can also export events to OpenTelemetry.
+A web dashboard for FSM-LLM, in `src/fsm_llm/monitor`. From a browser you can launch FSM chatbots and agents, talk to them, watch what they do, design new ones and edit knowledge files. It can also export events to OpenTelemetry.
 
 ## What it is for
 
-FSM-LLM is a Python framework that builds chatbots as finite state machines (FSMs: a fixed set of named states plus rules for moving between them), with a large language model (LLM) doing the talking and the data extraction. When such a bot runs, a lot happens out of sight: which state it is in, what data it pulled from each message, why it moved to another state, what went wrong. This package makes that visible. It runs a small web server with a single-page dashboard that shows live counters, events, logs, and conversation details, and lets you start new FSMs and agents with a few clicks.
-
-It is the `fsm_llm.monitor` subpackage of the `llm-fsm` distribution. The `monitor` extra installs its web dependencies (fastapi, uvicorn, jinja2); the `otel` extra adds OpenTelemetry.
+FSM-LLM is a Python framework that runs chatbots as finite state machines (FSMs: named states plus rules for moving between them), with a large language model (LLM) writing the replies and extracting data. While such a bot runs, a lot happens out of sight: which state it is in, what it pulled from a message, why it changed state, what failed. This package shows that live. It is one FastAPI web server with a single-page dashboard. It ships in the `llm-fsm` distribution; the `monitor` extra installs fastapi, uvicorn and jinja2, and the `otel` extra adds OpenTelemetry.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    Browser[Browser dashboard: static/ + templates/index.html] -- REST /api --> Server[server/ FastAPI app]
-    Browser <-- WebSocket /ws every refresh_interval --> Server
-    Server --> Manager[InstanceManager]
-    Manager --> FSMs[FSM API instances]
-    Manager --> Agents[Agents in background threads]
-    FSMs & Agents -- handler hooks --> Collectors[EventCollector per instance + global]
-    Loguru[loguru logs] -- sink --> Collectors
-    Collectors --> Server
-    Collectors -. optional .-> OTEL[OTELExporter spans]
+```text
+         Browser: templates/index.html + static/ (plain JavaScript)
+                                  │  REST /api/...  and  WebSocket /ws
+                                  ▼
+                     ┌──────────────────────────┐
+                     │ server/                  │
+                     │ security checks, routes, │
+                     │ live push, builder chat  │
+                     └──────────────────────────┘
+                                  │
+         ┌────────────────────────┼────────────────────────┐
+         ▼                        ▼                        ▼
+┌─────────────────┐     ┌──────────────────┐     ┌─────────────────┐
+│ knowledge.py    │     │ instance_manager/│     │ eventlog.py     │
+│ OKF and Skills  │     │ launches FSMs    │     │ read-only view  │
+│ files           │     │ and agents       │     │ of event logs   │
+└─────────────────┘     └──────────────────┘     └─────────────────┘
+                                  │  hooks and log records
+                                  ▼
+                     ┌──────────────────────────┐
+                     │ collector.py             │
+                     │ events, logs, counters,  │──▶ otel.py (optional)
+                     │ redaction                │    spans
+                     └──────────────────────────┘
 ```
 
-1. `fsm-llm-monitor` starts a FastAPI server (default `http://127.0.0.1:8420`) and opens your browser once the port is listening.
-2. The server keeps one `InstanceManager`. It creates FSM instances (from example presets or pasted JSON), agents (an executable id of the pattern registry, run in background threads with stub tools).
-3. Every instance gets observer hooks. They record events (conversation start and end, state transitions, pre and post processing, context updates, errors, instance launch and destroy, agent start, iteration, tool call and result) into a per-instance `EventCollector` and a global one. Log output from the `fsm_llm` logger is captured too.
-4. The browser page is one HTML file (`templates/index.html`) plus plain JavaScript modules in `static/`, with no build step. It calls REST endpoints for actions and details and keeps a WebSocket open. Every `refresh_interval` seconds (1 by default) the server pushes metrics, new events, new logs, the instance list, and progress for running agents.
-5. Everything shown on the page that comes from a conversation context or an agent trace goes through one redaction function first, so secret-looking values never reach the browser.
+1. `fsm-llm-monitor` starts the server at `http://127.0.0.1:8420` and opens the browser once the port accepts connections.
+2. The page asks the server to launch an FSM or an agent. The server hands that to one `InstanceManager`, which builds the FSM's `API` object or starts the agent in a background thread.
+3. Observer hooks on every instance record events (state transitions, processing, errors and so on) into an `EventCollector`. Log output goes there too.
+4. Every `refresh_interval` seconds (1 by default) the server pushes metrics, new events, new log lines and the instance list over the WebSocket.
+5. Context data shown on the page passes through one redaction function first, which drops secret-looking entries.
 
 ## Files
 
-- `__main__.py` - the `fsm-llm-monitor` command: `--host`, `--port`, `--api-key`, `--otel`, `--no-browser`, `--executables`, `--library`, `--event-log`, `--okf`, `--skills`, `--roles`, `--version`, `--info`; then runs uvicorn.
-- `server/` - FastAPI app (a package: `application.py` holds the app, `configure` and the security checks; the route modules and `websocket.py` register on it): HTML page, REST API, WebSocket, optional API key, meta-builder chat sessions.
-- `instance_manager/` - (a package) creates, runs, queries, and destroys FSM and agent instances; attaches the observer hooks; `attach_api` shows an `API` object you already have (its events and conversations; one at a time).
+- `__main__.py` - the `fsm-llm-monitor` command: parses flags, checks them, attaches what they name and runs uvicorn.
+- `__init__.py` - public exports: `InstanceManager`, `app`, `configure`, `EventCollector`, `OTELExporter`, models, constants, exceptions.
 - `collector.py` - `EventCollector` (thread-safe bounded store of events and logs, metric counters, hook callbacks) and `redact_context`.
-- `otel.py` - `OTELExporter`: mirrors collector events as OpenTelemetry spans.
-- `knowledge.py` - the answers of the Knowledge routes: lists, views, validate (issues and a line diff), save, create and delete, all through `fsm_llm.okf` and `fsm_llm.skills`.
-- `definitions.py` - Pydantic models for events, logs, metrics, snapshots, config, and request bodies.
-- `constants.py` - event type names, defaults and limits, hook name and priority.
+- `constants.py` - event type names, defaults, size and length limits, the trusted host names.
+- `definitions.py` - Pydantic models for events, logs, metrics, snapshots, config and request bodies.
+- `eventlog.py` - read-only browse of a durable FSM-LLM event log: conversations, one timeline, and the runs the log holds.
 - `exceptions.py` - `MonitorError` and its subclasses.
-- `__init__.py`, `__version__.py` - public exports, version (shared with `fsm_llm`).
-- `static/` - the browser app: `app.js` (boot, navigation, click routing), `style.css` (dark theme), and the `pages/`, `services/`, `utils/` module folders.
-- `templates/index.html` - the single HTML page. It holds the markup for every screen (Dashboard, Control Center, Visualizer, Logs, Builder, Knowledge, Settings), the launch dialog, the API key dialog, and the mobile nav, and loads `/static/style.css` and `/static/app.js`.
+- `knowledge.py` - list, view, validate, save, create and delete OKF bundle documents (Open Knowledge Format) and Agent Skills files.
+- `otel.py` - `OTELExporter`: mirrors collector events as OpenTelemetry spans.
+- `__version__.py` - the version, imported from `fsm_llm`.
+- `server/` - the FastAPI app: security middleware, REST routes by topic, builder sessions and the `/ws` live push.
+- `instance_manager/` - `InstanceManager`: launching, tracking, querying and ending FSM and agent instances.
+- `static/` - the browser app: `app.js`, `style.css` and the `pages/`, `services/`, `utils/` module folders. No build step, no npm.
+- `templates/index.html` - the one HTML page, with the markup of every screen and dialog. It has no template variables and loads `/static/style.css` and `/static/app.js`.
 
 ## How to use it
 
@@ -50,36 +63,35 @@ Run the dashboard:
 
 ```bash
 pip install "llm-fsm[monitor]"
-fsm-llm-monitor                       # opens http://127.0.0.1:8420
+fsm-llm-monitor                              # http://127.0.0.1:8420
 fsm-llm-monitor --port 9000 --no-browser
-fsm-llm-monitor --env-file .env       # launch requests find LLM_MODEL in that file
-fsm-llm-monitor --executables DIR   # your pattern files (*.json) become launchable agent ids
-fsm-llm-monitor --library DIR       # save, list and validate FSMs, workflows and agents, launch an FSM or an agent by name (DIR/fsms and DIR/executables)
-fsm-llm-monitor --okf DIR --skills DIR2   # browse and edit OKF bundles and Agent Skills folders on the Knowledge page
-fsm-llm-monitor --roles FILE        # a data-only role file: FSMs whose roles name those connections launch, and the Builder may write roles
+fsm-llm-monitor --env-file .env              # launches find LLM_MODEL in that file
+fsm-llm-monitor --api-key secret             # require a key
+fsm-llm-monitor --library ./lib              # save and launch FSMs and agents by name
+fsm-llm-monitor --executables ./patterns     # your pattern files as agent types
+fsm-llm-monitor --event-log ./events         # Event log and Runs panels, read only
+fsm-llm-monitor --okf ./bundles --skills ./skills   # Knowledge page
+fsm-llm-monitor --roles roles.json           # model connections for FSM roles
+fsm-llm-monitor --otel                       # print OpenTelemetry spans
 python -m fsm_llm.monitor --info
 ```
 
-The dashboard starts without a model. A launch (FSM, agent or builder) uses the model its request names, else `LLM_MODEL` (the `--env-file` file can supply it), else the launch route answers 400 with the `ModelNotConfiguredError` message (there is no default model; `make monitor` passes `--env-file .env`). The command exits with 0 after `--version` and `--info`, and with 1 if `fastapi`, `uvicorn` or `jinja2` is missing. The health route is `GET /health`; the FSM routes are under `/api/fsm/...`. The OpenAPI document (`/openapi.json`, UI at `/api/docs`) reports the package version. Other flags: `--host` (default `127.0.0.1`), `--api-key` and `--otel` (below).
+The screens are Dashboard, Control Center (instances, chat), Visualizer (FSM and agent graphs), Logs, Builder (design an FSM, workflow or agent by chatting), Knowledge and Settings. Keys `1` to `7` switch screens and `?` shows the shortcuts.
 
-Screens: Dashboard (metrics, events, instances, activity), Control Center (instance table with a detail drawer and chat), Visualizer (FSM graphs from core `build_fsm_graph`; agent graphs from the preview FSM of a registry id through the same builder), Logs, Builder (design an FSM, workflow or agent by chatting with a meta-builder agent and keep changing it after the first build: versions with undo and redo, a diff, the checker's suggestions, a try of the draft, Open saved for a saved artifact and Resume for a kept session; cancel a running build, edit the JSON, save to the library, launch the result with its own model, label and limits), Knowledge (OKF bundles and Agent Skills folders, below), Settings. Keys `1` to `7` switch screens, `?` shows the shortcuts.
-
-Watch an `API` object from your own program:
+Show an `API` object from your own program:
 
 ```python
 import uvicorn
 from fsm_llm import API, setup_logging
 from fsm_llm.monitor import InstanceManager, app, configure
 
-setup_logging()  # library logging is off by default; the Logs page stays empty without this
+setup_logging()  # library logging is off by default
 api = API.from_file("examples/basic/simple_greeting/fsm.json", model="ollama_chat/qwen3.5:4b")
 manager = InstanceManager()
 manager.attach_api(api)
-configure(manager=manager)   # call before the first request
+configure(manager=manager)
 uvicorn.run(app, host="127.0.0.1", port=8420)
 ```
-
-`configure()` also takes `api_key=`, `cors_origins=` and `trusted_hosts=` (environment variables `FSM_LLM_MONITOR_API_KEY`, `FSM_LLM_MONITOR_CORS_ORIGINS`, `FSM_LLM_MONITOR_TRUSTED_HOSTS`). Call it with the same `api_key` every time: a later call without one clears a key set earlier (and logs a warning).
 
 Export events to OpenTelemetry (needs the `otel` extra):
 
@@ -87,32 +99,29 @@ Export events to OpenTelemetry (needs the `otel` extra):
 from fsm_llm.monitor import EventCollector, OTELExporter
 
 collector = EventCollector()
-otel = OTELExporter(service_name="my-bot")   # prints spans to the console by default
+otel = OTELExporter(service_name="my-bot")  # console exporter by default
 otel.enable(collector)
 ```
 
-`fsm-llm-monitor --otel` does the same for the dashboard's own collector.
-
-Require an API key:
+Test a change, from the repo root:
 
 ```bash
-fsm-llm-monitor --api-key secret
-# or: FSM_LLM_MONITOR_API_KEY=secret fsm-llm-monitor
-# REST clients send:  Authorization: Bearer secret   or   X-API-Key: secret
+.venv/bin/python -m pytest tests/test_fsm_llm_monitor/
 ```
 
 ## Things to know
 
-- Importing `fsm_llm.monitor` needs `fastapi`, `uvicorn`, and `jinja2`. `OTELExporter` needs the `otel` extra only when you create one.
-- With an API key set, every route that changes something and every route that shows conversation, event, log, or agent data needs the key. The WebSocket needs `{"type": "auth", "api_key": "..."}` as its first message within 5 seconds, or the server closes it with code 4401 (code 4403 for a refused Host or Origin). With no key set, no first message is needed. Instance lists and details (`GET /api/instances`, `GET /api/instances/{id}`) need the key too, because they show each agent's task and label. Health, `GET /api/auth`, metrics, config reads, presets, and visualizations stay open. The REST routes for events, logs and an instance's events take `limit` from 1 to 1000 (a 422 outside it), so a REST read never returns more than 1000 records whatever `max_events` is set to; the WebSocket and the in-process collector are unchanged.
-- The server only answers requests whose Host header is `localhost`, `127.0.0.1`, or `::1` by default, refuses state-changing requests from other web origins, and caps request bodies at 1 MiB. Binding to another address with `--host` adds it to the Host list (a wildcard such as `0.0.0.0` turns the Host check off); doing so without an API key prints a warning.
-- FSM presets are read from the repository's `examples/` folder (the `basic`, `intermediate`, `advanced`, `classification` and `reasoning` categories). In an installed wheel without that folder, the preset list is empty. A preset id must name an existing `.json` file there: a folder, an empty id or another file type is a 404.
-- An agent is launched by executable id. The launch and Visualizer selects list what `GET /api/agent/types` returns: the `pattern` executables whose only input is `task`, that need at most tools and are not conversational (every built-in pattern except `evaluator_optimizer`, `maker_checker`, `prompt_chain`, `meta_builder` and `orchestrator`). `fsm-llm-monitor --executables DIR` adds your own pattern files that meet the same rule. A pattern that needs tools (the form says which) needs at least one; tools are stubs that return a fixed text you type in. At most 8 agents run at once and 200 instances exist at once by default.
-- The Builder is the [design chat](../../../docs/cli.md#the-design-chat) of `fsm-llm-meta` in a page: after the first build the input makes one change per message and the right pane has the tabs Draft, Diagram, Diff, Checks, Try and Versions. The routes (`POST /api/builder/start|send|command`, `GET /api/builder/result|progress|sessions`, `GET /api/library/{name}`) are listed here. Open saved and Resume need `--library DIR`, and a start that names a saved artifact or a kept session also needs a model named (the Model field, `LLM_MODEL` or the `--env-file` file), because the session resolves one for its later edits: with none the start answers 400 after the lookup. Keep as (`save_session`) writes `DIR/design/NAME.json` and Resume reopens it. The page was driven in headless Chromium against the 27b only, and no other browser or model was read.
-- With `--event-log DIR` the Logs page has a Runs panel: `GET /api/runs` lists the runs of the log (open ones first) with status, what each waits for (`awaiting_notice`, `awaiting_approval`, `needs_user_input`), spawned runs and their spawner, notices sent and delivered per name and source, roster names and, for the root of a `Runner(team=True)` tree, the key names of the team memory without its hidden buffers. Read only: there is no write route, and no payload, value, prompt or reply is served. Without an event log the route answers 404 `no event log` and the panel is hidden. The panel was checked by route tests, not in a browser.
-- With `--library DIR` the Builder saves a valid FSM under a name (Save to library), the FSM tab of the Launch dialog lists the saved FSMs with Launch and Validate, and a saved FSM runs from a terminal with `fsm-llm --library DIR --name NAME`. The routes are `GET` and `POST /api/library`, `POST /api/fsm/validate` and `library_name` on `POST /api/fsm/launch`; without the flag each use of the library answers 404 `library not configured` (`POST /api/fsm/validate` with `fsm_json` needs no library). An FSM with a `call` state launches when the monitor has `--library` or `--executables` (the target is resolved in that registry, the child runs by itself and hands the chat back when it stops for the user) and is a 400 that says why without them, and one with a `synthesize` state launches only with `--library` (the server builds the executor: the launch model, a store at `DIR/synthesis`, a 90 second compile budget, no reviewer). The same library holds workflows and agent presets (`DIR/executables/<name>.json`): `GET /api/library` lists them beside the FSMs, `POST /api/library` and `POST /api/fsm/validate` take a `kind` (`workflow` or `agent`) and a `document`, and a library agent is listed by `GET /api/agent/types` and launches by its id. A saved workflow is checked and saved, not launched: run it with `fsm-llm-run NAME --library DIR`. The dashboard does all of it: the Builder saves a workflow or agent the build marks runnable (Save to library), and the Launch dialog's Library list shows the saved workflows (Validate only) and agents (one task input, Launch and Validate). A completed Builder session stays readable until its one hour TTL (`GET /api/builder/result/{sid}` answers 200, a further send answers 409); a build that is not runnable is labelled a spec. The dashboard pages were checked by script probes and HTTP, not in a browser.
-- With `--okf DIR` and `--skills DIR` the Knowledge page (key `7`) browses and edits OKF bundles (each real subfolder of DIR is one bundle) and Agent Skills folders (each subfolder holding `SKILL.md` is one skill). A bundle shows its `index.md`, its issues and its concepts with a type filter and a search; a concept shows its fields (trust is "claimed by bundle"), its body and its links, which open the linked concept in the page. A skill shows its frontmatter (`allowed-tools` is reported, never enforced), its body and its files. Beside the view, a text box holds the stored file exactly as it is on disk; a pause in typing checks the text (the format's issues and a diff against the stored file), and Save or Ctrl+S writes exactly that text with the digest the file was opened with. If the file changed on disk since you opened it, the save is refused, your text stays in the box and Reload shows the stored file; there is no Overwrite. A save the format would not load back is refused with its issues. The page also creates a bundle, a concept, a skill (a folder and a template `SKILL.md`) and a skill file, and deletes one concept or one skill file after a confirm (never `SKILL.md`, never a folder). Leaving an edited document, tab or page asks first. View only: `index.md` and `log.md`, a file that is not UTF-8, a read-only file or folder, a file with mixed line endings (a browser text box cannot keep them), and a skill reached through a symbolic link. Nothing in a skill folder is ever run. Without a flag the tab says the format is not configured; a missing DIR starts, and the first create makes it. The lock that makes the digest check and the write one step holds in this process only: an external editor that writes between them wins.
-- Cancelling an agent sets a flag, but an agent run cannot be interrupted mid-flight. Destroying it waits 1.5 seconds and then leaves the thread running.
-- Secret-looking context values are always hidden. Internal keys (prefixes `_`, `system_`, `internal_`, `__`) are hidden unless `show_internal_keys` is turned on in Settings.
-- An agent graph is the pattern's file machine with `<name>` placeholders (`native_fc` draws five states where a default run builds three), and `reasoning.solve` has no graph.
-- The page loads its fonts (Inter, JetBrains Mono) from fonts.gstatic.com, which the Content-Security-Policy allows through `font-src`; offline, the browser falls back to system fonts. There is one CSP for every path, with `script-src 'self'`. The docs pages `/api/docs` (Swagger UI) and `/redoc` load scripts from cdn.jsdelivr.net, which that policy blocks, so they render blank in a browser; they share the dashboard's origin, where the API key sits in `sessionStorage`, so no CDN may run there (D-011 and D-016 of plan bae35b90). Read `/openapi.json` instead.
+- There is no default model. The dashboard starts without one; a launch uses the model its request names, else `LLM_MODEL`, else it is refused with HTTP 400. `make monitor` passes `--env-file .env`.
+- Without an API key (`--api-key` or the `FSM_LLM_MONITOR_API_KEY` env var) there is no authentication. With a key, routes that change state or show conversations, events, logs, instances, library or knowledge data need it; health, metrics, presets and visualizations stay open. Calling `configure()` again without a key clears it unless the env var is set.
+- The server answers only allowed `Host` headers (localhost names by default), refuses state-changing requests from other web origins and caps request bodies at 1 MiB. `--host 0.0.0.0` turns the Host check off.
+- At most 200 instances and 8 running agents by default.
+- The tools you add in the launch form are stubs: nothing runs, and each call returns the text you typed for that tool (`Tool executed successfully` by default). A tool that a pattern file names and you did not fill in gets a stub too. A pattern can still bring real tools of its own: `reasoning_react` adds a `reason` tool that runs a structured reasoning solve with real model calls (unless a tool named `reason` is already among its tools). An agent saved in the library is never given stub tools, and can be launched only if it needs none.
+- Some agent patterns are listed but not launchable, for example `orchestrator` and patterns that need Python objects.
+- Cancelling an agent sets a flag. A run already in progress is not interrupted.
+- A request that times out gets a 504, but the model call behind it keeps running.
+- FSM presets come from the repository's `examples/` folder, so a wheel install has none.
+- Builder sessions live in memory, expire an hour after last use and are lost on restart unless saved.
+- Knowledge saves are refused when the file changed on disk since it was opened. An external editor that writes between that check and the write still wins.
+- Internal context keys are hidden unless `show_internal_keys` is on in Settings. Secret-looking values are hidden either way.
+- `/api/docs` and `/redoc` render blank because the Content-Security-Policy blocks their CDN scripts. Use `/openapi.json`.
+- The page loads its fonts from fonts.gstatic.com; offline it uses system fonts.

@@ -1,65 +1,94 @@
 # fsm_llm.synthesis
 
-Runtime FSM synthesis, shipped inside the `llm-fsm` package as the subpackage `fsm_llm.synthesis` (folder `src/fsm_llm/synthesis`). A model compiles a goal into a finite state machine (FSM, a conversation described as states and transitions), a stack of checks decides whether the result may run, a file-backed library stores it, and the engine runs it as an evaluated graph inside a host conversation. The compile is itself a document; `SynthesisRegistry` serves it to the host.
+A subpackage of the `llm-fsm` package (folder `src/fsm_llm/synthesis`). It lets a model write a conversation procedure at run time: the model turns a goal into a finite state machine (FSM, a conversation described as states and the transitions between them), checks decide whether the result may run, and a library on disk keeps it for next time.
 
 ## What it is for
 
-Some conversations cannot be written ahead of time: "collect what this particular visa form needs" depends on a goal that only shows up at run time. This package lets a host conversation ask for a procedure by goal. A strong model writes the FSM as JSON. The package does not trust that JSON. It runs it through gates (static checks, a dead-edge check and a bounded simulation), optionally asks a human to approve it, and stores it by content hash so the same goal is not compiled twice. Then the host's `API`, on the host's own (usually cheaper) model, pushes the procedure as a child conversation, runs it without user messages or with them, pops it and hands back only the declared return keys.
+Some conversations cannot be written ahead of time, because what has to be collected depends on a goal that only appears at run time. This package lets a host conversation ask for a procedure by goal. A strong model writes the FSM as JSON. That JSON is not trusted: it goes through static checks, an optional simulation and an optional human approval before anything runs. A procedure that passes is stored by content hash, so a later request it fits can reuse it instead of compiling again. The host then runs it as a child conversation and gets back only the keys it asked for.
 
 ## How it works
 
-```mermaid
-flowchart TD
-    G[goal text, input names, return key names] --> L{library search: signature filter, then goal score}
-    L -- hit that passes re-verification --> R
-    L -- miss --> M[strong model writes FSM JSON, one request per round]
-    M --> V[G1 to G5 and G6a on the raw JSON, then G6b if a simulator is given]
-    V -- failures as text, at most 3 repair rounds --> M
-    V -- pass --> A[G7 approval if required, store as verified]
-    A --> R[call with eval: push child, run, pop, merge return keys on status ok]
-    R --> O[synthesis_result: status, procedure_id, version, reason]
+```text
+          goal text + input names + return key names
+                              │
+                              ▼
+                 ┌─────────────────────────┐
+                 │ search the library      │  stored match that
+                 │ keys first, then goal   │  still passes ────────┐
+                 └─────────────────────────┘                       │
+                              │ no match                           │
+                              ▼                                    │
+                 ┌─────────────────────────┐                       │
+            ┌──▶ │ strong model writes     │                       │
+            │    │ the FSM as JSON         │                       │
+            │    └─────────────────────────┘                       │
+            │                 │                                    │
+            │                 ▼                                    │
+            │    ┌─────────────────────────┐                       │
+   failures │    │ G1 to G5 and G6a        │                       │
+   go back, │    │ no model call           │                       │
+   max 3    │    └─────────────────────────┘                       │
+   retries  │                 │                                    │
+            │                 ▼                                    │
+            │    ┌─────────────────────────┐                       │
+            └─── │ G6b simulation          │                       │
+                 │ only with a simulator   │                       │
+                 └─────────────────────────┘                       │
+                              │ pass                               │
+                              ▼                                    │
+                 ┌─────────────────────────┐                       │
+                 │ G7 approval if needed,  │                       │
+                 │ then store as verified  │                       │
+                 └─────────────────────────┘                       │
+                              │                                    │
+                              ▼                                    │
+                 ┌─────────────────────────┐                       │
+                 │ run it as a child,      │ ◀─────────────────────┘
+                 │ merge the return keys   │
+                 └─────────────────────────┘
+                              │
+                              ▼
+            {status, procedure_id, version, reason}
 ```
 
-The gates, in the order they run on a compile:
+The checks are called gates:
 
-- G1: the JSON loads as a core `FSMDefinition`, the same load `API` does.
-- G2: the core `FSMValidator` reports no error (its warnings never fail a compile).
-- G3: data flow (`fsm_llm.core.verify.flow`). A key an edge reads must be extracted earlier on every path or be an input; each return key must be guaranteed at the end.
-- G4: liveness (`fsm_llm.core.verify.flow`). No trap, no loop without a firing exit, no edge hidden by an unconditional edge of lower priority number, no permanent tie, no path longer than `max_turns`.
-- G5: the policy (`policy.check_policy`). Limits on states, edges, fields and text, reserved names, no persona, no secret-looking or internal key names, no model settings on a classification entry, no regex in a validation rule, completion tools only from an allow-list, no `synthesize` state inside a procedure.
-- G6a: dead edges (`dryrun.py`). It tries a small pool of values per key through the real `TransitionEvaluator` and reports an edge no assignment can fire. No model call.
-- G6b: simulation (`simulation.py`, `run_g6b` over a `fsm_llm.simulation.Simulator`). The simulator plays scripted users against the procedure on the interface it was given: a happy path built from the definition, plus scenarios of several kinds written by one model call (missing info, correction, off topic, adversarial). It passes when the happy-path rate and the overall pass rate both reach `policy.min_pass_rate` (default 0.5) and the happy path moves past the first state. For an edge outside the dead-edge fragment (arithmetic, one key against another) the happy path looks for a value with a bounded search through the real evaluator, so a valid compile gated on `a + b > 10` is no longer rejected for a happy path that could not fire it.
-- G7: approval. Required when `policy.require_approval` is set or an `llm` state lists tools. A reviewer callable must return exactly `True`.
+- G1: the JSON loads as an FSM definition.
+- G2: the FSM validator reports no error.
+- G3: data flow. A key that a transition reads is collected earlier or is an input, and every return key is collected by the end.
+- G4: liveness. No trap, no loop without an exit, no path longer than the turn limit.
+- G5: policy. Size limits, no persona, no model settings, no regex, no secret-looking or reserved key names, no calls to other executables, tools only from an allow-list.
+- G6a: dead edges. A small set of values is tried through the real transition evaluator to find transitions that can never fire.
+- G6b: simulation. Scripted users talk to the procedure: one happy path built from the definition and a few scenarios written by a model (missing info, correction, off topic, adversarial).
+- G7: approval. Needed when the policy asks for it or the procedure lists tools. A reviewer function must return exactly `True`.
 
-When all pass, the procedure is stored as it is. There is no abort path: the engine bounds the child (40 turns, the `max_steps` of the emitted call). A procedure an older version stored with the removed `abort` state fails G5 on its priority 0 edge, so it is skipped with a warning and the goal is compiled again (plan b437dce8 D-005).
+The compile is itself an FSM, written in `documents/compile.json`. It runs on the normal engine with a set of private tools.
 
-The library is a directory keyed by the sha256 of the canonical definition. Each record has a lifecycle: `draft`, `verified`, `trusted`, `deprecated`. A compile is stored `verified`. A human moves it to `trusted` (`FSMLibrary.approve`), or a run count does when `trust_after_successes` is set. Nothing leaves `deprecated`: a compile that reproduces a deprecated digest is refused with `lifecycle_too_low`, one that reproduces a `draft` returns it `verified`.
-
-Reuse: the search first filters on the signature (every required input available, return keys covered, tools allowed, lifecycle high enough), then scores the survivors against the stored goal. With no embedder the score is 1.0 only for the same goal after lowercasing and whitespace normalising (punctuation counts), and at most 0.5 otherwise, so only an exact match is reused. With an embedder (a function from texts to vectors) the score is a cosine, reused at or above `policy.reuse_min_score` (default 0.8). A hit is re-verified (G1 to G6a on the stored form) before it runs.
-
-A compile after a miss may carry one near miss in its request: the stored procedure that only its key names refuse, scored as a reuse would be, as a fenced block of untrusted data (`FSMLibrary.near_misses`). It is never reused or remapped; the new compile passes every gate.
+A stored procedure has a lifecycle: `draft`, `verified`, `trusted`, `deprecated`. A compile is stored as `verified`. A person can move it to `trusted` with `FSMLibrary.approve`, or a success count can, if `trust_after_successes` is set. Nothing leaves `deprecated`.
 
 ## Files
 
-- `host.py` - `SynthesisRegistry` (the public entry point: the `targets=` and `tools=` of a host `API`, `obtain`, `drive`) and `Obtained`.
-- `documents/compile.json` - the compile as an FSM document: reuse, ask, judge, repair, simulate, approve, store.
-- `compile_primitives.py` - the private tools of that document.
-- `reply.py` - the reply judge: `_judge`, `normalise_extraction`, `_repair_brackets`.
-- `policy.py` - `SynthesisPolicy` (every limit), `check_policy` (G5), `needs_approval`.
-- `gates.py` - `run_gates`, `verify_stored`, `GateReport`, `GateFinding`; composes G1 to G5 and G6a.
-- `dryrun.py` - `analyze_dryrun` (G6a).
-- `simulation.py` - `run_g6b`, `SimulationReport`, `happy_path` (G6b; the generic `Simulator` is `fsm_llm.simulation`).
-- `prompts.py` - the compile prompts, the goal fence, a worked example FSM.
-- `library.py` - `FSMLibrary`, `LibraryRecord`, `LibraryMatch`, `digest_of`.
-- `procedures.py` - `admission` (the one refusal a procedure meets before it is stored or served) and `procedure_source` (the `ExecutableRegistry` source that offers the runnable stored procedures).
-- `primitives.py`, `primitive_support.py` - `create_graph_tools`: the six tools `graph_check`, `graph_patch`, `graph_simulate`, `library_search`, `library_get` and `library_put` that a `call` state applies in place (shells over the gates, `apply_json_patch`, `run_g6b` and `FSMLibrary`; plan b437dce8 step 22). A put is a `draft` unless the host passes `approve_put=True` or `verified_put=True`, and stored procedure text comes back under `PROCEDURE_UNTRUSTED_LABEL`.
-- `constants.py` - reserved names, status and reason codes, lifecycle names, caps.
-- `exceptions.py` - the `SynthesisError` family.
-- `__init__.py`, `__version__.py` - public exports and the version (the same as `fsm_llm`).
+- `host.py` - `SynthesisRegistry`, the main entry point, and `Obtained`, what `obtain` returns.
+- `documents/compile.json` - the compile as an FSM: reuse, write, judge, repair, simulate, approve, store.
+- `compile_primitives.py` - the private tools that document calls.
+- `prompts.py` - the prompt for the strong model, the fence around the goal, and a worked example FSM.
+- `reply.py` - reads one model reply, fixes a wrong closing bracket, and runs the gates on it.
+- `policy.py` - `SynthesisPolicy` (every limit) and `check_policy` (G5).
+- `gates.py` - `run_gates` and `verify_stored`: G1 to G5 and G6a in one report.
+- `dryrun.py` - G6a, the dead-edge check.
+- `simulation.py` - G6b, the simulation, including how the happy path is built.
+- `library.py` - `FSMLibrary`, the on-disk store with lifecycle and run counts.
+- `procedures.py` - the one check a procedure must pass to be stored or served, and `procedure_source` for an executable registry.
+- `primitives.py` - `create_graph_tools`: six tools a host FSM can call (`graph_check`, `graph_patch`, `graph_simulate`, `library_search`, `library_get`, `library_put`).
+- `primitive_support.py` - argument checks and result helpers for those tools.
+- `results.py` - `synthesis_run_result`, which reads a synthesis result dict as a `RunResult`.
+- `constants.py` - lifecycle names, size caps, untrusted-text labels.
+- `exceptions.py` - `SynthesisError`, `SynthesisRefusedError`, `LibraryError`.
+- `__init__.py`, `__version__.py` - public exports, and the version (the same as `fsm_llm`).
 
 ## How to use it
 
-The package ships with `llm-fsm`; the `synthesis` extra adds no dependency. Import it by name, because `import fsm_llm` loads no synthesis module. Compile and reuse, offline, with a scripted strong model (a real one is `SynthesisRegistry(model="...")`):
+Import it by name; `import fsm_llm` does not load it. This runs offline, with a scripted stand-in for the strong model (a real one is `SynthesisRegistry(model="...")`):
 
 ```python
 import json, tempfile
@@ -88,7 +117,7 @@ with tempfile.TemporaryDirectory() as root:
     print(strong.calls)                                         # 1: the second was a reuse
 ```
 
-A host FSM names a procedure with the `synthesize` state field. The loader expands the state into `call` states, and its edges read `synthesis_result.status` (`ok`, `failed`, `aborted`):
+Inside a host conversation, a state asks for a procedure with the `synthesize` field. Its transitions read `synthesis_result.status`, which is `ok`, `failed` or `aborted`:
 
 ```json
 {
@@ -117,34 +146,32 @@ A host FSM names a procedure with the `synthesize` state field. The loader expan
 }
 ```
 
-A `SynthesisRegistry` gives the `API` what the expanded states name; the core loops drive it:
+Give the host's `API` what those states need with `registry.api_options()`:
 
 ```python
 from fsm_llm import API
 
 api = API.from_definition(
-    host_definition,                                    # the JSON above as a dict
-    llm_interface=cheap_llm,
+    host_definition,          # the JSON above as a dict
+    llm_interface=cheap_llm,  # the host's own LLMInterface
     **registry.api_options(),
 )
 conv_id, _ = api.start_conversation({"venue": "Luna"})
-api.run_until_terminal(conv_id, max_steps=120)          # message-free
-# or, with a user in the loop, after each message:
+api.run_until_terminal(conv_id, max_steps=120)
+# With a user in the loop, call this after each message instead:
 #   api.converse("four people, Friday", conv_id); registry.drive(api, conv_id)
 ```
 
-
 ## Things to know
 
-- `verified` means the gates passed. G6a is a coarse check, and G6b is a model-driven simulation judged by a scripted happy path and a few generated scenarios, so a passing procedure is not proven correct, and a simulation run on the same model that wrote the procedure is a weak signal.
-- The goal is untrusted caller text. It reaches the strong model only inside a fenced block (`GOAL BEGIN` and `GOAL END` lines), cut to 2000 characters, control characters stripped, and the characters `[ ] < >` replaced so it cannot spell a marker. Generated text shown to a human or an agent carries a fixed untrusted label as its first line. Key names must be plain identifiers.
-- A compile may not set a persona (the run speaks with the host's persona), may not use the reserved name `synthesis_result` and may not write a regex. The model is told these rules, and G5 enforces them.
-- Approval fails closed. A reviewer that raises, returns something other than `True`, or is missing when approval is required refuses the procedure. A compile that lists `llm` tools needs approval, and a procedure with an `llm` state is refused all the same (`completion_unsupported`).
-- The child runs with its own context: only the declared inputs go in, and only the return keys come back, and only when every one is present and the child was not aborted. A child that spends its 40 turns in total (counted by the engine over the life of its frame, whoever drives them, a hand-run `API.advance` included) ends as `aborted` with reason `budget_spent` and nothing merges.
-- One turn per conversation at a time, like `API.converse`: the compile and the run are turns of the conversation, so every async twin of the `API` drives them. `SynthesisRegistry.aobtain` is the async body of `obtain`.
-- A synthesize state entered again obtains again (a reuse, when the library holds the procedure).
-- Failures are reported as fixed reason codes in the result (`inputs_missing`, `return_keys_missing`, `library_error`, `compile_failed`, `push_failed`, `unknown_target`, `approval_required`, `approval_denied`, `completion_unsupported`, `lifecycle_too_low`, `not_simulated`, `run_lost`, `budget_spent`), never exception text. A run that ended `aborted` counts no run in the library.
-- Library layout under its root: `definitions/<sha256>.json`, `records/<sha256>.json`. Every write goes to a temp file, is synced, then replaced into place. A corrupt file raises `LibraryError` and is never overwritten. A symlink is refused. Two processes on one directory are last writer wins on the run counters.
-- A provider outage during a compile raises to the host, with no retry (`obtain` raises `SynthesisError` chained from `LLMResponseError`).
-- Layering: this package imports core, the layer packages `fsm_llm.tools`, `fsm_llm.policy`, `fsm_llm.okf`, `fsm_llm.llm`, `fsm_llm.engine` and `fsm_llm.runtime`, and the kernel; it imports no `fsm_llm.agents` module (`EmbedTextsFn` and `cosine_similarity` are `fsm_llm.llm` names; `import fsm_llm.synthesis` loads no agents module) and imports no `fsm_llm.eval` module (the simulator and the statistics are `fsm_llm.simulation`); none of `agents`, `eval` or the layers import it. It makes no provider call of its own: every request goes through an `LLMInterface`.
-- Bench: the pre-registered comparison (compiled FSM against an in-context ReAct agent, with a hand-written FSM as a harness check) ran blocks `s0`, `s1` and `s2`; all three verdicts are INCONCLUSIVE. Its script and rows were deleted and live in git history (plan baa37f40 D-012); the results and their limits are in `docs/synthesis.md`. Every role and every arm used the same model, so there is no strong and cheap split.
+- `verified` means the gates passed. It is not a proof that the procedure is correct. A comparison bench of this package was inconclusive, so do not assume a compiled procedure beats a hand-written FSM or an agent.
+- Without an embedder, only the exact same goal (ignoring case and spacing) is reused. With one, a stored goal is reused at a cosine similarity of `policy.reuse_min_score` (default 0.8) or more.
+- Key names do not have to be identical for a reuse. A stored procedure is a candidate when every input it requires is available in the request and its return keys cover all the requested ones, so a request with extra inputs or fewer return keys can reuse it. It must also pass the admission check under its stored keys and under the requested keys.
+- A stored procedure that fails that key-name test (for example, a renamed return key) is not reused. It may be shown to the strong model as an example for the new compile.
+- Approval fails closed. If approval is needed and there is no `reviewer`, or the reviewer raises or returns anything but `True`, the procedure is refused.
+- A procedure may not contain `llm` or `call` states. One that does is refused.
+- The child gets only the declared inputs and returns only the declared return keys. It is limited to 40 steps.
+- The goal is treated as untrusted text: cut to 2000 characters, control characters stripped, and fenced before the model sees it.
+- A provider outage in the strong model's call that writes the FSM is raised to the caller, with no retry (`obtain` raises `SynthesisError`). An outage in the simulation step is not raised: if the scenario writer fails, only the happy path is played, and if every trial fails to run, the compile ends failed with reason `not_simulated`.
+- The library directory holds `definitions/<sha256>.json` and `records/<sha256>.json`. A corrupt file raises `LibraryError` and is never overwritten. Two processes sharing one directory can lose run counts.
+- A simulator's judge model must be different from the model that compiles, unless the simulator was built with `allow_same_model=True`.

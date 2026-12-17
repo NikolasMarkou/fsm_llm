@@ -1,109 +1,129 @@
 # fsm_llm.reasoning
 
-`src/fsm_llm/reasoning` is the reasoning subpackage of FSM-LLM. It takes a problem in plain text, picks a reasoning style for it (arithmetic, deduction, analogy, and so on), walks an LLM through that style step by step, checks the answer, and returns the answer together with a trace of the steps.
+Structured problem solving with a language model. This is the subpackage at `src/fsm_llm/reasoning/` of the `llm-fsm` Python package: you give it a problem as text, it picks one of nine ways of reasoning, works through it step by step and returns an answer.
 
 ## What it is for
 
-A hard question asked of an LLM in one shot often gets a shallow or wrong answer. This package splits the work into fixed steps. FSM-LLM (the core `fsm_llm` package) runs a conversation as a finite state machine (FSM): a set of named states with rules for moving between them, where each turn the LLM extracts data and then writes a reply. Here, a top-level "orchestrator" FSM analyses the problem, picks a strategy, runs a smaller strategy FSM for it, writes a solution, and validates it. If the answer looks weak, it goes back and runs the strategy again, up to 3 retries. You get back the final answer and a trace you can inspect.
+A single prompt to a model often skips steps or answers without checking itself. This subpackage splits the work into a finite state machine (FSM): a set of named steps with rules for moving between them. The framework it sits on (`fsm_llm`) runs the steps and calls the model in each one. Decisions that should not be left to the model, such as which strategy runs, whether an answer passes validation and the result of a sum, are made by Python code. You can use it from Python, from the command line, or by name as the executable `reasoning.solve`.
 
 ## How it works
 
-```mermaid
-flowchart TD
-    P[Problem text] --> A[problem_analysis]
-    A -. problem_type extracted: classifier FSM runs .-> C[classified_problem_type]
-    A --> S[strategy_selection]
-    S --> C[classify: classifier FSM]
-    C --> E[execute_reasoning]
-    E -. call state: push the chosen strategy FSM, it runs, pop its results back .-> X[strategy FSM]
-    E --> Y[synthesize_solution]
-    Y --> W[validate]
-    W --> V[validate_refine]
-    V -- valid, or retries used up --> F[final_answer]
-    V -- invalid and retries left --> E
+```text
+                problem (str) + optional context (dict)
+                                  │
+                                  ▼
+                     ┌─────────────────────────┐
+                     │ analyse the problem     │
+                     │ type and components     │
+                     └─────────────────────────┘
+                                  │
+                                  ▼
+                     ┌─────────────────────────┐
+                     │ classify                │
+                     │ model recommends a type │
+                     └─────────────────────────┘
+                                  │
+                                  ▼
+                     ┌─────────────────────────┐
+                     │ select                  │
+                     │ Python picks the        │
+                     │ strategy to run         │
+                     └─────────────────────────┘
+                                  │
+                                  ▼
+                     ┌─────────────────────────┐
+                     │ run that strategy       │◄─────┐
+                     │ as a child FSM          │      │
+                     └─────────────────────────┘      │
+                                  │                   │
+                                  ▼                   │
+                     ┌─────────────────────────┐      │  rejected:
+                     │ synthesise and validate │──────┘  run again
+                     │ Python gives a verdict  │         (max 2 re-runs)
+                     └─────────────────────────┘
+                                  │  valid, or third attempt rejected
+                                  ▼
+                     RunResult (status, answer)
 ```
 
-- A solve is one run of the orchestrator FSM, which is a graph with no handlers: its states set the trace and the counters, call the classifier and a strategy, and apply two private Python primitives that choose the strategy and judge the answer. `solve` starts it with the problem in its context and runs it with message-free steps (core `arun_until_terminal`, no user message) until `final_answer`, for at most 180 steps in total (50 for the orchestrator, 10 for the classifier and 30 per strategy run, one run per attempt).
-- `classify` runs a second FSM, the classifier, which looks at domain, structure and needs and recommends one of the strategies. The choice is one structured model call with the strategies of the registry as closed intents (the nine built-ins, plus every eligible strategy of the registry you pass, at most 15; core classification, one `complete` request): a pick below confidence 0.6, an unknown intent, a cut reply or a failed call ends on `analytical`, with a WARNING when no value was produced. The injected `llm_interface` therefore must implement `complete`. It gets at most 10 steps.
-- `execute_reasoning` is a `call` state (a core state kind that runs another FSM by id). Its target is the classifier's recommendation (or `preferred_reasoning_type`, when it names a strategy), written from the choosing primitive's record as `reasoning.<strategy>`, among the nine strategies with `reasoning.analytical` as the fallback. The strategy FSM runs on top of the orchestrator for at most 30 steps, then the keys it declares are copied back (a strategy that spends its 30 steps ends `aborted/budget_spent`, its partial results are dropped and the solve goes on). Each entry clears `proposed_solution`, `key_insights` and `validation_result`, so a retry validates a new answer.
-- `validate` judges the `proposed_solution`: there is an answer, there are key insights (not needed for arithmetic), the answer is longer than 20 characters (not needed for arithmetic), and it shares at least one non-trivial word with the question (not checked for arithmetic).
+The whole flow is one FSM file, `strategies/orchestrator.json`. `solving.py` loads it, fits it to the strategies that are available, runs it on the core engine and reads the answer out. A strategy gets at most 3 attempts: the first run and 2 re-runs. If the classify, select or validate step ends `failed` or `aborted`, the solve stops with no answer and returns that step's own status and reason (for example `aborted/budget_spent`). A strategy run that fails still goes on to synthesis and validation.
 
-The strategies and the result key each one fills:
+## The nine strategies
 
-| Strategy | Main result key |
+| Name | What it does |
 | --- | --- |
-| `simple_calculator` | `calculation_result` (computed in Python, not by the model) |
-| `analytical` | `integrated_analysis`, `key_insights` |
-| `deductive` | `conclusion` |
-| `inductive` | `hypothesis` |
-| `abductive` (best explanation) | `best_hypothesis` |
-| `analogical` | `adapted_solution_or_understanding` |
-| `creative` | `best_creative_solution` |
-| `critical` | `critical_assessment` |
-| `hybrid` | `final_hybrid_solution` |
-
-In `simple_calculator` the model only writes the problem as a single arithmetic expression (`15% of 240` becomes `0.15 * 240`); the `call` state `perform_calculation` applies a private Python primitive to it, so no model call computes and the answer is exact (a big integer such as `2 ** 100` keeps every digit). The evaluator takes numbers, `+ - * / // % **` and parentheses only, refuses anything else, and never runs `eval`; its text, node, exponent and integer-size bounds are listed in `AGENTS.md`. A refused expression (for example division by zero) is reported as `calculation_error_details` and retried at most 3 times like any attempt without a solution (whatever the model writes beside it is not a solution), and then the solve returns the fixed message `The calculation could not be completed: <reason>`, never the model's own arithmetic. The model only translates the problem, and a small model can mis-translate: on a direct probe a 2B model mis-parenthesised 6 of 20 expressions, a 9B model none.
+| `simple_calculator` | The model writes one arithmetic expression, Python computes it. |
+| `analytical` | Split into parts, analyse them, integrate. Also the fallback. |
+| `deductive` | From premises to a conclusion. |
+| `inductive` | From observations to a general hypothesis. |
+| `abductive` | From observations to the best explanation. |
+| `analogical` | Map a known case onto the problem. |
+| `creative` | Generate and combine ideas, rate their novelty. |
+| `critical` | Examine claims, evidence and logic, then judge. |
+| `hybrid` | Analytical, logical and creative passes, with a critical check that can loop back twice. |
 
 ## Files
 
-- `calculator.py` - the bounded arithmetic evaluator behind `simple_calculator` (standard library only).
-- `solving.py` - `solve` and `asolve`; fits the orchestrator and classifier to a strategy registry and picks the final answer.
-- `primitives.py` - the private Python tools the graphs apply: the calculator, the strategy choice and the answer validator.
-- `strategies/*.json` - the FSM definitions as package data, one `fsm-llm/executable` file per FSM (orchestrator, classifier, and the nine strategies); `strategy_files.py` reads them and holds the two explicit name orders.
-- `constants.py` - reasoning types, state names, context key names, limits, and message text.
-- `executables.py` - the nine strategies as `strategy` executables (`reasoning.<name>`) and the orchestrator as `reasoning.solve`, registered as the `reasoning` source of the `executable_sources` namespace when the package is imported. See `docs/executables.md`.
-- `utilities.py` - map loose words like "math" to a strategy, list strategies.
-- `exceptions.py` - error classes.
-- `__main__.py` - command-line tool.
-- `__init__.py`, `__version__.py` - public exports and version (taken from `fsm_llm.__version__`).
+- `solving.py` - `solve` and `asolve`, the one run of the orchestrator.
+- `selection.py` - the single rule for which strategies a solve may choose.
+- `primitives.py` - the three private tools the FSMs call: select a strategy, validate a solution, calculate.
+- `calculator.py` - a bounded arithmetic evaluator that never calls `eval`.
+- `executables.py` - the nine strategies and `reasoning.solve` as executables for an `ExecutableRegistry`.
+- `strategy_files.py` - reads the JSON files and holds their names and order.
+- `constants.py` - strategy names, context keys, tool names, retry and step limits.
+- `utilities.py` - maps a spelling such as a name or alias to a strategy name, lists the strategies.
+- `exceptions.py` - `ReasoningError`, `ReasoningExecutionError`, `ReasoningRegistryError`.
+- `__main__.py` - the command line, `python -m fsm_llm.reasoning`.
+- `__init__.py` - public exports; registers the executables as the `reasoning` source.
+- `__version__.py` - re-exports the version of `fsm_llm`.
+- `strategies/` - eleven JSON files, data only: the orchestrator, the classifier that recommends a type, and one file per strategy. The prompts and steps live here.
 
 ## How to use it
 
-The package ships with `llm-fsm` itself; the `reasoning` extra adds no dependencies. There is no console script, so run it as a module:
-
-```bash
-python -m fsm_llm.reasoning "What is 15% of 240?"
-python -m fsm_llm.reasoning "Why might sales drop in summer?" --type abductive --output detailed
-python -m fsm_llm.reasoning "Compare a city to a cell" --model ollama_chat/qwen3.5:4b --save results.json
-python -m fsm_llm.reasoning "Explain a rainbow" --env-file .env   # LLM_MODEL from a file
-python -m fsm_llm.reasoning --list-types
-python -m fsm_llm.reasoning "Plan a launch" --executables my_strategies --type my_strategy   # your own strategy documents
-```
+From Python (needs a model, from `model=` or the environment variable `LLM_MODEL`):
 
 ```python
 from fsm_llm.reasoning import solve
 
 result = solve(
-    "If all cats are mammals and Tom is a cat, what is Tom?",
+    "If all birds have wings and a robin is a bird, what follows?",
     model="ollama_chat/qwen3.5:4b",
 )
-print(result.status.value, result.answer)
-print(result.detail.get("summary"))
+if result.answer is not None:
+    print(result.answer)
+    print(result.detail["summary"])
+else:
+    print(result.status.value, result.detail["message"])
 ```
 
-`solve(problem, *, registry=None, context=None, model=None, llm_interface=None, initial_context=None, max_steps=None, max_seconds=None)` returns a core `RunResult`; `await asolve(...)` is the same call inside an event loop. `initial_context` is a dictionary of extra context, `max_steps` and `max_seconds` are ceilings on the one run (the default step ceiling is derived from the orchestrator file, 180 for the shipped one; a bad limit is a `ValueError` before any model call). When `status` is `ok`, `answer` holds the solution and `detail` has `reasoning_trace` (its `steps` are the names of the orchestrator states entered), `summary`, `final_context` and `all_responses`. When it is not, `answer` is `None`, `detail["message"]` says why and `detail["partial_context"]` holds what the solve had collected. There is no streaming form. The solve examples call a live model. Any litellm model name works. There is no built-in default: pass `model=` (or `--model`) or set `LLM_MODEL`; with neither, `solve` raises `ModelNotConfiguredError` and the CLI exits 1 with one line.
+Inside an event loop, use `await asolve(...)` with the same arguments.
 
-The command line also takes `--context '{"audience": "child"}'` (extra context as a JSON object), `--quiet` (print the solution only) and `--version`. `--quiet` and `--verbose` cannot be combined.
+List the strategies (no model needed):
 
-## Where to go next
+```python
+from fsm_llm.reasoning import get_available_reasoning_types
 
-- `examples/reasoning/math_tutor/`: a runnable example that uses `solve`.
-- `src/fsm_llm/agents/README.md`: `Agent("reasoning_react")`, a ReAct agent with a built-in `reason` tool that runs a solve.
-- `src/fsm_llm/README.md`: the core engine that runs the orchestrator and strategy FSMs.
+for name, description in get_available_reasoning_types().items():
+    print(name, "-", description)
+```
+
+From the command line, in the repository root:
+
+```bash
+.venv/bin/python -m fsm_llm.reasoning --list-types
+.venv/bin/python -m fsm_llm.reasoning "What is 15% of 240?" --model ollama_chat/qwen3.5:4b
+.venv/bin/python -m fsm_llm.reasoning "Why did sales drop in March?" \
+    --type abductive --output detailed --save result.json --model ollama_chat/qwen3.5:4b
+```
 
 ## Things to know
 
-- The strategies and the solve can be run by id: `registry.get("reasoning.deductive")` is the strategy FSM the solve pushes, run on its own with one input, `problem_statement`, and reporting both identities (it returns every non-None key of its `results` map; the orchestrator hands a pushed strategy its own four problem keys); `registry.get("reasoning.solve").run({"problem": "..."})` is `solve` with the answer in `outputs["final_solution"]` and no context in `detail`. See `docs/executables.md`.
-- A solve keeps nothing between calls, so several can run at once (each builds its own `API`; the interface you inject must tolerate that).
-- An interrupt (`KeyboardInterrupt`, `SystemExit`) during a solve ends its conversations and reaches you unchanged.
-- Every step is an LLM call, so one problem can take dozens of calls. Small models may loop until a limit stops them: a strategy FSM still running after 30 steps ends `aborted/budget_spent` and the solve goes on; a solve that spends its 180 steps ends `aborted/budget_spent`, and its `detail["partial_context"]` holds what it had collected (for example a validated `proposed_solution`). A solve that stands still (three steps in a row that change nothing, for example a model that never names the problem components) stops early with `aborted/needs_user_input` and the same partial context.
-- The model cannot mark its own answer as valid or change the retry counters: those keys are written only by the orchestrator's own states, from the records of its private primitives. An attempt that produces no answer counts as a failed attempt.
-- `solve(problem, llm_interface=my_interface)` sends every call to your interface (it must implement `complete`; `model` is then not used).
-- `solve(problem, context=RunContext(...))` takes the interface, event log, cancel token, tools and shared ledger of a run context (an explicit `llm_interface=` wins; its `callables` are never read). A set token ends a solve `aborted/cancelled` at its next step, a spent ledger ends it `aborted/budget_spent` with `detail["shared_budget"]`, and a model call in flight is not interrupted. See `docs/executables.md`.
-- `solve(problem, registry=my_registry)` chooses among every eligible strategy of an `ExecutableRegistry` instead of the nine built-ins: a `strategy` document with capability `strategy`, a name that is an ASCII identifier, no input outside the four problem keys and a lifecycle other than `deprecated`. It must hold a strategy named `analytical` (the fallback) and one more (`ReasoningRegistryError` otherwise); one that is not eligible is skipped with a warning naming why. `--type` and `preferred_reasoning_type` reach every eligible strategy, and its answer is read from its own `solution_key`. Add the built-ins to your registry yourself (`from fsm_llm.reasoning.executables import strategy_registry`).
-- `--type` (or `preferred_reasoning_type` in the starting context) overrides the automatic choice when it names a valid strategy; a value that names none is warned and ignored.
-- A strategy the registry cannot resolve fails the call (`failed/unknown_target`), the solve goes on without it and never runs another style in its place; the fallback `analytical` applies only to a choice outside the closed list of the registry's eligible strategies.
-- Unknown words passed to `map_reasoning_type` fall back to `analytical` with a warning.
-- `--executables DIR` adds the strategy documents (`*.json`) of a directory to the nine built-ins: `--type` accepts their names (any other name is a usage error, exit 2), `--list-types` lists them, and the classifier can pick them. A file that cannot be read, or that reuses a built-in id, is one warning line on stderr and is not used; a directory that does not exist is an error (exit 1). Ctrl-C ends the run with exit 130.
-- `--list-types` prints its table and solutions print on stdout; an error is one line `python -m fsm_llm.reasoning: error: ...` on stderr. `--verbose` turns on the library's log records.
-- In `--output json` and in `.json` save files, `reasoning_types_used` is a sorted list of type names.
+- There is no built-in default model. Pass `model=` or `--model`, set `LLM_MODEL`, give `--env-file PATH`, or inject your own `llm_interface`.
+- Some outcomes are returned, as a `RunResult` with a status that is not `ok` and no answer: a spent step or time budget, a cancel, a provider error, a run that stands still, and a failed or aborted `classify`, `select` or `validate` step. `detail["message"]` says why.
+- Any other error while the run is going raises `ReasoningExecutionError`, with the partial context in its `details`.
+- Problems with the call itself raise their own error before any model call: `ValueError` (a `problem` that is not a string, a bad or widened limit, an injected interface without `complete`), `TypeError` (a `registry` or `context` of the wrong type), `ReasoningRegistryError` (a registry without an eligible `analytical` or with fewer than two eligible strategies) and `ModelNotConfiguredError` (no model set).
+- `ok` means the run finished. It does not mean the answer is correct: after 3 failed validations the solve still ends and returns what it has.
+- The default step budget of a solve is 180 steps. `max_steps` and `max_seconds` can set limits.
+- The calculator accepts only numbers, `+ - * / // % **` and parentheses. `^` is refused. A model can still translate the question into the wrong expression.
+- You can add your own strategies as `*.json` documents, through `solve(registry=...)` or `--executables DIR`. The registry must still contain `analytical` and at least one other eligible strategy.
+- Tests are in `tests/test_fsm_llm_reasoning/` and do not call a real model: `.venv/bin/python -m pytest tests/test_fsm_llm_reasoning/`.

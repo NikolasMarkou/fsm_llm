@@ -1,47 +1,124 @@
 # fsm_llm.testing
 
 Path: `src/fsm_llm/testing`
-Purpose: A subpackage of `fsm_llm`: public test doubles, a scripted user and assertions for code built on the package. Plan d454fd62 (roadmap row 0.9). Today `__all__` holds the promoted doubles (`MockLLM2Interface`, `PromptGroundedLLM`, step 22), `ScriptedLLM`, `UnscriptedCallError`, `state_in_prompt`, `hash_embed` and the reply builders (step 23), `ScriptedUser`, `ConversationRun` and `advance_until_terminal` (step 24), and `assert_state`, `assert_context`, `assert_path`, `assert_result` and `PathRecorder` (step 25).
+Purpose: Public test doubles, a scripted user and assertions for code built on the `fsm_llm` package (JSON-defined FSMs driven by an LLM: Pass 1 extracts and transitions, Pass 2 writes the reply).
 
 ## Scope
 
-- In: fake `LLMInterface` implementations that need no network (the promoted `MockLLM2Interface` and `PromptGroundedLLM`, `ScriptedLLM` with its `UnscriptedCallError`), reply builders, `state_in_prompt`, a `hash_embed` embedder, `ScriptedUser` and `ConversationRun`, plain assertion functions (`assert_state`, `assert_context`, `assert_path`, `assert_result`) and an opt-in `PathRecorder` handler (all in `assertions.py`).
-- Out: anything that reaches a model, a network or a clock; `unittest.mock` helpers (they stay in `tests/conftest.py`); `block_network`, `ollama_available`.
+- In: offline `LLMInterface` implementations, `CompletionResponse` builders, a fake embedder, a scripted user with its run record, assertion functions and an opt-in path-recording handler.
+- Out: anything that reaches a model or a network; `unittest.mock` helpers and network-blocking fixtures (those live in `tests/conftest.py`); a role double (a real `fsm_llm.RoleCatalog` whose connections are `ScriptedLLM` objects serves as one).
+- Imported by name (`from fsm_llm.testing import ...`). `import fsm_llm` never loads it and no library module imports it. The `testing` extra in `pyproject.toml` is `[]`.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    testing[fsm_llm.testing] --> engine[fsm_llm.engine.api.conversation: API]
-    testing --> handlers[fsm_llm.handlers]
-    testing --> llm[fsm_llm.llm and llm.usage]
-    testing --> core[fsm_llm.core.codes and core.definitions]
-    testing --> kernel[fsm_llm.constants]
+    init[__init__.py] --> doubles[doubles.py]
+    init --> builders[builders.py]
+    init --> user[user.py]
+    init --> assertions[assertions.py]
+    doubles --> builders
+    assertions --> user
+    doubles --> llm[fsm_llm.llm, llm.call_types, llm.usage, constants]
+    builders --> core[fsm_llm.core.codes, core.definitions]
+    doubles --> core
+    user --> api[fsm_llm.engine.api.conversation.API]
+    user --> core
+    assertions --> api
+    assertions --> handlers[fsm_llm.handlers]
+    assertions --> core
 ```
 
 ## Key files
 
 | File | Role | Notes |
 | --- | --- | --- |
-| `__init__.py` | Module docstring, one static `__all__` | Names are added to `__all__` and to `tests/fixtures/api_snapshot.txt` in the same commit |
-| `doubles.py` | `MockLLM2Interface` (fixed answers) and `PromptGroundedLLM` (a fact only when the prompt shows its evidence), moved verbatim from `tests/conftest.py`; the private `_CURRENT_STATE_TAG` regex (the one tag regex, read through `state_in_prompt`); `ScriptedLLM` (reply queue, `extraction_data`, `responses` per state, `stream_chunks`, `unexpected`, `assert_exhausted()`, metered through core's `_Metered`), `UnscriptedCallError`, `hash_embed` | Plain classes with mutable attributes, subclassed by the repo's own tests; the dead `transition_target` argument was dropped; Interface-contract docstrings |
-| `user.py` | `ScriptedUser` (messages, then rules read against the last reply, then a fallback, bounded by `max_turns`), `ConversationRun` (frozen record: `api`, `conversation_id`, `greeting`, `messages`, `replies`, `states`, `ended`) and `advance_until_terminal` for message-free FSMs | `states` is the path, sampled like `fsm_llm.eval` does (after the start and after each reply; one turn makes at most one transition); exceptions propagate; same loop idea as `eval/cases.py`, which stays untouched (bench-pinned) |
-| `assertions.py` | `assert_state(source, /, state_id)`, `assert_context(source, /, **expected)`, `assert_path(source, expected, /, *, exact=True)`, `assert_result(result, *, kind=None, status=None, reason=<unset>)`, `PathRecorder` | `source` is a `ConversationRun` or an `(api, conversation_id)` pair (state and data are read live from the API; a conversation closed with `end_conversation` is read from the API's snapshot at the close); explicit `raise AssertionError`, `__tracebackhide__` in every raising function, first divergence in the message; expected codes through `codes` `from_string`; `reason` default is the private `_UNSET` whose repr `<unset>` keeps `tests/fixtures/api_snapshot.txt` deterministic; `PathRecorder` records the initial state and each `POST_TRANSITION` target per `_conversation_id` and never executes, but registering it makes the pipeline deep-copy the context (D-022) |
-| `builders.py` | `final_reply`, `tool_call_reply`, `malformed_reply`: the `CompletionResponse` shapes | `kind` values from `fsm_llm.core.codes.CompletionKind`; Interface-contract docstrings |
-| `__version__.py` | Re-export of `fsm_llm.__version__` | Same shape as every subpackage |
+| `__init__.py` | Docstring and one static `__all__` | A new public name goes into `__all__` and into `tests/fixtures/api_snapshot.txt` |
+| `doubles.py` | `MockLLM2Interface`, `PromptGroundedLLM`, `ScriptedLLM`, `UnscriptedCallError`, `state_in_prompt`, `hash_embed` | Private `_AsyncMirror` base gives all three doubles their `a*` twins; `_CURRENT_STATE_TAG` is the one tag regex |
+| `builders.py` | `final_reply`, `tool_call_reply`, `malformed_reply` | `kind` values come from `core.codes.CompletionKind` |
+| `user.py` | `ScriptedUser`, `ConversationRun`, `advance_until_terminal` | Sync API only; the path is sampled with `api.get_current_state` |
+| `assertions.py` | `assert_state`, `assert_context`, `assert_path`, `assert_result`, `PathRecorder` | No `assert` statements, no `pytest` import |
+| `__version__.py` | Re-export of `fsm_llm.__version__` | |
+
+## Public interface
+
+Doubles (`doubles.py`):
+
+- `MockLLM2Interface(extraction_data: dict | None = None, response_text: str = "Hello! How can I help you?", cut_reply: bool = False, cut_fields=())`. Implements `generate_response` and `extract_field` only; records both in `call_history` as `(method_name, request)`. No `extract_bulk_data`, no `complete` (base raises `NotImplementedError`), no `usage()`, no `model`.
+- `PromptGroundedLLM(facts: dict[str, tuple[object, str]] | None = None, responses: dict[str, str] | None = None, default_response: str = "ok")`. `model = "prompt-grounded-fake"`. `extract_field` searches `system_prompt`, `user_message` and the JSON-dumped `context` for the evidence; `extract_bulk_data` searches `system_prompt` and `user_message` and returns only facts whose name appears quoted in `system_prompt`; `generate_response` answers by the prompt's state tag. `complete` raises `LLMResponseError` and is not recorded. Records in `requests`; `calls(kind)` filters by method name.
+- `ScriptedLLM(replies: Iterable[str | CompletionResponse | BaseException] = (), *, extraction_data: dict | None = None, responses: dict[str, str] | None = None, default_response: str | None = None, stream_chunks: Iterable[str] = (), model: str | None = None)`.
+  - `complete` pops `replies` in order: a `str` becomes `final_reply`, an exception instance is raised.
+  - `extraction_data=None`: any field or bulk extraction is unscripted. A dict (also `{}`) answers both; a missing field name comes back `value=None, is_valid=False`; bulk returns a copy of the whole dict.
+  - `generate_response`: `responses[state]`, else `default_response`, else unscripted.
+  - `generate_response_stream`: yields `stream_chunks` if set, else the scripted reply as one chunk.
+  - State: `replies`, `requests` (`CompletionRequest`s only), `call_history`, `unexpected`; methods `calls(method_name)`, `assert_exhausted()`, `usage()`, `reset_usage()`.
+  - Raises `TypeError` for a bare string as `replies` or a reply of another type (including an exception class).
+- `UnscriptedCallError(AssertionError)`.
+- `state_in_prompt(prompt: str) -> str | None`: id inside the first `<current_state>` tag. Never raises.
+- `hash_embed(dim: int = 8) -> Callable[[str], list[float]]`: unit-length hashed bag of lowercase words. `ValueError` for a `dim` that is not a positive int.
+
+Builders (`builders.py`):
+
+- `final_reply(text: str | None, finish_reason: str | None = None) -> CompletionResponse`
+- `tool_call_reply(*calls: tuple[str, dict], text=None, finish_reason=None) -> CompletionResponse`: call ids `call_1`, `call_2`, ...; `ValueError` with no calls.
+- `malformed_reply(text: str | None = None) -> CompletionResponse`
+
+User (`user.py`):
+
+- `ScriptedUser(messages: Sequence[str] = (), *, rules=(), fallback: str | None = None, max_turns: int = 25)`. A rule is `(matcher, utterance)`; matcher is a regex string, compiled pattern or `Callable[[str], bool]` tried on the last reply; a string utterance repeats, a sequence is consumed once per run. Order per turn: `messages`, first firing rule, `fallback`, stop.
+- `ScriptedUser.run(api: API, *, initial_context: Mapping | None = None, close: bool = False) -> ConversationRun`. Each `converse` runs under `message_source(MessageSource.SIMULATOR)`.
+- `advance_until_terminal(api: API, *, max_steps: int, initial_context=None, max_seconds: float | None = None, close: bool = False) -> ConversationRun`: wraps `API.run_until_terminal`. A dwell stop returns with `ended=False`; `RunBudgetExceededError` propagates.
+
+Assertions (`assertions.py`); `source` is a `ConversationRun` or an `(api, conversation_id)` tuple:
+
+- `assert_state(source, /, state_id: str) -> None`
+- `assert_context(source, /, **expected) -> None`: subset check with `==`; `ValueError` with no keys.
+- `assert_path(source, expected: Sequence[str], /, *, exact: bool = True) -> None`: here `source` is a `ConversationRun`, a sequence of state ids or a sequence of `AdvanceResult` (not the tuple pair). `exact=False` is an ordered-subsequence check.
+- `assert_result(result, *, kind=None, status=None, reason=<unset>) -> None`: `result` is a mapping or a `CompletionResponse` (kind only). `reason=None` asserts no reason; omitted means unchecked. Expected values go through `from_string`, so a typo is a `ValueError`; naming nothing is a `ValueError`.
+- `PathRecorder(*, name: str = "PathRecorder", priority: int = 10_000)`: a `BaseHandler`. `path(conversation_id) -> tuple[str, ...]`, `frames` property, `clear()`.
+
+## Data shapes
+
+- `ConversationRun` (frozen dataclass): `api` (excluded from `repr` and `==`), `conversation_id: str`, `greeting: str`, `messages: tuple[str, ...]`, `replies: tuple[str, ...]`, `states: tuple[str, ...]`, `ended: bool`; property `final_state`.
+- `len(states) == len(replies) + 1`. `ScriptedUser` samples the state after the start and after each reply (a stay repeats the id). `advance_until_terminal` uses the initial state plus each step's `state_after`.
+- `ended` is read before `close` ends the conversation.
 
 ## Invariants and constraints
 
-- Imports the core layers and the kernel only: `fsm_llm.core.codes` and `fsm_llm.core.definitions`, `fsm_llm.constants`, `fsm_llm.llm` (`LLMInterface`, and the private `llm.usage` meter), `fsm_llm.handlers` (`BaseHandler`, `HandlerTiming`, for `PathRecorder`) and `fsm_llm.engine.api.conversation` (`API`, for `ScriptedUser` and the assertions), plus `fsm_llm.__version__`; never `pytest`, `litellm` or another subpackage (`tests/test_fsm_llm_testing/test_layering.py` reads the source with `ast` and pins exactly that: no `pytest`, no `litellm`, no other subpackage, no private name from outside the package beyond the named `llm.usage` debt). The layering test does not pin which core layers it reads, so a new import of another layer package is a visible diff here, not a red test.
-- No library module imports it and `fsm_llm/__init__.py` never loads it; it is imported by name.
-- Importing it has no side effect: no clock, no randomness, no socket.
-- There is no role double (plan 32019baf D-011): a real `RoleCatalog` whose connections are `ScriptedLLM` objects is the per-role double (each role its own script, call records and meter; the recipe is the "Testing roles" section of `docs/testing.md`, run by `test_guide.py`, and the row is in `test_doubles.py`). Add a helper only when a second consumer needs one; `testing` still imports no engine module beyond `engine.api.conversation`.
-- `ScriptedLLM` never answers an unscripted call with an invented reply: it records it in `unexpected`, counts an error and raises `UnscriptedCallError` (an `AssertionError`). The pipeline swallows a raised extraction error, so `assert_exhausted()` is what fails the test. It reuses core's private `_Metered`/`_meter_of` from `fsm_llm.llm.usage` (one meter, not a second copy); a rename there must update `doubles.py`. This is recorded debt (review gate 1 concern 12): plan step 73 split the old `llm.py` and retargeted the import to the defining module `fsm_llm.llm.usage` but left the seam private; `test_layering.py` pins that exactly these two private names are imported from that module and no third. The API snapshot prints `ScriptedLLM` with the private base until the MRO-aware snapshot (step 59) drops private mixin bases from the class line.
-- The three doubles answer the async twins (`acomplete`, `agenerate_response`, `agenerate_response_stream`, `aextract_field`, `aextract_bulk_data`) through the private `_AsyncMirror` base in `doubles.py`: the sync method, on the calling thread (no `to_thread`), so the same results, records, meter counts and errors; a subclass override of a sync method is honoured. The base `LLMInterface` defaults run the sync method on a worker thread.
-- Assertions raise `AssertionError` explicitly, never `assert` (stripped by `python -O`); a test scans `assertions.py` for `ast.Assert` and a `python -O` child proves it. The module does not import `pytest`; `pytest.register_assert_rewrite("fsm_llm.testing")` is optional and moot, since every message is built by hand.
-- Names stay out of `src/fsm_llm/constants.py`, `src/fsm_llm/eval/cases.py` and the files the old `utilities.py` was split into (`llm/text.py`, `llm/json_extraction.py`, `context/filtering.py`, `core/coerce.py`, `core/loaders.py`): they are bench-pinned (see the root `AGENTS.md`).
-- Every public name gets a docstring with an interface contract (parameters, return shape, failure mode) and a static `__all__` entry; `tests/fixtures/api_snapshot.txt` is regenerated in the same commit.
+- No `pytest`, no `litellm`, no import of another subpackage (`agents`, `eval`, ...). No library module imports `fsm_llm.testing`. Held by `tests/test_fsm_llm_testing/test_layering.py` and the `.importlinter` contract `testing-is-never-imported`.
+- The only private names imported from outside the package are `_Metered` and `_meter_of` from `fsm_llm.llm.usage` (in `doubles.py`); `test_layering.py` pins this. A rename there must update `doubles.py`; do not add a third.
+- Importing the package has no side effect: no clock, no randomness, no socket.
+- Assertions and `ScriptedLLM` raise `AssertionError` explicitly, never through an `assert` statement (`python -O` strips those). Tests scan for `ast.Assert` and run a `-O` child process.
+- `__tracebackhide__` is set by `assert_state`, `assert_context`, `assert_path`, `assert_result` and the private `_read_live` in `assertions.py`, and in `doubles.py` only by `ScriptedLLM.assert_exhausted`. `ScriptedLLM._unscripted` (raises `UnscriptedCallError`) and `ScriptedLLM.complete` (re-raises a scripted exception) do not set it.
+- `ScriptedLLM` never invents a reply for an unscripted call: it appends to `unexpected`, records an error on the meter, then raises.
+- The doubles' `a*` methods call the sync method inline on the calling thread (no `to_thread`), so records, meter counts, errors and subclass overrides of the sync method are identical in async code.
+- `state_in_prompt` is the one reader of the `<current_state>` tag written by `fsm_llm.context.layout.response`. Do not add a second regex.
+- `PathRecorder.should_execute` always returns `False`: it records `START_CONVERSATION` and `POST_TRANSITION` targets keyed by the context's `_conversation_id` and never changes a conversation. It records nothing for a stay, records no initial state for a restored conversation, and keeps a hop whose turn was later rolled back. Its table is under a `threading.Lock`.
+- The default of `assert_result(reason=)` is the private `_UNSET`, whose repr `<unset>` keeps the API snapshot deterministic. Do not replace it with `None` (`None` means "no reason") or a bare `object()`.
+- `ScriptedUser` holds no state between runs: rule cursors are per-run locals in `run`.
+- Every public name has a docstring with an interface contract (parameters, return shape, failure modes).
 
-## Testing
+## Dependencies
 
-`tests/test_fsm_llm_testing/`. The `testing` extra is `[]`.
+- `fsm_llm.core.definitions`: request/response models, `ModelToolCall`, `AdvanceResult`, `FSMError`, `LLMResponseError`.
+- `fsm_llm.core.codes`: `CompletionKind`, `Status`, `Reason`, `MessageSource`, `message_source`.
+- `fsm_llm.llm` (`LLMInterface`), `fsm_llm.llm.call_types` (`profile_of`), `fsm_llm.llm.usage` (the meter), `fsm_llm.constants` (`USAGE_KIND_STREAM`).
+- `fsm_llm.engine.api.conversation` (`API`), `fsm_llm.handlers` (`BaseHandler`, `HandlerTiming`).
+- No third-party packages beyond what core already needs.
+
+## Failure modes
+
+- The pipeline swallows an exception raised inside field or bulk extraction, so an `UnscriptedCallError` there does not reach the test. `ScriptedLLM.assert_exhausted()` is what fails it, and it also fails on unused replies.
+- `ScriptedUser.run` and `advance_until_terminal` propagate API, LLM and matcher exceptions; with `close=True` the conversation is still ended in a `finally`.
+- `assert_state` and `assert_context` turn a `ValueError` or `FSMError` from reading the conversation into an `AssertionError`. A closed conversation is read from the API's snapshot at the close; one the API never started or dropped from its ended cache (10,000 entries) cannot be read.
+- Registering any handler, `PathRecorder` included, makes the pipeline deep-copy the context at handler timings, so a context value that cannot be deep-copied raises on a turn that passed without a handler.
+- A classification entry of an FSM that names a `model` different from `ScriptedLLM.model` builds a real interface; leave `model=None` unless the test needs it.
+
+## Working here
+
+- Run `.venv/bin/python -m pytest tests/test_fsm_llm_testing/` from the repo root. Files: `test_assertions.py`, `test_builders.py`, `test_doubles.py`, `test_guide.py`, `test_layering.py`, `test_scripted_llm.py`, `test_user.py`.
+- After changing a public name or signature run `make api-snapshot` and review the diff of `tests/fixtures/api_snapshot.txt`; do not edit that file by hand.
+- Run `make lint-imports` after adding an import.
+- A new `LLMInterface` double inherits `_AsyncMirror` so its async twins stay in sync mode on the calling thread.
+- The repo's own tests subclass the doubles and override sync methods; keep public attribute names and the `super()` path stable.
+- `test_guide.py` runs the examples of `docs/testing.md`; keep that guide in step with behavior changes.

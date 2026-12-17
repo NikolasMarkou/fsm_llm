@@ -1,55 +1,83 @@
 # utils
 
-Small browser helpers for the FSM-LLM Monitor web dashboard, in `src/fsm_llm/monitor/static/utils`. They cover safe HTML building, time and number formatting, a tiny Markdown renderer, JSON syntax colouring, and an SVG graph drawer.
+Small browser helpers for the FSM-LLM Monitor web dashboard, in `src/fsm_llm/monitor/static/utils`. They cover safe HTML building, dialogs, time and number formatting, a small Markdown renderer, JSON colouring and copying, and an SVG graph drawer.
 
 ## What it is for
 
-The FSM-LLM Monitor (command `fsm-llm-monitor`) is a web dashboard for watching and driving FSM conversations and agents. Its frontend is plain JavaScript modules with no build step, served as-is by the monitor's FastAPI server under `/static/`. The pages build HTML as strings. These helpers keep that safe (values are escaped before they go into HTML) and consistent (the same time format, badges, toasts, and graph look on every page). None of them talk to the server.
+The FSM-LLM Monitor (command `fsm-llm-monitor`) is a web dashboard for watching and driving FSM (finite state machine) conversations and agents. Its frontend is plain JavaScript modules with no build step, served as they are under `/static/`. The pages build HTML as strings and assign it to `innerHTML`, so values from the server or from a model must be escaped first (turned into harmless text). These helpers do that, and they keep badges, toasts, JSON views and graphs looking the same on every page. None of them talk to the server.
 
 ## How it works
 
-- `dom.js` escapes text, looks up elements, shows errors, status lines, toasts, and badges, opens and closes dialogs with focus handling, and parses form values.
-- `format.js` turns timestamps and numbers into short readable strings.
-- `markdown.js` escapes the input first, then converts a small subset of Markdown into HTML with regular expressions. Because escaping comes first, raw HTML in the text is shown as text, not run.
-- `json_highlight.js` colours JSON text: one linear scan splits it into keys, strings, numbers, booleans, `null` and punctuation, and one `span` per token is built with `textContent`, never `innerHTML`, so a string holding `<script>` stays text and selecting or copying gives the plain JSON. Text that is not valid JSON, or longer than 200000 characters, is shown as it is.
-- `graph.js` places states or steps in layers using breadth-first search (BFS, visiting nodes level by level) from the initial node, then draws boxes and arrows into an `<svg>` element.
+```text
+   text, numbers, JSON or graph data from a page
+                        │
+      ┌─────────────────┼─────────────────┐
+      ▼                 ▼                 ▼
+┌────────────┐    ┌────────────┐    ┌────────────┐
+│ dom.js     │    │ markdown.js│    │ graph.js   │
+│ esc() and  │    │ uses esc() │    │ uses esc() │
+│ UI helpers │    │ from dom.js│    │ from dom.js│
+└────────────┘    └────────────┘    └────────────┘
+      │                 │                 │
+      └─────────────────┼─────────────────┘
+                        ▼
+              HTML or SVG in the page
+                        │
+                        ▼
+             ┌─────────────────────┐
+             │ json_highlight.js   │  colours JSON text already on
+             │ json_copy.js        │  the page, adds a Copy button
+             └─────────────────────┘
+```
 
-`markdown.js` and `graph.js` import `esc` from `dom.js`; `dom.js` imports the class name from `json_highlight.js`. `format.js` and `json_highlight.js` import nothing.
+- `dom.js` is the base: `esc()` escapes text for HTML, and the other helpers there build common markup or touch the page.
+- `markdown.js` escapes its input first and only then converts a subset of Markdown to HTML, so raw HTML in a chat message shows as text.
+- `json_highlight.js` splits JSON into tokens (keys, strings, numbers and so on) and builds one `span` per token with `textContent`, so the text on the page stays exactly the input.
+- `json_copy.js` shows one floating "Copy" button when the mouse is over any JSON view.
+- `graph.js` places nodes in layers with breadth-first search (visiting nodes level by level from the initial one) and draws boxes and arrows into an `<svg>`.
+- `format.js` stands alone and turns timestamps and numbers into short strings.
 
 ## Files
 
-- `dom.js` - escaping, element lookup (`$`), toasts, status and error lines, badges, safe CSS class tokens (`safeClass`, `levelClass`), dialog open/close with focus restore, form value parsing (`numVal`, `intVal`), clipboard copy, search highlighting, instance-list hashing, and two small renderers (`renderResultBanner`, `renderLLMData`).
+- `dom.js` - escaping, element lookup (`$`), toasts, status and error lines, badges, dialog open/close with focus trap, pagination, select filling, form value parsing, clipboard copy, search highlighting.
 - `format.js` - `formatTime`, `relativeTime`, `formatNumber`.
 - `markdown.js` - `renderMarkdown(text)`.
-- `json_highlight.js` - `tokenizeJson`, `renderJson(el, text)`, `highlightJsonIn(root)`.
+- `json_highlight.js` - `tokenizeJson`, `renderJson`, `highlightJsonIn`, `attachJsonOverlay` (colours a textarea while you type).
+- `json_copy.js` - `initJsonCopy()`, called once by `static/app.js`.
 - `graph.js` - `renderGraph(svgId, data, opts)`.
 
 ## How to use it
 
-From a module in `static/pages/`:
+From a module in `static/pages/`, in the browser:
 
 ```js
-import { esc, showToast, statusBadge } from '../utils/dom.js';
-import { formatNumber, relativeTime } from '../utils/format.js';
+import { esc, jsonViewHtml, showToast, statusBadge } from '../utils/dom.js';
+import { highlightJsonIn } from '../utils/json_highlight.js';
+import { formatNumber } from '../utils/format.js';
 import { renderMarkdown } from '../utils/markdown.js';
 import { renderGraph } from '../utils/graph.js';
 
-el.innerHTML = `${statusBadge('running')} ${esc(userText)}`;
-formatNumber(12345);           // "12.3K"
-relativeTime(new Date());      // "just now"
-chat.innerHTML = renderMarkdown('**bold** and `code`');
+const box = document.getElementById('some-panel');
+box.innerHTML = `${statusBadge('running')} ${esc('<b>shown as text</b>')}`
+    + jsonViewHtml(JSON.stringify({ step: 1 }, null, 2), 'pre');
+highlightJsonIn(box);                  // colour the JSON after innerHTML
+
+formatNumber(12345);                   // "12.3K"
+renderMarkdown('**bold** and `code`'); // <p><strong>bold</strong> and <code ...>code</code></p>
 showToast('Saved', 'success');
+
 renderGraph('viz-svg', {
-  nodes: [{ id: 'start', is_initial: true }, { id: 'end', is_terminal: true }],
-  edges: [{ from: 'start', to: 'end', label: 'done' }],
+    nodes: [{ id: 'start', is_initial: true }, { id: 'end', is_terminal: true }],
+    edges: [{ from: 'start', to: 'end', label: 'done' }],
 });
 ```
 
 ## Things to know
 
-- `renderMarkdown` supports fenced and inline code, `#`/`##`/`###` headings (rendered as bold text, not real headings), bold (`**x**` or `__x__`), italic (`*x*` or `_x_`), `-`/`*` bullet lists, numbered lists (`<ol>`), horizontal rules, GitHub style tables (a header row, a delimiter row such as `| --- | :-: |`, body rows; alignment from the colons) and `>` blockquotes (a list or a table inside a quote renders too). The inside of a code block or inline code is left as typed, and a pipe inside inline code stays in its table cell. Links and images are not supported.
-- `renderGraph(svgId, data, opts)`: nodes take `id`, optional `label`, `is_initial`, `is_terminal`, `step_type` and `description`; edges take `from`, `to` and optional `label`. `opts` may set `colorVar`, `arrowColor`, `rx` and `nodeClass`. The initial node (else the first one) starts the layout, and layouts of more than 5 layers wrap into rows. It changes the node objects you pass in: it writes `x` and `y` onto each one.
-- Nodes the layout cannot reach from the initial node all go in one extra layer at the end.
-- `showToast` shows a success style only when the type is exactly `'success'`; any other type gets the error style. It also copies the text into the `#toast-live` element so screen readers announce it.
-- `copyToClipboard` falls back to the old `document.execCommand('copy')` path and always resolves to `true`.
-- `markdown.js` and `json_highlight.js` have node probes, and the pages that show JSON are probed through `json_surfaces.mjs`; the colours themselves (`--json-*` in `style.css`) have a Python contrast test. The pages build HTML as strings, so a page writes its JSON with `jsonViewHtml(text)` (the text is escaped there) and calls `highlightJsonIn(container)` after setting `innerHTML`; `renderJson(el, text)` is for an element that is filled by `textContent`. Other files here have no node probe (`tests/test_fsm_llm_monitor/test_static_js.py`); for the other files Python tests only check that they exist and are served.
+- Not every argument is escaped. The `color` of `showStatus`, the `action` of `renderPagination` and `pager`, the `cls` and `body` of `chatBubble`, the `tag` of `jsonViewHtml`, and the `svgId` and `opts` of `renderGraph` go into markup as given. Pass constants or text you escaped yourself.
+- `renderMarkdown` supports fenced and inline code, `#` to `###` headings (drawn as bold text), bold, italic, bullet and numbered lists, horizontal rules, GitHub style tables (at most 64 columns) and `>` quotes (nested up to 8 levels). Links and images are not supported.
+- JSON text longer than 200000 characters, or text that does not parse, is shown without colours (the textarea overlay colours invalid text too).
+- `renderGraph` writes `x` and `y` onto the node objects you pass in. Graphs with more than 5 layers wrap into rows. Nodes not reachable from the initial node go in one extra layer at the end.
+- Close a dialog with `closeDialog`. Hiding one by setting `style.display` directly leaves it on the focus-trap stack, so Tab keeps being trapped.
+- `copyToClipboard` falls back to `document.execCommand('copy')` and resolves to `true` without checking that the fallback copied anything.
+- Tests live in `tests/test_fsm_llm_monitor/`: `test_static_js.py` runs node probes (small `.mjs` scripts in `static_probes/`), and `test_app.py` checks that files here are served. `json_copy.js` has no probe and is not in the `test_app.py` list.

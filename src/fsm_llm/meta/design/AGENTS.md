@@ -1,85 +1,175 @@
 # fsm_llm.meta.design
 
 Path: `src/fsm_llm/meta/design`
-Purpose: The design session of the meta-builder: keep changing a draft FSM, workflow or agent after its first build, by talking. One `DesignSession` wraps one `MetaBuilderAgent` and adds a capped list of versions with undo and redo, a diff, a checker, suggestions, a try of the draft, saved artifacts opened for editing, and durable sessions. Two callers: the `fsm-llm-meta --chat`, `--edit` and `--resume` loop (`chat.py`) and the monitor Builder routes.
+Purpose: The design session of the FSM-LLM meta-builder: keep changing a draft FSM, workflow or agent by talking after its first build, with versions, checks, a try of the draft, library save and durable sessions.
 
 ## Scope
 
-- In: everything between a user's change request and a new version of the draft: collect before the first build, one change per message after it, `show`, `diff`, `check`, `suggestions`, `fix`, `try`, `load` and `adopt`, `save`, `save_session` and `resume`, the stage of a call in flight, and the slash-command chat loop.
-- Out: building an artifact from nothing (that is `meta/builder` and `meta/builders`, which this package imports and which never import it, D-002 of plan 030aea07), the CLI flags (`meta/cli.py` wires them), the HTTP routes and the page (`monitor/server/routes_builder.py`, `design_wire.py`, `monitor/static/pages/builder_design.js`), and the plain-file stores (`core/fsm_library.py`, `core/executable_library.py`, `core/design_library.py`).
-- Only `save_port.py` writes an FSM or an executable (through `save_fsm` and `save_executable`, a test reads the AST) and only `session_durable.py` writes a design file (through `core.design_library`). A session that never calls `save` or `save_session` leaves the library as it found it.
+- In: `DesignSession` and everything between a user's message and a new draft version, plus the slash-command loop `run_chat`.
+- Out: building an artifact from nothing (`fsm_llm.meta.builder`, `fsm_llm.meta.builders`, imported here and never importing this package), the CLI flags (`src/fsm_llm/meta/cli.py`), the HTTP routes and page (`src/fsm_llm/monitor/server/routes_builder.py`, `design_wire.py`, `src/fsm_llm/monitor/static/pages/builder_design.js`), and the file stores (`fsm_llm.core.fsm_library`, `fsm_llm.core.executable_library`, `fsm_llm.core.design_library`).
+- Outside consumers: `meta.cli` and the monitor (`routes_builder.py`, `design_wire.py`, `routes_fsm.py`; the last also imports from `session_library`).
+- "Kind" is `fsm`, `workflow` or `agent`. "Spec" is the compact JSON the model writes and `meta.builder` assembles into the document. "Op" is one operation of a closed list the model answers with to change a spec.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    chat[chat.run_chat: slash commands] --> session
-    routes[monitor routes_builder, design_wire] --> session
-    session[DesignSession: mixins over session_surface] --> agent[MetaBuilderAgent via get_draft]
-    session --> lane[EditLane + ops: the FSM op lane]
-    session --> checks[checks.check_draft: check_fsm or check_executable]
-    session --> ports[RunPort: FsmTryPort, SubprocessRunPort; SavePort]
-    session --> store[store + core.design_library: the design file]
-    session --> binding[binding.LibraryBinding: the names and files the session is bound to]
-    session --> pure[history, diff, suggest, show, decompile: no model call]
+    chat[chat.run_chat] --> S[DesignSession]
+    routes[monitor routes] --> S
+    S -->|before first build| A[MetaBuilderAgent.send]
+    A -->|accepted build| H[DraftHistory.append]
+    S -->|free text after build| E[EditMixin._edit]
+    E --> SP[_spec_of: kept spec or decompile]
+    SP -->|not editable| NA[not_applied reply]
+    SP --> L[EditLane.edit]
+    L --> D[ops.dialect_for kind, roles]
+    L --> M[llm.complete with op schema]
+    M --> AP[ops.apply_with on a copy of the spec]
+    AP --> J[meta.builder.judge.judge_reply]
+    J -->|findings, rounds left| M
+    J -->|applied| H
+    J -->|refused, invalid, outage| NA
+    S -->|try_run| P[FsmTryPort or SubprocessRunPort]
+    S -->|save| SV[SavePort]
+    S -->|save_session, resume| ST[store + core.design_library]
 ```
 
-One rule decides what a line is (D-004): before the first accepted build a message goes to the agent unchanged (kind `collect`); after it every free-text message is ONE change request. Everything else is a method and a command, so nothing guesses intent and a wrong guess costs nothing. An FSM change is the op lane (`EditLane`: the model answers a closed list of six operations (ten when the operator gave `roles=` facts: `add_role`, `update_role`, `remove_role`, `set_state_role` of `ops_roles.py`, and `role` on `add_state`) against the decompiled spec, code applies them to a copy, the real assembly and `check_fsm` judge the result, at most two repair rounds; D-017). A workflow or agent change is the same lane over `ops_documents.py` (three ops that set whole fields of the compact spec: `set_info`, `set_steps` for a workflow, `set_agent` for an agent; the allow-list of executables is in the prompt and the enum of the schema; plan 156336e1 step 8, D-019). It replaced `MetaBuilderAgent.refine` (a whole-spec rewrite on a re-seeded agent): no live probe of the new list exists, so the quality of workflow and agent edits on a small model is not measured. The model is never given a path or a tool.
+`DesignSession` is the class in `session.py` over six mixins: `DurableMixin`, `EditMixin`, `FixMixin`, `TryMixin`, `LibraryMixin`, `SaveMixin`, all subclasses of `session_surface._SessionSurface` (declarations for mypy only). Every reply goes through `DesignSession._reply`, which first calls `DurableMixin._keep` (rewrites the design file if the session is kept and moved) and attaches a fresh snapshot.
 
 ## Key files
 
 | File | Role | Notes |
 | --- | --- | --- |
-| `session.py`, `session_edit.py`, `session_surface.py`, `session_fix.py`, `session_run.py`, `session_library.py`, `session_save.py`, `session_durable.py` | `DesignSession` and its mixins | Not re-entrant (the monitor serialises with its busy slot). The version caches (verdict, editable) are keyed by the version OBJECT because a number is reused after an undo and a new edit |
-| `reply.py`, `show.py` | `DesignReply`, `DesignSnapshot` (the `design` object of the monitor), `ReplyKind`, `show_draft` | `DesignSnapshot.as_dict` is a wire contract; a key added is a contract change (`progress` is always `None` in it, the route reads the holder) |
-| `history.py`, `diff.py` | `DraftHistory` (capped at `HISTORY_CAP` 20, undoable), `diff_artifacts` | Pure, no model call. A result equal to the draft (canonical JSON) adds no version |
-| `checks.py`, `suggest.py` | `check_draft` (the one place a draft is judged), `save_policy`, `suggestions_from`, `change_for` | `suggest.TEMPLATES` has an entry for every check code and a test reads the code set from the checker source |
-| `decompile.py`, `decompile_read.py` | A saved document read back as the builder's compact spec | `editable` only when the spec compiled again through the REAL assembly gives the document back after NORM; never widen it by dropping a field from the comparison |
-| `ops.py`, `ops_fsm.py`, `ops_roles.py`, `editlane.py` | The op lane (`ops_fsm.py`: the `OpDialect` contract and `FsmDialect`, the six FSM ops; `ops_roles.RolesDialect` and `ops_documents.DocumentDialect` are the other two, `ops.dialect_for` picks one; `ops_roles.py`: the four role ops, only with the operator's `RoleFacts`; with `roles=None` the six-op bytes are pinned by `test_builder_prompt_bytes.py`; every role text is judged by `meta_builder.roles.compile_role`, never copied) | `apply_ops` voids the whole list on any refusal, except an `add_transition` of an edge the spec already has: a reported no-op in `ApplyResult.already` (D-001 of plan fbd481b2; do not widen it to another refusal), and it refuses a `remove_transition` of a pair an earlier op of the same list added an edge to (it removes every edge between the two states, so the order is remove first, then add; the edit prompt says so; a `remove_state` forgets the pairs of that state, so a state removed and added again leaves no stale "added by op #N" line); a warning the INPUT spec already had opens no repair round (a `redundant-gate` is told apart by its message, which names the target, so a second one in the same state is introduced); the lane repair turn says nothing of the last list was kept and asks for the whole corrected list (`repair_message(ending=)`); the edit prompt shares `WHEN_RULES` with the build hint (`meta_prompts.py`) and says to `remove_transition` an open edge before adding it again with a `when` (a gated edge beside it holds nothing; the checker's `redundant-gate` warning gives the repair round, D-008 of plan fbd481b2) |
-| `tryrun.py`, `run_port.py` | `RunReport`, `RunPort`, `FsmTryPort` (in process, `simulation.play`), `SubprocessRunPort` (a killable child of `fsm-llm-run --json` against a temporary library) | A port never raises an `Exception`: an error, a refusal or a timeout is a `RunReport`. Run text reaches a model only through `fix_run` |
-| `progress.py` | `Progress`, the stage holder | A closed vocabulary and a detail of two whole numbers, never model text; read by a route and a CLI listener with no lock of the session |
-| `store.py` | The design file format | Strict and fail closed, `fsm-llm/design-session` version 1 |
-| `save_port.py` | `SavePort`, `LibrarySavePort`, `library_folder` | `session_save.py` applies the overwrite rule |
-| `binding.py` | `LibraryBinding` | The one owner of the loaded name, the last saved name and the owned files with their digests: the state of the overwrite rule and the digest check |
-| `chat.py` | `run_chat`, `COMMANDS` | Owns no draft state and writes no file; defangs every line it prints |
+| `session.py` | `DesignSession`: construction, collect, commands without a model, snapshot | Verdict and editable caches are keyed by the `DraftVersion` object, because a number is reused after undo plus a new edit |
+| `session_edit.py` | The edit path, carried request lines, held refused words, `_spec_of` | Constants `FIRST_REQUEST_CHARS` 600, `CHANGE_CARRY_CHARS` 190, `KEPT_CHANGES` 7, `KEPT_REFUSALS` 3 |
+| `session_fix.py` | `suggestions`, `fix`, `fix_run`, `run_change` | Code-composed changes carry `FIX_CARRY` or `RUN_FIX_CARRY`, never the finding or run text |
+| `session_run.py` | `try_run`; `TRY_SECONDS` = fsm 120, workflow 240, agent 240 | A draft with check errors is not run |
+| `session_library.py` | `load`, `open_saved`, `find_saved`, `library_entries`, `adopt_document`; shared listing helpers `library_rows`, `read_row`, `editable_fields` | `load` resets the history to version 1 and detaches a kept session name |
+| `session_save.py` | `save` | Applies the errors rule and the overwrite rule |
+| `session_durable.py` | `save_session`, `resume`, `open_design`, `saved_sessions`, automatic rewrite | The only module that writes a design file |
+| `binding.py` | `LibraryBinding` | One owner of the loaded name, last saved name, owned `(folder, name)` files and their digests |
+| `store.py` | Design file encode/decode, `find_design`, `list_saved_sessions`, `entry_digest` | Strict and fail closed |
+| `save_port.py` | `SavePort` protocol, `LibrarySavePort`, `SaveResult`, `library_folder` | The only module that writes an FSM or executable into a library |
+| `history.py` | `DraftVersion` (immutable), `DraftHistory` (cursor, `revision`), `HISTORY_CAP` 20, `SOURCES` | No I/O |
+| `diff.py` | `diff_artifacts` | Pure. Condition texts compare without spacing around commas and brackets; a workflow/agent `id` is ignored |
+| `checks.py` | `check_draft`, `save_policy`, `DraftCheck`, `DraftFinding`, `plain` | `save_policy` is shared by the checker and the save so they cannot disagree on the allow-list |
+| `suggest.py` | `suggestions_from`, `change_for`, `TEMPLATES` | Every check code needs a `TEMPLATES` entry (a test enforces it); agent `contract` findings and the shared-call-result `body` warning are not suggested |
+| `show.py` | `show_draft` | FSM via `core.visualize`, document defanged before drawing; output cut at 4000 chars |
+| `decompile.py`, `decompile_read.py` | Saved document back to spec; `decompile`, `spec_matches`, `spec_text` | `editable` only if the spec recompiles through `meta.builder.assembly.assemble_reply` to the document after normalization |
+| `ops.py` | `apply_ops`, `apply_with`, `dialect_for`, `edit_prompt`, `prompt_for`, `parse_reply` | Voiding rule: one refusal voids the whole list |
+| `ops_fsm.py` | `OpDialect` contract, `FsmDialect` with six ops, caps `MAX_OPS` 24, `MAX_TEXT_CHARS` 2000, `MAX_ID_CHARS` 64, `MAX_KEYS` 20 | Gates are `when {key, op, value}`, judged by `compile_when` |
+| `ops_roles.py` | `RolesDialect`: adds `add_role`, `update_role`, `remove_role`, `set_state_role`, and `role` on `add_state` | Only with operator `RoleFacts`; role content judged by `meta.builder.roles.compile_role` |
+| `ops_documents.py` | `DocumentDialect`: `set_info`, `set_steps` (workflow, max 40 steps), `set_agent` (agent) | Whole-field ops; allowed executables are read from the registry and put in the prompt and schema enum |
+| `editlane.py` | `EditLane`, `EditResult`, `EditOutcome`, `finding_key`, `MAX_ERRORS` 20 | One `llm.complete` call per round, no tools |
+| `tryrun.py` | `RunReport`, `TurnRecord`, `RunPort`, `FsmTryPort`, `validate_request`, `public_data` | FSM runs in process through `fsm_llm.simulation.play` |
+| `run_port.py` | `SubprocessRunPort` | Temporary library plus `python -m fsm_llm.run_cli NAME --library TMP --json`; child is killed after `max_seconds + grace_seconds` |
+| `progress.py` | `Progress`, `STAGES`, `line` | Stages: `collect`, `build`, `edit`, `repair`, `judge`, `run`; detail only `round k of n` |
+| `reply.py` | `ReplyKind`, `DesignReply`, `DesignSnapshot` | `DesignSnapshot.as_dict` keys are a wire contract |
+| `chat.py` | `run_chat`, `COMMANDS` | Owns no draft state, writes no file, injected `read`/`write`/`notice` |
 
 ## Public interface
 
-`__init__` re-exports with a static `__all__`: `DesignSession`, `DesignReply`, `DesignSnapshot`, `ReplyKind`, `DraftHistory`, `DraftVersion`, `VersionEntry`, `HISTORY_CAP`, `diff_artifacts`, `ArtifactDiff`, `Change`, `FieldChange`, `check_draft`, `DraftCheck`, `DraftFinding`, `save_policy`, `suggestions_from`, `Suggestion`, `change_for`, `decompile`, `Decompiled`, `EditLane`, `EditOutcome`, `EditResult`, `apply_ops`, `ApplyResult`, `RunPort`, `RunReport`, `FsmTryPort`, `SubprocessRunPort`, `TurnRecord`, `TRY_SECONDS`, `SavePort`, `LibrarySavePort`, `SaveResult`, `library_folder`, `find_saved`, `SavedDocument`, `MAX_ADOPT_CHARS`, `MAX_LIBRARY_ENTRIES`, `find_design`, `list_saved_sessions`, `SavedDesign`, `run_change`, `run_chat`, `show_draft`. The commands are in `docs/cli.md` ("The design chat"), the routes of the monitor in `src/fsm_llm/monitor/README.md`.
+`__init__.py` re-exports with a static `__all__`: `ApplyResult`, `ArtifactDiff`, `Change`, `Decompiled`, `DesignReply`, `DesignSession`, `DesignSnapshot`, `DraftCheck`, `DraftFinding`, `DraftHistory`, `DraftVersion`, `EditLane`, `EditOutcome`, `EditResult`, `FieldChange`, `FsmTryPort`, `HISTORY_CAP`, `LibrarySavePort`, `MAX_ADOPT_CHARS`, `MAX_LIBRARY_ENTRIES`, `ReplyKind`, `RunPort`, `RunReport`, `SavePort`, `SaveResult`, `SavedDesign`, `SavedDocument`, `SubprocessRunPort`, `Suggestion`, `TRY_SECONDS`, `TurnRecord`, `VersionEntry`, `apply_ops`, `change_for`, `check_draft`, `decompile`, `diff_artifacts`, `find_design`, `find_saved`, `library_folder`, `list_saved_sessions`, `run_change`, `run_chat`, `save_policy`, `show_draft`, `suggestions_from`.
 
-CLI commands of the chat (`COMMANDS`): `/help`, `/show`, `/diff [A B]`, `/check`, `/suggest`, `/fix N [N...] | all`, `/undo`, `/redo`, `/goto N`, `/versions`, `/try MSG | MSG`, `/fixrun`, `/load NAME [KIND]`, `/list`, `/save [NAME]`, `/save! [NAME]`, `/save-session [NAME]`, `/sessions`, `/resume NAME`, `/quit`.
+```python
+DesignSession(llm_interface=None, *, config=None, registry=None, allow_executables=(),
+              executables_dir=None, banner="", run_ports=None, save_port=None,
+              library_dir=None, env_file=None, overwrite_names=(), try_seconds=None,
+              history_cap=20, clock=time.time, agent=None, roles=None)
+```
+
+Methods returning `DesignReply` unless noted:
+
+- `start(first_message="", *, artifact_type=None)`, `send(message)`
+- `show()`, `check()`, `diff(a=None, b=None)`, `undo()`, `redo()`, `goto(number)`, `versions()`
+- `suggestions()`, `fix(numbers=None, all=False)`, `fix_run()`
+- `try_run(messages=(), inputs=None)`
+- `load(name, kind=None)`, `open_saved(saved)`, `adopt_document(document)`, `library_entries() -> list[dict]`
+- `save(name=None, *, allow_invalid=False, overwrite=False)`
+- `save_session(name=None, *, overwrite=False)`, `resume(name)`, `open_design(saved)`, `saved_sessions() -> list[dict]`
+- `snapshot() -> DesignSnapshot`, `is_complete() -> bool`, `get_internal_state() -> dict`
+- Properties `current`, `history`, `session_name`; attribute `progress` (a `Progress`).
+
+`run_chat(session, *, read, write, notice=None, opening="", library=None, model=None, overwrite=False, show_working=False, clock=time.monotonic) -> int` returns 0 on `/quit` or EOF and 130 on `KeyboardInterrupt`. The caller opens the session first.
+
+Chat commands: `/help`, `/show`, `/diff [A B]`, `/check`, `/suggest`, `/fix N [N...] | all`, `/undo`, `/redo`, `/goto N`, `/versions`, `/try MSG | MSG` (workflow or agent: `KEY=VALUE | KEY=VALUE`), `/fixrun`, `/load NAME [KIND]`, `/list`, `/save [NAME]`, `/save! [NAME]`, `/save-session [NAME]`, `/sessions`, `/resume NAME`, `/quit`.
 
 ## Data shapes
 
-- `design` object keys: `active`, `kind`, `loaded_name`, `session_name`, `editable`, `editable_reason`, `model_label`, `banner`, `versions`, `can_undo`, `can_redo`, `suggestions`, `check`, `diff`, `run`, `progress`.
-- A reply of a refused command carries `reason` only when it has one (`DesignReply.reason`, on the wire next to `reply_kind`): `invalid` (a draft with check errors, `save` without `allow_invalid`), `exists` (a name the session did not open or create), `changed` (an owned entry somebody else changed since the load or the last save) and `bound` (`fix run` of a try that ended on its own time bound). A library refusal (a bad name, a built-in id, a document that does not load) has none.
-- Version sources (`history.SOURCES`): `build`, `refine`, `fix`, `idea` (kept so a design file saved before `/apply` was removed still opens), `undo-parent`, `load`, `adopt`.
-- The design file `<library>/design/NAME.json`: `{format: "fsm-llm/design-session", format_version: 1, ...}` with the versions (artifact, spec text or none, request lines, change, source, time), the cursor, the kind, the loaded name, the last saved name and the owned entries with a digest. Never a model, a key, a verdict or a try report. At most `MAX_DESIGN_BYTES` (4 MiB), at most 100 files listed.
+- `ReplyKind` values: `collect`, `build`, `edit`, `no_change`, `not_applied`, `command`, `refused`.
+- `DesignReply.reason`: `""`, or `invalid`, `exists`, `changed` (from `save`), `bound` (from `fix_run`).
+- `design` object (`DesignSnapshot.as_dict`): `active`, `kind`, `loaded_name`, `session_name`, `editable`, `editable_reason`, `model_label`, `banner`, `versions`, `can_undo`, `can_redo`, `suggestions`, `check`, `diff`, `run`, `progress`. `progress` is always `None` here; the route reads the holder.
+- `EditOutcome` values: `applied`, `unchanged`, `refused`, `invalid`, `outage`.
+- `RunReport.status`: `ok`, `failed`, `error`, `timeout`, `refused`.
+- Version sources (`history.SOURCES`): `build`, `refine`, `fix`, `idea`, `undo-parent`, `load`, `adopt`.
+- Design file `<library>/design/NAME.json`: `format` `"fsm-llm/design-session"`, `format_version` 1, `kind`, `saved_at`, `loaded_name`, `last_saved`, `owned` (at most 8 `{folder, name, digest}`), `current`, `versions` (`number`, `source`, `change`, `created`, `requirements` (at most 8 lines), `spec`, `artifact`). No verdict, model or key is stored. File cap 4 MiB and mode 0600 are set in `fsm_llm.core.design_library`.
 
 ## Invariants and constraints
 
-- Read the `# DECISION plan-2026-11-30T235344-030aea07/D-NNN` anchors, and D-001 of plan fbd481b2 (the anchor in `ops.py`: a duplicate `add_transition` is a no-op and nothing else is), before editing: D-004 (free text after a build is one change), D-017 and D-021 (the op lane and the order of edges inside a state), D-018 (a change composed by code is carried as code's own line, because `<requirement>` sits outside the data fences), D-022 (inherited base-pattern warnings are not suggestions: an agent's `contract` findings and the shared `call_result` warning of `plan_execute`'s two call states), D-030 and D-031 (progress words only, stage lines only on a terminal), D-034 to D-037 (durable sessions), D-038 (the monitor looks a resume up before it takes the slot), D-040 (a resumed spec is kept only when it compiles to its artifact, and `save` checks the digest of an owned entry), D-041 (stored files are read as regular files only, design files are 0600), D-044 (the op lane applies a result whose errors the input already had), D-045 (`/diff` compares every top-level key of an FSM and ignores spacing-only and `id` noise), D-046 (a time bound is no defect), D-047 (the carry is the first request and the last seven MESSAGES, the build trigger is not one, a blank gate is no gate, D-021 supersedes D-017 on priority), D-048 (the monitor command `save` and the reply `reason`), D-051 (the page saves only through that command: no Overwrite box, a "Save anyway" for `invalid`, and a draft that does not load cannot be saved whatever the flag says).
-- Text that came from a document, a model reply, a check or a file reaches a reply only through `plain` or `safe_text`; text that reaches a model is data between marker lines with the marker spellings escaped. A saved file is untrusted: hand-written files exist and a model wrote the others.
-- The package imports `core` (the three library stores and the checkers), `llm`, `engine.executables`, `simulation`, the kernel (`text`, `constants`, `logging`) and the builder modules of `fsm_llm.meta` (`meta.builder`, `meta.builders`, `meta.output`, `meta.prompts`, `meta.definitions`, `meta.constants`, `meta.exceptions`); no `meta.builder` or `meta.builders` module imports it (contract `meta-design-imports-no-pattern` and the four forbidden lists of `.importlinter`).
-- The reply of a refused or invalid lane edit (`_not_applied(rounds=...)`) lists every refusal line the lane kept (`_PROBLEMS` is the lane's own `MAX_ERRORS`, 20, each cut at 300 characters), the repair rounds that ran and one next step; a read-only draft and an outage pass no `rounds` and keep their short text. The last `KEPT_REFUSALS` (3) changes the USER typed that the lane refused are held in memory as `(version object, changes)` (D-003 of plan fbd481b2) and added, in order, to the prompt of the NEXT change the user types on that same version object, once (`_spend`: an accepted or no-change attempt uses them up, a refused one appends its own words), in the user's own words only (never a refusal line, a check finding or the model's note) and never stored in the accepted version's requirement lines; a change that code composed (`/fix`, `/fixrun`, `/apply`) neither reads nor changes them; `/undo`, `/redo`, `/goto` (on any successful goto, the current version included), `/load`, `/adopt` and `/resume` drop them, and they are not in the design file (lost on `/resume`). A repair round that lists ops and changes nothing (edges the draft already has, a state restated with the values it has, a change the assembly drops: the lane compares the compiled document with the input's and calls an equal one `unchanged`, and the session compares the artifacts before it spends the words) after a refused or invalid round keeps that refusal (`EditResult.already` beside its errors), it is never a no-change; nor is a FIRST reply of such a list when held words were sent with the change (`EditResult.ops_listed`, the ops of an unchanged reply): the session reports it as not applied ("the request was not done"), keeps the held words and adds the new ones (at most three), and only a list with no held words, or an empty list, is a no-change. An accepted free-text edit that leaves a state moving on at every message (a `redundant-gate` the repair rounds did not clear, or a new `narration-state`; one the previous version did not have) says so in `Still open:` lines with the `/fix` number, at most three (`_still_moves_on`; a finding is "the previous version's" by `finding_key`: code and state, and the target too for a `redundant-gate`, so moving a narration state's open edge to another state is not told again; a gated self-loop beside an open one gets its own wording); a change code composed gets its `Still open` line from `_after` and no second one.
-- Ceilings: the model sees the first request (600 characters) and the last seven messages of the chat (190 each; the words that ask for the build are not carried), plus the held refused change when there is one (it counts as one of those messages); a draft or spec over `MetaDefaults.EDIT_ARTIFACT_CHARS` (16000) opens read-only; a try message is at most 2000 characters and 12 messages.
-- The edit path (`_edit`, `_accept`, the carry of request lines, the two spec readers) lives in `session_edit.py` (`EditMixin`, a pure move out of `session.py` in step 24); the headroom rule of the module-size guard (a pure-move split before code is added to a module within 50 lines of the cap) applies when `session.py`, `ops.py`, `editlane.py` or `tryrun.py` grows; measure with `wc -l`, no count is kept here.
+Read the `# DECISION` anchors before editing near them.
+
+- After the first build every free-text message is ONE change request. Do not add intent routing (D-004 of plan 030aea07).
+- The op list is closed and capped. A reply over a cap or outside the list is a refusal for the repair round, never cut or partly applied. The one no-op exception is an `add_transition` of an edge that already exists, reported in `already` (D-017 of plan 030aea07, D-001 of plan fbd481b2).
+- `remove_transition` removes every edge between two states, so one that follows an `add_transition` of the same pair in the same list is refused.
+- A gated, non-self edge is inserted before the source state's first fallback edge (self-loop or ungated); edge order is priority order (D-021).
+- The op dialect is chosen from the kind and the operator's `roles` facts only, never from an op name or spec field. `roles` comes from a constructor argument, never a reply or request field. With `roles=None` the six-op request bytes are pinned by `tests/test_fsm_llm_meta/test_builder_prompt_bytes.py`.
+- Workflow and agent edits use the same lane with `set_*` ops. Do not reintroduce a whole-spec rewrite or per-step ops (D-019 of plan 156336e1).
+- An input that already has check errors takes an edit that adds none; the version is kept with `is_valid` false (D-044). Errors are compared by text with names blanked and quoted names as a subset, not by (code, state).
+- Repair rounds re-apply the model's list to the ORIGINAL spec; the repair turn asks for the whole corrected list. Rounds and seconds come from the agent's `meta_config` (`max_repair_rounds`, `max_repair_seconds`; defaults 2 and 300 s).
+- A result equal to the current draft (canonical JSON, `session_surface.canon`) adds no version.
+- Held refused words (`EditMixin._hold`, `_spend`, D-003 of plan fbd481b2): only changes the user typed, keyed by the version object, the last 3, deduplicated, memory only, cleared by `undo`/`redo`/`goto`. They are sent with each user-typed change on that version until spent:
+  - Spent only by an attempt that ends applied (a new version) or `no_change`.
+  - A `refused` or `invalid` attempt keeps them and adds its own words.
+  - A first reply with a non-empty op list that changes nothing (spec or compiled document) while words are held is reported `not_applied`, keeps them and adds its own words. In `_edit_ops` the artifact comparison must happen before `_spend`, or the words are lost.
+  - An outage neither spends them nor adds the new words.
+- Code-composed changes (`carry` not `None`) neither read nor change the held words. Never hold a refusal line, a finding or the model's note, and never store held words in a version's requirement lines.
+- `<requirement>` sits outside the data fences of the prompt. A change composed by code is carried only as code's own line (D-018); stored request lines are cleaned on decode and re-cut on resume (D-036, D-037).
+- Text from a document, model reply, check or file reaches a reply only through `checks.plain` or `fsm_llm.text.safe_text`.
+- `editable` must not be widened by dropping a field from the round-trip comparison or by guessing a field the spec cannot express; no second compiler.
+- A spec stored beside a document in a design file is kept only when `spec_matches` proves it compiles to that document (D-040).
+- Ownership of a library file is by folder, name and content digest, checked again at each save and at resume (D-035, D-040). Never compare modified times. `overwrite=True` and `overwrite_names` still replace.
+- Nothing is written to the design folder until `save_session` is called; afterwards every reply that changed history or ownership rewrites the file (D-034).
+- `fix_run` refuses a `timeout` run and a `failed` run with reason `budget_spent` without a model call (D-046). It is the only path by which run text reaches a model.
+- `Progress` carries only words of `STAGES` and `round k of n`, never model text, and is read without any session lock (D-030).
+- Chat stage lines are printed on the error channel only when `show_working` is true (D-031).
+- A try never builds a role catalog and never runs a role connection on the base model; it refuses (D-018 of plan 32019baf).
+- `DesignSession` is not re-entrant; the caller serializes calls.
+- Ceilings: `HISTORY_CAP` 20 versions, `SUGGESTION_CAP` 12, `MetaDefaults.EDIT_ARTIFACT_CHARS` 16000 (a larger spec, or a larger FSM or agent document, is read-only; a workflow graph itself is not counted), `MetaDefaults.EDIT_CHANGE_CHARS` 2000, try limits 12 messages of 2000 chars and 20 inputs of 4000 chars.
 
 ## Dependencies
 
-No third-party dependency of its own. It uses `MetaBuilderAgent`, `check_fsm` and `check_executable`, `fsm_llm.simulation` (`play`) and `fsm_llm.llm` (`LiteLLMInterface`, `resolve_model`). The child process of a workflow or agent try needs the `fsm-llm-run` module (`fsm_llm.run_cli`).
+- `fsm_llm.meta`: `MetaBuilderAgent`, `builder.judge`, `builder.assembly`, `builder.conditions.compile_when`, `builder.roles`, `builders.executables`, `builders.fsm`, `constants`, `definitions`, `exceptions`, `output`, `prompts`.
+- `fsm_llm.core`: `verify.check` (`check_fsm`, `check_executable`), `verify.roles.RoleFacts`, `fsm_library`, `executable_library`, `design_library`, `visualize`, `definitions`, `codes`.
+- `fsm_llm.llm` (`LLMInterface`, `LiteLLMInterface`, `resolve_model`), `fsm_llm.engine.executables` (`ExecutableRegistry`), `fsm_llm.engine.api.conversation.API` and `fsm_llm.simulation.play` (FSM try), kernel modules `text`, `constants`, `logging`.
+- `fsm_llm.run_cli` is executed as a child process only, never imported.
+- The `.importlinter` contract `meta-design-imports-no-pattern` restricts what this package may import.
+- No third-party dependency of its own.
 
 ## Failure modes
 
-- Nothing raises for what a model writes: an outage, an unreadable reply or an invalid change is a `not_applied` or `refused` reply and the draft stands. `MetaBuilderError` of the agent propagates only from `start` and from a `send` before the first build; after the build a refused change is a `not_applied` reply.
-- A failed write of the design file is one plain line added to that reply; the change stands and the next change tries again.
-- A draft that already has check errors (a hand edit, an old file) takes a change that adds none (D-044) and is kept flagged invalid; `save` refuses it unless `allow_invalid`, and even then the library refuses what the loader or the validator calls an error, so "save anyway" has this limit: a draft that does not load cannot be saved. A workflow or agent draft is not covered by D-044 (its change must give a valid document; carried).
-- A resumed file: a version keeps its stored spec only when it compiles back to its document (D-040); `loaded_name` and `last_saved` come back only when the library has no such entry or an owned row backs them, otherwise a reply line names them; the request lines are the user's own words (D-042, accepted residual: resume only files you or your team made); a design file is 0600 and a typed secret in a request line is stored as typed (D-041).
-- A resumed file the format refuses is a `refused` reply (a 400 in the monitor), never an empty session.
-- Known limits (measured on the 27b only, listed in `docs/cli.md`): a workflow try with reasoning strategies can hit its 240 second cap, `/fixrun` would turn that into a change about a budget, two sessions resuming one file write it last-writer-wins, and Windows is not verified.
+- Nothing raises for what a model writes: an outage, unreadable reply, refused list or invalid result is a `not_applied` reply and the draft stands. A refused or invalid lane edit lists up to 20 problem lines, the repair rounds that ran and one next step.
+- `MetaBuilderError` of the agent propagates from `start` and from `send` before the first build. `ModelNotConfiguredError` surfaces at the first model call when no interface or model is available.
+- A `LLMResponseError` on the first edit call is `EditOutcome.OUTAGE`; in a later repair round the previous result stands.
+- An op list that changes nothing (the spec, or the compiled document) ends by the round it came in (end of `EditLane.edit`, then `EditMixin._edit_ops`):
+  - In any round after a warning-only (`repair`) round kept as `best`: that earlier build stands, empty list or not.
+  - Non-empty, in a repair round after a refused or invalid round, no `best`: the earlier refusal stands and the reply is `not_applied`, whether or not refused words are held. The restated edges are listed beside it.
+  - Non-empty, as the first reply: `not_applied` for a user-typed change while refused words are held for the version, else `no_change`.
+  - Empty, with no `best` (first reply or a repair round): `no_change`.
+- A failed rewrite of the design file adds one line to the reply; the change stands and the next change retries.
+- A design file with a wrong `format` tag, `format_version`, kind, version count, version number or source is refused whole; an owned row or a spec that cannot be kept is dropped.
+- On resume (`LibraryBinding.restore`), a loaded or last saved name is dropped as the draft's name, and named in the reply, in two cases: its recorded library file no longer has the recorded digest, or the library has that entry and no owned row backs it. A name with no owned row and no library file is kept (a save creates it).
+- `decompile` never raises: an unreadable document opens read-only with a reason.
+- Run ports never raise an `Exception`: errors, refusals and timeouts are `RunReport`s. `FsmTryPort` reads its time bound between turns only, so a model call in flight is not cut. On Windows `SubprocessRunPort` does not kill grandchildren.
+- `run_chat` catches command errors and prints one defanged line; only `KeyboardInterrupt` ends it with 130.
 
 ## Working here
 
-- Tests: `tests/test_fsm_llm_meta/test_design_*.py` (session, chat, CLI, store, resume, try, progress, fix, save, suggest, diff, history, decompile, ops, edit lane, port, show, checks) and `tests/test_fsm_llm_monitor/test_builder_design.py` and `test_builder_progress.py`. `tests/test_fsm_llm_meta/test_design_docs.py` pins that the stale sentences of the one-shot builder are gone from the docs and the page.
-- A behaviour change needs a row that fails on the parent commit. `make api-snapshot` after a change of `__all__`.
-- The probe, the live readings and the numbered rulings are in the plan record of `plan-2026-11-30T235344-030aea07` while it exists; the measured numbers a reader needs are in `docs/cli.md`.
+- Tests: `.venv/bin/python -m pytest tests/test_fsm_llm_meta/ -k design` (files `test_design_*.py`; `test_live_design.py` is the live-model file) and `tests/test_fsm_llm_monitor/test_builder_design.py`, `test_builder_design_page.py`, `test_builder_progress.py`.
+- Lint, types, import contracts: `make lint`, `make type-check`, `make lint-imports`.
+- New check code in the checker: add an entry to `suggest.TEMPLATES`.
+- New op or op argument: change the dialect's `args` table, argument check, `apply`, `rules` and `response_format` together. For an FSM op also check `ops_roles.op_args`, which extends `ops_fsm._ARGS`. Run `test_builder_prompt_bytes.py`.
+- New field the builder writes into a document: update `decompile_read` (allowed keys and reading) and the NORM functions in `decompile.py`, or saved documents open read-only.
+- New key in `DesignSnapshot.as_dict` or new `ReplyKind` or `reason`: it is a wire change for the monitor routes and page.
+- New chat command: add the `COMMANDS` row and the handler in `_Chat.__init__`.
+- New persisted field: change `store.encode_design` and `store._decode` together; files with another `format_version` are refused.
+- Every module stays under the repo's 800-line cap (no count is kept here); split in a pure-move commit before adding code to a module near it.

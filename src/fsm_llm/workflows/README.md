@@ -1,11 +1,70 @@
 # fsm_llm.workflows
 
-A small builder that writes a workflow as an ordinary FSM. There is no workflow engine: `API` runs the graph, as it runs any other.
+A small Python builder that turns a list of steps into a finite state machine (FSM: named states joined by conditional transitions). It is the `workflows` subpackage of the `fsm_llm` package, in `src/fsm_llm/workflows/`.
 
-## Using it
+## What it is for
+
+Many jobs are a fixed series of Python functions: check an order, maybe review it, ship it. Writing that as FSM JSON by hand is long and easy to get wrong. `Workflow` lets you declare the steps, branches, retries and waits in Python. It then writes the FSM and registers your functions as tools. There is no workflow engine here: the normal `fsm_llm.API` runs the result, as it runs any other FSM.
+
+## How it works
+
+```text
+         Workflow(...).step(...).step(...)
+                       │
+                       ▼
+             ┌───────────────────┐
+             │ build()           │
+             │ writes states,    │
+             │ edges, validates  │
+             └───────────────────┘
+                       │  (definition dict, ToolRegistry)
+                       ▼
+             ┌───────────────────┐
+             │ api(**kwargs)     │       use this for a flow
+             │ returns an API    │       that waits for a notice
+             └───────────────────┘
+                       │
+                       ▼
+             ┌───────────────────┐
+             │ run(context)      │
+             │ start, step to    │
+             │ the end, close    │
+             └───────────────────┘
+                       │
+                       ▼
+        RunResult(status, reason, outputs)
+```
+
+- A function step becomes a `call` state (a state that runs one named target) over a tool named `step_<id>`.
+- `takes` are the context keys the function is called with (its parameter names). `gives` are the keys read from the dict it returns. Context is the conversation's shared key-value data.
+- A step with no `next` goes to the step declared after it. The last one goes to the terminal state `end`. A step that fails goes to `on_error`, which defaults to the terminal state `failed`.
+
+## Files
+
+- `builder.py` - the `Workflow` class, `END`, `FAILED`, and all graph writing and running code.
+- `exceptions.py` - `WorkflowError` and its subclass `WorkflowDefinitionError`.
+- `__init__.py` - re-exports the public names.
+- `__version__.py` - re-exports the version of the `fsm_llm` package.
+
+## How to use it
+
+This runs as is, with no model and no API key.
 
 ```python
 from fsm_llm.workflows import Workflow
+
+
+def check_order(order_id):
+    return {"total": 150}
+
+
+def review(total):
+    return {"approved": True}
+
+
+def ship(order_id):
+    return {"tracking": "T-" + order_id}
+
 
 flow = (
     Workflow("order")
@@ -15,25 +74,32 @@ flow = (
     .step("ship", ship, takes=["order_id"], gives=["tracking"], retries=2)
 )
 result = flow.run({"order_id": "A1"})
-print(result.status.value, result.outputs["tracking"])
+print(result.status.value, result.outputs["tracking"])  # ok T-A1
 ```
 
-A step is a plain or `async` Python function. `takes` are the context keys it is called with (they are its parameter names) and `gives` the keys of the dict it returns. It reads and writes nothing else. A flow that asks no model needs none.
+Conditions such as `{">": [{"var": "total"}, 100]}` are JsonLogic, a JSON format for expressions. `var` reads a context key.
+
+The builder methods:
 
 | Method | What it adds |
-|---|---|
-| `step` | a function; `when` branches, `on_error` route, `retries`, `timeout_seconds`, `requires_approval` |
-| `branch`, `switch` | a choice by JsonLogic, with no call |
-| `assign` | keys set from JsonLogic expressions |
+| --- | --- |
+| `step` | a sync or `async` function, with optional `when`, `on_error`, `retries`, `timeout_seconds`, `requires_approval` |
+| `branch` | a choice between targets by JsonLogic, with no call |
+| `switch` | a choice by the value of one context key |
+| `assign` | context keys set from JsonLogic expressions |
 | `parallel` | several functions at once, their keys merged |
-| `wait` | suspends until `API.notify`; `timeout_seconds` and `on_timeout` send it to a step when the time is spent |
-| `call` | an executable of `API(targets=)`: a graph, or an agent (`Agent.as_executable`) |
-| `state` | any FSM state written by hand, such as an extraction by the model |
+| `wait` | a pause until `API.notify` delivers a notice, with an optional deadline |
+| `call` | a call to an executable from `API(targets=)` or a tool from `API(tools=)` |
+| `state` | any FSM state written by hand as a dict, such as an extraction by the model |
 
-`after=` on the steps orders the flow by dependency and runs what is ready together. A step in such a wave takes no `next`, `when`, `on_error`, `retries` or `requires_approval` (build refuses it), and a part of `parallel(...)` may carry a fifth item, its `timeout_seconds`. `run(max_seconds=)` is read between steps and interrupts none, so a step that blocks needs its own `timeout_seconds`. `run(tools=)` and `api(tools=)` join the tools of the flow; the model is `model=` or `LLM_MODEL` like every entry point, and a flow no state of which asks one needs none. A `wait` correlation key is handler-only: no step gives it, an `assign` copies it first. `build()` returns the definition and the tool registry; `api()` returns an `API` for a flow that waits.
+## Things to know
 
-## What is not here
-
-Timers, scripted conversations and a retry delay do not exist. A `wait(..., timeout_seconds=, on_timeout=)` is a deadline, not a timer: it is checked when the run is touched (a notify, a run loop, `Runner.expire()`) and sends the flow to the step `on_timeout` once it passed. A `workflow` document of an earlier version is converted by `fsm-llm-validate --upgrade` when its steps each run one executable, and refused otherwise.
-
-See [AGENTS.md](AGENTS.md) for the rules of the module.
+- `retries` has no delay between attempts. The count starts again each time the step is entered from elsewhere.
+- `run(max_seconds=)` is checked between steps and interrupts none. A step that can block needs its own `timeout_seconds`. `run` also stops after `max_steps` steps (default 1000).
+- `run` closes its `API` when it returns. A flow with a `wait` returns status `running`; to notify and continue such a flow, create the `API` yourself with `flow.api()`.
+- A `wait` deadline (`timeout_seconds` plus `on_timeout`) is not a timer. It is checked when the run is touched: a notify, a run loop, or `Runner.expire()`.
+- A `wait` `correlation_key` cannot be written by a step's `gives`. Give another key and copy it with `assign`.
+- `after=` orders steps by dependency. Steps that are ready together run as one parallel state, and such a step cannot use `next`, `when`, `on_error`, `retries` or `requires_approval`.
+- `outputs` is the final context without internal keys and secret-looking entries. It includes the builder's bookkeeping keys, such as `check_result` and `ship_tries`.
+- A flow with no state that asks a model runs with no model configured. One that does needs `model=`, `LLM_MODEL` or an `llm_interface=`.
+- Declaring two function steps with the same id raises `NameCollisionError` (from the tool registry) as the second is added, not `WorkflowDefinitionError`.

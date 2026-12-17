@@ -1,38 +1,52 @@
 # services
 
-Browser-side plumbing for the FSM-LLM Monitor web dashboard (`src/fsm_llm/monitor/static/services`): the HTTP client, the API key handling, the shared page state, and the WebSocket connection to the monitor server.
+Browser-side plumbing for the FSM-LLM Monitor web dashboard, in `src/fsm_llm/monitor/static/services`: the HTTP client, the API key handling, the shared page state, and the WebSocket connection to the monitor server.
 
 ## What it is for
 
-The FSM-LLM Monitor is a web dashboard served by the `fsm_llm.monitor` Python package (FastAPI) and started with the `fsm-llm-monitor` command. Its frontend is plain JavaScript ES modules with no framework and no build step. This folder holds the modules every page relies on. They talk to the server (`fetch` for REST calls, one WebSocket for live pushes), keep one shared state object so pages do not each track their own copy, and handle the optional monitor API key.
+The FSM-LLM Monitor is a web dashboard served by the `fsm_llm.monitor` Python package (FastAPI) and started with the `fsm-llm-monitor` command. Its frontend is plain JavaScript ES modules (files loaded by the browser with `import`), with no framework and no build step. The page code lives in `static/pages/` and is booted by `static/app.js`; this folder holds what those files share. REST calls go through one wrapper so the API key and error messages are handled in one place. Live updates come over one WebSocket (a connection the server can push messages on). Values that several pages need are kept on one shared object.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    Server[Monitor server] -- JSON over /ws --> WS[ws.js]
-    WS -- sets --> State[state.js proxy]
-    WS -- calls registered handlers --> Pages[page modules]
-    Pages -- fetchJson / postJson --> API[api.js] -- REST /api/... --> Server
-    API -- key header, 401 prompt --> Auth[auth.js]
-    WS -- first message auth, 4401 prompt --> Auth
+```text
+              page modules (static/pages/*.js) and app.js
+                                 │
+               ┌─────────────────┴─────────────────┐
+               ▼                                   ▼
+       ┌───────────────┐                   ┌───────────────┐
+       │ api.js        │                   │ ws.js         │
+       │ REST calls    │                   │ live updates  │
+       └───────────────┘                   └───────────────┘
+               │     \                     /       │
+               │      \  key, key prompt  /        │
+               │       ▼                 ▼         │
+               │        ┌───────────────┐          │
+               │        │ auth.js       │          │
+               │        │ key + modal   │          │
+               │        └───────────────┘          │
+               ▼                                   ▼
+         /api/... routes                      /ws socket
+               └─────────────────┬─────────────────┘
+                                 ▼
+                          monitor server
+
+    state.js: one plain object that api.js, ws.js and the pages read
 ```
 
-- `api.js` wraps `fetch`. It adds an `X-API-Key` header when a key is stored. A non-2xx response throws an `Error` whose message is the server's `detail` field made readable, or the HTTP status text. On a 401 it asks the user for a key once and retries the request once.
-- `auth.js` stores the optional API key in the tab's `sessionStorage` and drives the key-entry modal (`#apikey-modal` in `templates/index.html`).
-- `state.js` exports one plain shared object and the `scheduleRefresh` / `cancelRefresh` timer helpers.
-- `ws.js` opens a WebSocket to `/ws` on the same host and sends `{"type": "auth", "api_key": ...}` as the first message (an empty key when none is stored; the server only reads it when a key is configured). Each incoming message is inspected field by field (metrics, events, instances, agent updates, logs, dashboard config) and forwarded to the page handler registered for it. If the socket closes it reconnects with exponential backoff, except when the server closes with code 4401 (auth failed).
+- A page calls `fetchJson` or `postJson`. The stored API key, if any, is sent as the `X-API-Key` header. A non-2xx answer throws an `Error` built from the server's `detail` field. On a 401 the user is asked for a key and the request is retried once.
+- `app.js` registers one handler per kind of update with `registerHandlers`, then calls `connectWS()`. The socket sends `{"type": "auth", "api_key": ...}` first, and each incoming message is split by field (metrics, events, instances, agent updates, logs, dashboard config) and passed to those handlers.
+- If the socket closes, `ws.js` reconnects with a growing delay. It does not reconnect after code 4401 (bad or missing key, until a key is saved) or code 4403 (Host or Origin header refused).
 
 ## Files
 
-- `api.js` - `loadAgentTypes()` (the agent ids from `GET /api/agent/types`), `listOkfBundles()` and `listSkills()` (the Knowledge lists; a monitor started without `--okf` or `--skills` gives `configured: false`), `fetchJson(url, opts)` (an error carries `.status` and the parsed `.body`), `postJson(url, data, opts)`,
-- `auth.js` - API key get/set/clear, change listeners, the `GET /api/auth` check, and the key-entry modal.
-- `state.js` - shared `state`, `scheduleRefresh(key, fn, delayMs)`, `cancelRefresh(...keys)`, and the constants `WS_MAX_DELAY` and `DEFAULT_AGENT_TYPE`.
+- `api.js` - `fetchJson`, `postJson`, and named helpers for presets, FSM launch plus first conversation, agent types, the library of saved FSMs and executables, FSM validation, and the OKF bundle and Agent Skills lists.
+- `auth.js` - get, set and clear the API key, change listeners, the `GET /api/auth` check, and the key-entry modal (`#apikey-modal` in `templates/index.html`).
+- `state.js` - the shared `state` object, the `scheduleRefresh` and `cancelRefresh` timer helpers, and the constants `WS_MAX_DELAY` and `DEFAULT_AGENT_TYPE`.
 - `ws.js` - `connectWS()` and `registerHandlers(handlers)`.
 
 ## How to use it
 
-From a module in `src/fsm_llm/monitor/static/` (as `app.js` does):
+From a module in `src/fsm_llm/monitor/static/`:
 
 ```js
 import { fetchJson, postJson } from './services/api.js';
@@ -43,21 +57,22 @@ import { checkAuthRequired, getApiKey, requestApiKey } from './services/auth.js'
 checkAuthRequired().then(required => {
     if (required && !getApiKey()) requestApiKey({ force: true });
 });
-registerHandlers({ updateMetrics: (m) => console.log(m) });
+
+registerHandlers({ updateMetrics: (m) => console.log(m, state.currentPage) });
 connectWS();
 
 const instances = await fetchJson('/api/instances');
-await postJson('/api/fsm/launch', { preset_id: 'basic/simple_greeting/fsm.json' });
-
+const verdict = await postJson('/api/fsm/validate', { library_name: 'my_bot' });
 ```
+
+To run the dashboard itself: `fsm-llm-monitor`, then open `http://127.0.0.1:8420`.
 
 ## Things to know
 
-- Reconnect delay starts at 3 s, doubles on every close, is capped at 30 s, and has up to 1 s of random jitter. It resets to 3 s on a successful open.
-- A close with code 4401 stops reconnecting and opens the key modal. Saving a key reconnects. A close with code 4403 (Host or Origin refused) stops reconnecting too.
-- Before opening a new socket, `connectWS` detaches the old socket's handlers so a late `onclose` cannot start a second reconnect loop.
-- The API key lives only in `sessionStorage` (an in-memory variable if storage is unavailable). It is never put in URLs, `localStorage`, or logs.
-- If the user cancels the key modal, later 401s stop reopening it until a key is saved or a forced prompt is made.
-- `state` only fires an event when the new value is not strictly equal (`!==`) to the old one. Mutating a nested object in place (for example `state.refreshTimers[key] = ...`) does not fire an event.
-- `scheduleRefresh` is a "run once after a delay" guard: a second call with the same key is ignored until the first one has fired.
-- No automated JavaScript test targets these files directly; the node probes of `tests/test_fsm_llm_monitor/test_static_js.py` load `state.js` through the pages.
+- `state` is a plain object. Assigning to it notifies nobody; code that needs to redraw has to do so itself.
+- `scheduleRefresh(key, fn, delayMs)` runs `fn` once after the delay. Further calls with the same key are ignored until it has fired or was cancelled.
+- The reconnect delay starts at 3 s, doubles on each close up to 30 s, and gets up to 1 s of random jitter. A successful open resets it to 3 s.
+- The API key is kept in the tab's `sessionStorage`, or in a module variable when storage is unavailable. It is not put in URLs, `localStorage` or logs.
+- If the user cancels the key modal, later 401s do not open it again until a key is saved or a caller passes `force: true`.
+- `listLibrary()`, `listOkfBundles()` and `listSkills()` answer `configured: false` when the monitor was started without `--library`, `--okf` or `--skills`.
+- Some node probes under `tests/test_fsm_llm_monitor/static_probes/` import these modules; they run through `tests/test_fsm_llm_monitor/test_static_js.py` and are skipped without node 18 or newer.
