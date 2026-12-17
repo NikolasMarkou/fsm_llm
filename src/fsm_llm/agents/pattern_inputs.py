@@ -165,10 +165,9 @@ _TOOL_TEXTS: dict[str, Callable[..., str]] = {
     "replan_steps_instructions": partial(build_plan_steps_instructions, replan=True),
 }
 _KEYS_TEXT = "context_names"
-#: The variables of a pattern file that a standalone ``Agent`` fills itself. A pattern whose
-#: file declares any other variable (``debate``, ``maker_checker``, ``native_fc``, ``orchestrator``)
-#: has keywords of its own that build those texts: a PRESET over it raises
-#: ``InstantiationError`` at run time (read by ``meta.builders.executables.agent_bases``).
+#: The variables of a pattern file that an ``Agent`` fills for any pattern. The others are built by
+#: the keywords or the run rules of one pattern (``pattern_specs``), which a preset has from its base;
+#: ``meta.builders.executables.agent_bases`` offers only a base that declares none of those.
 DERIVED_VARIABLES = frozenset({*_TOOL_TEXTS, _KEYS_TEXT})
 
 
