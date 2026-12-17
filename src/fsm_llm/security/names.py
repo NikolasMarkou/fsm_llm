@@ -7,7 +7,8 @@ the policy-suffix value judge and the container walk it needs."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from functools import partial
 
 from .patterns import (
     _KEY_TRIGGER,
@@ -20,7 +21,7 @@ from .patterns import (
     COMPILED_FORBIDDEN_CONTEXT_PATTERNS,
 )
 from .shape_data import _VALUE_SCAN_LIMIT
-from .shapes import _looks_like_credential_value
+from .shapes import _is_output_credential, _looks_like_credential_value
 
 # --------------------------------------------------------------
 # Internal Context Key Prefixes
@@ -309,25 +310,50 @@ def _key_value_is_credential(value: object, name: str) -> bool:
           ``_CONTAINER_MAX_DEPTH``, a reference cycle, or any exception.
         - Never raises; never logs or returns *value*.
     """
+    return _any_leaf(value, partial(_looks_like_credential_value, name=name))
+
+
+def has_credential_prefix(value: object) -> bool:
+    """True if a string or bytes leaf of *value* is PEM armour or has a published vendor prefix.
+
+    Interface contract (callers: ``runtime.filtering.visible_outputs``):
+        - ``value``: any object, walked as in :func:`_key_value_is_credential` (same
+          leaves, same bounds). Only PEM armour and the enumerated prefixes count, by
+          ``shapes._is_output_credential`` (published case, short prefixes need a
+          credential-sized value): a UUID, a hex digest, a base64 run or ``Asia/Tokyo``
+          is False.
+        - A ``str`` subclass leaf (a ``str`` Enum) is judged by its ``str`` value.
+          Fails closed (True) when the walk cannot finish. Never raises; never logs
+          or returns *value*.
+    """
+    return _any_leaf(value, lambda leaf: _is_output_credential(str.__str__(leaf)))
+
+
+def _any_leaf(value: object, judge: Callable[[str], bool]) -> bool:
+    """True if *judge* holds for a string leaf of *value*, or the walk cannot finish."""
     try:
         budget = [_CONTAINER_NODE_BUDGET]
-        return _walk_for_credential(value, name, 0, set(), budget)
+        return _walk_for_credential(value, judge, 0, set(), budget)
     except Exception:
         return True
 
 
 def _walk_for_credential(
-    value: object, name: str, depth: int, active: set[int], budget: list[int]
+    value: object,
+    judge: Callable[[str], bool],
+    depth: int,
+    active: set[int],
+    budget: list[int],
 ) -> bool:
-    """Recursive half of :func:`_key_value_is_credential` (raises are caught there)."""
+    """Recursive half of :func:`_any_leaf` (raises are caught there)."""
     budget[0] -= 1
     if budget[0] < 0:
         return True
     if isinstance(value, str):
-        return _looks_like_credential_value(value, name)
+        return judge(value)
     if isinstance(value, (bytes, bytearray)):
         raw = bytes(memoryview(value)[:_VALUE_SCAN_LIMIT])
-        return _looks_like_credential_value(raw.decode("latin-1"), name)
+        return judge(raw.decode("latin-1"))
     if isinstance(value, (list, tuple, set, frozenset, dict)):
         if depth >= _CONTAINER_MAX_DEPTH or id(value) in active:
             return True
@@ -335,7 +361,7 @@ def _walk_for_credential(
         try:
             items = value.values() if isinstance(value, dict) else value
             for item in items:
-                if _walk_for_credential(item, name, depth + 1, active, budget):
+                if _walk_for_credential(item, judge, depth + 1, active, budget):
                     return True
         finally:
             active.discard(id(value))

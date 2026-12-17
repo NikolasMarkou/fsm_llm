@@ -31,7 +31,7 @@ from fsm_llm.core.definitions.executable import (
     is_envelope_1x,
 )
 from fsm_llm.core.names import NameCollisionError, NameRegistry
-from fsm_llm.frontmatter import read_bytes
+from fsm_llm.fileio import read_bytes
 from fsm_llm.logging import logger
 from fsm_llm.security import resolve_within
 

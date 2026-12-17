@@ -6,6 +6,8 @@ for missing keys, no retry when disabled, merge logic, max retries respected,
 refinement prompt content, and field-level confidence threshold behavior.
 """
 
+import json
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -688,3 +690,27 @@ class TestFieldExtractionObeysReadKeys:
             _scoped_field_fsm(None, ["salary"]), {"salary": 123456, "city": "Paris"}
         )
         assert requests[0].context == {"salary": 123456}
+
+
+def test_the_list_and_dict_coercers_take_json_text_of_their_own_type_only() -> None:
+    from fsm_llm.engine.kinds.conversation.fields import _TYPE_COERCERS
+
+    as_list, as_dict = _TYPE_COERCERS["list"], _TYPE_COERCERS["dict"]
+    same: list[Any] = [1]
+    assert as_list(same) is same and as_list("[1, 2]") == [1, 2]
+    kept: dict[str, Any] = {"a": 1}
+    assert as_dict(kept) is kept and as_dict('{"a": 2}') == {"a": 2}
+    for coerce, value, message in (
+        (as_list, "{}", "not a list"),
+        (as_list, 3, "expected list, got int"),
+        (as_list, {}, "expected list, got dict"),
+        (as_dict, "[]", "not a dict"),
+        (as_dict, 3.5, "expected dict, got float"),
+        (as_dict, [], "expected dict, got list"),
+    ):
+        with pytest.raises(TypeError) as caught:
+            coerce(value)
+        assert str(caught.value) == message
+    for coerce in (as_list, as_dict):
+        with pytest.raises(json.JSONDecodeError):
+            coerce("not json")

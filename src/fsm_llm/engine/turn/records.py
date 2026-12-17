@@ -126,8 +126,8 @@ class _TurnSnapshot:
             # exchanges into `summary`, so a length cuts the wrong entries and the summary keeps
             # the trimmed text: copy the list and the summary), do NOT restore it in the
             # per-transition snapshot, and do NOT pop the user message here (the manager arms
-            # do, only while it is the last entry). GeneratorExit reaches no restore, so an
-            # abandoned stream keeps its partial reply.
+            # do, only while it is the last entry). The stream body has no restore for
+            # GeneratorExit, so an abandoned stream keeps its partial reply.
             exchanges=(
                 [dict(e) for e in instance.context.conversation.exchanges]
                 if whole_turn

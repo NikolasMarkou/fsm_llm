@@ -16,6 +16,7 @@ name while the model it holds keeps its own: ``State.llm`` (``completion`` befor
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -210,13 +211,22 @@ def newer_fields(definition: BaseModel) -> tuple[SchemaFinding, ...]:
     return tuple(findings.values())
 
 
+def _introduced(model: BaseModel, field_name: str) -> tuple[str, str | None]:
+    owner = type(model).__name__
+    return owner, FIELD_VERSIONS.get(f"{owner}.{field_name}")
+
+
 def _walk(
     model: BaseModel,
     declared_text: str,
     declared: tuple[int, int],
     state_id: str | None,
     findings: dict[tuple[str, str, str | None], SchemaFinding],
+    lookup: Callable[[BaseModel, str], tuple[str, str | None]] = _introduced,
+    models_in: Callable[[Any], list[BaseModel]] | None = None,
 ) -> None:
+    # shared with `executable.newer_envelope_fields`: `lookup` answers (reported model, introduced
+    # version or None) for a field of a model, `models_in` the models below a value to walk
     name = type(model).__name__
     if name == "State":
         state_id = str(getattr(model, "id", state_id))
@@ -229,19 +239,18 @@ def _walk(
             and value == field.get_default(call_default_factory=True)
         ):
             continue
-        introduced = FIELD_VERSIONS.get(f"{name}.{field_name}")
+        owner, introduced = lookup(model, field_name)
         parsed = parse_version(introduced)
         if parsed is not None and parsed > declared:
-            key = (name, field_name, state_id)
             findings.setdefault(
-                key,
+                (owner, field_name, state_id),
                 SchemaFinding(
-                    name, field_name, str(introduced), declared_text, state_id
+                    owner, field_name, str(introduced), declared_text, state_id
                 ),
             )
             continue
-        for child in _models_in(value):
-            _walk(child, declared_text, declared, state_id, findings)
+        for child in (models_in or _models_in)(value):
+            _walk(child, declared_text, declared, state_id, findings, lookup, models_in)
 
 
 def _models_in(value: Any) -> list[BaseModel]:

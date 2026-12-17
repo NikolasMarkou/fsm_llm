@@ -445,3 +445,48 @@ class TestEveryRegistryClassHasARow:
         assert found <= covered, (
             f"no subset row for {sorted(c.__name__ for c in found - covered)}"
         )
+
+
+class TestNoApprovalPathRefusal:
+    """The exact refusal of the three runners that apply tools with no approval path."""
+
+    @staticmethod
+    def _flagged() -> ToolRegistry:
+        registry = ToolRegistry()
+        registry.register_function(
+            lambda **kw: "ok", name="pay", description="pays", requires_approval=True
+        )
+        return registry
+
+    @pytest.mark.parametrize(
+        ("runner", "subject"),
+        [
+            ("plan_execute", "the plan executor"),
+            ("rewoo", "the plan executor"),
+            ("native_fc", "native function calling"),
+        ],
+    )
+    def test_the_message_is_unchanged(self, runner: str, subject: str) -> None:
+        from types import SimpleNamespace
+
+        from fsm_llm.agents import native_fc_turns, plan_execute_steps, rewoo_plan
+        from fsm_llm.agents.constants import ContextKeys
+
+        tools = self._flagged()
+        runs = {
+            "plan_execute": lambda: plan_execute_steps.check_step(
+                {}, SimpleNamespace(registry=tools), lambda context: {}
+            ),
+            "rewoo": lambda: rewoo_plan.execute_plans(
+                {ContextKeys.PLAN_BLUEPRINT: [{"tool_name": "pay"}]}, tools
+            ),
+            "native_fc": lambda: native_fc_turns._execute(
+                tools, {"name": "pay", "arguments": {}}, []
+            ),
+        }
+        with pytest.raises(AgentError) as caught:
+            runs[runner]()
+        assert str(caught.value) == (
+            f"{subject} has no human-in-the-loop approval, but tools ['pay'] have "
+            "requires_approval=True"
+        )

@@ -59,7 +59,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, NamedTuple
 
-from fsm_llm.aio import run_sync
+from fsm_llm.aio import SYNC, run_sync
 from fsm_llm.core.definitions.role import is_role_name
 from fsm_llm.core.redaction import redact_context
 from fsm_llm.core.tool_observer import install_tool_observer, reset_tool_observer
@@ -100,6 +100,24 @@ class TurnScope:
     frame: int = 0
     observer: _ScopeObserver = field(init=False, repr=False, compare=False)
     tool_observer: _ToolObserver = field(init=False, repr=False, compare=False)
+    # what to log for each request of an async body that has no recorded outcome yet: its
+    # write is still awaited, or its model call is in flight (``alog_request``); by ``seq``
+    # once that is known
+    unfinished: dict[object, Callable[[], None]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    def settled(self, request_seq: object) -> None:
+        """The outcome of *request_seq* is being recorded: a close owes it nothing."""
+        self.unfinished.pop(request_seq, None)
+
+    def close_requests(self) -> None:
+        """Queue the ``provider/error`` of every request a closed turn left unfinished, as a
+        cancel of the write or of the model call does."""
+        for key in list(self.unfinished):
+            closed = self.unfinished.pop(key, None)
+            if closed is not None:
+                closed()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "observer", _ScopeObserver(self))
@@ -345,8 +363,25 @@ async def alog_request(
         seen.append(seq)
         return seq
 
+    def cancelled(error: BaseException) -> None:
+        scope.log.lane_after(
+            scope.root_id,
+            partial(_failed_request, scope, seen, error, tools_sent, fields),
+        )
+
+    def closed() -> None:
+        cancelled(asyncio.CancelledError())
+
+    # A closed coroutine may never unwind to here (Python 3.11 and 3.12 do not throw into an
+    # async generator awaited on, and `allm_call` is one), and no arm of the model call sees a
+    # `GeneratorExit`. So the error is left for `TurnScope.close_requests`, which the closed
+    # turn calls before its `turn/end`: first while the write is awaited, then, by `seq`, until
+    # the outcome of the call is recorded. A stream records its own end, and in sync mode the
+    # body runs to its end whoever closes the caller.
+    writing = object()
+    scope.unfinished[writing] = closed
     try:
-        return await scope.log.lane_call(scope.root_id, job)
+        seq = await scope.log.lane_call(scope.root_id, job)
     except asyncio.CancelledError as exc:
         # DECISION plan-2026-11-24T193347-3f4530d3/D-015
         # The job still runs (an orphan). Its `provider/error` is queued on the SAME lane, so
@@ -354,11 +389,16 @@ async def alog_request(
         # without its error, and nothing is awaited in the cancelled task. Do NOT shield or
         # await a begin hop here, write the error before the job (no `request_seq`), or narrow
         # the arm to `Exception` (D-008 of plan 51fde95b). See decisions.md D-015.
-        scope.log.lane_after(
-            scope.root_id,
-            partial(_failed_request, scope, seen, exc, tools_sent, fields),
-        )
+        scope.settled(writing)
+        cancelled(exc)
         raise
+    except Exception:
+        scope.settled(writing)
+        raise
+    scope.settled(writing)
+    if not (fields.get("stream") or SYNC.get()):
+        scope.unfinished[seq] = closed
+    return seq
 
 
 def _failed_request(
@@ -418,6 +458,7 @@ class _ScopeObserver:
     async def aend_send(self, token: object | None, response: Any) -> None:
         """The async twin of ``end_send``: the reply blob and line are ONE lane job."""
         if isinstance(token, _Pending) and not token.stream:
+            self._scope.settled(token.request_seq)
             await self._scope.log.lane_call(
                 self._scope.root_id, self.end_send, token, response
             )
@@ -427,6 +468,7 @@ class _ScopeObserver:
         if not isinstance(token, _Pending) or token.stream:
             return
         scope = self._scope
+        scope.settled(token.request_seq)
         write_quietly(
             scope,
             EventType.LLM_RESPONSE,
@@ -443,6 +485,7 @@ class _ScopeObserver:
         # `provider/error` (as `end_send` leaves its one reply to `stream_done`).
         if not isinstance(token, _Pending) or token.stream:
             return
+        self._scope.settled(token.request_seq)
         write_quietly(
             self._scope,
             EventType.PROVIDER_ERROR,

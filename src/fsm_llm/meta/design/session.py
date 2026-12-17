@@ -399,39 +399,30 @@ class DesignSession(
             f"the versions are {have[0].number} to {have[-1].number}."
         )
 
-    def undo(self) -> DesignReply:
-        """Move to the previous version."""
+    def _move(self, said: str, step: Callable[[], DraftVersion | str]) -> DesignReply:
         if self._history.current is None:
             return self._reply(_NO_DRAFT, ReplyKind.REFUSED)
-        moved = self._history.undo()
-        if moved is None:
-            return self._reply(
-                "Nothing to undo: this is the oldest version.", ReplyKind.REFUSED
-            )
+        moved = step()
+        if isinstance(moved, str):
+            return self._reply(moved, ReplyKind.REFUSED)
         self._refused = None  # D-003 of plan fbd481b2: a moved version forgets them
-        return self._reply(f"Back to version {moved.number}.", ReplyKind.COMMAND)
+        return self._reply(f"{said} version {moved.number}.", ReplyKind.COMMAND)
+
+    def undo(self) -> DesignReply:
+        """Move to the previous version."""
+        stuck = "Nothing to undo: this is the oldest version."
+        return self._move("Back to", lambda: self._history.undo() or stuck)
 
     def redo(self) -> DesignReply:
         """Move to the next version."""
-        if self._history.current is None:
-            return self._reply(_NO_DRAFT, ReplyKind.REFUSED)
-        moved = self._history.redo()
-        if moved is None:
-            return self._reply(
-                "Nothing to redo: this is the newest version.", ReplyKind.REFUSED
-            )
-        self._refused = None  # D-003 of plan fbd481b2: a moved version forgets them
-        return self._reply(f"Forward to version {moved.number}.", ReplyKind.COMMAND)
+        stuck = "Nothing to redo: this is the newest version."
+        return self._move("Forward to", lambda: self._history.redo() or stuck)
 
     def goto(self, number: int) -> DesignReply:
         """Move to version ``number``; the versions are never rewritten."""
-        if self._history.current is None:
-            return self._reply(_NO_DRAFT, ReplyKind.REFUSED)
-        moved = self._history.goto(number)
-        if moved is None:
-            return self._reply(self._missing(number), ReplyKind.REFUSED)
-        self._refused = None  # D-003 of plan fbd481b2: a moved version forgets them
-        return self._reply(f"Now at version {moved.number}.", ReplyKind.COMMAND)
+        return self._move(
+            "Now at", lambda: self._history.goto(number) or self._missing(number)
+        )
 
     def versions(self) -> DesignReply:
         """The version list, the current one starred."""

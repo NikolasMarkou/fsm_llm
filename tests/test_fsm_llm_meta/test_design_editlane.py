@@ -282,6 +282,15 @@ class TestRepair:
         assert REPAIR_BEGIN in repair and REPAIR_END in repair
         assert "op #0 (remove_state): state 'nowhere' does not exist" in repair
 
+    @pytest.mark.parametrize(
+        ("said", "echoed"), [("", "(no reply)"), ("x" * 40, "x" * 7)]
+    )
+    def test_the_echo_of_a_round_is_cut_or_named_empty(self, monkeypatch, said, echoed):
+        monkeypatch.setattr(MetaDefaults, "REPAIR_REPLY_CHARS", 7)
+        edit, llm = lane(said, reply(GREET))
+        edit.edit(_spec(), "greet")
+        assert llm.requests[1].messages[1] == {"role": "assistant", "content": echoed}
+
     def test_a_check_error_gets_a_round_that_names_the_finding(self):
         edit, llm = lane(
             reply(ORPHAN),

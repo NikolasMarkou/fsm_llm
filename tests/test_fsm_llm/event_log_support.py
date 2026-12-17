@@ -5,6 +5,8 @@ chunk; ``_Wrapper(inner=None)`` is a custom interface around a real ``LiteLLMInt
 never reaches ``_send`` by itself); ``_Dead`` is a ``BaseException`` that stands for a vanished
 process; ``child_env()`` is the one environment of every child Python process of these tests
 (the scrubbed ``support._child_env`` plus ``PYTHONPATH`` when the run uses one);
+``sync_stream(call, chunks)`` reads *chunks* through ``LlmCall.astream`` the way a sync turn
+does (``aio.iterate_sync``);
 ``reopen_after_kill(open_)`` calls *open_*, retrying on ``LogLockedError`` only on Windows;
 ``tree_files(root)`` lists the regular files under *root* in sorted order without the writer's
 ``*.lock`` files and ``tree_bytes(root)`` joins their bytes (the one way a test reads "every
@@ -31,7 +33,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -40,8 +42,10 @@ from typing import Any, TypeVar
 import pytest
 from litellm.types.utils import Choices, Message, ModelResponse
 
+from fsm_llm.aio import aiterate, iterate_sync
 from fsm_llm.core.definitions import ResponseGenerationRequest
 from fsm_llm.llm import LiteLLMInterface, LLMInterface
+from fsm_llm.runtime import LlmCall
 from fsm_llm.runtime.events import LogLockedError
 from fsm_llm.runtime.stores.jsonl import LOCK_SUFFIX
 from tests.conftest import current_timing_factor
@@ -115,6 +119,10 @@ class _Wrapper(LLMInterface):
 
     def complete(self, request: Any) -> Any:
         return self.inner.complete(request)
+
+
+def sync_stream(call: LlmCall, chunks: Iterable[str]) -> Iterator[str]:
+    return iterate_sync(call.astream(aiterate(chunks)))
 
 
 def child_env() -> dict[str, str]:

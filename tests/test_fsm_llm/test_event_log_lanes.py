@@ -1071,9 +1071,10 @@ class TestADeferredJobOrdersTheInlineWritesOfItsTree:
             await parked
             await log.lane_call(ROOT, lambda: None)
 
-    def test_only_the_two_deferrals_of_the_plan_are_ordered(self) -> None:
+    def test_only_the_named_deferrals_are_ordered(self) -> None:
         """A source scan (D-009): ``lane_after`` is called with ``ordered=True`` by
-        ``LlmCall.stream_done`` and ``record_push`` and by nothing else; the cancel arms
+        ``LlmCall.stream_done``, ``record_push`` and ``end_closed_turn`` (the ``turn/end`` of a
+        closed turn, which may not wait for the lane) and by nothing else; the cancel arms
         (``alog_request``, ``_recorded``) keep their pre-plan behaviour. Kills: a cancel arm that
         registers (an inline append after a cancelled call blocks the loop behind the stuck
         request job), a deferral that stops registering (a pop could precede its push)."""
@@ -1098,7 +1099,11 @@ class TestADeferredJobOrdersTheInlineWritesOfItsTree:
                             isinstance(flag, ast.Constant) and flag.value is True
                         )
         ordered = {key for key, flag in found.items() if flag}
-        assert ordered == {("calls.py", "stream_done"), ("events.py", "record_push")}
+        assert ordered == {
+            ("calls.py", "stream_done"),
+            ("events.py", "record_push"),
+            ("events.py", "end_closed_turn"),
+        }
         assert found[("scope.py", "alog_request")] is False
         assert found[("calls.py", "_recorded")] is False
 

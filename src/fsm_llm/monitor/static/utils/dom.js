@@ -298,6 +298,16 @@ export function hashInstances(items) {
     return h;
 }
 
+/** Is `el` scrolled to less than `px` pixels from its bottom? */
+export function nearBottom(el, px) {
+    return el.scrollHeight - el.scrollTop - el.clientHeight < px;
+}
+
+/** Smooth-scroll `el` to its bottom; no-op for a null `el`. */
+export function scrollToBottom(el) {
+    el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+}
+
 /** Parse numeric value from form input. */
 export function numVal(id, fallback) {
     const v = parseFloat($(id)?.value);

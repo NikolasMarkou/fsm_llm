@@ -27,11 +27,7 @@ from __future__ import annotations
 
 import abc
 import json
-import os
 import re
-import sys
-import tempfile
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -39,6 +35,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from fsm_llm.context.filtering import redacting_json_default
+from fsm_llm.fileio import atomic_write, read_bytes
 from fsm_llm.logging import logger
 from fsm_llm.runtime import EventLog, EventLogError, EventPayloadError
 from fsm_llm.runtime.stores import (
@@ -199,57 +196,22 @@ class FileSessionStore(SessionStore):
         """
         path = self._path(session_id)
         data = state.model_dump()
-        # Atomic write via a unique temp file + rename. A unique temp name
-        # avoids corruption when two saves for the same id race (auto-save).
-        fd, tmp_name = tempfile.mkstemp(dir=str(self._dir), suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(json.dumps(data, indent=2, default=redacting_json_default))
-                f.flush()
-                os.fsync(f.fileno())
-            # Windows only: while another writer's os.replace holds the same target, this one
-            # raises PermissionError (WinError 5); retry with a short backoff (about 0.3 s in all).
-            # POSIX never retries: there PermissionError is a real permission problem. Written out
-            # in each of the three save sites on purpose (plan d7719b03, D-010): the anchors of
-            # these sites refuse a shared atomic-save helper without a maintainer decision.
-            delays = iter(
-                (0.001, 0.002, 0.004, 0.008, 0.016, 0.032, 0.05, 0.05, 0.05, 0.05, 0.05)
-            )
-            while True:
-                try:
-                    os.replace(tmp_name, str(path))
-                    break
-                except PermissionError:
-                    delay = next(delays, None) if sys.platform == "win32" else None
-                    if delay is None:
-                        raise
-                    time.sleep(delay)
-            logger.debug(f"Session saved: {session_id}")
-        finally:
-            # DECISION plan-2026-07-18T162030-a02151fe/D-011 [STALE]
-            # Do NOT "simplify" this back to `except OSError: ... raise`. That
-            # shape leaked the temp file on every non-OSError exit (RuntimeError,
-            # MemoryError, a TypeError out of json.dumps, KeyboardInterrupt).
-            # Do NOT use `except BaseException:` either — forbidden pattern.
-            # The existence check is what makes this a no-op after a successful
-            # os.replace, which consumed tmp_name.
-            if os.path.exists(tmp_name):
-                try:
-                    os.unlink(tmp_name)
-                except OSError:
-                    pass
+        # A unique temp name per save: two saves of one id race under auto-save.
+        atomic_write(path, json.dumps(data, indent=2, default=redacting_json_default))
+        logger.debug(f"Session saved: {session_id}")
 
     def load(self, session_id: str) -> SessionState | None:
         path = self._path(session_id)
         try:
             if not path.exists():
                 return None
-            data = json.loads(path.read_text(encoding="utf-8"))
+            raw = read_bytes(path, None, regular_only=True, follow_symlinks=True)
+            data = json.loads(raw.decode("utf-8"))
             return SessionState.model_validate(data)
         except (json.JSONDecodeError, ValueError, OSError, RecursionError) as e:
             # OSError covers PermissionError, ENAMETOOLONG from exists() and the
-            # TOCTOU window where the file is deleted between exists() and
-            # read_text(); RecursionError is a JSON too deep for a count-based
+            # TOCTOU window where the file is deleted between exists() and the
+            # read, and a file that is not a regular one; RecursionError is a JSON too deep for a count-based
             # parser (3.11 to 3.13), not a ValueError; contract is to return
             # None on any unreadable/invalid session, never raise (CB3-001).
             logger.warning(f"Failed to load session {session_id}: {e}")

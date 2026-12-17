@@ -49,6 +49,9 @@ EAGER = frozenset(
         "core",
         "engine",
         "env",
+        # plan d2ba974a step 10: a kernel module (standard library only); `engine/session.py`
+        # imports it at module top for the atomic save and the bounded read
+        "fileio",
         "handlers",
         "llm",
         "logging",

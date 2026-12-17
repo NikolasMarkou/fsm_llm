@@ -38,11 +38,10 @@ from fsm_llm.agents.constants import (
 from fsm_llm.agents.outcome import forced_stop_skip
 from fsm_llm.agents.recording import call_label, record_tool_step, with_feedback
 from fsm_llm.agents.tools import (
-    flagged_tool_names,
     normalize_tool_input,
+    refuse_flagged_tools,
     tool_call_from_context,
 )
-from fsm_llm.core.definitions import AgentError
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
 
@@ -349,11 +348,8 @@ def check_step(
     context: dict[str, Any], runner: StepTools | None, checker: _Body
 ) -> dict[str, Any]:
     """The primitive of ``check_result`` (see the module docstring)."""
-    if runner is not None and (flagged := flagged_tool_names(runner.registry)):
-        raise AgentError(
-            f"the plan executor has no human-in-the-loop approval, but tools "
-            f"{flagged} have requires_approval=True"
-        )
+    if runner is not None:
+        refuse_flagged_tools(runner.registry, "the plan executor")
     done = context.pop(TRACE_LENGTH, 0)
     context[ContextKeys.REPLAN_COUNT] = context.pop(REPLANS, 0)
     # the executor numbers a step by the length of the trace and appends to it

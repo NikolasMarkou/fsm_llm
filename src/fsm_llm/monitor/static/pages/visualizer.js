@@ -1,7 +1,7 @@
 // FSM-LLM Monitor — Visualizer Page
 
 import { state, DEFAULT_AGENT_TYPE } from '../services/state.js';
-import { fetchJson, postJson, loadAgentTypes } from '../services/api.js';
+import { fetchJson, postJson, loadAgentTypes, loadPresets } from '../services/api.js';
 import { $, esc, fillSelect, showToast, asArray } from '../utils/dom.js';
 import { attachJsonOverlay } from '../utils/json_highlight.js';
 import { renderGraph } from '../utils/graph.js';
@@ -179,18 +179,11 @@ export function switchVizDetail(tab, btn) {
 
 // --- Presets ---
 
-async function loadFSMPresets() {
-    if (state.presets) {
-        _populatePresetDropdown(state.presets);
-        return;
-    }
-    try {
-        state.presets = await fetchJson('/api/presets');
-        _populatePresetDropdown(state.presets);
-    } catch (e) {
+function loadFSMPresets() {
+    loadPresets(_populatePresetDropdown).catch(e => {
         console.error('loadFSMPresets:', e);
         showToast('Failed to load presets', 'error');
-    }
+    });
 }
 
 function _populatePresetDropdown(presets) {

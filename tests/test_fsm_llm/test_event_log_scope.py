@@ -1,5 +1,5 @@
 """The turn scope of the runtime layer (plan 21e6f00d step 6): ``emit``, the request observer,
-the engine fallback ``llm_call`` and ``scoped_iter``.
+the engine fallback ``llm_call`` and the per-step scope of a stream (``aio.asteps``).
 
 The provider is the patched ``fsm_llm.llm.providers.litellm.completion`` binding; the model
 double is ``ScriptedLLM``. Bytes and counts, never timing. Unverified until the Windows run:
@@ -18,6 +18,7 @@ from unittest.mock import patch
 
 import pytest
 
+from fsm_llm.aio import SYNC, asteps, iterate_sync
 from fsm_llm.core.definitions import (
     CompletionRequest,
     LLMResponseError,
@@ -34,16 +35,16 @@ from fsm_llm.runtime import (
     current_scope,
     emit,
     llm_call,
-    scoped_iter,
 )
 from fsm_llm.runtime.events import EventPayloadError
-from fsm_llm.runtime.scope import TurnScope
+from fsm_llm.runtime.scope import TurnScope, activate
 from fsm_llm.runtime.stores import jsonl
 from fsm_llm.testing import ScriptedLLM, final_reply
 from tests.test_fsm_llm.event_log_support import (
     _chunk,
     _reply,
     _Wrapper,
+    sync_stream,
     tree_bytes,
 )
 
@@ -145,8 +146,85 @@ class TestBinding:
         assert [e["source"] for e in _events(log)] == ["copied"]
 
 
-class TestScopedIter:
-    def _generator(self, seen: list[Any]) -> Any:
+class TestTheSyncReaders:
+    """``scoped_iter`` and ``LlmCall.stream`` are the public sync forms of ``asteps`` and
+    ``LlmCall.astream``. They step a host's iterator directly: an ``iterate_sync`` wrapper
+    would run it with ``aio.SYNC`` set, and async code it runs would take the sync path."""
+
+    def test_scoped_iter_binds_the_scope_only_while_the_iterator_runs(
+        self, log: Any
+    ) -> None:
+        import fsm_llm.runtime as runtime
+
+        seen: list[Any] = []
+
+        def source() -> Any:
+            try:
+                for item in range(3):
+                    seen.append((current_scope(), SYNC.get()))
+                    yield item
+            finally:
+                seen.append(("finally", current_scope()))
+
+        scope = TurnScope(log, ROOT)
+        assert "scoped_iter" in runtime.__all__
+        stream = runtime.scoped_iter(scope, source())
+        assert next(stream) == 0
+        assert current_scope() is None and obs._ACTIVE.get() is None
+        stream.close()
+        assert seen == [(scope, False), ("finally", scope)]
+        assert current_scope() is None
+
+    @pytest.mark.parametrize("abandoned", [False, True])
+    def test_llm_call_stream_reads_the_chunks_and_records_how_they_ended(
+        self, log: Any, abandoned: bool
+    ) -> None:
+        seen: list[Any] = []
+
+        def source() -> Any:
+            try:
+                for chunk in ("a", "b", "c"):
+                    seen.append((obs._ACTIVE.get(), SYNC.get()))
+                    yield chunk
+            finally:
+                seen.append("closed")
+
+        with bind(log, ROOT) as scope:
+            with llm_call(
+                ScriptedLLM(), "response_stream", _request(), stream=True
+            ) as call:
+                inner = source()
+                chunks = call.stream(inner)
+                read: list[str] = []
+                for chunk in chunks:
+                    assert obs._ACTIVE.get() is scope.observer  # off per chunk only
+                    read.append(chunk)
+                    if abandoned:
+                        break
+                chunks.close()
+                # an early stop closes the source now, though `inner` is still referenced
+                assert seen[-1] == "closed"
+                call.stream_done("".join(read))
+        assert read == (["a"] if abandoned else ["a", "b", "c"])
+        assert seen == [(None, False)] * len(read) + ["closed"]
+        (reply,) = _events(log, "llm/response")
+        assert reply["abandoned"] is abandoned
+
+    def test_llm_call_stream_is_the_chunks_themselves_without_a_scope(self) -> None:
+        chunks = ["a"]
+        with llm_call(
+            ScriptedLLM(), "response_stream", _request(), stream=True
+        ) as call:
+            assert call.stream(chunks) is chunks
+
+
+def _scoped(scope: TurnScope, source: Any) -> Any:
+    """*source* bound per step, as ``engine/api/events.event_stream`` binds a turn's stream."""
+    return iterate_sync(asteps(lambda: activate(scope), source))
+
+
+class TestScopedStream:
+    async def _generator(self, seen: list[Any]) -> Any:
         try:
             for item in range(3):
                 seen.append(current_scope())
@@ -161,7 +239,7 @@ class TestScopedIter:
         seen: list[Any] = []
         scope = TurnScope(log, ROOT)
         outside: list[Any] = []
-        for item in scoped_iter(scope, self._generator(seen)):
+        for item in _scoped(scope, self._generator(seen)):
             outside.append((item, current_scope(), obs._ACTIVE.get()))
         assert [o[1:] for o in outside] == [(None, None)] * 3
         assert seen[:3] == [scope] * 3 and seen[3] == ("finally", scope)
@@ -170,7 +248,7 @@ class TestScopedIter:
     def test_close_runs_the_inner_finally_inside_the_scope(self, log: Any) -> None:
         seen: list[Any] = []
         scope = TurnScope(log, ROOT)
-        stream = scoped_iter(scope, self._generator(seen))
+        stream = _scoped(scope, self._generator(seen))
         assert next(stream) == 0
         stream.close()
         assert seen[-1] == ("finally", scope)
@@ -179,7 +257,7 @@ class TestScopedIter:
 
     def test_a_stream_resumed_on_another_thread_raises_nothing(self, log: Any) -> None:
         seen: list[Any] = []
-        stream = scoped_iter(TurnScope(log, ROOT), self._generator(seen))
+        stream = _scoped(TurnScope(log, ROOT), self._generator(seen))
         results: list[Any] = []
 
         def step() -> None:
@@ -199,11 +277,11 @@ class TestScopedIter:
     def test_an_exception_of_the_inner_iterator_propagates_and_leaves_no_scope(
         self, log: Any
     ) -> None:
-        def broken() -> Any:
+        async def broken() -> Any:
             yield 1
             raise ValueError("inner")
 
-        stream = scoped_iter(TurnScope(log, ROOT), broken())
+        stream = _scoped(TurnScope(log, ROOT), broken())
         assert next(stream) == 1
         with pytest.raises(ValueError, match="inner"):
             next(stream)
@@ -522,12 +600,12 @@ class TestEngineFallback:
 
 
 def _read_stream(llm: Any, request: Any, *, abandon_after: int | None = None) -> str:
-    """One streamed call as ``engine/turn/pass2.py`` makes it, through ``call.stream``."""
+    """One streamed call as ``engine/turn/pass2.py`` makes it, through ``call.astream``."""
     chunks: list[str] = []
     with llm_call(llm, "response_stream", request, stream=True) as call:
         try:
             for index, chunk in enumerate(
-                call.stream(llm.generate_response_stream(request))
+                sync_stream(call, llm.generate_response_stream(request))
             ):
                 chunks.append(chunk)
                 if abandon_after is not None and index + 1 == abandon_after:

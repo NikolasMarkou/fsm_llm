@@ -517,6 +517,46 @@ class TestReasoningReactOnAgent:
         interface = agent._solve_context.resolve_llm()
         assert interface.model == "mock/reasoner"
 
+    @pytest.mark.parametrize(
+        ("keywords", "model"),
+        [({}, "gpt-4o-mini"), ({"reasoning_model": "gpt-4o"}, "gpt-4o")],
+    )
+    def test_the_solve_sends_the_agents_interface_settings(
+        self, monkeypatch, keywords, model
+    ):
+        """The request the inner solve makes, through the ``reason`` tool, with no interface given."""
+        from fsm_llm.agents import Agent
+
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-not-a-real-key")
+        sent: list[dict] = []
+
+        def refuse(**kwargs):
+            sent.append(kwargs)
+            raise RuntimeError("no provider in this test")
+
+        monkeypatch.setattr("fsm_llm.llm.providers.litellm.completion", refuse)
+        agent = Agent(
+            "reasoning_react",
+            ToolRegistry(),
+            model="gpt-4o-mini",
+            temperature=0.11,
+            max_tokens=77,
+            seed=7,
+            enable_prompt_cache=True,
+            **keywords,
+        )
+        result = agent.tools.execute(
+            ToolCall(tool_name="reason", parameters={"problem": "Is 91 prime?"})
+        )
+
+        assert not result.success and sent
+        first = sent[0]
+        assert first["model"] == model
+        assert first["temperature"] == 0.11
+        assert first["max_tokens"] == 77
+        assert first["seed"] == 7
+        assert first["caching"] is True
+
     def test_two_runs_of_the_same_script_send_the_same_requests_and_end_the_same(self):
         """``reasoning_react`` has no entry in ``pattern_graph_request_bytes.json``: the one thing held here is
         that a scripted run is repeatable (the comparison with the deleted class went with it, plan f2de25c6)."""

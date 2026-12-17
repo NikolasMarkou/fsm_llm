@@ -2,7 +2,7 @@
 
 import { state } from '../services/state.js';
 import { fetchJson, postJson } from '../services/api.js';
-import { $, esc, jsonViewHtml, renderLLMData, copyToClipboard, showToast, openDialog, showDrawerDetailView, chatBubble } from '../utils/dom.js';
+import { $, esc, jsonViewHtml, renderLLMData, copyToClipboard, showToast, openDialog, showDrawerDetailView, chatBubble, scrollToBottom } from '../utils/dom.js';
 import { renderMarkdown } from '../utils/markdown.js';
 import { highlightJsonIn } from '../utils/json_highlight.js';
 
@@ -198,16 +198,12 @@ export function copyContextData() {
     });
 }
 
-function _smoothScrollToBottom(el) {
-    el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-}
-
 const _markdownBody = text => `<div class="md-body">${renderMarkdown(text)}</div>`;
 
 /** Append a bubble to the chat log and scroll to it. */
 function _say(chatLog, role, body) {
     chatLog.insertAdjacentHTML('beforeend', chatBubble(role, body));
-    _smoothScrollToBottom(chatLog);
+    scrollToBottom(chatLog);
 }
 
 function _addTypingIndicator(chatLog) {
@@ -215,7 +211,7 @@ function _addTypingIndicator(chatLog) {
     chatLog.insertAdjacentHTML('beforeend',
         `<div class="chat-bubble assistant typing-indicator" id="typing-indicator"><div class="chat-role-tag">assistant</div><span class="typing-dots"><span></span><span></span><span></span></span></div>`
     );
-    _smoothScrollToBottom(chatLog);
+    scrollToBottom(chatLog);
 }
 
 function _removeTypingIndicator() {

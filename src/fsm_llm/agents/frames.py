@@ -35,6 +35,7 @@ from fsm_llm.agents.pattern_primitives import (
     NATIVE_TURN_TOOL,
     PLAN_TOOL,
     applied_primitives,
+    last_reply,
     step_primitives,
 )
 from fsm_llm.agents.run_guards import RUN_DEADLINE, RUN_SEED, RUN_TASK
@@ -225,14 +226,9 @@ class _AgentFrame:
                 detail={"budget": end.spent},
             )
         else:
-            spoken = [
-                entry["system"]
-                for entry in view.get_conversation_history(conversation_id)
-                if entry.get("system")
-            ]
             reached = RunResult(
                 status=Status.OK,
-                answer=spoken[-1] if spoken else None,
+                answer=last_reply(view) or None,
                 detail={"steps": end.steps, "final_state": end.state_id},
                 handle=conversation_id,
             )

@@ -33,6 +33,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from fsm_llm.fileio import open_bytes
 from fsm_llm.runtime.constants import (
     CONVERSATION_ID_RE,
     LOG_FORMAT_VERSION,
@@ -100,6 +101,15 @@ def check_conversation_id(conversation_id: str) -> str:
             f"conversation id {conversation_id!r} is a Windows device name"
         )
     return conversation_id
+
+
+def is_conversation_id(candidate: str) -> bool:
+    """True when ``check_conversation_id`` accepts *candidate*. Never raises for a string."""
+    try:
+        check_conversation_id(candidate)
+    except EventPayloadError:
+        return False
+    return True
 
 
 def _try_lock(fd: int) -> bool:
@@ -299,12 +309,17 @@ def read_events(path: str | os.PathLike[str]) -> Iterator[dict[str, Any]]:
           a newline-free tail of ``MAX_EVENT_BYTES`` or more; a refused line is never parsed.
         - Each event is the decoded envelope dict; ``seq`` is the order, ``ts`` is not.
     """
-    fd = os.open(path, os.O_RDONLY | _binary_flag())
     try:
-        for event, _ in _scan(fd):
+        handle = open_bytes(path, regular_only=True, follow_symlinks=True)
+    except OSError as exc:
+        if exc.errno != errno.EINVAL:
+            raise
+        raise LogCorruptError(
+            f"log {os.path.basename(path)} is not a regular file"
+        ) from None
+    with handle:
+        for event, _ in _scan(handle.fileno()):
             yield event
-    finally:
-        os.close(fd)
 
 
 class JsonlWriter:
@@ -485,9 +500,8 @@ class JsonlWriter:
 
     # DECISION plan-2026-11-17T100529-21e6f00d/D-011
     # This is a LOCAL writer: do NOT replace it with, or share it as, an atomic-save helper
-    # (four anchors forbid a shared helper without a maintainer decision, and an append is
-    # not a replace). Do NOT use a buffered open("ab") (a SIGKILL lost 10 to 22 acknowledged
-    # events), a text-mode open (newline translation, the locale codec), str.splitlines()
+    # (an append is not a replace, so the shared fileio.atomic_write does not fit). Do NOT
+    # use a buffered open("ab") (a SIGKILL lost 10 to 22 acknowledged events), a text-mode open (newline translation, the locale codec), str.splitlines()
     # (U+2028 and U+0085 would cut one event into three), default=str or indent= in the
     # encoder (hidden reprs, gigabytes on 3.14), or a second write per event (a kill between
     # the two leaves a torn line). One event is one _write of the whole line (a batch is one

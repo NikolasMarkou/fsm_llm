@@ -129,12 +129,7 @@ from typing import Any, Protocol
 
 from fsm_llm.aio import aoffload, run_sync
 from fsm_llm.core.codes import Lifecycle, MessageSource, Reason, Status
-from fsm_llm.core.definitions import (
-    FSMDefinition,
-    FSMError,
-    LLMResponseError,
-    RunBudgetExceededError,
-)
+from fsm_llm.core.definitions import FSMDefinition, FSMError
 from fsm_llm.core.definitions.executable import (
     Capability,
     Contract,
@@ -153,16 +148,16 @@ from fsm_llm.core.definitions.fsm import definition_digest
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.api import API
 from fsm_llm.engine.api.events import arecord_run_start, start_event_scope
-from fsm_llm.engine.context import RunCancelledError, RunContext
+from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.kinds.call_inputs import InputSide, filter_caller_inputs
 from fsm_llm.engine.kinds.primitives import (
     check_approver,
     check_tools,
     with_private_tools,
 )
-from fsm_llm.llm.failures import reason_of_llm_error
 from fsm_llm.runtime import LogLockedError
 
+from .code_backed import STOP_ERRORS, stop_of
 from .protocol import DEFAULT_EXECUTABLE_MAX_STEPS, check_input_keys
 from .run_outcome import (
     WAITS_FOR_USER,
@@ -653,36 +648,16 @@ class FsmInstance(RunOutcomeMixin):
                 keep and self._suspension(api, conversation_id, results) is not None
             )
             return outcome
-        except RunBudgetExceededError as error:
-            detach = _keeps(is_held, api)
-            outcome = self._stopped(
-                Status.ABORTED,
-                Reason.BUDGET_SPENT,
-                conversation_id,
-                identity,
-                budget=error.budget,
-                limit=error.limit,
-                steps_done=error.steps_done,
-                **context.ledger_detail(error),
-            )
-            return outcome
-        except RunCancelledError:
-            detach = _keeps(is_held, api)
-            outcome = self._stopped(
-                Status.ABORTED, Reason.CANCELLED, conversation_id, identity
-            )
-            return outcome
-        except LLMResponseError as error:
-            # the type only: a provider message can carry text the log should not
-            reason = reason_of_llm_error(error)
+        except STOP_ERRORS as error:
+            status, reason, facts = stop_of(error, context)
             # a prompt over the cap is refused again by every leg: it ENDS the run (D-052)
             detach = _keeps(is_held, api) and reason is not Reason.PROMPT_TOO_LARGE
             outcome = self._stopped(
-                Status.ABORTED if detach else Status.FAILED,
+                Status.ABORTED if detach else status,
                 reason,
                 conversation_id,
                 identity,
-                error=type(error).__name__,
+                **facts,
             )
             return outcome
         except _RunLost as lost:  # taken back, so held: closed with its run/end below

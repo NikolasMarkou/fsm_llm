@@ -43,17 +43,20 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH, has_internal_prefix
-from fsm_llm.runtime.events import EventType, LogCorruptError, TurnOutcome
+from fsm_llm.runtime.events import EventType, LogCorruptError
 from fsm_llm.runtime.privacy import refuse_shape
 from fsm_llm.runtime.stores.session import (
+    ReplayFrame,
     SessionProjection,
+    apply_state,
     build_projection,
+    carries_state,
+    event_ref,
     public_context,
 )
 
@@ -115,36 +118,6 @@ class StackProjection(BaseModel):
         return 1 + len(self.frames)
 
 
-@dataclass
-class _Frame:
-    """What the replay tracks of one frame: block references only, read at the end."""
-
-    push: Mapping[str, Any] | None  # the stack/push that made it; None for the root
-    ref: str | None = None  # the state blob in force
-    deltas: list[str] = field(default_factory=list)  # the delta blobs written after it
-    turn_start: str | None = None  # the state blob the open turn began with
-
-    @property
-    def child_id(self) -> Any:
-        return None if self.push is None else self.push.get("child_conversation_id")
-
-
-def _ref(event: Mapping[str, Any], key: str) -> str | None:
-    value = event.get(key)
-    return value if isinstance(value, str) and value else None
-
-
-def _carries_state(event: Mapping[str, Any]) -> bool:
-    """True for the events that move a frame's state: both turn boundaries and a record that
-    brings a state or a delta."""
-    kind = event.get("type")
-    if kind in (EventType.TURN_START.value, EventType.TURN_END.value):
-        return True
-    return kind == EventType.CONTEXT_RECORD.value and bool(
-        _ref(event, "state_ref") or _ref(event, "delta_ref")
-    )
-
-
 def _int_field(event: Mapping[str, Any], key: str) -> int:
     value = event.get(key)
     if type(value) is not int or value < 0:
@@ -154,32 +127,9 @@ def _int_field(event: Mapping[str, Any], key: str) -> int:
     return value
 
 
-def _apply_state(frame: _Frame, event: Mapping[str, Any]) -> None:
-    """Apply one state-carrying event to its frame.
-
-    ``fold_session`` holds a second copy of this rule for the root: change both together.
-    """
-    kind = event.get("type")
-    state_ref = _ref(event, "state_ref")
-    if kind == EventType.TURN_START.value and state_ref:
-        frame.ref, frame.deltas = state_ref, []
-        frame.turn_start = state_ref
-    elif kind == EventType.TURN_END.value:
-        if event.get("outcome") == TurnOutcome.ROLLED_BACK.value:
-            state_ref = frame.turn_start or state_ref
-        if state_ref:
-            frame.ref, frame.deltas = state_ref, []
-        frame.turn_start = None
-    elif kind == EventType.CONTEXT_RECORD.value:
-        if state_ref:
-            frame.ref, frame.deltas = state_ref, []
-        elif frame.ref and (delta_ref := _ref(event, "delta_ref")):
-            frame.deltas.append(delta_ref)
-
-
 def _at_frame(
-    frames: list[_Frame], index: int, event: Mapping[str, Any]
-) -> _Frame | None:
+    frames: list[ReplayFrame], index: int, event: Mapping[str, Any]
+) -> ReplayFrame | None:
     """The frame an event of frame *index* belongs to, after rules (b) and (c).
 
     An event at a frame below the top means the frames above it were popped (events occur only
@@ -192,10 +142,10 @@ def _at_frame(
         del frames[index + 1 :]
     if index < len(frames):
         return frames[index]
-    if not _carries_state(event):
+    if not carries_state(event):
         return None
     if index == 0:
-        frames.append(_Frame(push=None))
+        frames.append(ReplayFrame(push=None))
         return frames[0]
     raise LogCorruptError(
         f"event {event.get('seq')} carries the state of frame {index}, which no "
@@ -203,7 +153,7 @@ def _at_frame(
     )
 
 
-def _push(frames: list[_Frame], event: Mapping[str, Any]) -> None:
+def _push(frames: list[ReplayFrame], event: Mapping[str, Any]) -> None:
     """Rule (b): a ``stack/push`` of depth d makes frame d-1 exist."""
     depth = _int_field(event, "depth")
     if (
@@ -226,11 +176,11 @@ def _push(frames: list[_Frame], event: Mapping[str, Any]) -> None:
             f"stack/push event {event.get('seq')} at depth {depth} follows no frame "
             f"{depth - 2} (a push or a pop record was lost)"
         )
-    frame = _Frame(push=event, ref=_ref(event, "state_ref"))
+    frame = ReplayFrame(push=event, ref=event_ref(event, "state_ref"))
     frames.append(frame)
 
 
-def _pop(frames: list[_Frame], event: Mapping[str, Any]) -> None:
+def _pop(frames: list[ReplayFrame], event: Mapping[str, Any]) -> None:
     """Rule (c): a ``stack/pop`` of depth d truncates the stack to d frames."""
     depth = _int_field(event, "depth")
     if depth < 1 or _int_field(event, "frame") != depth - 1:
@@ -245,7 +195,7 @@ def _pop(frames: list[_Frame], event: Mapping[str, Any]) -> None:
     if len(frames) == depth:
         return  # the pop was already inferred, or this is a replay of it
     del frames[depth:]
-    state_ref = _ref(event, "state_ref")
+    state_ref = event_ref(event, "state_ref")
     if state_ref:  # the parent's state after the merge
         frames[-1].ref, frames[-1].deltas = state_ref, []
 
@@ -268,7 +218,7 @@ def _lifetime_limit(push: Mapping[str, Any], key: str, where: str) -> Any:
 
 
 def _frame_projection(
-    index: int, frame: _Frame, load_blob: Callable[[str], Any], last_seq: int
+    index: int, frame: ReplayFrame, load_blob: Callable[[str], Any], last_seq: int
 ) -> FrameProjection:
     """Rule (f) and the per-frame build of a frame that survived to the final stack."""
     push = frame.push or {}
@@ -276,14 +226,14 @@ def _frame_projection(
     where = f"the frame of stack/push event {push.get('seq')} (depth {depth})"
     if frame.ref is None:
         raise LogCorruptError(f"{where} has no recorded state")
-    definition_ref = _ref(push, "definition_ref")
+    definition_ref = event_ref(push, "definition_ref")
     if push.get("definition_unrecorded") or definition_ref is None:
         raise LogCorruptError(f"{where} has no recorded definition")
     if not isinstance(load_blob(definition_ref), dict):
         raise LogCorruptError(
             f"{where} has a definition blob that is not a JSON object"
         )
-    return_ref = _ref(push, "return_context_ref")
+    return_ref = event_ref(push, "return_context_ref")
     if return_ref is None:
         raise LogCorruptError(f"{where} has no recorded return context")
     # DECISION plan-2026-11-18T071726-5a6a1f80/D-009
@@ -342,7 +292,7 @@ def fold_stack(
     # child's own data (its definition is gone with it), and do NOT make this read frames for
     # `fold_session` (it stays root-only). The crash sweep of step 6 asserts this rule against
     # a golden view observed from the live API. See decisions.md D-004.
-    frames: list[_Frame] = []
+    frames: list[ReplayFrame] = []
     tools: list[Mapping[str, Any]] = []
     conversation_id: Any = None
     last_seq = 0
@@ -359,8 +309,8 @@ def fold_stack(
             _pop(frames, event)
         elif kind not in NON_MOVING_TYPES:
             target = _at_frame(frames, _int_field(event, "frame"), event)
-            if target is not None and _carries_state(event):
-                _apply_state(target, event)
+            if target is not None and carries_state(event):
+                apply_state(target, event)
     if not frames or frames[0].ref is None:
         return None
     root = build_projection(

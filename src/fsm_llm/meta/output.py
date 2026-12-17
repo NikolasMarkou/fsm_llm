@@ -5,12 +5,10 @@ Output formatting and file writing for meta-agent artifacts.
 from __future__ import annotations
 
 import json
-import os
-import tempfile
-from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+from fsm_llm.fileio import atomic_write
 from fsm_llm.logging import logger
 from fsm_llm.meta.constants import META_NOTES
 
@@ -42,19 +40,12 @@ def save_artifact(artifact: dict[str, Any], path: str | Path) -> Path:
     """
     path = Path(path).resolve()
 
-    # Serialise first (a bad artifact creates nothing), then write a temp file
-    # beside the target and rename it over: a failed write leaves the old
-    # artifact whole. The finally-with-unlink is a no-op after the rename.
-    tmp: str | None = None
+    # Serialise first (a bad artifact creates nothing); the write is atomic, so a
+    # failed one leaves the old artifact whole.
     try:
         data = format_artifact_json(artifact).encode("utf-8")
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        atomic_write(path, data)
         logger.info(f"Artifact saved to {path}")
         return path
     except (OSError, TypeError, ValueError) as e:
@@ -62,10 +53,6 @@ def save_artifact(artifact: dict[str, Any], path: str | Path) -> Path:
             f"Failed to save artifact: {e}",
             path=str(path),
         ) from e
-    finally:
-        if tmp is not None:
-            with suppress(OSError):
-                os.unlink(tmp)
 
 
 def strict_failed(result: MetaBuilderResult, *, strict: bool) -> bool:

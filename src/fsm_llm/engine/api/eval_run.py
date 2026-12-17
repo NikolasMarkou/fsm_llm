@@ -21,7 +21,7 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id;
   the record and the loaded graph is pushed with the declared inputs, the ambient role of the
   call state and an ``EvalScope``. ``push``, ``charge`` and ``refuse`` are ``call_push``'s own
   push body, run-ledger charge and refusal writer.
-- ``popped_eval(api, top, parent, state, config, record, parent_data, *, ended, spent) -> dict``:
+- ``popped_eval(api, top, parent, state, config, record, parent_data, *, ended) -> dict``:
   what the pop of an evaluated frame merges into the parent: the outcome of an ordinary frame plus
   the digest, or ``failed/run_lost`` and nothing else when the value in the parent's context no
   longer has the recorded digest.
@@ -284,9 +284,10 @@ async def push_eval(
     # a push the depth bound of the stack refuses charges nothing: `push` writes that refusal
     if len(frames) < DEFAULT_MAX_STACK_DEPTH and not charge(api):
         return await end(Reason.BUDGET_SPENT)
-    marked = {**record, GRAPH_DIGEST: value.digest}
     if recorded is None:
-        api.update_context(root_id, {config.result_key: marked})
+        api.update_context(
+            root_id, {config.result_key: {**record, GRAPH_DIGEST: value.digest}}
+        )
 
     async def refused(reason: Reason) -> None:
         await end(reason)
@@ -296,7 +297,6 @@ async def push_eval(
         root_id,
         frames,
         state,
-        marked,
         plan,
         None,
         refused,
@@ -316,7 +316,6 @@ def popped_eval(
     parent_data: dict[str, Any],
     *,
     ended: bool,
-    spent: str | None,
 ) -> dict[str, Any]:
     """What the pop of an evaluated frame merges into its parent (see the module docstring)."""
     digest = record.get(GRAPH_DIGEST) if isinstance(record, dict) else None

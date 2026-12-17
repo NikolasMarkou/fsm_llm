@@ -25,6 +25,7 @@ from fsm_llm.core.definitions import (
 from fsm_llm.engine.events import (
     abegin_turn,
     aend_turn,
+    end_closed_turn,
     open_turn,
     record_budget_spent,
 )
@@ -91,6 +92,71 @@ def _release_turn(
         conv_lock.release()
     else:
         conv_lock.release(ticket)
+
+
+@contextmanager
+def _turn_arms(
+    manager: TurnsMixin, conversation_id: str, message: str | None, log: Any
+) -> Iterator[FSMInstance]:
+    """The terminal check, the user message and the error arms of one locked turn or stream.
+
+    Contract: the caller holds ``conv_lock`` and runs its pipeline entry in the block, on the
+    yielded instance. A terminal state raises ``FSMError`` before anything is added. ``message``
+    is added as the user exchange (``None``: a turn with no user message) and popped again by
+    whatever leaves the block with an exception, unless a reply follows it by then. An
+    ``FSMError`` is re-raised as it is and any other ``Exception`` as an ``FSMError`` chained
+    from it, both after the ERROR handlers; an interrupt, a cancel and a ``GeneratorExit`` are
+    re-raised bare with no handler. What else is restored is the rule of the driver body, which
+    differs for ``GeneratorExit``: a closed turn is rolled back whole, an abandoned stream keeps
+    its partial reply. A module function, as ``_claim_turn``.
+    """
+    instance = manager.instances[conversation_id]
+    if not manager.resolve_state_definition(instance, conversation_id).transitions:
+        raise FSMError(
+            f"Conversation has ended - current state '{instance.current_state}' is terminal"
+        )
+
+    if message is not None:
+        instance.context.conversation.add_user_message(message)
+
+    try:
+        yield instance
+    except FSMError as e:
+        manager._rollback_user_message(instance, message, log)
+        # DECISION plan-2026-09-19T175721-21cd7f8e/D-009
+        # An FSMError (notably LLMResponseError, the wrapped provider outage)
+        # fires the ERROR-timing handlers like any other failure, then is
+        # re-raised UNWRAPPED. Do NOT restore the bare rollback-and-raise: it
+        # made ERROR handlers unreachable for the main real failure while
+        # docs/handlers.md promises "ERROR -- On any exception".
+        manager._fire_error_handlers(instance, e, log)
+        raise
+    except (KeyboardInterrupt, SystemExit, GeneratorExit, asyncio.CancelledError):
+        # DECISION plan-2026-07-18T162030-a02151fe/D-014 [STALE]
+        # [SUPERSEDED BY plan-2026-11-19T193704-f150ec28/D-002 on the cancel clause: a
+        # cancelled turn, and a closed turn coroutine (GeneratorExit), is rolled back whole
+        # (the driver restores the snapshot) and this arm pops its user message; do NOT run
+        # ERROR handlers or wrap it either]
+        # This clause must stay BEFORE `except Exception` and must re-raise
+        # BARE. Do NOT merge it into the Exception clause below and do NOT
+        # wrap it in FSMError: KeyboardInterrupt/SystemExit derive from
+        # BaseException precisely so ordinary handlers cannot swallow them,
+        # and wrapping would hand them to every `except Exception` upstream.
+        # Without the clause the signal skips _rollback_user_message and
+        # leaves an orphaned {'user': ...} entry with no matching reply.
+        # No ERROR-timing handlers run here either -- an interrupt is not an
+        # application error, and running user code while unwinding a signal
+        # is how a Ctrl-C becomes unkillable.
+        # On a stream GeneratorExit is the consumer abandoning the iterator: the pop
+        # only removes a trailing user message (a client timeout before the first
+        # token, CA3-002), so a partial reply the pipeline already kept stays.
+        manager._rollback_user_message(instance, message, log)
+        raise
+    except Exception as e:
+        failure = _unexpected_turn_failure(log, message, e)
+        manager._rollback_user_message(instance, message, log)
+        manager._fire_error_handlers(instance, e, log)
+        raise failure from e
 
 
 class TurnsMixin:
@@ -309,7 +375,11 @@ class TurnsMixin:
             raise
         finally:
             try:
-                await aend_turn(turn, error)
+                # a coroutine being closed may not suspend
+                if error is GeneratorExit:
+                    end_closed_turn(turn)
+                else:
+                    await aend_turn(turn, error)
             finally:
                 _release_turn(self, conversation_id, conv_lock, ticket)
 
@@ -439,49 +509,10 @@ class TurnsMixin:
             try:
                 turn = open_turn(self, conversation_id, message)
                 await abegin_turn(turn)
-                instance = self.instances[conversation_id]
-                current_state = self.resolve_state_definition(instance, conversation_id)
-                if not current_state.transitions:
-                    raise FSMError(
-                        f"Conversation has ended - current state '{instance.current_state}' is terminal"
-                    )
-                if message is not None:
-                    instance.context.conversation.add_user_message(message)
-                try:
+                with _turn_arms(self, conversation_id, message, log) as instance:
                     async with aclosing(run(instance)) as chunks:
                         async for chunk in chunks:
                             yield chunk
-                except FSMError as e:
-                    self._rollback_user_message(instance, message, log)
-                    # DECISION plan-2026-09-19T175721-21cd7f8e/D-009
-                    # ERROR handlers run here too (they used to never run on the
-                    # stream path). GeneratorExit / KeyboardInterrupt / SystemExit /
-                    # CancelledError (D-002 of plan f150ec28) are separate arms below
-                    # and deliberately fire nothing.
-                    self._fire_error_handlers(instance, e, log)
-                    raise
-                except GeneratorExit:
-                    # Consumer abandoned the iterator before Pass 2 finished
-                    # (e.g. a client timeout before the first token).
-                    # GeneratorExit is a BaseException, so it bypasses the
-                    # handlers below; roll back the just-added user message so
-                    # history is not left with an orphaned user turn (CA3-002).
-                    # _rollback_user_message only pops when the last exchange is
-                    # a user message, so a partial reply already added by the
-                    # pipeline is preserved.
-                    self._rollback_user_message(instance, message, log)
-                    raise
-                except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
-                    # DECISION plan-2026-07-18T162030-a02151fe/D-014 [STALE]
-                    # [SUPERSEDED BY plan-2026-11-19T193704-f150ec28/D-002 on the cancel
-                    # clause: a CancelledError is named here too, same rule, no ERROR handler]
-                    self._rollback_user_message(instance, message, log)
-                    raise
-                except Exception as e:
-                    failure = _unexpected_turn_failure(log, message, e)
-                    self._rollback_user_message(instance, message, log)
-                    self._fire_error_handlers(instance, e, log)
-                    raise failure from e
             except BaseException as exc:
                 error = type(exc)
                 raise
@@ -505,53 +536,10 @@ class TurnsMixin:
         ``message`` of ``None`` is a turn with no user message: no user
         exchange is appended, so none is popped when the turn fails.
         """
-        instance = self.instances[conversation_id]
-        log.info(f"Processing turn in state: {instance.current_state}")
-
-        current_state = self.resolve_state_definition(instance, conversation_id)
-        if not current_state.transitions:
-            raise FSMError(
-                f"Conversation has ended - current state '{instance.current_state}' is terminal"
-            )
-
-        if message is not None:
-            instance.context.conversation.add_user_message(message)
-
-        try:
+        state_id = self.instances[conversation_id].current_state
+        log.info(f"Processing turn in state: {state_id}")
+        with _turn_arms(self, conversation_id, message, log) as instance:
             return await run(instance)
-
-        except FSMError as e:
-            self._rollback_user_message(instance, message, log)
-            # DECISION plan-2026-09-19T175721-21cd7f8e/D-009
-            # An FSMError (notably LLMResponseError, the wrapped provider outage)
-            # fires the ERROR-timing handlers like any other failure, then is
-            # re-raised UNWRAPPED. Do NOT restore the bare rollback-and-raise: it
-            # made ERROR handlers unreachable for the main real failure while
-            # docs/handlers.md promises "ERROR -- On any exception".
-            self._fire_error_handlers(instance, e, log)
-            raise
-        except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
-            # DECISION plan-2026-07-18T162030-a02151fe/D-014 [STALE]
-            # [SUPERSEDED BY plan-2026-11-19T193704-f150ec28/D-002 on the cancel clause: a
-            # cancelled turn is rolled back whole (the driver restores the snapshot) and this
-            # arm pops its user message; do NOT run ERROR handlers or wrap it either]
-            # This clause must stay BEFORE `except Exception` and must re-raise
-            # BARE. Do NOT merge it into the Exception clause below and do NOT
-            # wrap it in FSMError: KeyboardInterrupt/SystemExit derive from
-            # BaseException precisely so ordinary handlers cannot swallow them,
-            # and wrapping would hand them to every `except Exception` upstream.
-            # Without the clause the signal skips _rollback_user_message and
-            # leaves an orphaned {'user': ...} entry with no matching reply.
-            # No ERROR-timing handlers run here either -- an interrupt is not an
-            # application error, and running user code while unwinding a signal
-            # is how a Ctrl-C becomes unkillable.
-            self._rollback_user_message(instance, message, log)
-            raise
-        except Exception as e:
-            failure = _unexpected_turn_failure(log, message, e)
-            self._rollback_user_message(instance, message, log)
-            self._fire_error_handlers(instance, e, log)
-            raise failure from e
 
     def _fire_error_handlers(
         self,

@@ -25,18 +25,17 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from fsm_llm import API, FSMDefinition, FSMError, RunBudgetExceededError
+from fsm_llm import API, FSMDefinition, FSMError
 from fsm_llm.aio import run_sync
 from fsm_llm.core.codes import Reason, Status
-from fsm_llm.core.definitions import LLMResponseError, definition_digest
+from fsm_llm.core.definitions import definition_digest
 from fsm_llm.core.results import RunResult
-from fsm_llm.engine.context import RunCancelledError, RunContext
+from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry
-from fsm_llm.engine.executables.code_backed import cause_chain
+from fsm_llm.engine.executables.code_backed import STOP_ERRORS, cause_chain, stop_of
 from fsm_llm.engine.kinds.primitives import with_private_tools
 from fsm_llm.engine.kinds.targets import ResolvedTarget
 from fsm_llm.llm import LLMInterface, implements_complete, resolve_model
-from fsm_llm.llm.failures import reason_of_llm_error
 from fsm_llm.logging import logger
 
 from .constants import (
@@ -313,29 +312,9 @@ async def _arun(
     except Exception as error:
         partial = _partial_context(api, conversation_id)
         for cause in cause_chain(error):
-            if isinstance(cause, RunCancelledError):
-                return _stopped(Status.ABORTED, Reason.CANCELLED, partial, str(cause))
-            if isinstance(cause, RunBudgetExceededError):
-                return _stopped(
-                    Status.ABORTED,
-                    Reason.BUDGET_SPENT,
-                    partial,
-                    str(cause),
-                    budget=cause.budget,
-                    limit=cause.limit,
-                    steps_done=cause.steps_done,
-                    **context.ledger_detail(cause),
-                )
-            if isinstance(cause, LLMResponseError):
-                # `error` is the type: the executable result drops `message`, a provider
-                # message can carry text a log should not
-                return _stopped(
-                    Status.FAILED,
-                    reason_of_llm_error(cause),
-                    partial,
-                    str(cause),
-                    error=type(cause).__name__,
-                )
+            if isinstance(cause, STOP_ERRORS):
+                stopped, why, facts = stop_of(cause, context)
+                return _stopped(stopped, why, partial, str(cause), **facts)
         raise ReasoningExecutionError(
             f"Reasoning execution failed: {error}",
             details={"conversation_id": conversation_id, "partial_context": partial},

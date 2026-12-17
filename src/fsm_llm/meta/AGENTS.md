@@ -21,7 +21,7 @@ Purpose: the meta-builder of FSM-LLM: a model designs an FSM definition, or a wo
 | File | Role | Notes |
 | --- | --- | --- |
 | `__init__.py` | `MetaBuilderAgent`, `MetaBuilderConfig`, `MetaBuilderResult`, `MetaDraft`, `ArtifactType`, `BuildProgress`, `FSMArtifactBuilder`, `build_meta_builder_fsm`, the output helpers and the exceptions | static `__all__`; registers the `meta` executable source; `executable` and `design` load on request |
-| `definition.py` | `build_meta_builder_fsm` | the FSM the agent runs, built on the dict helpers of `fsm_llm.agents.fsm_definitions._common`; `_flag_condition` (the strict `===` gate, D-022 of plan 944e2692) lives here |
+| `definition.py` | `build_meta_builder_fsm` | the FSM the agent runs, with its own private dict helpers (`_state`, `_edge`, `_by_id`, `_finalize_fsm`); `_flag_condition` (the strict `===` gate, D-022 of plan 944e2692) lives here |
 | `definitions.py`, `constants.py`, `exceptions.py` | the pydantic models; every `Meta*` class and `META_*` constant; `MetaBuilderError` and its subclasses | the numeric and model rules of `MetaBuilderConfig` are the module functions of `fsm_llm.agents.definitions` that `AgentSettings` shares |
 | `executable.py` | `MetaBuilderExecutable`, `meta_build_tool` | the one executable of kind `pattern` that is code, and the primitive `meta_build` a `call` state applies (D-024 of plan b437dce8); the run steps are `checked_task` and `run_agent` of `fsm_llm.agents.executables` |
 | `output.py`, `cli.py` | `format_artifact_json`, `format_summary`, `save_artifact`, `build_report`; `fsm-llm-meta` | `cli` is an entry module of the package |

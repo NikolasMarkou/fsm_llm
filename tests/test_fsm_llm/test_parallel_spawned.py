@@ -392,6 +392,40 @@ class TestTheJoin:
             runner.close()
 
 
+class TestTheAggregateOfRunsIsJudgedFirst:
+    @pytest.mark.parametrize(
+        ("tools_of", "reason"),
+        [("none", "unknown_target"), ("flagged", "approval_required")],
+    )
+    def test_an_aggregate_the_state_cannot_run_starts_nothing(
+        self, tmp_path: Path, tools_of: str, reason: str
+    ) -> None:
+        """No tool source and a flagged aggregate tool: refused before a run is spawned."""
+        context: dict[str, Any] = {}
+        if tools_of == "flagged":
+            tools = ToolRegistry()
+
+            def tally(entries: list) -> dict:
+                """Count the entries."""
+                raise AssertionError("a flagged aggregate never runs")
+
+            tools.register_function(
+                tally, name="tally", description="tally", requires_approval=True
+            )
+            context["tools"] = tools
+        document = targets("a", aggregate="tally")
+        with EventLog(tmp_path / "log") as log:
+            runner = runner_of(registry(document, leaf("a")), log, **context)
+            result = runner.start("panel")
+            assert result.status is Status.FAILED
+            assert children_of(log, result.handle) == {}
+            written = [
+                event for event in log.read(result.handle) if reason in repr(event)
+            ]
+            runner.close()
+        assert written or reason in repr(result)
+
+
 class TestTheRunsAreParallel:
     def test_a_sync_caller_over_two_slow_runs_takes_about_one_branch(
         self, tmp_path: Path

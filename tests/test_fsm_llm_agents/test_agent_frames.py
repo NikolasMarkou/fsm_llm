@@ -654,3 +654,46 @@ def test_a_target_that_changes_between_the_turn_and_the_push_is_not_pushed() -> 
     api.run_until_terminal(conversation_id, max_steps=5)
     assert _record(api.get_data(conversation_id)) == ("failed", "push_failed")
     assert model.log == []
+
+
+def test_a_host_override_of_apush_fsm_with_the_public_signature_runs_a_frame() -> None:
+    """``apush_fsm`` is public and a host subclass overrides it with its public parameters.
+    The push of a program frame has a private body, so the engine hands the override no
+    keyword it does not know and no push the host did not make."""
+    pushed: list[str] = []
+
+    class Host(API):
+        async def apush_fsm(
+            self,
+            conversation_id: str,
+            new_fsm_definition: Any,
+            context_to_pass: dict[str, Any] | None = None,
+            return_context: dict[str, Any] | None = None,
+            shared_context_keys: list[str] | None = None,
+            preserve_history: bool = False,
+            inherit_context: bool = True,
+            *,
+            max_steps: int | None = None,
+            max_seconds: float | None = None,
+        ) -> str:
+            pushed.append(conversation_id)
+            return await super().apush_fsm(
+                conversation_id,
+                new_fsm_definition,
+                context_to_pass,
+                return_context,
+                shared_context_keys,
+                preserve_history,
+                inherit_context,
+                max_steps=max_steps,
+                max_seconds=max_seconds,
+            )
+
+    model = runs.ScriptedModel()
+    registry = ExecutableRegistry()
+    registry.register(_react(model).as_executable(_TARGET))
+    api = Host.from_definition(_parent(), llm_interface=model, targets=registry)
+    conversation_id, _ = api.start_conversation({"task": "w"})
+    api.run_until_terminal(conversation_id, max_steps=50)
+    assert _record(api.get_data(conversation_id)) == ("ok", None)
+    assert pushed == []

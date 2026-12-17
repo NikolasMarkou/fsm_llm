@@ -20,6 +20,10 @@ from .shape_data import (
     _PATH_SEGMENT_TRIGGER,
     _PATH_VALUE_RE,
     _PEM_PREFIX,
+    _PUBLISHED_CREDENTIAL_PREFIXES,
+    _SHORT_PREFIX_FORBIDDEN_RE,
+    _SHORT_PREFIX_MAX_CHARS,
+    _SHORT_PREFIX_MIN_VALUE_CHARS,
     _ULID_VALUE_RE,
     _UUID_VALUE_RE,
     _VALUE_SCAN_LIMIT,
@@ -314,6 +318,35 @@ def _is_path_shaped(stripped: str) -> bool:
     if not triggered:
         return False
     return not any(_generic_shape_is_credential(segment) for segment in segments)
+
+
+# DECISION plan-2026-12-16T173330-d2ba974a/D-013
+# Run outputs have their own prefix judge. Do NOT use the prefix test of
+# `_looks_like_credential_value` for them: it ignores case and length, so it dropped
+# `region_key: "Asia/Tokyo"` and `locale_key: "sk-SK"` from what a run returns. Do NOT tighten
+# that test to this rule either: it is the prompt-side filter and stays fail-closed.
+# See decisions.md D-013.
+def _is_output_credential(value: str) -> bool:
+    """True if *value* is PEM armour or a credential under a published vendor prefix.
+
+    The judge of ``names.has_credential_prefix``. The prefix matches in its published case;
+    a prefix of at most ``_SHORT_PREFIX_MAX_CHARS`` characters also needs a value of at least
+    ``_SHORT_PREFIX_MIN_VALUE_CHARS`` characters with no whitespace or ``/`` after it. NEVER
+    logs *value*. Never raises for any EXACT ``str`` *value*.
+    """
+    sample = value[:_VALUE_SCAN_LIMIT]
+    if sample.lstrip().lower().startswith(_PEM_PREFIX):
+        return True
+    unwrapped = _normalise_credential_value(sample.strip())
+    for prefix in _PUBLISHED_CREDENTIAL_PREFIXES:
+        if not unwrapped.startswith(prefix):
+            continue
+        if len(prefix) > _SHORT_PREFIX_MAX_CHARS or (
+            len(unwrapped) >= _SHORT_PREFIX_MIN_VALUE_CHARS
+            and not _SHORT_PREFIX_FORBIDDEN_RE.search(unwrapped, len(prefix))
+        ):
+            return True
+    return False
 
 
 def _looks_like_credential_value(value: object, name: str = "") -> bool:

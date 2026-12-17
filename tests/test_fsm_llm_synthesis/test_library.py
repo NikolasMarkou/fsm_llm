@@ -20,7 +20,7 @@ from fsm_llm.core.definitions import FSMDefinition
 from fsm_llm.synthesis import SynthesisError, library
 from fsm_llm.synthesis.exceptions import LibraryError
 from fsm_llm.synthesis.library import FSMLibrary, digest_of
-from tests.conftest import symlink_or_skip
+from tests.conftest import run_unless_fifo_blocks, symlink_or_skip
 
 GOAL = "book a table for dinner"
 
@@ -319,6 +319,25 @@ class TestSafety:
 
         assert home.root != (tmp_path / "procs").resolve()
 
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs a FIFO")
+    @pytest.mark.parametrize(
+        ("kind", "method"),
+        [("records", "get_record"), ("definitions", "get_definition")],
+    )
+    def test_a_fifo_with_an_entry_name_is_refused_and_never_waited_on(
+        self, lib: FSMLibrary, kind: str, method: str
+    ):
+        folder = lib.root / kind
+        folder.mkdir(parents=True)
+        fifo = folder / f"{'a' * 64}.json"
+        os.mkfifo(fifo)
+
+        def read() -> None:
+            with pytest.raises(LibraryError, match="not a regular file"):
+                getattr(lib, method)("a" * 64)
+
+        assert run_unless_fifo_blocks(read, fifo), "the read blocked on the FIFO"
+
     def test_root_that_is_a_file_is_refused(self, tmp_path: Path):
         (tmp_path / "f").write_text("x", encoding="utf-8")
         with pytest.raises(LibraryError):
@@ -496,6 +515,33 @@ class TestSafety:
                 tools_allowed=[],
                 min_lifecycle="draft",
             )
+
+
+class TestNoSizeCap:
+    """A library file has no size limit: a record 0.16.0 wrote must keep loading, and one
+    file that could not be read would fail every search of the library."""
+
+    OVER = 64 * 2**20 + 1
+
+    def test_a_record_over_64_mib_loads_and_is_searched(self, lib: FSMLibrary) -> None:
+        record = _put(lib)
+        path = lib._path("records", record.digest)
+        with path.open("ab") as handle:  # trailing whitespace: the same JSON document
+            handle.write(b" " * self.OVER)
+        assert lib.get_record(record.digest) == record
+        found = lib.search(
+            "collect",
+            inputs_available=record.signature["inputs_required"],
+            return_keys=record.signature["return_keys"],
+            tools_allowed=record.signature["tools_used"],
+            min_lifecycle="draft",
+        )
+        assert [match.record for match in found] == [record]
+
+    def test_a_file_over_64_mib_is_written(self, lib: FSMLibrary) -> None:
+        path = lib._path("records", "b" * 64)
+        lib._write(path, " " * self.OVER)
+        assert path.stat().st_size == self.OVER
 
 
 class TestConcurrency:

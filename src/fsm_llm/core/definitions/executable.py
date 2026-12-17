@@ -74,7 +74,7 @@ from .limits import (
     EXECUTABLE_NAME_MAX_LENGTH,
     nests_deeper_than,
 )
-from .schema import SchemaFinding, parse_version
+from .schema import SchemaFinding, _walk, parse_version
 
 __all__ = [
     "ENVELOPE_1X_REFUSAL",
@@ -445,45 +445,22 @@ def newer_envelope_fields(envelope: ExecutableEnvelope) -> tuple[SchemaFinding, 
     """
     text = envelope.schema_version
     declared = parse_version(text)
-    found: dict[tuple[str, str], SchemaFinding] = {}
+    found: dict[tuple[str, str, str | None], SchemaFinding] = {}
     if declared is not None:
-        _walk(envelope, text, declared, found)
+        _walk(envelope, text, declared, None, found, _introduced, _direct_models)
     return tuple(found.values())
 
 
-def _walk(
-    model: BaseModel,
-    text: str,
-    declared: tuple[int, int],
-    found: dict[tuple[str, str], SchemaFinding],
-) -> None:
-    for name in type(model).model_fields:
-        field = type(model).model_fields[name]
-        if name not in model.model_fields_set:
-            continue
-        value = getattr(model, name)
-        if value is None or (
-            not field.is_required()
-            and value == field.get_default(call_default_factory=True)
-        ):
-            continue
-        owner, introduced = next(
-            (
-                (klass.__name__, ENVELOPE_FIELD_VERSIONS[f"{klass.__name__}.{name}"])
-                for klass in type(model).__mro__
-                if f"{klass.__name__}.{name}" in ENVELOPE_FIELD_VERSIONS
-            ),
-            (type(model).__name__, None),
-        )
-        parsed = parse_version(introduced)
-        if parsed is not None and parsed > declared:
-            found.setdefault(
-                (owner, name), SchemaFinding(owner, name, str(introduced), text)
-            )
-            continue
-        for child in value if isinstance(value, list) else [value]:
-            if isinstance(child, BaseModel):
-                _walk(child, text, declared, found)
+def _introduced(model: BaseModel, name: str) -> tuple[str, str | None]:
+    for klass in type(model).__mro__:
+        if (key := f"{klass.__name__}.{name}") in ENVELOPE_FIELD_VERSIONS:
+            return klass.__name__, ENVELOPE_FIELD_VERSIONS[key]
+    return type(model).__name__, None
+
+
+def _direct_models(value: Any) -> list[BaseModel]:
+    held = value if isinstance(value, list) else [value]
+    return [child for child in held if isinstance(child, BaseModel)]
 
 
 # ---- the generated schema -------------------------------------------------------------------

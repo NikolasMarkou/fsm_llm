@@ -114,11 +114,13 @@ EXECUTABLE_MAX_ITEMS = 256
 EXECUTABLE_NAME_MAX_LENGTH = 128
 
 
-def nests_deeper_than(value: Any, limit: int) -> bool:
+def nests_deeper_than(
+    value: Any, limit: int, sequences: tuple[type[Any], ...] = (Sequence,)
+) -> bool:
     """True when a container of `value` sits deeper than `limit` (the root is 1).
 
-    A container is any ``Mapping`` or any ``Sequence`` that is not text or bytes (a tuple
-    counts), so a caller's ``MappingProxyType`` or tuple cannot slip under the bound.
+    A container is any ``Mapping`` or any of ``sequences`` that is not text or bytes (by
+    default every ``Sequence``, a tuple too), so a caller's ``MappingProxyType`` or tuple cannot slip under the bound.
     Iterative (an explicit stack): a recursive walk would hit the very limit it guards
     against.
     """
@@ -128,7 +130,7 @@ def nests_deeper_than(value: Any, limit: int) -> bool:
         children: Iterable[Any]
         if isinstance(node, Mapping):
             children = node.values()
-        elif isinstance(node, Sequence) and not isinstance(
+        elif isinstance(node, sequences) and not isinstance(
             node, (str, bytes, bytearray)
         ):
             children = node

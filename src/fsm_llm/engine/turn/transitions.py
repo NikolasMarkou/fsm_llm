@@ -447,34 +447,23 @@ class TransitionsMixin(_PipelineSurface):
         merges user-provided descriptions and thresholds. Otherwise
         auto-generates intents from transition descriptions.
         """
+        # a dict is manual mode (the user's descriptions and threshold), anything else auto
         config = state.transition_classification
-
-        if isinstance(config, dict):
-            # Manual mode: user provides intent descriptions
-            intents = []
-            for opt in options:
-                custom = config.get(opt.target_state, {})
-                description = (
-                    custom.get("description")
-                    or opt.description
-                    or f"Transition to {opt.target_state}"
-                )
-                intents.append(
-                    IntentDefinition(name=opt.target_state, description=description)
-                )
-            confidence_threshold = config.get(
-                TRANSITION_CLASSIFICATION_THRESHOLD_KEY,
-                DEFAULT_TRANSITION_CLASSIFICATION_CONFIDENCE,
+        manual = config if isinstance(config, dict) else {}
+        intents = []
+        for opt in options:
+            description = (
+                manual.get(opt.target_state, {}).get("description")
+                or opt.description
+                or f"Transition to {opt.target_state}"
             )
-        else:
-            # Auto mode: generate from transition option descriptions
-            intents = []
-            for opt in options:
-                description = opt.description or f"Transition to {opt.target_state}"
-                intents.append(
-                    IntentDefinition(name=opt.target_state, description=description)
-                )
-            confidence_threshold = DEFAULT_TRANSITION_CLASSIFICATION_CONFIDENCE
+            intents.append(
+                IntentDefinition(name=opt.target_state, description=description)
+            )
+        confidence_threshold = manual.get(
+            TRANSITION_CLASSIFICATION_THRESHOLD_KEY,
+            DEFAULT_TRANSITION_CLASSIFICATION_CONFIDENCE,
+        )
 
         # Add fallback intent for low-confidence cases
         intents.append(

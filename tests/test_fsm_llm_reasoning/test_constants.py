@@ -153,3 +153,24 @@ class TestMagicNumberConstants:
         }
         result = validate_solution(context)
         assert result[ContextKeys.VALIDATION_RESULT] is False
+
+
+@pytest.mark.parametrize(
+    ("member", "key", "strategy"),
+    [
+        ("LOGICAL_STEPS", "logical_steps", "deductive.json"),
+        ("CREATIVE_IDEAS", "creative_ideas", "creative.json"),
+    ],
+)
+def test_the_names_of_keys_a_shipped_strategy_writes(
+    member: str, key: str, strategy: str
+) -> None:
+    """Public names of live wire keys: nothing in ``src`` reads them, a host does."""
+    from pathlib import Path
+
+    import fsm_llm.reasoning
+    from fsm_llm.reasoning.constants import ContextKeys
+
+    assert getattr(ContextKeys, member) == key
+    shipped = Path(fsm_llm.reasoning.__file__).parent / "strategies" / strategy
+    assert f'"{key}"' in shipped.read_text(encoding="utf-8")

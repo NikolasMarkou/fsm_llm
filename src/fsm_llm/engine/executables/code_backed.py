@@ -29,6 +29,8 @@ Interface contract:
   propagates unchanged.
 - A subclass implements ``execute`` and maps its own errors to results (``stopped`` builds one).
 - ``resume`` and ``aresume`` refuse (``protocol.refuse_resume``): code holds no continuation.
+- ``STOP_ERRORS`` and ``stop_of(error, context)`` are the one rule for what a run that *error*
+  stopped reports, read by the FSM-body run and by ``reasoning.solve``.
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ from typing import Any
 
 from fsm_llm.aio import run_sync
 from fsm_llm.core.codes import Lifecycle, Reason, Status
+from fsm_llm.core.definitions import LLMResponseError, RunBudgetExceededError
 from fsm_llm.core.definitions.executable import (
     Capability,
     Contract,
@@ -53,12 +56,45 @@ from fsm_llm.core.definitions.executable_instance import (
 )
 from fsm_llm.core.results import Identity, RunResult
 from fsm_llm.engine.context import RunCancelledError, RunContext
+from fsm_llm.llm.failures import reason_of_llm_error
 
 from .protocol import check_input_keys, refuse_resume, require_callables
 
-__all__ = ["CodeBackedExecutable", "CodeBackedInstance", "cause_chain"]
+__all__ = [
+    "STOP_ERRORS",
+    "CodeBackedExecutable",
+    "CodeBackedInstance",
+    "cause_chain",
+    "stop_of",
+]
 
 _CAUSE_HOPS = 8
+
+#: The errors that stop a run with a result instead of raising out of it.
+STOP_ERRORS = (RunCancelledError, RunBudgetExceededError, LLMResponseError)
+
+
+def stop_of(
+    error: RunCancelledError | RunBudgetExceededError | LLMResponseError,
+    context: RunContext,
+) -> tuple[Status, Reason, dict[str, Any]]:
+    """The status, reason and ``detail`` facts of a run that *error* stopped.
+
+    Contract: *error* is one of ``STOP_ERRORS`` itself (a caller that reads causes walks
+    ``cause_chain``); the dict is new on each call. A provider failure gives the error's type
+    only: a provider message can carry text a log should not. Never raises.
+    """
+    if isinstance(error, RunCancelledError):
+        return Status.ABORTED, Reason.CANCELLED, {}
+    if isinstance(error, RunBudgetExceededError):
+        facts = {
+            "budget": error.budget,
+            "limit": error.limit,
+            "steps_done": error.steps_done,
+            **context.ledger_detail(error),
+        }
+        return Status.ABORTED, Reason.BUDGET_SPENT, facts
+    return Status.FAILED, reason_of_llm_error(error), {"error": type(error).__name__}
 
 
 def cause_chain(error: BaseException) -> Iterator[BaseException]:

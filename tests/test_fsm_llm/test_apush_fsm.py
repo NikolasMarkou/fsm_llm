@@ -177,7 +177,7 @@ class TestTheTwins:
     def test_the_two_names_share_one_signature(self):
         sync = inspect.signature(API.push_fsm)
         twin = inspect.signature(API.apush_fsm)
-        assert sync.parameters.keys() == twin.parameters.keys()
+        assert list(sync.parameters) == list(twin.parameters)
         assert [p.default for p in sync.parameters.values()] == [
             p.default for p in twin.parameters.values()
         ]

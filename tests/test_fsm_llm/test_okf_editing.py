@@ -206,6 +206,16 @@ class TestRead:
         assert got["editable"] is False and got["reason"] == "not UTF-8 text"
         assert got["digest"] == _digest(raw) and "�" in got["text"]
 
+    @pytest.mark.parametrize("concept_id", ["index", "log"])
+    def test_index_and_log_that_are_not_utf8_stay_reserved(
+        self, bundle: Path, concept_id: str
+    ) -> None:
+        raw = b"# caf\xe9\n"
+        (bundle / f"{concept_id}.md").write_bytes(raw)
+        got = read_concept_file(bundle, concept_id)
+        assert got["editable"] is False and got["reason"] == "reserved"
+        assert got["digest"] == _digest(raw) and "\ufffd" in got["text"]
+
     def test_a_missing_concept_is_not_found(self, root: Path, bundle: Path) -> None:
         _refused(root, "not_found", lambda: read_concept_file(bundle, "concepts/nope"))
 

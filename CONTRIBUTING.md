@@ -69,7 +69,7 @@ fsm_llm/
 │   ├── skills/                # Agent Skills (read-only), the fsm-llm-skills command
 │   ├── tools/                 # Tool registry, tool models and the @tool decorator (re-exported by agents)
 │   ├── policy/                # Approval policy and the human-in-the-loop manager (re-exported by agents)
-│   ├── frontmatter.py, cli_support.py   # The one YAML frontmatter loader, the shared CLI skeleton
+│   ├── fileio.py, frontmatter.py, cli_support.py   # Atomic file writes and bounded reads, the one YAML frontmatter loader, the shared CLI skeleton
 │   ├── runner.py, __main__.py           # The interactive fsm-llm command
 │   ├── reasoning/             # Reasoning strategies as stacked FSMs
 │   ├── workflows/             # The workflow builder: writes an FSM and its tools

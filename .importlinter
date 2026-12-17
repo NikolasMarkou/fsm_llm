@@ -55,8 +55,8 @@ exclude_type_checking_imports = True
 #   runtime                                     L2  the event log: imports core, llm and the kernel only
 #   llm                                         L1
 #   core                                        L0
-# Not in the contract: the kernel (`constants`, `logging`, `security`, `text`, `env`, `frontmatter`,
-# `memory`, `cli_support`: held by the kernel contract), the entry modules (`run_cli`, `runner`, `__main__`) and
+# Not in the contract: the kernel (`constants`, `logging`, `security`, `text`, `env`, `fileio`,
+# `frontmatter`, `memory`, `cli_support`: held by the kernel contract), the entry modules (`run_cli`, `runner`, `__main__`) and
 # `testing` (held by the entry and testing contracts).
 # Debts, each measured by the first run of this contract on the real tree (progress.md "Step 95"):
 # three named (D-016 a, b, c): a (`synthesis` to `eval`, retired by roadmap 6.6, plan c720601d), b
@@ -93,6 +93,7 @@ source_modules =
     fsm_llm.cli_support
     fsm_llm.constants
     fsm_llm.env
+    fsm_llm.fileio
     fsm_llm.frontmatter
     fsm_llm.logging
     fsm_llm.memory

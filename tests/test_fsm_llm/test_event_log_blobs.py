@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from fsm_llm import fileio
 from fsm_llm.runtime import blobs
 from fsm_llm.runtime.blobs import BlobStore, blob_ref
 from fsm_llm.runtime.events import EventPayloadError, LogCorruptError, LogWriteError
@@ -148,7 +149,7 @@ class TestRefsAndTampering:
         ref = store.put(b"x" * 4)
         monkeypatch.setattr(blobs, "MAX_BLOB_BYTES", 3)
         asked: list[int] = []
-        real_open = open
+        real_open = fileio.open_bytes
 
         class Spy:
             def __init__(self, handle: Any) -> None:
@@ -165,7 +166,7 @@ class TestRefsAndTampering:
                 return self.handle.read(size)  # type: ignore[no-any-return]
 
         monkeypatch.setattr(
-            blobs, "open", lambda p, m: Spy(real_open(p, m)), raising=False
+            fileio, "open_bytes", lambda p, **kw: Spy(real_open(p, **kw))
         )
         with pytest.raises(LogCorruptError, match="cap"):
             store.get(ref)

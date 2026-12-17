@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import Enum
 from typing import Any
 
 import pytest
@@ -14,6 +15,10 @@ from fsm_llm.llm import ModelNotConfiguredError
 from fsm_llm.workflows.builder import END, FAILED, Workflow
 from fsm_llm.workflows.exceptions import WorkflowDefinitionError
 from tests import pattern_runs as runs
+
+
+class _Order(str, Enum):
+    ASC = "asc"
 
 
 def _total(order_id: str) -> dict[str, Any]:
@@ -628,3 +633,105 @@ def test_a_call_to_an_executable_cannot_join_a_wave_when_targets_are_known() -> 
     )
     with pytest.raises(WorkflowDefinitionError, match="only a tool can"):
         flow.api(targets=registry)
+
+
+def test_the_outputs_hold_no_secret_looking_entry() -> None:
+    """``outputs`` leaves a run under the one rule of ``runtime.filtering.visible_entries``:
+    it dropped internal keys only and handed a seeded ``api_key`` back to the caller."""
+    seed = {"x": 1, "api_key": "sk-test-123456789", "db_password": "hunter2"}
+    result = (
+        Workflow("keys").assign("note", {"seen": {"var": "x"}}).run({**seed, "_in": 1})
+    )
+
+    assert result.status is Status.OK
+    assert result.outputs == {"x": 1, "seen": 1}
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("object_key", "3f2b8c1e-9a4d-4e2f-8b1c-7d6e5f4a3b2c"),
+        ("primary_key", "3f2b8c1e-9a4d-4e2f-8b1c-7d6e5f4a3b2c"),
+        (
+            "cache_key",
+            "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        ),
+        ("s3_key", "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"),
+        (
+            "partition_key",
+            "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        ),
+        ("idempotency_key", "Xk9mP2qL7vR4tY8wZ3nB6cD1"),
+        ("sort_key", "dGhpc0lzQUxvbmdCYXNlNjRWYWx1ZTEyMzQ1Njc4OTA="),
+        ("region_key", "Asia/Tokyo"),
+        ("partition_key", "asia-east1"),
+        ("locale_key", "sk-SK"),
+        ("order_key", _Order.ASC),
+    ],
+)
+def test_an_output_is_dropped_by_its_name_and_never_for_the_look_of_its_value(
+    name: str, value: str
+) -> None:
+    """A key a step ``gives`` is the author's own public name: ``object_key`` holding a UUID
+    is an output, while ``api_key`` and ``db_password`` still stay out."""
+
+    def put(x: int) -> dict[str, str]:
+        return {name: value}
+
+    result = (
+        Workflow("keys")
+        .step("put", put, takes=["x"], gives=[name])
+        .run({"x": 1, "api_key": "sk-test-123456789", "db_password": "hunter2"})
+    )
+
+    assert result.status is Status.OK
+    assert result.outputs[name] == value
+    assert not {"api_key", "db_password"} & set(result.outputs)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("service_key", "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"),
+        ("openai_key", "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"),
+        # Split literals: a secret scanner must not read these as live keys.
+        ("stripe_key", "sk_" + "live_51HxAbCdEfGhIjKlMnOpQrStUv"),
+        ("github_key", "ghp" + "_AbCdEfGhIjKlMnOpQrStUvWxYz012345"),
+        ("aws_key", "AKIA" + "IOSFODNN7EXAMPLE"),
+        ("mailer_key", "-----BEGIN PRIVATE" + " KEY-----\nMIIEvQ"),
+        ("vendor_key", "Bearer sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"),
+        ("nested_key", {"v": ["sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"]}),
+        ("pin_max_age", "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"),
+    ],
+)
+def test_an_output_holding_a_published_credential_is_dropped(
+    name: str, value: object
+) -> None:
+    """A ``<qualifier>_key`` name is no secret by itself, but a value with a vendor prefix
+    or PEM armour under it is a credential and is not handed back."""
+
+    def double(x: int) -> dict[str, int]:
+        return {"twice": x * 2}
+
+    result = (
+        Workflow("keys")
+        .step("double", double, takes=["x"], gives=["twice"])
+        .run({"x": 1, name: value})
+    )
+
+    assert result.status is Status.OK
+    assert name not in result.outputs
+    assert result.outputs["twice"] == 2
+
+
+def test_a_count_under_a_token_name_is_an_output() -> None:
+    def put(x: int) -> dict[str, int]:
+        return {"billed_tokens": 137}
+
+    result = (
+        Workflow("count")
+        .step("put", put, takes=["x"], gives=["billed_tokens"])
+        .run({"x": 1})
+    )
+
+    assert result.outputs["billed_tokens"] == 137

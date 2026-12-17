@@ -20,6 +20,7 @@ import uuid
 from enum import Enum
 from typing import Any, cast
 
+from fsm_llm.core.codes import _parse
 from fsm_llm.core.definitions import FSMError
 from fsm_llm.runtime.constants import (
     ENVELOPE_KEYS,
@@ -96,13 +97,7 @@ class EventType(str, Enum):
         Raises ``ValueError`` naming ``event type`` and the valid values for anything else
         (a member name such as ``"llm_request"``, another string, ``None``, a number).
         """
-        try:
-            return cls(value)
-        except ValueError:
-            valid_values = [member.value for member in cls]
-            raise ValueError(
-                f"Invalid event type: {value!r}. Must be one of {valid_values}"
-            ) from None
+        return _parse(cls, value, "event type")
 
 
 class TurnOutcome(str, Enum):
@@ -116,13 +111,7 @@ class TurnOutcome(str, Enum):
     @classmethod
     def from_string(cls, value: TurnOutcome | str) -> TurnOutcome:
         """Return the member for a member or an exact value string (``ValueError`` else)."""
-        try:
-            return cls(value)
-        except ValueError:
-            valid_values = [member.value for member in cls]
-            raise ValueError(
-                f"Invalid turn outcome: {value!r}. Must be one of {valid_values}"
-            ) from None
+        return _parse(cls, value, "turn outcome")
 
 
 #: Every type the format declares (the 21 of roadmap row 1.1, the three run types and the notice

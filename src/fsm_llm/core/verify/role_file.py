@@ -48,6 +48,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from fsm_llm.constants import is_forbidden_context_entry
+from fsm_llm.core.definitions.limits import nests_deeper_than
 from fsm_llm.core.definitions.role import ROLE_NAME_PATTERN, ROLE_TOOL_NAME_PATTERN
 from fsm_llm.security.shape_data import _CREDENTIAL_VALUE_PREFIXES
 
@@ -289,29 +290,11 @@ def _approval_facts(table: object) -> dict[str, Any]:
     return {name: approvals[name] for name in sorted(approvals)}
 
 
-def _check_depth(data: object) -> None:
-    """Refuse a document nested deeper than ``ROLE_FILE_MAX_DEPTH`` containers.
-
-    The one depth rule, by an iterative walk that needs no recursion: how a parser fails on a
-    deep text differs by Python version (older ones raise ``RecursionError``, 3.14 and later
-    parse tens of thousands of levels), so the refusal never depends on the interpreter."""
-    stack: list[tuple[object, int]] = [(data, 1)]
-    while stack:
-        node, depth = stack.pop()
-        if isinstance(node, Mapping):
-            children: Any = node.values()
-        elif isinstance(node, (list, tuple)):
-            children = node
-        else:
-            continue
-        if depth > ROLE_FILE_MAX_DEPTH:
-            raise _bad("the document", "is nested too deeply")
-        stack.extend((child, depth + 1) for child in children)
-
-
 def read_role_document(data: object) -> RoleFile:
     """Validate a parsed role file (see the module contract); never mutates *data*."""
-    _check_depth(data)
+    # iterative: how a parser fails on a deep text differs by Python version
+    if nests_deeper_than(data, ROLE_FILE_MAX_DEPTH, (list, tuple)):
+        raise _bad("the document", "is nested too deeply")
     top = _mapping(data, "the document")
     for key, value in top.items():
         if key not in _TOP_FIELDS:

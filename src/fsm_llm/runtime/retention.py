@@ -16,14 +16,14 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
+from fsm_llm.fileio import open_bytes
 from fsm_llm.logging import logger
 from fsm_llm.runtime.blobs import blob_path
 from fsm_llm.runtime.constants import BLOB_DIR, BLOB_REF_RE, LOG_DIR
-from fsm_llm.runtime.events import EventPayloadError
 from fsm_llm.runtime.stores.jsonl import (
     LOG_SUFFIX,
-    check_conversation_id,
     exclusive_lock,
+    is_conversation_id,
 )
 
 # Indirections a test patches to simulate a refused unlink or a writer that re-puts a blob
@@ -106,14 +106,6 @@ def _non_negative(
         raise ValueError(f"{name} is a number of at least 0, got {value!r:.40}")
 
 
-def _is_log_id(stem: str) -> bool:
-    try:
-        check_conversation_id(stem)
-    except EventPayloadError:
-        return False
-    return True
-
-
 def _aged(now: float, mtime: float, max_age: float | None) -> bool:
     return max_age is not None and now - mtime >= max_age
 
@@ -131,7 +123,7 @@ def _candidates(
     ours: list[tuple[float, str]] = []
     for name in names:
         stem = name[: -len(LOG_SUFFIX)]
-        if name.endswith(LOG_SUFFIX) and _is_log_id(stem):
+        if name.endswith(LOG_SUFFIX) and is_conversation_id(stem):
             try:
                 info = os.stat(logs_dir / name)
             except OSError:
@@ -191,7 +183,7 @@ def _refs_in(path: Path) -> set[str]:
     found: set[str] = set()
     tail = b""
     try:
-        with open(path, "rb") as handle:
+        with open_bytes(path, regular_only=True, follow_symlinks=True) as handle:
             while chunk := handle.read(_SCAN_CHUNK_BYTES):
                 data = tail + chunk
                 found.update(m.decode("ascii") for m in _REF_BYTES.findall(data))

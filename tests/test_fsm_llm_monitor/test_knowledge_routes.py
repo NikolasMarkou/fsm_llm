@@ -476,6 +476,13 @@ class TestOkfReads:
         assert body["editable"] is False and body["reason"] == "reserved"
         assert body["issues"] == [] and body["outgoing"] == []
 
+    @pytest.mark.parametrize("stem", ["index", "log"])
+    def test_index_and_log_that_are_not_utf8_stay_reserved(self, client, kb, stem):
+        (kb / "okf" / "demo" / f"{stem}.md").write_bytes(b"# caf\xe9\n")
+        body = client.get(f"/api/okf/demo/concept?id={stem}").json()
+        assert body["editable"] is False and body["reason"] == "reserved"
+        assert body["issues"] == [] and body["outgoing"] == []
+
     def test_a_file_that_is_not_utf8_opens_view_only(self, client, kb):
         (kb / "okf" / "demo" / "latin.md").write_bytes(b"---\ntype: X\n---\ncaf\xe9\n")
         body = client.get("/api/okf/demo/concept?id=latin").json()

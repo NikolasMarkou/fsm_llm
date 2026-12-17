@@ -34,7 +34,6 @@ A file edited by hand after the save is operator input at load; the residuals of
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path
@@ -47,6 +46,7 @@ from .fsm_library import (
     _DESCRIPTION_CHARS,
     LibraryError,
     SaveResult,
+    _checked_text,
     _confined,
     _create,
     _entries,
@@ -125,19 +125,7 @@ def save_executable(
         raise LibraryError("the executable must be a JSON object", code="invalid")
     doc = {**doc, "id": path.stem}
     report = check_executable(doc, allow=allow, bases=bases, resolver=resolver)
-    if errors := report.errors:
-        raise LibraryError(
-            f"the executable does not load: {safe_text(errors[0], 300)}"
-            + (f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""),
-            code="invalid",
-            details={"errors": errors},
-        )
-    try:
-        text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
-    except (TypeError, ValueError) as exc:
-        raise LibraryError(
-            f"the executable is not JSON: {exc}", code="invalid"
-        ) from exc
+    text = _checked_text("the executable", report.errors, doc)
     _create(path, text, overwrite, "an executable")
     return SaveResult(path, path.stem, report.warnings)
 

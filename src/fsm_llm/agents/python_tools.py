@@ -153,6 +153,12 @@ class PythonToolLoader:
             if file_path.name.startswith("_"):
                 continue
             try:
+                # An import of a FIFO blocks. This is a check, then a use, which a store
+                # read must never be (`fileio.open_bytes` tests the handle it opened): it
+                # is used here only because `importlib` opens the path itself and takes
+                # no checked handle. Do not copy it to code that opens the file itself.
+                if file_path.exists() and not file_path.is_file():
+                    raise OSError("not a regular file")
                 loaded = PythonToolLoader._load_from_file(file_path, category)
                 tools.extend(loaded)
             except Exception as e:

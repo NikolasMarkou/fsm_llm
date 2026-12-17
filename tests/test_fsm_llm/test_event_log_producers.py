@@ -59,6 +59,7 @@ from tests.test_fsm_llm.event_log_support import (
     _chunk,
     _reply,
     _Wrapper,
+    sync_stream,
     tree_files,
 )
 from tests.test_fsm_llm.support import _state
@@ -1197,7 +1198,7 @@ class TestTheStreamRecorder:
         llm = ScriptedLLM(stream_chunks=["a", "b"])
         with bind(log, "root-1"):
             with llm_call(llm, "response_stream", _request(), stream=True) as call:
-                got = list(call.stream(llm.generate_response_stream(_request())))
+                got = list(sync_stream(call, llm.generate_response_stream(_request())))
                 call.stream_done("".join(got))
         request, response = list(log.read("root-1"))
         assert (request["type"], request["stream"]) == ("llm/request", True)
@@ -1209,7 +1210,9 @@ class TestTheStreamRecorder:
         llm = ScriptedLLM(stream_chunks=["a", "b"])
         with bind(log, "root-1"):
             with llm_call(llm, "response_stream", _request(), stream=True) as call:
-                chunks = iter(call.stream(llm.generate_response_stream(_request())))
+                chunks = iter(
+                    sync_stream(call, llm.generate_response_stream(_request()))
+                )
                 assert next(chunks) == "a"
                 call.stream_done("a")
         assert list(log.read("root-1"))[-1]["abandoned"] is True
@@ -1226,7 +1229,7 @@ class TestTheStreamRecorder:
             with pytest.raises(RuntimeError):
                 with llm_call(llm, "response_stream", _request(), stream=True) as call:
                     try:
-                        list(call.stream(_broken()))
+                        list(sync_stream(call, _broken()))
                     finally:
                         call.stream_done("a")
         assert [e["type"] for e in log.read("root-1")] == [
@@ -1245,7 +1248,7 @@ class TestTheStreamRecorder:
                     wrapper, "response_stream", _request(), stream=True
                 ) as call:
                     got = list(
-                        call.stream(wrapper.generate_response_stream(_request()))
+                        sync_stream(call, wrapper.generate_response_stream(_request()))
                     )
                     call.stream_done("".join(got))
         assert completion.call_count == 1
@@ -1266,7 +1269,9 @@ class TestTheStreamRecorder:
         errors: list[BaseException] = []
         with bind(log, "root-1") as scope:
             with llm_call(llm, "response_stream", _request(), stream=True) as call:
-                chunks = iter(call.stream(llm.generate_response_stream(_request())))
+                chunks = iter(
+                    sync_stream(call, llm.generate_response_stream(_request()))
+                )
                 assert next(chunks) == "a"  # the first chunk is read in THIS context
 
                 def read() -> None:
@@ -1588,7 +1593,9 @@ class TestTheRoleLabel:
             if stream:
                 with llm_call(llm, "response_stream", _request(), stream=True) as call:
                     call.stream_done(
-                        "".join(call.stream(llm.generate_response_stream(_request())))
+                        "".join(
+                            sync_stream(call, llm.generate_response_stream(_request()))
+                        )
                     )
             else:
                 with llm_call(llm, "response_generation", _request()) as call:

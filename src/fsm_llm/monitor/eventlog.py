@@ -22,9 +22,9 @@ import os
 import stat
 import threading
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from fsm_llm.core.codes import Reason
 from fsm_llm.engine.api.team_memory import load_team_memory
@@ -51,15 +51,12 @@ from .constants import (
 # Do NOT fold the whole log on every page, do NOT list or ``lstat`` the directory
 # per request, and do NOT write a lenient reader of the log format here (the
 # runtime's ``seq`` rule refuses every line after a bad one).
-# (log root, conversation id) -> ((st_mtime_ns, st_size), usage dict, corrupt_after_seq)
-_USAGE_CACHE: OrderedDict[
-    tuple[str, str], tuple[tuple[int, int], dict[str, Any], int | None]
-] = OrderedDict()
-_USAGE_LOCK = threading.Lock()
-# (log root, conversation id) -> ((st_mtime_ns, st_size), the run of that log or None)
-_RUN_CACHE: OrderedDict[
-    tuple[str, str], tuple[tuple[int, int], dict[str, Any] | None]
-] = OrderedDict()
+# (log root, conversation id) -> ((st_mtime_ns, st_size), what was read from that file)
+_Cache = OrderedDict[tuple[str, str], tuple[tuple[int, int], Any]]
+_USAGE_CACHE: _Cache = OrderedDict()
+_RUN_CACHE: _Cache = OrderedDict()
+_CACHE_LOCK = threading.Lock()
+_T = TypeVar("_T")
 
 
 def _is_regular(path: Path) -> bool:
@@ -110,26 +107,29 @@ def _fold(log: EventLog, conversation_id: str) -> tuple[dict[str, Any], int | No
     return usage.model_dump(), (last if damaged else None)
 
 
-def _usage(
-    log: EventLog, conversation_id: str, seen: os.stat_result
-) -> tuple[dict[str, Any], int | None]:
-    """``_fold`` cached by ``(root, id)`` and validated by the file's mtime and
-    size, so an unchanged log is folded once and a grown one again.
-    """
-    key = (str(log.root), conversation_id)
-    stamp = (seen.st_mtime_ns, seen.st_size)
-    with _USAGE_LOCK:
-        hit = _USAGE_CACHE.get(key)
+def _cached(
+    cache: _Cache,
+    cap: int,
+    log: EventLog,
+    conversation_id: str,
+    seen: os.stat_result,
+    read: Callable[[EventLog, str], _T],
+) -> _T:
+    """A copy of ``read(log, id)``, read again only when the mtime or size of *seen* moved."""
+    key, stamp = (str(log.root), conversation_id), (seen.st_mtime_ns, seen.st_size)
+    with _CACHE_LOCK:
+        hit = cache.get(key)
         if hit is not None and hit[0] == stamp:
-            _USAGE_CACHE.move_to_end(key)
-            return copy.deepcopy(hit[1]), hit[2]
-    usage, corrupt_after = _fold(log, conversation_id)
-    with _USAGE_LOCK:
-        _USAGE_CACHE[key] = (stamp, usage, corrupt_after)
-        _USAGE_CACHE.move_to_end(key)
-        while len(_USAGE_CACHE) > MAX_EVENTLOG_USAGE_CACHE:
-            _USAGE_CACHE.popitem(last=False)
-    return copy.deepcopy(usage), corrupt_after
+            cache.move_to_end(key)
+            kept: _T = hit[1]
+            return copy.deepcopy(kept)
+    value = read(log, conversation_id)
+    with _CACHE_LOCK:
+        cache[key] = (stamp, value)
+        cache.move_to_end(key)
+        while len(cache) > cap:
+            cache.popitem(last=False)
+    return copy.deepcopy(value)
 
 
 def _shown(event: dict[str, Any]) -> dict[str, Any]:
@@ -179,8 +179,10 @@ def timeline(
                 break
             events.append(_shown(event))
     except LogCorruptError:
-        pass  # the page ends at the damage; _usage says where
-    usage, corrupt_after = _usage(log, conversation_id, seen)
+        pass  # the page ends at the damage; the usage fold says where
+    usage, corrupt_after = _cached(
+        _USAGE_CACHE, MAX_EVENTLOG_USAGE_CACHE, log, conversation_id, seen, _fold
+    )
     return {
         "conversation_id": conversation_id,
         "events": events,
@@ -228,26 +230,15 @@ def runs(log: EventLog) -> dict[str, Any]:
 
 
 def _run_of(log: EventLog, conversation_id: str) -> dict[str, Any] | None:
-    """``_read_run`` cached by ``(root, id)`` and validated by the file's mtime and size."""
+    """``_read_run``, cached; None for a log that is gone."""
     path = Path(log.root) / LOG_DIR / f"{conversation_id}{LOG_SUFFIX}"
     try:
         seen = os.lstat(path)
     except OSError:
         return None
-    key = (str(log.root), conversation_id)
-    stamp = (seen.st_mtime_ns, seen.st_size)
-    with _USAGE_LOCK:
-        hit = _RUN_CACHE.get(key)
-        if hit is not None and hit[0] == stamp:
-            _RUN_CACHE.move_to_end(key)
-            return copy.deepcopy(hit[1])
-    row = _read_run(log, conversation_id)
-    with _USAGE_LOCK:
-        _RUN_CACHE[key] = (stamp, row)
-        _RUN_CACHE.move_to_end(key)
-        while len(_RUN_CACHE) > MAX_EVENTLOG_CONVERSATIONS:
-            _RUN_CACHE.popitem(last=False)
-    return copy.deepcopy(row)
+    return _cached(
+        _RUN_CACHE, MAX_EVENTLOG_CONVERSATIONS, log, conversation_id, seen, _read_run
+    )
 
 
 def _read_run(log: EventLog, conversation_id: str) -> dict[str, Any] | None:

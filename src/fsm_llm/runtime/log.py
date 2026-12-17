@@ -72,6 +72,7 @@ from fsm_llm.runtime.stores.jsonl import (
     LOG_SUFFIX,
     JsonlWriter,
     check_conversation_id,
+    is_conversation_id,
     read_events,
 )
 from fsm_llm.runtime.tool_events import ToolEventsMixin
@@ -566,7 +567,7 @@ class EventLog(ToolEventsMixin):
         except FileNotFoundError:
             return []
         stems = (n[: -len(LOG_SUFFIX)] for n in names if n.endswith(LOG_SUFFIX))
-        return sorted(s for s in stems if _is_valid_id(s))
+        return sorted(s for s in stems if is_conversation_id(s))
 
     def _refuse_values(self, what: str) -> None:
         if not self.stores_values:
@@ -720,11 +721,3 @@ class EventLog(ToolEventsMixin):
 
     def __exit__(self, *exc_info: object) -> None:
         self.close()
-
-
-def _is_valid_id(candidate: str) -> bool:
-    try:
-        check_conversation_id(candidate)
-    except EventPayloadError:
-        return False
-    return True

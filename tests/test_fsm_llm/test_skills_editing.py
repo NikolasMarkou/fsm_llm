@@ -890,6 +890,39 @@ class TestSaveRefusals:
         assert sorted(results) == ["conflict", "ok"]
 
 
+class TestLookalikeCreate:
+    """A create whose name differs from a stored one only by case, Unicode form or an
+    invisible joiner is refused, as the OKF editor refuses it: the two would be one file
+    on Windows or macOS and look like one file in a listing."""
+
+    @pytest.mark.parametrize(
+        ("stored", "asked"),
+        [
+            ("memo.md", "Memo.md"),
+            ("caf\u00e9.md", "cafe\u0301.md"),
+            ("report.md", "re\u00adport.md"),
+            ("assets/a.md", "Assets/b.md"),
+        ],
+    )
+    def test_a_lookalike_of_an_existing_name_is_exists(
+        self, root: Path, stored: str, asked: str
+    ) -> None:
+        save_skill_file(root, "notes", stored, _TEXT, expected_digest=None)
+        _refused(
+            root,
+            "exists",
+            lambda: save_skill_file(root, "notes", asked, _TEXT, expected_digest=None),
+        )
+
+    def test_another_name_beside_it_and_a_replace_of_it_still_save(
+        self, root: Path
+    ) -> None:
+        digest = save_skill_file(root, "notes", "memo.md", _TEXT, expected_digest=None)
+        save_skill_file(root, "notes", "memos.md", _TEXT, expected_digest=None)
+        save_skill_file(root, "notes", "memo.md", "new\n", expected_digest=digest)
+        _loads_clean(root, "notes", "memos.md")
+
+
 class TestDelete:
     def test_delete_with_the_digest_removes_the_file(self, root: Path) -> None:
         got = read_skill_file(root, "pdf-tools", "reference.md")

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import errno
+import inspect
 import os
 import stat
 import sys
@@ -20,16 +21,18 @@ from typing import Any
 import pytest
 import yaml
 
+import fsm_llm.fileio as fileio
 import fsm_llm.frontmatter as frontmatter
 import fsm_llm.okf as okf_module
+import fsm_llm.okf.loader as okf_loader
 import fsm_llm.okf.parser as okf_parser
 from fsm_llm.constants import OKF_MAX_FRONTMATTER_BYTES, OKF_MAX_YAML_DEPTH
 from fsm_llm.core.definitions import OKFError
+from fsm_llm.fileio import read_bytes
 from fsm_llm.frontmatter import (
     SURROGATE_RE,
     load_yaml,
     lone_surrogate,
-    read_bytes,
     split_frontmatter,
 )
 from fsm_llm.skills import parse_skill_text
@@ -625,6 +628,55 @@ class TestReadBytesWithoutNoFollow:
         assert read_bytes(path, 10) == b"later" and calls == []
 
 
+class TestReadBytesOldImportPath:
+    """``fsm_llm.frontmatter.read_bytes`` is public; the read lives in ``fileio``."""
+
+    def test_the_signature_is_the_published_one(self) -> None:
+        from fsm_llm.frontmatter import read_bytes as public
+
+        assert str(inspect.signature(public)) == (
+            "(path: 'Path', limit: 'int', *, regular_only: 'bool' = False) -> 'bytes'"
+        )
+
+    def test_it_reads_with_the_shared_implementation(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: list[Any] = []
+
+        def spy(path: Any, limit: Any, **kwargs: Any) -> bytes:
+            calls.append((path, limit, kwargs))
+            return b"spied"
+
+        monkeypatch.setattr(fileio, "read_bytes", spy)
+        assert frontmatter.read_bytes(Path("x"), 3, regular_only=True) == b"spied"
+        assert calls == [(Path("x"), 3, {"regular_only": True})]
+
+    def test_a_file_is_cut_at_one_byte_past_the_limit(self, tmp_path: Path) -> None:
+        path = tmp_path / "f"
+        path.write_bytes(b"hello")
+        assert frontmatter.read_bytes(path, 2) == b"hel"
+
+    def test_a_final_symlink_is_refused(self, tmp_path: Path) -> None:
+        target = tmp_path / "target"
+        target.write_bytes(b"secret")
+        link = tmp_path / "link"
+        symlink_or_skip(link, target)
+        with pytest.raises(OSError):
+            frontmatter.read_bytes(link, 100)
+
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX only")
+    def test_a_fifo_is_empty_or_refused_with_the_published_error(
+        self, tmp_path: Path
+    ) -> None:
+        fifo = tmp_path / "pipe"
+        os.mkfifo(fifo)
+        assert _on_a_thread(lambda: frontmatter.read_bytes(fifo, 100)) == b""
+        with pytest.raises(OSError) as caught:
+            _on_a_thread(lambda: frontmatter.read_bytes(fifo, 100, regular_only=True))
+        assert caught.value.errno == errno.EINVAL
+        assert str(caught.value) == "[Errno 22] not a regular file"
+
+
 class TestLoneSurrogate:
     def _walk(self, value: Any, depth: int = 64, nodes: int = _BIG) -> bool:
         return lone_surrogate(value, max_depth=depth, max_nodes=nodes)
@@ -722,7 +774,7 @@ class TestLayering:
         )
         _isolated(probe, stdout="ok")
 
-    def test_the_module_imports_only_stdlib_and_yaml(self) -> None:
+    def test_the_module_imports_only_stdlib_yaml_and_the_kernel_read(self) -> None:
         tree = ast.parse((_SRC / "frontmatter.py").read_text(encoding="utf-8"))
         roots: set[str] = set()
         for node in ast.walk(tree):
@@ -730,6 +782,9 @@ class TestLayering:
                 roots.update(alias.name.split(".")[0] for alias in node.names)
             elif isinstance(node, ast.ImportFrom):
                 assert node.level == 0, "relative import in frontmatter.py"
+                if node.module == "fsm_llm":  # the one package import: `fileio`
+                    assert [alias.name for alias in node.names] == ["fileio"]
+                    continue
                 roots.add((node.module or "").split(".")[0])
         assert roots <= set(sys.stdlib_module_names) | {"yaml"}, roots
         assert "yaml" in roots
@@ -782,12 +837,12 @@ class TestOneYamlLoader:
 
 
 class TestOkfKeepsItsWiring:
-    """``okf/parser.py`` keeps three private names of the seam (monkeypatch targets of
-    the OKF tests) and hands it the OKF limits."""
+    """``okf/parser.py`` keeps two private names of the seam (monkeypatch targets of
+    the OKF tests) and hands it the OKF limits; the loader reads with ``fileio``."""
 
     def test_the_private_names_are_the_shared_functions(self) -> None:
         assert okf_parser._split_frontmatter is split_frontmatter
-        assert okf_parser._read_bytes is read_bytes
+        assert okf_loader._read_bytes is read_bytes
 
     def test_okf_passes_its_own_limits(self) -> None:
         load = okf_parser._load_yaml

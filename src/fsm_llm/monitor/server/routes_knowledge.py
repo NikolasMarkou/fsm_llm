@@ -63,6 +63,14 @@ def _skills_root() -> Path:
     return root
 
 
+async def _read(
+    action: str, read: Callable[..., dict[str, Any]], *args: Any, **kwargs: Any
+) -> dict[str, Any]:
+    """Run one read off the loop under the knowledge bound."""
+    call = asyncio.to_thread(read, *args, **kwargs)
+    return await _bounded(call, action, KNOWLEDGE_TIMEOUT_DETAIL)
+
+
 # --- REST API: OKF bundles (`fsm-llm-monitor --okf DIR`) ---
 
 
@@ -70,11 +78,7 @@ def _skills_root() -> Path:
 async def api_okf_bundles() -> dict[str, Any]:
     """The bundles: ``{bundles: [{name}], skipped}`` (``knowledge.okf_bundles``)."""
     root = _okf_root()
-    return await _bounded(
-        asyncio.to_thread(knowledge.okf_bundles, root),
-        "list the OKF bundles",
-        KNOWLEDGE_TIMEOUT_DETAIL,
-    )
+    return await _read("list the OKF bundles", knowledge.okf_bundles, root)
 
 
 @app.get("/api/okf/{bundle}", dependencies=_GATED)
@@ -86,10 +90,8 @@ async def api_okf_overview(
     """One bundle's overview, its concepts filtered by ``type`` and searched by ``q``
     (``knowledge.okf_overview``)."""
     root = _okf_root()
-    return await _bounded(
-        asyncio.to_thread(knowledge.okf_overview, root, bundle, type=type, query=q),
-        "read an OKF bundle",
-        KNOWLEDGE_TIMEOUT_DETAIL,
+    return await _read(
+        "read an OKF bundle", knowledge.okf_overview, root, bundle, type=type, query=q
     )
 
 
@@ -101,11 +103,7 @@ async def api_okf_concept(
     """One concept file (its id may hold ``/``, so it is a query value, D-015):
     ``knowledge.okf_concept``."""
     root = _okf_root()
-    return await _bounded(
-        asyncio.to_thread(knowledge.okf_concept, root, bundle, id),
-        "read an OKF concept",
-        KNOWLEDGE_TIMEOUT_DETAIL,
-    )
+    return await _read("read an OKF concept", knowledge.okf_concept, root, bundle, id)
 
 
 # --- REST API: Agent Skills (`fsm-llm-monitor --skills DIR`) ---
@@ -115,11 +113,7 @@ async def api_okf_concept(
 async def api_skills_list() -> dict[str, Any]:
     """The skills of the root (``knowledge.skills_list``)."""
     root = _skills_root()
-    return await _bounded(
-        asyncio.to_thread(knowledge.skills_list, root),
-        "list the skills",
-        KNOWLEDGE_TIMEOUT_DETAIL,
-    )
+    return await _read("list the skills", knowledge.skills_list, root)
 
 
 @app.get("/api/skills/{folder}", dependencies=_GATED)
@@ -127,11 +121,7 @@ async def api_skill_detail(folder: str) -> dict[str, Any]:
     """One skill: its ``SKILL.md``, frontmatter rows, body and files
     (``knowledge.skill_detail``)."""
     root = _skills_root()
-    return await _bounded(
-        asyncio.to_thread(knowledge.skill_detail, root, folder),
-        "read a skill",
-        KNOWLEDGE_TIMEOUT_DETAIL,
-    )
+    return await _read("read a skill", knowledge.skill_detail, root, folder)
 
 
 @app.get("/api/skills/{folder}/file", dependencies=_GATED)
@@ -142,11 +132,7 @@ async def api_skill_file(
     """One file of a skill, ``SKILL.md`` or a resource path relative to the folder (a
     query value, D-015): ``knowledge.skill_file``."""
     root = _skills_root()
-    return await _bounded(
-        asyncio.to_thread(knowledge.skill_file, root, folder, path),
-        "read a skill file",
-        KNOWLEDGE_TIMEOUT_DETAIL,
-    )
+    return await _read("read a skill file", knowledge.skill_file, root, folder, path)
 
 
 # --- Writes: validate, save, create and delete (step 5) ---

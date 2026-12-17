@@ -2,7 +2,7 @@
 The tolerant OKF parser: one concept document to ``(OKFConcept, issues)``.
 
 Content never raises (a problem becomes an ``OKFIssue``); the frontmatter work is
-the shared seam ``fsm_llm.frontmatter``. ``_split_frontmatter``, ``_read_bytes`` and
+the shared seam ``fsm_llm.frontmatter``. ``_split_frontmatter`` and
 ``_load_yaml`` stay module globals here (the loader imports them; a test patch aims
 at the module that performs the lookup).
 """
@@ -32,7 +32,6 @@ _MAX_FILE_WARNINGS = 25
 _split_frontmatter = _fm.split_frontmatter
 
 
-_read_bytes = _fm.read_bytes
 _load_yaml = partial(
     _fm.load_yaml, max_bytes=OKF_MAX_FRONTMATTER_BYTES, max_depth=OKF_MAX_YAML_DEPTH
 )

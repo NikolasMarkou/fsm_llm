@@ -109,10 +109,10 @@ Exports called by `app.js` or `ws.js`, grouped by file:
 
 ## Dependencies
 
-- `../services/api.js`: `fetchJson`, `postJson`, `loadAgentTypes`, `agentRow`, `toolsRequired`, `listLibrary`, `saveToLibrary`, `validateFsm`, `listOkfBundles`, `listSkills`.
+- `../services/api.js`: `fetchJson`, `postJson`, `loadPresets`, `launchAndStart`, `loadAgentTypes`, `agentRow`, `toolsRequired`, `listLibrary`, `saveToLibrary`, `validateFsm`, `listOkfBundles`, `listSkills`.
 - `../services/state.js`: `state`, `scheduleRefresh(key, fn, ms)`, `cancelRefresh(...keys)`, `DEFAULT_AGENT_TYPE`.
 - `../services/auth.js`: `getApiKey`, `setApiKey`, `clearApiKey`, `checkAuthRequired` (settings only).
-- `../utils/dom.js`: `$`, `esc`, `findingsHtml`, `statusBadge`, `hashInstances`, `showToast`, `showError`, `showStatus`, `levelClass`, `highlightText`, `renderPagination`, `showDrawerDetailView`, `renderLLMData`, `jsonViewHtml`, `renderResultBanner`, `copyToClipboard`, `openDialog`, `closeDialog`, `numVal`, `intVal`, `isObject`, `asObject`, `asArray`.
+- `../utils/dom.js`: `$`, `esc`, `findingsHtml`, `statusBadge`, `hashInstances`, `showToast`, `showError`, `showStatus`, `levelClass`, `highlightText`, `renderPagination`, `showDrawerDetailView`, `renderLLMData`, `jsonViewHtml`, `renderResultBanner`, `copyToClipboard`, `openDialog`, `closeDialog`, `nearBottom`, `scrollToBottom`, `numVal`, `intVal`, `isObject`, `asObject`, `asArray`.
 - `../utils/format.js` (`formatTime`, `relativeTime`, `formatNumber`), `../utils/markdown.js` (`renderMarkdown`), `../utils/graph.js` (`renderGraph`), `../utils/json_highlight.js` (`highlightJsonIn`, `renderJson`: `eventlog.js`, `conversations.js`, `builder.js` and `control.js` mark their JSON with `jsonViewHtml` and colour it after the `innerHTML` assignment; a page that shows JSON must do the same).
 - Element ids from `src/fsm_llm/monitor/templates/index.html` (for example `ctrl-drawer`, `conv-detail`, `builder-chat`, `log-stream`, `viz-svg`). Renaming an id there breaks the page silently because most lookups are null-guarded.
 

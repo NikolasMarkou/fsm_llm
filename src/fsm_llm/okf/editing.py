@@ -20,8 +20,6 @@ message that never names a path, and leaves the disk as it was.
 
 from __future__ import annotations
 
-import errno
-import hashlib
 import os
 import stat
 import threading
@@ -29,6 +27,7 @@ from itertools import islice
 from pathlib import Path
 from typing import Any
 
+from fsm_llm import fileio
 from fsm_llm import frontmatter as _fm
 from fsm_llm.constants import (
     FILE_EDIT_CODES,
@@ -40,9 +39,9 @@ from fsm_llm.constants import (
 from fsm_llm.core.definitions import OKFError
 from fsm_llm.core.fsm_library import LibraryError, safe_name
 from fsm_llm.security import resolve_within
-from fsm_llm.text import strip_unsafe_text
+from fsm_llm.text import _lookalike_taken, strip_unsafe_text
 
-from .links import _id_key, _id_problem, _is_reserved
+from .links import _id_problem, _is_reserved
 from .models import OKFIssue
 from .parser import parse_concept_text
 from .writer import _atomic_write, _target_problem
@@ -59,7 +58,6 @@ _MESSAGES = {
     "conflict": "the file changed since it was read",
     "io": "the file system refused the operation",
 }
-_NOT_REGULAR = (errno.ELOOP, errno.EINVAL, errno.ENXIO, errno.EISDIR, errno.ENOTDIR)
 _CREATE_MODE = 0o666  # the umask decides, as for any file the user writes
 
 # DECISION plan-2026-12-03T061049-f6945fe6/D-004
@@ -75,21 +73,6 @@ def _refuse(code: str, message: str | None = None, **extra: Any) -> OKFError:
     if code not in FILE_EDIT_CODES:
         raise ValueError(f"unknown edit code: {code!r}")
     return OKFError(message or _MESSAGES[code], details={"code": code, **extra})
-
-
-def _digest(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def _root_dir(root: str | os.PathLike[str]) -> Path:
-    """The resolved root: ``not_found`` when it is missing or not a directory."""
-    try:
-        base = Path(os.fspath(root)).resolve()
-        if base.is_dir():
-            return base
-    except (OSError, RuntimeError, ValueError, TypeError) as exc:
-        raise _refuse("io") from exc
-    raise _refuse("not_found")
 
 
 def _bundle_dir(bundle: str | os.PathLike[str]) -> Path:
@@ -121,19 +104,6 @@ def _id_refusal(concept_id: object, *, allow_reserved: bool) -> OKFError | None:
     return None
 
 
-def _spelled_otherwise(path: Path) -> bool:
-    """True when the existing *path* is stored under another spelling: a
-    case-insensitive file system (Windows, macOS) finds ``alpha.md`` for
-    ``Alpha.md``, and ``Path`` equality on Windows ignores case, so the lexical
-    checks do not see it. A local copy of the skills helper (okf and skills never
-    import each other)."""
-    try:
-        with os.scandir(path.parent) as entries:
-            return not any(entry.name == path.name for entry in entries)
-    except OSError:
-        return False
-
-
 def _target(
     base: Path,
     concept_id: str,
@@ -148,29 +118,9 @@ def _target(
     rel = f"{concept_id}.md"
     if (problem := _target_problem(base, rel)) is not None:
         raise _refuse("unsafe_path", f"the target {problem}")
-    step = base
-    for part in rel.split("/"):
-        step = step / part
-        if not os.path.lexists(step):
-            break
-        if _spelled_otherwise(step):
-            raise _refuse(other_spelling)
-    return base.joinpath(*rel.split("/"))
-
-
-def _read_stored(path: Path) -> bytes:
-    """The stored bytes of a regular file: ``not_found``, ``unsafe_path``,
-    ``too_large`` or ``io``."""
-    try:
-        data = _fm.read_bytes(path, OKF_MAX_FILE_BYTES, regular_only=True)
-    except FileNotFoundError as exc:
-        raise _refuse("not_found") from exc
-    except OSError as exc:
-        code = "unsafe_path" if exc.errno in _NOT_REGULAR else "io"
-        raise _refuse(code) from exc
-    if len(data) > OKF_MAX_FILE_BYTES:
-        raise _refuse("too_large")
-    return data
+    parts = rel.split("/")
+    fileio._refuse_other_spelling(base, parts, other_spelling, _refuse)
+    return base.joinpath(*parts)
 
 
 def bundle_path(root: str | os.PathLike[str], name: str) -> Path:
@@ -188,15 +138,8 @@ def bundle_path(root: str | os.PathLike[str], name: str) -> Path:
         ok = False
     if not ok:
         raise _refuse("bad_name")
-    base = _root_dir(root)
-    lexical = base / name
-    try:
-        found = resolve_within(base, name)
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise _refuse("unsafe_path") from exc
-    if found != lexical:
-        raise _refuse("unsafe_path")
-    return lexical
+    base = fileio._root_dir(root, _refuse)
+    return fileio._unlinked_child(base, name, resolve_within, _refuse)
 
 
 def list_bundles(
@@ -209,7 +152,7 @@ def list_bundles(
     directory, an unsafe name and every folder past *limit* are counted in
     ``skipped``. At most ``OKF_MAX_FILES`` entries of *root* are read. A missing
     root is ``not_found``, an unreadable one ``io``."""
-    base = _root_dir(root)
+    base = fileio._root_dir(root, _refuse)
     try:
         with os.scandir(base) as scan:
             entries = sorted(islice(scan, OKF_MAX_FILES), key=lambda e: e.name)
@@ -272,22 +215,23 @@ def read_concept_file(
     ``editable`` False and reason ``reserved``, a file that is not UTF-8 with
     reason ``not UTF-8 text`` and ``text`` decoded with replacement characters
     for display only (a save of it is refused), a read-only file or folder with
-    ``the file is read-only`` or ``the folder is read-only``. *bundle* is a
+    ``the file is read-only`` or ``the folder is read-only``; the first of these
+    that holds is the reason. *bundle* is a
     directory path with no symbolic link in it (``bundle_path``). Refusals:
     ``bad_name``,
     ``unsafe_path`` (a link, a FIFO, a device, a directory), ``not_found``,
     ``too_large`` (over ``OKF_MAX_FILE_BYTES``), ``io``."""
     target = _target(_bundle_dir(bundle), concept_id, allow_reserved=True)
-    data = _read_stored(target)
+    data = fileio._read_stored(target, OKF_MAX_FILE_BYTES, _refuse)
     reserved = _is_reserved(concept_id.split("/")[-1])
-    reason = "reserved" if reserved else _write_blocked(target)
+    reason = "reserved" if reserved else fileio._write_blocked(target)
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        text, reason = data.decode("utf-8", "replace"), "not UTF-8 text"
+        text, reason = data.decode("utf-8", "replace"), reason or "not UTF-8 text"
     return {
         "text": text,
-        "digest": _digest(data),
+        "digest": fileio._digest(data),
         "editable": reason is None,
         "reason": reason,
     }
@@ -356,51 +300,13 @@ def _checked_bytes(concept_id: str, text: str) -> bytes:
 
 
 def _refuse_lookalike(base: Path, concept_id: str) -> None:
-    """``exists`` when the first missing part of the path has a lookalike entry
-    (``_id_key``: NFC, case folded, joiners removed) in its folder."""
-    here = base
-    for part in f"{concept_id}.md".split("/"):
-        try:
-            names = os.listdir(here)
-        except FileNotFoundError:
-            return
-        except OSError as exc:
-            raise _refuse("io") from exc
-        if part not in names:
-            key = _id_key(part)
-            if any(_id_key(name) == key for name in names):
-                raise _refuse("exists")
-            return
-        here = here / part
-
-
-def _make_parents(base: Path, target: Path) -> list[Path]:
-    """Create the missing folders above *target*, top first; return them."""
-    missing = []
-    for parent in target.parents:
-        if parent == base:
-            break
-        if os.path.islink(parent):  # a folder swapped for a link since `_target`
-            raise _refuse("unsafe_path")
-        if not os.path.lexists(parent):
-            missing.append(parent)
-    made: list[Path] = []
+    """``exists`` when the first missing part of the path has a lookalike entry."""
     try:
-        for folder in reversed(missing):
-            os.mkdir(folder)
-            made.append(folder)
-    except OSError:
-        _remove_folders(made)
-        raise
-    return made
-
-
-def _remove_folders(made: list[Path]) -> None:
-    for folder in reversed(made):
-        try:
-            os.rmdir(folder)
-        except OSError:
-            break
+        taken = _lookalike_taken(base, f"{concept_id}.md".split("/"))
+    except OSError as exc:
+        raise _refuse("io") from exc
+    if taken:
+        raise _refuse("exists")
 
 
 def save_concept_file(
@@ -444,59 +350,22 @@ def save_concept_file(
             mode = _CREATE_MODE
         else:
             stored = _read_stored_for_change(target)
-            if not isinstance(expected_digest, str) or (
-                _digest(stored) != expected_digest
-            ):
-                raise _refuse("conflict")
-            try:
-                stored.decode("utf-8")
-            except UnicodeDecodeError as exc:
-                raise _refuse("not_text") from exc
-            mode = _kept_mode(target)
-            if (blocked := _write_blocked(target)) is not None:
-                raise _refuse("io", blocked)  # never renamed over a read-only file
-        made: list[Path] = []
-        try:
-            made = _make_parents(base, target)
-            _atomic_write(target, data, exclusive=expected_digest is None, mode=mode)
-        except FileExistsError as exc:
-            _remove_folders(made)
-            raise _refuse("exists") from exc
-        except OSError as exc:
-            _remove_folders(made)
-            raise _refuse("io") from exc
-    return _digest(data)
+            mode = fileio._replaceable_mode(
+                target, stored, expected_digest, _refuse, nul_is_text=True
+            )
+        create = expected_digest is None
+        fileio._write_in_folders(
+            base,
+            target,
+            lambda: _atomic_write(target, data, exclusive=create, mode=mode),
+            _refuse,
+        )
+    return fileio._digest(data)
 
 
 def _read_stored_for_change(target: Path) -> bytes:
-    """The stored bytes before a replace or delete: a file that vanished since it
-    was read is a ``conflict``."""
-    try:
-        return _read_stored(target)
-    except OKFError as exc:
-        if exc.details.get("code") == "not_found":
-            raise _refuse("conflict") from exc
-        raise
-
-
-def _write_blocked(target: Path) -> str | None:
-    """Why the stored file *target* cannot be replaced in place, or ``None``: the
-    rename needs the folder's write bit, and the file's own must count too."""
-    if not os.access(target.parent, os.W_OK):
-        return "the folder is read-only"
-    return None if os.access(target, os.W_OK) else "the file is read-only"
-
-
-def _kept_mode(target: Path) -> int:
-    try:
-        info = os.lstat(target)
-    except FileNotFoundError as exc:
-        raise _refuse("conflict") from exc
-    except OSError as exc:
-        raise _refuse("io") from exc
-    if not stat.S_ISREG(info.st_mode):
-        raise _refuse("unsafe_path")
-    return stat.S_IMODE(info.st_mode)
+    """The stored bytes before a replace: a file gone since it was read is a ``conflict``."""
+    return fileio._read_stored(target, OKF_MAX_FILE_BYTES, _refuse, missing="conflict")
 
 
 def delete_concept_file(
@@ -512,12 +381,4 @@ def delete_concept_file(
     base = _bundle_dir(bundle)
     with _LOCK:
         target = _target(base, concept_id, allow_reserved=False)
-        stored = _read_stored(target)
-        if not isinstance(expected_digest, str) or _digest(stored) != expected_digest:
-            raise _refuse("conflict")
-        try:
-            os.unlink(target)
-        except FileNotFoundError as exc:
-            raise _refuse("not_found") from exc
-        except OSError as exc:
-            raise _refuse("io") from exc
+        fileio._delete_stored(target, expected_digest, OKF_MAX_FILE_BYTES, _refuse)

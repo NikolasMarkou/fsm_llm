@@ -64,7 +64,7 @@ def _coerce_str(v: Any) -> str:
 
 
 # DECISION plan-2026-07-18T051819-80b0bd4d/D-018 [STALE]
-# The trailing `raise TypeError` in each of the two coercers below is LOAD-BEARING.
+# Each `raise TypeError` of the list and dict coercer below is LOAD-BEARING.
 # Do NOT "restore" a `return v` passthrough for wrong-typed input. Both functions used
 # to end in a bare `return v`, so an int or a dict handed to a `field_type="list"` field
 # sailed through unconverted, `_validate_field_extraction`'s
@@ -78,27 +78,20 @@ def _coerce_str(v: Any) -> str:
 # "coercion failed" is not a reachable outcome for them, not a missing guard.
 # `None` never reaches any coercer (the call site returns early on a None value).
 # See decisions.md D-018.
-def _coerce_list(v: Any) -> Any:
-    if isinstance(v, list):
-        return v
-    if isinstance(v, str):
-        parsed = json.loads(v)
-        if not isinstance(parsed, list):
-            raise TypeError("not a list")
+def _json_coercer(kind: type) -> Callable[[Any], Any]:
+    def coerce(v: Any) -> Any:
+        if isinstance(v, kind):
+            return v
+        if not isinstance(v, str):
+            raise TypeError(f"expected {kind.__name__}, got {type(v).__name__}")
+        if not isinstance(parsed := json.loads(v), kind):
+            raise TypeError(f"not a {kind.__name__}")
         return parsed
-    raise TypeError(f"expected list, got {type(v).__name__}")
+
+    return coerce
 
 
-def _coerce_dict(v: Any) -> Any:
-    if isinstance(v, dict):
-        return v
-    if isinstance(v, str):
-        parsed = json.loads(v)
-        if not isinstance(parsed, dict):
-            raise TypeError("not a dict")
-        return parsed
-    raise TypeError(f"expected dict, got {type(v).__name__}")
-
+_coerce_list, _coerce_dict = _json_coercer(list), _json_coercer(dict)
 
 _TYPE_COERCERS: dict[str, Callable[[Any], Any]] = {
     "int": coerce_int,

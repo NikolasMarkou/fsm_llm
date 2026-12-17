@@ -85,7 +85,7 @@ from fsm_llm.meta.builders.executables import (
     workflow_targets,
 )
 from fsm_llm.meta.constants import MetaBuildOutcome, MetaContextKeys, MetaDefaults
-from fsm_llm.meta.prompts import repair_message
+from fsm_llm.meta.prompts import repair_turn
 
 from .checks import KINDS, plain
 from .decompile import spec_text
@@ -567,22 +567,10 @@ class EditLane:
                 best = current
             if not more or current.kind in (MetaBuildOutcome.VALID, _UNCHANGED):
                 break
-            history = [
-                *history,
-                {
-                    "role": "assistant",
-                    "content": text[: MetaDefaults.REPAIR_REPLY_CHARS] or "(no reply)",
-                },
-                {
-                    "role": "user",
-                    "content": repair_message(
-                        current.repair
-                        if current.repair is not None
-                        else _BuildJudge._repair_text(current.data, self._roles),
-                        ending=_REPAIR_ENDING,
-                    ),
-                },
-            ]
+            found = current.repair
+            if found is None:
+                found = _BuildJudge._repair_text(current.data, self._roles)
+            history = [*history, *repair_turn(text, found, ending=_REPAIR_ENDING)]
             previous = current
         if best is not None and (
             current.kind in _WORSE or current.kind in (_REFUSED, _UNCHANGED)

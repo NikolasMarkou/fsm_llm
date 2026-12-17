@@ -603,3 +603,36 @@ class TestPostTransitionExtractionBelongsToTheTargetKind:
         # no extraction was scripted: the only extraction is the target's, and
         # it fails softly (logged, swallowed), so the city stays unset
         assert "city" not in _context(api, conv_id)
+
+
+def test_a_record_kind_refuses_a_state_with_no_config_in_its_own_words() -> None:
+    from fsm_llm.core.definitions import FSMError, State
+    from fsm_llm.engine.kinds.call import CallExecutor
+    from fsm_llm.engine.kinds.parallel import ParallelExecutor
+    from fsm_llm.engine.kinds.wait import WaitExecutor
+
+    bare = State(id="bare", description="d", purpose="p")
+    tail = " config; state 'bare' has none"
+    for executor, extract, arrive in (
+        (
+            CallExecutor(),
+            "CallExecutor.extract needs a state with a call",
+            "CallExecutor.after_transition needs a state with a call",
+        ),
+        (
+            ParallelExecutor(),
+            "ParallelExecutor needs a state with a parallel",
+            "ParallelExecutor needs a state with a parallel",
+        ),
+        (
+            WaitExecutor(),
+            "WaitExecutor needs a state with a wait",
+            "WaitExecutor needs a state with a wait",
+        ),
+    ):
+        with pytest.raises(FSMError) as first:
+            executor.extract(None, None, "hi", "c", bare)
+        with pytest.raises(FSMError) as second:
+            executor.after_transition(None, None, "hi", "c", None, None, bare)
+        assert str(first.value) == extract + tail
+        assert str(second.value) == arrive + tail

@@ -32,8 +32,8 @@ from fsm_llm.agents.constants import (
     StopReason,
 )
 from fsm_llm.agents.recording import call_label, next_step_number, trace_entry
-from fsm_llm.agents.tools import flagged_tool_names
-from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF, AgentError
+from fsm_llm.agents.tools import refuse_flagged_tools
+from fsm_llm.core.definitions import CONTEXT_KEY_CUT_OFF
 from fsm_llm.llm import tool_exchange
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolCall, ToolRegistry, ToolResult, redact_secret_entries
@@ -140,11 +140,7 @@ def _execute(tools: ToolRegistry, entry: dict[str, Any], trace: list[Any]) -> st
     call and ``[TOOL OUTCOME UNKNOWN]`` for a timed-out one).
     """
     # no approval path here: a flagged tool, also one registered since the run began
-    if flagged := flagged_tool_names(tools):
-        raise AgentError(
-            "native function calling has no human-in-the-loop approval, but tools "
-            f"{flagged} have requires_approval=True"
-        )
+    refuse_flagged_tools(tools, "native function calling")
     call = ToolCall(tool_name=entry["name"], parameters=entry["arguments"])
     result = tools.execute(call)
     trace.append(_trace_step(trace, call, result))

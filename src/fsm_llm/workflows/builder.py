@@ -46,7 +46,8 @@ Interface contract:
   max_steps, max_seconds, **api_kwargs) -> RunResult`` runs to the end: the status and reason
   are those of the terminal state (else of the step that failed), a spent budget is
   ``aborted/budget_spent``, a flow suspended at a ``wait`` is ``running`` (notify it through
-  ``api()``). ``max_seconds`` is read between steps and interrupts none: a step that blocks
+  ``api()``). ``outputs`` are the context without internal and secret-named entries.
+  ``max_seconds`` is read between steps and interrupts none: a step that blocks
   needs its own ``timeout_seconds``. ``api_kwargs`` are those of ``API`` (``tools=`` joins
   the flow's). The model is the one every entry point takes (``model=``, then ``LLM_MODEL``);
   a flow no state of which asks a model runs with none configured.
@@ -58,7 +59,6 @@ from collections.abc import Callable, Container, Mapping, Sequence
 from typing import Any
 
 from fsm_llm import API
-from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
     FSMDefinition,
@@ -73,6 +73,7 @@ from fsm_llm.core.names import NameCollisionError
 from fsm_llm.core.results import RunResult
 from fsm_llm.llm import LLMInterface, ModelNotConfiguredError, resolve_model
 from fsm_llm.llm.failures import reason_of_llm_error
+from fsm_llm.runtime.filtering import visible_outputs
 from fsm_llm.tools import ToolRegistry
 
 from .exceptions import WorkflowDefinitionError
@@ -636,11 +637,7 @@ class Workflow:
                         results[-1].result.status,
                         results[-1].result.reason,
                     )
-            outputs = {
-                key: value
-                for key, value in api.get_data(conversation_id).items()
-                if not has_internal_prefix(key)
-            }
+            outputs = visible_outputs(api.get_data(conversation_id))
             if status in (Status.FAILED, Status.ABORTED) and reason is None:
                 last = results[-1].state_before if results else None
                 reason = last_failure_reason(

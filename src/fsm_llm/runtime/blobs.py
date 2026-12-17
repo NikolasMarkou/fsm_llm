@@ -8,7 +8,8 @@ threads or two processes land on the same file, and the loser of a race has noth
 A read re-hashes, so a torn, tampered or substituted file is refused, never returned.
 
 ``BlobStore`` is the one class, ``blob_ref`` the one hash rule. Imports ``runtime.constants``,
-``runtime.events``, ``runtime.stores.jsonl`` (its directory fsync) and the standard library.
+``runtime.events``, ``runtime.stores.jsonl`` (its directory fsync), ``fileio`` and the
+standard library.
 
 Unverified until the Windows run: ``os.replace`` onto a target another process holds open
 (``PermissionError`` there, handled below and simulated in the tests), antivirus holding a
@@ -20,6 +21,7 @@ hits the first write into a fresh root the whole directory can be missing.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import stat
@@ -29,6 +31,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from fsm_llm.fileio import read_bytes
 from fsm_llm.runtime.constants import BLOB_DIR, BLOB_REF_RE, MAX_BLOB_BYTES
 from fsm_llm.runtime.events import (
     EventPayloadError,
@@ -104,8 +107,8 @@ class BlobStore:
 
     # DECISION plan-2026-11-17T100529-21e6f00d/D-011
     # This is a LOCAL write-if-absent writer: do NOT replace it with, or share it as, an
-    # atomic-save helper (four anchors forbid a shared helper without a maintainer decision,
-    # and this is not a replace: the target may legitimately exist). Do NOT rewrite a target
+    # atomic-save helper (`fileio.atomic_write` is for a replace or an exclusive create, and
+    # this is neither: the target may legitimately exist and then has to be the blob). Do NOT rewrite a target
     # that already has the right size, retry in a loop (the loser of a content-addressed
     # race has nothing to retry: the replace is never repeated), treat a PermissionError or
     # FileExistsError as success without checking that the final file is the blob, open a
@@ -202,8 +205,12 @@ def _touch(path: Path) -> bool:
 
 def _read(path: Path) -> bytes:
     """Read a blob file in binary, at most ``MAX_BLOB_BYTES``; ``LogCorruptError`` over it."""
-    with open(path, "rb") as handle:
-        data = handle.read(MAX_BLOB_BYTES + 1)
+    try:
+        data = read_bytes(path, MAX_BLOB_BYTES, regular_only=True, follow_symlinks=True)
+    except OSError as exc:
+        if exc.errno != errno.EINVAL:
+            raise
+        raise LogCorruptError("blob file is not a regular file") from None
     if len(data) > MAX_BLOB_BYTES:
         raise LogCorruptError(f"blob file is over the {MAX_BLOB_BYTES} byte cap")
     return data

@@ -39,7 +39,7 @@ from fsm_llm.llm.usage import (
 )
 from fsm_llm.runtime import EventLog, bind, llm_call
 from fsm_llm.testing import ScriptedLLM
-from tests.test_fsm_llm.event_log_support import _chunk, _Wrapper
+from tests.test_fsm_llm.event_log_support import _chunk, _Wrapper, sync_stream
 from tests.test_fsm_llm.event_log_support import greeting_request as _request
 from tests.test_fsm_llm.event_log_support import usage_reply as _reply
 from tests.test_fsm_llm.test_event_log_producers import _CHAT, _FSM, _script
@@ -262,7 +262,9 @@ def _read_a_stream_that_is_cut(log: EventLog) -> LiteLLMInterface:
         with pytest.raises(LLMResponseError):
             with llm_call(llm, "response_stream", _request(), stream=True) as call:
                 try:
-                    for chunk in call.stream(llm.generate_response_stream(_request())):
+                    for chunk in sync_stream(
+                        call, llm.generate_response_stream(_request())
+                    ):
                         parts.append(chunk)
                 finally:
                     call.stream_done("".join(parts))
@@ -302,7 +304,7 @@ class TestTheEventsWriteTokensInline:
             with llm_call(llm, "response_generation", _request()) as call:
                 call.response(llm.generate_response(_request()))
             with llm_call(llm, "response_stream", _request(), stream=True) as call:
-                call.stream_done("".join(call.stream(["he", "llo"])))
+                call.stream_done("".join(sync_stream(call, ["he", "llo"])))
 
         responses = _events(log, "llm/response")
 

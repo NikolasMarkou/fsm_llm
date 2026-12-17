@@ -2,7 +2,8 @@
 
 ``filter_context`` is the one way a structured payload (a context, a state, a delta) becomes
 log-safe: ``core.redaction.redact_context``, then internal-prefixed keys dropped, then
-``to_jsonable``. ``visible_entries`` is the rule for the key names an event may carry. Imports
+``to_jsonable``. ``visible_entries`` is the rule for the key names an event may carry and
+``visible_outputs`` the rule for the outputs a run returns. Imports
 ``core``, the kernel and ``runtime.events`` only.
 """
 
@@ -15,6 +16,7 @@ from typing import Any
 from fsm_llm.constants import has_internal_prefix, is_forbidden_context_entry
 from fsm_llm.core.redaction import redact_context
 from fsm_llm.runtime.events import to_jsonable
+from fsm_llm.security.names import has_credential_prefix
 
 
 def _redact_arguments(text: str) -> str:
@@ -102,6 +104,32 @@ def filter_context(
     _scrub_in_place(list(top.values()))
     safe: dict[str, Any] = to_jsonable(top)
     return safe
+
+
+# DECISION plan-2026-12-16T173330-d2ba974a/D-011
+# What a run returns as `outputs` is judged by its NAME: do NOT pass it through `visible_entries`,
+# whose value layer drops an author's `object_key` holding a UUID or a hex digest. An entry goes
+# only when it is refused with its value AND either its name alone is refused or the value holds
+# a published credential prefix or PEM armour, so the name-only strip of a number or a flag
+# (`billed_tokens: 137`, `has_pin: True`) does not drop those. Do NOT drop the prefix arm:
+# `openai_key: sk-proj-...` is no secret by its name and was printed by `fsm-llm-run`. The full
+# value layer stays for events, logs and prompts. See decisions.md D-011 and, for how strict
+# the prefix arm is, D-013.
+def visible_outputs(mapping: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the entries of *mapping* a run may hand back as its outputs, as a new dict.
+
+    Drops an entry whose key is not a string, is internal-prefixed or is a secret-looking NAME
+    (``api_key``, ``db_password``), and an entry ``visible_entries`` drops whose value holds a
+    published credential prefix or PEM armour (``openai_key`` over ``sk-proj-...``); any other
+    look of a value (a UUID, a hex digest, a base64 run) drops nothing.
+    """
+    named = visible_entries(dict.fromkeys(mapping))
+    shown = visible_entries(mapping)
+    return {
+        k: v
+        for k, v in mapping.items()
+        if k in shown or (k in named and not has_credential_prefix(v))
+    }
 
 
 def visible_entries(mapping: Mapping[str, Any]) -> dict[str, Any]:

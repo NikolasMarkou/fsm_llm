@@ -10,9 +10,6 @@ from __future__ import annotations
 
 import os
 import re
-import tempfile
-import uuid
-from contextlib import suppress
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -28,11 +25,12 @@ from fsm_llm.constants import (
     OKF_SUMMARY_FIELD_CHARS,
 )
 from fsm_llm.core.definitions import OKFError
+from fsm_llm.fileio import atomic_write
 from fsm_llm.security import resolve_within
-from fsm_llm.text import iso_utc, strip_unsafe_text
+from fsm_llm.text import _id_key, iso_utc, strip_unsafe_text
 
 from .bundle import OKFBundle
-from .links import _id_key, _id_problem
+from .links import _id_problem
 from .models import OKFConcept
 from .parser import _KNOWN_KEYS
 
@@ -199,19 +197,9 @@ def _target_problem(root: Path, rel: str) -> str | None:
     return None
 
 
-_TEMP_FLAGS = (
-    os.O_WRONLY
-    | os.O_CREAT
-    | os.O_EXCL
-    | getattr(os, "O_NOFOLLOW", 0)
-    | getattr(os, "O_BINARY", 0)
-)
-
-
 # DECISION plan-2026-10-21T140931-095ea5f8/D-014
-# Do NOT swap this private copy for a shared helper (the
-# `agents/semantic_memory.py` anchor and the layering rule forbid it), and do
-# NOT widen the cleanup to `except BaseException`.
+# The write is `fileio.atomic_write` (the maintainer decision the private copy waited for is
+# D-006 of plan d2ba974a): do NOT write a local temp-file body here again.
 # DECISION plan-2026-12-03T061049-f6945fe6/D-012
 # A create publishes with `os.link` (an existing name fails it, so one of several
 # creators wins), NOT `os.replace` after an `exists()` check (two steps: the last
@@ -220,39 +208,21 @@ _TEMP_FLAGS = (
 def _atomic_write(
     path: Path, data: bytes, *, exclusive: bool = False, mode: int | None = None
 ) -> None:
-    """Write *data* to *path* via a temp file beside it; the temp file is removed on
-    ANY failure.
+    """Write *data* to *path* with ``fileio.atomic_write``.
 
-    Interface contract: publishes with ``os.replace``, or with ``os.link`` when
-    ``exclusive`` (``FileExistsError`` when *path* exists, which is then left as it
-    was). ``mode=None`` keeps the ``mkstemp`` temp file (0600, what ``write_bundle``
-    writes). With a ``mode`` the temp file is created with it, so on a create the
-    umask applies (0o666: the umask decides, as ``core.fsm_library._create``); on a
-    replace (not ``exclusive``) the bits are then set exactly, so the replaced
-    file keeps its permission bits. Ownership, extended attributes and other
-    hardlinks of a replaced file are not kept. ``OSError`` on any failure."""
-    if mode is None:
-        fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".okf-tmp")
-    else:
-        tmp = str(path.parent / f".{uuid.uuid4().hex}.okf-tmp")
-        fd = os.open(tmp, _TEMP_FLAGS, mode)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            if mode is not None and not exclusive:  # after the write: it clears setuid
-                if hasattr(os, "fchmod"):
-                    os.fchmod(handle.fileno(), mode)
-                else:  # Windows before 3.13: only the read-only bit exists there
-                    os.chmod(tmp, mode)
-            os.fsync(handle.fileno())
-        if exclusive:
-            os.link(tmp, path)
-        else:
-            os.replace(tmp, path)
-    finally:
-        with suppress(OSError):  # gone after a successful rename
-            os.unlink(tmp)
+    Interface contract: ``mode=None`` is a ``mkstemp`` temp file (0600, what
+    ``write_bundle`` writes). With a ``mode``, a create applies the umask to it and a
+    replace (not ``exclusive``) sets the bits exactly, so the replaced file keeps its
+    permission bits. ``FileExistsError`` for an ``exclusive`` write onto an existing
+    *path*; ``OSError`` on any failure."""
+    atomic_write(
+        path,
+        data,
+        mode=mode,
+        chmod=None if exclusive else mode,
+        exclusive=exclusive,
+        temp_suffix=".okf-tmp",
+    )
 
 
 def write_bundle(

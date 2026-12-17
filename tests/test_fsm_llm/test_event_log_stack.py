@@ -23,6 +23,7 @@ import pytest
 
 from fsm_llm import API, FSMError
 from fsm_llm.engine.events import record_state
+from fsm_llm.engine.session import EventLogSessionStore
 from fsm_llm.runtime import EventLog, EventType, LogCorruptError, LogWriteError
 from fsm_llm.runtime import lanes as lanes_module
 from fsm_llm.runtime.lanes import Lanes
@@ -237,6 +238,35 @@ class TestTheRecoveryRule:
         assert folded is not None and folded.depth == 1
         assert folded.root.current_state == "root2"
         assert folded.root.context_data == {"result": 1, "more": 2}
+
+    def test_the_root_fold_takes_the_state_of_the_pop_that_returns_to_it(
+        self, log: EventLog
+    ):
+        tape = _tape(log)
+        tape.push(2, "kid", "k0")
+        tape.push(3, "grandkid", "g0")
+        tape.pop(2, "k1", inner=1)  # to the child: not the root's state
+        root = fold_session(log.read("r1"), log.get_json)
+        assert root is not None
+        assert (root.current_state, root.context_data) == ("root", {})
+        tape.pop(1, "root", result=1)
+        root = fold_session(log.read("r1"), log.get_json)
+        assert root is not None and root.context_data == {"result": 1}
+        tape.turn(0, "root2", result=1, more=2)
+        tape.pop(1, "root", result=1)  # the same record again, after the root moved
+        root = fold_session(log.read("r1"), log.get_json)
+        assert root is not None
+        assert (root.current_state, root.context_data) == (
+            "root2",
+            {"result": 1, "more": 2},
+        )
+
+    def test_both_folds_skip_an_empty_delta_reference(self, log: EventLog):
+        tape = _tape(log)
+        log.append("r1", _RECORD, frame=0, source="u", delta_ref="")
+        folded = tape.fold()
+        assert folded is not None
+        assert fold_session(log.read("r1"), log.get_json) == folded.root
 
     def test_a_missing_pop_is_inferred_from_an_event_at_a_lower_frame(
         self, log: EventLog
@@ -616,7 +646,17 @@ class TestTheLiveStackRecords:
         assert folded is not None and folded.depth == 1
         assert folded.root.context_data["result"] == 1
         root = fold_session(log.query(cid, until_seq=pop["seq"]), log.get_json)
-        assert root is not None and "result" not in root.context_data
+        assert root is not None and root.context_data == folded.root.context_data
+
+    def test_the_session_store_gives_back_what_the_pop_returned(self, log: EventLog):
+        api = API(copy.deepcopy(_ROOT), llm_interface=_llm(), event_log=log)
+        cid, _ = api.start_conversation()
+        api.converse("Ann", cid)
+        api.push_fsm(cid, copy.deepcopy(_KID))
+        api.pop_fsm(cid, context_to_return={"result": 1})
+        saved = EventLogSessionStore(log).load(cid)
+        assert saved is not None and saved.context_data == api.get_data(cid)
+        assert saved.context_data["result"] == 1
 
     def test_the_fold_of_every_state_carrying_prefix_is_what_the_live_api_showed(
         self, tmp_path: Any

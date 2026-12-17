@@ -10,10 +10,14 @@ from fsm_llm.tools.constants import ContextKeys as _ToolContextKeys
 from fsm_llm.tools.constants import Defaults as _ToolDefaults
 from fsm_llm.tools.constants import ErrorMessages as _ToolErrorMessages
 from fsm_llm.tools.constants import LogMessages as _ToolLogMessages
-from fsm_llm.tools.constants import MirroredConstants, mirror
+from fsm_llm.tools.constants import MirroredConstants
+
+# Each class below assigns some attributes from a lower layer's class of the same name, and
+# `mirrors=` links them: an override of either class reaches every reader of both (D-045;
+# pinned against the assignments by `test_constants_mirror.py`).
 
 
-class ContextKeys(metaclass=MirroredConstants):
+class ContextKeys(metaclass=MirroredConstants, mirrors=(_ToolContextKeys,)):
     """Standard context keys used across the agents package."""
 
     # Task
@@ -189,7 +193,7 @@ class ContextKeys(metaclass=MirroredConstants):
     CURRENT_DEPTH = "current_depth"
 
 
-class Defaults(metaclass=MirroredConstants):
+class Defaults(metaclass=MirroredConstants, mirrors=(_ToolDefaults, _PolicyDefaults)):
     """Default configuration values."""
 
     TEMPERATURE = DEFAULT_TEMPERATURE
@@ -249,7 +253,7 @@ class Defaults(metaclass=MirroredConstants):
     SERVER_MAX_CONCURRENT = 8
 
 
-class ErrorMessages(metaclass=MirroredConstants):
+class ErrorMessages(metaclass=MirroredConstants, mirrors=(_ToolErrorMessages,)):
     """Standard error messages."""
 
     TOOL_NOT_FOUND = _ToolErrorMessages.TOOL_NOT_FOUND
@@ -282,7 +286,9 @@ class ErrorMessages(metaclass=MirroredConstants):
     )
 
 
-class LogMessages(metaclass=MirroredConstants):
+class LogMessages(
+    metaclass=MirroredConstants, mirrors=(_ToolLogMessages, _PolicyLogMessages)
+):
     """Standard log message templates."""
 
     TOOL_SELECTED = "Selected tool: {name} with input: {input}"
@@ -293,37 +299,3 @@ class LogMessages(metaclass=MirroredConstants):
     APPROVAL_RESULT = _PolicyLogMessages.APPROVAL_RESULT
     ESCALATION = _PolicyLogMessages.ESCALATION
     PLAN_STEP = "Executing plan step {current}/{total}: {description}"
-
-
-# The attributes each class above assigns from a lower layer are linked to it: an
-# override of either class reaches every reader of both (D-045; the registry is pinned
-# against the assignments above by ``test_constants_mirror.py``).
-mirror(_ToolContextKeys, ContextKeys, ("TOOL_NAME", "TOOL_INPUT", "NO_TOOL"))
-mirror(
-    _ToolDefaults,
-    Defaults,
-    (
-        "MAX_INT_LIMIT",
-        "MAX_OBSERVATION_LENGTH",
-        "MAX_TOOL_TIMEOUT_S",
-        "TOOL_CONFIDENCE_THRESHOLD",
-    ),
-)
-mirror(_PolicyDefaults, Defaults, ("CONFIDENCE_THRESHOLD",))
-mirror(
-    _ToolErrorMessages,
-    ErrorMessages,
-    (
-        "TOOL_NOT_FOUND",
-        "TOOL_EXECUTION_FAILED",
-        "TOOL_TIMED_OUT",
-        "TOOL_BAD_TIMEOUT",
-        "TOOL_NOT_LOGGED",
-    ),
-)
-mirror(_ToolLogMessages, LogMessages, ("TOOL_LATE_RESULT",))
-mirror(
-    _PolicyLogMessages,
-    LogMessages,
-    ("APPROVAL_REQUESTED", "APPROVAL_RESULT", "ESCALATION"),
-)

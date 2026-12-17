@@ -19,9 +19,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
-import tempfile
-import time
 from pathlib import Path
 
 from fsm_llm.context.filtering import redacting_json_default
@@ -31,6 +28,7 @@ from fsm_llm.engine.session import (
     SessionState,
     SessionStore,
 )
+from fsm_llm.fileio import atomic_write, read_bytes
 from fsm_llm.memory import WorkingMemory
 
 
@@ -55,62 +53,34 @@ def save_working_memory(memory: WorkingMemory, path: str) -> None:
     if parent:
         os.makedirs(parent, exist_ok=True)
     # DECISION plan-2026-07-19T191147-4b664252/D-008 [STALE] (re-applies plan-2026-07-18/D-011)
-    # Do NOT collapse this back to a fixed `f"{target}.tmp"` name. That shape
-    # was measured at 562/1200 (47%) FileNotFoundError under 4 threads saving
-    # one session: two writers share the temp path, and the first os.replace
-    # consumes it out from under the second. `fsm_llm.engine.session.FileSessionStore.
-    # save` is the reference implementation — keep the two in lockstep; this
-    # file already regressed that fix once. The finally-with-exists-check (not
-    # `except OSError`) is what cleans up on ANY failure, not just OSError.
-    # `parent or "."`: the temp file MUST land on the same filesystem as the
-    # target or os.replace raises EXDEV. A bare filename means the cwd.
-    fd, tmp = tempfile.mkstemp(dir=parent or ".", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            # DECISION plan-2026-09-22T080837-8b258a25/D-008
-            # Do NOT use `default=str`: an object's `__str__` (a secret) would
-            # reach disk. Share FileSessionStore's hook, never a local copy.
-            json.dump(
-                memory.to_dict(),
-                fh,
-                ensure_ascii=False,
-                indent=2,
-                default=redacting_json_default,
-            )
-            # Same durability as FileSessionStore.save: without the sync a
-            # crash can leave the renamed target empty.
-            fh.flush()
-            os.fsync(fh.fileno())
-        # Windows only: while another writer's os.replace holds the same target, this one
-        # raises PermissionError (WinError 5); retry with a short backoff (about 0.3 s in all).
-        # POSIX never retries: there PermissionError is a real permission problem. Written out
-        # in each of the three save sites on purpose (plan d7719b03, D-010): the anchors of
-        # these sites refuse a shared atomic-save helper without a maintainer decision.
-        delays = iter(
-            (0.001, 0.002, 0.004, 0.008, 0.016, 0.032, 0.05, 0.05, 0.05, 0.05, 0.05)
-        )
-        while True:
-            try:
-                os.replace(tmp, target)
-                break
-            except PermissionError:
-                delay = next(delays, None) if sys.platform == "win32" else None
-                if delay is None:
-                    raise
-                time.sleep(delay)
-    finally:
-        if os.path.exists(tmp):
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
+    # Do NOT write through a fixed `f"{target}.tmp"` name: two writers of one session then
+    # share the temp path, and the first replace consumes it out from under the second
+    # (measured at 47% FileNotFoundError under 4 threads). `fileio.atomic_write` gives each
+    # save its own temp file beside the target.
+    # DECISION plan-2026-09-22T080837-8b258a25/D-008
+    # Do NOT use `default=str`: an object's `__str__` (a secret) would
+    # reach disk. Share FileSessionStore's hook, never a local copy.
+    atomic_write(
+        target,
+        lambda fh: json.dump(
+            memory.to_dict(),
+            fh,
+            ensure_ascii=False,
+            indent=2,
+            default=redacting_json_default,
+        ),
+    )
 
 
 def load_working_memory(path: str) -> WorkingMemory:
-    """Load a WorkingMemory snapshot previously written by save_working_memory."""
-    with open(os.path.expanduser(path), encoding="utf-8") as fh:
-        data = json.load(fh)
-    return WorkingMemory.from_dict(data)
+    """Load a WorkingMemory snapshot previously written by save_working_memory.
+
+    ``OSError`` for a missing file and for one that is not a regular file (a FIFO).
+    """
+    raw = read_bytes(
+        os.path.expanduser(path), None, regular_only=True, follow_symlinks=True
+    )
+    return WorkingMemory.from_dict(json.loads(raw.decode("utf-8")))
 
 
 class MemorySessionStore(SessionStore):

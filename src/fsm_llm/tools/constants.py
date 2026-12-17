@@ -13,6 +13,7 @@ of any class sees an override made on any other.
 from __future__ import annotations
 
 import threading
+import weakref
 from collections.abc import Iterable
 from typing import Any
 
@@ -26,7 +27,7 @@ from typing import Any
 # place to configure (BASE had one class: an override of the agents class reached every
 # reader, and `monkeypatch.setattr(agents Defaults, ...)` in tests relies on that).
 # The registry lives HERE, in a module dict, never as a class attribute (it would show
-# in `vars()`); a class registers its copy with `mirror()` in its own constants module.
+# in `vars()`); a class registers its copies with the class keyword `mirrors=`.
 # Concurrent overrides are serialised by ONE module lock (D-053): the write to the class
 # and the loop over its peers are two steps, and two threads writing two classes of a
 # group could otherwise leave the copies permanently different. Do NOT drop the lock,
@@ -34,6 +35,13 @@ from typing import Any
 # could be taken in two orders).
 _LOCK = threading.RLock()
 _MIRRORS: dict[tuple[type, str], tuple[type, ...]] = {}
+# DECISION plan-2026-12-16T173330-d2ba974a/D-009: a copying class links the upper-case
+# names the lower class BODY declared, recorded here when that class is created. Do NOT
+# read them from `vars(owner)` when the link is made: a name a host set on the lower
+# class before `fsm_llm.agents` is imported would be linked, or would fail that import.
+_DECLARED: weakref.WeakKeyDictionary[type, tuple[str, ...]] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 class MirroredConstants(type):
@@ -47,10 +55,28 @@ class MirroredConstants(type):
     loops. A name that is not registered stays local. Never raises beyond what a
     plain class would (``AttributeError`` when deleting an absent name).
 
+    ``class C(metaclass=MirroredConstants, mirrors=(Lower, ...))`` links, once *C* exists,
+    every name the body of each *Lower* declared (:func:`mirror` and its refusals).
+
     Thread safety: the write to the class and the writes to its peers happen under
     one module lock, so concurrent overrides of a shared name are serialised and the
     last writer wins on every class of the group (a reader takes no lock).
     """
+
+    def __new__(
+        mcs,
+        name: str,
+        bases: tuple[type, ...],
+        namespace: dict[str, Any],
+        *,
+        mirrors: tuple[type, ...] = (),
+        **kwargs: Any,
+    ) -> MirroredConstants:
+        cls = super().__new__(mcs, name, bases, namespace, **kwargs)
+        _DECLARED[cls] = tuple(key for key in namespace if key.isupper())
+        for owner in mirrors:
+            mirror(owner, cls, _DECLARED[owner])
+        return cls
 
     def __setattr__(cls, name: str, value: Any) -> None:
         with _LOCK:
@@ -73,8 +99,8 @@ def mirror(owner: type, copy: type, names: Iterable[str]) -> None:
     otherwise) and hold the very same object under each name when called
     (``ValueError`` otherwise: a copy that already drifted is a defect, not a link).
     The link is symmetric and joins groups: a name that *owner* already shares with a
-    third class is shared by all three. Call it once per pair, at import, in the module
-    that defines *copy*; ``mirror_links`` returns what is registered.
+    third class is shared by all three. The class keyword ``mirrors=`` calls it once
+    per pair, when *copy* is created; ``mirror_links`` returns what is registered.
     """
     for cls in (owner, copy):
         if not isinstance(cls, MirroredConstants):

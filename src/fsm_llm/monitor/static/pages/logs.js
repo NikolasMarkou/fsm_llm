@@ -2,7 +2,7 @@
 
 import { state, scheduleRefresh } from '../services/state.js';
 import { fetchJson } from '../services/api.js';
-import { $, esc, highlightText, showToast, levelClass } from '../utils/dom.js';
+import { $, esc, highlightText, showToast, levelClass, nearBottom, scrollToBottom } from '../utils/dom.js';
 import { formatTime } from '../utils/format.js';
 
 // --- State ---
@@ -116,14 +116,6 @@ function _logEntryHtml(r, filter) {
 
 // --- Auto-scroll ---
 
-function _isNearBottom(el) {
-    return el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-}
-
-function _scrollToBottom(el) {
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-}
-
 function updateJumpButton() {
     const btn = $('log-jump-btn');
     if (btn) btn.classList.toggle('visible', !_logFollowing);
@@ -132,7 +124,7 @@ function updateJumpButton() {
 export function logJumpToLatest() {
     const stream = $('log-stream');
     if (stream) {
-        _scrollToBottom(stream);
+        scrollToBottom(stream);
         _logFollowing = true;
         updateJumpButton();
     }
@@ -142,7 +134,7 @@ export function logJumpToLatest() {
 export function onLogScroll() {
     const stream = $('log-stream');
     if (stream) {
-        _logFollowing = _isNearBottom(stream);
+        _logFollowing = nearBottom(stream, 40);
         updateJumpButton();
     }
 }
@@ -218,7 +210,7 @@ function _renderLogs(logs) {
 
     stream.querySelector('.empty-state')?.remove();
 
-    const wasFollowing = _isNearBottom(stream);
+    const wasFollowing = nearBottom(stream, 40);
     let html = '';
 
     for (let i = logs.length - 1; i >= 0; i--) {
@@ -236,10 +228,10 @@ function _renderLogs(logs) {
     }
 
     if (wasFollowing && state.autoScrollLogs !== false) {
-        _scrollToBottom(stream);
+        scrollToBottom(stream);
         _logFollowing = true;
     } else {
-        _logFollowing = _isNearBottom(stream);
+        _logFollowing = nearBottom(stream, 40);
     }
     updateJumpButton();
 
@@ -366,7 +358,7 @@ export async function refreshLogs() {
             _logFollowing = true;
         } else {
             stream.scrollTop = prevTop;
-            _logFollowing = _isNearBottom(stream);
+            _logFollowing = nearBottom(stream, 40);
         }
         updateJumpButton();
     } catch (e) {

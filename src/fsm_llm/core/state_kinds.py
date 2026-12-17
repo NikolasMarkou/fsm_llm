@@ -324,38 +324,32 @@ def owned_result_keys(states: Iterable[Any]) -> dict[str, str]:
     }
 
 
+def _with_owned(check: Callable[..., str | None]) -> Callable[..., str | None]:
+    """A spec's ``check_definition`` from a ``kind_call`` check: it is also handed the result
+    keys the states of the definition own."""
+
+    def bound(
+        definition: Any, state: Any, evaluator: Any, logic_keys: Any
+    ) -> str | None:
+        states = getattr(definition, "states", {})
+        owned = lambda: owned_result_keys(states.values())  # noqa: E731
+        return check(definition, state, evaluator, logic_keys, owned)
+
+    return bound
+
+
 def _call_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
     return CALL_SAMPLES
 
 
-def _call_check_definition(
-    definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
-) -> str | None:
-    """Cross-state rules for a call state: ``kind_call.call_check_definition``."""
-    return call_check_definition(
-        definition,
-        state,
-        evaluator,
-        logic_keys,
-        lambda: owned_result_keys(getattr(definition, "states", {}).values()),
-    )
+_call_check_definition = _with_owned(call_check_definition)
 
 
 def _parallel_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
     return PARALLEL_SAMPLES
 
 
-def _parallel_check_definition(
-    definition: Any, state: Any, evaluator: Any, logic_keys: Callable[[Any], set[str]]
-) -> str | None:
-    """Cross-state rules for a parallel state: ``kind_call.parallel_check_definition``."""
-    return parallel_check_definition(
-        definition,
-        state,
-        evaluator,
-        logic_keys,
-        lambda: owned_result_keys(getattr(definition, "states", {}).values()),
-    )
+_parallel_check_definition = _with_owned(parallel_check_definition)
 
 
 def _wait_samples(state: Any) -> tuple[tuple[str, dict[str, Any] | None], ...]:
@@ -374,13 +368,8 @@ def _wait_check_definition(
 ) -> str | None:
     """Cross-state rules for a wait state: ``kind_call.wait_check_definition``, then the
     correlation key is host-owned (above)."""
-    problem = wait_check_definition(
-        definition,
-        state,
-        evaluator,
-        logic_keys,
-        lambda: owned_result_keys(getattr(definition, "states", {}).values()),
-    )
+    check = _with_owned(wait_check_definition)
+    problem = check(definition, state, evaluator, logic_keys)
     key = state.wait.correlation_key
     if problem is not None or key is None:
         return problem

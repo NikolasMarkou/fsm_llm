@@ -17,13 +17,15 @@ from typing import Literal
 
 from fsm_llm import frontmatter as _fm
 from fsm_llm.core.definitions import OKFError
+from fsm_llm.fileio import read_bytes as _read_bytes
 from fsm_llm.logging import logger
 from fsm_llm.security import resolve_within
+from fsm_llm.text import _id_key
 
 from .bundle import OKFBundle, _Concepts
-from .links import _id_key, _id_problem, _is_reserved
+from .links import _id_problem, _is_reserved
 from .models import OKFIssue, OKFLimits, _capped
-from .parser import _load_yaml, _read_bytes, _split_frontmatter, parse_concept_text
+from .parser import _load_yaml, _split_frontmatter, parse_concept_text
 
 # code -> (severity, message) for every problem the loader itself reports.
 _LOAD_PROBLEMS: dict[str, tuple[Literal["error", "warning", "info"], str]] = {

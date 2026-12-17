@@ -154,7 +154,6 @@ GRAPH_STEP_MARGIN = 16
 
 # the record of a graph's tool call, the states that have just copied it into an observation, and
 # the most characters of its value left in the record after that
-_CALL_RECORD = "call_result"
 # the shipped graphs record in `recorded`; a user copy of an earlier file has the other two
 _RECORDED_STATES = ("recorded", "recorded_ok", "recorded_failed")
 _SHOWN_VALUE_MAX = 200
@@ -294,10 +293,8 @@ def refusal_keeper(api: Any, conversation_id: str) -> Callable[[], None]:
 
     def keep() -> None:
         state = api.get_current_state(conversation_id)
-        raw = api.fsm_manager.copy_raw_context_data(
-            api.get_sub_conversation_id(conversation_id)
-        )
-        record = raw.get(_CALL_RECORD) if raw else None
+        raw = raw_context(api, conversation_id)
+        record = raw.get(DEFAULT_CALL_RESULT_KEY)
         if state in ("tool_ran", "call_failed") and isinstance(record, dict):
             arguments = json.dumps(
                 raw.get(ContextKeys.TOOL_INPUT), sort_keys=True, default=str
@@ -387,7 +384,7 @@ def cut_observations(api: Any, conversation_id: str) -> None:
         ]
         if cut != entries:
             update[ContextKeys.OBSERVATIONS] = cut
-    record = raw.get(_CALL_RECORD)
+    record = raw.get(DEFAULT_CALL_RESULT_KEY)
     if isinstance(record, dict):
         value = record.get("value")
         # only in a recording state: before it the graph has not read the value yet
@@ -396,7 +393,9 @@ def cut_observations(api: Any, conversation_id: str) -> None:
             and len(value) > _SHOWN_VALUE_MAX
             and api.get_current_state(conversation_id) in _RECORDED_STATES
         ):
-            update[_CALL_RECORD] = {k: v for k, v in record.items() if k != "value"}
+            update[DEFAULT_CALL_RESULT_KEY] = {
+                k: v for k, v in record.items() if k != "value"
+            }
     if update:
         api.update_context(conversation_id, update)
 

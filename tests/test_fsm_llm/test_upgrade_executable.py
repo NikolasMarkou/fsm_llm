@@ -212,7 +212,11 @@ class TestARefusalLeavesTheFile:
             (loader, "load_executable", RuntimeError("loader broke")),
             (os, "replace", OSError("no replace")),
             (os, "fsync", OSError("no fsync")),
-            (os, "chmod", PermissionError("no chmod")),
+            (
+                os,
+                "fchmod" if hasattr(os, "fchmod") else "chmod",
+                PermissionError("no chmod"),
+            ),
         ],
         ids=["convert", "load", "replace", "fsync", "chmod"],
     )

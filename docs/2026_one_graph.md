@@ -427,22 +427,29 @@ Record `fsm-llm-eval examples` on the parent commit with the owner's model as th
 
 ### 6.3 Size ledger
 
-Record `wc -l` per package in `progress.md` at the end of each phase. Targets are estimates from reading, corrected after Phase 1:
+Record `wc -l` per package in `progress.md` at the end of each phase. Targets are estimates from reading, corrected after Phase 1. `Now` is the measurement this plan was written against; `Before` and `After` are the tracked Python files of `src/fsm_llm` at `36e07fd6` (release 0.16.0, the phases of Section 7 done) and at the end of plan d2ba974a (see the note below):
 
-| Package | Now | Target |
-|---|---|---|
-| `agents` (without meta) | 19,963 | 5,800 |
-| `meta` | 16,638 | 8,500 |
-| `workflows` | 6,599 | 500 |
-| `reasoning` | 4,010 | 1,000 |
-| `synthesis` | 6,808 | 4,000 |
-| `engine` | 20,977 | 16,000 (12,000 if Phase 6 lands) |
-| `core` | 18,381 | 15,500 |
-| `monitor` | 10,425 | 9,000 |
-| All other packages | 31,541 | 31,500 |
-| Total | 135,342 | about 92,000 (88,000 with Phase 6) |
+| Package | Now | Before | After | Target |
+|---|---|---|---|---|
+| `agents` (without meta) | 19,963 | 14,865 | 14,663 | 5,800 |
+| `meta` | 16,638 | 14,689 | 14,745 | 8,500 |
+| `workflows` | 6,599 | 706 | 703 | 500 |
+| `reasoning` | 4,010 | 2,328 | 2,307 | 1,000 |
+| `synthesis` | 6,808 | 4,944 | 4,937 | 4,000 |
+| `engine` | 20,977 | 29,579 | 29,453 | 16,000 (12,000 if Phase 6 lands) |
+| `core` | 18,381 | 22,189 | 22,081 | 15,500 |
+| `monitor` | 10,425 | 9,511 | 9,489 | 9,000 |
+| All other packages | 31,541 | 32,082 | 32,286 | 31,500 |
+| Total | 135,342 | 130,893 | 130,664 | about 92,000 (88,000 with Phase 6) |
 
 Tests are 348,466 lines today; no target is set for them, the ledger records them.
+
+Built 2026-12-17 (plan d2ba974a): redundant and dead code only, at the owner's call. No feature, page or route was removed and the public API snapshot lost no name; the targets above are not met by it. Measured over the tracked files of `src/fsm_llm` against `36e07fd6`, the net is 229 fewer lines of Python, 36 fewer of JavaScript (7,406 to 7,370) and 8 fewer of CSS (3,354 to 3,346); it includes the bug fixes, the new kernel module and what the review fixes gave back.
+
+- Merged, one definition of each rule: the Pass 1 and arrival body of `call`, `parallel` and `wait`; the error arms of the locked turn and the locked stream; small pairs in `core`, `runtime`, `agents`, `meta`, `synthesis` and the monitor (Python and JS); the atomic file saves (the event log keeps its own blob writer), the Windows replace retry and the bounded regular-file read in the new kernel module `fsm_llm.fileio` (it counts under "All other packages"; `frontmatter.read_bytes` stays as a wrapper over it, and the synthesis library reads a file of any size); what the OKF and Agent Skills file editors refuse alike; the mapping of a stopped run to its status and reason; the lists of constants the agents classes share with the tool and policy layers.
+- Deleted: a helper module with one user (folded into it), an unread private constant and unused CSS rules. Public names that had been removed as dead or moved (`LlmCall.stream`, `runtime.scoped_iter`, two reasoning `ContextKeys`, `frontmatter.read_bytes`) were restored after review, and `apush_fsm` keeps its signature for a host that overrides it.
+- Bugs that two copies of one rule had drifted into, each fixed with a test that failed before: `Workflow.run` outputs and the declared outputs of a graph executable returned secret-named entries (now left out, as is a value under a neutral `*_key` name that starts like a published vendor credential; other values under public names come back); `EventLogSessionStore.load` lost what a popped frame returned; a FIFO under a name a library, store or listing reads blocked forever; `SemanticMemoryStore` stopped persisting after a `datetime` in metadata; the solve of `reasoning_react` ignored the agent's `temperature` and `max_tokens`; a reserved OKF file that is not UTF-8 lost its reason; the Skills editor created a lookalike of an existing file; some atomic saves had no Windows retry. A closed `aconverse` coroutine now rolls its turn back, and its `turn/end` is queued behind the turn's log writes.
+- Closed as not mergeable, on evidence: `reasoning.solve` as a plain `FsmInstance` run (it counts no child run against the run ledger and its result detail differs) and one class object for the agents and tool-layer constants (its `vars()` would change or depend on import order). Kept apart because the copies follow different rules or a recorded decision holds them: the turn and stream bodies themselves, the sync and async send paths, the redaction and filter walks, the four settle paths, G5 and V7, the two tool-description defaults. Attempted or planned and not taken: the tool-definition builder, the Pass 2 reply tail and the manager's two drop-records paths (no net reduction), the design kinds tuple (the imports replace the deleted lines), the pattern and strategy file loaders (a test pins the read inside `strategy_files.py`), and the three registry constructions of `fsm-llm`, `fsm-llm-run` and the monitor (their refusals differ).
 
 ---
 

@@ -42,19 +42,19 @@ fsynced; a create needs a file system with hard links (else ``io``).
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
-import stat
 import sys
 import time
-import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from fsm_llm.core.definitions import FSMError
+from fsm_llm.fileio import atomic_write, read_bytes
 from fsm_llm.security import resolve_within
 from fsm_llm.text import safe_text
 
@@ -161,43 +161,39 @@ def _why(exc: OSError) -> str:
 
 
 # DECISION plan-2026-11-30T235344-030aea07/D-041
-# A stored file is opened with O_NONBLOCK and O_NOFOLLOW and read only when ``fstat`` says it is a
-# REGULAR file: ``open(path, "rb")`` on a FIFO named ``X.json`` blocks until a writer comes, so
-# one hostile name would hold a worker thread of the monitor for good (``resume_name`` start routes
-# share the default executor). Do NOT go back to a plain ``open`` and do NOT test ``is_file()``
-# first (a check, then a use: the fstat of the opened descriptor is the one that cannot race).
-_READ_FLAGS = (
-    os.O_RDONLY
-    | getattr(os, "O_NONBLOCK", 0)
-    | getattr(os, "O_NOFOLLOW", 0)
-    | getattr(os, "O_BINARY", 0)
-)
+# A stored file is read with ``regular_only``: ``open(path, "rb")`` on a FIFO named ``X.json``
+# blocks until a writer comes, so one hostile name would hold a worker thread of the monitor for
+# good (``resume_name`` start routes share the default executor). Do NOT go back to a plain
+# ``open``, do NOT pass ``follow_symlinks`` and do NOT test ``is_file()`` first (a check, then a
+# use: the fstat of the opened descriptor is the one that cannot race).
+def _read_file(path: Path, noun: str, limit: int | None) -> bytes:
+    """The bytes of the stored file ``path``: ``not_found``, ``io`` or ``invalid`` (``noun`` is
+    the thing stored, for the messages; ``limit`` is the size in bytes past which a file is
+    ``invalid``, ``None`` for no limit). A file that is not a regular file (a FIFO, a device) is ``invalid`` and is never
+    read. The one read of a library file; ``fsm_llm.synthesis.library`` shares it."""
+    try:
+        raw = read_bytes(path, limit, regular_only=True)
+    except FileNotFoundError as exc:
+        raise LibraryError(f"no {noun} named {path.stem}", code="not_found") from exc
+    except OSError as exc:
+        if exc.errno == errno.EINVAL:
+            raise LibraryError(
+                f"{path.name} is not a regular file", code="invalid"
+            ) from exc
+        raise LibraryError(f"cannot read {path.name}: {_why(exc)}", code="io") from exc
+    if limit is not None and len(raw) > limit:
+        raise LibraryError(
+            f"{path.name} is larger than {limit // 2**20} MB", code="invalid"
+        )
+    return raw
 
 
 def _read_object(
     path: Path, noun: str = "FSM", limit: int = MAX_FSM_BYTES
 ) -> dict[str, Any]:
-    """The JSON object in ``path``: ``not_found``, ``io`` or ``invalid`` (``noun`` is the
-    thing stored, for the messages: ``core.executable_library`` and ``core.design_library``
-    share this; ``limit`` is the size in bytes past which a file is ``invalid``). A file that is
-    not a regular file (a FIFO, a device, a directory) is ``invalid`` and is never read."""
-    try:
-        fd = os.open(path, _READ_FLAGS)
-    except FileNotFoundError as exc:
-        raise LibraryError(f"no {noun} named {path.stem}", code="not_found") from exc
-    except OSError as exc:
-        raise LibraryError(f"cannot read {path.name}: {_why(exc)}", code="io") from exc
-    try:
-        with os.fdopen(fd, "rb") as f:
-            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-                raise LibraryError(f"{path.name} is not a regular file", code="invalid")
-            raw = f.read(limit + 1)
-    except OSError as exc:
-        raise LibraryError(f"cannot read {path.name}: {_why(exc)}", code="io") from exc
-    if len(raw) > limit:
-        raise LibraryError(
-            f"{path.name} is larger than {limit // 2**20} MB", code="invalid"
-        )
+    """The JSON object in ``path``, read by ``_read_file`` (``core.executable_library`` and
+    ``core.design_library`` share this); a file that is not a JSON object is ``invalid``."""
+    raw = _read_file(path, noun, limit)
     try:
         data = json.loads(raw)
     except (ValueError, RecursionError):  # bad JSON or UTF-8, or too deep a nest
@@ -225,41 +221,30 @@ def _create(
     concurrent creator wins). The temp file is made with ``mode`` and the umask (default 0o666: the
     umask decides; a design session file passes 0o600). ``what`` is the thing stored with its
     article, for the ``exists`` message."""
-    tmp = path.parent / f".{path.stem}.{uuid.uuid4().hex}.tmp"
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(tmp, flags, mode)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-            f.flush()
-            os.fsync(f.fileno())
-        if overwrite:
-            # Windows only: while another writer's os.replace holds the same target, this one
-            # raises PermissionError (WinError 5); retry with a short backoff (about 0.3 s in
-            # all). POSIX never retries: there PermissionError is a real permission problem.
-            # A local copy of the loop of the three save sites on purpose (plan d7719b03,
-            # D-010: no shared atomic-save helper); the failure still ends as ``io`` below.
-            delays = iter(
-                (0.001, 0.002, 0.004, 0.008, 0.016, 0.032, 0.05, 0.05, 0.05, 0.05, 0.05)
-            )
-            while True:
-                try:
-                    os.replace(tmp, path)
-                    break
-                except PermissionError:
-                    delay = next(delays, None) if sys.platform == "win32" else None
-                    if delay is None:
-                        raise
-                    time.sleep(delay)
-        else:
-            os.link(tmp, path)
+        atomic_write(
+            path, text, mode=mode, exclusive=not overwrite, temp_prefix=f".{path.stem}."
+        )
     except FileExistsError as exc:
         raise LibraryError(f"{what} named {path.stem} exists", code="exists") from exc
     except OSError as exc:
         raise LibraryError(f"cannot write {path.name}: {_why(exc)}", code="io") from exc
-    finally:
-        tmp.unlink(missing_ok=True)
+
+
+def _checked_text(what: str, errors: list[str], data: Any) -> str:
+    """The file text of *data*; ``LibraryError`` ``invalid`` for load *errors* or a non-JSON value."""
+    if errors:
+        more = f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""
+        raise LibraryError(
+            f"{what} does not load: {safe_text(errors[0], 300)}{more}",
+            code="invalid",
+            details={"errors": errors},
+        )
+    try:
+        return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    except (TypeError, ValueError) as exc:
+        raise LibraryError(f"{what} is not JSON: {exc}", code="invalid") from exc
 
 
 def save_fsm(
@@ -281,18 +266,8 @@ def save_fsm(
     # designed classifier ties), and a hand-written FSM that runs must be storable.
     # A ``role-*`` catalog error (only with ``catalog=``) is no flow code, so it is in
     # ``load_errors`` too: an FSM the host cannot serve is not stored for that host.
-    if hard := report.load_errors:
-        raise LibraryError(
-            f"the FSM does not load: {safe_text(hard[0], 300)}"
-            + (f" (and {len(hard) - 1} more)" if len(hard) > 1 else ""),
-            code="invalid",
-            details={"errors": hard},
-        )
-    try:
-        text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-    except (TypeError, ValueError) as exc:
-        raise LibraryError(f"the FSM is not JSON: {exc}", code="invalid") from exc
-    _create(path, text, overwrite)
+    hard = report.load_errors
+    _create(path, _checked_text("the FSM", hard, data), overwrite)
     warnings = [m for m in report.errors if m not in hard] + report.warnings
     return SaveResult(path, path.stem, warnings)
 

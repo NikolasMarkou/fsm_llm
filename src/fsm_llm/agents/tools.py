@@ -186,6 +186,14 @@ def flagged_tool_names(tools: Any) -> list[str]:
     return [t.name for t in list_tools() if getattr(t, "requires_approval", False)]
 
 
+def refuse_flagged_tools(tools: Any, runner: str) -> None:
+    """Raise ``AgentError`` when *tools* holds a flagged tool: *runner* has no approval path."""
+    if flagged := flagged_tool_names(tools):
+        raise AgentError(
+            f"{runner} has no human-in-the-loop approval, but tools {flagged} have requires_approval=True"
+        )
+
+
 def refuse_execute_without_gated(tools: Any) -> None:
     """Raise ``AgentError`` when *tools*' ``execute`` cannot take ``gated=``.
 

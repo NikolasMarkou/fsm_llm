@@ -83,6 +83,7 @@ from fsm_llm.runtime import (
     to_jsonable,
 )
 from fsm_llm.runtime.checkpoint import run_marks
+from fsm_llm.runtime.filtering import visible_outputs
 
 if TYPE_CHECKING:
     from .adapters import FinishSeam, FsmInstance, GraphExecutable
@@ -318,7 +319,8 @@ class RunOutcomeMixin:
                 identity=identity,
                 handle=handle,
             )
-        outputs = (
+        # `fsm-llm-run` prints these, so a secret-named entry stays out, declared or not
+        outputs = visible_outputs(
             {key: source[key] for key in declared if key in source}
             if declared
             else (source if strategy is not None else {})

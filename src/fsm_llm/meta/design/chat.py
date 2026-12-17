@@ -88,7 +88,6 @@ COMMANDS: tuple[tuple[str, str, str], ...] = (
     ("resume", "/resume NAME", "reopen a kept design session (replaces this draft)"),
     ("quit", "/quit", "leave (also Ctrl-D)"),
 )
-_KINDS = ("fsm", "workflow", "agent")
 
 
 class _Chat:

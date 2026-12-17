@@ -325,7 +325,6 @@ async def _try_pop(
             record,
             parent_data,
             ended=ended,
-            spent=spent,
         )
     elif program or lost:
         context_to_return = popped_context(

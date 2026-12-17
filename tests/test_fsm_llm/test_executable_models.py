@@ -551,6 +551,31 @@ class TestSchemaVersion:
             "callables"
         ]
 
+    def test_an_inherited_field_is_reported_under_the_class_that_declares_it(
+        self, monkeypatch
+    ):
+        class Narrower(ex.Requires):
+            pass
+
+        monkeypatch.setitem(ex.ENVELOPE_FIELD_VERSIONS, "Requires.callables", "2.1")
+        envelope = parse_executable(_doc()).model_copy(
+            update={"requires": Narrower(callables=["f"])}
+        )
+        envelope.model_fields_set.add("requires")
+
+        assert ex.newer_envelope_fields(envelope) == (
+            SchemaFinding("Requires", "callables", "2.1", "2.0"),
+        )
+
+    def test_the_walk_does_not_enter_a_dict_of_models(self, monkeypatch):
+        monkeypatch.setitem(ex.ENVELOPE_FIELD_VERSIONS, "Requires.callables", "2.1")
+        envelope = parse_executable(_doc()).model_copy(
+            update={"metadata": {"held": ex.Requires(callables=["f"])}}
+        )
+        envelope.model_fields_set.add("metadata")
+
+        assert ex.newer_envelope_fields(envelope) == ()
+
     def test_the_author_label_is_not_the_format_version(self):
         # `version` is the author's label; the body carries its own FSM version
         fsm = _fsm()

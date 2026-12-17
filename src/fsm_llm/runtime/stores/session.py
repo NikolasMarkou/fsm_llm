@@ -26,7 +26,8 @@ Interface contract:
       envelopes in ``seq`` order (``EventLog.read``), *load_blob* maps a ``sha256:`` reference to
       its JSON value (``EventLog.get_json``). Reads FRAME 0 only. The state is that of the last
       state-carrying event (``turn/start``, ``turn/end`` and ``context/record`` with a
-      ``state_ref``); a ``turn/end`` with outcome ``rolled_back`` returns to the state of its own
+      ``state_ref``, and the ``stack/pop`` that returns to the root, whose ``state_ref`` holds
+      what the child gave back); a ``turn/end`` with outcome ``rolled_back`` returns to the state of its own
       ``turn/start`` whatever it carries; a ``context/record`` with a ``delta_ref`` (the
       ``update_context`` write) is applied onto the state in force (a ``None`` value is set,
       not deleted: ``API.update_context`` keeps the key). A crash leaves no ``turn/end``, so
@@ -42,14 +43,17 @@ Interface contract:
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from fsm_llm.constants import has_internal_prefix
+from fsm_llm.fileio import read_bytes
 from fsm_llm.runtime.checkpoint import unresolved_tool_calls
 from fsm_llm.runtime.constants import MAX_PAYLOAD_DEPTH, MAX_SESSION_FILE_BYTES
 from fsm_llm.runtime.events import (
@@ -170,8 +174,14 @@ def migrate_session(payload: Mapping[str, Any]) -> SessionProjection:
 
 def projection_from_legacy_file(path: str | os.PathLike[str]) -> SessionProjection:
     """Read an old ``FileSessionStore`` file and migrate it (see the module docstring)."""
-    with open(path, "rb") as handle:
-        data = handle.read(MAX_SESSION_FILE_BYTES + 1)
+    try:
+        data = read_bytes(
+            path, MAX_SESSION_FILE_BYTES, regular_only=True, follow_symlinks=True
+        )
+    except OSError as exc:
+        if exc.errno != errno.EINVAL:
+            raise
+        raise LogCorruptError("session file is not a regular file") from None
     if len(data) > MAX_SESSION_FILE_BYTES:
         raise LogCorruptError(
             f"session file is larger than {MAX_SESSION_FILE_BYTES} bytes"
@@ -206,6 +216,61 @@ def _apply_delta(context: dict[str, Any], internal: dict[str, Any], delta: Any) 
             target[key] = value
 
 
+@dataclass
+class ReplayFrame:
+    """What a replay tracks of one frame: blob references only, read at the end."""
+
+    push: Mapping[str, Any] | None  # the stack/push that made it; None for the root
+    ref: str | None = None  # the state blob in force
+    deltas: list[str] = field(default_factory=list)  # the delta blobs written after it
+    turn_start: str | None = None  # the state blob the open turn began with
+
+    @property
+    def child_id(self) -> Any:
+        return None if self.push is None else self.push.get("child_conversation_id")
+
+
+def event_ref(event: Mapping[str, Any], key: str) -> str | None:
+    """The non-empty string at *key* of *event*, else ``None``. Never raises."""
+    value = event.get(key)
+    return value if isinstance(value, str) and value else None
+
+
+def carries_state(event: Mapping[str, Any]) -> bool:
+    """True for the events that move a frame's state: both turn boundaries and a record that
+    brings a state or a delta."""
+    kind = event.get("type")
+    if kind in (EventType.TURN_START.value, EventType.TURN_END.value):
+        return True
+    return kind == EventType.CONTEXT_RECORD.value and bool(
+        event_ref(event, "state_ref") or event_ref(event, "delta_ref")
+    )
+
+
+def apply_state(frame: ReplayFrame, event: Mapping[str, Any]) -> None:
+    """Apply one state-carrying event to its frame.
+
+    The one state rule of both folds: ``fold_session`` for the root and ``stack.fold_stack``
+    for every frame. A push and a pop move a frame in their own fold.
+    """
+    kind = event.get("type")
+    state_ref = event_ref(event, "state_ref")
+    if kind == EventType.TURN_START.value and state_ref:
+        frame.ref, frame.deltas = state_ref, []
+        frame.turn_start = state_ref
+    elif kind == EventType.TURN_END.value:
+        if event.get("outcome") == TurnOutcome.ROLLED_BACK.value:
+            state_ref = frame.turn_start or state_ref
+        if state_ref:
+            frame.ref, frame.deltas = state_ref, []
+        frame.turn_start = None
+    elif kind == EventType.CONTEXT_RECORD.value:
+        if state_ref:
+            frame.ref, frame.deltas = state_ref, []
+        elif frame.ref and (delta_ref := event_ref(event, "delta_ref")):
+            frame.deltas.append(delta_ref)
+
+
 def fold_session(
     events: Iterable[Mapping[str, Any]], load_blob: Callable[[str], Any]
 ) -> SessionProjection | None:
@@ -214,9 +279,8 @@ def fold_session(
     Tracks blob references only; the blobs of the winning state and of the deltas after it are
     read once, at the end.
     """
-    ref: str | None = None  # the state blob in force
-    deltas: list[str] = []  # the delta blobs written after it
-    turn_start: str | None = None  # the state blob the open turn began with
+    root = ReplayFrame(push=None)
+    child_open = False  # a frame above the root was pushed and has not returned
     tools: list[Mapping[str, Any]] = []
     conversation_id: Any = None
     last_seq = 0
@@ -229,25 +293,26 @@ def fold_session(
         if event.get("frame") != 0:
             continue
         conversation_id = event.get("conversation_id")
-        state_ref = event.get("state_ref")
-        state_ref = state_ref if isinstance(state_ref, str) else None
-        if kind == EventType.TURN_START.value and state_ref:
-            ref, deltas = state_ref, []
-            turn_start = state_ref
-        elif kind == EventType.TURN_END.value:
-            if event.get("outcome") == TurnOutcome.ROLLED_BACK.value:
-                state_ref = turn_start or state_ref
-            if state_ref:
-                ref, deltas = state_ref, []
-            turn_start = None
-        elif kind == EventType.CONTEXT_RECORD.value:
-            if state_ref:
-                ref, deltas = state_ref, []
-            elif ref and isinstance(event.get("delta_ref"), str):
-                deltas.append(event["delta_ref"])
-    if ref is None:
+        # DECISION plan-2026-12-16T173330-d2ba974a/D-007
+        # A `stack/pop` at frame 0 carries the ROOT's state with what the child returned: without
+        # it a restore lost the merge until the root's next turn. Do NOT take the `state_ref` of
+        # a `stack/push` (that is the child's state) and do NOT take a pop with no push open (a
+        # replayed record would put the root back to an older state). See decisions.md D-007.
+        if kind == EventType.STACK_PUSH.value:
+            child_open = True
+        elif kind == EventType.STACK_POP.value:
+            returned = event_ref(event, "state_ref")
+            if child_open and returned:
+                root.ref, root.deltas = returned, []
+            child_open = False
+        elif carries_state(event):
+            child_open = False
+            apply_state(root, event)
+    if root.ref is None:
         return None
-    return build_projection(ref, deltas, load_blob, conversation_id, last_seq, tools)
+    return build_projection(
+        root.ref, root.deltas, load_blob, conversation_id, last_seq, tools
+    )
 
 
 def _mapping(blob: Mapping[str, Any], key: str) -> dict[str, Any]:

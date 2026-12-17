@@ -252,18 +252,25 @@ class TestNoPythonDslAdvice:
 
 class TestTheLibraryListIsEscaped:
     def test_every_server_text_goes_through_esc(self):
+        shared = _LAUNCH[
+            _LAUNCH.index("function _rowHtml") : _LAUNCH.index(
+                "function _libraryRowHtml"
+            )
+        ]
+        interpolated = re.findall(r"\$\{([^}]*)\}", shared)
+        assert interpolated
+        # what the callers pass (`meta`, `kindAttr`, `launch`) is pinned below
+        fixed = {"name", "badge", "off", "button", "meta", "kindAttr"}
+        fixed |= {"launch[0]", "launch?.[1]"}
+        for expr in interpolated:
+            assert expr in fixed or "esc(" in expr, expr
+        assert "const name = esc(r.name);" in shared
         row = _LAUNCH[
             _LAUNCH.index("function _libraryRowHtml") : _LAUNCH.index(
                 "function _executableRowHtml"
             )
         ]
-        interpolated = re.findall(r"\$\{([^}]*)\}", row)
-        assert interpolated
-        for expr in interpolated:
-            assert expr in {"name", "states", "badge", "launchOff"} or "esc(" in expr, (
-                expr
-            )
-        assert "const name = esc(r.name);" in row
+        assert re.findall(r"\$\{([^}]*)\}", row) == ["states"]
         assert "states = Number.isFinite" in row
 
     def test_a_saved_workflow_or_agent_row_escapes_its_name_kind_and_text(self):
@@ -272,14 +279,11 @@ class TestTheLibraryListIsEscaped:
                 "const _EXECUTABLE_INPUT"
             )
         ]
-        for expr in re.findall(r"\$\{([^}]*)\}", row):
-            assert (
-                expr in {"name", "kind", "badge", "launch", "launchOff"}
-                or "esc(" in expr
-            ), expr
+        assert re.findall(r"\$\{([^}]*)\}", row) == ["kind"]
         # the kind shown is one of two fixed words, never the server's text
-        assert "const name = esc(r.name), agent = r.kind === 'pattern'" in row
-        assert "kind = agent ? 'agent' : 'workflow';" in row
+        assert (
+            "agent = r.kind === 'pattern', kind = agent ? 'agent' : 'workflow';" in row
+        )
 
     def test_a_status_text_is_not_set_with_the_raw_message(self):
         # the save and validate results end in esc() or findingsHtml (which escapes)

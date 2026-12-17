@@ -5,14 +5,15 @@ decides when to use structured reasoning and when to use a regular tool. The sol
 ``ExecutableRegistry``: this module imports no ``fsm_llm.reasoning`` (the entry point ``fsm_llm.executable_sources``
 names it; the forbidden contract ``agents-import-no-reasoning`` holds).
 
-Interface contract (a mixin: it reads ``config``, ``_api_kwargs`` and ``_context``, which the agent sets):
+Interface contract (a mixin: it reads ``config``, ``_api_kwargs``, ``_context`` and ``_make_interface``, which the
+agent has):
 
 - ``_reason_view(tools) -> ToolRegistry``: the agent's view of *tools* with the ``reason`` tool in it (the
   caller's registry is never changed; a tool of the caller named ``reason`` wins, with one WARNING).
 - ``_context_of_a_solve(reasoning_model, event_log) -> RunContext``: the context every ``reason`` call runs under:
   the agent's own (one cancel stops the inner solve too and a shared ledger counts its steps) with the interface
-  and event log of the agent. With no interface it builds one from ``reasoning_model`` or ``config.model`` and the
-  LLM keywords of ``_api_kwargs``; ``ModelNotConfiguredError`` when no model is set.
+  and event log of the agent. With no interface the agent's one builder makes it, for ``reasoning_model`` or
+  ``config.model``; ``ModelNotConfiguredError`` when no model is set.
 - ``_solve(problem) -> RunResult``: one solve of ``reasoning.solve`` under ``_solve_context``; ``ToolExecutionError``
   (one WARNING naming the class of the registry error) when the registry has no such executable.
 - ``_reason(problem="") -> str``: the ``reason`` tool body: ``ToolArgumentError`` for a blank problem (the task is
@@ -23,10 +24,8 @@ Interface contract (a mixin: it reads ``config``, ``_api_kwargs`` and ``_context
 from __future__ import annotations
 
 import dataclasses
-import inspect
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from fsm_llm import API, LiteLLMInterface
 from fsm_llm.agents.constants import ReasoningIntegrationKeys
 from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.core.results import RunResult
@@ -39,14 +38,10 @@ from fsm_llm.tools.errors import ToolArgumentError, ToolExecutionError
 
 from .tool_registries import OverlayToolRegistry
 
-__all__ = ["ReasonToolMixin"]
+if TYPE_CHECKING:
+    from fsm_llm.llm import LiteLLMInterface
 
-#: The ``API`` keywords that are no setting of the LLM interface it builds.
-_NOT_LLM_SETTINGS = frozenset(inspect.signature(API.__init__).parameters) - {
-    "api_key",
-    "temperature",
-    "max_tokens",
-}
+__all__ = ["ReasonToolMixin"]
 
 
 class ReasonToolMixin:
@@ -57,6 +52,10 @@ class ReasonToolMixin:
     _context: RunContext | None
     _registry: ExecutableRegistry | None
     _solve_context: RunContext
+
+    if TYPE_CHECKING:
+
+        def _make_interface(self, model: str | None = None) -> LiteLLMInterface: ...
 
     def _reason_view(self, tools: ToolRegistry) -> ToolRegistry:
         """The agent's view of *tools*: the caller's own ``reason`` tool when it has one (one WARNING, no reasoning
@@ -114,13 +113,8 @@ class ReasonToolMixin:
         interface and event log of the agent."""
         llm = self._api_kwargs.get("llm_interface")
         if llm is None:
-            settings = {
-                key: value
-                for key, value in self._api_kwargs.items()
-                if key not in _NOT_LLM_SETTINGS
-            }
-            llm = LiteLLMInterface(
-                model=resolve_model(reasoning_model or self.config.model), **settings
+            llm = self._make_interface(
+                resolve_model(reasoning_model or self.config.model)
             )
         base = self._context or RunContext()
         return dataclasses.replace(

@@ -4,7 +4,7 @@ import { state, scheduleRefresh, cancelRefresh } from '../services/state.js';
 import { fetchJson, postJson } from '../services/api.js';
 import {
     $, esc, statusBadge, hashInstances, showToast, renderResultBanner,
-    levelClass, openDialog, closeDialog, pager, showDrawerDetailView, jsonViewHtml,
+    levelClass, openDialog, closeDialog, pager, showDrawerDetailView, jsonViewHtml, nearBottom,
 } from '../utils/dom.js';
 import { highlightJsonIn } from '../utils/json_highlight.js';
 import { formatTime } from '../utils/format.js';
@@ -297,18 +297,14 @@ async function _refreshDetail(instanceId, type, token) {
 
 // --- Paint helpers (change detection + scroll preservation) ---
 
-function _atBottom(el) {
-    return el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-}
-
 function _paintDetail(contentEl, html) {
     if (!contentEl || html === _lastDetailHtml) return;
     _lastDetailHtml = html;
 
     const drawer = $('ctrl-drawer');
-    const drawerScroll = drawer ? { top: drawer.scrollTop, atBottom: _atBottom(drawer) } : null;
+    const drawerScroll = drawer ? { top: drawer.scrollTop, atBottom: nearBottom(drawer, 24) } : null;
     const inner = [...contentEl.querySelectorAll('.chat-container')]
-        .map(el => ({ top: el.scrollTop, atBottom: _atBottom(el) }));
+        .map(el => ({ top: el.scrollTop, atBottom: nearBottom(el, 24) }));
 
     contentEl.innerHTML = html;
     highlightJsonIn(contentEl);

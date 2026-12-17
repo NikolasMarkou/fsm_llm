@@ -41,7 +41,7 @@ a ``definition`` blob (an id, the history) can make a fork, resume or restore fa
 they say which states a conversation visited and when. Keep the directory as private as a
 session directory at either level.
 
-Imports ``runtime.constants`` and ``runtime.events`` only.
+Imports ``core.codes``, ``runtime.constants`` and ``runtime.events`` only.
 """
 
 from __future__ import annotations
@@ -52,6 +52,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any
 
+from fsm_llm.core.codes import _parse
 from fsm_llm.runtime.constants import LEVEL_KEY, MAX_PAYLOAD_DEPTH
 from fsm_llm.runtime.events import (
     EventPayloadError,
@@ -70,13 +71,7 @@ class PrivacyLevel(str, Enum):
     @classmethod
     def from_string(cls, value: PrivacyLevel | str) -> PrivacyLevel:
         """Return the member for a member or an exact value string (``ValueError`` else)."""
-        try:
-            return cls(value)
-        except ValueError:
-            valid_values = [member.value for member in cls]
-            raise ValueError(
-                f"Invalid privacy level: {value!r}. Must be one of {valid_values}"
-            ) from None
+        return _parse(cls, value, "privacy level")
 
 
 class RedactionKind(str, Enum):
@@ -93,13 +88,7 @@ class RedactionKind(str, Enum):
     @classmethod
     def from_string(cls, value: RedactionKind | str) -> RedactionKind:
         """Return the member for a member or an exact value string (``ValueError`` else)."""
-        try:
-            return cls(value)
-        except ValueError:
-            valid_values = [member.value for member in cls]
-            raise ValueError(
-                f"Invalid redaction kind: {value!r}. Must be one of {valid_values}"
-            ) from None
+        return _parse(cls, value, "redaction kind")
 
 
 #: The hook of ``EventLog(redact=)``: ``(kind, value) -> value``.

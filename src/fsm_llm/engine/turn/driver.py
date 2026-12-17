@@ -38,6 +38,23 @@ def _logged_as(
     )
 
 
+def _clear_turn_records(instance: FSMInstance) -> None:
+    """Drop what belongs to the previous turn alone, in both turn bodies.
+
+    The cut-off record (D-025) and the two introspection records: a silent state runs no
+    Pass 2, a stream has no response object and a BLOCKED or DETERMINISTIC turn runs no
+    classifier, so an earlier reply or tie decision would otherwise show as this turn's.
+    """
+    # DECISION plan-2026-09-21T203800-8a03483a/D-002 (A8): a transition classification
+    # record belongs to the turn that produced it. Called AFTER the snapshot, so a
+    # rolled-back turn restores the prior records; do NOT move the call before it. The
+    # record lives in metadata only (A4, plan-2026-09-21T203800-8a03483a/D-005).
+    instance.context.metadata.pop(METADATA_KEY_TRANSITION_CLASSIFICATION, None)
+    instance.context.data.pop(CONTEXT_KEY_CUT_OFF, None)
+    instance.last_transition_decision = None
+    instance.last_response_generation = None
+
+
 class DriverMixin(_PipelineSurface):
     """The turn and stream turn drivers: async bodies with their sync wrappers."""
 
@@ -172,27 +189,7 @@ class DriverMixin(_PipelineSurface):
             turn = _TurnRecord(state_before=snapshot.state, state_after=snapshot.state)
 
             try:
-                # DECISION plan-2026-09-21T203800-8a03483a/D-002 (A8): a transition
-                # classification record belongs to the turn that produced it. Clear
-                # it AFTER the snapshot so a rolled-back turn restores the prior
-                # record; do NOT move this before the snapshot, and do NOT drop it
-                # from process_stream() (same clear there). The record lives in
-                # metadata only (A4, plan-2026-09-21T203800-8a03483a/D-005).
-                instance.context.metadata.pop(
-                    METADATA_KEY_TRANSITION_CLASSIFICATION, None
-                )
-                # D-025: the cut-off record, like the classification record, belongs
-                # to the turn that produced it (after the snapshot: a rolled-back
-                # turn restores the prior one).
-                instance.context.data.pop(CONTEXT_KEY_CUT_OFF, None)
-                # The two introspection records belong to the turn that wrote
-                # them too: a silent state runs no Pass 2 and a BLOCKED or
-                # DETERMINISTIC turn runs no classifier, so without this clear
-                # an earlier turn's reply and tie decision would show as this
-                # turn's (after the snapshot: a rolled-back turn restores the
-                # prior ones).
-                instance.last_transition_decision = None
-                instance.last_response_generation = None
+                _clear_turn_records(instance)
 
                 # DECISION plan-2026-09-12T065608-089d0ec7/D-002
                 # Widened turn-atomicity: PRE_PROCESSING and POST_PROCESSING handler
@@ -303,7 +300,12 @@ class DriverMixin(_PipelineSurface):
                     # it originated in Pass 2.
                     snapshot.restore(instance)
                     raise
-            except (asyncio.CancelledError, KeyboardInterrupt, SystemExit):
+            except (
+                asyncio.CancelledError,
+                GeneratorExit,
+                KeyboardInterrupt,
+                SystemExit,
+            ):
                 # DECISION plan-2026-11-19T193704-f150ec28/D-002
                 # [SUPERSEDES the "Pass 1 stays outside" shape of 9925aa3a/D-012,
                 # 089d0ec7/D-002 and D-017 for a cancel and an interrupt (D-002 of plan 8525c797)]
@@ -318,12 +320,17 @@ class DriverMixin(_PipelineSurface):
                 # An interrupt (KeyboardInterrupt, SystemExit) is a whole-turn failure like a
                 # cancel: the manager already pops the user message for it (a02151fe/D-014),
                 # so leaving Pass 1's transition and data committed made a retry step twice.
-                # Do NOT widen this to `BaseException` (GeneratorExit is the abandonment
-                # signal of a stream and keeps the partial reply: e3131cc2/D-004 clause c),
-                # do NOT touch the inner `except Exception` arms, do NOT swallow or wrap the
+                # Do NOT widen this to `BaseException`, do NOT touch the inner `except Exception` arms, do NOT swallow or wrap the
                 # interrupt (restore, then bare re-raise: a signal must stay uncatchable by an
                 # upstream `except Exception`). Handler side effects of Pass 1 already run
                 # (an email sent) are not undone, as for a cancel.
+                #
+                # DECISION plan-2026-12-16T173330-d2ba974a/D-008
+                # GeneratorExit is named HERE: this body yields nothing, so it can only be a
+                # `close()` of the suspended coroutine (garbage collection of an abandoned
+                # task), with no partial reply to keep. Do NOT drop it (the transition stayed
+                # committed with no reply) and do NOT add it to `_stream_turn`, where it is the
+                # abandonment of a stream and keeps the partial reply (e3131cc2/D-004 clause c).
                 snapshot.restore(instance)
                 raise
 
@@ -440,19 +447,9 @@ class DriverMixin(_PipelineSurface):
         snapshot = _TurnSnapshot.capture(instance)
 
         try:
-            # DECISION plan-2026-09-21T203800-8a03483a/D-002 (A8): streaming
-            # mirror of the per-turn clear in process(); after the snapshot.
-            instance.context.metadata.pop(METADATA_KEY_TRANSITION_CLASSIFICATION, None)
-            # D-025: the cut-off record, like the classification record, belongs
-            # to the turn that produced it (after the snapshot: a rolled-back
-            # turn restores the prior one).
-            instance.context.data.pop(CONTEXT_KEY_CUT_OFF, None)
-            # A stream turn has no response object to record, so the previous
-            # turn's reply must not stay visible as this turn's (D-010 of plan 8525c797;
-            # after the snapshot: a rolled-back turn restores the prior one).
-            instance.last_response_generation = None
-            # The tie decision of an earlier turn is not this turn's either.
-            instance.last_transition_decision = None
+            # DECISION plan-2026-09-21T203800-8a03483a/D-002 (A8): the same clear as in
+            # `_run_turn`, after the snapshot. Do NOT drop it from the stream body.
+            _clear_turn_records(instance)
 
             # DECISION plan-2026-09-12T065608-089d0ec7/D-002
             # Widened turn-atomicity, streaming mirror of process()'s guard

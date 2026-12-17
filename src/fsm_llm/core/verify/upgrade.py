@@ -18,7 +18,6 @@ from __future__ import annotations
 import json
 import os
 import stat
-import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -31,6 +30,7 @@ from fsm_llm.core.definitions.schema import (
     SCHEMA_VERSION_OLDEST,
     parse_version,
 )
+from fsm_llm.fileio import atomic_write
 from fsm_llm.logging import logger
 
 from .result import FSMValidationResult
@@ -108,26 +108,12 @@ def _read_for_rewrite(path: str, encoding: str = "utf-8") -> tuple[str, dict[str
 def _replace_file(target: str, data: dict[str, Any]) -> None:
     """Replace *target* with *data* as indented JSON, the file mode kept.
 
-    Atomic: a same-directory temp file and ``os.replace``. Raises ``OSError`` or ``ValueError``
+    Atomic: ``fileio.atomic_write``. Raises ``OSError`` or ``ValueError``
     (a lone surrogate in a string) and then *target* is as it was.
     """
     text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     mode = stat.S_IMODE(os.stat(target).st_mode)
-    fd, tmp_name = tempfile.mkstemp(dir=os.path.dirname(target), suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp_name, mode)
-        os.replace(tmp_name, target)
-    finally:
-        # No-op after a successful os.replace, which consumed tmp_name.
-        if os.path.exists(tmp_name):
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
+    atomic_write(target, text, chmod=mode, newline="\n")
 
 
 def upgrade_fsm_file(path: str) -> UpgradeResult:
@@ -170,7 +156,7 @@ def upgrade_fsm_file(path: str) -> UpgradeResult:
     # reformat a file when nothing changes (no write, mtime kept), do NOT write
     # to stdout (it holds the JSON report only; the upgrade is a logger.info),
     # and do NOT open the target for writing directly: the write is a
-    # same-directory temp file + os.replace (the `session.py` pattern) so a
+    # `fileio.atomic_write` (a same-directory temp file + os.replace) so a
     # failure leaves the original intact. The cost is that a rewritten file
     # is normalised (indent 2; JSON has no comments to lose). Do NOT narrow the
     # two `except Exception` below: a 100,000-deep `[` file raises RecursionError

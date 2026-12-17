@@ -20,6 +20,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from fsm_llm.fileio import read_bytes
+
 from ._pool import run_interruptible, run_tracked
 from .config import EvalConfig
 from .constants import (
@@ -135,7 +137,9 @@ def discover_examples(config: EvalConfig) -> list[ExampleTarget]:
         if config.name_filter and config.name_filter not in name:
             continue
         try:
-            text = script.read_text(encoding="utf-8", errors="replace")
+            text = read_bytes(
+                script, None, regular_only=True, follow_symlinks=True
+            ).decode("utf-8", errors="replace")
             interactive = "input(" in text
         except OSError:
             interactive = False

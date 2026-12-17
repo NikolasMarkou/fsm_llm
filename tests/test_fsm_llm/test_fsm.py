@@ -15,6 +15,7 @@ from fsm_llm.core.definitions import (
     ClassificationResult,
     FSMContext,
     FSMDefinition,
+    FSMError,
     FSMInstance,
     ResponseGenerationRequest,
     ResponseGenerationResponse,
@@ -30,6 +31,7 @@ from fsm_llm.engine.api.conversation import API
 from fsm_llm.engine.fsm.manager import FSMManager
 from fsm_llm.llm import LLMInterface
 from fsm_llm.llm.json_extraction import extract_json_from_text
+from fsm_llm.logging import logger as fsm_logger
 from tests.test_fsm_llm.support import (
     _JOIN_TIMEOUT_S,
     _a2026_09_22_api,
@@ -1170,3 +1172,50 @@ class TestStep14CacheLock:
         assert len(calls) == 2
         assert result is second
         assert manager.fsm_cache[api.fsm_id] is second
+
+
+class TestFailedStartArms:
+    """Both calls between the registration and the greeting of a start, and the three ways
+    each can fail: nothing stays registered, and only an unexpected error is wrapped."""
+
+    @pytest.mark.parametrize("stage", ["arrival", "handlers"])
+    @pytest.mark.parametrize(
+        "error", [FSMError("refused"), KeyboardInterrupt(), RuntimeError("boom")]
+    )
+    def test_a_failure_cleans_up_and_keeps_its_arm(
+        self, stage, error, valid_fsm_data, mock_llm_interface, monkeypatch
+    ):
+        manager = FSMManager(
+            fsm_loader=lambda _: FSMDefinition(**valid_fsm_data),
+            llm_interface=mock_llm_interface,
+        )
+
+        def fail(*args: Any, **kwargs: Any) -> None:
+            raise error
+
+        if stage == "arrival":
+            monkeypatch.setattr(manager._pipeline, "apply_arrival", fail)
+            message = "Arrival effects of the initial state failed: boom"
+        else:
+            monkeypatch.setattr(manager, "_execute_handlers", fail)
+            message = "START_CONVERSATION handler failed: boom"
+        wrapped = isinstance(error, RuntimeError)
+        records: list[str] = []
+        fsm_logger.enable("fsm_llm")
+        sink = fsm_logger.add(
+            lambda line: records.append(line.record["message"]), level="ERROR"
+        )
+        try:
+            with pytest.raises(FSMError if wrapped else type(error)) as caught:
+                manager.start_conversation("any")
+        finally:
+            fsm_logger.remove(sink)
+            fsm_logger.disable("fsm_llm")
+        if wrapped:
+            assert str(caught.value) == "Failed to start conversation: boom"
+            assert caught.value.__cause__ is error
+            assert message in records
+        else:
+            assert caught.value is error
+            assert not records
+        assert not manager.instances and not manager._conversation_locks

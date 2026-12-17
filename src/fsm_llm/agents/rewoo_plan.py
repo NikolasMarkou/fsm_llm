@@ -18,8 +18,7 @@ import re
 from typing import Any
 
 from fsm_llm.agents.constants import ContextKeys, LogMessages
-from fsm_llm.agents.tools import flagged_tool_names
-from fsm_llm.core.definitions import AgentError
+from fsm_llm.agents.tools import refuse_flagged_tools
 from fsm_llm.logging import logger
 from fsm_llm.tools import ToolCall, ToolRegistry, redact_secret_entries
 
@@ -90,11 +89,7 @@ def execute_plans(context: dict[str, Any], tools: ToolRegistry) -> dict[str, Any
         if not isinstance(step, dict):
             continue
         # no approval path here: a flagged tool, also one registered since the run began
-        if flagged := flagged_tool_names(tools):
-            raise AgentError(
-                f"the plan executor has no human-in-the-loop approval, but tools "
-                f"{flagged} have requires_approval=True"
-            )
+        refuse_flagged_tools(tools, "the plan executor")
 
         plan_id = evidence_id(step.get("plan_id"), len(status) + 1)
         tool_name = step.get("tool_name", "")

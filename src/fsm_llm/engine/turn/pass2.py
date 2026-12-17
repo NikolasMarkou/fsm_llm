@@ -80,10 +80,7 @@ class Pass2Mixin(_PipelineSurface):
                 raise
             finally:
                 if persist_say:
-                    instance.last_response_generation = ResponseGenerationResponse(
-                        message=current_state.say
-                    )
-                    instance.context.conversation.add_system_message(current_state.say)
+                    self._say_reply(instance, current_state.say)
             return
 
         if _is_silent(current_state):

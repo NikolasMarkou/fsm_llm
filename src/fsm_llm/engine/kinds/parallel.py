@@ -49,7 +49,6 @@ from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
     CallApplication,
     DataExtractionResponse,
-    FSMError,
     FSMInstance,
     ParallelStateConfig,
     State,
@@ -58,9 +57,9 @@ from fsm_llm.core.definitions.limits import PARALLEL_ITEM_NAME, PARALLEL_MAX_BRA
 from fsm_llm.core.definitions.results import form_record
 from fsm_llm.core.names import NameCollisionError
 
-from .base import AsyncExecutor
+from .base import RecordExecutor
 from .call_inputs import call_inputs
-from .call_records import chosen_target, commit_arrival, record_belongs, record_response
+from .call_records import chosen_target, record_response
 from .primitives import (
     ToolSource,
     primitive_input_problem,
@@ -230,74 +229,31 @@ def branch_plan(
     return Plan(source, branches, aggregate)
 
 
-class ParallelExecutor(AsyncExecutor):
+class ParallelExecutor(RecordExecutor):
     """The parallel kind: Pass 1 writes the request or the refusal of the whole state."""
 
-    # Why False: the record is the one typed result of the state, committed as is (see CallExecutor).
-    cleans_extracted = False
-    kind = "parallel"
+    kind = _field = "parallel"
+    _who = "ParallelExecutor"
 
-    async def aextract(
+    def _decide(
         self,
         pipeline: _PipelineServices,
         instance: FSMInstance,
-        user_message: str | None,
         conversation_id: str,
         state: State,
+        config: ParallelStateConfig,
     ) -> DataExtractionResponse:
-        config = _config_of(state)
         data = instance.context.data
-        if record_belongs(data.get(config.result_key), state.id):
-            response = DataExtractionResponse(extracted_data={}, confidence=1.0)
-        else:
-            response = _decide(pipeline, data, state, config, conversation_id)
-        instance.last_extraction_response = response
-        return response
-
-    async def aafter_transition(
-        self,
-        pipeline: _PipelineServices,
-        instance: FSMInstance,
-        user_message: str | None,
-        conversation_id: str,
-        extraction_response: DataExtractionResponse,
-        previous_state: str | None,
-        new_state: State,
-    ) -> None:
-        """Decide ON ARRIVAL, as ``CallExecutor`` does, so the end-of-entry ``settle`` applies
-        the request in the turn that entered the state."""
-        config = _config_of(new_state)
-        data = instance.context.data
-        if record_belongs(data.get(config.result_key), new_state.id):
-            return
-        decided = _decide(pipeline, data, new_state, config, conversation_id)
-        commit_arrival(pipeline, instance, decided.extracted_data, new_state.id)
-
-
-def _config_of(state: State) -> ParallelStateConfig:
-    if state.parallel is None:
-        raise FSMError(
-            f"ParallelExecutor needs a state with a parallel config; state "
-            f"'{state.id}' has none"
+        resolver, tools = pipeline.scope_for(conversation_id)
+        source = tool_source(resolver, tools)
+        runs = source is None and has_run_branch(
+            config, data, resolver, conversation_id
         )
-    return state.parallel
-
-
-def _decide(
-    pipeline: _PipelineServices,
-    data: Mapping[str, Any],
-    state: State,
-    config: ParallelStateConfig,
-    conversation_id: str,
-) -> DataExtractionResponse:
-    resolver, tools = pipeline.scope_for(conversation_id)
-    source = tool_source(resolver, tools)
-    runs = source is None and has_run_branch(config, data, resolver, conversation_id)
-    problem = parallel_problem(config, data, source, runs=runs)
-    status, reason = (
-        (Status.RUNNING, None) if problem is None else (Status.FAILED, problem)
-    )
-    return record_response(
-        config.result_key,
-        form_record(state.id, status, reason, mode=PARALLEL_MODE),
-    )
+        problem = parallel_problem(config, data, source, runs=runs)
+        status, reason = (
+            (Status.RUNNING, None) if problem is None else (Status.FAILED, problem)
+        )
+        return record_response(
+            config.result_key,
+            form_record(state.id, status, reason, mode=PARALLEL_MODE),
+        )

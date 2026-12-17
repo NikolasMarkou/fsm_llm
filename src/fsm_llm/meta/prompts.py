@@ -453,6 +453,15 @@ def _fit_lines(lines: list[str], limit: int) -> str:
     return ("\n".join(kept) + "\n" + more)[:limit]
 
 
+def repair_turn(
+    echo: str, report: str, *, ending: str = REPAIR_BUILD_ENDING
+) -> list[dict[str, str]]:
+    """The two messages of a repair round: the model's last reply, cut, and ``repair_message``."""
+    said = echo[: MetaDefaults.REPAIR_REPLY_CHARS] or "(no reply)"
+    ask = {"role": "user", "content": repair_message(report, ending=ending)}
+    return [{"role": "assistant", "content": said}, ask]
+
+
 def repair_message(report_text: str, *, ending: str = REPAIR_BUILD_ENDING) -> str:
     """Return the user turn that asks the model to repair its last reply.
 

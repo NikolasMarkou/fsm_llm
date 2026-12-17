@@ -27,7 +27,7 @@ from fsm_llm.core.definitions import (
 )
 from fsm_llm.engine.kinds import ConversationExecutor, StateExecutor
 from fsm_llm.handlers import HandlerTiming, create_handler
-from fsm_llm.llm import LLMInterface
+from fsm_llm.llm import LiteLLMInterface, LLMInterface
 from fsm_llm.memory import WorkingMemory
 from fsm_llm.runtime import EventLog
 from fsm_llm.runtime.stores import fold_session
@@ -587,3 +587,306 @@ class TestKnownLimits:
         assert "already being processed" not in str(refused.value)
         llm.release.set()
         assert [r.state_after for r in await first] == ["b", "c"]
+
+
+# ----------------------------------------------------------------------------------------------
+# A turn coroutine that is closed instead of cancelled
+# ----------------------------------------------------------------------------------------------
+
+
+async def _step_until_parked(coro, llm: _Parking) -> None:
+    """Drive ``coro`` by hand on the running loop until the parked model await is reached."""
+    while True:
+        waited = coro.send(None)
+        if llm.entered.is_set():
+            return
+        if waited is None:
+            await asyncio.sleep(0)
+        else:  # a future the loop will resolve (an event log lane job)
+            waited._asyncio_future_blocking = False
+            await asyncio.wait({waited}, timeout=_BOUND)
+
+
+class TestAClosedTurn:
+    """``coro.close()`` on a suspended ``aconverse`` (what garbage collection does to the
+    coroutine of a task abandoned with its loop) throws ``GeneratorExit`` into the non-stream
+    turn. It yields nothing, so there is no partial reply to keep: the turn is rolled back
+    whole, as for a cancel. Before the fix the user message stayed with no reply and, from
+    the second model await on, so did the Pass 1 transition."""
+
+    @pytest.mark.parametrize("logged", [False, True])
+    async def test_a_close_at_every_model_await_restores_the_pre_turn_conversation(
+        self, logged, tmp_path
+    ):
+        message = _SCENARIOS["plain"].turns[0]
+        api, llm, cid = await _prepare("plain", 0)
+        llm.park(-1)
+        expected = await _step(api, cid, message)
+        awaits, after = llm.calls, _seen(api, cid)
+        assert awaits > 1
+        fired: list[str] = []
+        for k in range(1, awaits + 1):
+            where = tmp_path / f"k{k}" if logged else None
+            api, llm, cid = await _prepare("plain", 0, where)
+            api.register_handler(
+                create_handler("errors")
+                .at(HandlerTiming.ERROR)
+                .do(lambda context: fired.append("error"))
+            )
+            before, script = _seen(api, cid), list(llm.replies)
+            llm.park(k, _dirty(api, cid))
+            coro = _step(api, cid, message)
+            await _step_until_parked(coro, llm)
+            coro.close()
+            assert _seen(api, cid) == before, f"k={k}"
+            assert _gate_is_free(api, cid) and fired == [], f"k={k}"
+            if logged:  # the close queues its lines and does not wait for them
+                await api.event_log.lane_call(_CID, lambda: None)
+                events = list(api.event_log.read(_CID))
+                assert [e["type"] for e in events].count("turn/end") == 1, f"k={k}"
+            llm.park(-1)
+            llm.replies[:] = script
+            assert await _step(api, cid, message) == expected, f"k={k}"
+            assert _seen(api, cid) == after, f"k={k}"
+
+
+class TestAClosedTurnAtALogWrite:
+    """``coro.close()`` while the turn awaits an event log write. The awaited job still runs on
+    its lane thread, so what the closed turn writes must be queued behind it, as a cancel's
+    lines are: the ``turn/end`` was written inline, ahead of the lines of the turn it ends, and
+    a close at the ``turn/start`` write left none."""
+
+    async def test_a_close_leaves_the_lines_a_cancel_at_the_same_write_leaves(
+        self, tmp_path
+    ):
+        message = _SCENARIOS["plain"].turns[0]
+        api, llm, cid = await _prepare("plain", 0, tmp_path / "control")
+        jobs = self._hold(api.event_log, at=-1)[0]
+        llm.park(-1)
+        await _step(api, cid, message)
+        total = len(jobs)
+        api.close()
+        assert total > 3  # turn/start, requests, replies, an extraction, turn/end
+        for k in range(1, total + 1):
+            closed = await self._stopped_at(tmp_path / f"close{k}", k, close=True)
+            cancelled = await self._stopped_at(tmp_path / f"cancel{k}", k, close=False)
+            assert closed == cancelled, f"k={k}"
+            assert closed[0] == ("turn/start", None), f"k={k}"
+            assert closed[-1][0] == "turn/end", f"k={k}"
+            assert [kind for kind, _ in closed].count("turn/end") == 1, f"k={k}"
+            if k < total:  # the last write is the turn/end of a committed turn
+                assert closed[-1][1] == "rolled_back", f"k={k}"
+
+    @staticmethod
+    def _hold(log: EventLog, *, at: int):
+        """Hold the *at*-th awaited lane job of *log* until the stopped turn queues more work
+        behind it (or the returned gate is set). Returns ``(jobs, gate)``."""
+        jobs: list[str] = []
+        gate = threading.Event()
+        lanes = log._lanes
+        submit = lanes._submit
+
+        def patched(root_id, create, fn, *args):
+            if 0 < at <= len(jobs):
+                gate.set()
+            if create:
+                jobs.append(root_id)
+                if len(jobs) == at:
+                    write = fn
+
+                    def fn(*inner: Any) -> Any:
+                        assert gate.wait(_BOUND)
+                        return write(*inner)
+
+            return submit(root_id, create, fn, *args)
+
+        lanes._submit = patched  # type: ignore[method-assign]
+        return jobs, gate
+
+    async def _stopped_at(self, where, k: int, *, close: bool) -> list[tuple]:
+        """The events of a turn closed or cancelled while it awaits its *k*-th log write."""
+        api, llm, cid = await _prepare("plain", 0, where)
+        llm.park(-1)
+        log = api.event_log
+        before, start = _seen(api, cid), len(list(log.read(_CID)))
+        jobs, gate = self._hold(log, at=k)
+        coro = _step(api, cid, _SCENARIOS["plain"].turns[0])
+        waited = None
+        while len(jobs) < k:
+            if waited is None:
+                await asyncio.sleep(0)
+            else:
+                waited._asyncio_future_blocking = False
+                await asyncio.wait({waited}, timeout=_BOUND)
+            waited = coro.send(None)
+        if close:
+            coro.close()
+        else:
+            waited._asyncio_future_blocking = False
+            with pytest.raises(asyncio.CancelledError):
+                waited = coro.throw(asyncio.CancelledError())
+                while True:
+                    if waited is None:
+                        await asyncio.sleep(0)
+                    else:
+                        waited._asyncio_future_blocking = False
+                        await asyncio.wait({waited}, timeout=_BOUND)
+                    waited = coro.send(None)
+        gate.set()
+        await log.lane_call(_CID, lambda: None)  # every queued job has run
+        assert _gate_is_free(api, cid)
+        events = list(log.read(_CID))[start:]
+        ends = [e for e in events if e["type"] == "turn/end"]
+        if ends and ends[-1]["outcome"] == "rolled_back":
+            assert _seen(api, cid) == before
+            folded = fold_session(list(log.read(_CID)), log.get_json)
+            assert folded.current_state == before["state"]
+            assert folded.conversation_history == before["history"]
+        api.close()
+        return [(e["type"], e.get("outcome", e.get("failure_code"))) for e in events]
+
+
+def _tail(log: EventLog, start: int) -> list[tuple]:
+    events = list(log.read(_CID))[start:]
+    return [(e["type"], e.get("outcome", e.get("failure_code"))) for e in events]
+
+
+#: how a turn stopped in a model call ends in the log, closed or cancelled
+_STOPPED_CALL = [
+    ("llm/request", None),
+    ("provider/error", "cancelled"),
+    ("turn/end", "rolled_back"),
+]
+
+
+class TestAClosedTurnAtAModelCall:
+    """``coro.close()`` while the model call itself is in flight: the request is written and
+    nothing has been recorded for it. No arm of the call sees a ``GeneratorExit``, so the
+    closed turn queues the ``provider/error`` a cancel there writes."""
+
+    async def test_a_close_leaves_the_lines_a_cancel_at_the_same_call_leaves(
+        self, tmp_path
+    ):
+        api, llm, cid = await _prepare("plain", 0)
+        llm.park(-1)
+        await _step(api, cid, _SCENARIOS["plain"].turns[0])
+        awaits = llm.calls
+        assert awaits > 1
+        for k in range(1, awaits + 1):
+            closed = await self._parked_at(tmp_path / f"close{k}", k, close=True)
+            cancelled = await self._parked_at(tmp_path / f"cancel{k}", k, close=False)
+            assert closed == cancelled, f"k={k}"
+            assert closed[-3:] == _STOPPED_CALL, f"k={k}"
+
+    async def _parked_at(self, where, k: int, *, close: bool) -> list[tuple]:
+        api, llm, cid = await _prepare("plain", 0, where)
+        log = api.event_log
+        start = len(list(log.read(_CID)))
+        llm.park(k)
+        coro = _step(api, cid, _SCENARIOS["plain"].turns[0])
+        if close:
+            await _step_until_parked(coro, llm)
+            coro.close()
+        else:
+            await _cancel(llm, coro)
+        await log.lane_call(_CID, lambda: None)  # every queued job has run
+        tail = _tail(log, start)
+        api.close()
+        return tail
+
+    async def test_a_close_during_a_provider_request_logs_its_error(
+        self, tmp_path, monkeypatch
+    ):
+        """The same on ``LiteLLMInterface``, whose request is logged by the observer."""
+        entered = asyncio.Event()
+        parking = False
+
+        async def acompletion(**params: Any) -> Any:
+            if parking:
+                entered.set()
+                await asyncio.Event().wait()
+            from litellm import ModelResponse
+
+            return ModelResponse(
+                choices=[{"message": {"role": "assistant", "content": "hello"}}]
+            )
+
+        monkeypatch.setattr("fsm_llm.llm.providers.litellm.acompletion", acompletion)
+        log = EventLog(tmp_path)
+        api = API.from_definition(
+            _CHAT(),
+            llm_interface=LiteLLMInterface(model="gpt-4o-mini", api_key="x"),
+            event_log=log,
+        )
+        cid, _ = await api.astart_conversation(_conversation_id=_CID)
+        start = len(list(log.read(_CID)))
+        parking = True
+        coro = api.aconverse("hi", cid)
+        waited = coro.send(None)
+        while not entered.is_set():
+            if waited is None:
+                await asyncio.sleep(0)
+            else:
+                waited._asyncio_future_blocking = False
+                await asyncio.wait({waited}, timeout=_BOUND)
+            waited = coro.send(None)
+        coro.close()
+        await log.lane_call(_CID, lambda: None)
+        assert _tail(log, start)[-3:] == _STOPPED_CALL
+        api.close()
+
+
+class TestACloseDoesNotWaitForTheLog:
+    """A close runs on the thread that closes the coroutine, usually the event loop's: it
+    queues its lines behind the log write in flight and returns, as a cancel does."""
+
+    async def test_the_close_returns_before_a_slow_write_ends(self, tmp_path):
+        api, llm, cid = await _prepare("plain", 0, tmp_path)
+        llm.park(-1)
+        log = api.event_log
+        start = len(list(log.read(_CID)))
+        release = threading.Event()
+        jobs: list[str] = []
+        released_by_the_test: list[bool] = []
+        lanes = log._lanes
+        submit = lanes._submit
+
+        def patched(root_id, create, fn, *args):
+            if create:
+                jobs.append(root_id)
+                if len(jobs) == 2:  # a write of the turn, after its turn/start
+                    write = fn
+
+                    def fn(*inner: Any) -> Any:
+                        # a close that waited for this job would sit here until the bound
+                        released_by_the_test.append(release.wait(2))
+                        return write(*inner)
+
+            return submit(root_id, create, fn, *args)
+
+        lanes._submit = patched  # type: ignore[method-assign]
+        coro = _step(api, cid, _SCENARIOS["plain"].turns[0])
+        waited = None
+        while len(jobs) < 2:
+            if waited is None:
+                await asyncio.sleep(0)
+            else:
+                waited._asyncio_future_blocking = False
+                await asyncio.wait({waited}, timeout=_BOUND)
+            waited = coro.send(None)
+        coro.close()
+        before_the_write_ended = _tail(log, start)
+        assert _gate_is_free(api, cid)
+        # an inline write right after the close waits for the queued end and lands behind it
+        timer = threading.Timer(0.2, release.set)
+        timer.start()
+        api.update_context(cid, {"after_the_close": 1})
+        timer.join()
+        await log.lane_call(_CID, lambda: None)
+        tail = _tail(log, start)
+        api.close()
+        assert released_by_the_test == [True]
+        assert "turn/end" not in [kind for kind, _ in before_the_write_ended]
+        assert [kind for kind, _ in tail].count("turn/end") == 1
+        assert tail[-1][0] == "context/record"
+        assert tail[-2] == ("turn/end", "rolled_back")

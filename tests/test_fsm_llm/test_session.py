@@ -136,8 +136,8 @@ class TestStep13C4C5:
             return real_replace(src, dst)
 
         with (
-            patch("fsm_llm.engine.session.os.fsync", side_effect=_fsync),
-            patch("fsm_llm.engine.session.os.replace", side_effect=_replace),
+            patch("fsm_llm.fileio.os.fsync", side_effect=_fsync),
+            patch("fsm_llm.fileio.os.replace", side_effect=_replace),
         ):
             store.save("durable", _c4_state("durable"))
         assert calls == ["fsync", "replace"]

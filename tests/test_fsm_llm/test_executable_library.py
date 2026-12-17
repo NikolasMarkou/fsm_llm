@@ -192,6 +192,12 @@ class TestARefusedSaveWritesNothing:
             _save(tmp_path, "x", doc)
         assert _code(exc) in ("invalid",)
         assert not (tmp_path / "executables").exists()
+        cause = exc.value.__cause__
+        assert str(exc.value).startswith(
+            f"the executable is not JSON: {cause}"
+            if cause is not None
+            else "the executable does not load: "
+        )
 
     def test_the_errors_count_says_how_many_more(self, tmp_path: Path) -> None:
         doc = _good(lifecycle="trusted")

@@ -3254,6 +3254,56 @@
       "delta": 1,
       "reason": "D-040 of plan b437dce8: new anchor on IDENTITY_FORMAT, the fixed value both template-identity recipes hash instead of the package version",
       "token": "plan-2026-12-16T004830-b437dce8/D-040"
+    },
+    {
+      "delta": 1,
+      "reason": "plan-2026-12-16T173330-d2ba974a D-007 step 1: new anchor at the stack/pop arm of fold_session",
+      "token": "plan-2026-12-16T173330-d2ba974a/D-007"
+    },
+    {
+      "delta": 1,
+      "reason": "plan-2026-12-16T173330-d2ba974a/D-008: new anchor at the GeneratorExit arm of the non-stream turn body",
+      "token": "plan-2026-12-16T173330-d2ba974a/D-008"
+    },
+    {
+      "delta": -1,
+      "reason": "plan d2ba974a step 9: the error arms of the locked turn and the locked stream are one copy (engine/fsm/turns.py _turn_arms), so the stream copies of 21cd7f8e/D-009, a02151fe/D-014 and f150ec28/D-002 go; each rule keeps one anchor at the shared arm",
+      "token": "plan-2026-07-18T162030-a02151fe/D-014"
+    },
+    {
+      "delta": -1,
+      "reason": "plan d2ba974a step 9: the error arms of the locked turn and the locked stream are one copy (engine/fsm/turns.py _turn_arms), so the stream copies of 21cd7f8e/D-009, a02151fe/D-014 and f150ec28/D-002 go; each rule keeps one anchor at the shared arm",
+      "token": "plan-2026-09-19T175721-21cd7f8e/D-009"
+    },
+    {
+      "delta": -1,
+      "reason": "plan d2ba974a step 9: the error arms of the locked turn and the locked stream are one copy (engine/fsm/turns.py _turn_arms), so the stream copies of 21cd7f8e/D-009, a02151fe/D-014 and f150ec28/D-002 go; each rule keeps one anchor at the shared arm",
+      "token": "plan-2026-11-19T193704-f150ec28/D-002"
+    },
+    {
+      "delta": 1,
+      "reason": "plan d2ba974a step 10: the shared atomic file write of fsm_llm.fileio carries the D-007 rule",
+      "token": "plan-2026-12-16T173330-d2ba974a/D-007"
+    },
+    {
+      "delta": 1,
+      "reason": "plan d2ba974a step 12, D-009: one new anchor token in tools/constants.py (the names a mirroring constants class links are the declared names of the lower class body); the manifest gets one line",
+      "token": "plan-2026-12-16T173330-d2ba974a/D-009"
+    },
+    {
+      "delta": 1,
+      "reason": "plan d2ba974a D-011: new anchor on runtime.filtering.visible_outputs",
+      "token": "plan-2026-12-16T173330-d2ba974a/D-011"
+    },
+    {
+      "delta": 1,
+      "reason": "plan d2ba974a D-012: new anchor on engine.events.end_closed_turn",
+      "token": "plan-2026-12-16T173330-d2ba974a/D-012"
+    },
+    {
+      "delta": 1,
+      "reason": "plan d2ba974a D-013: new anchor on security.shapes._is_output_credential",
+      "token": "plan-2026-12-16T173330-d2ba974a/D-013"
     }
   ]
 }

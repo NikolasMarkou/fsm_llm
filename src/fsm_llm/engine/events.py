@@ -30,12 +30,15 @@ Interface contract:
       release the lock and must not replace the turn's own result.
     - Outcome (``TurnOutcome``), decided by what the manager left in memory: no error is
       ``committed``; ``KeyboardInterrupt`` and ``SystemExit`` are ``interrupted``;
-      ``GeneratorExit`` (a stream closed early) is ``abandoned``; any other exception is
+      ``GeneratorExit`` (a stream closed early) is ``abandoned`` (a closed non-stream turn ends
+      through ``end_closed_turn`` and reads as a cancelled one); any other exception is
       ``rolled_back`` when the end state blob equals the start one (same ``state_ref``, the blobs
       are content addressed) and ``abandoned`` when it does not (a partial Pass-1 commit that
       the pipeline keeps by contract). The compare covers the whole blob, history and summary
       included, so a failed turn whose only surviving change is in the history would read
       ``abandoned``: the label is state-faithful.
+    - ``end_closed_turn(handle)``: the sync form of ``aend_turn`` for a turn coroutine that is
+      being closed: the same line, queued behind the turn's lane jobs and not waited for.
     - ``record_budget_spent(error)``: append one ``decision`` event (``kind: "budget_spent"``,
       ``budget``, ``limit``, ``steps_done`` and nothing else) for a turn the lifetime budget
       refused (``fsm.budget.TurnBudget``); no-op with no scope bound, a WARNING when the write
@@ -75,8 +78,11 @@ Imports ``core``, ``runtime`` and ``engine.fsm.snapshots`` only; never the pipel
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fsm_llm.aio import run_sync
@@ -369,6 +375,40 @@ async def aend_turn(
         # across a reply), and do NOT shield the whole `finally` (a hung disk pins the caller).
         await handle.scope.log.lane_call(
             handle.scope.root_id, _write_end, handle, end_blob, error
+        )
+
+
+def end_closed_turn(handle: TurnHandle | None) -> None:
+    """``aend_turn`` for a turn whose coroutine is being closed, which may not await.
+
+    The line is the one a cancel at the same point writes, in the same place: behind the lane
+    jobs the turn left running and the ``provider/error`` of a request with no outcome. Queued,
+    never waited for: the closing thread is usually the event loop's. Never raises an
+    ``Exception``.
+    """
+    if handle is None:
+        return
+    with warn_on_failure(EventType.TURN_END):
+        end_blob = state_blob(handle.instance, handle.definition)
+        handle.scope.close_requests()
+        # DECISION plan-2026-12-16T173330-d2ba974a/D-012
+        # Do NOT write this `turn/end` inline (`run_sync(aend_turn(...))`): the job the closed
+        # turn was awaiting is still queued or running, so its lines landed AFTER the end, and a
+        # close at the `turn/start` job found no start and wrote no end at all. Do NOT wait for
+        # the job either (a slow write froze the event loop for up to the lane bound):
+        # `ordered=True` is what makes a later inline append of the tree land behind it. Do
+        # NOT pass `GeneratorExit` as the error: that is the abandonment of a stream, and this
+        # turn was rolled back whole like a cancelled one. See decisions.md D-012.
+        handle.scope.log.lane_after(
+            handle.scope.root_id,
+            partial(
+                contextvars.copy_context().run,
+                _write_end,
+                handle,
+                end_blob,
+                asyncio.CancelledError,
+            ),
+            ordered=True,
         )
 
 

@@ -3,7 +3,7 @@
 
 import { getApiKey, requestApiKey } from './auth.js';
 import { state } from './state.js';
-import { showToast } from '../utils/dom.js';
+import { launchedNotStartedText, showError, showStatus, showToast } from '../utils/dom.js';
 
 function _withKey(opts) {
     const o = { ...(opts || {}) };
@@ -71,6 +71,31 @@ export function postJson(url, data, opts) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
     });
+}
+
+/** `use` the answer of GET /api/presets, fetched once and kept on `state.presets` (at once when it is already there). */
+export async function loadPresets(use) {
+    use(state.presets || (state.presets = await fetchJson('/api/presets')));
+}
+
+/**
+ * Launch an FSM with `body`, then start one conversation on it with `startBody`; what happened is shown in `statusId`
+ * (`okText(data)` for the launch). Null when the launch was refused, else `{data, startData}` (`startData` null: the start failed).
+ */
+export async function launchAndStart(body, startBody, statusId, okText, onLaunched) {
+    let data;
+    try { data = await postJson('/api/fsm/launch', body); }
+    catch (e) { showError(statusId, `Launch failed: ${e.message}`); return null; }
+    // The instance exists from here on: a failure below is never "Launch failed" (a retry would make a second one).
+    showStatus(statusId, okText(data), 'success');
+    onLaunched?.();
+    try {
+        return { data, startData: await postJson(`/api/fsm/${encodeURIComponent(data.instance_id)}/start`, startBody) };
+    } catch (e) {
+        showError(statusId, launchedNotStartedText(data, e));
+        showToast(launchedNotStartedText(data, e), 'error');  // the view moves to Control in 500 ms
+        return { data, startData: null };
+    }
 }
 
 /**

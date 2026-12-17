@@ -35,6 +35,8 @@ from __future__ import annotations
 from typing import Any
 
 from fsm_llm.core.definitions import FSMDefinition, State
+from fsm_llm.core.definitions.arrival import _applications
+from fsm_llm.core.definitions.fsm import reachable_from
 from fsm_llm.core.definitions.limits import NOTICE_CALL_DONE
 
 from .check import CheckFinding
@@ -45,17 +47,6 @@ __all__ = ["team_findings"]
 _NOTIFY = "team_notify"
 _CANCEL = "team_cancel"
 _PARENT = "parent"
-
-
-def _applications(state: State) -> list[Any]:
-    """What the state applies: its ``call``, or the branches of its ``parallel``."""
-    if state.call is not None:
-        return [state.call]
-    if state.parallel is None:
-        return []
-    if state.parallel.map is not None:
-        return [state.parallel.map]
-    return list(state.parallel.branches or ())
 
 
 def _targets(application: Any) -> tuple[str, ...]:
@@ -70,7 +61,7 @@ def _unknown_members(
     found: list[CheckFinding] = []
     names = ", ".join(f"'{name}'" for name in sorted(members))
     for sid, state in definition.states.items():
-        for application in _applications(state):
+        for application in filter(None, _applications(state)):
             inputs = application.inputs
             if _NOTIFY not in _targets(application) or not isinstance(inputs, dict):
                 continue
@@ -143,33 +134,25 @@ def _unsent_waits(
     return found
 
 
-def _reachable(definition: FSMDefinition, start: str) -> set[str]:
-    """The states one or more transitions after *start* (*start* itself only through a loop)."""
-    seen: set[str] = set()
-    todo = [start]
-    while todo:
-        state = definition.states.get(todo.pop())
-        for edge in (state.transitions or []) if state is not None else ():
-            if edge.target_state not in seen:
-                seen.add(edge.target_state)
-                todo.append(edge.target_state)
-    return seen
-
-
 def _closes(state: State, handle_key: str | None) -> bool:
     """Whether *state* joins the run whose handle is under *handle_key*, or cancels a run."""
     wait = state.wait
     if wait is not None and NOTICE_CALL_DONE in wait.notice_names:
         return wait.correlation_key in (None, handle_key)
-    return any(_CANCEL in _targets(a) for a in _applications(state))
+    return any(_CANCEL in _targets(a) for a in filter(None, _applications(state)))
 
 
 def _unjoined_spawns(
     definition: FSMDefinition, spawns: dict[str, Any]
 ) -> list[CheckFinding]:
     found: list[CheckFinding] = []
+    edges = {
+        sid: [edge.target_state for edge in state.transitions or ()]
+        for sid, state in definition.states.items()
+    }
     for sid, call in spawns.items():
-        later = _reachable(definition, sid)
+        # from the successors: the spawn itself counts only through a loop
+        later = reachable_from(edges, edges[sid])
         if any(
             state_id in definition.states
             and _closes(definition.states[state_id], call.handle_key)

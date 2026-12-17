@@ -59,13 +59,13 @@ from fsm_llm.engine.kinds.call_records import (
 )
 from fsm_llm.engine.kinds.parallel import (
     PARALLEL_MODE,
-    Branch,
     Plan,
     applications,
+    branch_plan,
     has_run_branch,
     parallel_problem,
 )
-from fsm_llm.engine.kinds.primitives import primitive_or_none, tool_source
+from fsm_llm.engine.kinds.primitives import primitive_or_none
 from fsm_llm.logging import logger
 from fsm_llm.runtime import EventType
 
@@ -287,18 +287,11 @@ def _aggregate_plan(
     none, or the reason the state cannot run with it."""
     if config.aggregate is None:
         return None
-    resolver, tools = api.fsm_manager._scope_for(top.conversation_id)
-    source = tool_source(resolver, tools)
-    found = (
-        None
-        if source is None
-        else primitive_or_none(
-            resolver, tools, config.aggregate, conversation_id=top.conversation_id
-        )
-    )
-    if source is None or found is None:
-        return Reason.UNKNOWN_TARGET
-    plan = Plan(source, [], Branch(config.aggregate, found, None))
+    alone = config.model_copy(update={"branches": [], "map": None})
+    scope = api.fsm_manager._scope_for(top.conversation_id)
+    plan = branch_plan(alone, {}, *scope, conversation_id=top.conversation_id)
+    if isinstance(plan, Reason):
+        return plan
     from .parallel_run import (
         _needs_approval,  # here: `parallel_run` imports this module
     )

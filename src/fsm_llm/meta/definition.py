@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
-from fsm_llm.agents.fsm_definitions._common import _by_id, _edge, _finalize_fsm, _state
+from fsm_llm.agents.constants import FRAMEWORK_ONLY_KEYS
 from fsm_llm.meta import prompts
 from fsm_llm.meta.constants import (
     META_HANDLER_ONLY_KEYS,
@@ -12,6 +13,96 @@ from fsm_llm.meta.constants import (
     MetaBuildOutcome,
     MetaContextKeys,
 )
+
+
+def _finalize_fsm(
+    name: str,
+    description: str,
+    initial_state: str,
+    persona: str,
+    states: dict[str, Any],
+) -> dict[str, Any]:
+    """Assemble the top-level FSM definition dict of the meta-builder.
+
+    Returns ``name``, ``description``, ``initial_state``, ``persona``, ``states`` (stored by
+    reference) and ``handler_only_keys`` (:data:`FRAMEWORK_ONLY_KEYS`). Never raises.
+
+    ``description`` is STATIC text, exactly as given: caller text (the task)
+    never enters definition text, so one pattern has one ``fsm_id`` whatever the task.
+    """
+    return {
+        "name": name,
+        "description": description,
+        "initial_state": initial_state,
+        "persona": persona,
+        "states": states,
+        "handler_only_keys": list(FRAMEWORK_ONLY_KEYS),
+    }
+
+
+def _edge(
+    target: str,
+    description: str,
+    priority: int,
+    *conditions: dict[str, Any],
+    empty: bool = False,
+) -> dict[str, Any]:
+    """One transition dict, the only spelling of the edge shape here.
+
+    Contract: ``conditions`` is absent when none are given, unless ``empty``
+    asks for the explicit ``"conditions": []`` (a builder's own spelling: core
+    loads ``[]`` and an absent list as different transitions and mints a
+    different ``fsm_id``, so a helper must not unify them). Never raises.
+    """
+    edge: dict[str, Any] = {
+        "target_state": target,
+        "description": description,
+        "priority": priority,
+    }
+    if conditions or empty:
+        edge["conditions"] = list(conditions)
+    return edge
+
+
+def _state(
+    state_id: str,
+    description: str,
+    purpose: str,
+    transitions: Sequence[dict[str, Any]] = (),
+    *,
+    response_instructions: str = "",
+    required: Sequence[str] | None = None,
+    fields: list[dict[str, Any]] | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
+    """One state dict, the only spelling of the state shape here.
+
+    Always ``id``, ``description``, ``purpose``, ``response_instructions`` and
+    ``transitions`` (empty means terminal). ``required`` adds ``required_context_keys`` (an
+    empty list is kept). ``fields`` adds ``field_extractions`` and an empty state-level
+    ``extraction_instructions``: typed per-field values and no bulk call. ``extra`` adds any
+    other state key and may override ``extraction_instructions``. Never raises.
+    """
+    state: dict[str, Any] = {
+        "id": state_id,
+        "description": description,
+        "purpose": purpose,
+    }
+    if required is not None:
+        state["required_context_keys"] = list(required)
+    if fields is not None:
+        state["extraction_instructions"] = ""
+        state["field_extractions"] = fields
+    state.update(extra)
+    state["response_instructions"] = response_instructions
+    state["transitions"] = list(transitions)
+    return state
+
+
+def _by_id(*states: dict[str, Any]) -> dict[str, Any]:
+    """The ``states`` mapping of an FSM: each state under its own ``id``
+    (the loader requires ``state.id == key``), in the order given."""
+    return {state["id"]: state for state in states}
 
 
 def _flag_condition(key: str, description: str) -> dict[str, Any]:

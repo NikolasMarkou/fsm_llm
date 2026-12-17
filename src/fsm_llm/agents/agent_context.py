@@ -4,7 +4,8 @@ pure move out of ``agent.py``, which has to stay under its size ceiling).
 Interface contract (a mixin of ``Agent``: it reads ``config``, ``tools``, ``envelope`` and the private ``_interface``,
 ``_event_log``, ``_context`` and ``_api_kwargs`` the class sets):
 
-- ``_make_interface() -> LiteLLMInterface``: the interface of one run when none was given.
+- ``_make_interface(model=None) -> LiteLLMInterface``: the interface the agent builds when none was given (of one run,
+  and of the solve of a ``reason`` call), for *model* or ``config.model``.
 - ``_run_context(ceiling, graph_kwargs) -> RunContext``: the ``RunContext`` of one run: the agent's settings over the cancel token
   and the shared ledger of the context it was given; *graph_kwargs* is the ONE ``graph_api_kwargs(agent)`` of the run (its
   private registry and its catalog must be the same objects the run's ``API`` is given).
@@ -103,15 +104,15 @@ class AgentRunContext:
                 "seed is a setting of the LLM interface an agent builds: it cannot be given beside llm_interface"
             )
 
-    def _make_interface(self) -> LiteLLMInterface:
-        """The interface of one run when none was given: the config's model and sampling."""
+    def _make_interface(self, model: str | None = None) -> LiteLLMInterface:
+        """The interface the agent builds when none was given: *model*, else the config's, and the config's sampling."""
         extra: dict[str, Any] = (
             {"caching": True} if self.config.enable_prompt_cache else {}
         )
         if "seed" in self._api_kwargs:
             extra["seed"] = self._api_kwargs["seed"]
         return LiteLLMInterface(
-            model=self.config.model,
+            model=model or self.config.model,
             temperature=self.config.temperature,
             max_tokens=self.config.max_tokens,
             **extra,

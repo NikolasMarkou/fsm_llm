@@ -61,7 +61,8 @@ from fsm_llm.constants import (
     SKILL_UNTRUSTED_LABEL,
 )
 from fsm_llm.core.definitions import SkillError
-from fsm_llm.frontmatter import Note, load_yaml, read_bytes, split_frontmatter
+from fsm_llm.fileio import read_bytes
+from fsm_llm.frontmatter import Note, load_yaml, split_frontmatter
 from fsm_llm.security import resolve_within
 from fsm_llm.text import (
     capped_issues,

@@ -31,14 +31,14 @@ Example::
 
 from __future__ import annotations
 
+import errno
 import json
 import os
-import sys
-import tempfile
 import threading
-import time
 from typing import Annotated, Any
 
+from fsm_llm.context.filtering import redacting_json_default
+from fsm_llm.fileio import atomic_write, read_bytes
 from fsm_llm.llm import DEFAULT_EMBEDDING_MODEL, similarity
 from fsm_llm.logging import logger
 from fsm_llm.tools import READ_ONLY_ANNOTATIONS, ToolDefinition, require_int_limit, tool
@@ -84,10 +84,20 @@ class MemoryEntry:
 def _read_payload(path: str) -> Any | None:
     """The parsed JSON of a store file, or ``None`` for a blank one.
 
-    Raises ``ValueError`` naming *path* for a file that is not valid JSON.
+    Raises ``ValueError`` naming *path* for a file that is not valid JSON or not a
+    regular file (a FIFO, which a plain ``open`` would wait on).
     """
-    with open(path, encoding="utf-8") as fh:
-        raw = fh.read()
+    try:
+        raw = read_bytes(path, None, regular_only=True, follow_symlinks=True).decode(
+            "utf-8"
+        )
+    except OSError as e:
+        if e.errno != errno.EINVAL:
+            raise
+        raise ValueError(
+            f"Cannot load semantic memory file {path!r}: not a regular file. "
+            "Refusing to start empty and overwrite it; move the file."
+        ) from e
     if not raw.strip():
         return None
     # DECISION plan-2026-09-29T103145-06a5ec0a/D-026
@@ -374,56 +384,26 @@ class SemanticMemoryStore:
         if not target:
             raise ValueError("no path provided and persist_path is unset")
         # DECISION plan-2026-07-20T040150-876e7164/D-004 [STALE]
-        # Do NOT revert this to a fixed `f"{target}.tmp"` name. `self._lock` is
+        # Do NOT write through a fixed `f"{target}.tmp"` name. `self._lock` is
         # PER-INSTANCE, so two stores sharing one persist_path (two processes,
         # or two stores loaded from one file) have zero mutual exclusion: both
-        # open the same temp path and the first os.replace consumes it out from
-        # under the second. Measured at 1190/1200 (99.2%) FileNotFoundError in
-        # the finding's probe, 196/400 (49%) in the pinned test below.
-        # `fsm_llm.engine.session.FileSessionStore.save` is the REFERENCE
-        # implementation (D-011); `memory_persistence.save_working_memory` is
-        # the second transplant (D-008). Do NOT "DRY this up" into a shared
-        # cross-package helper without a maintainer decision -- D-001 declined
-        # that explicitly; it is a public-surface call, not a refactor.
-        # The `finally`-with-exists-check (NOT `except OSError`) is what cleans
-        # up on ANY failure, including a TypeError out of json.dump.
-        # `parent or "."`: the temp file MUST land on the target's own
-        # filesystem or os.replace raises EXDEV. A bare filename means the cwd.
-        # A missing parent is created (mkstemp would raise, and auto-persist
-        # would only log it). fsync before os.replace: without it a crash can
-        # leave the renamed target empty or truncated.
+        # would open the same temp path and the first replace consumes it out
+        # from under the second. `fileio.atomic_write` gives each save its own.
+        # A missing parent is created here (the temp file needs it, and
+        # auto-persist would only log the failure).
         parent = os.path.dirname(target)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=parent or ".", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(self.to_dict(), fh, ensure_ascii=False, indent=2)
-                fh.flush()
-                os.fsync(fh.fileno())
-            # Windows only: while another writer's os.replace holds the same target, this one
-            # raises PermissionError (WinError 5); retry with a short backoff (about 0.3 s in all).
-            # POSIX never retries: there PermissionError is a real permission problem. Written out
-            # in each of the three save sites on purpose (plan d7719b03, D-010): the anchors of
-            # these sites refuse a shared atomic-save helper without a maintainer decision.
-            delays = iter(
-                (0.001, 0.002, 0.004, 0.008, 0.016, 0.032, 0.05, 0.05, 0.05, 0.05, 0.05)
-            )
-            while True:
-                try:
-                    os.replace(tmp, target)
-                    break
-                except PermissionError:
-                    delay = next(delays, None) if sys.platform == "win32" else None
-                    if delay is None:
-                        raise
-                    time.sleep(delay)
-        finally:
-            if os.path.exists(tmp):
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
+        atomic_write(
+            target,
+            lambda fh: json.dump(
+                self.to_dict(),
+                fh,
+                ensure_ascii=False,
+                indent=2,
+                default=redacting_json_default,
+            ),
+        )
 
     @classmethod
     def load(

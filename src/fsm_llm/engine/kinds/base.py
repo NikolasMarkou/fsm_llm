@@ -6,9 +6,17 @@ The contract is the package docstring of ``fsm_llm.engine.kinds``.
 
 from __future__ import annotations
 
-from fsm_llm.aio import aoffload, run_sync
-from fsm_llm.core.definitions import DataExtractionResponse, FSMInstance, State
+from typing import Any
 
+from fsm_llm.aio import aoffload, run_sync
+from fsm_llm.core.definitions import (
+    DataExtractionResponse,
+    FSMError,
+    FSMInstance,
+    State,
+)
+
+from .call_records import commit_arrival, record_belongs
 from .services import _PipelineServices
 
 
@@ -154,3 +162,74 @@ class AsyncExecutor(AsyncExtractExecutor):
                 new_state,
             )
         )
+
+
+class RecordExecutor(AsyncExecutor):
+    """The Pass 1 and the arrival of a kind whose state owns one result record.
+
+    Interface contract (``call``, ``parallel``, ``wait``): a subclass names the ``State`` field
+    of its config in ``_field``, the start of the refusal of a state without it in ``_who``
+    (``{}`` is the hook that was asked) and defines ``_decide``, which returns the record as
+    extracted data and writes nothing. A record that belongs to the state is never decided again.
+    """
+
+    # Why False: the record is the one typed result of the state and is committed as is:
+    # ``clean_context_keys`` drops None values at every depth (``target: None`` and the
+    # ``reason`` of a refusal are part of the shape).
+    cleans_extracted = False
+    _field: str
+    _who: str
+
+    def _decide(
+        self,
+        pipeline: _PipelineServices,
+        instance: FSMInstance,
+        conversation_id: str,
+        state: State,
+        config: Any,
+    ) -> DataExtractionResponse:
+        raise NotImplementedError
+
+    def _config_of(self, state: State, hook: str) -> Any:
+        config = getattr(state, self._field)
+        if config is None:
+            raise FSMError(
+                f"{self._who.format(hook)} needs a state with a {self._field} config; "
+                f"state '{state.id}' has none"
+            )
+        return config
+
+    async def aextract(
+        self,
+        pipeline: _PipelineServices,
+        instance: FSMInstance,
+        user_message: str | None,
+        conversation_id: str,
+        state: State,
+    ) -> DataExtractionResponse:
+        config = self._config_of(state, "extract")
+        if record_belongs(instance.context.data.get(config.result_key), state.id):
+            response = DataExtractionResponse(extracted_data={}, confidence=1.0)
+        else:
+            response = self._decide(pipeline, instance, conversation_id, state, config)
+        instance.last_extraction_response = response
+        return response
+
+    async def aafter_transition(
+        self,
+        pipeline: _PipelineServices,
+        instance: FSMInstance,
+        user_message: str | None,
+        conversation_id: str,
+        extraction_response: DataExtractionResponse,
+        previous_state: str | None,
+        new_state: State,
+    ) -> None:
+        """Decide ON ARRIVAL: the record is written in the turn that enters the state, so the
+        end-of-entry ``settle`` applies it in that turn (a call's child is pushed then and the
+        user's next message goes to it)."""
+        config = self._config_of(new_state, "after_transition")
+        if record_belongs(instance.context.data.get(config.result_key), new_state.id):
+            return
+        decided = self._decide(pipeline, instance, conversation_id, new_state, config)
+        commit_arrival(pipeline, instance, decided.extracted_data, new_state.id)

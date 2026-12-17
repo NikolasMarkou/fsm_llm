@@ -16,6 +16,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from fsm_llm.fileio import read_bytes
 from fsm_llm.security import resolve_within
 
 
@@ -61,7 +62,8 @@ def validate_preset_id(preset_id: str, base: Path) -> Path:
 def read_json_file(path: Path) -> Any:
     """Parse a JSON file as UTF-8, whatever the locale (the one reader of the
     monitor's presets)."""
-    return json.loads(path.read_text(encoding="utf-8"))
+    raw = read_bytes(path, None, regular_only=True, follow_symlinks=True)
+    return json.loads(raw.decode("utf-8"))
 
 
 def load_preset_json(preset_id: str) -> dict[str, Any]:

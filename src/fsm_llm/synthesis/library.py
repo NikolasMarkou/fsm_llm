@@ -233,11 +233,12 @@ class FSMLibrary:
     @staticmethod
     def _read(path: Path) -> bytes | None:
         try:
-            return path.read_bytes()
-        except FileNotFoundError:
-            return None
-        except OSError as exc:
-            raise LibraryError(f"cannot read {path.name}: {exc}") from exc
+            # no size limit: one record over a cap would fail every search of the library
+            return store._read_file(path, "procedure", None)
+        except store.LibraryError as exc:
+            if exc.code == "not_found":
+                return None
+            raise LibraryError(str(exc)) from exc
 
     # DECISION plan-2026-12-16T004830-b437dce8/D-035
     # Confinement and the atomic write are the ones of `core.fsm_library`, the store every library
@@ -546,29 +547,33 @@ class FSMLibrary:
         goal text, so a high score can never admit a procedure the signature
         refuses. A corrupt record raises ``LibraryError`` for the whole search.
         """
-        _check_search(min_lifecycle, top_k)
-        have, want, tools = set(inputs_available), set(return_keys), set(tools_allowed)
-        kept = []
-        for record in self._records():
-            sig = record.signature
-            if (
-                record.lifecycle in _RANK
-                and _RANK[record.lifecycle] >= _RANK[min_lifecycle]
-                and set(sig["inputs_required"]) <= have
-                and want <= set(sig["return_keys"])
-                and set(sig["tools_used"]) <= tools
-            ):
-                kept.append(record)
-        return self._rank(goal, kept, embed, top_k)
+        given = (inputs_available, return_keys, tools_allowed)
+        return self._rank(True, goal, given, min_lifecycle, embed, top_k)
 
     def _rank(
         self,
+        fitting: bool,
         goal: str,
-        kept: list[LibraryRecord],
+        given: tuple[Collection[str], Collection[str], Collection[str]],
+        min_lifecycle: str,
         embed: EmbedTextsFn | None,
         top_k: int,
     ) -> list[LibraryMatch]:
-        """The records of *kept* scored against *goal*, best first, at most *top_k*."""
+        """The usable records whose key names fit *given* (or, not *fitting*, do not), best first."""
+        _check_search(min_lifecycle, top_k)
+        have, want, tools = map(set, given)
+        kept = [
+            r
+            for r in self._records()
+            if r.lifecycle in _RANK
+            and _RANK[r.lifecycle] >= _RANK[min_lifecycle]
+            and set(r.signature["tools_used"]) <= tools
+            and fitting
+            == (
+                set(r.signature["inputs_required"]) <= have
+                and want <= set(r.signature["return_keys"])
+            )
+        ]
         if not kept:
             return []
         scores, embedded = _scores(
@@ -603,17 +608,5 @@ class FSMLibrary:
         key). Never a reuse: the caller may show one to a compiler as data
         and the result goes through every gate. Raises as ``search`` does.
         """
-        _check_search(min_lifecycle, top_k)
-        have, want, tools = set(inputs_available), set(return_keys), set(tools_allowed)
-        kept = [
-            r
-            for r in self._records()
-            if r.lifecycle in _RANK
-            and _RANK[r.lifecycle] >= _RANK[min_lifecycle]
-            and set(r.signature["tools_used"]) <= tools
-            and not (
-                set(r.signature["inputs_required"]) <= have
-                and want <= set(r.signature["return_keys"])
-            )
-        ]
-        return self._rank(goal, kept, embed, top_k)
+        given = (inputs_available, return_keys, tools_allowed)
+        return self._rank(False, goal, given, min_lifecycle, embed, top_k)

@@ -248,6 +248,21 @@ class TestSave:
         assert _code(exc) == "invalid"
         assert list(tmp_path.glob("fsms/*")) == []
 
+    def test_the_refusal_texts(self, tmp_path):
+        broken = _clean()
+        broken["states"]["ask"]["id"] = "other"
+        with pytest.raises(LibraryError) as exc:
+            save_fsm(tmp_path, "bad", broken)
+        errors = exc.value.details["errors"]
+        more = f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""
+        assert str(exc.value) == f"the FSM does not load: {errors[0]}{more}"
+        data = {**_clean(), "metadata": {"x": {1}}}
+        with pytest.raises(LibraryError) as exc:
+            save_fsm(tmp_path, "bad", data)
+        cause = exc.value.__cause__
+        assert isinstance(cause, TypeError)
+        assert str(exc.value) == f"the FSM is not JSON: {cause}"
+
     def test_a_flow_error_saves_with_a_warning_not_a_refusal(self, tmp_path):
         from fsm_llm.core.verify.check import check_fsm
 

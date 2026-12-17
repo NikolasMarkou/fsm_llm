@@ -29,15 +29,14 @@ from typing import Any
 from fsm_llm.core.codes import Status
 from fsm_llm.core.definitions import (
     DataExtractionResponse,
-    FSMError,
     FSMInstance,
     State,
     WaitStateConfig,
 )
 from fsm_llm.core.definitions.results import form_record
 
-from .base import AsyncExecutor
-from .call_records import commit_arrival, record_belongs, record_response
+from .base import RecordExecutor
+from .call_records import record_response
 from .services import _PipelineServices
 
 __all__ = ["WAIT_MODE", "WaitExecutor", "deadline_of", "expired"]
@@ -64,59 +63,22 @@ def expired(deadline: float | None) -> bool:
     return deadline is not None and now() >= deadline
 
 
-class WaitExecutor(AsyncExecutor):
+class WaitExecutor(RecordExecutor):
     """The wait kind: Pass 1 writes the ``running`` record of the state, and nothing else."""
 
-    # Why False: the record is the one typed result of the state, committed as is (see CallExecutor).
-    cleans_extracted = False
-    kind = "wait"
+    kind = _field = "wait"
+    _who = "WaitExecutor"
 
-    async def aextract(
+    def _decide(
         self,
         pipeline: _PipelineServices,
         instance: FSMInstance,
-        user_message: str | None,
         conversation_id: str,
         state: State,
+        config: WaitStateConfig,
     ) -> DataExtractionResponse:
-        config = _config_of(state)
-        if record_belongs(instance.context.data.get(config.result_key), state.id):
-            response = DataExtractionResponse(extracted_data={}, confidence=1.0)
-        else:
-            response = _running(state.id, config)
-        instance.last_extraction_response = response
-        return response
-
-    async def aafter_transition(
-        self,
-        pipeline: _PipelineServices,
-        instance: FSMInstance,
-        user_message: str | None,
-        conversation_id: str,
-        extraction_response: DataExtractionResponse,
-        previous_state: str | None,
-        new_state: State,
-    ) -> None:
-        """Decide ON ARRIVAL, as ``CallExecutor`` does (see the module docstring)."""
-        config = _config_of(new_state)
-        if record_belongs(instance.context.data.get(config.result_key), new_state.id):
-            return
-        decided = _running(new_state.id, config)
-        commit_arrival(pipeline, instance, decided.extracted_data, new_state.id)
-
-
-def _config_of(state: State) -> WaitStateConfig:
-    if state.wait is None:
-        raise FSMError(
-            f"WaitExecutor needs a state with a wait config; state '{state.id}' has none"
-        )
-    return state.wait
-
-
-def _running(state_id: str, config: WaitStateConfig) -> DataExtractionResponse:
-    """The ``running`` record of the state, as the one extracted key."""
-    extra: dict[str, Any] = {}
-    if config.timeout_seconds is not None:
-        extra["deadline"] = now() + config.timeout_seconds
-    record = form_record(state_id, Status.RUNNING, mode=WAIT_MODE, **extra)
-    return record_response(config.result_key, record)
+        extra: dict[str, Any] = {}
+        if config.timeout_seconds is not None:
+            extra["deadline"] = now() + config.timeout_seconds
+        record = form_record(state.id, Status.RUNNING, mode=WAIT_MODE, **extra)
+        return record_response(config.result_key, record)

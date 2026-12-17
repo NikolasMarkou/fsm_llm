@@ -38,6 +38,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import fsm_llm.meta.builder as meta_builder
+from fsm_llm.logging import logger
 from fsm_llm.meta.builder.agent import MetaBuilderAgent as RealAgent
 from fsm_llm.meta.design import RunReport
 from fsm_llm.meta.design import session as session_module
@@ -795,6 +796,36 @@ class TestTheBusySlot:
         assert resp.status_code == 500
         assert resp.json() == {"detail": "Internal server error"}
         assert sid not in routes_builder._builder_busy
+
+    @pytest.mark.parametrize("path", ["send", "command"])
+    def test_the_log_line_of_a_failed_worker_names_its_path(
+        self, rig, monkeypatch, path
+    ):
+        sid = rig.built()
+
+        def boom(self, *args):
+            raise RuntimeError("worker broke")
+
+        kind = type(rig.session(sid))
+        lines: list[str] = []
+        sink = logger.add(lambda m: lines.append(m.record["message"]), level="ERROR")
+        logger.enable("fsm_llm")
+        try:
+            if path == "send":
+                monkeypatch.setattr(kind, "send", boom)
+                resp = rig.client.post(
+                    "/api/builder/send", json={"session_id": sid, "message": "x"}
+                )
+            else:
+                monkeypatch.setattr(kind, "show", boom)
+                resp = rig.command(sid, "show")
+        finally:
+            logger.disable("fsm_llm")
+            logger.remove(sink)
+        assert resp.status_code == 500
+        assert [line for line in lines if line.startswith("Builder ")] == [
+            f"Builder {path} failed: worker broke"
+        ]
 
     def test_a_deleted_session_is_not_put_back_by_the_release(self, rig):
         sid = rig.built()

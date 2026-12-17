@@ -28,18 +28,14 @@ from __future__ import annotations
 # dumper or a form editor (the text is written as typed, D-002), and do NOT import,
 # run or shell out anything a skill folder holds (D-025 of plan 4c2042f3 binds this
 # module too; the AST pin of tests/test_fsm_llm_agents/test_agent_skills.py scans it).
-import errno
-import hashlib
 import os
 import stat
-import sys
 import threading
-import time
-import uuid
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+from fsm_llm import fileio
 from fsm_llm.constants import (
     FILE_EDIT_CODES,
     SKILL_MAX_DEPTH,
@@ -47,9 +43,9 @@ from fsm_llm.constants import (
     SKILL_NAME_MAX_CHARS,
 )
 from fsm_llm.core.definitions import SkillError
-from fsm_llm.frontmatter import SURROGATE_RE, read_bytes
+from fsm_llm.frontmatter import SURROGATE_RE
 from fsm_llm.security import resolve_within
-from fsm_llm.text import strip_unsafe_text
+from fsm_llm.text import _lookalike_taken, strip_unsafe_text
 
 from .catalog import (
     _NAME_RE,
@@ -85,7 +81,6 @@ _MESSAGES = {
     "conflict": "the file changed since it was read",
     "io": "the file system refused the operation",
 }
-_NOT_REGULAR = (errno.ELOOP, errno.EINVAL, errno.ENXIO, errno.EISDIR, errno.ENOTDIR)
 _ERROR_INVALID_NAME = 123  # the Windows error of a name with a reserved character
 _CREATE_MODE = 0o666  # the umask decides, as for any file the user writes
 _MAX_BYTES = SKILL_MAX_FILE_BYTES  # the default ``SkillLimits().max_file_bytes``
@@ -113,27 +108,12 @@ def _refuse(code: str, message: str | None = None, **extra: Any) -> SkillError:
     return SkillError(message or _MESSAGES[code], details={"code": code, **extra})
 
 
-def _digest(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
 def _is_skill_name(folder: object) -> bool:
     return (
         isinstance(folder, str)
         and len(folder) <= SKILL_NAME_MAX_CHARS
         and _NAME_RE.fullmatch(folder) is not None
     )
-
-
-def _root_dir(root: str | os.PathLike[str]) -> Path:
-    """The resolved root: ``not_found`` when it is missing or not a directory."""
-    try:
-        base = Path(os.fspath(root)).resolve()
-        if base.is_dir():
-            return base
-    except (OSError, RuntimeError, ValueError, TypeError) as exc:
-        raise _refuse("io") from exc
-    raise _refuse("not_found")
 
 
 def _parts(path: object) -> tuple[str, ...]:
@@ -146,18 +126,6 @@ def _parts(path: object) -> tuple[str, ...]:
     if parts[0].casefold() == "skill.md" and (len(parts) > 1 or parts[0] != _SKILL_MD):
         raise _refuse("reserved")  # a folder of that name would hide SKILL.md for good
     return parts
-
-
-def _spelled_otherwise(path: Path) -> bool:
-    """True when the existing *path* is stored under another spelling: a
-    case-insensitive file system (Windows, macOS) finds ``readme.md`` for
-    ``README.MD``, and ``Path`` equality on Windows ignores case, so the lexical
-    checks do not see it. The loader lists the stored name, so that is the one name."""
-    try:
-        with os.scandir(path.parent) as entries:
-            return not any(entry.name == path.name for entry in entries)
-    except OSError:
-        return False
 
 
 def _invalid_name(exc: OSError) -> bool:
@@ -174,13 +142,7 @@ def _target(
     target = _confined(directory, parts)
     if target is None:
         raise _refuse("unsafe_path")
-    step = directory
-    for part in parts:
-        step = step / part
-        if not os.path.lexists(step):
-            break
-        if _spelled_otherwise(step):
-            raise _refuse(other_spelling)
+    fileio._refuse_other_spelling(directory, parts, other_spelling, _refuse)
     try:
         for ancestor in target.parents:
             if ancestor == directory:
@@ -194,20 +156,6 @@ def _target(
     return target
 
 
-def _read_stored(path: Path) -> bytes:
-    """The stored bytes of a regular file: ``not_found``, ``unsafe_path``,
-    ``too_large`` or ``io``."""
-    try:
-        data = read_bytes(path, _MAX_BYTES, regular_only=True)
-    except FileNotFoundError as exc:
-        raise _refuse("not_found") from exc
-    except OSError as exc:
-        raise _refuse("unsafe_path" if exc.errno in _NOT_REGULAR else "io") from exc
-    if len(data) > _MAX_BYTES:
-        raise _refuse("too_large")
-    return data
-
-
 def skill_path(root: str | os.PathLike[str], folder: str) -> Path:
     """The path of the editable skill folder *folder* under *root* (it need not exist).
 
@@ -218,17 +166,20 @@ def skill_path(root: str | os.PathLike[str], folder: str) -> Path:
     (``unsafe_path``). The root is resolved, so the returned path has no link in it."""
     if not _is_skill_name(folder):
         raise _refuse("bad_name")
-    base = _root_dir(root)
+    base = fileio._root_dir(root, _refuse)
     if os.path.lexists(base / _SKILL_MD):
         raise _refuse("unsafe_path", "the root folder is itself one skill")
-    lexical = base / folder
+    return fileio._unlinked_child(base, folder, resolve_within, _refuse)
+
+
+def _refuse_lookalike(directory: Path, parts: tuple[str, ...]) -> None:
+    """``exists`` when the first missing part of the path has a lookalike entry."""
     try:
-        found = resolve_within(base, folder)
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise _refuse("unsafe_path") from exc
-    if found != lexical:
-        raise _refuse("unsafe_path")
-    return lexical
+        taken = _lookalike_taken(directory, parts)
+    except OSError as exc:
+        raise _refuse("io") from exc
+    if taken:
+        raise _refuse("exists", "a file or folder with a lookalike of that name exists")
 
 
 def _claimed_earlier(base: Path, folder: str) -> bool:
@@ -288,7 +239,7 @@ def _readable_dir(
     """``(skill directory, view-only reason or None)`` as the loader finds it: a
     root holding ``SKILL.md`` is one skill (named by the root), a symlinked folder
     directly under the root is followed once (shown, never written)."""
-    base = _root_dir(root)
+    base = fileio._root_dir(root, _refuse)
     if os.path.lexists(base / _SKILL_MD):
         if folder != base.name:
             raise _refuse("not_found")
@@ -310,7 +261,7 @@ def _readable_dir(
         raise _refuse("not_found" if _invalid_name(exc) else "io") from exc
     except RuntimeError as exc:
         raise _refuse("io") from exc
-    if not stat.S_ISDIR(info.st_mode) or _spelled_otherwise(lexical):
+    if not stat.S_ISDIR(info.st_mode) or fileio._spelled_otherwise(lexical):
         raise _refuse("not_found")
     return lexical, None if _is_skill_name(folder) else _NOT_A_NAME
 
@@ -327,14 +278,6 @@ def _refuse_no_skill(directory: Path, parts: tuple[str, ...]) -> None:
     """``not_found`` for a resource of a folder that is no skill."""
     if parts != (_SKILL_MD,) and not _holds_skill_md(directory):
         raise _refuse("not_found", _NO_SKILL)
-
-
-def _write_blocked(target: Path) -> str | None:
-    """Why the stored file *target* cannot be replaced in place, or ``None``: the
-    rename needs the folder's write bit, and the file's own must count too."""
-    if not os.access(target.parent, os.W_OK):
-        return "the folder is read-only"
-    return None if os.access(target, os.W_OK) else "the file is read-only"
 
 
 def read_skill_file(
@@ -360,8 +303,8 @@ def read_skill_file(
     parts = _parts(path)
     _refuse_no_skill(directory, parts)
     target = _target(directory, parts)
-    data = _read_stored(target)
-    reason = reason or _write_blocked(target)
+    data = fileio._read_stored(target, _MAX_BYTES, _refuse)
+    reason = reason or fileio._write_blocked(target)
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
@@ -370,7 +313,7 @@ def read_skill_file(
         reason = reason or "binary (holds a NUL byte)"
     return {
         "text": text,
-        "digest": _digest(data),
+        "digest": fileio._digest(data),
         "editable": reason is None,
         "reason": reason,
     }
@@ -461,7 +404,7 @@ def _claim_issue(folder: str) -> SkillIssue:
 
 def _claimed(root: str | os.PathLike[str], folder: str) -> bool:
     try:
-        return _claimed_earlier(_root_dir(root), folder)
+        return _claimed_earlier(fileio._root_dir(root, _refuse), folder)
     except (SkillError, OSError):
         return False
 
@@ -495,7 +438,7 @@ def _editable_dir(root: str | os.PathLike[str], folder: str) -> Path:
         raise _refuse("not_found") from exc
     except OSError as exc:
         raise _refuse("io") from exc
-    if not stat.S_ISDIR(info.st_mode) or _spelled_otherwise(path):
+    if not stat.S_ISDIR(info.st_mode) or fileio._spelled_otherwise(path):
         raise _refuse("not_found")
     return path
 
@@ -525,7 +468,7 @@ def save_skill_file(
     Interface contract: the file holds exactly ``text.encode("utf-8")``.
     ``expected_digest=None`` creates: exclusive (``os.link``), the umask decides
     the mode, missing folders are made (and removed again on a failure); an
-    existing name is ``exists``. A digest replaces: the stored file must be a
+    existing name, or a lookalike of an existing name in its folder, is ``exists``. A digest replaces: the stored file must be a
     regular text file (UTF-8, and no NUL in a resource) whose bytes hash to it
     (else ``conflict``, or ``not_text``), and it keeps its permission bits. A
     ``SKILL.md`` is also refused (``invalid``, the ``name-claimed`` issue) when a
@@ -555,33 +498,25 @@ def save_skill_file(
         if expected_digest is None:
             if os.path.lexists(target):
                 raise _refuse("exists")
+            _refuse_lookalike(directory, parts)
             mode = _CREATE_MODE
         else:
             stored = _read_stored_for_change(target)
-            if not isinstance(expected_digest, str) or (
-                _digest(stored) != expected_digest
-            ):
-                raise _refuse("conflict")
-            try:
-                stored.decode("utf-8")
-            except UnicodeDecodeError as exc:
-                raise _refuse("not_text") from exc
-            if parts != (_SKILL_MD,) and b"\0" in stored:
-                raise _refuse("not_text")
-            mode = _kept_mode(target)
-            if (blocked := _write_blocked(target)) is not None:
-                raise _refuse("io", blocked)  # never renamed over a read-only file
-        made: list[Path] = []
-        try:
-            made = _make_parents(directory, target)
-            _atomic_write(target, data, exclusive=expected_digest is None, mode=mode)
-        except FileExistsError as exc:
-            _remove_folders(made)
-            raise _refuse("exists") from exc
-        except OSError as exc:
-            _remove_folders(made)
-            raise _refuse("io") from exc
-    return _digest(data)
+            mode = fileio._replaceable_mode(
+                target,
+                stored,
+                expected_digest,
+                _refuse,
+                nul_is_text=parts == (_SKILL_MD,),
+            )
+        create = expected_digest is None
+        fileio._write_in_folders(
+            directory,
+            target,
+            lambda: _atomic_write(target, data, exclusive=create, mode=mode),
+            _refuse,
+        )
+    return fileio._digest(data)
 
 
 def delete_skill_file(
@@ -601,126 +536,24 @@ def delete_skill_file(
     with _LOCK:
         _refuse_no_skill(directory, parts)
         target = _target(directory, parts)
-        stored = _read_stored(target)
-        if not isinstance(expected_digest, str) or _digest(stored) != expected_digest:
-            raise _refuse("conflict")
-        try:
-            os.unlink(target)
-        except FileNotFoundError as exc:
-            raise _refuse("not_found") from exc
-        except OSError as exc:
-            raise _refuse("io") from exc
+        fileio._delete_stored(target, expected_digest, _MAX_BYTES, _refuse)
 
 
-# --- Local file helpers (one copy per store, D-010 of plan d7719b03) ---
 def _read_stored_for_change(target: Path) -> bytes:
-    """The stored bytes before a replace: a file that vanished since it was read
-    is a ``conflict``."""
-    try:
-        return _read_stored(target)
-    except SkillError as exc:
-        if exc.details.get("code") == "not_found":
-            raise _refuse("conflict") from exc
-        raise
-
-
-def _kept_mode(target: Path) -> int:
-    try:
-        info = os.lstat(target)
-    except FileNotFoundError as exc:
-        raise _refuse("conflict") from exc
-    except OSError as exc:
-        raise _refuse("io") from exc
-    if not stat.S_ISREG(info.st_mode):
-        raise _refuse("unsafe_path")
-    return stat.S_IMODE(info.st_mode)
-
-
-def _make_parents(directory: Path, target: Path) -> list[Path]:
-    """Create the missing folders above *target*, top first; return them."""
-    missing = []
-    for parent in target.parents:
-        if parent == directory:
-            break
-        if os.path.islink(parent):  # a folder swapped for a link since `_target`
-            raise _refuse("unsafe_path")
-        if not os.path.lexists(parent):
-            missing.append(parent)
-    made: list[Path] = []
-    try:
-        for folder in reversed(missing):
-            os.mkdir(folder)
-            made.append(folder)
-    except OSError:
-        _remove_folders(made)
-        raise
-    return made
-
-
-def _remove_folders(made: list[Path]) -> None:
-    for folder in reversed(made):
-        try:
-            os.rmdir(folder)
-        except OSError:
-            break
-
-
-_TEMP_FLAGS = (
-    os.O_WRONLY
-    | os.O_CREAT
-    | os.O_EXCL
-    | getattr(os, "O_NOFOLLOW", 0)
-    | getattr(os, "O_BINARY", 0)
-)
+    """The stored bytes before a replace: a file gone since it was read is a ``conflict``."""
+    return fileio._read_stored(target, _MAX_BYTES, _refuse, missing="conflict")
 
 
 def _atomic_write(path: Path, data: bytes, *, exclusive: bool, mode: int) -> None:
-    """Write *data* to *path* through a dot-named temp file beside it (the loader
-    skips dot entries); the temp file is removed on ANY failure.
-
-    A local copy of the OKF writer's ``_atomic_write``: skills may not import okf, so
-    each store keeps its own and there is no shared helper. The temp file is
-    created with *mode*, so on a create the umask applies; a replace sets the bits
-    exactly, so the replaced file keeps them. Publishes with ``os.link`` when
-    *exclusive* (``FileExistsError`` when *path* exists), else ``os.replace``.
-    Ownership, extended attributes and other hardlinks of a replaced file are not
-    kept. ``OSError`` on any failure."""
-    tmp = path.parent / f".{uuid.uuid4().hex}.skill-tmp"
-    fd = os.open(tmp, _TEMP_FLAGS, mode)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            if not exclusive:  # after the write, which clears setuid and setgid
-                if hasattr(os, "fchmod"):
-                    os.fchmod(handle.fileno(), mode)
-                else:  # Windows before 3.13: only the read-only bit exists there
-                    os.chmod(tmp, mode)
-            os.fsync(handle.fileno())
-        if exclusive:
-            os.link(tmp, path)
-        else:
-            _replace(tmp, path)
-    finally:
-        with suppress(OSError):  # gone after a successful rename
-            os.unlink(tmp)
-
-
-def _replace(tmp: Path, path: Path) -> None:
-    # Windows only: while another writer's os.replace holds the same target, this one
-    # raises PermissionError (WinError 5); retry with a short backoff (about 0.3 s in
-    # all). POSIX never retries: there PermissionError is a real permission problem.
-    # A local copy of the loop of `core.fsm_library._create` on purpose (plan
-    # d7719b03, D-010: no shared atomic-save helper); the failure still ends as `io`.
-    delays = iter(
-        (0.001, 0.002, 0.004, 0.008, 0.016, 0.032, 0.05, 0.05, 0.05, 0.05, 0.05)
+    """Write *data* to *path* with ``fileio.atomic_write``, through a dot-named temp
+    file (the loader skips dot entries). On a create the umask applies to *mode*; a
+    replace sets the bits exactly, so the replaced file keeps them. ``OSError`` on any
+    failure, ``FileExistsError`` for an *exclusive* write onto an existing *path*."""
+    fileio.atomic_write(
+        path,
+        data,
+        mode=mode,
+        chmod=None if exclusive else mode,
+        exclusive=exclusive,
+        temp_suffix=".skill-tmp",
     )
-    while True:
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            delay = next(delays, None) if sys.platform == "win32" else None
-            if delay is None:
-                raise
-            time.sleep(delay)

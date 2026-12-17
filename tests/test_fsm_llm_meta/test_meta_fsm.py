@@ -742,6 +742,16 @@ class TestRepairLoop:
             "'gone1'" in sent[2] and "Transition 'ask'" in sent[2]
         )  # it names the edge
 
+    def test_the_echo_of_a_round_is_cut(self, monkeypatch):
+        from fsm_llm.meta.constants import MetaDefaults
+
+        monkeypatch.setattr(MetaDefaults, "REPAIR_REPLY_CHARS", 20)
+        llm = ScriptedMetaLLM(builds=[_bad(1), _clean()])
+        _agent(llm, max_repair_rounds=2).run("a bot that asks a size")
+        second = llm.build_requests()[1]
+        sent = [m for m in second.messages if m["role"] == "assistant"]
+        assert sent == [{"role": "assistant", "content": _bad(1)[:20]}]
+
     def test_a_pass_through_gate_is_repaired_and_the_model_is_told_the_fix(self):
         # Step 9.1 (live: the 9b pizza built this shape in 8 of 8 builds and no check named it).
         llm = ScriptedMetaLLM(builds=[_pass_through(), _clean()])

@@ -1525,7 +1525,7 @@ class TestResourceConfinement:
     def test_the_swap_is_refused_where_there_is_no_o_nofollow_too(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Windows has no ``O_NOFOLLOW``: ``frontmatter.read_bytes`` checks the name
+        """Windows has no ``O_NOFOLLOW``: ``fileio.read_bytes`` checks the name
         after the open instead (simulated here by deleting the flag)."""
         catalog, folder, outside = _guarded(tmp_path)
         symlink_or_skip(folder / "swap.txt", outside / "secret.txt")

@@ -70,7 +70,6 @@ from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import (
     CallStateConfig,
     DataExtractionResponse,
-    FSMError,
     FSMInstance,
     MissingExecutorError,
     State,
@@ -88,13 +87,11 @@ from fsm_llm.runtime import (
     warn_on_failure,
 )
 
-from .base import AsyncExecutor
+from .base import RecordExecutor
 from .call_inputs import call_inputs
 from .call_records import (
     _identities,
     chosen_target,
-    commit_arrival,
-    record_belongs,
     record_response,
     refuse,
 )
@@ -252,88 +249,22 @@ def _request_body(
     }
 
 
-class CallExecutor(AsyncExecutor):
+class CallExecutor(RecordExecutor):
     """The call kind: Pass 1 resolves the target and writes a request or a refusal."""
 
-    # Why False: the record is the one typed result of the state and is committed as is, like a
-    # completion result: ``clean_context_keys`` drops None values at every depth (``target:
-    # None`` and ``reason`` of a refusal are part of the shape).
-    cleans_extracted = False
-    kind = "call"
+    kind = _field = "call"
+    _who = "CallExecutor.{}"
 
-    async def aextract(
-        self,
-        pipeline: _PipelineServices,
-        instance: FSMInstance,
-        user_message: str | None,
-        conversation_id: str,
-        state: State,
-    ) -> DataExtractionResponse:
-        config = state.call
-        if config is None:
-            raise FSMError(
-                f"CallExecutor.extract needs a state with a call config; state "
-                f"'{state.id}' has none"
-            )
-        data = instance.context.data
-        record = data.get(config.result_key)
-        binding = _binding(pipeline, instance, state)
-        if not record_belongs(record, state.id):
-            response = self._decide(
-                pipeline, data, conversation_id, state, config, binding
-            )
-        else:
-            response = DataExtractionResponse(extracted_data={}, confidence=1.0)
-        instance.last_extraction_response = response
-        return response
-
-    async def aafter_transition(
-        self,
-        pipeline: _PipelineServices,
-        instance: FSMInstance,
-        user_message: str | None,
-        conversation_id: str,
-        extraction_response: DataExtractionResponse,
-        previous_state: str | None,
-        new_state: State,
-    ) -> None:
-        """Decide ON ARRIVAL: the request or the refusal is written in the turn that enters the call
-        state, so the end-of-entry ``settle`` pushes the child in that turn and the user's next
-        message goes to it. The write is the post-transition commit shape (``commit_arrival``). A
-        value at the key that already belongs to the state is skipped, as in ``aextract``.
-        """
-        config = new_state.call
-        if config is None:
-            raise FSMError(
-                f"CallExecutor.after_transition needs a state with a call config; state "
-                f"'{new_state.id}' has none"
-            )
-        data = instance.context.data
-        if record_belongs(data.get(config.result_key), new_state.id):
-            return
-        commit_arrival(
-            pipeline,
-            instance,
-            self._decide(
-                pipeline,
-                data,
-                conversation_id,
-                new_state,
-                config,
-                _binding(pipeline, instance, new_state),
-            ).extracted_data,
-            new_state.id,
-        )
-
-    @staticmethod
     def _decide(
+        self,
         pipeline: _PipelineServices,
-        data: Mapping[str, Any],
+        instance: FSMInstance,
         conversation_id: str,
         state: State,
         config: CallStateConfig,
-        binding: RoleBinding | None = None,
     ) -> DataExtractionResponse:
+        data = instance.context.data
+        binding = _binding(pipeline, instance, state)
         resolver, tools = pipeline.scope_for(conversation_id)
         if resolver is None:
             raise MissingExecutorError(

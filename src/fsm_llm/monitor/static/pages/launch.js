@@ -1,8 +1,8 @@
 // FSM-LLM Monitor — Launch Modal
 
 import { state, DEFAULT_AGENT_TYPE } from '../services/state.js';
-import { fetchJson, postJson, loadAgentTypes, agentRow, toolsRequired, listLibrary, validateFsm } from '../services/api.js';
-import { $, esc, numVal, intVal, fillSelect, findingsHtml, showError, showStatus, showToast, launchedNotStartedText, openDialog, closeDialog } from '../utils/dom.js';
+import { fetchJson, postJson, launchAndStart, loadAgentTypes, loadPresets, agentRow, toolsRequired, listLibrary, validateFsm } from '../services/api.js';
+import { $, esc, numVal, intVal, fillSelect, findingsHtml, showError, showStatus, showToast, openDialog, closeDialog } from '../utils/dom.js';
 
 // Forward references (set by app.js)
 let _showPage, _refreshInstances, _showConversationInDrawer;
@@ -57,14 +57,8 @@ export function toggleLaunchFSMSource() {
     $('launch-fsm-json-section').style.display = source === 'json' ? 'block' : 'none';
 }
 
-async function loadLaunchPresets() {
-    if (state.presets) { renderLaunchPresets(state.presets); return; }
-    try {
-        state.presets = await fetchJson('/api/presets');
-        renderLaunchPresets(state.presets);
-    } catch (e) {
-        console.error('loadLaunchPresets:', e);
-    }
+function loadLaunchPresets() {
+    loadPresets(renderLaunchPresets).catch(e => console.error('loadLaunchPresets:', e));
 }
 
 function renderLaunchPresets(presets) {
@@ -186,27 +180,11 @@ export async function doLaunchFSM(btn) {
 
 /** POST /api/fsm/launch with `body` (a preset, pasted JSON or a library name), start one conversation, then the 500 ms window. */
 async function _launchFsmBody(body, epoch, _resetBtn) {
-    let data;
-    try {
-        data = await postJson('/api/fsm/launch', body);
-    } catch (e) {
-        showError('launch-fsm-status', `Launch failed: ${e.message}`);
-        _resetBtn();
-        return;
-    }
-    // The instance exists from here on: a failure below is never "Launch failed" (a retry would make a second one).
-    showStatus('launch-fsm-status', `Launched: ${data.label || data.instance_id}`, 'success');
-    _refreshInstances?.();
-    let startData = null;
-    try {
-        startData = await postJson(`/api/fsm/${encodeURIComponent(data.instance_id)}/start`, { initial_context: {} });
-    } catch (e) {
-        showError('launch-fsm-status', launchedNotStartedText(data, e));
-        showToast(launchedNotStartedText(data, e), 'error');  // the modal closes in 500 ms
-    }
+    const done = await launchAndStart(body, { initial_context: {} }, 'launch-fsm-status', d => `Launched: ${d.label || d.instance_id}`, _refreshInstances);
+    if (!done) return _resetBtn();
     // The button stays disabled until the window ends (no second POST inside it).
     _afterLaunch(epoch, _resetBtn, () => {
-        if (startData?.conversation_id) _showConversationInDrawer?.(data.instance_id, startData.conversation_id);
+        if (done.startData?.conversation_id) _showConversationInDrawer?.(done.data.instance_id, done.startData.conversation_id);
     });
 }
 
@@ -215,33 +193,26 @@ async function _launchFsmBody(body, epoch, _resetBtn) {
 let _libraryLoad = 0;
 let _validateSeq = 0;
 
-function _libraryRowHtml(r) {
+/** One library row. `meta` and `kindAttr` are fixed words or a number; `launch` is `[the action attribute, who refuses an invalid one]`, falsy for no Launch button. */
+function _rowHtml(r, meta, launch, kindAttr = '') {
     const name = esc(r.name);
-    const states = Number.isFinite(Number(r.states)) ? Number(r.states) : 0;
     const badge = r.valid ? '<span class="badge badge-completed">valid</span>' : '<span class="badge badge-failed">invalid</span>';
-    const launchOff = r.valid ? '' : ' disabled title="The loader refuses this FSM: Validate shows why"';
-    return `<div class="library-row" title="${esc(r.description || '')}">`
-        + `<span class="library-name">${name}</span>`
-        + `<span class="library-meta">${states} states</span>${badge}`
-        + `<button class="btn btn-sm btn-primary" data-action="launch-library-fsm" data-name="${name}"${launchOff}>Launch</button>`
-        + `<button class="btn btn-sm" data-action="validate-library-fsm" data-name="${name}">Validate</button>`
-        + '</div>';
+    const off = r.valid ? '' : ` disabled title="The ${launch?.[1]}: Validate shows why"`;
+    const button = launch ? `<button class="btn btn-sm btn-primary" ${launch[0]} data-name="${name}"${off}>Launch</button>` : '';
+    return `<div class="library-row" title="${esc(r.description || '')}"><span class="library-name">${name}</span>`
+        + `<span class="library-meta">${meta}</span>${badge}${button}`
+        + `<button class="btn btn-sm" data-action="validate-library-fsm" data-name="${name}"${kindAttr}>Validate</button></div>`;
 }
 
-/**
- * A saved executable: its kind instead of a state count. The server's `pattern` label is an agent preset (it has a
- * Launch button); every other label is a workflow, which the monitor checks and does not launch.
- */
+function _libraryRowHtml(r) {
+    const states = Number.isFinite(Number(r.states)) ? Number(r.states) : 0;
+    return _rowHtml(r, `${states} states`, ['data-action="launch-library-fsm"', 'loader refuses this FSM']);
+}
+
+/** A saved executable. The server's `pattern` label is an agent preset (it has a Launch); every other label is a workflow, only checked here. */
 function _executableRowHtml(r) {
-    const name = esc(r.name), agent = r.kind === 'pattern', kind = agent ? 'agent' : 'workflow';
-    const badge = r.valid ? '<span class="badge badge-completed">valid</span>' : '<span class="badge badge-failed">invalid</span>';
-    const launchOff = r.valid ? '' : ' disabled title="The registry refuses this document: Validate shows why"';
-    const launch = agent ? `<button class="btn btn-sm btn-primary" data-action="launch-library-executable" data-name="${name}"${launchOff}>Launch</button>` : '';
-    return `<div class="library-row" title="${esc(r.description || '')}">`
-        + `<span class="library-name">${name}</span>`
-        + `<span class="library-meta">${kind}</span>${badge}${launch}`
-        + `<button class="btn btn-sm" data-action="validate-library-fsm" data-name="${name}" data-kind="${kind}">Validate</button>`
-        + '</div>';
+    const agent = r.kind === 'pattern', kind = agent ? 'agent' : 'workflow';
+    return _rowHtml(r, kind, agent && ['data-action="launch-library-executable"', 'registry refuses this document'], ` data-kind="${kind}"`);
 }
 
 /** The task every saved agent launches with. */

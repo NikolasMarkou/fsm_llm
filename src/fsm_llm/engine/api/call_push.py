@@ -29,6 +29,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from fsm_llm.constants import DEFAULT_MAX_STACK_DEPTH
@@ -280,7 +281,6 @@ async def _try_push(
         root_id,
         frames,
         state,
-        record,
         plan,
         resolved,
         refuse,
@@ -295,7 +295,6 @@ async def _push_plan(
     root_id: str,
     frames: list[FSMStackFrame],
     state: State,
-    record: Mapping[str, Any],
     plan: PushPlan,
     resolved: ResolvedTarget | None,
     refuse: Callable[[Reason], Awaitable[None]],
@@ -341,27 +340,20 @@ async def _push_plan(
             api.fsm_manager._eval_scopes[child] = bound
     pushed = False
     try:
-        if child is None:
-            greeting = await api.apush_fsm(
-                root_id,
-                plan.definition,
-                context_to_pass=handed,
-                preserve_history=preserve_history,
-                inherit_context=False,
-                max_steps=plan.max_steps,
-                max_seconds=plan.max_seconds,
-            )
-        else:  # a program frame: the id its tools are already bound to
-            greeting = await api._apush(
-                root_id,
-                plan.definition,
-                handed,
-                preserve_history=preserve_history,
-                inherit_context=False,
-                max_steps=plan.max_steps,
-                max_seconds=plan.max_seconds,
-                child_id=child,
-            )
+        # `_apush` for a frame whose id is already chosen: a host may override the public
+        # `apush_fsm` with its public parameters, so it is never handed a private keyword
+        push: Any = (
+            api.apush_fsm if child is None else partial(api._apush, child_id=child)
+        )
+        greeting = await push(
+            root_id,
+            plan.definition,
+            context_to_pass=handed,
+            preserve_history=preserve_history,
+            inherit_context=False,
+            max_steps=plan.max_steps,
+            max_seconds=plan.max_seconds,
+        )
         pushed = True
     except LLMResponseError as error:
         # the push rolled itself back (D-020): an outage of the greeting is a final `failed`

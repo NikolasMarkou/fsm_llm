@@ -6,12 +6,11 @@ the writer, the lookalike key, the body link reader and the link-target resolver
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Iterator
 from itertools import islice
 from urllib.parse import unquote
 
-from fsm_llm.text import _JOINERS, strip_unsafe_text
+from fsm_llm.text import strip_unsafe_text
 
 _Ids = list[str]
 _RESERVED_STEMS = frozenset({"index", "log"})
@@ -21,12 +20,6 @@ _ID_MAX_SEGMENT_BYTES = 200
 def _is_reserved(stem: str) -> bool:
     """``index`` and ``log`` in any case: spec 8 and 9 files, never concepts."""
     return stem.casefold() in _RESERVED_STEMS
-
-
-def _id_key(concept_id: str) -> str:
-    """Lookalike key of an id: NFC + casefold, joiners and soft hyphen removed."""
-    plain = "".join(ch for ch in concept_id if ch not in _JOINERS)
-    return unicodedata.normalize("NFC", plain).casefold()
 
 
 def _id_problem(concept_id: object, *, allow_reserved: bool = False) -> str | None:

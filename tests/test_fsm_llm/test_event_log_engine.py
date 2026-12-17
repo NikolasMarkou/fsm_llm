@@ -372,7 +372,7 @@ class TestStrangler:
         llm = Spy(responses={"chat": "ok", "done": "bye"}, stream_chunks=["o", "k"])
         with (
             patch("fsm_llm.engine.api.events.activate", refuse),
-            patch("fsm_llm.engine.api.events.scoped_iter", refuse),
+            patch("fsm_llm.engine.api.events.asteps", refuse),
             patch("fsm_llm.engine.events.state_blob", refuse),
         ):
             api = API(_FSM, llm_interface=llm)

@@ -1,7 +1,7 @@
 // FSM-LLM Monitor — Builder Page (Meta-Agent)
 
-import { fetchJson, postJson, loadAgentTypes, toolsRequired, listLibrary, saveToLibrary } from '../services/api.js';
-import { $, esc, findingsHtml, intVal, jsonViewHtml, numVal, showError, showStatus, showToast, copyToClipboard, launchedNotStartedText, isObject, asObject, asArray, chatBubble } from '../utils/dom.js';
+import { fetchJson, postJson, launchAndStart, loadAgentTypes, toolsRequired, listLibrary, saveToLibrary } from '../services/api.js';
+import { $, esc, findingsHtml, intVal, jsonViewHtml, numVal, showError, showStatus, showToast, copyToClipboard, isObject, asObject, asArray, chatBubble, nearBottom, scrollToBottom } from '../utils/dom.js';
 import { highlightJsonIn, renderJson } from '../utils/json_highlight.js';
 import { renderMarkdown } from '../utils/markdown.js';
 import { renderGraph } from '../utils/graph.js';
@@ -114,25 +114,21 @@ function _resetInputControls() {
     if (sendBtn) sendBtn.disabled = false;
 }
 
-function _isNearBottom(el) {
-    return el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-}
-
 function _autoScroll(chat) {
-    if (_following) chat.scrollTo({ top: chat.scrollHeight, behavior: 'smooth' });
+    if (_following) scrollToBottom(chat);
     _updateJump();
 }
 
 function _updateJump() {
     const btn = $('builder-jump-btn');
     const chat = $('builder-chat');
-    if (btn && chat) btn.classList.toggle('visible', !_isNearBottom(chat));
+    if (btn && chat) btn.classList.toggle('visible', !nearBottom(chat, 60));
 }
 
 export function builderJumpToLatest() {
     const chat = $('builder-chat');
     if (chat) {
-        chat.scrollTo({ top: chat.scrollHeight, behavior: 'smooth' });
+        scrollToBottom(chat);
         _following = true;
         _updateJump();
     }
@@ -141,7 +137,7 @@ export function builderJumpToLatest() {
 export function onBuilderScroll() {
     const chat = $('builder-chat');
     if (chat) {
-        _following = _isNearBottom(chat);
+        _following = nearBottom(chat, 60);
         _updateJump();
     }
 }
@@ -603,7 +599,7 @@ function _renderBuilderGraph(fsmDef) {
 /** One chat bubble. `plain` shows the text as it is (escaped, monospace, every line and its first character kept): the answer of a command, such as a diff whose removed lines start with `- `, is not Markdown. */
 function _appendBubble(role, text, plain = false) {
     const chat = $('builder-chat');
-    _following = _isNearBottom(chat);
+    _following = nearBottom(chat, 60);
 
     let body;
     if (role === 'user' || role === 'error') body = esc(text);
@@ -765,27 +761,12 @@ async function _launchBuilderFSM() {
     _launching = true;
     if (launchBtn) launchBtn.disabled = true;
 
-    let data;
-    try {
-        data = await postJson('/api/fsm/launch', { fsm_json: parsed, model, temperature: temp, label: String(parsed.name || 'Built FSM').slice(0, 200) });
-    } catch (e) {
-        showError('builder-status', `Launch failed: ${e.message}`);
-        release();
-        return;
-    }
-    // The instance exists from here on: a failing start is never "Launch failed" (a retry would make a second FSM).
-    showStatus('builder-status', 'Launched! Switching to Control Center...', 'success');
-    _refreshInstances?.();
-    let startData = null;
-    try {
-        startData = await postJson(`/api/fsm/${encodeURIComponent(data.instance_id)}/start`, {});
-    } catch (e) {
-        showError('builder-status', launchedNotStartedText(data, e));
-        showToast(launchedNotStartedText(data, e), 'error');  // the view moves to Control in 500 ms
-    }
+    const body = { fsm_json: parsed, model, temperature: temp, label: String(parsed.name || 'Built FSM').slice(0, 200) };
+    const done = await launchAndStart(body, {}, 'builder-status', () => 'Launched! Switching to Control Center...', _refreshInstances);
+    if (!done) return release();
     _afterLaunch(release, () => {
         // Open the new conversation, as the Launch modal does.
-        if (startData?.conversation_id) showConversationInDrawer(data.instance_id, startData.conversation_id);
+        if (done.startData?.conversation_id) showConversationInDrawer(done.data.instance_id, done.startData.conversation_id);
     });
 }
 

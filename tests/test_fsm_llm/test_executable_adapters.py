@@ -14,6 +14,7 @@ import asyncio
 import inspect
 import textwrap
 import threading
+from enum import Enum
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -1290,3 +1291,80 @@ class TestKindsNamespace:
         registry = ExecutableRegistry(kinds=empty)
         with pytest.raises(ExecutableKindError):
             registry.add_document(_doc())
+
+
+class _Order(str, Enum):
+    ASC = "asc"
+
+
+class TestDeclaredOutputsArePublic:
+    """``RunResult.outputs`` is printed by ``fsm-llm-run``: a declared output is left out of it
+    for a secret name, or for a ``<qualifier>_key`` name over a value with a published
+    credential prefix or PEM armour; the look of a value alone drops nothing."""
+
+    @pytest.mark.parametrize(
+        ("key", "value", "shown"),
+        [
+            ("api_key", "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789", False),
+            ("db_password", "hunter2", False),
+            ("service_key", "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789", False),
+            ("openai_key", "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789", False),
+            # Split literals: a secret scanner must not read these as live keys.
+            ("stripe_key", "sk_" + "live_51HxAbCdEfGhIjKlMnOpQrStUv", False),
+            ("github_key", "ghp" + "_AbCdEfGhIjKlMnOpQrStUvWxYz012345", False),
+            ("aws_key", "AKIA" + "IOSFODNN7EXAMPLE", False),
+            ("mailer_key", "-----BEGIN PRIVATE" + " KEY-----\nMIIEvQ", False),
+            ("billed_tokens", 137, True),
+            ("object_key", "3f2b8c1e-9a4d-4e2f-8b1c-7d6e5f4a3b2c", True),
+            ("primary_key", "3f2b8c1e-9a4d-4e2f-8b1c-7d6e5f4a3b2c", True),
+            (
+                "cache_key",
+                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                True,
+            ),
+            (
+                "s3_key",
+                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                True,
+            ),
+            (
+                "partition_key",
+                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                True,
+            ),
+            ("idempotency_key", "Xk9mP2qL7vR4tY8wZ3nB6cD1", True),
+            ("sort_key", "dGhpc0lzQUxvbmdCYXNlNjRWYWx1ZTEyMzQ1Njc4OTA=", True),
+            ("region_key", "Asia/Tokyo", True),
+            ("partition_key", "asia-east1", True),
+            ("locale_key", "sk-SK", True),
+            ("order_key", _Order.ASC, True),
+        ],
+    )
+    def test_which_declared_outputs_are_returned(
+        self, key: str, value: object, shown: bool
+    ) -> None:
+        fsm = kc._fsm(
+            "Demo",
+            "a",
+            kc._state(
+                "a",
+                field_extractions=[
+                    {
+                        "field_name": n,
+                        "field_type": "str"
+                        if n == "result" or isinstance(value, str)
+                        else type(value).__name__,
+                        "extraction_instructions": "x",
+                    }
+                    for n in ("result", key)
+                ],
+                response_instructions="A.",
+                transitions=[kc._go("b")],
+            ),
+            kc._state("b", response_instructions="B."),
+        )
+        executable = _executable(fsm=fsm, outputs=("result", key))
+        llm = _llm(extraction_data={"result": "42", key: value})
+        result = executable.run({"topic": "t"}, context=_context(llm))
+        assert result.status is Status.OK
+        assert result.outputs == {"result": "42", **({key: value} if shown else {})}

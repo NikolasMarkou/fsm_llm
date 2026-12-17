@@ -159,6 +159,25 @@ _CREDENTIAL_VALUE_PREFIXES = (
     "gsk_",
 )
 
+# The same prefixes in the case their vendors publish, for the judge of run outputs
+# (`shapes._is_output_credential`): only the listed ones are not lowercase. A short prefix
+# is also the start of ordinary text (`sk-SK`), so it needs a credential-sized value.
+_PUBLISHED_PREFIX_CASE = {
+    "akia": "AKIA",
+    "asia": "ASIA",
+    "aiza": "AIza",
+    "sg.": "SG.",
+    "nrak-": "NRAK-",
+    "eyj": "eyJ",
+    "eaaa": "EAAA",
+}
+_PUBLISHED_CREDENTIAL_PREFIXES = tuple(
+    _PUBLISHED_PREFIX_CASE.get(prefix, prefix) for prefix in _CREDENTIAL_VALUE_PREFIXES
+)
+_SHORT_PREFIX_MAX_CHARS = 4
+_SHORT_PREFIX_MIN_VALUE_CHARS = 20
+_SHORT_PREFIX_FORBIDDEN_RE = re.compile(r"[\s/]")
+
 # PEM / PKCS armour. Multi-line and space-bearing, so it must be tested BEFORE
 # the whitespace rejection in `shapes.py`.
 _PEM_PREFIX = "-----begin"

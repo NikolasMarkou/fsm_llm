@@ -26,10 +26,12 @@ on text content. Not imported by ``fsm_llm/__init__.py``.
 
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
-from collections.abc import Callable, Container
+from collections.abc import Callable, Container, Iterable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from .constants import OKF_SUMMARY_FIELD_CHARS, SAFE_TEXT_CHARS, SKILL_DEFANG
@@ -53,6 +55,29 @@ _LINE_BREAKS = "\n\r\t\u2028\u2029\x0b\x0c\x85"
 # hyphenation hints). Kept only between two visible characters.
 _JOINERS = "\u200c\u200d\u00ad"
 _VISIBLE_CATEGORIES = "LMNPS"
+
+
+def _id_key(name: str) -> str:
+    """Lookalike key of a name: NFC + casefold, joiners and soft hyphen removed."""
+    plain = "".join(ch for ch in name if ch not in _JOINERS)
+    return unicodedata.normalize("NFC", plain).casefold()
+
+
+def _lookalike_taken(base: Path, parts: Iterable[str]) -> bool:
+    """True when the first of *parts* that does not exist under *base* has a lookalike
+    entry in its folder (the create rule of the OKF and Skills editors). ``OSError``
+    when a folder that exists cannot be listed."""
+    here = base
+    for part in parts:
+        try:
+            names = os.listdir(here)
+        except FileNotFoundError:
+            return False
+        if part not in names:
+            key = _id_key(part)
+            return any(_id_key(name) == key for name in names)
+        here = here / part
+    return False
 
 
 def strip_unsafe_text(text: str, *, multiline: bool = False) -> str:

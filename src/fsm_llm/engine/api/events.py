@@ -20,10 +20,9 @@ Interface contract (callers: the other ``engine/api`` modules; *api* is an ``API
       executable that runs a turn of its own API on a worker thread that copied the Context) runs
       detached (``runtime.scope.detach``), so its calls are never written into the outer log
       (plan e2f26d0e D-034; ``start_event_scope`` and ``child_event_scope`` follow the same rule).
-    - ``event_stream(api, conversation_id, stream)``: *stream* itself with the log off, else
-      ``runtime.scoped_iter`` over it, or ``aio.asteps`` for an async generator (the scope is
-      bound only while the stream runs a step, so a stream consumed on another thread or task
-      never resets a token it did not set).
+    - ``event_stream(api, conversation_id, stream)``: the async generator *stream* itself with
+      the log off, else ``aio.asteps`` over it (the scope is bound only while the stream runs a
+      step, so a stream consumed on another thread or task never resets a token it did not set).
     - ``arecord_started(api, conversation_id)``: appends the ``context/record`` (``source:
       "start"``) with the state after the greeting; when the log cannot be written the
       conversation is ended and the error raised, so the caller never holds an id whose every turn
@@ -134,7 +133,7 @@ import uuid
 from collections.abc import AsyncGenerator, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from functools import partial
-from typing import Any, TypeVar, cast
+from typing import Any
 
 from fsm_llm.aio import SYNC, asteps
 from fsm_llm.core.codes import MessageSource
@@ -154,7 +153,6 @@ from fsm_llm.runtime import (
     TurnScope,
     activate,
     filter_context,
-    scoped_iter,
     warn_on_failure,
 )
 from fsm_llm.runtime.checkpoint import run_marks
@@ -212,17 +210,14 @@ def event_scope(api: _ApiSurface, conversation_id: str) -> AbstractContextManage
     return _log_off() if getattr(api, "_event_log", None) is None else _NO_SCOPE
 
 
-_Stream = TypeVar("_Stream", AsyncGenerator[str, None], Iterator[str])
-
-
-def event_stream(api: _ApiSurface, conversation_id: str, stream: _Stream) -> _Stream:
-    """Return *stream*, scoped while it runs when the log is on (a sync or an async stream)."""
+def event_stream(
+    api: _ApiSurface, conversation_id: str, stream: AsyncGenerator[str, None]
+) -> AsyncGenerator[str, None]:
+    """Return *stream*, scoped while it runs when the log is on."""
     scope = _scope_of(api, conversation_id)
     if scope is None:
         return stream
-    if isinstance(stream, AsyncGenerator):
-        return cast(_Stream, asteps(lambda: activate(scope), stream))
-    return cast(_Stream, scoped_iter(scope, stream))
+    return asteps(lambda: activate(scope), stream)
 
 
 def child_event_scope(

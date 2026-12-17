@@ -72,6 +72,7 @@ KERNEL = {
     "cli_support",
     "constants",
     "env",
+    "fileio",
     "frontmatter",
     "logging",
     "memory",

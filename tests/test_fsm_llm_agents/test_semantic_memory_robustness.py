@@ -191,14 +191,14 @@ class TestCrossInstanceAtomicSave:
         store = SemanticMemoryStore(persist_path=target, embed_fn=_fake_embed)
         store.add("a fact")
 
-        class _Unserializable:
-            def __repr__(self) -> str:
-                return "<unserializable>"
+        # an unserializable VALUE no longer fails a save (the shared `default=` hook)
+        def failing_dump(*args: object, **kwargs: object) -> None:
+            raise TypeError("dump failed")
 
-        store._entries[0].metadata = {"bad": _Unserializable()}
-
-        with pytest.raises(TypeError):
-            store.save()
+        with pytest.MonkeyPatch.context() as patched:
+            patched.setattr("json.dump", failing_dump)
+            with pytest.raises(TypeError, match="dump failed"):
+                store.save()
 
         residue = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
         assert residue == [], f"temp files left behind after a failed save: {residue}"
@@ -378,6 +378,29 @@ class TestSaveDurability:
         store.add("a fact")
         assert target.exists()
         assert len(SemanticMemoryStore.load(str(target), embed_fn=_fake_embed)) == 1
+
+    def test_a_datetime_in_metadata_does_not_stop_persistence(self, tmp_path):
+        from datetime import datetime
+
+        target = str(tmp_path / "mem.json")
+        store = SemanticMemoryStore(persist_path=target, embed_fn=_fake_embed)
+        store.add("a fact", metadata={"at": datetime(2026, 1, 2, 3, 4, 5)})
+        store.add("a later fact")
+        reloaded = SemanticMemoryStore.load(target, embed_fn=_fake_embed).to_dict()
+        assert [e["text"] for e in reloaded["entries"]] == ["a fact", "a later fact"]
+        assert reloaded["entries"][0]["metadata"] == {"at": "2026-01-02 03:04:05"}
+        store.save()
+
+    def test_an_object_in_metadata_is_saved_as_its_type_name(self, tmp_path):
+        class Secretive:
+            def __str__(self) -> str:
+                return "hunter2"
+
+        target = tmp_path / "mem.json"
+        store = SemanticMemoryStore(persist_path=str(target), embed_fn=_fake_embed)
+        store.add("a fact", metadata={"by": Secretive()})
+        stored = target.read_text(encoding="utf-8")
+        assert "<redacted:Secretive>" in stored and "hunter2" not in stored
 
     def test_temp_file_fsynced_before_replace(self, tmp_path, monkeypatch):
         import os

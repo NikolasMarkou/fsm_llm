@@ -38,7 +38,7 @@ from contextlib import asynccontextmanager, contextmanager
 from functools import partial
 from typing import Any
 
-from fsm_llm.aio import SYNC
+from fsm_llm.aio import SYNC, run_sync
 from fsm_llm.llm.interface import interface_model
 from fsm_llm.llm.observer import install_observer, is_observed, reset_observer
 from fsm_llm.llm.purpose import resolve_purpose
@@ -50,7 +50,6 @@ from fsm_llm.runtime.scope import (
     TurnScope,
     alog_request,
     error_fields,
-    log_request,
     request_body,
     response_fields,
     role_field,
@@ -112,6 +111,7 @@ class LlmCall:
         if self._scope is None or not self._logs_reply or self._done:
             return
         self._done = True
+        self._scope.settled(self._request_seq)
         write_quietly(
             self._scope,
             EventType.LLM_RESPONSE,
@@ -126,6 +126,7 @@ class LlmCall:
         """The async twin of ``response``: the reply blob and line are ONE lane job."""
         if self._scope is None or not self._logs_reply or self._done:
             return
+        self._scope.settled(self._request_seq)
         self._replying = (
             True  # stays set when the await is cancelled: the job still runs
         )
@@ -137,9 +138,9 @@ class LlmCall:
 
         An engine-logged call switches the inner request observer off only WHILE each chunk
         is being produced (never across a ``yield``), so a stream consumed on another thread
-        or context never resets a token it did not set, and a wrapper around a
-        ``LiteLLMInterface`` is still not logged twice. With no scope the stream is returned
-        as it is.
+        or context never resets a token it did not set. With no scope *chunks* is returned as
+        it is. Not ``iterate_sync`` over ``astream``: that would run the caller's iterator with
+        ``aio.SYNC`` set.
         """
         if self._scope is None:
             return chunks
@@ -258,6 +259,7 @@ class LlmCall:
         if self._scope is None or self._done:
             return
         self._done = True
+        self._scope.settled(self._request_seq)
         write_quietly(
             self._scope,
             EventType.PROVIDER_ERROR,
@@ -277,7 +279,27 @@ _NO_CALL = LlmCall(None, None, "", "", logs_reply=False)
 def llm_call(
     interface: Any, call_type: str, request: Any, *, stream: bool = False
 ) -> Iterator[LlmCall]:
-    """Wrap one engine model call so the log holds its request and outcome (see the module docstring)."""
+    """Wrap one engine model call so the log holds its request and outcome (see the module
+    docstring): ``allm_call`` entered and left with no event loop."""
+    recording = allm_call(interface, call_type, request, stream=stream)
+    call = run_sync(recording.__aenter__())
+    try:
+        yield call
+    except BaseException as exc:
+        if not run_sync(recording.__aexit__(type(exc), exc, exc.__traceback__)):
+            raise
+    else:
+        run_sync(recording.__aexit__(None, None, None))
+
+
+@asynccontextmanager
+async def allm_call(
+    interface: Any, call_type: str, request: Any, *, stream: bool = False
+) -> AsyncIterator[LlmCall]:
+    """The one body of ``llm_call``: ``async with allm_call(...) as call``, then
+    ``await call.aresponse(reply)``. The request of an engine-logged call is ONE lane job (the
+    body is built on the loop first; inline in sync mode); an observed interface logs through
+    the request observer of the scope."""
     scope = SCOPE.get()
     if scope is None:
         yield _NO_CALL
@@ -305,39 +327,6 @@ def llm_call(
                 observed._failed(exc)
             raise
         return
-    seq = log_request(
-        scope,
-        lambda: {
-            "source": SOURCE_ENGINE,
-            "request_type": type(request).__name__,
-            "request": request_body(request),
-        },
-        source=SOURCE_ENGINE,
-        call_type=call_type,
-        purpose=purpose,
-        model=interface_model(interface),
-        stream=bool(stream),
-        **role_field(),
-    )
-    with _recorded(scope, seq, call_type, purpose, tools_sent, stream) as call:
-        yield call
-
-
-@asynccontextmanager
-async def allm_call(
-    interface: Any, call_type: str, request: Any, *, stream: bool = False
-) -> AsyncIterator[LlmCall]:
-    """The async form of ``llm_call``: ``async with allm_call(...) as call``, then
-    ``await call.aresponse(reply)``. The request of an engine-logged call is ONE lane job (the
-    body is built on the loop first); an observed interface logs through the observer's async
-    twins, so that case is ``llm_call``'s."""
-    scope = SCOPE.get()
-    if scope is None or is_observed(interface):
-        with llm_call(interface, call_type, request, stream=stream) as call:
-            yield call
-        return
-    purpose = resolve_purpose(call_type).value
-    tools_sent = getattr(request, "tools", None) is not None
     seq = await alog_request(
         scope,
         lambda: {

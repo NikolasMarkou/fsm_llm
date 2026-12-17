@@ -21,12 +21,11 @@ from fsm_llm.logging import logger
 from fsm_llm.meta.constants import (
     META_BUILD_OUTPUT_KEYS,
     MetaBuildOutcome,
-    MetaDefaults,
     MetaLogMessages,
 )
 from fsm_llm.meta.definitions import ArtifactType, MetaBuilderResult
 from fsm_llm.meta.exceptions import BuilderError, MetaValidationError
-from fsm_llm.meta.prompts import repair_message
+from fsm_llm.meta.prompts import repair_turn
 
 from .names import _K
 from .surface import _MetaBuilderSurface
@@ -100,7 +99,7 @@ class RunMixin(_MetaBuilderSurface):
     def _build_loop(self, api: API, conversation_id: str) -> None:
         """The build call of the ``build`` state, then repair rounds while the checks fault the artifact.
 
-        A round writes the model's last reply and ``repair_message`` of the findings into the
+        A round writes ``repair_turn`` of the model's last reply and the findings into the
         repair history, sets the build trigger and takes ``build_failed -> build`` (one step), and the
         next ``_advance_build`` makes the call. Another round follows only when the rounds
         and the seconds allow it, which the loop decides BEFORE each call (and tells the
@@ -152,15 +151,7 @@ class RunMixin(_MetaBuilderSurface):
             echoed = text if isinstance(text, str) else ""
             history = [
                 *history,
-                {
-                    "role": "assistant",
-                    "content": echoed[: MetaDefaults.REPAIR_REPLY_CHARS]
-                    or "(no reply)",
-                },
-                {
-                    "role": "user",
-                    "content": repair_message(self._repair_text(data, self._roles)),
-                },
+                *repair_turn(echoed, self._repair_text(data, self._roles)),
             ]
             # Not a user turn: the trigger the failure edge reads.
             api.update_context(

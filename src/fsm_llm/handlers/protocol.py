@@ -11,6 +11,8 @@ from collections.abc import Callable
 from enum import Enum
 from typing import Any, Protocol
 
+from fsm_llm.core.codes import _parse
+
 
 class HandlerTiming(str, Enum):
     """
@@ -49,13 +51,7 @@ class HandlerErrorMode(str, Enum):
         Raises ``ValueError`` naming ``handler_error_mode`` and the valid values
         for anything else (another string, ``None``, a number).
         """
-        try:
-            return cls(value)
-        except ValueError:
-            valid_values = [member.value for member in cls]
-            raise ValueError(
-                f"Invalid handler_error_mode: {value!r}. Must be one of {valid_values}"
-            ) from None
+        return _parse(cls, value, "handler_error_mode")
 
 
 # Type aliases for better code readability and type safety

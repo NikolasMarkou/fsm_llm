@@ -423,7 +423,7 @@ async def _release_slot(session_id: str, agent: Any) -> None:
 
 
 async def _await_slot(
-    session_id: str, agent: Any, step: Callable[..., Any], *args: Any
+    session_id: str, agent: Any, label: str, step: Callable[..., Any], *args: Any
 ) -> Any:
     """Run ``step(*args)`` in a worker thread for a session whose slot was claimed; its result.
 
@@ -454,13 +454,28 @@ async def _await_slot(
         ) from None
     except Exception as e:
         await _release_slot(session_id, agent)
-        logger.error(f"Builder send failed: {e}")
+        logger.error(f"Builder {label} failed: {e}")
         raise HTTPException(status_code=500, detail="Internal server error") from e
     except BaseException:
         # Cancelled: the worker thread keeps running, so the session is
         # released when it ends (as for a timeout), never left busy for good.
         work.add_done_callback(_release_when_done)
         raise
+
+
+async def _reply_and_release(
+    session_id: str, agent: Any, reply: Any, label: str
+) -> dict[str, Any]:
+    """The body of a finished send or command; the slot is released after the agent was read."""
+    try:
+        if isinstance(agent, DesignSession):
+            return design_body(agent, reply, _get_builder_internal_state(agent))
+        return {"response": reply, **_agent_fields(agent)}
+    except Exception as e:
+        logger.error(f"Builder {label} failed: {e}")
+        raise HTTPException(status_code=500, detail="Internal server error") from e
+    finally:
+        await _release_slot(session_id, agent)
 
 
 @app.post("/api/builder/send", dependencies=_GATED)
@@ -479,18 +494,8 @@ async def api_builder_send(req: BuilderSendRequest) -> dict[str, Any]:
     # The worker thread cannot be stopped on timeout; the session stays busy
     # until it really finishes, so a second send can never run concurrently
     # on the non-re-entrant agent.
-    response = await _await_slot(req.session_id, agent, agent.send, req.message)
-
-    try:
-        if isinstance(agent, DesignSession):
-            return design_body(agent, response, _get_builder_internal_state(agent))
-
-        return {"response": response, **_agent_fields(agent)}
-    except Exception as e:
-        logger.error(f"Builder send failed: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error") from e
-    finally:
-        await _release_slot(req.session_id, agent)
+    response = await _await_slot(req.session_id, agent, "send", agent.send, req.message)
+    return await _reply_and_release(req.session_id, agent, response, "send")
 
 
 @app.post("/api/builder/command", dependencies=_GATED)
@@ -510,14 +515,8 @@ async def api_builder_command(req: BuilderCommandRequest) -> dict[str, Any]:
     """
     call = parse_command(req.command, req.args)  # a bad request takes no slot
     agent = await _claim_session(req.session_id, design_only=True)
-    reply = await _await_slot(req.session_id, agent, call, agent)
-    try:
-        return design_body(agent, reply, _get_builder_internal_state(agent))
-    except Exception as e:
-        logger.error(f"Builder command failed: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error") from e
-    finally:
-        await _release_slot(req.session_id, agent)
+    reply = await _await_slot(req.session_id, agent, "command", call, agent)
+    return await _reply_and_release(req.session_id, agent, reply, "command")
 
 
 @app.get("/api/builder/progress/{session_id}", dependencies=_GATED)

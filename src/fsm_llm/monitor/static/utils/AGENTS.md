@@ -61,6 +61,7 @@ Callers build HTML as template strings and assign `innerHTML`; these helpers mak
 - `chatBubble(role, body, cls = role): string` - `div.chat-bubble.<cls>` with the `chat-role-tag` of `role` over `body` (markup the caller escaped); the one bubble of the Builder chat, the conversation drawer and its send.
 - `showDrawerDetailView(): void` - shows the Control drawer's detail view and hides the conversation sub-view.
 - `hashInstances(items): number` - 32-bit rolling hash seeded with `items.length` over `instance_id:status:conversation_count` of each item. Change detection only.
+- `nearBottom(el, px): boolean` - is `el` scrolled to less than `px` pixels from its bottom (each page keeps its own threshold); `scrollToBottom(el)` - smooth scroll of `el` to its end, no-op for a null `el`.
 - `numVal(id, fallback)`, `intVal(id, fallback)` - `parseFloat` / `parseInt(..., 10)` of an input's value; non-finite or missing element -> fallback.
 - `copyToClipboard(text): Promise<true>` - `navigator.clipboard.writeText`, on error falls back to hidden textarea + `document.execCommand('copy')`.
 
