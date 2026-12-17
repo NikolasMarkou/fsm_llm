@@ -48,7 +48,7 @@ __all__ = ["ambient_below", "ambient_for_call", "restore_ambient"]
 
 def ambient_below(api: _ApiSurface, parent_id: str) -> AmbientRole | None:
     """The ambient role a frame pushed on top of *parent_id* inherits (see the module docstring)."""
-    outer = api.fsm_manager._ambient.get(parent_id)
+    outer = api.fsm_manager._bindings.ambient.get(parent_id)
     return None if outer is None else replace(outer, max_seconds=None)
 
 
@@ -57,7 +57,7 @@ def ambient_for_call(
 ) -> AmbientRole | None:
     """The ambient role of the frame the call *state* of frame *parent_id* pushes (see the module
     docstring)."""
-    outer = api.fsm_manager._ambient.get(parent_id)
+    outer = api.fsm_manager._bindings.ambient.get(parent_id)
     if state.role is None:
         # a call that wears no role inside a role frame hands that frame's role on (never wider)
         return ambient_below(api, parent_id)
@@ -91,4 +91,4 @@ def restore_ambient(api: _ApiSurface, root_id: str, child_id: str) -> None:
                 api, parent.conversation_id, parent.fsm_definition, state
             )
     if ambient is not None:
-        api.fsm_manager._ambient[child_id] = ambient
+        api.fsm_manager._bindings.bind(child_id, ambient=ambient)

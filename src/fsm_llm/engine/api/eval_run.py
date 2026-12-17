@@ -92,7 +92,7 @@ GRAPH_DIGEST = "graph_digest"
 
 def lost_frame(api: _ApiSurface, conversation_id: str) -> bool:
     """Whether the frame *conversation_id* is bound by a scope a restore could not prove."""
-    bound = api.fsm_manager._eval_scopes.get(conversation_id)
+    bound = api.fsm_manager._bindings.eval_scopes.get(conversation_id)
     return bound is not None and bound.lost
 
 
@@ -102,22 +102,22 @@ def lost_frame(api: _ApiSurface, conversation_id: str) -> bool:
 # unbound: it would resolve every tool the host offers, and a restart would change what it may do.
 def bind_pushed(api: _ApiSurface, parent_id: str) -> str | None:
     """The bound id of a frame pushed on top of *parent_id* (see the module docstring)."""
-    outer = api.fsm_manager._eval_scopes.get(parent_id)
+    outer = api.fsm_manager._bindings.eval_scopes.get(parent_id)
     ambient = ambient_below(api, parent_id)
     if outer is None and ambient is None:
         return None
     child_id = str(uuid.uuid4())
-    if outer is not None:
-        api.fsm_manager._eval_scopes[child_id] = outer.inherited()
-    if ambient is not None:
-        api.fsm_manager._ambient[child_id] = ambient
+    api.fsm_manager._bindings.bind(
+        child_id,
+        ambient=ambient,
+        scope=None if outer is None else outer.inherited(),
+    )
     return child_id
 
 
 def unbind_pushed(api: _ApiSurface, child_id: str) -> None:
     """Drop what ``bind_pushed`` bound to *child_id* (a push that failed)."""
-    api.fsm_manager._eval_scopes.pop(child_id, None)
-    api.fsm_manager._ambient.pop(child_id, None)
+    api.fsm_manager._bindings.drop(child_id)
 
 
 def _read(config: CallStateConfig, data: Mapping[str, Any]) -> GraphValue | str:
@@ -233,7 +233,7 @@ async def push_eval(
             )
         return site.refuse(reason, extra=extra)
 
-    outer = api.fsm_manager._eval_scopes.get(top.conversation_id)
+    outer = api.fsm_manager._bindings.eval_scopes.get(top.conversation_id)
     if outer is not None and outer.lost:
         return end(Reason.RUN_LOST)
     depth = (0 if outer is None else outer.depth) + 1
@@ -314,7 +314,7 @@ def popped_eval(
 ) -> dict[str, Any]:
     """What the pop of an evaluated frame merges into its parent (see the module docstring)."""
     digest = record.get(GRAPH_DIGEST) if isinstance(record, dict) else None
-    bound = api.fsm_manager._eval_scopes.get(top.conversation_id)
+    bound = api.fsm_manager._bindings.eval_scopes.get(top.conversation_id)
     value = _read(config, parent_data)
     proven = (
         bound is not None
@@ -361,18 +361,18 @@ def restore_scope(api: _ApiSurface, root_id: str, child_id: str) -> None:
         return
     index = ids.index(child_id)
     child, parent = stack[index], stack[index - 1]
-    scopes = api.fsm_manager._eval_scopes
-    outer = scopes.get(parent.conversation_id)
+    bindings = api.fsm_manager._bindings
+    outer = bindings.eval_scopes.get(parent.conversation_id)
     peek = api.fsm_manager.peek_turn(parent.conversation_id)
     state = None if peek is None else parent.fsm_definition.states.get(peek[0])
     config = state.call if state is not None and kind_of(state).name == "call" else None
     if state is None or config is None or config.eval is None:
         if outer is not None:
-            scopes[child_id] = outer.inherited()
+            bindings.bind(child_id, scope=outer.inherited())
         return
     depth = (0 if outer is None else outer.depth) + 1
     lost = EvalScope(frozenset(), depth, lost=True)
-    scopes[child_id] = lost  # bound before anything below can fail
+    bindings.bind(child_id, scope=lost)  # bound before anything below can fail
     data = api.fsm_manager.copy_raw_context_data(parent.conversation_id) or {}
     record = data.get(config.result_key)
     if not is_running_in_mode(record, state.id, TARGET_MODE_FRAME):
@@ -398,4 +398,4 @@ def restore_scope(api: _ApiSurface, root_id: str, child_id: str) -> None:
         return
     if fsm_id_of(_spoken_as(verdict.definition, parent.fsm_definition)) != child.fsm_id:
         return
-    scopes[child_id] = EvalScope(allow, depth, value.digest)
+    bindings.bind(child_id, scope=EvalScope(allow, depth, value.digest))

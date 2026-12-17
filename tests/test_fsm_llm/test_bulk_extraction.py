@@ -1091,6 +1091,7 @@ class TestFailedBulkIsSurfacedToPassTwo:
         failure still compares equal to the empty dict."""
         from unittest.mock import MagicMock
 
+        from fsm_llm.engine.kinds.bindings import FrameBindings
         from fsm_llm.engine.turn.message_pipeline import MessagePipeline
 
         pipe = MessagePipeline.__new__(MessagePipeline)
@@ -1098,7 +1099,9 @@ class TestFailedBulkIsSurfacedToPassTwo:
         pipe.data_extraction_prompt_builder._sanitize_text_for_prompt.return_value = "x"
         pipe.llm_interface = MagicMock()
         pipe.llm_interface.extract_bulk_data.side_effect = RuntimeError("down")
-        pipe.ambient = {}  # the table of the ambient roles of frames (an `__init__` attribute)
+        pipe.bindings = (
+            FrameBindings()
+        )  # what the frames carry (an `__init__` attribute)
         # a state with no role (a bare MagicMock attribute would read as a role name)
         state = MagicMock(extraction_instructions="anything", role=None)
         out = run_sync(

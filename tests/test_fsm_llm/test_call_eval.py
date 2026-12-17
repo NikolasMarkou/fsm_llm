@@ -292,21 +292,21 @@ class TestAGraphValueRuns:
         cid, _ = api.start_conversation({"topic": "why", "procedure": tool_graph()})
         api.advance(cid)
         frame = api.conversation_stacks[cid][1].conversation_id
-        bound = api.fsm_manager._eval_scopes[frame]
+        bound = api.fsm_manager._bindings.eval_scopes[frame]
         assert bound.allow == {"ping"} and bound.depth == 1 and not bound.lost
         for _ in range(10):
             if api.has_conversation_ended(cid):
                 break
             api.advance(cid)
-        assert api.fsm_manager._eval_scopes == {}
+        assert api.fsm_manager._bindings.eval_scopes == {}
 
     def test_ending_the_conversation_drops_the_bound(self) -> None:
         api = api_for(parent(["ping"]))
         cid, _ = api.start_conversation({"topic": "why", "procedure": _holding_graph()})
         api.advance(cid)
-        assert len(api.fsm_manager._eval_scopes) == 1
+        assert len(api.fsm_manager._bindings.eval_scopes) == 1
         api.end_conversation(cid)
-        assert api.fsm_manager._eval_scopes == {}
+        assert api.fsm_manager._bindings.eval_scopes == {}
 
     def test_the_call_budget_binds_the_frame_and_a_call_without_one_gets_the_default(
         self,
@@ -359,7 +359,7 @@ class TestNesting:
             if api.has_conversation_ended(cid):
                 break
             api.advance(cid)
-            depths |= {s.depth for s in api.fsm_manager._eval_scopes.values()}
+            depths |= {s.depth for s in api.fsm_manager._bindings.eval_scopes.values()}
         assert depths == set(range(1, MAX_EVAL_DEPTH + 1))
         assert api.get_data(cid)["answer"] == "pong:why"
 
@@ -544,7 +544,7 @@ class TestRestart:
             api = api_for(parent(["ping"]), event_log=log)
             api.resume(cid)
             frame = api.conversation_stacks[cid][1].conversation_id
-            bound = api.fsm_manager._eval_scopes[frame]
+            bound = api.fsm_manager._bindings.eval_scopes[frame]
             assert bound.allow == {"ping"} and bound.depth == 1 and not bound.lost
             _finish(api, cid)
             assert outcome(api, cid) == ("ok", None)
@@ -576,7 +576,7 @@ class TestRestart:
             api = api_for(parent(["ping"], graph_key="_procedure"), event_log=log)
             api.resume(cid)
             frame = api.conversation_stacks[cid][1].conversation_id
-            bound = api.fsm_manager._eval_scopes[frame]
+            bound = api.fsm_manager._bindings.eval_scopes[frame]
             assert bound.lost and bound.allow == frozenset()
             api.advance(cid)
             assert api.get_stack_depth(cid) == 1
@@ -615,7 +615,7 @@ class TestRestart:
             api = api_for(parent(["ping"]), event_log=log)
             api.resume(cid)
             frame = api.conversation_stacks[cid][1].conversation_id
-            assert api.fsm_manager._eval_scopes[frame].lost
+            assert api.fsm_manager._bindings.eval_scopes[frame].lost
             api.end_conversation(cid)
 
     def test_a_resume_under_a_narrower_allow_list_loses_the_frame(
@@ -628,7 +628,7 @@ class TestRestart:
             api = api_for(parent([]), event_log=log)
             api.resume(cid)
             frame = api.conversation_stacks[cid][1].conversation_id
-            assert api.fsm_manager._eval_scopes[frame].lost
+            assert api.fsm_manager._bindings.eval_scopes[frame].lost
             api.advance(cid)
             assert outcome(api, cid) == ("failed", "run_lost")
         assert CALLS == []
@@ -654,7 +654,8 @@ class TestRestart:
             api.resume(cid)
             stack = api.conversation_stacks[cid]
             bounds = [
-                api.fsm_manager._eval_scopes[f.conversation_id] for f in stack[1:]
+                api.fsm_manager._bindings.eval_scopes[f.conversation_id]
+                for f in stack[1:]
             ]
             assert [b.lost for b in bounds] == [True, True]
             api.update_context(cid, {"go": 1})
@@ -687,7 +688,7 @@ class TestRestart:
             api = api_for(definition, {"kid": kid}, event_log=log)
             api.resume(cid)
             top = api.conversation_stacks[cid][2].conversation_id
-            bound = api.fsm_manager._eval_scopes[top]
+            bound = api.fsm_manager._bindings.eval_scopes[top]
             assert bound.allow == {"kid", "ping"} and bound.digest is None
             _finish(api, cid)
         assert CALLS == []  # `note` is outside the list, also after the restart
@@ -704,7 +705,7 @@ class TestRestart:
             new_id, _state = other.fork(cid, at_turn=2)
             assert other.get_stack_depth(new_id) == 2
             frame = other.conversation_stacks[new_id][1].conversation_id
-            bound = other.fsm_manager._eval_scopes[frame]
+            bound = other.fsm_manager._bindings.eval_scopes[frame]
             assert bound.allow == {"ping"} and not bound.lost
             _finish(other, new_id)
             assert outcome(other, new_id) == ("ok", None)
@@ -803,9 +804,9 @@ class TestAFrameTheHostPushesInsideAnEvaluatedGraph:
 
     def test_the_pushed_frame_is_bound_to_the_same_allow_list(self) -> None:
         api, cid = self._open()
-        outer = api.fsm_manager._eval_scopes[self._top(api, cid)]
+        outer = api.fsm_manager._bindings.eval_scopes[self._top(api, cid)]
         api.push_fsm(cid, FSMDefinition(**tool_graph("note")))
-        bound = api.fsm_manager._eval_scopes[self._top(api, cid)]
+        bound = api.fsm_manager._bindings.eval_scopes[self._top(api, cid)]
         assert bound == outer.inherited()
         assert bound.allow == frozenset({"ping"})
 
@@ -826,20 +827,22 @@ class TestAFrameTheHostPushesInsideAnEvaluatedGraph:
         with EventLog(root) as log:
             api, cid = self._open(event_log=log)
             api.push_fsm(cid, FSMDefinition(**_waiting_graph()))
-            live = api.fsm_manager._eval_scopes.get(self._top(api, cid))
+            live = api.fsm_manager._bindings.eval_scopes.get(self._top(api, cid))
             api.detach(cid)
         with EventLog(root) as log:
             again = api_for(parent(["ping"]), event_log=log)
             again.resume(cid)
             assert again.get_stack_depth(cid) == 3
-            assert again.fsm_manager._eval_scopes[self._top(again, cid)] == live
+            assert (
+                again.fsm_manager._bindings.eval_scopes[self._top(again, cid)] == live
+            )
             again.end_conversation(cid)
 
     def test_a_push_that_fails_leaves_no_bound(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         api, cid = self._open()
-        before = dict(api.fsm_manager._eval_scopes)
+        before = dict(api.fsm_manager._bindings.eval_scopes)
 
         async def fail(*args: Any, **kwargs: Any) -> Any:
             raise ValueError("no start")
@@ -852,7 +855,7 @@ class TestAFrameTheHostPushesInsideAnEvaluatedGraph:
         )
         with pytest.raises(ValueError, match="no start"):
             api.push_fsm(cid, FSMDefinition(**tool_graph("note")))
-        assert dict(api.fsm_manager._eval_scopes) == before
+        assert dict(api.fsm_manager._bindings.eval_scopes) == before
 
 
 def test_a_frame_the_host_pushes_inside_a_role_frame_takes_its_role(
@@ -878,13 +881,13 @@ def test_a_frame_the_host_pushes_inside_a_role_frame_takes_its_role(
         api.advance(cid)
         api.push_fsm(cid, FSMDefinition(**_waiting_graph()))
         top = api.conversation_stacks[cid][-1].conversation_id
-        assert api.fsm_manager._ambient[top].tools == frozenset({"ping"})
+        assert api.fsm_manager._bindings.ambient[top].tools == frozenset({"ping"})
         api.detach(cid)
     with EventLog(root) as log:
         api = build(log)
         api.resume(cid)
         top = api.conversation_stacks[cid][-1].conversation_id
-        assert api.fsm_manager._ambient[top].tools == frozenset({"ping"})
+        assert api.fsm_manager._bindings.ambient[top].tools == frozenset({"ping"})
         api.end_conversation(cid)
 
 

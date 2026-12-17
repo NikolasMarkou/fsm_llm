@@ -554,12 +554,12 @@ def test_a_frame_another_thread_holds_refuses_the_turn_and_goes_on() -> None:
 def test_no_program_outlives_its_conversation(leave: str, tmp_path: Any) -> None:
     model = runs.ScriptedModel()
     api, conversation_id = _started(model, _react(model), event_log=tmp_path)
-    assert len(api.fsm_manager._frames) == 1
+    assert len(api.fsm_manager._bindings.frames) == 1
     if leave == "end":
         api.end_conversation(conversation_id)
     else:
         api.detach(conversation_id)
-    assert api.fsm_manager._frames == {}
+    assert api.fsm_manager._bindings.frames == {}
 
 
 def test_a_call_that_passes_more_than_the_declared_inputs_is_refused() -> None:

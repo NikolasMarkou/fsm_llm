@@ -6,8 +6,8 @@ in memory only: a restart, a resume or a fork rebuilds the frame's definition bu
 program, and such a frame is never run on (``is_lost``).
 
 Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id; every
-function is private to the package). The programs of the open frames are one table of the
-manager (``_frames``), dropped with their conversations.
+function is private to the package). The programs of the open frames are one of the manager's
+``FrameBindings`` (``engine/kinds/bindings.py``), dropped with their conversations.
 
 - ``approvers_of(api, conversation_id, target=None)``: every approver that must grant a call of
   the tool *target* in a frame, in the order they are asked: the program's own for a program
@@ -125,7 +125,7 @@ class _FrameView:
 
 def _role_approvers(api: _ApiSurface, conversation_id: str) -> tuple[Any, ...]:
     """The approvers the role frames around *conversation_id* name, outermost first."""
-    ambient = api.fsm_manager._ambient.get(conversation_id)
+    ambient = api.fsm_manager._bindings.ambient.get(conversation_id)
     return () if ambient is None else ambient.approvers
 
 
@@ -134,7 +134,7 @@ def approvers_of(
 ) -> tuple[Any, ...]:
     """Every approver that must grant a call of *target* in the frame *conversation_id*, each
     object once (see the module docstring)."""
-    opened = api.fsm_manager._frames.get(conversation_id)
+    opened = api.fsm_manager._bindings.frames.get(conversation_id)
     own = api._approver if opened is None else opened.approver
     roles = _role_approvers(api, conversation_id)
     if target is not None and private_steps_of(opened).get(target) == frozenset():
@@ -157,7 +157,7 @@ def ungrantable(
     api: _ApiSurface, conversation_id: str, target: str, flagged: bool
 ) -> bool:
     """Whether no ask may let *target* run in the frame (see the module docstring)."""
-    opened = api.fsm_manager._frames.get(conversation_id)
+    opened = api.fsm_manager._bindings.frames.get(conversation_id)
     if opened is None:
         return False
     if flagged and opened.approver is None:
@@ -250,7 +250,7 @@ def bind_frame(
     if opened is None:
         return None, handed
     child_id = str(uuid.uuid4())
-    api.fsm_manager._frames[child_id] = opened
+    api.fsm_manager._bindings.bind(child_id, frame=opened)
     return child_id, {**opened.seed, **handed}
 
 
@@ -261,7 +261,7 @@ def before_turn(api: _ApiSurface, root_id: str) -> bool:
         if len(frames) < 2:
             return False
         top = frames[-1]
-    opened = api.fsm_manager._frames.get(top.conversation_id)
+    opened = api.fsm_manager._bindings.frames.get(top.conversation_id)
     if opened is None or opened.failed is not None:
         return False
     peek = api.fsm_manager.peek_turn(top.conversation_id)
@@ -287,7 +287,7 @@ def frame_status(
     api: _ApiSurface, top: FSMStackFrame, record: Any
 ) -> tuple[bool, bool, bool]:
     """``(program, failed, lost)`` of the top frame, *record* being its caller's."""
-    opened = api.fsm_manager._frames.get(top.conversation_id)
+    opened = api.fsm_manager._bindings.frames.get(top.conversation_id)
     if opened is not None:
         return True, opened.failed is not None, False
     # DECISION plan-2026-12-14T132332-2a69a4ad/D-004
@@ -347,7 +347,7 @@ def _result(
     spent: str | None,
 ) -> FrameResult:
     """The result of the frame: its upkeep's failure, else its verdict, else ``run_lost``."""
-    opened = api.fsm_manager._frames.get(top.conversation_id)
+    opened = api.fsm_manager._bindings.frames.get(top.conversation_id)
     if opened is None:
         return FrameResult(Status.FAILED, Reason.RUN_LOST)
     if opened.failed is not None:

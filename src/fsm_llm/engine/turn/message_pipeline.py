@@ -39,16 +39,14 @@ from fsm_llm.core.state_kinds import StateKindName, kind_of
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.classification import Classifier
 from fsm_llm.engine.kinds import ExecutorsArg, check_executors
-from fsm_llm.engine.kinds.frames import OpenFrame, admitted
+from fsm_llm.engine.kinds.bindings import FrameBindings
 from fsm_llm.engine.kinds.primitives import (
     ToolSource,
     check_tools,
-    frame_targets,
-    narrow_scope,
     targets_with_tools,
     tools_for,
 )
-from fsm_llm.engine.kinds.targets import EvalScope, TargetResolver, check_targets
+from fsm_llm.engine.kinds.targets import TargetResolver, check_targets
 from fsm_llm.engine.roles import AmbientRole, RoleCatalog, check_roles
 from fsm_llm.handlers import HandlerSystem, HandlerTiming
 from fsm_llm.llm import LLMInterface
@@ -120,43 +118,25 @@ class MessagePipeline(
         # The one tool source (primitives, D-003): `tools=`, else the catalog's own registry; two
         # different registries are refused (`ValueError`). Read by the call kind from step 7 on.
         self.tools = tools_for(explicit_tools, self.role_catalog)
-        # The program frames by conversation id (plan 2026-12-14-2a69a4ad): the ONE table of
-        # what a frame carries. `FSMManager` drops an entry with its conversation.
-        self.frames: dict[str, OpenFrame] = {}
-        # The ambient role of a frame pushed by a `call` state that wears a role, by conversation
-        # id (the one table, like `frames`; `FSMManager` drops an entry with its conversation).
-        # Empty for every definition with no role on a call: the hot paths test it first.
-        self.ambient: dict[str, AmbientRole] = {}
-        # The bound of a frame that runs an evaluated graph value or was pushed from inside one,
-        # by conversation id (the one table, dropped with its conversation like `ambient`).
-        self.eval_scopes: dict[str, EvalScope] = {}
+        # What the open frames carry beside their conversations (program, ambient role, bound
+        # of an evaluated graph). `FSMManager` drops the bindings with their conversation.
+        self.bindings = FrameBindings()
 
     def scope_for(self, conversation_id: str) -> tuple[Any, ToolSource | None]:
-        """The resolver and the tool source of the states of *conversation_id*: a program
-        frame's own tools and no other target, else the pipeline's; narrowed to the tool names of
-        the ambient role of the frame when it names some, and to the allow-list (tools AND
-        executables) of the evaluated graph the frame runs under (never widened). Both bound the
-        HOST tools: a program's own step stays when every host tool it runs is allowed."""
-        frame = self.frames.get(conversation_id)
-        if frame is None:
-            scope = self.target_resolver, self.tools
-        else:
-            scope = frame_targets(frame.tools), frame.tools
-        ambient = self.ambient.get(conversation_id) if self.ambient else None
-        if ambient is not None and ambient.tools is not None:
-            scope = narrow_scope(*scope, admitted(frame, ambient.tools))
-        bound = self.eval_scopes.get(conversation_id) if self.eval_scopes else None
-        if bound is not None:
-            scope = narrow_scope(*scope, admitted(frame, bound.allow), frames=True)
-        return scope
+        """The resolver and the tool source of the states of *conversation_id*: the pipeline's,
+        as the frame's bindings narrow or replace them (``FrameBindings.scope_for``)."""
+        return self.bindings.scope_for(
+            conversation_id, self.target_resolver, self.tools
+        )
 
     def ambient_of(self, instance: FSMInstance) -> AmbientRole | None:
         """The ambient role of the frame *instance* runs in, or ``None`` (a root, a frame of a
         call that wears no role, every definition with no role: one empty-dict test)."""
-        if not self.ambient:
+        ambient = self.bindings.ambient
+        if not ambient:
             return None
         frame_id = instance.context.data.get("_conversation_id")
-        return self.ambient.get(frame_id) if isinstance(frame_id, str) else None
+        return ambient.get(frame_id) if isinstance(frame_id, str) else None
 
     def role_label(self, instance: FSMInstance, state: State) -> str | None:
         """The role NAME that labels the model calls of *state*: its own role, else the name of
@@ -299,12 +279,12 @@ class MessagePipeline(
     def frame_interface(self, instance: FSMInstance) -> LLMInterface:
         """The interface of the program frame *instance* runs in when its program brings one
         (``OpenFrame.llm_interface``), else ``self.llm_interface`` itself."""
-        frames = getattr(
-            self, "frames", None
+        bindings = getattr(
+            self, "bindings", None
         )  # a pipeline a test built with no __init__
-        if not frames:
+        if bindings is None or not bindings.frames:
             return self.llm_interface
-        frame = frames.get(instance.context.data.get("_conversation_id") or "")
+        frame = bindings.frames.get(instance.context.data.get("_conversation_id") or "")
         own: LLMInterface | None = getattr(frame, "llm_interface", None)
         return self.llm_interface if own is None else own
 

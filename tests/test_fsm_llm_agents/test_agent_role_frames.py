@@ -207,10 +207,13 @@ class _Program:
 
 class _Manager:
     def __init__(self, program: _Program, approvers: tuple[Any, ...]) -> None:
+        from fsm_llm.engine.kinds.bindings import FrameBindings
         from fsm_llm.engine.roles import AmbientRole
 
-        self._frames = {"f": program}
-        self._ambient = {"f": AmbientRole(name="r", approvers=approvers)}
+        self._bindings = FrameBindings()
+        self._bindings.bind(
+            "f", frame=program, ambient=AmbientRole(name="r", approvers=approvers)
+        )
 
 
 class _Api:

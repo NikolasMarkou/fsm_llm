@@ -87,7 +87,7 @@ def spawn_site(
     needed: bool = False,
 ) -> dict[str, Any] | None:
     """Where a run is spawned from, when its Runner must read the parent's definition for it."""
-    worn = api.fsm_manager._ambient.get(frames[-1].conversation_id) is not None
+    worn = api.fsm_manager._bindings.ambient.get(frames[-1].conversation_id) is not None
     return {"state": state_id, "branch": branch} if needed or worn else None
 
 

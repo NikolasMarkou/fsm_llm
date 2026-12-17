@@ -46,10 +46,10 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.loaders import load_fsm_definition
 from fsm_llm.core.transition_evaluator import TransitionEvaluator
 from fsm_llm.engine.kinds import ExecutorsArg
-from fsm_llm.engine.kinds.frames import OpenFrame
+from fsm_llm.engine.kinds.bindings import FrameBindings
 from fsm_llm.engine.kinds.primitives import ToolSource
-from fsm_llm.engine.kinds.targets import EvalScope, TargetResolver
-from fsm_llm.engine.roles import AmbientRole, RoleCatalog
+from fsm_llm.engine.kinds.targets import TargetResolver
+from fsm_llm.engine.roles import RoleCatalog
 from fsm_llm.engine.turn import MessagePipeline
 from fsm_llm.handlers import HandlerErrorMode, HandlerSystem, HandlerTiming
 from fsm_llm.llm import LLMInterface
@@ -451,9 +451,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
             self.instances.pop(conversation_id, None)
             self._conversation_locks.pop(conversation_id, None)
             self._turn_budgets.pop(conversation_id, None)
-            self._frames.pop(conversation_id, None)
-            self._ambient.pop(conversation_id, None)
-            self._eval_scopes.pop(conversation_id, None)
+            self._bindings.drop(conversation_id)
 
     def detach_conversations(self, conversation_ids: Sequence[str]) -> None:
         """Drop the records of the frames of one stack at once, running no handler.
@@ -486,9 +484,7 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
                     self.instances.pop(conversation_id, None)
                     self._conversation_locks.pop(conversation_id, None)
                     self._turn_budgets.pop(conversation_id, None)
-                    self._frames.pop(conversation_id, None)
-                    self._ambient.pop(conversation_id, None)
-                    self._eval_scopes.pop(conversation_id, None)
+                    self._bindings.drop(conversation_id)
         finally:
             for gate in taken:
                 gate.release()
@@ -509,19 +505,9 @@ class FSMManager(StartsMixin, TurnsMixin, SnapshotsMixin):
         return budget.spent(None if instance is None else instance.current_state)
 
     @property
-    def _frames(self) -> dict[str, OpenFrame]:
-        """The program frames by conversation id (the pipeline's one table)."""
-        return self._pipeline.frames
-
-    @property
-    def _ambient(self) -> dict[str, AmbientRole]:
-        """The ambient roles of the frames a role-wearing ``call`` pushed (the pipeline's table)."""
-        return self._pipeline.ambient
-
-    @property
-    def _eval_scopes(self) -> dict[str, EvalScope]:
-        """The bounds of the frames that run under an evaluated graph (the pipeline's table)."""
-        return self._pipeline.eval_scopes
+    def _bindings(self) -> FrameBindings:
+        """What the open frames carry beside their conversations (the pipeline's)."""
+        return self._pipeline.bindings
 
     def _scope_for(self, conversation_id: str) -> tuple[Any, ToolSource | None]:
         return self._pipeline.scope_for(conversation_id)

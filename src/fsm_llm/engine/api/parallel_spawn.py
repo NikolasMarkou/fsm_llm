@@ -214,8 +214,8 @@ def _plan(
         return problem
     manager = api.fsm_manager
     if (
-        len(frames) > 1 and manager._ambient.get(top.conversation_id)
-    ) or top.conversation_id in manager._eval_scopes:
+        len(frames) > 1 and manager._bindings.ambient.get(top.conversation_id)
+    ) or top.conversation_id in manager._bindings.eval_scopes:
         logger.warning(
             f"Parallel state {state.id!r} starts runs from inside a role frame or an evaluated "
             "graph, which a spawned run cannot carry"

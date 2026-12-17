@@ -137,7 +137,7 @@ def wear(api: API, handle: str, context: RunContext | None) -> None:
     Before the conversation starts or is taken back: its greeting and its frames read it."""
     ambient = getattr(context, "ambient", None)
     if ambient is not None:
-        api.fsm_manager._ambient[handle] = ambient
+        api.fsm_manager._bindings.bind(handle, ambient=ambient)
 
 
 def site_fields(context: RunContext) -> dict[str, Any]:

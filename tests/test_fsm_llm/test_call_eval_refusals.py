@@ -387,7 +387,7 @@ class TestARefusalIsAFinalRecord:
         assert (record["status"], record["reason"]) == ("failed", "unknown_target")
         assert record["findings"] == ["off-list"]
         assert CALLS == [] and api.get_current_state(cid) == "apology"
-        assert api.fsm_manager._eval_scopes == {}
+        assert api.fsm_manager._bindings.eval_scopes == {}
 
     def test_a_name_on_the_list_the_host_does_not_offer_is_off_the_list(self) -> None:
         _api, _cid, record = _refused_run(tool_graph("ghost"), ["ghost"])

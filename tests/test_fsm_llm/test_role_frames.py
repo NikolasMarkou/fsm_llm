@@ -293,7 +293,7 @@ class TestTheRoleServesTheFrame:
         cid, _ = api.start_conversation({"topic": "why"})
         api.advance(cid)
         assert api.get_stack_depth(cid) == 2
-        assert api.fsm_manager._ambient == {}
+        assert api.fsm_manager._bindings.ambient == {}
 
     def test_the_frames_own_role_wins_for_persona_and_connection(self) -> None:
         conn = ScriptedLLM(default_response="from conn")
@@ -353,9 +353,9 @@ class TestTheRoleServesTheFrame:
         api, _ = _api(_role_parent(role={"persona": "p"}), {"kid": _tool_child("note")})
         cid, _ = api.start_conversation({"topic": "why"})
         api.advance(cid)
-        assert len(api.fsm_manager._ambient) == 1
+        assert len(api.fsm_manager._bindings.ambient) == 1
         api.end_conversation(cid)
-        assert api.fsm_manager._ambient == {}
+        assert api.fsm_manager._bindings.ambient == {}
 
     def test_a_push_that_fails_in_the_greeting_leaves_no_ambient_role(self) -> None:
         """The role is kept BEFORE the child starts (its greeting speaks under it) and removed when
@@ -369,7 +369,7 @@ class TestTheRoleServesTheFrame:
         cid, _ = api.start_conversation({"topic": "why"})
         api.advance(cid)
         assert api.get_stack_depth(cid) == 1
-        assert api.fsm_manager._ambient == {}
+        assert api.fsm_manager._bindings.ambient == {}
         record = api.fsm_manager.copy_raw_context_data(
             api.conversation_stacks[cid][0].conversation_id
         )["call_result"]
@@ -390,7 +390,7 @@ class TestTheRoleServesTheFrame:
         cid, _ = api.start_conversation({"topic": "why"})
         api.advance(cid)
         assert api.get_stack_depth(cid) == 1
-        assert api.fsm_manager._ambient == {}
+        assert api.fsm_manager._bindings.ambient == {}
         record = api.fsm_manager.copy_raw_context_data(
             api.conversation_stacks[cid][0].conversation_id
         )["call_result"]
@@ -405,7 +405,7 @@ class TestTheRoleServesTheFrame:
         cid, _ = api.start_conversation({"topic": "why"})
         api.run_until_terminal(cid, max_steps=10)
         assert api.get_stack_depth(cid) == 1
-        assert api.fsm_manager._ambient == {}
+        assert api.fsm_manager._bindings.ambient == {}
 
     def test_the_record_never_holds_the_role(self) -> None:
         api, cid, _base, _conn = self._run()
@@ -435,7 +435,7 @@ class TestTheRoleServesTheFrame:
         api.advance(cid)
         assert api.get_stack_depth(cid) == 2
         assert "A PIRATE" in _texts(conn)[0]
-        assert api.fsm_manager._ambient[_child_frame(api, cid)].tools is None
+        assert api.fsm_manager._bindings.ambient[_child_frame(api, cid)].tools is None
 
 
 # --------------------------------------------------------------------------------------
@@ -568,7 +568,7 @@ class TestToolsNarrowAndNeverWiden:
         api.advance(cid)  # push kid
         api.advance(cid)  # kid decides, settle pushes grandkid
         assert api.get_stack_depth(cid) == 3
-        ambient = api.fsm_manager._ambient[
+        ambient = api.fsm_manager._bindings.ambient[
             api.conversation_stacks[cid][2].conversation_id
         ]
         assert ambient.tools == frozenset({"ping"})  # {ping, note} & {ping, lookup}
@@ -919,7 +919,7 @@ class TestRestoreReadsTheRoleAgain:
             )
             api.resume(cid)
             assert api.get_stack_depth(cid) == 2
-            assert api.fsm_manager._ambient == {}
+            assert api.fsm_manager._bindings.ambient == {}
             api.end_conversation(cid)
 
 

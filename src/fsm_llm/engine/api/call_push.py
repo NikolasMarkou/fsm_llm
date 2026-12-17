@@ -141,9 +141,9 @@ async def _try_push(
             # a run of its own under the Runner, started once after the commit (plan b437dce8
             # step 11, D-001): never pushed, never popped
             manager = api.fsm_manager
-            ambient = manager._ambient.get(top.conversation_id)
+            ambient = manager._bindings.ambient.get(top.conversation_id)
             if (ambient is not None and len(frames) > 1) or (
-                top.conversation_id in manager._eval_scopes
+                top.conversation_id in manager._bindings.eval_scopes
             ):
                 # a root run of its own would shed the allow-list of an evaluated graph, and the
                 # Runner derives a child's role from the ROOT definition of its spawner, so it
@@ -177,7 +177,7 @@ async def _try_push(
     if target is None:
         return site.refuse(Reason.UNKNOWN_TARGET)
     resolver = api._targets
-    bound = api.fsm_manager._eval_scopes.get(top.conversation_id)
+    bound = api.fsm_manager._bindings.eval_scopes.get(top.conversation_id)
     resolved: ResolvedTarget | None = (
         None
         # under an evaluated graph a frame outside its allow-list is no target
@@ -271,7 +271,7 @@ async def _push_plan(
     top = frames[-1]
     if len(frames) >= DEFAULT_MAX_STACK_DEPTH:
         return refuse(Reason.DEPTH_REFUSED)
-    outer = api.fsm_manager._eval_scopes.get(top.conversation_id)
+    outer = api.fsm_manager._bindings.eval_scopes.get(top.conversation_id)
     if bound is None and outer is not None:
         bound = outer.inherited()
     handed = filter_caller_inputs(
@@ -286,11 +286,8 @@ async def _push_plan(
     if ambient is not None or bound is not None:
         child = child or str(
             uuid.uuid4()
-        )  # an id the tables can hold before the child starts
-        if ambient is not None:
-            api.fsm_manager._ambient[child] = ambient
-        if bound is not None:
-            api.fsm_manager._eval_scopes[child] = bound
+        )  # an id the bindings can hold before the child starts
+        api.fsm_manager._bindings.bind(child, ambient=ambient, scope=bound)
     pushed = False
     try:
         # `_apush` for a frame whose id is already chosen: a host may override the public
@@ -320,9 +317,7 @@ async def _push_plan(
         return refuse(Reason.PUSH_FAILED)
     finally:
         if child is not None and not pushed:
-            api.fsm_manager._frames.pop(child, None)
-            api.fsm_manager._ambient.pop(child, None)
-            api.fsm_manager._eval_scopes.pop(child, None)
+            api.fsm_manager._bindings.drop(child)
     if plan.frame is not None and child is not None:
         api.fsm_manager._exempt_turn_seconds(child, plan.frame.seconds_exempt)
     if greeting:

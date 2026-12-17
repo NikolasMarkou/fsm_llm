@@ -1063,6 +1063,7 @@
     "fsm_llm.engine.fsm.starts",
     "fsm_llm.engine.intent_router",
     "fsm_llm.engine.kinds",
+    "fsm_llm.engine.kinds.bindings",
     "fsm_llm.engine.kinds.call",
     "fsm_llm.engine.kinds.call_inputs",
     "fsm_llm.engine.kinds.call_records",
