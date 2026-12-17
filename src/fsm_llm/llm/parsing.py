@@ -203,6 +203,257 @@ def _safe_str(value: Any) -> str | None:
     return value[:RESPONSE_TEXT_MAX_LENGTH] if isinstance(value, str) else None
 
 
+def _reply_from_mapping(data: dict[str, Any]) -> ResponseGenerationResponse | None:
+    """The reply a parsed envelope holds; ``None`` without a non-blank ``str`` message."""
+    message = data.get("message")
+    if not isinstance(message, str) or not message.strip():
+        return None
+    return ResponseGenerationResponse(
+        message=message[:RESPONSE_TEXT_MAX_LENGTH],
+        message_type=_safe_str(data.get("message_type")) or "response",
+        reasoning=_safe_str(data.get("reasoning")),
+    )
+
+
+def _structured_reply(
+    content: Any, structured: bool
+) -> ResponseGenerationResponse | None:
+    """The reply of JSON content, else ``None``. ``structured``: a schema was sent."""
+    try:
+        data = json.loads(content) if isinstance(content, str) else content
+        if not isinstance(data, dict):
+            raise ValueError("Expected JSON object, got array or primitive")
+
+        # DECISION plan-2026-09-21T203800-8a03483a/D-039
+        # `reasoning` is NEVER the user-facing reply. Do NOT restore the
+        # empty-`message` -> `reasoning` fallback: it showed the model's
+        # internal chain of thought to the end user verbatim. An empty
+        # message now degrades to the apology (and the pipeline's
+        # one-shot retry); a structured reply without a `message` key
+        # is still the caller's schema (D-020 below, and
+        # plan-2026-09-19T175721-21cd7f8e/D-028). See decisions.md D-039.
+        reply = _reply_from_mapping(data)
+        if reply is not None:
+            return reply
+        # DECISION plan-2026-09-19T175721-21cd7f8e/D-020: a caller-
+        # requested schema without a `message` key makes the JSON
+        # text the reply. Do NOT unwrap it in the pipeline (it never
+        # sees the raw content) and do NOT apply this when no schema
+        # was sent: that is the D-022 shape ambiguity. Over the
+        # 5000-char cap it degrades to the ladder below.
+        as_text = json.dumps(data, ensure_ascii=False, default=str)
+        if (
+            structured
+            and data
+            and "message" not in data
+            and len(as_text) <= RESPONSE_TEXT_MAX_LENGTH
+        ):
+            return ResponseGenerationResponse(message=as_text, message_type="response")
+        raise ValueError("No usable message in response")
+    except (json.JSONDecodeError, ValueError) as e:
+        logger.warning(f"Failed to parse structured response generation response: {e}")
+        return None
+
+
+def _embedded_reply(content: str) -> ResponseGenerationResponse | None:
+    """The reply of a JSON envelope embedded in text, else ``None``."""
+    # DECISION plan-2026-09-21T203800-8a03483a/D-009
+    # Strip <think> blocks BEFORE the scan: Strategy 3 is first-wins
+    # (utilities D-023, unchanged), so a JSON draft inside a reasoning
+    # trace used to beat the real answer after it. Do NOT flip the scan to
+    # last-wins instead, and do NOT feed it raw `content` again. When only
+    # a think block exists nothing is parsed here; the terminal rung
+    # decides (D-030). See decisions.md D-009.
+    data = extract_json_from_text(remove_think_blocks(content))
+    if not isinstance(data, dict):
+        return None
+    try:
+        reply = _reply_from_mapping(data)
+    except (ValueError, TypeError) as e:
+        # Fall THROUGH to the terminal raw-text rung: do not swallow into a
+        # success. A legitimately oversized message (>5000 chars) or a non-str
+        # `reasoning` must degrade, not fail the turn.
+        logger.warning(f"Embedded-JSON response fallback failed validation: {e}")
+        return None
+    if reply is not None:
+        logger.debug("Extracted response JSON via fallback")
+    return reply
+
+
+def _field_from_mapping(
+    data: dict[str, Any], field_name: str, value: Any, default_confidence: float
+) -> FieldExtractionResponse:
+    """The response for a ``value`` already read off ``data``.
+
+    ``default_confidence`` scores a reply with no usable-as-finite ``confidence``:
+    1.0 for a whole-JSON reply, 0.95 for JSON found in text (D-001, core/coerce.py).
+    """
+    try:
+        confidence = coerce_confidence(
+            data.get("confidence", default_confidence), default_confidence
+        )
+    except (TypeError, ValueError):
+        # DECISION plan-2026-09-19T175721-21cd7f8e/D-028
+        # An unreadable score keeps the value the model returned at
+        # 0.5 ("not scored"). Do NOT let it raise: the ladder then
+        # reaches the unstructured rung, which stores the WHOLE JSON
+        # TEXT as a valid str/any value. Do NOT default to 1.0 (it
+        # would bypass an author `confidence_threshold`) or 0.0
+        # (D-016 drops exact 0.0). See decisions.md D-028.
+        confidence = 0.5
+    return FieldExtractionResponse(
+        field_name=field_name,
+        value=value,
+        confidence=confidence,
+        # D-020: `reasoning` carries max_length=5000 here too
+        # (core/definitions/pass_models.py): same trapdoor class as
+        # ResponseGenerationResponse.reasoning.
+        reasoning=_safe_str(data.get("reasoning")),
+    )
+
+
+def _structured_field(
+    content: Any, request: FieldExtractionRequest
+) -> FieldExtractionResponse | None:
+    """The field of content that is a JSON object (or looks like one), else ``None``."""
+    try:
+        data = json.loads(content) if isinstance(content, str) else content
+        if not isinstance(data, dict):
+            raise ValueError("Expected JSON object")
+
+        value = _field_value(data, request.field_name)
+        # Some models nest the value in an `extracted_data` wrapper. This rung
+        # looks there only; the embedded-JSON rung searches nested dicts.
+        if value is None and isinstance(data.get("extracted_data"), dict):
+            value = data["extracted_data"].get(request.field_name)
+        return _field_from_mapping(data, request.field_name, value, 1.0)
+    # D-016: TypeError is caught here as well as ValueError, so no
+    # model-supplied shape breaches the ladder from this PRIMARY rung.
+    except (json.JSONDecodeError, ValueError, TypeError) as e:
+        logger.warning(
+            f"Failed to parse field extraction response: {e}. "
+            f"Reply not logged ({len(str(content))} chars)"
+        )
+        return None
+
+
+def _salvaged_field(
+    request: FieldExtractionRequest, salvaged: Any, truncated: bool
+) -> FieldExtractionResponse | None:
+    """The field of a value salvaged from its unparseable envelope; ``None`` if none."""
+    if request.field_type == "str":
+        if isinstance(salvaged, dict | list):
+            salvaged = json.dumps(salvaged, ensure_ascii=False)
+        elif salvaged is not None:
+            salvaged = str(salvaged)
+    if truncated and salvaged is not None:
+        confidence = TRUNCATED_SALVAGE_CONFIDENCE
+        reasoning = "Value TRUNCATED: salvaged prefix of a cut-off extraction envelope"
+        logger.warning(
+            f"Field '{request.field_name}': the value was cut off "
+            "(likely by max_tokens); kept a truncated prefix of "
+            f"{len(str(salvaged))} chars at confidence "
+            f"{TRUNCATED_SALVAGE_CONFIDENCE}"
+        )
+    else:
+        confidence = 0.5
+        reasoning = "Value salvaged from an unparseable extraction envelope"
+        logger.warning(
+            f"Field '{request.field_name}': the reply was an "
+            "unparseable extraction envelope; kept its value only"
+        )
+    if salvaged is None:
+        return None
+    return FieldExtractionResponse(
+        field_name=request.field_name,
+        value=salvaged,
+        confidence=confidence,
+        reasoning=reasoning,
+    )
+
+
+def _coerce_raw_value(raw: str, field_type: str) -> Any:
+    """Stripped, non-empty reply text as a value of ``field_type``; ``None`` if it is none."""
+    if field_type == "str":
+        # DECISION plan-2026-07-18T162030-a02151fe/D-022 [STALE]
+        # This rung hands the raw text back as the field value even when
+        # that text is a prose-wrapped envelope. D-016 guarded it with
+        # `None if is_envelope(raw) else raw`; that guard is REVERTED,
+        # for the same reason as the response-generation raw-text rung and
+        # with a WORSE blast radius here. `None` means the key never
+        # lands in context, so a state listing it in
+        # `required_context_keys` never satisfies and the conversation
+        # silently loops re-asking. Measured: 'The API returned
+        # {"error": "not_found"} when I tried to save.' became `None`.
+        # A free-text `complaint` / `error_message` field is the
+        # canonical victim. See decisions.md D-022.
+        return raw
+    if field_type in ("int", "float"):
+        # The pipeline's number rules (core.coerce.coerce_int/_float):
+        # no bool, no 3.7 as 3, no inf or nan.
+        number = coerce_int if field_type == "int" else coerce_float
+        try:
+            return number(raw)
+        except ValueError:
+            return None
+    if field_type == "bool":
+        # Same closed vocabulary as `engine.kinds.conversation.fields._coerce_bool`
+        # (core.coerce.parse_bool_word, plan-2026-11-05T134105-5ed71cf2/D-008).
+        return parse_bool_word(raw)
+    if field_type in ("dict", "list"):
+        # Strict: only accept JSON-parsed values of the correct type
+        try:
+            parsed = json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            return None
+        expected = dict if field_type == "dict" else list
+        return parsed if isinstance(parsed, expected) else None
+    if field_type == "any":
+        try:
+            return json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            # A quoted value first, else the text itself
+            quoted = re.search(r'"([^"]+)"', raw)
+            return quoted.group(1) if quoted else raw
+    return None
+
+
+def _coerce_raw_field(
+    raw: str, request: FieldExtractionRequest
+) -> FieldExtractionResponse | None:
+    """The field read from reply text no JSON rung could use, else ``None``."""
+    # DECISION plan-2026-09-29T103145-06a5ec0a/D-050
+    # Raw text that opens this field's own `{"field_name": ..., "value":`
+    # envelope (it reaches this rung when max_tokens cut it off) yields
+    # the salvaged value, or nothing. Do NOT store the envelope text: a
+    # str/any field then carried `{"field_name": "generated_output",
+    # "value": "...` into the agent answer. Do NOT widen this to prose
+    # that merely contains JSON (D-022 still binds): only a reply
+    # that STARTS with the envelope prefix is unwrapped. On Ollama the
+    # `any` grammar has no object branch, so for a JSON artifact this
+    # salvage, not the field type, is the protection (D-056).
+    # Do NOT return None for a COMPLETE value the strict decoder
+    # rejects (`\d`, `C:\Users`): its characters are kept (D-022's
+    # "key never lands" class). Do NOT pass a cut-off value off as
+    # whole: it is logged as truncated and returned at
+    # TRUNCATED_SALVAGE_CONFIDENCE, so a field threshold can drop it.
+    if request.field_type in ("str", "any"):
+        is_envelope, salvaged, truncated = _salvage_envelope_value(
+            raw, request.field_name
+        )
+        if is_envelope:
+            return _salvaged_field(request, salvaged, truncated)
+    value = _coerce_raw_value(raw, request.field_type)
+    if value is None:
+        return None
+    return FieldExtractionResponse(
+        field_name=request.field_name,
+        value=value,
+        confidence=0.5,
+        reasoning="Unstructured response coerced to expected type",
+    )
+
+
 class ParseMixin:
     """The reply parsers of ``LiteLLMInterface``.
 
@@ -249,93 +500,25 @@ class ParseMixin:
     def _parse_response_generation_response(
         self, response, structured: bool = False
     ) -> ResponseGenerationResponse:
-        """
-        Parse LLM response for response generation.
+        """Parse LLM response for response generation.
 
-        Handles both structured JSON and unstructured text responses.
-        ``structured`` is True when the caller sent a ``response_format``; a
-        JSON object with no ``message`` key is then the reply itself.
+        First hit wins: a JSON envelope, an envelope embedded in text, the text.
+        ``structured`` is True when the caller sent a ``response_format``.
         """
         content = response.choices[0].message.content
-
-        # Handle structured response (JSON)
+        reply = None
         if isinstance(content, dict) or self._looks_like_json(content):
-            try:
-                if isinstance(content, str):
-                    data = json.loads(content)
-                else:
-                    data = content
+            reply = _structured_reply(content, structured)
+        if reply is None and isinstance(content, str):
+            reply = _embedded_reply(content)
+        if reply is not None:
+            return reply
+        return self._raw_text_reply(content, response)
 
-                if not isinstance(data, dict):
-                    raise ValueError("Expected JSON object, got array or primitive")
-
-                # DECISION plan-2026-09-21T203800-8a03483a/D-039
-                # `reasoning` is NEVER the user-facing reply. Do NOT restore the
-                # empty-`message` -> `reasoning` fallback: it showed the model's
-                # internal chain of thought to the end user verbatim. An empty
-                # message now degrades to the apology (and the pipeline's
-                # one-shot retry); a structured reply without a `message` key
-                # is still the caller's schema (D-020 below, and
-                # plan-2026-09-19T175721-21cd7f8e/D-028). See decisions.md D-039.
-                message = data.get("message")
-                if not isinstance(message, str) or not message.strip():
-                    # DECISION plan-2026-09-19T175721-21cd7f8e/D-020: a caller-
-                    # requested schema without a `message` key makes the JSON
-                    # text the reply. Do NOT unwrap it in the pipeline (it never
-                    # sees the raw content) and do NOT apply this when no schema
-                    # was sent: that is the D-022 shape ambiguity. Over the
-                    # 5000-char cap it degrades to the ladder below.
-                    as_text = json.dumps(data, ensure_ascii=False, default=str)
-                    if (
-                        structured
-                        and data
-                        and "message" not in data
-                        and len(as_text) <= RESPONSE_TEXT_MAX_LENGTH
-                    ):
-                        return ResponseGenerationResponse(
-                            message=as_text, message_type="response"
-                        )
-                    raise ValueError("No usable message in response")
-                return ResponseGenerationResponse(
-                    message=message[:RESPONSE_TEXT_MAX_LENGTH],
-                    message_type=_safe_str(data.get("message_type")) or "response",
-                    reasoning=_safe_str(data.get("reasoning")),
-                )
-            except (json.JSONDecodeError, ValueError) as e:
-                logger.warning(
-                    f"Failed to parse structured response generation response: {e}"
-                )
-
-        # Fallback: extract JSON embedded in text.
-        # DECISION plan-2026-09-21T203800-8a03483a/D-009
-        # Strip <think> blocks BEFORE the scan: Strategy 3 is first-wins
-        # (utilities D-023, unchanged), so a JSON draft inside a reasoning
-        # trace used to beat the real answer after it. Do NOT flip the scan to
-        # last-wins instead, and do NOT feed it raw `content` again. When only
-        # a think block exists nothing is parsed here; the terminal rung below
-        # decides (D-030). See decisions.md D-009.
-        if isinstance(content, str):
-            data = extract_json_from_text(remove_think_blocks(content))
-            if isinstance(data, dict) and "message" in data:
-                message = data["message"]
-                if isinstance(message, str) and message.strip():
-                    logger.debug("Extracted response JSON via fallback")
-                    try:
-                        return ResponseGenerationResponse(
-                            message=message[:RESPONSE_TEXT_MAX_LENGTH],
-                            message_type=_safe_str(data.get("message_type"))
-                            or "response",
-                            reasoning=_safe_str(data.get("reasoning")),
-                        )
-                    except (ValueError, TypeError) as e:
-                        # Fall THROUGH to the terminal raw-text rung below — do not
-                        # swallow into a success. A legitimately oversized message
-                        # (>5000 chars) or a non-str `reasoning` must degrade, not
-                        # fail the turn.
-                        logger.warning(
-                            f"Embedded-JSON response fallback failed validation: {e}"
-                        )
-
+    def _raw_text_reply(
+        self, content: Any, response: Any
+    ) -> ResponseGenerationResponse:
+        """The terminal rung: the reply of content that held no usable envelope."""
         # Extract message from dict content if possible
         if isinstance(content, dict) and "message" in content:
             content = str(content["message"])
@@ -478,209 +661,25 @@ class ParseMixin:
     def _parse_field_extraction_response(
         self, response, request: FieldExtractionRequest
     ) -> FieldExtractionResponse:
-        """Parse LLM response for single-field extraction."""
+        """Parse LLM response for single-field extraction.
+
+        First hit wins: a JSON object, one embedded in text, the text coerced.
+        """
         content = response.choices[0].message.content
 
-        # Strip <think>...</think> tags and markdown code fences that some
-        # models (e.g. Qwen) emit — shared with extract_bulk_data via
-        # strip_think_and_fences (llm/text.py) so the two readers cannot
-        # re-diverge.
+        # Shared with extract_bulk_data, so the two readers cannot re-diverge.
         if isinstance(content, str):
             content = strip_think_and_fences(content)
 
+        parsed = None
         if isinstance(content, dict) or self._looks_like_json(content):
-            try:
-                if isinstance(content, str):
-                    data = json.loads(content)
-                else:
-                    data = content
-
-                if not isinstance(data, dict):
-                    raise ValueError("Expected JSON object")
-
-                value = _field_value(data, request.field_name)
-                # Handle extracted_data wrapper: some models nest the value
-                if value is None and "extracted_data" in data:
-                    ed = data["extracted_data"]
-                    if isinstance(ed, dict):
-                        value = ed.get(request.field_name)
-                # coerce_confidence maps NaN/±inf → default (1.0) and clamps to
-                # [0,1]; a `{...}`/`null` still raises TypeError/ValueError for
-                # the ladder below (D-001, core/coerce.py).
-                try:
-                    confidence = coerce_confidence(data.get("confidence", 1.0), 1.0)
-                except (TypeError, ValueError):
-                    # DECISION plan-2026-09-19T175721-21cd7f8e/D-028
-                    # An unreadable score keeps the value the model returned at
-                    # 0.5 ("not scored"). Do NOT let it raise: the ladder then
-                    # reaches the unstructured rung, which stores the WHOLE JSON
-                    # TEXT as a valid str/any value. Do NOT default to 1.0 (it
-                    # would bypass an author `confidence_threshold`) or 0.0
-                    # (D-016 drops exact 0.0). See decisions.md D-028.
-                    confidence = 0.5
-                # D-020: `reasoning` carries max_length=5000 here too
-                # (core/definitions/pass_models.py): same trapdoor class as
-                # ResponseGenerationResponse.reasoning.
-                reasoning = _safe_str(data.get("reasoning"))
-
-                return FieldExtractionResponse(
-                    field_name=request.field_name,
-                    value=value,
-                    confidence=confidence,
-                    reasoning=reasoning,
-                )
-            # D-016: TypeError added by the step-4 sweep, which found this PRIMARY
-            # rung escaping too — `float(data.get("confidence", 1.0))` raises
-            # TypeError (not ValueError) on a model-supplied
-            # `"confidence": {...}` / `null`, so the ladder was breached one rung
-            # above the two reported fallback branches. Same defect class, so it
-            # is fixed in the same step.
-            except (json.JSONDecodeError, ValueError, TypeError) as e:
-                logger.warning(
-                    f"Failed to parse field extraction response: {e}. "
-                    f"Reply not logged ({len(str(content))} chars)"
-                )
-
-        # Fallback: extract JSON embedded in text (mirrors response gen path)
-        if isinstance(content, str):
-            data = extract_json_from_text(content)
-            if isinstance(data, dict):
-                value = _field_value(data, request.field_name)
-                # Nested key search: look through nested dicts (depth ≤ 3)
-                if value is None:
-                    value = self._find_nested_key(data, request.field_name, max_depth=3)
-                try:
-                    # `coerce_confidence(...)` is INSIDE the guard on purpose: a
-                    # model-supplied `"confidence": {...}` raises TypeError, and a
-                    # non-str `reasoning` (or one over max_length=5000) raises
-                    # ValidationError — both would otherwise escape the ladder from
-                    # this rung just as the unguarded construction did. NaN/±inf
-                    # is now mapped to the 0.95 default first (D-001, core/coerce.py).
-                    try:
-                        confidence = coerce_confidence(
-                            data.get("confidence", 0.95), 0.95
-                        )
-                    except (TypeError, ValueError):
-                        # DECISION plan-2026-09-19T175721-21cd7f8e/D-028
-                        # Same rule as the primary rung: keep the value, 0.5.
-                        confidence = 0.5
-                    reasoning = _safe_str(data.get("reasoning"))  # D-020
-                    if value is not None:
-                        logger.debug("Extracted field JSON via fallback")
-                        return FieldExtractionResponse(
-                            field_name=request.field_name,
-                            value=value,
-                            confidence=confidence,
-                            reasoning=reasoning,
-                        )
-                except (ValueError, TypeError) as e:
-                    # Fall THROUGH to the unstructured-coercion and terminal rungs.
-                    logger.warning(f"Field extraction fallback failed validation: {e}")
-
-        # Unstructured fallback — try to coerce raw content to expected type
-        if isinstance(content, str) and content.strip():
-            raw = content.strip()
-            coerced_value: Any = None
-            coerced_reasoning = "Unstructured response coerced to expected type"
-            coerced_confidence = 0.5
-            # DECISION plan-2026-09-29T103145-06a5ec0a/D-050
-            # Raw text that opens this field's own `{"field_name": ..., "value":`
-            # envelope (it reaches this rung when max_tokens cut it off) yields
-            # the salvaged value, or nothing. Do NOT store the envelope text: a
-            # str/any field then carried `{"field_name": "generated_output",
-            # "value": "...` into the agent answer. Do NOT widen this to prose
-            # that merely contains JSON (D-022 above still binds): only a reply
-            # that STARTS with the envelope prefix is unwrapped. On Ollama the
-            # `any` grammar has no object branch, so for a JSON artifact this
-            # salvage, not the field type, is the protection (D-056).
-            # Do NOT return None for a COMPLETE value the strict decoder
-            # rejects (`\d`, `C:\Users`): its characters are kept (D-022's
-            # "key never lands" class). Do NOT pass a cut-off value off as
-            # whole: it is logged as truncated and returned at
-            # TRUNCATED_SALVAGE_CONFIDENCE, so a field threshold can drop it.
-            is_envelope, salvaged, truncated = False, None, False
-            if request.field_type in ("str", "any"):
-                is_envelope, salvaged, truncated = _salvage_envelope_value(
-                    raw, request.field_name
-                )
-            if is_envelope:
-                if request.field_type == "str" and isinstance(salvaged, dict | list):
-                    salvaged = json.dumps(salvaged, ensure_ascii=False)
-                elif request.field_type == "str" and salvaged is not None:
-                    salvaged = str(salvaged)
-                coerced_value = salvaged
-                if truncated and salvaged is not None:
-                    coerced_confidence = TRUNCATED_SALVAGE_CONFIDENCE
-                    coerced_reasoning = (
-                        "Value TRUNCATED: salvaged prefix of a cut-off "
-                        "extraction envelope"
-                    )
-                    logger.warning(
-                        f"Field '{request.field_name}': the value was cut off "
-                        "(likely by max_tokens); kept a truncated prefix of "
-                        f"{len(str(salvaged))} chars at confidence "
-                        f"{TRUNCATED_SALVAGE_CONFIDENCE}"
-                    )
-                else:
-                    coerced_reasoning = (
-                        "Value salvaged from an unparseable extraction envelope"
-                    )
-                    logger.warning(
-                        f"Field '{request.field_name}': the reply was an "
-                        "unparseable extraction envelope; kept its value only"
-                    )
-            elif request.field_type == "str":
-                # DECISION plan-2026-07-18T162030-a02151fe/D-022 [STALE]
-                # This rung hands the raw text back as the field value even when
-                # that text is a prose-wrapped envelope. D-016 guarded it with
-                # `None if is_envelope(raw) else raw`; that guard is REVERTED,
-                # for the same reason as the response-generation rung above and
-                # with a WORSE blast radius here. `None` means the key never
-                # lands in context, so a state listing it in
-                # `required_context_keys` never satisfies and the conversation
-                # silently loops re-asking. Measured: 'The API returned
-                # {"error": "not_found"} when I tried to save.' became `None`.
-                # A free-text `complaint` / `error_message` field is the
-                # canonical victim. See decisions.md D-022.
-                coerced_value = raw
-            elif request.field_type in ("int", "float"):
-                # The pipeline's number rules (core.coerce.coerce_int/_float):
-                # no bool, no 3.7 as 3, no inf or nan.
-                number = coerce_int if request.field_type == "int" else coerce_float
-                try:
-                    coerced_value = number(raw)
-                except ValueError:
-                    pass
-            elif request.field_type == "bool":
-                # Same closed vocabulary as `engine.kinds.conversation.fields._coerce_bool`
-                # (core.coerce.parse_bool_word, plan-2026-11-05T134105-5ed71cf2/D-008).
-                coerced_value = parse_bool_word(raw)
-            elif request.field_type in ("dict", "list"):
-                # Strict: only accept JSON-parsed values of the correct type
-                try:
-                    parsed = json.loads(raw)
-                    expected = dict if request.field_type == "dict" else list
-                    if isinstance(parsed, expected):
-                        coerced_value = parsed
-                except (json.JSONDecodeError, ValueError):
-                    pass
-            elif request.field_type == "any":
-                try:
-                    coerced_value = json.loads(raw)
-                except (json.JSONDecodeError, ValueError):
-                    # Try extracting a quoted value first
-                    quoted = re.search(r'"([^"]+)"', raw)
-                    if quoted:
-                        coerced_value = quoted.group(1)
-                    else:
-                        coerced_value = raw
-            if coerced_value is not None:
-                return FieldExtractionResponse(
-                    field_name=request.field_name,
-                    value=coerced_value,
-                    confidence=coerced_confidence,
-                    reasoning=coerced_reasoning,
-                )
+            parsed = _structured_field(content, request)
+        if parsed is None and isinstance(content, str):
+            parsed = self._embedded_field(content, request)
+        if parsed is None and isinstance(content, str) and content.strip():
+            parsed = _coerce_raw_field(content.strip(), request)
+        if parsed is not None:
+            return parsed
 
         return FieldExtractionResponse(
             field_name=request.field_name,
@@ -694,6 +693,30 @@ class ParseMixin:
                 else "Extraction produced no usable value"
             ),
         )
+
+    def _embedded_field(
+        self, content: str, request: FieldExtractionRequest
+    ) -> FieldExtractionResponse | None:
+        """The field of a JSON object embedded in text, else ``None``."""
+        data = extract_json_from_text(content)
+        if not isinstance(data, dict):
+            return None
+        value = _field_value(data, request.field_name)
+        if value is None:
+            value = self._find_nested_key(data, request.field_name, max_depth=3)
+        if value is None:
+            return None
+        try:
+            # DECISION plan-2026-09-19T175721-21cd7f8e/D-028
+            # Same rule as the primary rung: keep the value, 0.5 for an
+            # unreadable score (`_field_from_mapping`).
+            parsed = _field_from_mapping(data, request.field_name, value, 0.95)
+        except (ValueError, TypeError) as e:
+            # Fall THROUGH to the unstructured-coercion and terminal rungs.
+            logger.warning(f"Field extraction fallback failed validation: {e}")
+            return None
+        logger.debug("Extracted field JSON via fallback")
+        return parsed
 
     def _looks_like_json(self, text: str) -> bool:
         """Check if text appears to be JSON format."""
