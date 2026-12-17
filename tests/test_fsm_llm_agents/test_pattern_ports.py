@@ -25,7 +25,7 @@ from fsm_llm.agents import Agent
 from fsm_llm.agents.self_consistency_steps import SAMPLE_FSM
 from fsm_llm.core.codes import Reason
 from fsm_llm.core.verify.executable import load_executable
-from fsm_llm.engine.api import parallel_spawn
+from fsm_llm.engine.api import settle_site
 from fsm_llm.engine.context import RunContext
 from tests import pattern_runs as runs
 from tests.executables_corpus import GRAPH_REQUEST_BYTES_PATH, REQUEST_BYTES_PATH
@@ -110,13 +110,13 @@ def _ported(
 def fan_outs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
     """``(state id, reason)`` of every record a fan-out of runs refused itself with."""
     seen: list[tuple[str, Any]] = []
-    real = parallel_spawn.form_record
+    real = settle_site.form_record
 
     def spy(state_id: str, status: Any, reason: Any = None, **extra: Any) -> Any:
         seen.append((state_id, reason))
         return real(state_id, status, reason, **extra)
 
-    monkeypatch.setattr(parallel_spawn, "form_record", spy)
+    monkeypatch.setattr(settle_site, "form_record", spy)
     return seen
 
 
