@@ -60,18 +60,15 @@ def _targets(executables: str | None, library: str | None) -> ExecutableRegistry
     """
     if executables is None and library is None:
         return None
-    from .core.executable_library import executables_dir
-    from .engine.executables.directory import load_directory_registry
+    from .engine.executables.directory import with_directories
     from .meta.builders.executables import default_registry
 
-    folders = [Path(executables)] if executables is not None else []
-    saved = executables_dir(Path(library)) if library is not None else None
-    if saved is not None:
-        folders.append(saved)
-    builtins = default_registry()
-    if not folders:
-        return builtins
-    return load_directory_registry(folders, builtins.list(), prog="fsm-llm")
+    return with_directories(
+        default_registry(),
+        [Path(executables)] if executables is not None else [],
+        Path(library) if library is not None else None,
+        prog="fsm-llm",
+    )
 
 
 _RUN_INSTEAD = {
@@ -99,6 +96,169 @@ def _refusal(e: MissingExecutorError) -> str:
         )
     why = _RUN_INSTEAD.get(e.kind or "", "it has no executor here")
     return f"this FSM has a '{e.kind}' state ('{e.state_id}') that fsm-llm cannot run: {why}"
+
+
+def _settings(
+    model: str, max_history_size: int, max_message_length: int
+) -> dict[str, Any]:
+    """The keyword settings of the chat's ``API``: the model, the env values, the two limits.
+
+    Raises ``ValueError`` for a temperature or max-tokens variable that is no number.
+    """
+    try:
+        temperature = float(os.environ.get(ENV_LLM_TEMPERATURE, DEFAULT_TEMPERATURE))
+        max_tokens = int(os.environ.get(ENV_LLM_MAX_TOKENS, DEFAULT_MAX_TOKENS))
+    except ValueError as e:
+        raise ValueError(
+            f"Invalid environment variable value for temperature or max_tokens: {e}"
+        ) from e
+    logger.info(
+        json.dumps(
+            {
+                "llm_model": model,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            },
+            indent=3,
+        )
+    )
+    return {
+        "model": model,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "max_history_size": max_history_size,
+        "max_message_length": max_message_length,
+    }
+
+
+def _open_api(
+    fsm_path: str,
+    settings: dict[str, Any],
+    executables: str | None,
+    library: str | None,
+) -> API:
+    """The ``API`` of the definition at *fsm_path*.
+
+    A definition with a ``call`` state gets the registry of *executables* and *library*.
+    Raises what ``API.from_file`` and ``_targets`` raise; ``MissingExecutorError`` is a
+    definition this CLI cannot run.
+    """
+    logger.info(f"Loading FSM from file: {fsm_path}")
+    logger.info(f"Starting FSM conversation with model: {settings['model']}")
+    logger.info(
+        f"Conversation history parameters: "
+        f"max_history_size={settings['max_history_size']}, "
+        f"max_message_length={settings['max_message_length']}"
+    )
+    try:
+        return API.from_file(fsm_path, **settings)
+    except MissingExecutorError as e:
+        # DECISION plan-2026-11-28T175224-276ef57a/D-034
+        # `fsm-llm` registers no executor, and no target resolver unless the user named where
+        # the targets are: without one, say so in one line, with what to run instead. Do NOT
+        # wire `targets=` without `finish_calls` (`_chat`, `_turns`: a frame left to `converse`
+        # alone takes the chat over: one step of a strategy per message).
+        targets = _targets(executables, library) if e.kind == "call" else None
+        if targets is None:
+            raise
+    return API.from_file(fsm_path, targets=targets, **settings)
+
+
+def _say(response: str) -> None:
+    """Show one reply. A silent state replies "": no empty ``System:`` line is printed."""
+    if response:
+        logger.info(f"System: {response}")
+        print(f"System: {response}")
+
+
+def _turns(fsm: API, conversation_id: str) -> int | None:
+    """Read and answer messages until the conversation ends or the user leaves.
+
+    Returns ``None`` then, and the exit code of a turn that failed or was interrupted.
+    """
+    while not fsm.has_conversation_ended(conversation_id):
+        try:
+            user_input = input("You: ")
+        except (EOFError, KeyboardInterrupt):
+            logger.info("Input stream closed or interrupted")
+            break
+
+        if user_input.lower() == "exit":
+            logger.info("User requested exit")
+            break
+
+        try:
+            response = fsm.converse(
+                user_message=user_input, conversation_id=conversation_id
+            )
+            _say(finish_calls(fsm, conversation_id, response))
+
+            # DECISION plan-2026-09-20T114608-a8e47b88/D-014
+            # `default=redacting_json_default`, NEVER `default=str`: a
+            # handler-stored non-JSON-native value (datetime, set, ...)
+            # must not crash the CLI's debug/dump path, and `str(obj)`
+            # falls back to `repr(obj)`, which would write a secret field
+            # of a custom object (`Creds(api_key='sk-...')`) verbatim into
+            # `logs/`. The shared hook returns only the type name.
+            # Lazy (D-016): no redaction or dump runs unless DEBUG is on.
+            logger.opt(lazy=True).debug(
+                "Context data: {}",
+                lambda: json.dumps(
+                    redact_context(fsm.get_data(conversation_id)),
+                    default=redacting_json_default,
+                ),
+            )
+        except KeyboardInterrupt:
+            # C8: Ctrl-C mid-turn ends the session cleanly (the caller still
+            # ends the conversation) instead of a traceback.
+            logger.info("Interrupted during a turn")
+            return CLI_EXIT_INTERRUPTED
+        except Exception as e:
+            return _report_failure(e)
+    return None
+
+
+def _chat(fsm: API) -> int:
+    """Hold one conversation with *fsm* on the terminal and return the exit code."""
+    # DECISION plan-2026-11-05T134105-5ed71cf2/D-018
+    # The terminal gets the CLI's product (reply, hint, data dump, failure)
+    # through print(), NOT the logger: setup_file_logging() swaps loguru's
+    # default sink for one that skips fsm_llm records (93d78536/D-011) and
+    # every record of this module is an fsm_llm record. Do NOT "fix" this by
+    # adding a console sink (it fights D-011's host-record dedup) or by
+    # touching replace_default_handler. The logger calls stay for the file log.
+    # A reply the terminal cannot encode (lone surrogate, cp1252/ascii stdout)
+    # is written as \uXXXX through the shared cli_support helper; do NOT add a
+    # second escape routine here, and do NOT let a print end the session.
+    escape_unencodable_output()
+    print("Type 'exit' to end the conversation.")
+
+    # A failure of this first model call is reported like a failure of any later
+    # turn (``Error: ...``, exit 1), not as a raw traceback; Ctrl-C still
+    # propagates to ``__main__`` (exit 130). No conversation exists yet, so there
+    # is nothing to end.
+    try:
+        conversation_id, response = fsm.start_conversation()
+        response = finish_calls(fsm, conversation_id, response)
+    except Exception as e:
+        return _report_failure(e)
+
+    try:
+        _say(response)
+        code = _turns(fsm, conversation_id)
+        if code is not None:
+            return code
+        dump = json.dumps(
+            redact_context(fsm.get_data(conversation_id)),
+            indent=3,
+            default=redacting_json_default,
+        )
+        logger.info("Data: \n{}", dump)
+        print(f"Data: \n{dump}")
+    finally:
+        fsm.end_conversation(conversation_id)
+        logger.info("Conversation ended")
+    return CLI_EXIT_OK
 
 
 def main(
@@ -146,174 +306,29 @@ def main(
     # fall back to a built-in model here.
     llm_model = resolve_model(model)
 
+    # The one error boundary of startup: a setting or a definition that is refused.
     try:
-        temperature = float(os.environ.get(ENV_LLM_TEMPERATURE, DEFAULT_TEMPERATURE))
-        max_tokens = int(os.environ.get(ENV_LLM_MAX_TOKENS, DEFAULT_MAX_TOKENS))
-    except ValueError as e:
-        return _report_failure(
-            ValueError(
-                f"Invalid environment variable value for temperature or max_tokens: {e}"
+        settings = _settings(llm_model, max_history_size, max_message_length)
+        path = fsm_path or os.getenv(ENV_FSM_PATH)
+        if not path:
+            raise RuntimeError(
+                "No FSM file specified. Use --fsm <path> or set FSM_PATH environment variable."
             )
-        )
-
-    logger.info(
-        json.dumps(
-            {
-                "llm_model": llm_model,
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-            },
-            indent=3,
-        )
-    )
-
-    # Use FSM path from environment if not provided as argument
-    if not fsm_path and os.getenv(ENV_FSM_PATH):
-        fsm_path = os.getenv(ENV_FSM_PATH)
-
-    # FSM path is required
-    if not fsm_path:
-        raise RuntimeError(
-            "No FSM file specified. Use --fsm <path> or set FSM_PATH environment variable."
-        )
-    logger.info(f"Loading FSM from file: {fsm_path}")
-    fsm_source = fsm_path
-
-    logger.info(f"Starting FSM conversation with model: {llm_model}")
-    logger.info(
-        f"Conversation history parameters: "
-        f"max_history_size={max_history_size}, "
-        f"max_message_length={max_message_length}"
-    )
-
-    # Create the API instance using the public interface
-    settings: dict[str, Any] = {
-        "model": llm_model,
-        "temperature": temperature,
-        "max_tokens": max_tokens,
-        "max_history_size": max_history_size,
-        "max_message_length": max_message_length,
-    }
-    try:
-        fsm = API.from_file(fsm_source, **settings)
+        fsm = _open_api(path, settings, executables, library)
     except MissingExecutorError as e:
-        # DECISION plan-2026-11-28T175224-276ef57a/D-034
-        # `fsm-llm` registers no executor, and no target resolver unless the user named where
-        # the targets are: without one, say so in one line, with what to run instead. Do NOT
-        # wire `targets=` without `finish_calls` below (a frame left to `converse` alone takes
-        # the chat over: one step of a strategy per message).
-        try:
-            targets = _targets(executables, library) if e.kind == "call" else None
-            if targets is None:
-                raise
-            fsm = API.from_file(fsm_source, targets=targets, **settings)
-        except MissingExecutorError as refused:
-            print(f"Error: {_refusal(refused)}", file=sys.stderr)
-            return CLI_EXIT_FAILURE
-        except LibraryError as error:
-            print(f"Error: {error}", file=sys.stderr)
-            return CLI_EXIT_FAILURE
-        except FileNotFoundError:
-            raise  # `__main__` reports a missing file
-        except (FSMError, ValueError, OSError) as error:
-            return _report_failure(error)
+        print(f"Error: {_refusal(e)}", file=sys.stderr)
+        return CLI_EXIT_FAILURE
+    except LibraryError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return CLI_EXIT_FAILURE
     except FileNotFoundError:
         raise  # `__main__` reports a missing file
     except (FSMError, ValueError, OSError) as e:
         return _report_failure(e)
 
-    logger.info(f"Starting conversation with FSM: {fsm_source}")
+    logger.info(f"Starting conversation with FSM: {path}")
     logger.info("Type 'exit' to end the conversation.")
-    # DECISION plan-2026-11-05T134105-5ed71cf2/D-018
-    # The terminal gets the CLI's product (reply, hint, data dump, failure)
-    # through print(), NOT the logger: setup_file_logging() swaps loguru's
-    # default sink for one that skips fsm_llm records (93d78536/D-011) and
-    # every record of this module is an fsm_llm record. Do NOT "fix" this by
-    # adding a console sink (it fights D-011's host-record dedup) or by
-    # touching replace_default_handler. The logger calls stay for the file log.
-    # A reply the terminal cannot encode (lone surrogate, cp1252/ascii stdout)
-    # is written as \uXXXX through the shared cli_support helper; do NOT add a
-    # second escape routine here, and do NOT let a print end the session.
-    escape_unencodable_output()
-    print("Type 'exit' to end the conversation.")
-
-    # Start a new conversation. A failure of this first model call is reported
-    # like a failure of any later turn (``Error: ...``, exit 1), not as a raw
-    # traceback; Ctrl-C still propagates to ``__main__`` (exit 130). No
-    # conversation exists yet, so there is nothing to end.
-    try:
-        conversation_id, response = fsm.start_conversation()
-        response = finish_calls(fsm, conversation_id, response)
-    except Exception as e:
-        return _report_failure(e)
-
-    try:
-        # A silent state replies "": print no empty "System:" line for it.
-        if response:
-            logger.info(f"System: {response}")
-            print(f"System: {response}")
-
-        # Main conversation loop
-        while not fsm.has_conversation_ended(conversation_id):
-            # Get user input
-            try:
-                user_input = input("You: ")
-            except (EOFError, KeyboardInterrupt):
-                logger.info("Input stream closed or interrupted")
-                break
-
-            # Check for exit command
-            if user_input.lower() == "exit":
-                logger.info("User requested exit")
-                break
-
-            try:
-                # Process the user input
-                response = fsm.converse(
-                    user_message=user_input, conversation_id=conversation_id
-                )
-                response = finish_calls(fsm, conversation_id, response)
-                if response:
-                    logger.info(f"System: {response}")
-                    print(f"System: {response}")
-
-                # Log the current state and context
-                # DECISION plan-2026-09-20T114608-a8e47b88/D-014
-                # `default=redacting_json_default`, NEVER `default=str`: a
-                # handler-stored non-JSON-native value (datetime, set, ...)
-                # must not crash the CLI's debug/dump path, and `str(obj)`
-                # falls back to `repr(obj)`, which would write a secret field
-                # of a custom object (`Creds(api_key='sk-...')`) verbatim into
-                # `logs/`. The shared hook returns only the type name.
-                # Lazy (D-016): no redaction or dump runs unless DEBUG is on.
-                logger.opt(lazy=True).debug(
-                    "Context data: {}",
-                    lambda: json.dumps(
-                        redact_context(fsm.get_data(conversation_id)),
-                        default=redacting_json_default,
-                    ),
-                )
-
-            except KeyboardInterrupt:
-                # C8: Ctrl-C mid-turn ends the session cleanly (the finally
-                # below still ends the conversation) instead of a traceback.
-                logger.info("Interrupted during a turn")
-                return CLI_EXIT_INTERRUPTED
-            except Exception as e:
-                return _report_failure(e)
-
-        data = fsm.get_data(conversation_id)
-        dump = json.dumps(
-            redact_context(data), indent=3, default=redacting_json_default
-        )
-        logger.info("Data: \n{}", dump)
-        print(f"Data: \n{dump}")
-    finally:
-        # Clean up when done — always runs even on exception
-        fsm.end_conversation(conversation_id)
-        logger.info("Conversation ended")
-
-    return CLI_EXIT_OK
+    return _chat(fsm)
 
 
 # --------------------------------------------------------------

@@ -60,12 +60,12 @@ from fsm_llm.context.filtering import redacting_json_default
 from fsm_llm.core.codes import Reason, Status
 from fsm_llm.core.definitions import FSMError, LLMResponseError, ModelNotConfiguredError
 from fsm_llm.core.definitions.executable import ExecutableError
-from fsm_llm.core.executable_library import executables_dir, list_executables
+from fsm_llm.core.executable_library import list_executables
 from fsm_llm.core.fsm_library import LibraryError, fsm_path
 from fsm_llm.core.results import RunResult
 from fsm_llm.engine.context import RunContext
 from fsm_llm.engine.executables import ExecutableRegistry, Runner
-from fsm_llm.engine.executables.directory import load_directory_registry
+from fsm_llm.engine.executables.directory import with_directories
 from fsm_llm.llm import LLMInterface, resolve_model
 from fsm_llm.llm.providers.litellm import LiteLLMInterface
 
@@ -242,7 +242,7 @@ def _registry(library: Path | None, *, must_exist: bool = True) -> ExecutableReg
     does) and a symlinked
     ``executables`` is ``LibraryError`` (both one stderr line); a missing ``executables`` adds
     nothing and is not created; each refused file is one stderr warning and a built-in id is never
-    replaced (``load_directory_registry``).
+    replaced (``directory.with_directories``).
     """
     builtins = default_registry()
     if library is None:
@@ -251,10 +251,7 @@ def _registry(library: Path | None, *, must_exist: bool = True) -> ExecutableReg
         if must_exist:
             raise FileNotFoundError(f"--library {library}: not an existing directory")
         return builtins
-    folder = executables_dir(library)
-    if folder is None:
-        return builtins
-    return load_directory_registry([folder], builtins.list(), prog=_PROG)
+    return with_directories(builtins, [], library, prog=_PROG)
 
 
 def _lookup(registry: ExecutableRegistry, ident: str, library: Path | None) -> Any:
