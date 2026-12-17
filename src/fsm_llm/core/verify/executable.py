@@ -169,16 +169,18 @@ def load_executable(
     notes: dict[str, list[tuple[str, str]]] = {tag: [] for tag in _TAGS}
 
     def note(tag: str, severity: str, text: str) -> None:
-        notes[tag].append(
-            (severity, f"[{tag}] {capped_line(text, PROBLEM_LINE_CHARS)}")
-        )
+        notes[tag].append((severity, capped_line(text, PROBLEM_LINE_CHARS)))
 
     def finish(
         envelope: ExecutableEnvelope | None,
     ) -> tuple[ExecutableEnvelope | None, FSMValidationResult]:
         for tag in _TAGS:
             for severity, text in notes[tag]:
-                getattr(result, f"add_{severity}")(text)
+                line = f"[{tag}] {text}"
+                if severity == "info":
+                    result.add_info(line)
+                else:
+                    result._add(severity, line, code=tag, message=text)  # type: ignore[arg-type]
         return (envelope if result.is_valid else None), result
 
     # V1

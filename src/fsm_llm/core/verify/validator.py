@@ -70,6 +70,9 @@ class FSMValidator(StructureMixin, GraphMixin):
         self.result = FSMValidationResult(self.fsm_name)
         self._reachable_states_cache: set[str] | None = None
         self._definition: FSMDefinition | None = None
+        # What stage 0 already refused, so stage 1 reports a structural defect once.
+        self._initial_state_refused = False
+        self._stated_defects: set[str] = set()
 
     def validate(self) -> FSMValidationResult:
         """
@@ -246,9 +249,18 @@ class FSMValidator(StructureMixin, GraphMixin):
                     "model_type",
                     "extra_forbidden",
                 ):
-                    self.result.add_error(f"Schema: {loc}: {error['msg']}")
+                    self.result._add(
+                        "error", f"Schema: {loc}: {error['msg']}", code="schema"
+                    )
+                    if error["loc"] == ("initial_state",):
+                        self._initial_state_refused = True
+                    raised = error.get("ctx", {}).get("error")
+                    if raised is not None:
+                        self._stated_defects.add(str(raised))
                 else:
-                    self.result.add_warning(f"Schema: {loc}: {error['msg']}")
+                    self.result._add(
+                        "warning", f"Schema: {loc}: {error['msg']}", code="schema"
+                    )
         except Exception as e:
             # DECISION plan-2026-09-21T203800-8a03483a/D-017 (B12): the loader
             # (`FSMDefinition(**data)` in `API` and `load_fsm_definition`)
@@ -257,8 +269,10 @@ class FSMValidator(StructureMixin, GraphMixin):
             # `API.from_file` refuses. The `else: add_warning` fail-safe above
             # is about unknown pydantic error TYPES inside a ValidationError,
             # not about construction failing outright.
-            self.result.add_error(
-                f"Schema validation failed: {type(e).__name__}: {e!s}"
+            self.result._add(
+                "error",
+                f"Schema validation failed: {type(e).__name__}: {e!s}",
+                code="schema",
             )
 
 

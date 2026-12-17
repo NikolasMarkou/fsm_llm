@@ -27,6 +27,8 @@ from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.text import safe_text
 
 from .flow import _guaranteed, _proven, analyze_data_flow, analyze_liveness
+from .result import _Finding
+from .structure import NO_GATING_EDGE
 from .validator import FSMValidator
 
 # DECISION plan-2026-11-28T175224-276ef57a/D-004: the codes below are errors, every other
@@ -56,7 +58,6 @@ _CHECK_ONLY_ERRORS = _FLOW_ERRORS | {"team-unknown-member"}
 _NOT_REPAIRED = frozenset(
     {"path-exceeds-budget", "ungated-key", "narration-state", "role-taint"}
 )
-_UNGATED_KEY = "that no transition condition gates on"
 # The codes the validator itself gives (the rest are flow and rule findings of this module).
 _VALIDATOR_CODES = frozenset(
     {"schema", "structure", "validator-warning", "ungated-key"}
@@ -79,10 +80,19 @@ _FIXES = (
 )
 _ASK_WORD = re.compile(r"\bask\b", re.IGNORECASE)
 _STATE_IN_MESSAGE = re.compile(r"[Ss]tate '([^']*)'")
-# A dangling edge sits at its source: the other state its message names does not exist.
+# A dangling edge sits at its source: the other state its message names does not exist. Read
+# from the text because that message is mostly the loader's, inside a pydantic error.
 _DANGLING_FROM = re.compile(r"transition from '([^']*)' to non-existent state")
-# The validator's own wording of the hollow shape (structure.py); `hollow-state` replaces it.
-_VALIDATOR_HOLLOW = "no transitions with conditions requiring these keys"
+
+
+def _state_of(finding: _Finding) -> str:
+    """The state a validator finding sits at: the one its producer named, else the first one
+    its message names, else ``""``."""
+    if finding.state is not None:
+        return finding.state
+    message = finding.message
+    match = _DANGLING_FROM.search(message) or _STATE_IN_MESSAGE.search(message)
+    return match.group(1) if match else ""
 
 
 def with_fix(message: str) -> str:
@@ -584,19 +594,26 @@ def check_fsm(
     try:
         verdict = FSMValidator(data).validate()
         name, info = verdict.fsm_name, tuple(verdict.info)
-        raw = [("error", m) for m in verdict.errors]
-        raw += [("warning", m) for m in verdict.warnings]
+        # every error, then every warning, each group in the order it was found
+        raw = sorted(verdict._findings, key=lambda f: f.severity != "error")
     except Exception as e:  # a hostile shape: the validator reports it, never raises
         name, info = str(data.get("name", "Unnamed FSM")), ()
-        raw = [("error", f"Error validating FSM: {e!s}")]
+        raw = [_Finding("error", "", None, f"Error validating FSM: {e!s}")]
     try:
         definition: FSMDefinition | None = FSMDefinition(**data)
     except (
         Exception
     ):  # ValidationError, TypeError, RecursionError: the loader's refusal
         definition = None
-        if not any(severity == "error" for severity, _ in raw):
-            raw.append(("error", "the definition does not load as an FSMDefinition"))
+        if not any(f.severity == "error" for f in raw):
+            raw.append(
+                _Finding(
+                    "error",
+                    "",
+                    None,
+                    "the definition does not load as an FSMDefinition",
+                )
+            )
     extra: list[CheckFinding] = []
     if definition is not None:
         flow = [
@@ -621,25 +638,16 @@ def check_fsm(
         if facts is not None:
             extra += catalog_findings(definition, facts)
     hollow = {f.state for f in extra if f.code == "hollow-state"}
-    for severity, message in raw:
-        match = _DANGLING_FROM.search(message) or _STATE_IN_MESSAGE.search(message)
-        state = match.group(1) if match else ""
-        if state in hollow and _VALIDATOR_HOLLOW in message:
+    for f in raw:
+        state = _state_of(f)
+        if f.code == NO_GATING_EDGE and state in hollow:
             continue  # the same defect, said once by `hollow-state`
-        code = (
-            "schema"
-            if message.startswith("Schema")
-            else "structure"
-            if severity == "error"
-            else "ungated-key"
-            if _UNGATED_KEY in message
-            else "validator-warning"
-        )
-        findings.append(CheckFinding(severity, code, state, message))  # type: ignore[arg-type]
+        if f.code and f.code != NO_GATING_EDGE:
+            code = f.code
+        else:
+            code = "structure" if f.severity == "error" else "validator-warning"
+        findings.append(CheckFinding(f.severity, code, state, f.message))
     return CheckReport(name, (*findings, *extra), info)
-
-
-_TAG_LINE = re.compile(r"\[(\w+)\] (.*)", re.DOTALL)
 
 
 def _body_findings(envelope: Any, facts: Any) -> list[CheckFinding]:
@@ -696,18 +704,10 @@ def check_executable(
     envelope, result = load_executable(
         doc, origin=origin, allow=allow, bases=bases, resolver=resolver
     )
-    found = []
-    for severity, lines in (("error", result.errors), ("warning", result.warnings)):
-        for line in lines:
-            tag = _TAG_LINE.fullmatch(line)
-            found.append(
-                CheckFinding(
-                    severity,  # type: ignore[arg-type]
-                    tag[1] if tag else "schema",
-                    "",
-                    tag[2] if tag else line,
-                )
-            )
+    found = [
+        CheckFinding(f.severity, f.code, "", f.message)
+        for f in sorted(result._findings, key=lambda f: f.severity != "error")
+    ]
     if envelope is not None and not result.errors:
         found += _body_findings(envelope, facts)
     return CheckReport(result.fsm_name, tuple(found), tuple(result.info))

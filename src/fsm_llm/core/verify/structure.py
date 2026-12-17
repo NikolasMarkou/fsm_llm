@@ -31,6 +31,10 @@ from fsm_llm.core.state_kinds import LLM, RawLintServices, raw_kinds
 if TYPE_CHECKING:
     from .result import FSMValidationResult
 
+#: The code of the warning "required keys declared and no edge gates on anything". ``check_fsm``
+#: reports it as ``validator-warning`` and drops it where its own ``hollow-state`` says the same.
+NO_GATING_EDGE = "no-gating-edge"
+
 # The result kinds an llm state can produce, read off the one model
 # that defines them: every kind with tools, all but ``calls`` without.
 _RESULT_KINDS: tuple[str, ...] = get_args(
@@ -92,6 +96,8 @@ class StructureMixin:
         initial_state: Any
         result: FSMValidationResult
         _definition: FSMDefinition | None
+        _initial_state_refused: bool
+        _stated_defects: set[str]
 
         def _get_reachable_states(self) -> set[str]: ...
 
@@ -130,14 +136,12 @@ class StructureMixin:
         # DECISION plan-2026-11-05T185903-5980fbb7/D-003: stage 0 already
         # reported what `FSMDefinition`'s own structure validator raised (its
         # first defect, with this very wording). Report a structural defect
-        # ONCE: skip a message a `Schema:` error already carries, keep the
+        # ONCE: skip a defect a `Schema:` error already states, keep the
         # defects stage 0 did not reach (it raises at the first). Do NOT drop
         # this stage when stage 0 failed: field errors stop pydantic's `after`
         # validator, and the model validator stops at its first defect.
         if not self.initial_state:
-            if not any(
-                e.startswith("Schema: initial_state:") for e in self.result.errors
-            ):
+            if not self._initial_state_refused:
                 self.result.add_error("No initial state defined")
             return
         elif self.initial_state not in self.states:
@@ -171,9 +175,10 @@ class StructureMixin:
             self._add_structure_error(orphaned_states_message(orphaned_states))
 
     def _add_structure_error(self, message: str) -> None:
-        """Add ``message`` as an error unless an earlier error already says it
-        (stage 0 carries the model validator's text after ``Value error, ``)."""
-        if not any(error.endswith(message) for error in self.result.errors):
+        """Add ``message`` as an error unless it was already said, by stage 0 (the text the
+        model validator raised) or by this stage."""
+        if message not in self._stated_defects:
+            self._stated_defects.add(message)
             self.result.add_error(message)
 
     def _validate_terminal_states(self):
@@ -238,15 +243,20 @@ class StructureMixin:
                 continue
 
             if not gated_keys:
-                self.result.add_warning(
+                self.result._add(
+                    "warning",
                     f"State '{state_id}' has required_context_keys {required_keys} "
-                    "but no transitions with conditions requiring these keys"
+                    "but no transitions with conditions requiring these keys",
+                    code=NO_GATING_EDGE,
+                    state=state_id,
                 )
             else:
-                self.result.add_warning(
+                self.result._add(
+                    "warning",
                     f"State '{state_id}' declares required_context_keys {ungated} "
                     f"that no transition condition gates on "
-                    f"(conditions require {sorted(gated_keys)})"
+                    f"(conditions require {sorted(gated_keys)})",
+                    code="ungated-key",
                 )
 
     def _validate_handler_only_keys(self):
