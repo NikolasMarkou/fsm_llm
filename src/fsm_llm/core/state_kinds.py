@@ -36,6 +36,14 @@ Interface contract:
     default kind.
   - ``result_key(state)``: the context key the kind writes its result to, or ``None``. Such
     a key is handler-only: no extraction may write it.
+  - ``default_result_key``: the result key of a state of the kind whose config names none.
+    ``None`` for a kind with no result key and for ``llm``, whose default is the kernel
+    constant ``DEFAULT_COMPLETION_RESULT_KEY`` (this leaf cannot import it).
+  - ``writer_label``: who writes the kind's result key, in the validator's warning about an
+    extraction that names it (wire text).
+  - ``model_writable``: ``True`` when a model-written state may be of the kind. V7 and the
+    ``call.eval`` gate refuse the config field of any other kind by presence; the default is
+    ``False``, so a new kind is refused until its spec says otherwise.
   - ``inherits_result_on_push``: ``False`` when ``API.push_fsm`` must drop the parent's value
     of the result key from the child's initial context.
   - ``forbidden_declarations``: the ``State`` fields the kind cannot also declare (they would
@@ -112,7 +120,7 @@ Interface contract:
     and ``wait``: none.
 
 - ``RawLintServices``: the facts the raw lint needs and this leaf may not import: the reply
-  kinds of a completion, the default result keys of the kinds that have one and the reader of
+  kinds of a completion, the default result key of an ``llm`` state and the reader of
   the string literals of a JsonLogic node. ``validator`` builds it.
 - ``raw_kinds(state_dict)``: the specs a raw state dict holds a config for, in registry
   order.
@@ -141,6 +149,9 @@ from enum import Enum
 from typing import Any, TypeVar
 
 from fsm_llm.core.kind_call import (
+    DEFAULT_CALL_RESULT_KEY,
+    DEFAULT_PARALLEL_RESULT_KEY,
+    DEFAULT_WAIT_RESULT_KEY,
     EdgeRule,
     call_edge_rule,
     call_lint_raw,
@@ -411,6 +422,9 @@ class KindSpec:
     name: str
     config_field: str | None = None
     result_key: Callable[[Any], str | None] = _no_result_key
+    default_result_key: str | None = None
+    writer_label: str = "an llm call"
+    model_writable: bool = False
     inherits_result_on_push: bool = True
     forbidden_declarations: tuple[str, ...] = ()
     dryrun_judged: bool = True
@@ -457,6 +471,7 @@ _EXTRACTION_DECLARATIONS = (
 
 CONVERSATION = KindSpec(
     name=StateKindName.CONVERSATION.value,
+    model_writable=True,
     minted_keys=_conversation_minted_keys,
     role_fields=("persona", "instructions", "model", "context_scope"),
 )
@@ -465,6 +480,7 @@ LLM = KindSpec(
     name=StateKindName.LLM.value,
     config_field="llm",
     result_key=_result_key_of("llm"),
+    model_writable=True,
     # An inherited llm result made the child's llm state skip its
     # call (skip-if-set) and answer with the parent's reply, so the key is
     # dropped on push (the rule stays anchored in `API.push_fsm`).
@@ -489,6 +505,9 @@ CALL = KindSpec(
     name=StateKindName.CALL.value,
     config_field="call",
     result_key=_result_key_of("call"),
+    default_result_key=DEFAULT_CALL_RESULT_KEY,
+    writer_label="the call executor",
+    model_writable=True,
     inherits_result_on_push=False,
     forbidden_declarations=("llm", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
@@ -520,6 +539,8 @@ PARALLEL = KindSpec(
     name=StateKindName.PARALLEL.value,
     config_field="parallel",
     result_key=_result_key_of("parallel"),
+    default_result_key=DEFAULT_PARALLEL_RESULT_KEY,
+    writer_label="the parallel executor",
     inherits_result_on_push=False,
     forbidden_declarations=("llm", "call", *_EXTRACTION_DECLARATIONS),
     dryrun_judged=False,
@@ -545,6 +566,8 @@ WAIT = KindSpec(
     name=StateKindName.WAIT.value,
     config_field="wait",
     result_key=_result_key_of("wait"),
+    default_result_key=DEFAULT_WAIT_RESULT_KEY,
+    writer_label="the wait executor",
     inherits_result_on_push=False,
     forbidden_declarations=(
         "llm",

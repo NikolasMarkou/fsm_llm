@@ -47,6 +47,8 @@ Interface contract:
   wire values pinned by ``test_codes``); the read keys are ``ParallelStateConfig.reads``; the raw targets name every
   target a RAW parallel state names, one entry per name, ``None`` for an unreadable one, never
   empty and never raising (gate G5 reads "names a target" as "refuse the state").
+- ``DEFAULT_CALL_RESULT_KEY``, ``DEFAULT_PARALLEL_RESULT_KEY``, ``DEFAULT_WAIT_RESULT_KEY``: the
+  result key of a state whose config names none.
 - ``call_raw_result_key(state, services)`` and ``call_lint_raw(state_id, state, fsm_data,
   services)``: the raw twins the validator reads (the result key a call state writes, and
   its warnings). Never raise on a raw dict (a malformed value is the loader's refusal to
@@ -70,6 +72,9 @@ from typing import Any
 
 __all__ = [
     "CALL_SAMPLES",
+    "DEFAULT_CALL_RESULT_KEY",
+    "DEFAULT_PARALLEL_RESULT_KEY",
+    "DEFAULT_WAIT_RESULT_KEY",
     "EdgeRule",
     "PARALLEL_SAMPLES",
     "call_edge_rule",
@@ -92,6 +97,25 @@ __all__ = [
 ]
 
 _RUNNING = "running"
+
+#: The result key of a state whose config names none, per kind: the one spelling.
+#: ``fsm_llm.core.definitions.limits`` re-exports them and each ``KindSpec`` carries its own.
+DEFAULT_CALL_RESULT_KEY = "call_result"
+DEFAULT_PARALLEL_RESULT_KEY = "parallel_result"
+DEFAULT_WAIT_RESULT_KEY = "wait_result"
+
+
+def _raw_result_key_of(
+    config_field: str, default: str
+) -> Callable[[dict[str, Any], Any], str | None]:
+    """The ``raw_result_key`` hook of a kind: the ``result_key`` of its raw config, *default*
+    when that is absent or not a string."""
+
+    def raw_result_key(state: dict[str, Any], services: Any) -> str | None:
+        key = state[config_field].get("result_key")
+        return key if isinstance(key, str) and key else default
+
+    return raw_result_key
 
 
 @dataclass(frozen=True)
@@ -319,10 +343,7 @@ def call_read_keys(state: Any) -> tuple[str, ...]:
     return tuple(dict.fromkeys(keys))
 
 
-def call_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
-    """The result key of a RAW call state (the default when absent or not a string)."""
-    key = state["call"].get("result_key")
-    return key if isinstance(key, str) and key else services.default_call_result_key
+call_raw_result_key = _raw_result_key_of("call", DEFAULT_CALL_RESULT_KEY)
 
 
 def _target_name(value: object) -> str | None:
@@ -404,10 +425,7 @@ def parallel_read_keys(state: Any) -> tuple[str, ...]:
     return keys
 
 
-def parallel_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
-    """The result key of a RAW parallel state (the default when absent or not a string)."""
-    key = state["parallel"].get("result_key")
-    return key if isinstance(key, str) and key else services.default_parallel_result_key
+parallel_raw_result_key = _raw_result_key_of("parallel", DEFAULT_PARALLEL_RESULT_KEY)
 
 
 # DECISION plan-2026-12-08T223831-e2f26d0e/D-030
@@ -506,10 +524,7 @@ def wait_read_keys(state: Any) -> tuple[str, ...]:
     return () if key is None else (key,)
 
 
-def wait_raw_result_key(state: dict[str, Any], services: Any) -> str | None:
-    """The result key of a RAW wait state (the default when absent or not a string)."""
-    key = state["wait"].get("result_key")
-    return key if isinstance(key, str) and key else services.default_wait_result_key
+wait_raw_result_key = _raw_result_key_of("wait", DEFAULT_WAIT_RESULT_KEY)
 
 
 # DECISION plan-2026-12-11T071623-9ee64bbc/D-027

@@ -39,7 +39,7 @@ from fsm_llm.core.definitions.transition import (
     logic_has_unresolvable_reads,
     logic_model_reads,
 )
-from fsm_llm.core.state_kinds import raw_kinds
+from fsm_llm.core.state_kinds import KINDS, raw_kinds
 from fsm_llm.text import capped_line
 
 from .key_positions import (
@@ -120,6 +120,15 @@ def refused_key_kinds(
     if is_forbidden_context_entry(name, ""):
         kinds.append(("secret-key", "looks like a secret"))
     return kinds
+
+
+def unwritable_forms() -> tuple[str, ...]:
+    """The fields of a RAW state a model may not write, by presence: the ``synthesize`` form,
+    then the config field of every kind whose spec is not ``model_writable``."""
+    return (
+        "synthesize",
+        *(s.config_field for s in KINDS if s.config_field and not s.model_writable),
+    )
 
 
 def document_refusals(doc: Mapping[str, Any]) -> list[str]:
@@ -331,19 +340,18 @@ def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
             for name in dict.fromkeys(form_written_keys(state))
             if name in handler_only
         ]
-        if "synthesize" in state:
-            problems.append(f"{where} is a synthesize state: a model may not write one")
         # DECISION plan-2026-12-08T223831-e2f26d0e/D-030
         # a model never writes `parallel` (G5: `kind_call.parallel_raw_declared_targets`). Do NOT
         # let it through for allow-listed targets as a `call` state is: a fan-out is not judged.
-        if "parallel" in state:
-            problems.append(f"{where} is a parallel state: a model may not write one")
         # DECISION plan-2026-12-11T071623-9ee64bbc/D-027
         # a model never writes `wait` (G5: `kind_call.wait_raw_declared_targets`); refused by
         # presence, whatever it holds. Do NOT judge its notice or keys instead: no rule says which
         # notices a model may wait for or what a notice may write.
-        if "wait" in state:
-            problems.append(f"{where} is a wait state: a model may not write one")
+        problems += [
+            f"{where} is a {form} state: a model may not write one"
+            for form in unwritable_forms()
+            if form in state
+        ]
         # plan b437dce8 step 9: a call target of a model document is judged by the allow-list, but
         # the caller's history is a setting nothing judges: refused by presence
         call = state.get("call")

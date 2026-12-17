@@ -43,6 +43,7 @@ from .executable_model import (
     refused_key_kinds,
     setting_refusals,
     state_claim_refusals,
+    unwritable_forms,
 )
 from .key_positions import (
     Kind,
@@ -168,7 +169,7 @@ def _state_codes(
     yield from state_claim_refusals(state)
     for code, _key in setting_refusals(state):
         yield code
-    for form in ("synthesize", "parallel", "wait"):
+    for form in unwritable_forms():
         if form in state:
             yield f"{form}-state"
     assignments = state.get("set")

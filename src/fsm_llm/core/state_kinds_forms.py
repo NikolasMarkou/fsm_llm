@@ -25,6 +25,3 @@ class RawLintServices:
     result_kinds: tuple[str, ...]
     default_result_key: str
     string_literals: Callable[[Any], set[str]]
-    default_call_result_key: str = "call_result"
-    default_parallel_result_key: str = "parallel_result"
-    default_wait_result_key: str = "wait_result"

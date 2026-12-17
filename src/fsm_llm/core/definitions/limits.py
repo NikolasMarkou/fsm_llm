@@ -6,6 +6,19 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+# The default result keys of the `call`, `parallel` and `wait` kinds (the key a state's record
+# is written to when its config names none) are spelled with the kinds, in the leaf the kind
+# registry is built from; re-exported here for the config models.
+from fsm_llm.core.kind_call import (
+    DEFAULT_CALL_RESULT_KEY as DEFAULT_CALL_RESULT_KEY,
+)
+from fsm_llm.core.kind_call import (
+    DEFAULT_PARALLEL_RESULT_KEY as DEFAULT_PARALLEL_RESULT_KEY,
+)
+from fsm_llm.core.kind_call import (
+    DEFAULT_WAIT_RESULT_KEY as DEFAULT_WAIT_RESULT_KEY,
+)
+
 # The single source of truth for every identifier-shaped field in this module:
 # `State.id`, `Transition.target_state`, `TransitionOption.target_state` and
 # `IntentDefinition.name` (`FSMDefinition.initial_state` has only `min_length`; it
@@ -44,14 +57,9 @@ DEFAULT_SYNTHESIZE_MAX_STEPS = 40
 SYNTHESIZE_GOAL_MAX_LENGTH = 2000
 SYNTHESIZE_KEY_MAX_LENGTH = 100
 
-#: ``CallStateConfig`` default result key (the key a call state's record is written to);
-#: here, not in ``constants.py`` (pinned), like the synthesis one.
-DEFAULT_CALL_RESULT_KEY = "call_result"
-
-#: ``ParallelStateConfig`` default result key, default and hard cap of ``max_concurrency``, and
-#: the most branches one ``parallel`` state runs (a ``map`` over a model-extracted list is
-#: otherwise an unbounded number of tool runs); here, not in ``constants.py`` (pinned).
-DEFAULT_PARALLEL_RESULT_KEY = "parallel_result"
+#: ``ParallelStateConfig`` default and hard cap of ``max_concurrency``, and the most branches
+#: one ``parallel`` state runs (a ``map`` over a model-extracted list is otherwise an unbounded
+#: number of tool runs); here, not in ``constants.py`` (pinned).
 DEFAULT_PARALLEL_CONCURRENCY = 4
 PARALLEL_MAX_CONCURRENCY = 32
 PARALLEL_MAX_BRANCHES = 64
@@ -62,9 +70,8 @@ PARALLEL_ITEM_NAME = "item"
 #: The one parameter the ``aggregate`` tool of a ``parallel`` state receives: the list of branch entries.
 PARALLEL_AGGREGATE_PARAMETER = "entries"
 
-#: ``WaitStateConfig`` default result key and the longest notice name (an ASCII identifier) a
-#: ``wait`` state waits for; here, not in ``constants.py`` (pinned), like the call and parallel ones.
-DEFAULT_WAIT_RESULT_KEY = "wait_result"
+#: The longest notice name (an ASCII identifier) a ``wait`` state waits for; here, not in
+#: ``constants.py`` (pinned).
 WAIT_NOTICE_MAX_LENGTH = 64
 #: The most notices one ``wait`` state may list in ``notices``.
 WAIT_MAX_NOTICES = 16

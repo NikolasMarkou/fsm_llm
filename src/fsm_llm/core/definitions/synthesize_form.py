@@ -39,7 +39,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from fsm_llm.constants import DEFAULT_COMPLETION_RESULT_KEY
 from fsm_llm.core.kind_call import EdgeRule, check_result_edges
+from fsm_llm.core.state_kinds import KINDS
 
 from .kinds import SynthesizeConfig
 from .limits import DEFAULT_SYNTHESIS_RESULT_KEY, DEFAULT_SYNTHESIZE_MAX_STEPS
@@ -60,10 +62,12 @@ _ENDED = ["ok", "failed", "aborted"]
 #: The form fields of a raw state that own a result key, with the key each defaults to.
 _RESULT_DEFAULTS = {
     "synthesize": DEFAULT_SYNTHESIS_RESULT_KEY,
-    "llm": "completion_result",
-    "call": "call_result",
-    "parallel": "parallel_result",
-    "wait": "wait_result",
+    "llm": DEFAULT_COMPLETION_RESULT_KEY,
+    **{
+        spec.config_field: spec.default_result_key
+        for spec in KINDS
+        if spec.config_field and spec.default_result_key
+    },
 }
 
 
@@ -127,7 +131,7 @@ def _config_of(state_id: str, state: Mapping[str, Any]) -> SynthesizeConfig:
         raise ValueError(f"State '{state_id}': {error}") from error
     if state.get("role") is not None:
         raise ValueError(f"State '{state_id}': a synthesize state cannot wear a role")
-    for field in ("llm", "call", "parallel", "wait"):
+    for field in (spec.config_field for spec in KINDS if spec.config_field):
         if state.get(field) is not None:
             raise ValueError(
                 f"State '{state_id}': a synthesize state cannot also declare {field}"

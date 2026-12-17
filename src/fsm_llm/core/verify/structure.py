@@ -11,9 +11,6 @@ from fsm_llm.constants import (
     TRANSITION_CLASSIFICATION_THRESHOLD_KEY,
 )
 from fsm_llm.core.definitions import (
-    DEFAULT_CALL_RESULT_KEY,
-    DEFAULT_PARALLEL_RESULT_KEY,
-    DEFAULT_WAIT_RESULT_KEY,
     SYNTHESIZE_ORIGIN,
     ClassificationExtractionConfig,
     CompletionResponse,
@@ -29,7 +26,7 @@ from fsm_llm.core.definitions import (
     unknown_initial_state_message,
 )
 from fsm_llm.core.definitions.schema import newer_fields
-from fsm_llm.core.state_kinds import RawLintServices, raw_kinds
+from fsm_llm.core.state_kinds import LLM, RawLintServices, raw_kinds
 
 if TYPE_CHECKING:
     from .result import FSMValidationResult
@@ -39,17 +36,6 @@ if TYPE_CHECKING:
 _RESULT_KINDS: tuple[str, ...] = get_args(
     CompletionResponse.model_fields["kind"].annotation
 )
-
-
-# Who writes the result key of a kind, for the warning of an extraction channel
-# that names it (D-002 of plan 52ce5464: every channel is closed to it).
-_LLM_WRITER = "an llm call"
-_RESULT_WRITERS = {
-    "llm": _LLM_WRITER,
-    "call": "the call executor",
-    "parallel": "the parallel executor",
-    "wait": "the wait executor",
-}
 
 
 def _entries(value: Any) -> list[Any]:
@@ -323,16 +309,14 @@ class StructureMixin:
             result_kinds=_RESULT_KINDS,
             default_result_key=DEFAULT_COMPLETION_RESULT_KEY,
             string_literals=_string_literals,
-            default_call_result_key=DEFAULT_CALL_RESULT_KEY,
-            default_parallel_result_key=DEFAULT_PARALLEL_RESULT_KEY,
-            default_wait_result_key=DEFAULT_WAIT_RESULT_KEY,
         )
         result_keys: dict[str, str] = {}
         for state_id, state in self.states.items():
             for spec in raw_kinds(state):
                 key = spec.raw_result_key(state, services)
                 if key is not None:
-                    result_keys[key] = _RESULT_WRITERS.get(spec.name, _LLM_WRITER)
+                    # every extraction channel is closed to it (D-002 of plan 52ce5464)
+                    result_keys[key] = spec.writer_label
                 for message in spec.lint_raw(state_id, state, self.fsm_data, services):
                     self.result.add_warning(message)
             written = state.get("set")
@@ -357,7 +341,7 @@ class StructureMixin:
                     key in handler_only and channel != "classification_extractions"
                 )
                 if owned:
-                    writer = result_keys.get(key, _LLM_WRITER)
+                    writer = result_keys.get(key, LLM.writer_label)
                     self.result.add_warning(
                         f"State '{state_id}' {channel} names '{key}', a key only "
                         f"handlers or {writer} write: it is never extracted"
