@@ -66,6 +66,7 @@ from .eval_run import push_eval
 from .frames import (
     bind_frame,
     plan_frame,
+    resolve_frame,
 )
 from .notices import settle_wait
 from .parallel_run import settle_parallel
@@ -176,14 +177,9 @@ async def _try_push(
     target = chosen_target(config, data)
     if target is None:
         return site.refuse(Reason.UNKNOWN_TARGET)
-    resolver = api._targets
-    bound = api.fsm_manager._bindings.eval_scopes.get(top.conversation_id)
-    resolved: ResolvedTarget | None = (
-        None
-        # under an evaluated graph a frame outside its allow-list is no target
-        if resolver is None or (bound is not None and target not in bound.allow)
-        else resolver.resolve_target(target, conversation_id=top.conversation_id)
-    )
+    # as Pass 1 resolved it: nothing of the host from inside a program frame, and under an
+    # evaluated graph a frame outside its allow-list is no target
+    resolved = resolve_frame(api, top.conversation_id, target)
     if resolved is None:
         return site.refuse(Reason.UNKNOWN_TARGET, target)
     # the request was marked from the lookup of the turn: a frame the mark does not describe

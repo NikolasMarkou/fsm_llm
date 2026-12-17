@@ -66,6 +66,7 @@ from fsm_llm.engine.kinds.call_records import chosen_target, final_record
 from fsm_llm.engine.kinds.targets import TARGET_MODE_SPAWN, ResolvedTarget
 from fsm_llm.logging import logger
 
+from .frames import resolve_frame
 from .settle_site import SettleSite
 
 if TYPE_CHECKING:
@@ -138,11 +139,8 @@ async def settle_spawn(
     write_to = SettleSite(api, root_id, top, state.id, config.result_key)
     record = data[config.result_key]
     target = chosen_target(config, data)
-    resolver = api._targets
     resolved: ResolvedTarget | None = (
-        None
-        if resolver is None or target is None
-        else resolver.resolve_target(target, conversation_id=top.conversation_id)
+        None if target is None else resolve_frame(api, top.conversation_id, target)
     )
 
     def end(reason: Reason) -> bool:

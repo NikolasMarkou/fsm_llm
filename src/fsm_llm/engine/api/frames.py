@@ -19,6 +19,10 @@ function is private to the package). The programs of the open frames are one of 
   run in a program frame: a flagged tool of a program with no approver of its own (a role's
   approver is not lent to it), or a step that runs host tools by itself under a role approver
   with a policy (the policy would never see those calls).
+- ``resolve_frame(api, conversation_id, target)``: the frame target a state of that frame may
+  push or spawn, or ``None``. The one resolution of ``settle``, through the resolver Pass 1 asks
+  (``FrameBindings.scope_for``): no host target from inside a program frame, only the names of
+  the allow-list from inside an evaluated graph.
 - ``open_frame(api, resolved, inputs, state_id) -> OpenFrame | Reason``: the inputs filtered
   as any frame input is, then ``program.build``. A ``Reason`` refuses the call with no child.
 - ``plan_frame(api, resolved, inputs, config, state_id) -> (resolved, PushPlan) | Reason``:
@@ -78,6 +82,7 @@ __all__ = [
     "open_frame",
     "plan_frame",
     "popped_context",
+    "resolve_frame",
     "ungrantable",
 ]
 
@@ -183,6 +188,19 @@ def approver_of(
     return next(
         (one for one in found if one.has_approval_policy), found[0] if found else None
     )
+
+
+def resolve_frame(
+    api: _ApiSurface, conversation_id: str, target: str
+) -> ResolvedTarget | None:
+    """The frame target *target* is for a state of *conversation_id*, or ``None``."""
+    resolver, _tools = api.fsm_manager._scope_for(conversation_id)
+    if resolver is None:
+        return None
+    found: ResolvedTarget | None = resolver.resolve_target(
+        target, conversation_id=conversation_id
+    )
+    return found
 
 
 def open_frame(
