@@ -112,6 +112,7 @@ from fsm_llm.agents.pattern_inputs import (
     extra_texts,
     pattern_iterations,
     pattern_keywords,
+    pattern_of,
     refuse_reserved_options,
     resolved_options,
     takes_tools,
@@ -276,7 +277,9 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             **resolved_options(envelope, given, config_named=config_named),
             **derived,
         }
-        self._run_output_keys = PATTERN_RUN_OUTPUTS.get(envelope.id, frozenset())
+        self._run_output_keys = PATTERN_RUN_OUTPUTS.get(
+            pattern_of(envelope), frozenset()
+        )
         self._texts = extra_texts(envelope, extras, self._options)
         self._callables = extra_callables(envelope, extras)
         if is_memory_file(envelope):
@@ -357,7 +360,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
         if roles is not None:
             # the host's role catalog: handed to the run's API through the executable, as `hitl` is
             self._api_kwargs["roles"] = roles
-        if envelope.id == _NATIVE_FC:
+        if pattern_of(envelope) == _NATIVE_FC:
             # standing instructions of the system message, read at run time; the answer parser of the primitives
             policy = extras.get("system_policy")
             self.system_policy = check_system_policy(
@@ -461,7 +464,7 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
     def _step_ceiling(self, iterations: int) -> int:
         """The core step ceiling: the plan rule for a file that applies ``CHECK_TOOL``, the native rule for
         ``native_fc``, else the graph's."""
-        if self.envelope.id == _NATIVE_FC:
+        if pattern_of(self.envelope) == _NATIVE_FC:
             return native_step_ceiling(iterations)[0]
         if CHECK_TOOL in applied_primitives(self.envelope):
             replans = self._options.get("max_replans", Defaults.MAX_REPLANS)
@@ -514,13 +517,13 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
             # an agent that reads `execute` needs the gated keyword (see `refuse_execute_without_gated`)
             refuse_execute_without_gated(self.tools)
         hidden = graph_run_output_keys(envelope)
-        own_outputs = PATTERN_RUN_OUTPUTS.get(envelope.id, frozenset())
+        own_outputs = PATTERN_RUN_OUTPUTS.get(pattern_of(envelope), frozenset())
         if primitives:
             # the pattern's own outputs stay out of the field prompt keys
             hidden |= own_outputs
         options = graph_options(envelope, self._options, self.config.max_iterations)
         texts = dict(self._texts)
-        if envelope.id == _NATIVE_FC:
+        if pattern_of(envelope) == _NATIVE_FC:
             # the tools, the forced tool and the system message are read now (a tool may be added since)
             more, variables = native_run_inputs(
                 self.tools.get_json_schemas() if self.tools is not None else [],
@@ -529,7 +532,10 @@ class Agent(HitlGateMixin, AgentVerdict, AgentRunContext, ReasonToolMixin):
                 self.system_policy,
             )
             options.update(more)
-            texts.update(variables)
+            # a copy of the file that writes its own instructions declares no such variable
+            texts.update(
+                {k: v for k, v in variables.items() if k in envelope.variables}
+            )
         fsm = graph_definition(
             envelope,
             tools=self.tools,

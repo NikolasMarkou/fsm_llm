@@ -40,7 +40,7 @@ from fsm_llm.agents.outcome import (
     _prompt_overflow_error,
     _with_instructions,
 )
-from fsm_llm.agents.pattern_inputs import PATTERN_SEED_EXTRAS
+from fsm_llm.agents.pattern_inputs import PATTERN_SEED_EXTRAS, pattern_of
 from fsm_llm.agents.settings import AgentSettings
 from fsm_llm.agents.summarization import make_observation_summarizer
 from fsm_llm.constants import CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT
@@ -157,7 +157,7 @@ class AgentRunContext:
         for ``native_fc``, ``NativeFCStates.SECONDS_EXEMPT`` (once the model loop is done the run finishes,
         so an answer in hand is never lost, D-032 of plan 944e2692). Ids the FSM does not have (a removal
         variant dropped them) are left out, as the core run loop refuses an unknown id."""
-        if self.envelope.id != _NATIVE_FC:
+        if pattern_of(self.envelope) != _NATIVE_FC:
             return frozenset()
         return frozenset(NativeFCStates.SECONDS_EXEMPT & set(states))
 
@@ -218,9 +218,13 @@ class AgentRunContext:
         if response_format is not None:
             seed[CONTEXT_KEY_OUTPUT_RESPONSE_FORMAT] = response_format
         # the file's seed, a deep copy, over the pattern's own extras (a seed value of a file holds no dict)
-        seed.update(copy.deepcopy(dict(PATTERN_SEED_EXTRAS.get(self.envelope.id, {}))))
+        seed.update(
+            copy.deepcopy(dict(PATTERN_SEED_EXTRAS.get(pattern_of(self.envelope), {})))
+        )
         seed.update(copy.deepcopy(dict(self.envelope.body.agent_block.context_seed)))
-        return native_seed(seed, task) if self.envelope.id == _NATIVE_FC else seed
+        return (
+            native_seed(seed, task) if pattern_of(self.envelope) == _NATIVE_FC else seed
+        )
 
     def _register_lifecycle_handlers(self, api: API, agent_type: str) -> None:
         """Register the ERROR, context-compactor and summarizer handlers.

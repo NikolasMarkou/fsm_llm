@@ -36,6 +36,8 @@ as a fresh dict (key order is the template's).
 
 The per-pattern tables of ``agents.agent.Agent`` (plan f2de25c6 steps 3 and 4) live here too:
 
+- ``pattern_of(envelope) -> str``: the pattern id every table below is read by. A preset runs under
+  the rules of the pattern it extends: never read a table by ``envelope.id``.
 - ``PATTERN_RUN_OUTPUTS``: pattern id -> the context keys the run writes for itself, which a caller's
   ``initial_context`` may not seed (the ``_run_output_keys`` of the class the file replaced).
 - ``PATTERN_SEED_EXTRAS``: pattern id -> the keys a run starts with beyond the file's ``context_seed``
@@ -132,6 +134,7 @@ __all__ = [
     "pattern_fsm",
     "pattern_iterations",
     "pattern_keywords",
+    "pattern_of",
     "refuse_reserved_options",
     "resolved_options",
     "takes_tools",
@@ -322,12 +325,23 @@ PATTERN_RUN_OUTPUTS: Mapping[str, frozenset[str]] = {
 OPTIONAL_TOOLS = frozenset({"plan_execute", "orchestrator", "adapt"})
 
 
+def pattern_of(envelope: ExecutableEnvelope) -> str:
+    """The pattern whose rules *envelope* runs under: the name of its template (``<name>_graph``,
+    which a preset has from its base), and the document's own id for a file with no such template."""
+    fsm = envelope.body.fsm
+    header = fsm.get("template") if isinstance(fsm, Mapping) else None
+    template = header.get("id") if isinstance(header, Mapping) else None
+    if isinstance(template, str) and template.endswith("_graph"):
+        return template.removesuffix("_graph")
+    return envelope.id
+
+
 def takes_tools(envelope: ExecutableEnvelope) -> bool:
     """Whether a file takes a ``tools`` registry: it claims tools, reads them in a private step
     (``OPTIONAL_TOOLS``) or applies host tools by name."""
     return (
         envelope.requires.tools != "none"
-        or envelope.id in OPTIONAL_TOOLS
+        or pattern_of(envelope) in OPTIONAL_TOOLS
         or applies_host_tools(envelope)
     )
 
@@ -356,8 +370,10 @@ _DERIVING_KEYWORDS: Mapping[str, tuple[str, ...]] = {
 }
 _REQUIRED_KEYWORDS: Mapping[str, tuple[str, ...]] = {
     "maker_checker": ("maker_instructions", "checker_instructions"),
-    "prompt_chain": ("chain",),
 }
+#: The keywords the SHIPPED file alone cannot start without, by its id: its defaults are placeholders,
+#: and a preset or a copy may pin its own (the ``steps`` of a chain).
+_PLACEHOLDER_KEYWORDS: Mapping[str, tuple[str, ...]] = {"prompt_chain": ("chain",)}
 #: A pattern whose turns are not config iterations: its step ceiling is figured on this option (``debate``:
 #: its rounds; ``prompt_chain``: the three iterations per step ``derived_options`` sets).
 _ITERATION_OPTION: Mapping[str, str] = {
@@ -438,9 +454,9 @@ def file_callables(envelope: ExecutableEnvelope) -> tuple[str, ...]:
     tables above already carry: a user file that needs a host object takes it by that name,
     the way ``PatternExecutable`` hands the objects of a run (``()`` for a shipped file)."""
     handled = {
-        *_TEXT_KEYWORDS.get(envelope.id, ()),
-        *_CALLABLE_KEYWORDS.get(envelope.id, ()),
-        *_DERIVING_KEYWORDS.get(envelope.id, ()),
+        *_TEXT_KEYWORDS.get(pattern_of(envelope), ()),
+        *_CALLABLE_KEYWORDS.get(pattern_of(envelope), ()),
+        *_DERIVING_KEYWORDS.get(pattern_of(envelope), ()),
     }
     return tuple(
         n for n in envelope.requires.callables if n != "tools" and n not in handled
@@ -454,20 +470,20 @@ def pattern_keywords(
     properties = envelope.body.options_schema.properties
     extras = {k: v for k, v in keywords.items() if k not in properties}
     allowed = (
-        *_TEXT_KEYWORDS.get(envelope.id, ()),
-        *_CALLABLE_KEYWORDS.get(envelope.id, ()),
-        *_DERIVING_KEYWORDS.get(envelope.id, ()),
+        *_TEXT_KEYWORDS.get(pattern_of(envelope), ()),
+        *_CALLABLE_KEYWORDS.get(pattern_of(envelope), ()),
+        *_DERIVING_KEYWORDS.get(pattern_of(envelope), ()),
         *file_callables(envelope),
         *memory_keywords(envelope),
     )
     # a removed keyword that a plain `**` could swallow is refused by name, never dropped
-    if envelope.id == "reflexion" and "evaluation_fn" in extras:
+    if pattern_of(envelope) == "reflexion" and "evaluation_fn" in extras:
         raise AgentError(
             "reflexion takes no evaluation_fn: the evaluation is the model's own evaluate state of the "
             "graph (a graph holds no callable). Put the judgement into the task text or a tool the "
             "agent can call"
         )
-    if envelope.id == "evaluator_optimizer" and "evaluation_fn" in extras:
+    if pattern_of(envelope) == "evaluator_optimizer" and "evaluation_fn" in extras:
         raise AgentError(
             "evaluator_optimizer takes no evaluation_fn: register the function as a tool and name it, "
             "Agent('evaluator_optimizer', tools=registry, evaluator='NAME') (agents.host_tools)"
@@ -477,9 +493,11 @@ def pattern_keywords(
             f"Agent({envelope.id!r}) got unexpected keyword arguments {unknown}: the pattern's options "
             f"are {sorted(properties)} and its own keywords are {sorted(allowed)}"
         )
-    if missing := [
-        n for n in _REQUIRED_KEYWORDS.get(envelope.id, ()) if n not in extras
-    ]:
+    required = (
+        *_REQUIRED_KEYWORDS.get(pattern_of(envelope), ()),
+        *_PLACEHOLDER_KEYWORDS.get(envelope.id, ()),
+    )
+    if missing := [n for n in required if n not in extras]:
         raise TypeError(f"Agent({envelope.id!r}) needs the keyword arguments {missing}")
     options = {k: v for k, v in keywords.items() if k in properties}
     for name, value in options.items():
@@ -490,21 +508,25 @@ def pattern_keywords(
         raise AgentError(
             f"the options {both} are given both as keywords and in options="
         )
-    return {**_OPTION_DEFAULTS.get(envelope.id, {}), **given, **options}, extras
+    return {
+        **_OPTION_DEFAULTS.get(pattern_of(envelope), {}),
+        **given,
+        **options,
+    }, extras
 
 
 def extra_texts(
     envelope: ExecutableEnvelope, extras: Mapping[str, Any], options: Mapping[str, Any]
 ) -> dict[str, str]:
     """The text variables the pattern's own keywords build (``{}`` for a pattern with none)."""
-    if envelope.id == "debate":
+    if pattern_of(envelope) == "debate":
         return debate_texts(
             str(extras.get("proposer_persona") or DEFAULT_PROPOSER_PERSONA),
             str(extras.get("critic_persona") or DEFAULT_CRITIC_PERSONA),
             str(extras.get("judge_persona") or DEFAULT_JUDGE_PERSONA),
             options["max_rounds"],
         )
-    if envelope.id == "maker_checker":
+    if pattern_of(envelope) == "maker_checker":
         return maker_checker_texts(
             extras["maker_instructions"], extras["checker_instructions"]
         )
@@ -517,7 +539,7 @@ def extra_callables(
     """The host callables the pattern's own keywords carry (``{}`` for a pattern with none): the ones the file
     wraps as a tool and the store a memory file reads (``memory``)."""
     names = (
-        *_CALLABLE_KEYWORDS.get(envelope.id, ()),
+        *_CALLABLE_KEYWORDS.get(pattern_of(envelope), ()),
         *file_callables(envelope),
         *((MEMORY_CALLABLE,) if is_memory_file(envelope) else ()),
     )
@@ -555,8 +577,8 @@ def pattern_iterations(
     envelope: ExecutableEnvelope, options: Mapping[str, Any], default: int
 ) -> int:
     """The iterations a run's step ceiling is figured on (see the module text)."""
-    name = _ITERATION_OPTION.get(envelope.id)
-    return int(options[name]) if name is not None else default
+    name = _ITERATION_OPTION.get(pattern_of(envelope))
+    return int(options[name]) if name is not None and name in options else default
 
 
 def step_variants(envelope: ExecutableEnvelope) -> tuple[str, ...]:
