@@ -214,16 +214,20 @@ def replace_default_handler() -> None:
 
 # --------------------------------------------------------------
 
-_file_handler_initialized = False
-
-# Stream-sink counterpart of _file_handler_initialized, keyed by the resolved
-# (sink, format, context) triple so that a legitimately DIFFERENT second sink
-# (stdout then stderr, human then json) still registers.
+# The one dedup registry of every sink, keyed so that a legitimately DIFFERENT
+# second sink (stdout then stderr, human then json, another log directory) still
+# registers.
 _stream_handler_ids: dict[str, int] = {}
 
 
-def _stream_key(sink: str, format: str, context: bool) -> str:
-    """The one key shape ``_stream_handler_ids`` is indexed by."""
+def _sink_key(sink: str, format: str, context: bool, log_dir: str) -> str:
+    """The one key shape ``_stream_handler_ids`` is indexed by.
+
+    A stream sink is its (sink, format, context). A file sink is its (format,
+    resolved directory): ``context`` does not change what a file line holds.
+    """
+    if sink == LOG_SINK_FILE:
+        return f"{sink}|{format}|{os.path.abspath(log_dir)}"
     return f"{sink}|{format}|{context}"
 
 
@@ -329,7 +333,8 @@ def setup_logging(
     Returns:
         Handler ID (can be used with logger.remove() to unregister), or
         -1 if a handler for the same (sink, format, context) already
-        exists and was left untouched. Note: when that -1 short-circuit
+        exists and was left untouched (for a file sink: the same format
+        and the same resolved ``log_dir``). Note: when that -1 short-circuit
         fires because ``enable_debug_logging()`` already registered a
         matching stream handler, this call's ``level`` argument is
         silently NOT applied -- the pre-existing DEBUG handler survives
@@ -372,10 +377,18 @@ def setup_logging(
         )
 
     enable_library_logging()
+    # DECISION plan-2026-07-18T162030-a02151fe/D-012 [STALE]
+    # Liveness check, not a plain boolean: the guard must self-heal when a
+    # caller drops handlers via logger.remove()/_library_handler_ids.clear()
+    # (enable_debug_logging and the test fixtures both do exactly that).
+    # Do NOT reduce this to a module-level bool, for a stream or a file sink:
+    # it needs manual resetting and it cannot tell two sinks apart.
+    sink_key = _sink_key(sink, resolved_format, context, log_dir)
+    existing_id = _stream_handler_ids.get(sink_key)
+    if existing_id is not None and existing_id in _library_handler_ids:
+        return -1
+
     if sink == LOG_SINK_FILE:
-        global _file_handler_initialized
-        if _file_handler_initialized:
-            return -1
         os.makedirs(log_dir, exist_ok=True)
         file_path = os.path.join(log_dir, LOG_DEFAULT_FILE_PATTERN)
 
@@ -422,22 +435,7 @@ def setup_logging(
                 diagnose=False,
                 filter=prepare_log_record,
             )
-        # Set only once logger.add succeeded: a failed add (bad level, bad
-        # log_dir) must not block every later file-logging attempt.
-        _file_handler_initialized = True
     else:
-        # DECISION plan-2026-07-18T162030-a02151fe/D-012 [STALE]
-        # Liveness check, not a plain boolean: the guard must self-heal when a
-        # caller drops handlers via logger.remove()/_library_handler_ids.clear()
-        # (enable_debug_logging and the test fixtures both do exactly that).
-        # Do NOT reduce this to a module-level bool mirroring
-        # _file_handler_initialized — that flag needs manual resetting in two
-        # places already, and a third would be a latent staleness bug.
-        stream_key = _stream_key(sink, resolved_format, context)
-        existing_id = _stream_handler_ids.get(stream_key)
-        if existing_id is not None and existing_id in _library_handler_ids:
-            return -1
-
         output = sys.stdout if sink == LOG_SINK_STDOUT else sys.stderr
 
         if resolved_format == LOG_FORMAT_JSON:
@@ -461,8 +459,9 @@ def setup_logging(
                 colorize=True,
             )
 
-        _stream_handler_ids[stream_key] = handler_id
-
+    # Recorded only once logger.add succeeded: a failed add (bad level, bad
+    # log_dir) must not block a later attempt at the same sink.
+    _stream_handler_ids[sink_key] = handler_id
     replace_default_handler()  # after the sink is added: a raising call keeps id 0
     _library_handler_ids.append(handler_id)
     return handler_id
@@ -478,7 +477,6 @@ def reset_handlers() -> None:
     is already gone is skipped. Afterwards ``setup_logging`` and
     ``setup_file_logging`` register fresh handlers again. Never raises.
     """
-    global _file_handler_initialized
     for handler_id in _library_handler_ids:
         try:
             logger.remove(handler_id)
@@ -487,7 +485,6 @@ def reset_handlers() -> None:
     # Cleared in place, never rebound: callers hold these by reference.
     _library_handler_ids.clear()
     _stream_handler_ids.clear()
-    _file_handler_initialized = False
 
 
 # --------------------------------------------------------------
@@ -497,7 +494,8 @@ def setup_file_logging(log_dir: str = "logs") -> int:
     """Set up file logging with rotation. Call explicitly when file logging is needed.
 
     This is a convenience wrapper around setup_logging(sink="file"): it
-    returns that call's handler id (-1 when file logging is already set up).
+    returns that call's handler id (-1 when file logging to ``log_dir`` is
+    already set up).
     """
     return setup_logging(sink=LOG_SINK_FILE, log_dir=log_dir)
 

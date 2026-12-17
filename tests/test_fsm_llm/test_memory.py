@@ -1561,7 +1561,6 @@ class TestStep12Accessors:
             lib_id = log_module.setup_logging(sink=LOG_SINK_STDOUT)
             assert lib_id in log_module._library_handler_ids
             assert log_module._stream_handler_ids
-            log_module._file_handler_initialized = True
             ids_list = log_module._library_handler_ids
             stream_dict = log_module._stream_handler_ids
 
@@ -1569,7 +1568,6 @@ class TestStep12Accessors:
 
             assert log_module._library_handler_ids == []
             assert log_module._stream_handler_ids == {}
-            assert log_module._file_handler_initialized is False
             # Cleared in place: tests import these containers by reference.
             assert log_module._library_handler_ids is ids_list
             assert log_module._stream_handler_ids is stream_dict
@@ -1623,7 +1621,6 @@ class TestStep12Accessors:
         for name in (
             "_library_handler_ids",
             "_stream_handler_ids",
-            "_file_handler_initialized",
         ):
             assert name not in source, name
 

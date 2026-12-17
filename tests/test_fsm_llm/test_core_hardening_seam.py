@@ -152,7 +152,7 @@ class TestStreamSinkReentrancyGuard:
     """B5 — repeated ``setup_logging(sink=...)`` must not duplicate stream handlers.
 
     The ``sink="file"`` branch has always been guarded by
-    ``_file_handler_initialized``; the stderr/stdout branch was not, so every
+    a flag of its own; the stderr/stdout branch was not, so every
     call appended another handler and each log line was emitted once per call.
     """
 

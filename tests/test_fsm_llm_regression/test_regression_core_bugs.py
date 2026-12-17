@@ -641,26 +641,21 @@ class TestVB15ValidatorCascadingErrors:
 class TestVB16DebugLoggingBreaksFileLogging:
     """VB16: enable_debug_logging should not permanently break file logging."""
 
-    def test_file_logging_recoverable_after_debug(self):
+    def test_file_logging_recoverable_after_debug(self, tmp_path):
         import fsm_llm.logging as log_module
+        from fsm_llm import enable_debug_logging
+        from fsm_llm.logging import logger, setup_file_logging
 
-        # Simulate: file logging was set up
-        original_flag = getattr(log_module, "_file_handler_initialized", False)
-
+        log_dir = str(tmp_path / "logs")
         try:
-            log_module._file_handler_initialized = True
-
-            # Call enable_debug_logging
-            from fsm_llm import enable_debug_logging
-
+            log_module.reset_handlers()
+            assert setup_file_logging(log_dir) != -1
             enable_debug_logging()
-
-            # After enable_debug_logging, _file_handler_initialized should be reset
-            assert log_module._file_handler_initialized is False, (
-                "_file_handler_initialized should be reset after enable_debug_logging"
-            )
+            # The file handler was dropped with the others, so it registers again.
+            assert setup_file_logging(log_dir) != -1
         finally:
-            log_module._file_handler_initialized = original_flag
+            log_module.reset_handlers()
+            logger.disable("fsm_llm")
 
 
 # ── VB25: `!` operator crashes on 0 args ───────────────────────

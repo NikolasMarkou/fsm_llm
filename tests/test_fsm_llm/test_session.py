@@ -30,8 +30,6 @@ def _c5_clean_logging():
 
     before_ids = list(log_module._library_handler_ids)
     before_streams = dict(log_module._stream_handler_ids)
-    before_flag = log_module._file_handler_initialized
-    log_module._file_handler_initialized = False
     added: list[int] = []
     yield log_module, added
     for hid in added:
@@ -48,7 +46,6 @@ def _c5_clean_logging():
     log_module._library_handler_ids[:] = before_ids
     log_module._stream_handler_ids.clear()
     log_module._stream_handler_ids.update(before_streams)
-    log_module._file_handler_initialized = before_flag
     logger.disable("fsm_llm")
 
 
@@ -151,11 +148,10 @@ class TestStep13C4C5:
         log_module, added = _c5_clean_logging
         with pytest.raises(ValueError):
             setup_logging(sink="file", level="NOT_A_LEVEL", log_dir=str(tmp_path))
-        assert log_module._file_handler_initialized is False
         hid = setup_logging(sink="file", level="INFO", log_dir=str(tmp_path))
         added.append(hid)
         assert hid != -1
-        assert log_module._file_handler_initialized is True
+        assert hid in log_module._stream_handler_ids.values()
 
     def test_c5_json_line_not_duplicated_into_second_sink(
         self, tmp_path, _c5_clean_logging

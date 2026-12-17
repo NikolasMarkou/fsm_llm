@@ -40,10 +40,6 @@ def _clean_logger():
             pass
     _library_handler_ids.clear()
 
-    import fsm_llm.logging as log_module
-
-    log_module._file_handler_initialized = False
-
     yield
 
     for hid in list(_library_handler_ids):
@@ -52,7 +48,6 @@ def _clean_logger():
         except ValueError:
             pass
     _library_handler_ids.clear()
-    log_module._file_handler_initialized = False
 
     os.environ.pop(ENV_LOG_LEVEL, None)
     os.environ.pop(ENV_LOG_FORMAT, None)
@@ -180,6 +175,33 @@ class TestSetupLogging:
         second_id = setup_logging(sink=LOG_SINK_FILE, log_dir=log_dir)
         assert first_id > 0
         assert second_id == -1
+
+    def test_second_file_sink_in_another_directory_is_created(self, tmp_path):
+        """B18: a file sink was deduplicated by a bool, so a later one with
+        another log_dir or format returned -1 and wrote nothing."""
+        first = setup_file_logging(str(tmp_path / "a"))
+        other = tmp_path / "b"
+        second = setup_logging(
+            sink=LOG_SINK_FILE, format=LOG_FORMAT_JSON, level="INFO", log_dir=str(other)
+        )
+        assert first > 0
+        assert second > 0 and second != first
+        logger.info("second sink probe")
+        logger.complete()
+        written = "".join(f.read_text(encoding="utf-8") for f in other.glob("*.log"))
+        assert "second sink probe" in written
+
+    def test_file_sink_of_another_format_in_the_same_directory(self, tmp_path):
+        human = setup_logging(sink=LOG_SINK_FILE, format="human", log_dir=str(tmp_path))
+        jsonl = setup_logging(sink=LOG_SINK_FILE, format="json", log_dir=str(tmp_path))
+        assert human > 0 and jsonl > 0 and human != jsonl
+
+    def test_file_sink_dedup_reads_the_resolved_directory(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        assert setup_file_logging("logs") > 0
+        assert setup_file_logging(str(tmp_path / "logs")) == -1
+        monkeypatch.chdir(tmp_path / "logs")
+        assert setup_file_logging("logs") > 0
 
     def test_tracks_handler_ids(self):
         initial_count = len(_library_handler_ids)
