@@ -1663,6 +1663,7 @@ _OLD_MEMBERS = frozenset(
         "__init__",
         "_active_owners",
         "_agent_catalog",
+        "_attach_all",
         "_cache_ended_conversation",
         "_catalog_held",
         "_check_agent_capacity",

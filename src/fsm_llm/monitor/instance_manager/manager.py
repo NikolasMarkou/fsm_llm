@@ -390,6 +390,35 @@ class InstanceManager(
                 logger.warning(f"Failed to tear down instance {inst.instance_id}: {e}")
         self._global_collector.cleanup()
 
+    def _attach_all(
+        self,
+        *,
+        event_log: EventLog | None = None,
+        executables: ExecutableRegistry | None = None,
+        library: str | Path | None = None,
+        roles: RoleCatalog | None = None,
+        okf: str | Path | None = None,
+        skills: str | Path | None = None,
+    ) -> None:
+        """Attach each part that is given, in one order: the list the CLI flags and
+        ``_successor`` share.
+
+        Contract: each keyword is what its ``attach_*`` method takes, ``None`` skips it.
+        Raises what those methods raise; a part attached before the raise stays attached.
+        """
+        if event_log is not None:
+            self.attach_event_log(event_log)
+        if executables is not None:
+            self.attach_executables(executables)
+        if library is not None:
+            self.attach_library(library)
+        if roles is not None:
+            self.attach_roles(roles)
+        if okf is not None:
+            self.attach_okf(okf)
+        if skills is not None:
+            self.attach_skills(skills)
+
     def _successor(self) -> InstanceManager:
         """A fresh manager carrying what the caller gave this one: what the server's
         lifespan serves in place of a closed manager (D-055).
@@ -402,20 +431,16 @@ class InstanceManager(
         the attached API are not carried. Raises what the constructor raises.
         """
         fresh = InstanceManager(self.config)
-        if (log := self.event_log) is not None:
-            fresh.attach_event_log(log)
         with self._catalog_lock:
             registry = self._executables if self._executables_attached else None
-        if registry is not None:
-            fresh.attach_executables(registry)
-        if (library := self.library) is not None:
-            fresh.attach_library(library)
-        if (catalog := self.roles) is not None:
-            fresh.attach_roles(catalog)
-        if (okf_root := self.okf_root) is not None:
-            fresh.attach_okf(okf_root)
-        if (skills_root := self.skills_root) is not None:
-            fresh.attach_skills(skills_root)
+        fresh._attach_all(
+            event_log=self.event_log,
+            executables=registry,
+            library=self.library,
+            roles=self.roles,
+            okf=self.okf_root,
+            skills=self.skills_root,
+        )
         if self.dashboard_config is not None:
             fresh.dashboard_config = self.dashboard_config
         return fresh

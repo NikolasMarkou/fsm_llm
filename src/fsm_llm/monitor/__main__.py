@@ -16,12 +16,19 @@ import threading
 import time
 import webbrowser
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from fsm_llm.cli_support import add_env_file, apply_env_file, report_error
 from fsm_llm.constants import CLI_EXIT_FAILURE, CLI_EXIT_INTERRUPTED, CLI_EXIT_OK
 from fsm_llm.core.fsm_library import LibraryError
 
 from .constants import DEFAULT_TRUSTED_HOSTS
+
+if TYPE_CHECKING:
+    from fsm_llm.engine.executables import ExecutableRegistry
+    from fsm_llm.engine.roles import RoleCatalog
+
+    from .instance_manager import InstanceManager
 
 _LOOPBACK_HOSTS = frozenset(DEFAULT_TRUSTED_HOSTS)
 _WILDCARD_HOSTS = {"0.0.0.0", "::", ""}
@@ -50,8 +57,8 @@ def _open_when_listening(url: str, host: str, port: int, timeout: float = 15.0) 
             time.sleep(0.2)
 
 
-def main_cli() -> None:
-    """Main CLI entry point for fsm_llm.monitor."""
+def _build_parser() -> argparse.ArgumentParser:
+    """The argument parser of ``fsm-llm-monitor``."""
     parser = argparse.ArgumentParser(
         prog="fsm-llm-monitor",
         description="FSM-LLM Monitor — Web-based monitoring dashboard",
@@ -141,8 +148,11 @@ def main_cli() -> None:
         "approvals none). Without it a role that names a connection is refused at launch",
     )
     add_env_file(parser)
-    args = parser.parse_args()
+    return parser
 
+
+def _exit_if_about(args: argparse.Namespace) -> None:
+    """Print and exit 0 for ``--version`` and ``--info``."""
     if args.version:
         from .__version__ import __version__
 
@@ -165,6 +175,15 @@ def main_cli() -> None:
         print("Requires: fastapi, uvicorn, jinja2")
         sys.exit(CLI_EXIT_OK)
 
+
+def _preflight(
+    args: argparse.Namespace,
+) -> tuple[ExecutableRegistry | None, RoleCatalog | None]:
+    """Read and check what the flags name, before the server is imported.
+
+    Returns the registry of ``--executables`` and ``--library`` and the catalog of ``--roles``
+    (``None`` without the flags). A refusal is one stderr line and exit 1.
+    """
     # The dashboard starts without a model; a launch request resolves one then
     # (the request, then LLM_MODEL, else HTTP 400: there is no default model).
     # The file supplies LLM_MODEL (and keys) to those launches.
@@ -213,29 +232,12 @@ def main_cli() -> None:
         except ValueError as e:
             report_error("fsm-llm-monitor", f"error: --roles: {e}")
             sys.exit(CLI_EXIT_FAILURE)
+    return registry, roles_catalog
 
-    # Launch the web server
-    try:
-        import uvicorn
 
-        from .server import app, configure, get_manager
-    except ImportError as e:
-        print(f"Error: Could not import dependencies: {e}", file=sys.stderr)
-        print(
-            'Make sure deps are installed: pip install "llm-fsm[monitor]"',
-            file=sys.stderr,
-        )
-        sys.exit(CLI_EXIT_FAILURE)
-
-    # DECISION plan-2026-09-29T044048-3a032517/D-008
-    # The single library-wide loguru disable of "fsm_llm" also silences this
-    # subpackage and every other one, so the dashboard Logs page would stay
-    # empty. The CLI entry point owns logging config (like runner/validator/
-    # visualizer), so enable it here. Do NOT move this into InstanceManager or
-    # server import: a library object must not flip global loguru state.
-    from fsm_llm.logging import enable_library_logging
-
-    enable_library_logging()
+def _configure(args: argparse.Namespace) -> None:
+    """Configure the imported server for the bind address and the API key."""
+    from .server import configure
 
     api_key = args.api_key or os.environ.get("FSM_LLM_MONITOR_API_KEY") or None
     non_loopback = args.host not in _LOOPBACK_HOSTS
@@ -256,26 +258,38 @@ def main_cli() -> None:
             file=sys.stderr,
         )
 
+
+def _attach(
+    manager: InstanceManager,
+    args: argparse.Namespace,
+    registry: ExecutableRegistry | None,
+    roles_catalog: RoleCatalog | None,
+) -> None:
+    """Give the configured manager what the flags name."""
     if args.otel:
         from .otel import OTELExporter
 
         exporter = OTELExporter(service_name="fsm-llm-monitor")
-        exporter.enable(get_manager().global_collector)
+        exporter.enable(manager.global_collector)
 
+    event_log: Any = None
     if args.event_log:
         from fsm_llm.runtime import EventLog
 
-        get_manager().attach_event_log(EventLog(args.event_log))
-    if registry is not None:
-        get_manager().attach_executables(registry)
-    if args.library:
-        get_manager().attach_library(args.library)
-    if roles_catalog is not None:
-        get_manager().attach_roles(roles_catalog)
-    if args.okf:
-        get_manager().attach_okf(args.okf)
-    if args.skills:
-        get_manager().attach_skills(args.skills)
+        event_log = EventLog(args.event_log)
+    manager._attach_all(
+        event_log=event_log,
+        executables=registry,
+        library=args.library or None,
+        roles=roles_catalog,
+        okf=args.okf or None,
+        skills=args.skills or None,
+    )
+
+
+def _serve(args: argparse.Namespace, app: Any) -> None:
+    """Announce the URL, open the browser unless told not to, and run uvicorn until it ends."""
+    import uvicorn
 
     url = _browser_url(args.host, args.port)
     print(f"FSM-LLM Monitor starting at {url}")
@@ -298,6 +312,39 @@ def main_cli() -> None:
         sys.exit(CLI_EXIT_INTERRUPTED)
     if not server.started:  # what uvicorn.run reports as a startup failure
         sys.exit(CLI_EXIT_FAILURE)
+
+
+def main_cli() -> None:
+    """Main CLI entry point for fsm_llm.monitor."""
+    args = _build_parser().parse_args()
+    _exit_if_about(args)
+    registry, roles_catalog = _preflight(args)
+
+    try:
+        import uvicorn  # noqa: F401
+
+        from .server import app, get_manager
+    except ImportError as e:
+        print(f"Error: Could not import dependencies: {e}", file=sys.stderr)
+        print(
+            'Make sure deps are installed: pip install "llm-fsm[monitor]"',
+            file=sys.stderr,
+        )
+        sys.exit(CLI_EXIT_FAILURE)
+
+    # DECISION plan-2026-09-29T044048-3a032517/D-008
+    # The single library-wide loguru disable of "fsm_llm" also silences this
+    # subpackage and every other one, so the dashboard Logs page would stay
+    # empty. The CLI entry point owns logging config (like runner/validator/
+    # visualizer), so enable it here. Do NOT move this into InstanceManager or
+    # server import: a library object must not flip global loguru state.
+    from fsm_llm.logging import enable_library_logging
+
+    enable_library_logging()
+
+    _configure(args)
+    _attach(get_manager(), args, registry, roles_catalog)
+    _serve(args, app)
 
 
 if __name__ == "__main__":
