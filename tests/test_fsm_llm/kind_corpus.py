@@ -347,9 +347,11 @@ def _plain_fsm() -> dict[str, Any]:
 #: delegated mode, plan 984b4c50 step 4): they declare ``roles``, which the
 #: parent cannot load, so the goldens and the baseline that were written on the parent have no
 #: record for them. The corpus and the other parent-pinned file walks leave them out; their own
-#: checks are ``tests/test_examples/test_example_roles.py``.
+#: checks are ``tests/test_examples/test_example_roles.py``. ``agent_per_state`` was added later
+#: and has no record either.
 EXAMPLES_AFTER_THE_PARENT = frozenset(
     {
+        "examples/agents/agent_per_state/fsm.json",
         "examples/agents/role_models_per_phase/fsm.json",
         "examples/basic/triage_persona/fsm.json",
     }

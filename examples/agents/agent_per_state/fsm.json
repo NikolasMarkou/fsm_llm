@@ -1,0 +1,102 @@
+{
+  "name": "AgentPerState",
+  "description": "Three phases in a fixed order, each one a full agent loop: research, analyse, write. A phase moves on only when its agent ended ok",
+  "initial_state": "research",
+  "version": "5.0",
+  "states": {
+    "research": {
+      "id": "research",
+      "description": "Collect the facts",
+      "purpose": "Run the researcher agent on the question",
+      "response_instructions": "",
+      "call": {
+        "target": "researcher",
+        "inputs": {"task": {"cat": ["Collect the facts needed to answer this question. Look them up with your tool and report them; do not decide yet.\nQuestion: ", {"var": "task"}]}},
+        "returns": {"findings": "answer"},
+        "on_failure": "failed",
+        "result_key": "research_result"
+      },
+      "transitions": [
+        {
+          "target_state": "analyse",
+          "description": "The researcher ended ok",
+          "priority": 100,
+          "conditions": [{"description": "research is ok", "logic": {"==": [{"var": "research_result.status"}, "ok"]}}]
+        },
+        {
+          "target_state": "failed",
+          "description": "The researcher did not end ok",
+          "priority": 200,
+          "conditions": [{"description": "research failed or was aborted", "logic": {"in": [{"var": "research_result.status"}, ["failed", "aborted"]]}}]
+        }
+      ]
+    },
+    "analyse": {
+      "id": "analyse",
+      "description": "Weigh the facts",
+      "purpose": "Run the analyst agent, which splits the problem and reasons about each part",
+      "response_instructions": "",
+      "call": {
+        "target": "analyst",
+        "inputs": {"task": {"cat": ["Split this decision into two independent sub-questions, have each one analysed, then give one recommendation.\nQuestion: ", {"var": "task"}, "\nFacts: ", {"var": "findings"}]}},
+        "returns": {"analysis": "answer"},
+        "on_failure": "failed",
+        "result_key": "analyse_result"
+      },
+      "transitions": [
+        {
+          "target_state": "write",
+          "description": "The analyst ended ok",
+          "priority": 100,
+          "conditions": [{"description": "analysis is ok", "logic": {"==": [{"var": "analyse_result.status"}, "ok"]}}]
+        },
+        {
+          "target_state": "failed",
+          "description": "The analyst did not end ok",
+          "priority": 200,
+          "conditions": [{"description": "analysis failed or was aborted", "logic": {"in": [{"var": "analyse_result.status"}, ["failed", "aborted"]]}}]
+        }
+      ]
+    },
+    "write": {
+      "id": "write",
+      "description": "Write the memo",
+      "purpose": "Run the writer agent on the analysis",
+      "response_instructions": "",
+      "call": {
+        "target": "writer",
+        "inputs": {"task": {"cat": ["Read the memo format with your tool, then write the memo.\nQuestion: ", {"var": "task"}, "\nAnalysis: ", {"var": "analysis"}]}},
+        "returns": {"memo": "answer"},
+        "on_failure": "failed",
+        "result_key": "write_result"
+      },
+      "transitions": [
+        {
+          "target_state": "done",
+          "description": "The writer ended ok",
+          "priority": 100,
+          "conditions": [{"description": "writing is ok", "logic": {"==": [{"var": "write_result.status"}, "ok"]}}]
+        },
+        {
+          "target_state": "failed",
+          "description": "The writer did not end ok",
+          "priority": 200,
+          "conditions": [{"description": "writing failed or was aborted", "logic": {"in": [{"var": "write_result.status"}, ["failed", "aborted"]]}}]
+        }
+      ]
+    },
+    "done": {
+      "id": "done",
+      "description": "All three phases ended ok",
+      "purpose": "End with the memo in the context",
+      "response_instructions": ""
+    },
+    "failed": {
+      "id": "failed",
+      "description": "An agent did not end ok",
+      "purpose": "End without running the later phases",
+      "response_instructions": "",
+      "result": {"status": "failed"}
+    }
+  }
+}
