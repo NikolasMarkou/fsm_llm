@@ -201,7 +201,7 @@ A compiled procedure is stored as `verified`. That means the gates above passed:
 
 `FSMLibrary(path)` is a directory. Each procedure is stored under the sha256 of its canonical definition: `definitions/<sha256>.json` and `records/<sha256>.json`, with nothing else beside them. Every write goes to a temp file, is synced, then replaced into place; a corrupt file raises `LibraryError` and is never overwritten, and a symlink is refused. Two processes on one directory are last writer wins on the run counters.
 
-A record has a lifecycle: `draft`, `verified`, `trusted`, `deprecated`. A compile is stored `verified`. A human moves it to `trusted` with `library.approve(digest, by)`, or run counts do when `policy.trust_after_successes` is set (never for a record whose provenance names a `repair`, an old library may hold one). Nothing leaves `deprecated`: a compile that reproduces a deprecated digest is refused with `lifecycle_too_low` (the compile is spent), and one that reproduces a `draft` digest returns it `verified`. A synthesize state's `min_lifecycle` (`verified` or `trusted`) says which stored procedures it will run.
+A record has a lifecycle: `draft`, `verified`, `trusted`, `deprecated`. A compile that passes the admission check is stored `verified`; one it refuses (a state of a kind a procedure may not hold, a failed re-verification, a missing approval) is not stored. A human moves it to `trusted` with `library.approve(digest, by)`, or run counts do when `policy.trust_after_successes` is set (never for a record whose provenance names a `repair`, an old library may hold one). Nothing leaves `deprecated`: a compile that reproduces a deprecated digest is refused with `lifecycle_too_low` (the compile is spent), and one that reproduces a `draft` digest returns it `verified`. A synthesize state's `min_lifecycle` (`verified` or `trusted`) says which stored procedures it will run.
 
 ### Reuse
 
@@ -210,7 +210,7 @@ A record has a lifecycle: `draft`, `verified`, `trusted`, `deprecated`. A compil
 - With no embedder, only an identical goal reuses (lowercased, whitespace normalised; punctuation counts).
 - With an embedder (a function from a list of texts to vectors, `embed=`), the score is a cosine and a stored procedure is reused at or above `policy.reuse_min_score` (default 0.8). That is a similarity claim: cosine ignores negation, so "book a table" and "do not book a table" can match. For exact reuse, leave `embed=None` or set `reuse_min_score=1.0`.
 
-A hit is re-verified (G1 to G6a on the stored form) before it runs. A hit that fails is skipped with a warning and a compile follows.
+A hit is re-verified (G1 to G6a on the stored form) before it runs. A hit that fails, or that admission refuses for another reason (a state of a kind a procedure may not hold, a lifecycle below `min_lifecycle`, no G6b record under `require_simulation`, no approver where the policy needs one), is skipped with a warning and a compile follows.
 
 The procedures that may run are also executables: `fsm_llm.synthesis.procedure_source(library, policy=None)` is a source factory for an `ExecutableRegistry` (register it in the registry's `sources` namespace). It offers each `verified` or `trusted` record that a compile's reuse would run, under the id `procedure.<first 12 of the digest>`, and never a `draft`, a `deprecated` record or one that needs an approval it does not have.
 
