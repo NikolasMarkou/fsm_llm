@@ -108,34 +108,60 @@ class TestFunctionsLoad:
 
 class TestFunctionSchemas:
     def test_a_tool_function_uses_its_parameter_schema(self):
-        schemas = _function_schemas(["add"], None, _registry())
+        schemas, mapping = _function_schemas(["add"], None, _registry())
         (schema,) = schemas
         assert schema["function"]["name"] == "add"
         assert schema["function"]["parameters"]["required"] == ["a", "b"]
+        assert mapping == {"add": "add"}
 
-    def test_a_frame_function_uses_its_contract_inputs(self):
+    def test_a_dotted_id_is_offered_under_a_wire_name(self):
+        """A provider function name allows no dot: a dotted id is mapped and mapped back."""
+
         class _Resolver:
             def resolve_primitive(self, name: str, **_: Any) -> None:
                 return None
 
             def resolve_target(self, name: str, **_: Any) -> Any:
-                return SimpleNamespace(inputs=("topic",)) if name == "flow" else None
+                return SimpleNamespace(inputs=("topic",)) if name == "flow.v2" else None
 
-        (schema,) = _function_schemas(["flow"], _Resolver(), None)
-        assert schema["function"]["name"] == "flow"
+        schemas, mapping = _function_schemas(["flow.v2"], _Resolver(), None)
+        (schema,) = schemas
+        assert schema["function"]["name"] == "flow_v2"
         assert schema["function"]["parameters"]["required"] == ["topic"]
         assert schema["function"]["parameters"]["properties"] == {
             "topic": {"type": "string"}
         }
+        assert mapping == {"flow.v2": "flow_v2"}
+
+    def test_two_ids_that_share_a_wire_name_are_refused(self):
+        class _Resolver:
+            def resolve_primitive(self, name: str, **_: Any) -> None:
+                return None
+
+            def resolve_target(self, name: str, **_: Any) -> Any:
+                return SimpleNamespace(inputs=())
+
+        with pytest.raises(LLMResponseError, match="share the provider function name"):
+            _function_schemas(["a.b", "a_b"], _Resolver(), None)
 
     def test_an_unresolvable_name_is_refused(self):
         with pytest.raises(LLMResponseError, match="no tool and no executable"):
             _function_schemas(["nope"], None, _registry())
 
-    def test_a_dotted_id_is_refused(self):
-        """A provider function name allows no dot; a dotted executable id is not offerable yet."""
-        with pytest.raises(LLMResponseError, match="not a provider function name"):
-            _function_schemas(["reasoning.solve"], None, _registry())
+
+def test_a_returned_wire_name_is_rewritten_to_the_id():
+    from fsm_llm.core.definitions import CompletionResponse, ModelToolCall
+    from fsm_llm.engine.kinds.llm import _rename_calls
+
+    reply = CompletionResponse(
+        kind="calls",
+        calls=(ModelToolCall(id="c1", name="flow_v2", arguments={}),),
+    )
+    renamed = _rename_calls(reply, {"flow.v2": "flow_v2"})
+    assert renamed.calls[0].name == "flow.v2"
+    assert _rename_calls(reply, None) is reply
+    # a map whose wire names do not match the reply leaves it unchanged (same object)
+    assert _rename_calls(reply, {"other": "other_wire"}) is reply
 
 
 def test_the_request_offers_the_tool_schema_and_runs():

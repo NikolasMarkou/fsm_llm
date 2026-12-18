@@ -7,6 +7,7 @@ Interface contract: ``StateExecutor`` (the package docstring of ``fsm_llm.engine
 from __future__ import annotations
 
 import copy
+import re
 import textwrap
 from contextlib import nullcontext
 from typing import Any
@@ -77,13 +78,12 @@ class LLMExecutor(AsyncExtractExecutor):
         # call, and the label names the role. With none it is `pipeline.llm_interface` itself, no
         # section and no label, so a definition with no role sends the same bytes.
         role = pipeline.role_for(instance, state)
-        tools_arg = (
-            None
-            if state.llm.functions is None
-            else _function_schemas(
+        functions_tools: list[dict[str, Any]] | None = None
+        functions_map: dict[str, str] | None = None
+        if state.llm.functions is not None:
+            functions_tools, functions_map = _function_schemas(
                 state.llm.functions, *pipeline.scope_for(conversation_id)
             )
-        )
         with role_scope(pipeline.role_label(instance, state)):
             response: DataExtractionResponse = await acall(
                 self,
@@ -93,7 +93,8 @@ class LLMExecutor(AsyncExtractExecutor):
                 state.llm,
                 conversation_id,
                 role=role,
-                functions_tools=tools_arg,
+                functions_tools=functions_tools,
+                functions_map=functions_map,
             )
         instance.last_extraction_response = response
         return response
@@ -106,11 +107,18 @@ class LLMExecutor(AsyncExtractExecutor):
         conversation_id: str,
         role: Role | None = None,
         functions_tools: list[dict[str, Any]] | None = None,
+        functions_map: dict[str, str] | None = None,
     ) -> DataExtractionResponse:
         """``run_sync`` over ``aturn``, the one body."""
         return run_sync(
             LLMExecutor.aturn(
-                llm_interface, instance, config, conversation_id, role, functions_tools
+                llm_interface,
+                instance,
+                config,
+                conversation_id,
+                role,
+                functions_tools,
+                functions_map,
             )
         )
 
@@ -122,6 +130,7 @@ class LLMExecutor(AsyncExtractExecutor):
         conversation_id: str,
         role: Role | None = None,
         functions_tools: list[dict[str, Any]] | None = None,
+        functions_map: dict[str, str] | None = None,
     ) -> DataExtractionResponse:
         """Pass-1 work of an llm state: one ``complete`` call.
 
@@ -200,10 +209,17 @@ class LLMExecutor(AsyncExtractExecutor):
                     "is missing or not a dict"
                 )
         tool_choice: str | dict[str, Any] | None = config.tool_choice
-        if tool_choice is not None and tool_choice not in (
+        raw_choice = config.tool_choice
+        if raw_choice is not None and raw_choice not in (
             COMPLETION_TOOL_CHOICE_KEYWORDS
         ):
-            tool_choice = {"type": "function", "function": {"name": tool_choice}}
+            # a `functions` id is offered under its wire name, so a named choice follows the map
+            chosen = (
+                raw_choice
+                if functions_map is None
+                else functions_map.get(raw_choice, raw_choice)
+            )
+            tool_choice = {"type": "function", "function": {"name": chosen}}
         try:
             request = CompletionRequest(
                 messages=messages,
@@ -232,6 +248,9 @@ class LLMExecutor(AsyncExtractExecutor):
                 f"{type(llm_interface).__name__} does not implement "
                 "complete, which an llm state needs"
             ) from e
+        # A `functions` call comes back under its wire name (the log keeps what the provider
+        # really said). Rewrite it to the executable id the record and the consumer read.
+        reply = _rename_calls(reply, functions_map)
         log.debug(
             f"Completion turn: kind={reply.kind}, calls={[c.name for c in reply.calls]}"
         )
@@ -309,30 +328,64 @@ def _tool_schema(name: str, definition: Any) -> dict[str, Any]:
     }
 
 
+def _rename_calls(
+    reply: CompletionResponse, functions_map: dict[str, str] | None
+) -> CompletionResponse:
+    """Rewrite a reply's tool-call names from provider wire names back to executable ids.
+
+    ``functions_map`` is id -> wire name (``_function_schemas``). A call whose name is a wire
+    name becomes the id; any other call is left as it is. No map, or no matching call, returns
+    *reply* unchanged.
+    """
+    if not functions_map:
+        return reply
+    back = {wire: id_ for id_, wire in functions_map.items()}
+    calls = tuple(
+        call.model_copy(update={"name": back[call.name]}) if call.name in back else call
+        for call in reply.calls
+    )
+    if all(new is old for new, old in zip(calls, reply.calls, strict=True)):
+        return reply
+    return reply.model_copy(update={"calls": calls})
+
+
+def _wire_name(executable_id: str) -> str:
+    """The provider function name for *executable_id*.
+
+    A provider function name is letters, digits, ``_`` and ``-`` only, at most 64 characters, so
+    a dot, ``:`` or ``/`` in an executable id becomes ``_``. Two ids that map to one wire name
+    are refused by ``_function_schemas`` (the mapping must be reversible).
+    """
+    return re.sub(r"[^A-Za-z0-9_-]", "_", executable_id)[:64]
+
+
 def _function_schemas(
     names: list[str], resolver: Any, tools: Any
-) -> list[dict[str, Any]]:
-    """The provider tool schemas of the executable ids *names* (plan 2026-12-18 D-007).
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """The provider tool schemas of the executable ids *names* and the id-to-wire-name map.
 
     Each name resolves to a primitive (a tool: its parameter schema is used) or a frame (a graph,
-    an agent, a pattern: its declared inputs become string parameters). Fail closed: a name that
-    resolves to neither, or to both a tool and an executable, raises ``LLMResponseError``. The
-    resolver and tool source are the pipeline's for the conversation (``MessagePipeline.scope_for``).
+    an agent, a pattern: its declared inputs become string parameters). The provider function
+    name is ``_wire_name(id)`` so a dotted or slashed id is offerable; the map lets ``aturn``
+    name a ``tool_choice`` and rewrite a returned call name back to the id. Fail closed: a name
+    that resolves to neither, or to both a tool and an executable, raises ``LLMResponseError``,
+    and so does a pair of ids that share a wire name. The resolver and tool source are the
+    pipeline's for the conversation (``MessagePipeline.scope_for``).
     """
     from fsm_llm.core.names import NameCollisionError
     from fsm_llm.engine.kinds.primitives import resolve_primitive
-    from fsm_llm.tools.models import _TOOL_NAME_PATTERN
 
     schemas: list[dict[str, Any]] = []
+    taken: dict[str, str] = {}
     for name in names:
-        if not _TOOL_NAME_PATTERN.fullmatch(name):
-            # a provider function name is letters, digits, '_' and '-' only (up to 64): a
-            # dotted or slashed executable id cannot be offered as a tool call yet, and an
-            # invalid request is refused here rather than sent
+        wire = _wire_name(name)
+        first = taken.get(wire)
+        if first is not None and first != name:
             raise LLMResponseError(
-                f"llm functions names {name!r}, which is not a provider function name "
-                "(letters, digits, '_' and '-' only, up to 64 characters)"
+                f"llm functions names {name!r} and {first!r}, which share the provider "
+                f"function name {wire!r}: rename one"
             )
+        taken[wire] = name
         try:
             primitive = resolve_primitive(resolver, tools, name)
         except NameCollisionError as error:
@@ -342,19 +395,19 @@ def _function_schemas(
         if primitive is not None:
             definition = _tool_definition(name, tools, resolver)
             schemas.append(
-                _tool_schema(name, definition)
+                _tool_schema(wire, definition)
                 if definition is not None
-                else _contract_schema(name, primitive.inputs, primitive.optional_inputs)
+                else _contract_schema(wire, primitive.inputs, primitive.optional_inputs)
             )
             continue
         target = resolver.resolve_target(name) if resolver is not None else None
         if target is not None:
-            schemas.append(_contract_schema(name, target.inputs))
+            schemas.append(_contract_schema(wire, target.inputs))
             continue
         raise LLMResponseError(
             f"llm functions names {name!r}, which resolves to no tool and no executable"
         )
-    return schemas
+    return schemas, {name: _wire_name(name) for name in names}
 
 
 def _role_section(role: Role | None) -> str | None:
