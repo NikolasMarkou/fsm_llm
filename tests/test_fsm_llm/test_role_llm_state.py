@@ -53,7 +53,7 @@ def _fsm() -> dict[str, Any]:
 def test_an_llm_role_is_a_role_field_of_the_kind():
     from fsm_llm.core.state_kinds import LLM
 
-    assert LLM.role_fields == ("persona", "instructions", "model")
+    assert LLM.role_fields == ("persona", "instructions", "model", "tools")
 
 
 def test_an_llm_state_wearing_a_role_loads():
@@ -62,12 +62,65 @@ def test_an_llm_state_wearing_a_role_loads():
     assert definition.roles["r"].model == "conn"
 
 
-def test_the_loader_refuses_a_tools_field_on_an_llm_role():
-    """LLM takes no ``tools`` (no ``functions`` list to intersect yet): the loader refuses it."""
+def test_an_llm_role_may_carry_tools():
+    """Gospel 2.10: an `llm` role takes `tools` (its `functions` intersected with it)."""
     fsm = _fsm()
     fsm["roles"]["r"] = {"tools": ["lookup"]}
-    with pytest.raises(ValueError, match="tools"):
-        FSMDefinition(**fsm)
+    definition = FSMDefinition(**fsm)
+    assert definition.roles["r"].tools == ["lookup"]
+
+
+def test_an_llm_role_tools_narrow_the_offered_functions():
+    from fsm_llm.tools import ToolRegistry
+    from tests.test_fsm_llm.test_llm_state import _tool_fsm
+
+    tools = ToolRegistry()
+    tools.register_function(lambda a, b: a + b, name="add", description="Add")
+    tools.register_function(lambda w: w, name="lookup", description="Lookup")
+    base = _ScriptedLLM(tool_call_reply(("add", {"a": 1, "b": 2})))
+    fsm = _tool_fsm(instructions="Call a tool.")
+    fsm["states"]["call_model"]["llm"] = {
+        "functions": ["add", "lookup"],
+        "instructions": "Call a tool.",
+    }
+    fsm["states"]["call_model"]["role"] = "r"
+    fsm["roles"] = {"r": {"tools": ["add"]}}
+    api = API.from_definition(
+        fsm, llm_interface=base, roles=RoleCatalog({}, tools=tools)
+    )
+    api.register_handler(_tool_runner())
+    conv_id = _start(api)
+    _to_call_model(api, conv_id)
+    api.advance(conv_id)
+
+    (request,) = base.requests
+    assert [t["function"]["name"] for t in request.tools] == ["add"]
+
+
+def test_a_role_that_offers_none_of_the_functions_refuses_the_turn():
+    from fsm_llm.core.definitions.errors import LLMResponseError
+    from fsm_llm.tools import ToolRegistry
+    from tests.test_fsm_llm.test_llm_state import _tool_fsm
+
+    tools = ToolRegistry()
+    tools.register_function(lambda a, b: a + b, name="add", description="Add")
+    tools.register_function(lambda w: w, name="lookup", description="Lookup")
+    base = _ScriptedLLM(tool_call_reply(("add", {"a": 1, "b": 2})))
+    fsm = _tool_fsm(instructions="Call a tool.")
+    fsm["states"]["call_model"]["llm"] = {
+        "functions": ["add"],
+        "instructions": "Call a tool.",
+    }
+    fsm["states"]["call_model"]["role"] = "r"
+    fsm["roles"] = {"r": {"tools": ["lookup"]}}
+    api = API.from_definition(
+        fsm, llm_interface=base, roles=RoleCatalog({}, tools=tools)
+    )
+    api.register_handler(_tool_runner())
+    conv_id = _start(api)
+    _to_call_model(api, conv_id)
+    with pytest.raises(LLMResponseError, match="offers none of them"):
+        api.advance(conv_id)
 
 
 def test_the_role_connection_serves_the_call_and_the_request_holds_the_role_section():

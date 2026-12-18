@@ -117,8 +117,9 @@ Interface contract:
     refused at load (``definitions.role.role_problem``). ``conversation``: ``persona``,
     ``instructions``, ``model``, ``context_scope``. ``call``: ``persona``, ``instructions``,
     ``model``, ``tools``, ``approval``, ``max_seconds``. ``llm``: ``persona``, ``instructions``,
-    ``model`` (a ``<role>`` section of its one call and the connection that serves it).
-    ``synthesize``, ``parallel`` and ``wait``: none.
+    ``model`` (a ``<role>`` section of its one call and the connection that serves it) and
+    ``tools`` (``functions`` intersected with the role, so a role narrows what the model is
+    offered). ``synthesize``, ``parallel`` and ``wait``: none.
   - ``say_text``: the reply text a state of the kind speaks with NO model call when it has one
     of its own, else ``None``; ``Pass2Mixin`` reads it (through ``kind_of``) at its three
     `say` sites, so the turn never reads a kind's config field. Only ``llm`` sets it (the
@@ -506,7 +507,7 @@ LLM = KindSpec(
     # A role the state wears itself (Tier A over the llm kind): its persona and instructions are
     # a `<role>` section of the one call, and its model serves the call. `tools` is NOT taken:
     # there is no `functions` list to intersect yet, so a role's tools would have no consumer.
-    role_fields=("persona", "instructions", "model"),
+    role_fields=("persona", "instructions", "model", "tools"),
     # The reply to the user is the state's own `final` text when `llm.say` is set (plan
     # 2026-12-18 D-010); `Pass2Mixin` asks the spec, never `state.llm`.
     say_text=_llm_say_text,

@@ -80,9 +80,21 @@ class LLMExecutor(AsyncExtractExecutor):
         role = pipeline.role_for(instance, state)
         functions_tools: list[dict[str, Any]] | None = None
         functions_map: dict[str, str] | None = None
-        if state.llm.functions is not None:
+        functions = state.llm.functions
+        if functions is not None:
+            # A role's `tools` bound what the model is offered: `functions` intersected with the
+            # role (gospel 2.10, plan 2026-12-18 D-012). A role that offers none of the declared
+            # functions is a refusal, never a silent empty tool turn.
+            if role is not None and role.tools is not None:
+                offered = [name for name in functions if name in role.tools]
+                if not offered:
+                    raise LLMResponseError(
+                        f"state '{state.id}' names functions, but the role it wears offers "
+                        "none of them"
+                    )
+                functions = offered
             functions_tools, functions_map = _function_schemas(
-                state.llm.functions, *pipeline.scope_for(conversation_id)
+                functions, *pipeline.scope_for(conversation_id)
             )
         with role_scope(pipeline.role_label(instance, state)):
             response: DataExtractionResponse = await acall(

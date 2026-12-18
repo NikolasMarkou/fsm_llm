@@ -106,7 +106,7 @@ State kinds (`state_kinds.KINDS`):
 | Kind | Config field | Default result key | `requires_*` | `role_fields` |
 | --- | --- | --- | --- | --- |
 | `conversation` | none | none | none | `persona`, `instructions`, `model`, `context_scope` |
-| `llm` | `llm` | kernel constant `DEFAULT_COMPLETION_RESULT_KEY` | none | `persona`, `instructions`, `model` |
+| `llm` | `llm` | kernel constant `DEFAULT_COMPLETION_RESULT_KEY` | none | `persona`, `instructions`, `model`, `tools` |
 | `call` | `call` | `call_result` | `requires_targets` | `persona`, `instructions`, `model`, `tools`, `approval`, `max_seconds` |
 | `parallel` | `parallel` | `parallel_result` | none | none |
 | `wait` | `wait` | `wait_result` | `requires_executor` | none |
