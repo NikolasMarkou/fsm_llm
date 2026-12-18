@@ -50,7 +50,7 @@ Class hierarchy: `StateExecutor` <- `AsyncExtractExecutor` (sync `extract` = `ru
 | `registry.py` | Module table (`NameRegistry("state_kinds")`), `check_executors`, `executor_for`, `register_executor`, `ExecutorsArg` | Anchors d454fd62/D-026, baa37f40/D-041 |
 | `services.py` | `_PipelineServices` Protocol | Add a member only when an executor reads it |
 | `conversation/` | Conversation-kind Pass 1 and post-transition extraction | Stateless singleton executor; builds `ConversationPass1(pipeline)` per call |
-| `llm.py` | `LLMExecutor`, `aturn`/`turn` | Request is `system(instructions)` plus a copy of the transcript, nothing else (944e2692/D-021) |
+| `llm.py` | `LLMExecutor`, `aturn`/`turn` | Request is `system(instructions)` (plus the one `<role>` section of a role-wearing state, and the one `extract` instruction of an `extract` turn) plus a copy of the transcript, nothing else (944e2692/D-021); an `extract` turn writes the reply's JSON keys to their context keys |
 | `call.py` | `CallExecutor`, `write_call_request`, `write_primitive_request`, `write_eval_request` | Emits `executable/resolve` when a run scope is bound. A code-backed `pattern` target and `preserve_history`/`spawn` on a call to a tool are refused `push_failed`; a role on a call to a frame or to a tool is served by `settle` |
 | `call_records.py` | Record builders, ownership tests, value caps, `commit_arrival`, `chosen_target` | Anchors baa37f40/D-025, e2f26d0e/D-049. Import from here, not through `call.py` |
 | `call_inputs.py` | `call_inputs`, `filter_caller_inputs`, `InputSide` | The one input reader and the one caller-input filter |

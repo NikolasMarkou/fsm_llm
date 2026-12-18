@@ -199,6 +199,13 @@ class LLMExecutor(AsyncExtractExecutor):
         # D-021 pins. Only a role-wearing state moves, and none of the shipped ones wears a role.
         if (section := _role_section(role)) is not None:
             messages.append({"role": "system", "content": section})
+        # An `extract` turn adds ONE system section asking for a JSON object of the declared
+        # keys (no provider response_format: a shape every provider accepts). No `extract`:
+        # no section, and the bytes are the ones D-021 pins.
+        if config.extract is not None:
+            messages.append(
+                {"role": "system", "content": _extract_instruction(config.extract)}
+            )
         messages.extend(copy.deepcopy(transcript))
 
         response_format: dict[str, Any] | None = None
@@ -257,15 +264,16 @@ class LLMExecutor(AsyncExtractExecutor):
         )
         if was_cut_off(reply):
             record_cut_off(instance, field=config.result_key)
-        return DataExtractionResponse(
-            # `finish_reason` stays out of the committed result: its shape is
-            # the documented {kind, text, calls} (the provider's reason is on
-            # the CompletionResponse and in the WARNING for a cut reply).
-            extracted_data={
-                config.result_key: _result_record(instance.current_state, reply)
-            },
-            confidence=1.0,
-        )
+        # `finish_reason` stays out of the committed result: its shape is
+        # the documented {kind, text, calls} (the provider's reason is on
+        # the CompletionResponse and in the WARNING for a cut reply).
+        extracted: dict[str, Any] = {
+            config.result_key: _result_record(instance.current_state, reply)
+        }
+        if config.extract is not None:
+            # The declared keys the reply filled become public context values beside the record.
+            extracted.update(_extract_fields(config.extract, reply))
+        return DataExtractionResponse(extracted_data=extracted, confidence=1.0)
 
 
 def _tool_definition(name: str, tools: Any, resolver: Any) -> Any:
@@ -418,6 +426,42 @@ def _function_schemas(
             f"llm functions names {name!r}, which resolves to no tool and no executable"
         )
     return schemas, {name: _wire_name(name) for name in names}
+
+
+def _extract_instruction(fields: list[str]) -> str:
+    """The one system section an ``extract`` turn adds: ask for a JSON object of *fields*.
+
+    Fixed ASCII wording, no caller or model text; the keys are the declared public names, so a
+    prompt cannot be steered through them.
+    """
+    return (
+        "Reply with ONE JSON object and nothing else (no prose around it and no code fences). "
+        "It must hold exactly these keys: " + ", ".join(fields) + "."
+    )
+
+
+def _extract_fields(fields: list[str], reply: CompletionResponse) -> dict[str, Any]:
+    """The declared ``extract`` keys the reply filled, as public context values.
+
+    ``kind == "final"`` and ``text`` a JSON object holding a key: that key's decoded value. Any
+    other kind, a reply with no text, a reply that is not a JSON object or a key the reply
+    lacks: nothing. Values are JSON-native (``extract_json_from_text`` decodes with ``json``),
+    so no coercion runs here. Never raises.
+    """
+    if (
+        reply.kind != "final"
+        or not isinstance(reply.text, str)
+        or not reply.text.strip()
+    ):
+        return {}
+    from fsm_llm.llm.json_extraction import (
+        extract_json_from_text,  # lazy: loads no layer
+    )
+
+    parsed = extract_json_from_text(reply.text)
+    if not isinstance(parsed, dict):
+        return {}
+    return {field: parsed[field] for field in fields if field in parsed}
 
 
 def _role_section(role: Role | None) -> str | None:

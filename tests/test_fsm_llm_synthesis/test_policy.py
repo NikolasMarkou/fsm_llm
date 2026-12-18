@@ -1051,6 +1051,11 @@ _REFUSED_FIELDS: dict[
         "an llm state sets say",
         lambda d: d["states"]["ask"].__setitem__("llm", {"say": True}),
     ),
+    ("LLMStateConfig", "extract"): (
+        "llm-setting",
+        "an llm state sets extract",
+        lambda d: d["states"]["ask"].__setitem__("llm", {"extract": ["answer"]}),
+    ),
     ("ClassificationExtractionConfig", "model"): (
         "model-setting",
         "sets model",

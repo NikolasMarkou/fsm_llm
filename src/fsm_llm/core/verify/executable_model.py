@@ -92,7 +92,7 @@ MODEL_SETTING_KEYS = frozenset({"model", "prompt_config"})
 # These three exist for the compile document, which an operator writes. Do NOT let a model write
 # one (a token limit and a log label are settings) and do NOT refuse them in G5 alone: V7 reads
 # this same tuple through `setting_refusals`. See decisions.md D-030.
-LLM_SETTING_KEYS = ("plain", "max_tokens", "purpose", "functions", "say")
+LLM_SETTING_KEYS = ("plain", "max_tokens", "purpose", "functions", "say", "extract")
 
 
 def refused_key_kinds(

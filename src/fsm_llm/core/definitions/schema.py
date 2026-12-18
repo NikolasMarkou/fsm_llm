@@ -99,7 +99,7 @@ _TABLE: dict[str, dict[str, str]] = {
         "4.1": (
             "tools tool_choice response_format_key instructions messages_key result_key"
         ),
-        "5.0": "plain max_tokens purpose functions say",
+        "5.0": "plain max_tokens purpose functions say extract",
     },
     # `CallStateConfig.inputs` (introduced 4.3 as a list of key names) also accepts a mapping
     # `{parameter: JsonLogic expression}` and a string (the key of the argument object) since

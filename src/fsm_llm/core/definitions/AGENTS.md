@@ -58,7 +58,7 @@ Module import order (low to high): `limits`, `schema`, `errors`, `transition`, `
 | `state.py` | `State` | `State.kind` is a plain property over `kind_of`, never a field |
 | `transition.py` | `Transition`, `TransitionCondition`, `TransitionOption`, `check_logic_operators`, `logic_referenced_keys`, `logic_has_unresolvable_reads`, `logic_has_extra_negation_operands`, `logic_model_reads` | One traversal (`_walk_logic_scoped`) serves load checks and key analysis |
 | `kinds.py` | `ContextScope`, `SynthesizeConfig`, `CallTargetsFrom`, `CallChoose`, `CallApplication`, `CallStateConfig`, `SpawnInboxEntry`, `checked_public_names`, `is_public_result_key`, `check_result_key`, `check_record_keys`, `transcript_return_problem`, `RESERVED_KEY_NAMES` | The `llm` config moved to `llm_state.py` (plan 2026-12-18) and the `parallel` models to `parallel.py`; `fsm.py` is now the closest to the cap |
-| `llm_state.py` | `LLMStateConfig` (the `llm` state form: `tools` xor `functions` xor `response_format_key` xor `plain`, plus `say`, `max_tokens`, `purpose`, the role fields) | Split out of `kinds.py` for headroom; reads `check_result_key` from `kinds.py`, which never imports it back |
+| `llm_state.py` | `LLMStateConfig` (the `llm` state form: `tools` xor `functions` xor `extract` xor `response_format_key` xor `plain`, plus `say`, `max_tokens`, `purpose` and the role fields) | Split out of `kinds.py` for headroom; `checked_public_names` checks the `extract` keys, `check_result_key` the result key; `kinds.py` never imports it back |
 | `parallel.py` | `ParallelStateConfig`, `ParallelBranch`, `ParallelMap`, `InlineGraph` | Branches extend `CallApplication`; `kinds.py` imports nothing from here |
 | `wait.py` | `WaitStateConfig` | `notice` xor `notices`; `timeout_seconds` and `on_timeout` go together |
 | `call_eval.py` | `CallEval`, `eval_problem` | Third alternative of a call state beside `target` and `choose` |
@@ -104,7 +104,7 @@ State kind is decided by which config field is set; none set is `conversation`.
 
 | Field on `State` | Kind | Config model | Default `result_key` |
 | --- | --- | --- | --- |
-| `llm` | `llm` | `LLMStateConfig`: exactly one of `tools`, `functions`, `response_format_key`, `plain` | `DEFAULT_COMPLETION_RESULT_KEY` from `fsm_llm.constants` |
+| `llm` | `llm` | `LLMStateConfig`: exactly one of `tools`, `functions`, `extract`, `response_format_key`, `plain` | `DEFAULT_COMPLETION_RESULT_KEY` from `fsm_llm.constants` |
 | `call` | `call` | `CallStateConfig`: exactly one of `target`, `choose`, `eval`; `on_failure` required | `call_result` |
 | `parallel` | `parallel` | `ParallelStateConfig`: `branches` (1 to 64) xor `map`; `join`, `aggregate`, `max_concurrency` 1 to 32 (default 4) | `parallel_result` |
 | `wait` | `wait` | `WaitStateConfig`: `notice` xor `notices` (up to 16), `mode`, optional timeout | `wait_result` |

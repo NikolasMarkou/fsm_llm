@@ -19,7 +19,7 @@ from fsm_llm.constants import (
 )
 from fsm_llm.core.codes import Purpose
 
-from .kinds import check_result_key
+from .kinds import check_result_key, checked_public_names
 
 __all__ = ["LLMStateConfig"]
 
@@ -64,7 +64,11 @@ class LLMStateConfig(BaseModel):
       - ``functions``: executable ids offered to the model as native tool calls (a tool, a
         graph, an agent frame): the provider schema of each is built from its contract at run
         time through the pipeline's resolver and tool source. Exactly one of ``tools``,
-        ``functions``, ``response_format_key`` and ``plain``.
+        ``functions``, ``extract``, ``response_format_key`` and ``plain``.
+      - ``extract``: public context keys the reply fills. The request adds one system section
+        asking for ONE JSON object holding them; each key the reply holds is written to the
+        context key of its name. A reply that is not a JSON object writes no key (the record
+        still lands under ``result_key``, so a transition routes on it).
       - ``tool_choice``: ``"auto"`` (sent when ``None``), ``"required"``,
         ``"none"``, or the name of one of ``tools`` (sent as a named-function
         choice). Only with ``tools``.
@@ -102,6 +106,15 @@ class LLMStateConfig(BaseModel):
         description=(
             "Executable ids offered to the model as native tool calls; the provider schema of "
             "each is built from its contract at run time (plan 2026-12-18 D-007)"
+        ),
+    )
+    extract: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "Public context keys the reply fills: the model is asked for ONE JSON object "
+            "holding them and each is written to the context key of its name (plan "
+            "2026-12-18 D-011)"
         ),
     )
     tool_choice: str | None = Field(
@@ -153,21 +166,35 @@ class LLMStateConfig(BaseModel):
                 self.tools is not None
                 or self.response_format_key is not None
                 or self.functions is not None
+                or self.extract is not None
             ):
                 raise ValueError(
                     "a plain llm state declares no tools and no response_format_key"
                 )
-        elif self.functions is not None:
-            if self.tools is not None or self.response_format_key is not None:
+        elif self.functions is not None or self.extract is not None:
+            if (
+                (self.tools is not None)
+                + (self.functions is not None)
+                + (self.extract is not None)
+                + (self.response_format_key is not None)
+                != 1
+            ):
                 raise ValueError(
-                    "an llm state declares either non-empty tools, a functions list or a "
-                    "response_format_key, exactly one"
+                    "an llm state declares either non-empty tools, a functions list, an "
+                    "extract list or a response_format_key, exactly one"
                 )
         elif (self.tools is None) == (self.response_format_key is None):
             raise ValueError(
                 "an llm state declares either non-empty tools or a "
                 "response_format_key, exactly one"
             )
+        if self.extract is not None:
+            checked_public_names(self.extract, argument="llm extract")
+            if self.result_key in self.extract:
+                raise ValueError(
+                    "llm extract may not name the state's own result_key "
+                    f"({self.result_key!r})"
+                )
         names: list[str] = []
         for index, schema in enumerate(self.tools or []):
             function = schema.get("function")
