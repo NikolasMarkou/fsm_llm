@@ -29,20 +29,9 @@ from fsm_llm.monitor import definitions
 from fsm_llm.monitor.instance_manager import pipeline as run_module
 from fsm_llm.monitor.pipeline import load_tools
 from fsm_llm.monitor.server import app, configure, get_manager
-from tests.test_fsm_llm_monitor.support import _manager
-from tests.test_fsm_llm_monitor.test_pipeline_run import _TOOLS, _TWO, _Model
+from tests.test_fsm_llm_monitor.support import _NAME, _TWO, _WAIT, _manager, _Model
 
 pytestmark = pytest.mark.usefixtures("reset_app")
-
-_NAME = "pl"
-_WAIT = 30
-_FLAGGED = '''
-
-@tool(requires_approval=True)
-def send_mail(to: str) -> str:
-    """Send a mail."""
-    return "sent"
-'''
 
 
 def _serve(
@@ -61,14 +50,6 @@ def _serve(
         manager.attach_tools(found)
     configure(manager=manager, api_key=api_key)
     return TestClient(app)
-
-
-@pytest.fixture
-def tools_dir(tmp_path) -> Path:
-    path = tmp_path / "tools"
-    path.mkdir()
-    (path / "notes.py").write_text(_TOOLS + _FLAGGED, encoding="utf-8")
-    return path
 
 
 @pytest.fixture
@@ -372,6 +353,20 @@ class TestRun:
         RunPipelineRequest(name="p", request="x", seconds=7200)
         with pytest.raises(ValueError):
             RunPipelineRequest(name="p", request="x", seconds=7201)
+
+    def test_the_token_cap_is_the_documented_one(self):
+        from fsm_llm.monitor.constants import MAX_BUILDER_TOKENS
+        from fsm_llm.monitor.definitions import RunPipelineRequest
+
+        RunPipelineRequest(name="p", request="x", max_tokens=MAX_BUILDER_TOKENS)
+        for bad in (MAX_BUILDER_TOKENS + 1, 0):
+            with pytest.raises(ValueError):
+                RunPipelineRequest(name="p", request="x", max_tokens=bad)
+        root = Path(fsm_llm.__file__).parent
+        readme = (root / "monitor" / "README.md").read_text(encoding="utf-8")
+        cli = (root.parents[1] / "docs" / "cli.md").read_text(encoding="utf-8")
+        for text in (readme, cli):
+            assert f"at most {MAX_BUILDER_TOKENS}" in text
 
     def test_a_cancel_stops_it_before_the_next_step(self, client, model):
         client.post("/api/pipeline", json=_body())

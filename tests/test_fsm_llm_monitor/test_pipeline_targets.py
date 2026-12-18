@@ -53,48 +53,15 @@ from fsm_llm.monitor.pipeline import (
 )
 from fsm_llm.monitor.server import app, configure, get_manager
 from tests.pattern_runs import ScriptedModel
-from tests.test_fsm_llm_monitor.support import _manager, run_main_cli
+from tests.test_fsm_llm_monitor.support import (
+    _NAME,
+    _TOOLS,
+    _calls,
+    _manager,
+    run_main_cli,
+)
 
 pytestmark = pytest.mark.usefixtures("reset_app")
-
-_NAME = "pl"
-_TOOLS = '''
-from pathlib import Path
-
-from fsm_llm.agents import tool
-
-
-def _note(name):
-    with Path(__file__).with_name(name + ".calls").open("a") as handle:
-        handle.write("x\\n")
-
-
-@tool
-def lookup(query: str) -> str:
-    """Look up the notes."""
-    _note("lookup")
-    return "notes about " + query
-
-
-@tool(requires_approval=True)
-def send_mail(to: str) -> str:
-    """Send a mail."""
-    _note("send_mail")
-    return "sent"
-'''
-
-
-def _calls(tools_dir: Path, name: str) -> int:
-    path = tools_dir / f"{name}.calls"
-    return len(path.read_text(encoding="utf-8").splitlines()) if path.exists() else 0
-
-
-@pytest.fixture
-def tools_dir(tmp_path) -> Path:
-    path = tmp_path / "tools"
-    path.mkdir()
-    (path / "notes.py").write_text(_TOOLS, encoding="utf-8")
-    return path
 
 
 @pytest.fixture
@@ -283,6 +250,28 @@ class TestPipelineTargets:
             assert agent.config.max_iterations == 6
             assert agent._interface is model
         assert per_run.resolve_target("reasoning.analytical") is not None
+
+    def test_the_documented_ten_iterations_are_what_a_run_gives_its_agents(
+        self, tools, monkeypatch
+    ):
+        from fsm_llm.monitor.constants import DEFAULT_AGENT_MAX_ITERATIONS
+        from fsm_llm.monitor.instance_manager import pipeline as run_module
+
+        assert DEFAULT_AGENT_MAX_ITERATIONS == 10
+        root = Path(pipeline.__file__).parent
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        cli = (root.parents[2] / "docs" / "cli.md").read_text(encoding="utf-8")
+        assert f"{DEFAULT_AGENT_MAX_ITERATIONS} per agent step" in readme
+        assert f"{DEFAULT_AGENT_MAX_ITERATIONS} iterations per agent step" in cli
+        # the one place a run passes the value is the instance manager's `run_pipeline`
+        assert run_module.DEFAULT_AGENT_MAX_ITERATIONS == DEFAULT_AGENT_MAX_ITERATIONS
+        model = ScriptedModel(tool="lookup", tool_input={"query": "q"})
+        per_run = self._targets(
+            model, tools, max_iterations=run_module.DEFAULT_AGENT_MAX_ITERATIONS
+        )
+        for target in ("pl-research", "pl-analyse"):
+            agent = per_run.resolve_target(target).program.agent
+            assert agent.config.max_iterations == DEFAULT_AGENT_MAX_ITERATIONS
 
     def test_a_tool_free_pattern_becomes_a_configured_agent_for_the_clock(self, tools):
         model = ScriptedModel()

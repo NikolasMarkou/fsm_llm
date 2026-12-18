@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from fsm_llm.monitor.instance_manager import InstanceManager
 from fsm_llm.monitor.server import configure
+from tests.test_fsm_llm_monitor.support import _TOOLS
 
 
 @pytest.fixture
@@ -53,3 +56,12 @@ def rig(tmp_path, monkeypatch):
     builder_sessions._builder_store.sessions.clear()
     builder_sessions._builder_store.busy.clear()
     builder_sessions._builder_store.starting.clear()
+
+
+@pytest.fixture
+def tools_dir(tmp_path) -> Path:
+    """A fresh ``tools`` directory holding ``notes.py`` (``support._TOOLS``: ``lookup``, ``send_mail``)."""
+    path = tmp_path / "tools"
+    path.mkdir()
+    (path / "notes.py").write_text(_TOOLS, encoding="utf-8")
+    return path

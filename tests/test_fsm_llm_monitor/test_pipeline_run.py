@@ -14,8 +14,8 @@ time its body runs.
 
 from __future__ import annotations
 
+import json
 import threading
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,27 +25,15 @@ from fsm_llm.llm import ModelNotConfiguredError
 from fsm_llm.monitor.exceptions import MonitorCapacityError
 from fsm_llm.monitor.instance_manager import pipeline as run_module
 from fsm_llm.monitor.pipeline import load_tools
-from tests.pattern_runs import ScriptedModel
-from tests.test_fsm_llm_monitor.support import _manager
+from tests.test_fsm_llm_monitor.support import (
+    _NAME,
+    _TWO,
+    _WAIT,
+    _calls,
+    _manager,
+    _Model,
+)
 
-_NAME = "pl"
-_TOOLS = '''
-from pathlib import Path
-
-from fsm_llm.agents import tool
-
-
-@tool
-def lookup(query: str) -> str:
-    """Look up the notes."""
-    with Path(__file__).with_name("lookup.calls").open("a") as handle:
-        handle.write("x\\n")
-    return "notes about " + query
-'''
-_TWO = [
-    {"id": "research", "agent": "react", "task": "find the facts", "tools": ["lookup"]},
-    {"id": "critique", "agent": "reasoning.analytical", "task": "weigh them"},
-]
 _THREE = [
     _TWO[0],
     {
@@ -56,34 +44,6 @@ _THREE = [
     },
     _TWO[1],
 ]
-_WAIT = 30  # seconds a row waits for a thread: an upper bound, never a delay
-
-
-class _Model(ScriptedModel):
-    """A ``ScriptedModel`` that can hold a request, count it and call back from inside it."""
-
-    def __init__(self) -> None:
-        super().__init__(tool="lookup", tool_input={"query": "q"})
-        self.entered = threading.Event()
-        self._go = threading.Event()
-        self._go.set()
-        self.on_call: Any = None
-        self.seen: list[Any] = []
-        self.settings: dict[str, Any] = {}
-
-    def hold(self) -> None:
-        self.entered.clear()
-        self._go.clear()
-
-    def go(self) -> None:
-        self._go.set()
-
-    def _note(self, call: str, request: Any) -> None:
-        super()._note(call, request)
-        self.entered.set()
-        if self.on_call is not None:
-            self.on_call(len(self.log))
-        assert self._go.wait(_WAIT), "the row never released the model"
 
 
 @pytest.fixture
@@ -97,19 +57,6 @@ def model(monkeypatch):
 
     monkeypatch.setattr(run_module, "LiteLLMInterface", build)
     return double
-
-
-@pytest.fixture
-def tools_dir(tmp_path) -> Path:
-    path = tmp_path / "tools"
-    path.mkdir()
-    (path / "notes.py").write_text(_TOOLS, encoding="utf-8")
-    return path
-
-
-def _lookups(tools_dir: Path) -> int:
-    path = tools_dir / "lookup.calls"
-    return len(path.read_text(encoding="utf-8").splitlines()) if path.exists() else 0
 
 
 @pytest.fixture
@@ -186,7 +133,7 @@ class TestRun:
         assert inst.conversation_ids and set(inst.conversation_ids) == set(
             inst.ended_conversation_ids
         )
-        assert _lookups(tools_dir) >= 1
+        assert _calls(tools_dir, "lookup") >= 1
         # each step got the request and every earlier answer, under labels
         seen = " ".join(str(item) for item in model.log)
         assert "Which database?" in seen and "Result of step research" in seen
@@ -248,6 +195,7 @@ class TestRun:
         assert model.entered.wait(
             _WAIT
         )  # held inside the first request: a frame is pushed
+        in_flight = len(model.log)
         assert manager.cancel_pipeline(inst.instance_id) is True
         assert manager.cancel_pipeline(inst.instance_id) is False  # already set
         model.go()
@@ -261,8 +209,14 @@ class TestRun:
         assert inst.api.list_active_conversations() == []
         assert set(inst.conversation_ids) == set(inst.ended_conversation_ids)
         # the step that was reached never got to its tool, and no later step ran
-        assert _lookups(tools_dir) == 0
+        assert _calls(tools_dir, "lookup") == 0
         assert manager.cancel_pipeline(inst.instance_id) is False  # over
+        # model calls: the in-flight step may finish its own (they all name its task), and the
+        # pending steps 2 and 3 make none (neither of their tasks was ever sent to the model)
+        assert in_flight == 1 <= len(model.log)
+        sent = [json.dumps(request) for _, request in model.log]
+        assert all("find the facts" in text for text in sent)
+        assert not any("split it" in t or "weigh them" in t for t in sent)
 
     def test_a_cancel_after_a_finished_step_keeps_it_ok_and_the_rest_pending(
         self, manager, model
