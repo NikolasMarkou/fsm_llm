@@ -133,7 +133,7 @@ mutating and sensitive routes; `--otel` exports monitor events as OpenTelemetry 
 
 ```bash
 fsm-llm-monitor [--host HOST] [--port PORT] [--no-browser] [--api-key KEY] [--otel] [--env-file PATH]
-                [--executables DIR] [--library DIR] [--event-log DIR] [--okf DIR] [--skills DIR] [--roles FILE]
+                [--executables DIR] [--library DIR] [--tools DIR] [--event-log DIR] [--okf DIR] [--skills DIR] [--roles FILE]
 ```
 
 `--event-log DIR` opens an event log read only (what `fsm-llm-run --event-log DIR` writes, or an
@@ -161,6 +161,41 @@ document is one `warning:` line on stderr and is skipped; a file whose id is a b
 refused the same way and never replaces it; a directory that does not exist, or is a file, is an
 `error:` line and exit 1 before the server starts. The files are operator input: the directory is as
 trusted as the command line.
+
+`--tools DIR` offers the tools of the Python files in DIR (a `PYTHON_TOOLS` list or `@tool`
+functions in each file) to the steps of the Builder's **Steps** mode, with `--library DIR` (the
+Steps routes answer 404 `library not configured` without it). **The files are EXECUTED at startup,
+before the server listens: name only a folder you trust.** A file that does not load is one
+`warning:` line on stderr and is skipped; a DIR that does not exist, or is a file, is an `error:` line
+and exit 1. Without the flag a step that takes tools is refused by name. A tool that needs approval is
+listed and never runs, because the monitor has no approver.
+
+The Steps mode composes a linear pipeline of agent steps with no model call: each card names a step,
+an agent from a closed list the server serves, a task text and, for an agent that takes tools, tool
+names of the folder. Save writes an ordinary library FSM of silent `call` states (`fsms/<name>.json`)
+and one agent preset (`executables/<name>-<step>.json`) per tool step; Open reads it back into the
+cards and refuses a file the Steps compiler did not write. Run starts the pipeline in a background
+thread and answers at once; the page polls each step's status and answer, and finds the run again
+after you leave the page, in the same browser tab. The security rule: the tool source is only
+`--tools`; a model reaches an operator tool only inside the agent that Run builds for one step of a
+saved Steps pipeline; `POST /api/library` cannot write a tool preset (nor can the chat Builder or
+`fsm-llm-meta`); the generic launch refuses a tool step and a `call` target that does not resolve,
+naming it; a flagged tool is refused at Save and at Run. The agent "decompose and reason" is an
+`orchestrator` whose workers are `reasoning_react` agents on the run's one model interface.
+
+Each run is bounded, and every bound is named: seconds per step (the clock of each step's agent;
+default 120, at most 3600), max tokens (the reply limit of the run's one model interface; default
+4096, at most 100000), 10 iterations per agent step, at most 2000 engine steps
+(`PIPELINE_MAX_STEPS` in `monitor/constants.py`, a source constant), and a wall clock of seconds per
+step times the number of steps plus 120 seconds, past which the run ends `stopped`. The dwell rule is
+off. Raise the first two from the Run panel or the `seconds` and `max_tokens` request fields; the
+other bounds are source constants. Cancel is read between steps: the run ends `cancelled` before its
+next step, but a model call, a tool call or an orchestrator round in flight finishes, and a tool with
+no timeout of its own can hold its step until the per-step clock ends it. It does not ask approval for
+a flagged tool, does not stream, does not resume a run after a monitor restart, takes no human input
+between steps, cannot cancel in the middle of a step and shows one row for a "decompose and reason"
+step, not one per worker. Details are in the
+[monitor README](https://github.com/NikolasMarkou/fsm_llm/blob/main/src/fsm_llm/monitor/README.md).
 
 `--okf DIR` and `--skills DIR` open the Knowledge page (key `7`): the OKF bundles of DIR (each real
 subfolder is one bundle) and the Agent Skills folders of DIR (each subfolder holding `SKILL.md` is one

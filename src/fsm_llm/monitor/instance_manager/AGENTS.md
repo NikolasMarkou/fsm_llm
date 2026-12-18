@@ -49,6 +49,7 @@ stateDiagram-v2
 | `__init__.py` | Facade with a static `__all__` | Re-exports only; never a patch target |
 | `manager.py` | Shell: constructor, `attach_*`, loguru sink, `close`, `_successor`, queries, metrics and usage, typed getters, event recorders | `_lock` is an `RLock`; `_catalog_lock` is a leaf `Lock` |
 | `fsm.py` | `FsmMixin`; module helpers `_build_api`, `_refusal`, `_synthesis_of`, `_step_on` | Lazy import of `fsm_llm.synthesis` inside `_synthesis_of` |
+| `pipeline.py` | `PipelineMixin`: `save_pipeline`, `open_pipeline`, `run_pipeline`, `pipeline_status`, `cancel_pipeline`; the run thread `_run_pipeline` and `_copy_progress` | Compile, read-back and tool rules are `monitor/pipeline.py`'s; a run is a `ManagedFSM` with `run: PipelineRun`; the status copies under `_lock` and never waits on a turn |
 | `agent.py` | `AgentsMixin`; launchable rule `_launchable`, `_NOT_LAUNCHABLE = {"orchestrator"}`, `_agent_row`, `_stub_registry`, `RunResult` readers | |
 | `lifecycle.py` | `LifecycleMixin`: `_register_instance`, `end_instance`, `_teardown`, `_make_room`, `_close_fsm_api` | |
 | `snapshots.py` | `snapshot_from_api`, `SnapshotsMixin`: conversation queries, ended cache (max 1000), activity list | |
@@ -79,18 +80,24 @@ Agents:
 - `agent_types() -> list[dict]`, `agent_preview(agent_type) -> dict | None` (`KeyError` if the id is not listed).
 - `executable_registry()` (may load: call from a worker thread), `reload_executables()`, `library_reserved_ids()`.
 
+Steps pipelines (need a library, else `LibraryNotConfiguredError`; call from a worker thread):
+- `save_pipeline(name, description, cards) -> {name, presets, warnings}` (`ValueError` 400, `LibraryError` `exists` 409), `open_pipeline(name) -> {name, description, cards}` (`ValueError` for a file the compiler did not write).
+- `run_pipeline(name, request, *, model, seconds, max_tokens) -> ManagedFSM`: returns before any model call; a daemon thread runs `run_until_terminal(max_steps=PIPELINE_MAX_STEPS, max_seconds=seconds * cards + PIPELINE_SLACK_SECONDS, dwell_steps=None, before_step=hook)`. `ValueError` 400 for a file `read_pipeline` refuses or a target or tool that does not resolve, `ModelNotConfiguredError` without a model, `MonitorCapacityError` 429 at the running-agents limit (a run counts as a running agent).
+- `pipeline_status(instance_id) -> {instance_id, name, status, steps, answer, error, budget}` (`KeyError`, `TypeError` for an instance with no run), `cancel_pipeline(instance_id) -> bool` (the flag is read between steps).
+
 Instances and queries:
 - `end_instance(instance_id)` (`KeyError` unknown), `close()` (idempotent), `closed`.
 - `list_instances(type_filter=None)`, `get_instance`, `get_instance_collector`, `get_metrics() -> MetricSnapshot`, `get_events(limit=50)`, `get_capabilities()`.
 - `get_active_conversations`, `get_conversation_snapshot`, `get_all_conversation_snapshots(include_ended=True)`, `get_all_activity_snapshots(include_ended=True)`.
 
 Attachments and properties:
-- `attach_api(api)` (caller-owned API, one at a time, never closed here; `MonitorConnectionError` if handler registration fails), `attach_event_log(log)`, `attach_executables(registry)`, `attach_library(root)`, `attach_okf(root)`, `attach_skills(root)`, `attach_roles(catalog)` (`TypeError` unless a `RoleCatalog`).
-- Properties: `config` (settable), `dashboard_config` (settable), `dashboard_config_version`, `event_log`, `library`, `roles`, `okf_root`, `skills_root`, `executables`, `global_collector`.
+- `attach_api(api)` (caller-owned API, one at a time, never closed here; `MonitorConnectionError` if handler registration fails), `attach_event_log(log)`, `attach_executables(registry)`, `attach_library(root)`, `attach_tools(registry)` (`TypeError` unless a `ToolRegistry`; the one caller is `monitor/__main__.py`), `attach_okf(root)`, `attach_skills(root)`, `attach_roles(catalog)` (`TypeError` unless a `RoleCatalog`).
+- Properties: `config` (settable), `dashboard_config` (settable), `dashboard_config_version`, `event_log`, `library`, `roles`, `tools`, `okf_root`, `skills_root`, `executables`, `global_collector`.
 
 ## Data shapes
 
 - `ManagedFSM`: `instance_id`, `label`, `status`, `created_at`, `api`, `source` (preset id, `library:<name>` or `custom`), `conversation_ids`, `ended_conversation_ids`, `ending_conversation_ids`, `synthesis`, `state_roles` (state id to role name), `roles` (catalog at launch time or None).
+- `PipelineRun` (a dataclass in `managed.py`, on `ManagedFSM.run`, else None): `name`, `steps` (`{id, status, reason, answer}` per card; `pending`, `running`, `ok`, `failed`, `aborted`), `status` (`running`, `completed`, `failed`, `cancelled`, `stopped`), `error`, `budget`, `cancel` (an Event), `thread`. Written under `_lock`, read by copy.
 - `ManagedAgent`: `instance_id`, `label`, `status`, `created_at`, `agent_type`, `task`, `thread`, `cancel_event`, `max_iterations`, `result` (a core `RunResult`), `error`, `conversation_log` guarded by `_conv_lock`.
 - Instance ids: first 12 characters of a uuid4 string.
 - Agent row (`agent_types`): `{id, name, library, launchable, needs_tools, takes_tools, tool_names, drawable, needs_roles}`.
@@ -117,7 +124,7 @@ Attachments and properties:
 - `snapshot_from_api` defaults to `show_internal_keys=False` (fail closed). Redaction goes through `collector.redact_context`; the `_cut_off` record is read from the raw context before redaction.
 - Usage is read through `usage()` only, never `reset_usage()`, de-duplicated by `id()` of the interface. `attach_roles` keeps replaced catalogs (up to `MAX_RETIRED_ROLE_CATALOGS`, 16) and reads them live; do not fold a replaced catalog at the swap.
 - The `config` setter registers the new log sink before removing the old one and assigns `_config` last; a closed manager gets no sink.
-- `_successor()` carries config, event log, library, role catalog, knowledge roots, dashboard config and an attached (not self-built) registry. Instances and the attached API are not carried.
+- `_successor()` carries config, event log, library, role catalog, operator tools, knowledge roots, dashboard config and an attached (not self-built) registry. Instances and the attached API are not carried.
 - `attach_library` drops a self-built registry; a registry given to `attach_executables` is never dropped.
 - `roles.py`: an `api_key_env` variable is read at the first use of its connection, never at build time.
 
@@ -126,7 +133,7 @@ Attachments and properties:
 - `fsm_llm`: `API`, `LLMUsage`, `RoleCatalog`, `HandlerTiming`, `LiteLLMInterface`.
 - `fsm_llm.handlers`: `BaseHandler`, `HandlerExecutionError`.
 - `fsm_llm.llm`: `resolve_model`; `fsm_llm.llm.usage.add_usage`.
-- `fsm_llm.agents`: `create_agent`, `ToolRegistry`, `ToolDefinition`, `agents.host_tools.applies_host_tools`.
+- `fsm_llm.agents`: `create_agent`, `Agent`, `PythonToolLoader`, `ToolRegistry`, `ToolDefinition`, `agents.host_tools.applies_host_tools` (the last three through `monitor/pipeline.py` for Steps).
 - `fsm_llm.engine.executables` and `engine.executables.directory`: registry types and loading; `engine.api.chat_calls.finish_calls`.
 - `fsm_llm.core`: `fsm_library.load_fsm` and `LibraryError`, `executable_library.executables_path`, `results.RunResult`, `codes`, `definitions`, `definitions.role`, `verify.role_file.read_role_file`.
 - `fsm_llm.meta.builders.executables.default_registry` (in `registry.py`), `fsm_llm.synthesis` (lazy), `fsm_llm.policy.HumanInTheLoop`, `fsm_llm.tools`, `fsm_llm.runtime.EventLog`, `fsm_llm.fileio`, `fsm_llm.security`, `fsm_llm.text`, `fsm_llm.logging`, `fsm_llm.constants`.
@@ -140,6 +147,7 @@ Attachments and properties:
 - State kind or role the monitor cannot serve: `ValueError` with dashboard wording from `fsm._refusal` or `roles.role_error_text`. Do not pass core's Python-oriented message through.
 - Capacity: `MonitorCapacityError`; an FSM refused here has its just-built API closed.
 - Concurrent end of one conversation: `ConversationEndingError`.
+- A Steps run: `RunBudgetExceededError` ends it `stopped` with the budget named, a cancel `cancelled`, any other error `failed` with the first 1000 characters; a step in flight at the end is marked `aborted`. A tool that never returns keeps the thread alive past the run's end (no interrupt); `end_instance` sets the cancel flag and joins for 1.5 s.
 - Agent run raising: status `failed`, `error` set to the first 1000 characters, `agent_failed` event at level ERROR (no event if it was cancelled).
 - No mid-run agent cancellation: `end_instance` joins the thread for 1.5 s and logs a warning if it is still alive; `close` does not join.
 - `snapshot_from_api` returns `None` on any exception (logged at DEBUG).

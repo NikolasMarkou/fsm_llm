@@ -50,6 +50,7 @@ FSM-LLM is a Python framework that runs chatbots as finite state machines (FSMs:
 - `eventlog.py` - read-only browse of a durable FSM-LLM event log: conversations, one timeline, and the runs the log holds.
 - `exceptions.py` - `MonitorError` and its subclasses.
 - `knowledge.py` - list, view, validate, save, create and delete OKF bundle documents (Open Knowledge Format) and Agent Skills files.
+- `pipeline.py` - the Steps mode of the Builder: the agent list, the tool presets, the compile and read-back of a pipeline and the per-run agent registry.
 - `otel.py` - `OTELExporter`: mirrors collector events as OpenTelemetry spans.
 - `__version__.py` - the version, imported from `fsm_llm`.
 - `server/` - the FastAPI app: security middleware, REST routes by topic, builder sessions and the `/ws` live push.
@@ -72,11 +73,12 @@ fsm-llm-monitor --executables ./patterns     # your pattern files as agent types
 fsm-llm-monitor --event-log ./events         # Event log and Runs panels, read only
 fsm-llm-monitor --okf ./bundles --skills ./skills   # Knowledge page
 fsm-llm-monitor --roles roles.json           # model connections for FSM roles
+fsm-llm-monitor --library ./lib --tools ./my_tools   # real tools for the Steps mode of the Builder
 fsm-llm-monitor --otel                       # print OpenTelemetry spans
 python -m fsm_llm.monitor --info
 ```
 
-The screens are Dashboard, Control Center (instances, chat), Visualizer (FSM and agent graphs), Logs, Builder (design an FSM, workflow or agent by chatting), Knowledge and Settings. Keys `1` to `7` switch screens and `?` shows the shortcuts.
+The screens are Dashboard, Control Center (instances, chat), Visualizer (FSM and agent graphs), Logs, Builder (design an FSM, workflow or agent by chatting, or compose and run a pipeline of agent steps in Steps mode), Knowledge and Settings. Keys `1` to `7` switch screens and `?` shows the shortcuts.
 
 Show an `API` object from your own program:
 
@@ -109,6 +111,54 @@ Test a change, from the repo root:
 .venv/bin/python -m pytest tests/test_fsm_llm_monitor/
 ```
 
+## Steps mode (the Builder)
+
+The Builder has two modes. Chat is the meta-builder. Steps is a form for a linear pipeline A, then B, then C, with no model needed to build or save it. It needs `--library DIR`; without it the Steps routes answer 404 `library not configured`.
+
+- Each step is a card: a step id, an agent from a closed list the server serves (`GET /api/pipeline/catalog`), a task text and, for an agent that takes tools, a choice of the operator's tool names. You add, remove and reorder cards.
+- Save writes an ordinary library FSM `fsms/<name>.json` of silent `call` states (one per card), plus one agent preset `executables/<name>-<step>.json` for each step that takes tools. Open reads the pipeline back into the same cards, and refuses a file the Steps compiler did not write. A pipeline of the same name is replaced only when it is itself a Steps pipeline, and a chat-built FSM is never overwritten from Steps.
+- Each step reads its task text, the run's request and the answers of the earlier steps, each under a label.
+- The agents are the built-in patterns and strategies that need no tool (for example `adapt`), the `reasoning.*` strategies, saved workflows, "Agent with tools" (`react`) and "Decompose and reason". "Decompose and reason" is an `orchestrator` step whose workers are `reasoning_react` agents (each can call `reason`, a structured reasoning solve) on the run's one model interface.
+- Run takes a saved pipeline, a request text, a model (blank: `LLM_MODEL`) and the bounds below. It answers at once with an instance id and works in a background thread; the page polls `GET /api/pipeline/run/{id}` for each step (`pending`, `running`, `ok`, `failed`, `aborted`), the final answer and the run status (`running`, `completed`, `failed`, `cancelled`, `stopped`). You can leave the page and come back: the page finds the run again in the same browser tab.
+
+### Tools: `--tools DIR`
+
+`--tools DIR` offers the tools of the Python files in DIR (a `PYTHON_TOOLS` list or `@tool` functions per file) to the steps that take tools. **The files are EXECUTED at startup, before the server listens: name only a folder you trust.** A file that does not load is one `warning:` line on stderr and is skipped; a DIR that is missing or is a file is one `error:` line and exit 1. Without the flag a tool step is refused by name at save and at run.
+
+The rule that keeps those tools away from a model:
+
+- The tool source comes only from `--tools`. No request field, document or model reply names a tool source, path, target list or allow-list.
+- A model reaches an operator tool only inside the configured agent that Run builds for one step of a saved Steps pipeline. The agent holds exactly the tools its preset lists. Run refuses a pipeline file or preset that the Steps compiler would not have written.
+- Only the Steps save route writes a tool preset. `POST /api/library`, the chat Builder and `fsm-llm-meta` cannot: a tool preset is refused there like any model-written agent that names a tool. A tool preset is no frame in the shared registry, so the generic launch, `/try` and the agent launch never run one; the generic launch refuses a `call` target that does not resolve, and a tool step of a pipeline, by name, and points to Steps.
+- A tool that needs approval (`requires_approval`) is listed and never runs: Save and Run refuse it by name. The monitor builds no approver.
+- Anyone with the API key may save a pipeline that names any unflagged tool of the folder. Set `--api-key` when others can reach the port.
+
+### The bounds of a run
+
+Every bound is named here and set from the Run panel (or the request fields `seconds` and `max_tokens`):
+
+- Seconds per step: the clock of each step's agent. Default 120, at most 3600.
+- Max tokens: the reply limit of the run's one model interface. Default 4096, at most 100000.
+- Agent iterations: 10 per agent step (fixed, not a request field).
+- Steps: at most 2000 engine steps for the run (`PIPELINE_MAX_STEPS` in `constants.py`, a source constant: raise it there).
+- The wall clock of the whole run: seconds per step times the number of cards, plus 120 seconds (`PIPELINE_SLACK_SECONDS`). A run past it ends `stopped` with the budget named.
+- The dwell rule is off: a step that changes nothing for a while does not stop the run early.
+
+A pipeline holds at most 20 cards and a task text at most 2000 characters.
+
+### What Cancel can and cannot do
+
+Cancel sets a flag that is read between steps. The run ends `cancelled` before its next step and the steps not reached stay `pending`. It cannot interrupt a model call, a tool call or an orchestrator round in flight: the step in flight finishes first, and a tool that never returns (with no timeout of its own) holds its step until that step's clock, "seconds per step", ends. Ending the instance from the Control page sets the same flag and waits for the thread for 1.5 seconds.
+
+### What Steps does not do
+
+- No approval prompts: a flagged tool is refused, never asked about.
+- No streaming: the page polls and shows a step when it is finished.
+- No resume of a run after a monitor restart: a run lives in memory, and a restart loses it.
+- No per-step human input: a run takes one request text at the start.
+- No cancel in the middle of a step, and no per-worker view of a "Decompose and reason" step (the run view shows the one step, not each worker).
+- No branching: steps run in order.
+
 ## Things to know
 
 - There is no default model. The dashboard starts without one; a launch uses the model its request names, else `LLM_MODEL`, else it is refused with HTTP 400. `make monitor` passes `--env-file .env`.
@@ -117,7 +167,7 @@ Test a change, from the repo root:
 - At most 200 instances and 8 running agents by default.
 - The tools you add in the launch form are stubs: nothing runs, and each call returns the text you typed for that tool (`Tool executed successfully` by default). A tool that a pattern file names and you did not fill in gets a stub too. A pattern can still bring real tools of its own: `reasoning_react` adds a `reason` tool that runs a structured reasoning solve with real model calls (unless a tool named `reason` is already among its tools). An agent saved in the library is never given stub tools, and can be launched only if it needs none.
 - Some agent patterns are listed but not launchable, for example `orchestrator` and patterns that need Python objects.
-- Cancelling an agent sets a flag. A run already in progress is not interrupted.
+- Cancelling an agent sets a flag. A run already in progress is not interrupted. A Steps run is cancelled the same way, between steps (see Steps mode).
 - A request that times out gets a 504, but the model call behind it keeps running.
 - FSM presets come from the repository's `examples/` folder, so a wheel install has none.
 - Builder sessions live in memory, expire an hour after last use and are lost on restart unless saved.

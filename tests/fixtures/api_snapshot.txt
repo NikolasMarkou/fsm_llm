@@ -1561,7 +1561,9 @@ fsm_llm.monitor.InstanceManager class
   def attach_okf(self, root: str | Path) -> None
   def attach_roles(self, catalog: RoleCatalog) -> None
   def attach_skills(self, root: str | Path) -> None
+  def attach_tools(self, registry: ToolRegistry) -> None
   def cancel_agent(self, instance_id: str) -> bool
+  def cancel_pipeline(self, instance_id: str) -> bool
   def close(self) -> None
   property closed
   property config
@@ -1591,11 +1593,16 @@ fsm_llm.monitor.InstanceManager class
   def library_reserved_ids(self) -> list[str]
   def list_instances(self, type_filter: str | None = None) -> list[InstanceInfo]
   property okf_root
+  def open_pipeline(self, name: str) -> dict[str, Any]
+  def pipeline_status(self, instance_id: str) -> dict[str, Any]
   def reload_executables(self) -> None
   property roles
+  def run_pipeline(self, library_name: str, request: str, *, model: str | None, seconds: float, max_tokens: int) -> ManagedFSM
+  def save_pipeline(self, name: str, description: str, cards: Sequence[dict[str, Any]]) -> dict[str, Any]
   def send_message(self, instance_id: str, conversation_id: str, message: str) -> dict[str, Any]
   property skills_root
   def start_conversation(self, instance_id: str, initial_context: dict[str, Any] | None = None) -> tuple[str, str]
+  property tools
 fsm_llm.monitor.LaunchAgentRequest class(BaseModel)
   field agent_type: str = 'react'
   field task: str required

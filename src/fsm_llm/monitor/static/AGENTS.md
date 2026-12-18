@@ -34,7 +34,7 @@ Layering:
 
 - `utils/` imports only `utils/`. No network calls.
 - `services/` imports `services/` and `utils/dom.js`.
-- `pages/` import `services/`, `utils/` and a few siblings: `control.js` uses `conversations.js` and `dashboard.js`; `builder.js` uses `conversations.js` and `builder_design.js`; `knowledge.js` uses `knowledge_views.js`.
+- `pages/` import `services/`, `utils/` and a few siblings: `control.js` uses `conversations.js` and `dashboard.js`; `builder.js` uses `conversations.js`, `builder_design.js` and `builder_steps.js` (which uses `builder_steps_run.js`); `knowledge.js` uses `knowledge_views.js`.
 - Pages never import `app.js`. `app.js` injects functions with `setDeps(...)` (builder, control, conversations, launch) and `dashboard.setNavigateToInstance(...)`. `builder_design.js` reaches `builder.js` through an object given to its `setHost`, so there is no cycle.
 
 ## Control flow in `app.js`
@@ -72,6 +72,7 @@ Layering:
 | `launch.js` | Launch modal: FSM, agent with stub tools, library | `showLaunchModal`, `doLaunchFSM`, `doLaunchAgent`, `doLaunchLibraryFSM`, `doLaunchLibraryExecutable`, `validateLibraryFSM` | `/api/fsm/launch`, `/api/agent/launch`, `/api/library`, `/api/fsm/validate` |
 | `visualizer.js` | FSM and agent graphs | `visualizeFSM`, `visualizeGraph`, `showAgentGraph`, `initVizDivider`, `initVizEditor` | `/api/fsm/visualize`, `/api/agent/visualize?agent_type=` |
 | `builder.js` | Meta-builder chat, result, save, launch | `startBuilderSession`, `sendBuilderMessage`, `saveBuilderToLibrary`, `launchBuilderResult` | `/api/builder/start`, `/send`, `DELETE /api/builder/{id}` |
+| `builder_steps.js`, `builder_steps_run.js` | Steps mode of the Builder: the card editor (add, remove, reorder, Save, Open) and its Run panel (start, poll, Cancel, reattach) | `onShow`, `onAction`, `onInput`, `onChange`, `isDirty`, `onPageShow`; `setHost`, `refresh`, `resume`, `start`, `cancel`, `attachStored` | `/api/pipeline/catalog`, `/api/pipeline`, `/api/pipeline/{name}`, `/api/pipeline/run`, `/api/pipeline/run/{id}`, `.../cancel` |
 | `builder_design.js` | Design workspace, on for replies with a `design` object | `setHost`, `applyReply`, `runCommand`, `onAction` | `/api/builder/command`, `/api/builder/progress/{id}`, `/api/builder/sessions` |
 | `logs.js` | Live log stream | `appendLogs`, `syncLogs`, `onShowLogs`, `refreshLogs` | `/api/logs` |
 | `eventlog.js` | Read-only Event log panel | `loadEventLogs`, `openEventLog`, `loadMoreEventLog` | `/api/eventlog`, `/api/eventlog/{id}` |

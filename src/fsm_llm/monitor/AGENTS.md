@@ -44,17 +44,18 @@ How the parts connect:
 | Path | Role | Notes |
 | --- | --- | --- |
 | `__init__.py` | Public exports, one static `__all__` | Imports `server`, so importing the package needs the `monitor` extra |
-| `__main__.py` | CLI | Order: parse, `--version`/`--info`, `_preflight` (env file, directory flags, executable registry, role file), import server, `enable_library_logging()`, `_configure`, `_attach`, `_serve` (`uvicorn.Server`, not `uvicorn.run`, so Ctrl-C exits 130) |
+| `__main__.py` | CLI | Order: parse, `--version`/`--info`, `_preflight` (env file, directory flags, executable registry, role file, operator tools of `--tools`), import server, `enable_library_logging()`, `_configure`, `_attach`, `_serve` (`uvicorn.Server`, not `uvicorn.run`, so Ctrl-C exits 130) |
 | `collector.py` | `EventCollector`, `redact_context` | One lock, bounded deques; cursor readers for `/ws`; the one dashboard redaction path |
 | `constants.py` | Event names, defaults, bounds, `LOG_LEVELS`, `DEFAULT_TRUSTED_HOSTS`, handler name and priority 9999 | Request and buffer limits live here |
 | `definitions.py` | Pydantic models for events, snapshots, config, request bodies; `model_to_dict` | Models with a `role` or `roles` field omit the key when empty |
 | `eventlog.py` | `list_logs`, `timeline`, `runs` | Never appends, forks, resumes or prunes; shows shape fields, names and counts only |
 | `exceptions.py` | `MonitorError(FSMError)` and subclasses | `ConversationEndingError` subclasses core `ConversationBusyError`; it and `LibraryNotConfiguredError` are not in the package `__all__` |
 | `knowledge.py` | Replies of the Knowledge routes: list, view, validate, save, create, delete | Delegates file rules and writes to `fsm_llm.okf` / `fsm_llm.skills`; makes a missing configured root on the first create; bounded diff with `difflib` |
+| `pipeline.py` | The Steps mode of the Builder, pure over the registry: `TOOL_AGENTS`, `load_tools`, `catalog`, `compile_pipeline`, `read_pipeline`, `tool_preset`, `preset_policy`, `check_preset`, `pipeline_targets`, `unresolved_targets` | Interface contract in its module docstring. The one place operator tools meet a model, under the anchors of D-003 of plan 6790f902; `load_tools` EXECUTES the files of `--tools` |
 | `otel.py` | `OTELExporter` | Own `TracerProvider`, never registered globally; fixed span names, ids in attributes |
 | `__version__.py` | Re-export of `fsm_llm.__version__` | |
 | `server/` | `app`, `configure`, `get_manager`, middleware, routes, `/ws`, builder sessions | Route modules: `routes_monitoring`, `routes_fsm`, `routes_agent`, `routes_visualize`, `routes_builder`, `routes_knowledge`, then `websocket`; import order is route match order |
-| `instance_manager/` | `InstanceManager` (shell `manager.py` plus mixins in `fsm`, `agent`, `lifecycle`, `snapshots`), `registry`, `roles`, `examples`, `handlers`, `managed` | Also builds the executable registry and the data-only role catalog for the CLI |
+| `instance_manager/` | `InstanceManager` (shell `manager.py` plus mixins in `fsm`, `agent`, `lifecycle`, `snapshots`, `pipeline`), `registry`, `roles`, `examples`, `handlers`, `managed` | Also builds the executable registry and the data-only role catalog for the CLI |
 | `static/` | `app.js`, `style.css`, `pages/`, `services/`, `utils/` | ES modules, no build step; `utils/` imports only `utils/`, pages never import `app.js` |
 | `templates/index.html` | The one HTML page, served at `/` | No Jinja variables; loads `/static/style.css` and `/static/app.js`. Page divs `page-dashboard`, `-control`, `-visualizer`, `-logs`, `-builder`, `-knowledge`, `-settings`; launch modal, shortcuts overlay, Knowledge confirm, API key modal, mobile nav |
 
@@ -66,11 +67,11 @@ How the parts connect:
 
 ```bash
 fsm-llm-monitor [--host 127.0.0.1] [--port 8420] [--api-key KEY] [--otel] [--no-browser]
-    [--event-log DIR] [--library DIR] [--executables DIR] [--okf DIR] [--skills DIR]
+    [--event-log DIR] [--library DIR] [--executables DIR] [--tools DIR] [--okf DIR] [--skills DIR]
     [--roles FILE] [--env-file PATH] [--version] [--info]
 ```
 
-Also `python -m fsm_llm.monitor`. `--event-log`, `--library`, `--okf`, `--skills`: a path that exists and is not a directory is one stderr line and exit 1; a missing path starts. A bad `--roles` file is one stderr line and exit 1. A wildcard bind sets `trusted_hosts=["*"]`; another non-loopback host is added to the localhost list; a non-loopback bind without a key prints a warning. Exit codes: 0 ok, 1 failure, 130 Ctrl-C.
+Also `python -m fsm_llm.monitor`. `--event-log`, `--library`, `--okf`, `--skills`: a path that exists and is not a directory is one stderr line and exit 1; a missing path starts. A bad `--roles` file is one stderr line and exit 1. `--tools DIR` EXECUTES the Python files of DIR at startup (trusted folders only): a DIR that does not exist or is a file is one stderr line and exit 1, a file that does not load is one `warning:` line and is skipped. A wildcard bind sets `trusted_hosts=["*"]`; another non-loopback host is added to the localhost list; a non-loopback bind without a key prints a warning. Exit codes: 0 ok, 1 failure, 130 Ctrl-C.
 
 ### Python
 
@@ -129,13 +130,14 @@ A command that cannot apply is a 200 with `reply_kind` `refused`. A refused repl
 
 - Security: one strict CSP on every path (including `/api/docs` and `/redoc`, which therefore render blank); Host check on all requests; Origin check on unsafe methods and on `/ws`; body cap `MAX_REQUEST_BODY_BYTES` (1 MiB). The API key never goes into a URL; the page keeps it in `sessionStorage` or memory only.
 - Redaction: anything shown from a context or trace goes through `collector.redact_context`, which uses `has_internal_prefix` and `is_forbidden_context_entry`. Never re-inline a key filter and never call `str(value)` before it. `show_internal_keys=True` still hides secret-looking entries.
-- Operator-only inputs: library root, executable targets, synthesis, role catalog, OKF and Skills roots come from CLI flags or `attach_*` calls. No request field may supply a root path, an allow-list, roles or a catalog.
+- Operator-only inputs: library root, executable targets, synthesis, role catalog, operator tools, OKF and Skills roots come from CLI flags or `attach_*` calls. No request field may supply a root path, an allow-list, roles, a catalog or a tool source (a source-scan test holds it for the Steps request models and the `attach_tools` caller).
+- Operator tools (`--tools`, plan 6790f902 D-003): the source is only the flag; a model reaches a tool only inside the configured `Agent` that a Steps Run builds for one step of a pipeline that `read_pipeline` accepts exactly, holding exactly the tools of its preset (each offered and not `requires_approval`). Only the Steps save route writes a tool preset (V7 against an allow-list built from the operator source); `POST /api/library`, the chat Builder and `fsm-llm-meta` keep the empty tool allow-list, and in the shared registry a tool preset is no frame. The monitor builds no approver, so a flagged tool is refused at save and at run. Do not add a path to run a tool preset from the shared registry.
 - Knowledge files are written only through `fsm_llm.okf` and `fsm_llm.skills`. Editor text is the stored file exactly; saves carry `expected_digest` (null = exclusive create), deletes carry `digest`; a stale digest is a 409 and there is no overwrite path.
 - The event log is read, never appended to, resumed, forked or pruned. Responses carry no blob, ref, prompt, reply or user text.
 - Usage is read through `usage()` only; never call `reset_usage()`.
 - Handlers are observe-only and return `{}`. Monitor objects and server import must not flip global loguru state; only `__main__` calls `enable_library_logging()`.
 - Concurrency: `InstanceManager` uses an `RLock`; LLM calls run outside it; capacity check and insert share one lock scope. Slow route work goes to `asyncio.to_thread`, often under a timeout (120 s for LLM operations, 300 s for builder send and command); a timed-out thread keeps running. Some handlers still do synchronous work on the event loop. The `/ws` gather runs on its own 2-worker pool.
-- Agents have no mid-run cancellation: cancel sets a flag, `end_instance` joins for 1.5 s.
+- Agents have no mid-run cancellation: cancel sets a flag, `end_instance` joins for 1.5 s. A Steps run is cancelled the same way: the flag is read between steps (`before_step` of `run_until_terminal`), a model call, tool call or orchestrator round in flight finishes, and a tool with no timeout holds its step until the per-step clock.
 - Launchable agent ids come from the executable registry by one rule in `instance_manager/agent.py` and are matched exactly. Do not add a table of agent classes or ids.
 - Stub tools are built only for an agent row that takes tools and has tools named by its file or supplied by the launch form. A row served from the library's `executables` folder never takes tools and is launchable only when it needs none. Not every tool of a launched agent is a stub: `reasoning_react` adds a real `reason` tool (`fsm_llm/agents/reasoning_tool.py`) that runs `reasoning.solve` with model calls, unless its tools already hold one named `reason`.
 - Read the `# DECISION` (Python) and `// DECISION` (JS) anchors before editing next to them.
@@ -151,7 +153,7 @@ A command that cannot apply is a 200 with `reply_kind` `refused`. A refused repl
 
 - HTTP mapping (`server/support.py` `_raise_http`): `KeyError`/`FileNotFoundError` 404, `LibraryNotConfiguredError` 404, library and knowledge errors by code (400, 404, 409, 500), `ConversationEndingError` and `ConversationBusyError` 409, `MonitorCapacityError` 429, `NotImplementedError` 501, `TypeError`/`ValueError` 400, anything else 500 with a generic text. Route timeouts are 504.
 - No model anywhere: `ModelNotConfiguredError`, HTTP 400 on a launch or builder start.
-- Without a flag its feature is off: library routes 404 `library not configured`, OKF 404 `okf not configured`, Skills 404 `skills not configured`, `GET /api/runs` 404 without an event log.
+- Without a flag its feature is off: library routes and the Steps routes 404 `library not configured`, a tool step is refused by name without `--tools`, OKF 404 `okf not configured`, Skills 404 `skills not configured`, `GET /api/runs` 404 without an event log.
 - A damaged event log line stops the reading there (`skipped` 1, `corrupt_after_seq`).
 - No `examples/` directory (wheel install): no presets.
 - `snapshot_from_api` returns `None` on any exception (logged at DEBUG).

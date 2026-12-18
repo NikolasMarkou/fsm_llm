@@ -26,7 +26,7 @@ flowchart TD
 ```
 
 - Pages never import `app.js`. Functions from other layers arrive by `setDeps(deps)` (`builder`, `control`, `conversations`, `launch`) and `dashboard.setNavigateToInstance(fn)`.
-- Direct page-to-page imports: `control.js` takes `showConversationInDrawer` and `refreshInstances`; `builder.js` takes `addTypingIndicator`, `removeTypingIndicator`, `showConversationInDrawer` and all of `builder_design.js`; `knowledge.js` takes `knowledge_views.js`. `builder_design.js` imports only `services/api.js` and `utils/dom.js` and reaches `builder.js` through the object given to `setHost`, so there is no import cycle.
+- Direct page-to-page imports: `control.js` takes `showConversationInDrawer` and `refreshInstances`; `builder.js` takes `addTypingIndicator`, `removeTypingIndicator`, `showConversationInDrawer` all of `builder_design.js` and all of `builder_steps.js`; `builder_steps.js` takes all of `builder_steps_run.js`; `knowledge.js` takes `knowledge_views.js`. `builder_design.js` imports only `services/api.js` and `utils/dom.js` and reaches `builder.js` through the object given to `setHost`, so there is no import cycle.
 - Page-local state is module-level `let`. Cross-page state is on `state`: `currentPage`, `instances`, `selectedDetailId`, `selectedDetailType`, `selectedConvId`, `selectedConvInstanceId`, `selectedConvReadOnly`, `detailPollTimer`, `capabilities`, `agentTypes`, `autoScrollLogs`, `_lastContextData`.
 
 ## Key files
@@ -39,6 +39,8 @@ flowchart TD
 | `launch.js` | Launch modal: FSM (preset or JSON), agent with stub tools, library list (FSMs, saved agents and workflows) | `TOOL_TEMPLATES` holds the stub tools; `_modalEpoch` cancels the post-launch redirect if the modal was closed or reopened |
 | `visualizer.js` | FSM and agent graphs, Roles tab, preset dropdown, split pane | `_vizSeq` per type drops late replies |
 | `builder.js` | Meta-builder chat session, result panel, Edit JSON, Save to library, launch | `_sessionToken` drops replies of abandoned sessions; `_beginRequest` is the one request slot for sends and design commands |
+| `builder_steps.js` | Steps mode of the Builder: mode switch target, cards (add, remove, reorder), agent and tool pickers from the served catalog, Save, Open, unsaved-changes guard | Card text is set as `.value`; every interpolated value goes through `esc()`; one request token per async path that paints; hands the Run panel the form's name and dirty state through one `setHost` |
+| `builder_steps_run.js` | Run panel of the Steps mode: Start, status poll, one Cancel, reattach | The poll carries a token and a gate so a late reply paints nothing; the last run id per pipeline lives in `sessionStorage` (reattach in the same tab); settings left blank use the server defaults |
 | `builder_design.js` | Design workspace: tabs Draft, Diagram, Diff, Checks, Try, Versions; `/command` bar; suggestion cards; stage-progress poll; Open saved and Resume | Active only for a reply with a `design` object. Moves `#builder-result-graph`, `#builder-result-panel`, `#builder-status` into the workspace on mount and puts them back on unmount. Registers its own `keydown`, `input`, `change` listeners on `document` at import |
 | `logs.js` | Log stream: pills, search, pause, clear, error badge | Pause buffer 5000, DOM 1000, de-dup set 10000, key `timestamp\|level\|module:line\|message` |
 | `eventlog.js` | Read-only Event log panel of the Logs page | Pages with `?since_seq=`; stops at `EVENTLOG_MAX_ROWS` (2000); `_token` bumped by every open |
@@ -57,6 +59,8 @@ Exports used by `app.js`, `ws.js` or sibling pages:
 - `launch.js`: `setDeps(deps)`, `showLaunchModal`, `closeLaunchModal`, `toggleLaunchFSMSource`, `filterPresets(cat)`, `selectPreset(card)`, `doLaunchFSM(btn)`, `loadLibrary`, `doLaunchLibraryFSM(btn)`, `doLaunchLibraryExecutable(btn)`, `validateLibraryFSM(btn)`, `addToolFromTemplate`, `addStubTool`, `onAgentTypeChange`, `doLaunchAgent(btn)`.
 - `visualizer.js`: `visualizeGraph(type, typeValue)` -> `true` ok, `false` failed (toast), `null` nothing to draw or superseded; `showAgentGraph()`, `visualizeFSM`, `switchVizDetail(tab, btn)`, `useFSMPreset(id)`, `initVizDivider`, `initVizEditor`.
 - `builder.js`: `setDeps(deps)`, `onShowBuilder`, `startBuilderSession(extra)`, `sendBuilderMessage`, `cancelBuilderSend`, `editBuilderResult`, `copyBuilderResult`, `downloadBuilderResult`, `saveBuilderToLibrary`, `launchBuilderResult`, `resetBuilder`, `builderJumpToLatest`, `onBuilderScroll`.
+- `builder_steps.js`: `onShow`, `onAction(el)`, `onInput(el)`, `onChange(el)`, `onPageShow`, `isDirty`.
+- `builder_steps_run.js`: `setHost(host)`, `refresh`, `resume`, `start`, `cancel`, `attachStored(name)`, `onPageShow`.
 - `builder_design.js`: `setHost(host)`, `applyReply(data)` (true when the workspace is on), `runCommand(command, args, {echo, verb})`, `parseCommand(text)`, `interceptInput(text)`, `adoptEdit(doc)`, `canAdopt`, `saveDraft(name, allowInvalid)`, `canSave`, `canSaveInvalid(kind)`, `savePrefill(artifact)`, `summaryCardsHtml(artifact, kind)`, `runReportHtml(run, canFix)`, `onAction(el)`, `loadStartLists`, `reset`, `isActive`, `isReadOnly`, `TABS`, and request/paint hooks (`onRequestStart`, `onRequestEnd`, `onSessionEnded`, `setInternalState`, `afterPaint`, `showSuggestions`, `placeholder`, `completeStatus`).
 - `logs.js`: `toggleLogPill(btn)`, `onLogSearchInput`, `logJumpToLatest`, `onLogScroll`, `toggleLogPause`, `clearLogs`, `appendLogs(logs)`, `onShowLogs`, `syncLogs`, `refreshLogs`.
 - `eventlog.js`: `loadEventLogs`, `openEventLog(convId)`, `loadMoreEventLog`.
@@ -76,6 +80,7 @@ Exports used by `app.js`, `ws.js` or sibling pages:
 | launch, builder | `POST /api/fsm/launch` (through `launchAndStart`), `POST /api/agent/launch`, `GET /api/capabilities`, `GET`/`POST /api/library`, `POST /api/fsm/validate` (through `services/api.js`), `GET /api/presets`, `GET /api/agent/types` |
 | visualizer, builder | `POST /api/fsm/visualize`, `GET /api/fsm/visualize/preset/{id}`, `GET /api/preset/fsm/{id}`, `GET /api/agent/visualize?agent_type=<id>` |
 | builder | `POST /api/builder/start`, `POST /api/builder/send`, `DELETE /api/builder/{id}?force=true` |
+| builder_steps | `GET /api/pipeline/catalog`, `POST /api/pipeline`, `GET /api/pipeline/{name}`, `GET /api/library`, `POST /api/pipeline/run`, `GET /api/pipeline/run/{id}`, `POST /api/pipeline/run/{id}/cancel` |
 | builder_design | `POST /api/builder/command` `{session_id, command, args}`, `GET /api/builder/progress/{id}`, `GET /api/builder/sessions` |
 | knowledge | `/api/okf`, `/api/okf/{bundle}`, `/api/okf/{bundle}/concept`, `/api/okf/{bundle}/validate`, `/api/skills`, `/api/skills/{folder}`, `/api/skills/{folder}/file`, `/api/skills/{folder}/validate` (GET, POST, DELETE as the adapters build them) |
 | logs, eventlog, runs | `GET /api/logs?limit=&level=`, `GET /api/eventlog`, `GET /api/eventlog/{id}[?since_seq=]`, `GET /api/runs` |
