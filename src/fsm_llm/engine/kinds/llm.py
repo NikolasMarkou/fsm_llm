@@ -155,11 +155,12 @@ class LLMExecutor(AsyncExtractExecutor):
 
         # DECISION plan-2026-10-01T093600-944e2692/D-021: the request is the
         # state's instructions plus the consumer's transcript and nothing
-        # else. Do NOT add prompt-builder text, history, rendered context or a
-        # neutral user turn here (native_fc's request bytes are pinned by a
-        # golden test), and do NOT drop or repair an unpaired transcript: an
-        # assistant tool-call message without its results is refused, never
-        # sent and never silently trimmed. See D-021.
+        # else, apart from the one `<role>` section a state that wears a role
+        # adds below (plan 2026-12-18 D-006). Do NOT add prompt-builder text,
+        # history, rendered context or a neutral user turn here (native_fc's
+        # request bytes are pinned by a golden test), and do NOT drop or repair
+        # an unpaired transcript: an assistant tool-call message without its
+        # results is refused, never sent and never silently trimmed. See D-021.
         transcript = data.get(config.messages_key)
         if transcript is None:
             transcript = []
