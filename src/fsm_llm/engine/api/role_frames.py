@@ -45,7 +45,12 @@ from .frame_stacks import frame_stacks
 if TYPE_CHECKING:
     from .surface import _ApiSurface
 
-__all__ = ["ambient_below", "ambient_for_call", "restore_ambient"]
+__all__ = [
+    "ambient_below",
+    "ambient_for_call",
+    "ambient_for_role",
+    "restore_ambient",
+]
 
 
 def ambient_below(api: _ApiSurface, parent_id: str) -> AmbientRole | None:
@@ -54,22 +59,40 @@ def ambient_below(api: _ApiSurface, parent_id: str) -> AmbientRole | None:
     return None if outer is None else replace(outer, max_seconds=None)
 
 
+def ambient_for_role(
+    api: _ApiSurface,
+    parent_id: str,
+    parent_definition: FSMDefinition,
+    role_name: str | None,
+) -> AmbientRole | None:
+    """The ambient role *role_name* of frame *parent_id* carries (see the module docstring).
+
+    ``None`` for a frame that wears no role: the role of the frame below is handed on, never
+    widened. The role is read from *parent_definition* (the PARENT's own table, never a record),
+    looked up in the API's ``RoleCatalog`` and composed with the ambient role of the frame below.
+    ``FSMError`` when the role cannot be served or the table does not hold it. This is the one
+    derivation, shared by a ``call`` state's role (``ambient_for_call``) and the role a ``parallel``
+    branch wears.
+    """
+    outer = api.fsm_manager._bindings.ambient.get(parent_id)
+    if role_name is None:
+        # nothing wears a role here: a nesting hands the frame's own role on (never wider)
+        return ambient_below(api, parent_id)
+    role = parent_definition.roles.get(role_name)
+    if role is None:  # the loader refuses it; never fall back silently
+        raise FSMError(
+            f"role '{role_name}' is not in the roles table",
+            {"role": role_name},
+        )
+    return ambient_role(role_name, role, api._roles, outer)
+
+
 def ambient_for_call(
     api: _ApiSurface, parent_id: str, parent_definition: FSMDefinition, state: State
 ) -> AmbientRole | None:
     """The ambient role of the frame the call *state* of frame *parent_id* pushes (see the module
     docstring)."""
-    outer = api.fsm_manager._bindings.ambient.get(parent_id)
-    if state.role is None:
-        # a call that wears no role inside a role frame hands that frame's role on (never wider)
-        return ambient_below(api, parent_id)
-    role = parent_definition.roles.get(state.role)
-    if role is None:  # the loader refuses it; never fall back silently
-        raise FSMError(
-            f"state '{state.id}' names role '{state.role}', which the roles table does not hold",
-            {"state_id": state.id, "role": state.role},
-        )
-    return ambient_role(state.role, role, api._roles, outer)
+    return ambient_for_role(api, parent_id, parent_definition, state.role)
 
 
 def restore_ambient(api: _ApiSurface, root_id: str, child_id: str) -> None:

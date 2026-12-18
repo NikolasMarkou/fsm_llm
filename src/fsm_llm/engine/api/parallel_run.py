@@ -80,7 +80,7 @@ from typing import TYPE_CHECKING, Any
 
 from fsm_llm.aio import NOT_RUN, aoffload, aoffload_all
 from fsm_llm.core.codes import Reason, Status
-from fsm_llm.core.definitions import ParallelStateConfig, State
+from fsm_llm.core.definitions import FSMError, ParallelStateConfig, State
 from fsm_llm.core.definitions.limits import PARALLEL_AGGREGATE_PARAMETER
 from fsm_llm.core.definitions.results import form_record
 from fsm_llm.engine.kinds.call_records import (
@@ -98,6 +98,7 @@ from fsm_llm.engine.kinds.parallel import (
     Branch,
     JoinTally,
     Plan,
+    applications,
     branch_plan,
 )
 from fsm_llm.engine.kinds.primitives import needs_approval
@@ -115,6 +116,7 @@ from .primitive_run import (
     failure_reason,
     returned,
 )
+from .role_frames import ambient_for_role
 from .settle_site import SettleSite
 
 if TYPE_CHECKING:
@@ -171,6 +173,55 @@ def _entries(
     return entries
 
 
+def _branch_roles(
+    api: _ApiSurface,
+    top: FSMStackFrame,
+    state: State,
+    config: ParallelStateConfig,
+    data: Mapping[str, Any],
+    plan: Plan,
+) -> tuple[Plan, dict[int, tuple[Any, ...]]]:
+    """Apply the role each TOOL branch wears, then return the plan and the role's approvers by
+    branch index.
+
+    A ``parallel`` branch may wear a role of the parent's table, with the fields of a ``call``
+    state's role (gospel 2.10). For a branch that is a RUN the ``Runner`` reads the role from the
+    spawner's definition; here, for a branch applied IN PLACE, the role narrows the name the
+    branch may apply (off its ``tools``: ``unknown_target``) and its ``approval`` is asked in
+    addition to the API's, exactly as for a ``call`` state to a tool (``settle_primitive``). A role
+    that cannot be served marks that branch ``push_failed``; the other branches still run. The role
+    is read from the parent's own definition, never a record.
+    """
+    apps = applications(config, data)
+    branches = list(plan.branches)
+    approvers: dict[int, tuple[Any, ...]] = {}
+    for index, (branch, app) in enumerate(zip(branches, apps, strict=True)):
+        application = app[0]
+        role_name = getattr(application, "role", None)
+        if role_name is None or branch.reason is not None or branch.target is None:
+            continue
+        try:
+            ambient = ambient_for_role(
+                api, top.conversation_id, top.fsm_definition, role_name
+            )
+        except (FSMError, ValueError) as error:
+            logger.warning(
+                f"Parallel state {state.id!r}: "
+                f"branch role {role_name!r} cannot be served: "
+                f"{type(error).__name__}: {error}"
+            )
+            branches[index] = replace(branch, inputs=None, reason=Reason.PUSH_FAILED)
+            continue
+        if ambient is None:
+            continue
+        if ambient.tools is not None and branch.target not in ambient.tools:
+            branches[index] = replace(branch, inputs=None, reason=Reason.UNKNOWN_TARGET)
+            continue
+        if ambient.approvers:
+            approvers[index] = ambient.approvers
+    return Plan(plan.source, branches, plan.aggregate), approvers
+
+
 # DECISION plan-2026-12-08T223831-e2f26d0e/D-031
 # The branches of a `parallel` state run in `settle`, AFTER the turn committed, once, behind ONE
 # durable `started` marker for the whole fan-out, and ONE final record follows. Do NOT run them in
@@ -221,7 +272,10 @@ async def settle_parallel(
         return site.fail(
             Reason.APPROVAL_REQUIRED
         )  # the aggregate has no fixed call to ask about
-    judged = await _judge_branches(api, root_id, top, state, config, record, data, plan)
+    plan, branch_roles = _branch_roles(api, top, state, config, data, plan)
+    judged = await _judge_branches(
+        api, root_id, top, state, config, record, data, plan, branch_roles
+    )
     if judged is None:
         return False  # the world moved on during an ask, or an answer is pending
     if isinstance(judged, Reason):
@@ -296,6 +350,7 @@ async def _judge_branches(
     record: Mapping[str, Any],
     data: Mapping[str, Any],
     plan: Plan,
+    branch_roles: Mapping[int, tuple[Any, ...]],
 ) -> tuple[Plan, set[int]] | Reason | None:
     """Ask the approver about each runnable branch, one after another, through the one gate
     (``primitive_approval.review``): a branch the approver denies, or that nobody can decide, is
@@ -335,6 +390,7 @@ async def _judge_branches(
             branch.target,
             needs_approval(plan.source, branch.target, branch.primitive),
             branch.inputs,
+            extra=branch_roles.get(index, ()),
         )
         if verdict.stale:
             return None

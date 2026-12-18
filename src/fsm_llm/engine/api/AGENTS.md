@@ -64,12 +64,12 @@ flowchart TD
 | `pop_outcome.py` | what a popped child merges | `_outcome`, `_mapped_returns` |
 | `primitive_run.py` | tool applied in place | `started` marker, `returned`, `failure_reason`, `awaits_approval` |
 | `primitive_approval.py` | the one approval gate | `review`, `ApprovalGrant`, `call_digest`, `BranchDerivation` |
-| `parallel_run.py` | parallel over tools | shares `run_aggregate`, `conclude`, `_needs_approval` with `parallel_spawn.py` |
+| `parallel_run.py` | parallel over tools | shares `run_aggregate`, `conclude`, `_needs_approval` with `parallel_spawn.py`; `_branch_roles` applies each tool branch's `role` (narrows the name, adds its approvers) |
 | `parallel_spawn.py` | parallel over runs | `ChildJoin`, `waiting_join`, `was_dropped`, `SPAWN_DROPPED` |
 | `spawn_run.py` | `call.spawn` | handle minted and written before `runner.aspawn` |
 | `eval_run.py` | `call.eval` frames | `EvalScope` bind, digest check, `restore_scope`, `bind_pushed` |
 | `frames.py` | program frames, approver lookup | `approvers_of`, `ungrantable`, `before_turn`, `resolve_frame` |
-| `role_frames.py` | ambient role of a frame | re-derived on restore, never read from log or record |
+| `role_frames.py` | ambient role of a frame | `ambient_for_role` is the one derivation (`ambient_for_call` for a `call` state, a `parallel` branch's role through it); re-derived on restore, never read from log or record |
 | `settle_site.py` | guarded writes, push/pop claims | `SettleSite`, `frame_is_top`, `expecting`, `FrameMoved` |
 | `events.py` | all event-log calls of the API | module functions taking the API; no-ops with the log off |
 | `team_memory.py` | `team-<root>` event stream | `load/save/copy_team_memory`, `CLAIMS_BUFFER` |
@@ -138,7 +138,7 @@ Tools and parallel:
 - A record carrying `started` ends `failed/run_lost`; the tool or fan-out is never re-run. No `await` between writing the marker and starting the tool or branches.
 - Approval is decided only in `primitive_approval.review`. Only the value `True` is a yes; `Reason.AWAITING_APPROVAL` (the member itself) is pending. A grant is in memory, bound to tool + canonical inputs + conversation id + state id, redeemed once against the call re-derived after the ask. Grants never enter context, records, snapshots or events.
 - With several approvers (API or program frame, plus role frames and the role of the call state) all must let the call run, asked one after another; the first refusal, pending answer or stale read ends the review.
-- A `parallel` state asks the approver about each tool branch, one after another, through `review` (with a `BranchDerivation`). A denied or undecidable branch is its own `failed` entry (`approval_denied`, `approval_required`) and the others run; a granted branch runs with `gated=True`; a pending answer leaves the record `running` with `awaiting: "approval"` and no marker. The `aggregate` tool has no fixed call to ask about, so a flagged one, or an approver with a policy, ends the state `failed/approval_required` (`parallel_run._needs_approval`, also read by `parallel_spawn._aggregate_plan`). Branches that are runs are not asked.
+- A `parallel` state asks the approver about each tool branch, one after another, through `review` (with a `BranchDerivation`). A denied or undecidable branch is its own `failed` entry (`approval_denied`, `approval_required`) and the others run; a granted branch runs with `gated=True`; a pending answer leaves the record `running` with `awaiting: "approval"` and no marker. A branch may wear a role with the fields of a `call` state's role: `_branch_roles` narrows the name by its `tools` (off the list is `unknown_target`, a branch failure) and adds its approvers to that branch's `review` (`extra=`), exactly as a `call` state to a tool does. The `aggregate` tool has no fixed call to ask about, so a flagged one, or an approver with a policy, ends the state `failed/approval_required` (`parallel_run._needs_approval`, also read by `parallel_spawn._aggregate_plan`). Branches that are runs are not asked.
 - In a held leg (`context.held is True`) a set cancel token writes nothing at a wait, a pending approval or an unstarted `parallel` state; otherwise it ends the record `cancelled`.
 - A spawned or run-branch child is hosted by `context.runner`; with none the call ends `failed/push_failed`. A `spawn` or run branch from inside a role frame or an evaluated graph ends `failed/push_failed`.
 

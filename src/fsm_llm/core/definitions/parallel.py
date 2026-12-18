@@ -84,8 +84,10 @@ class ParallelBranch(CallApplication):
     Exactly one of ``target``, ``choose`` and ``graph`` (an ``InlineGraph``). A name that resolves
     to a tool is applied in place; a name that resolves to a graph executable, and a ``graph``,
     start as a run of their own under the ``Runner``. ``role`` names an entry of the definition's
-    roles table: the run of the branch wears it, as the frame of a ``call`` state does (the same
-    fields; a tool branch takes none). Frozen; extras refused.
+    roles table, with the fields of a ``call`` state's role: a run branch wears it through the
+    ``Runner`` as the frame of a ``call`` state does; a TOOL branch narrows the name it may apply
+    by the role's ``tools`` (one off the list is ``unknown_target``) and asks the role's
+    ``approval`` in addition to the API's. Frozen; extras refused.
     """
 
     graph: InlineGraph | None = None
@@ -112,8 +114,9 @@ class ParallelMap(CallApplication):
     ``over`` names the context key that holds the list. Each item is read as ``item`` by the
     ``inputs`` expressions (the way ``visits`` is read: ``{"var": "item.query"}``), and a
     ``choose`` reads its ``key`` from the item itself (a field of an item that is an object),
-    never from the context. ``role`` is worn by the run of every item, as for a
-    ``ParallelBranch``. Frozen; extras refused.
+    never from the context. ``role`` is worn by the branch of every item, as for a
+    ``ParallelBranch``: a run branch wears it through the ``Runner``, a tool branch narrows its
+    name and asks its ``approval``. Frozen; extras refused.
     """
 
     over: str = Field(min_length=1, max_length=SYNTHESIZE_KEY_MAX_LENGTH)
