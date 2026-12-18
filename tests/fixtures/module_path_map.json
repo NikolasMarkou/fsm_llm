@@ -976,6 +976,7 @@
     "fsm_llm.core.definitions.executable_preset",
     "fsm_llm.core.definitions.expand",
     "fsm_llm.core.definitions.legacy",
+    "fsm_llm.core.definitions.llm_state",
     "fsm_llm.core.definitions.parallel",
     "fsm_llm.core.definitions.patch",
     "fsm_llm.core.definitions.role",

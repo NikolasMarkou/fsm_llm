@@ -87,7 +87,6 @@ from .kinds import (
     CallStateConfig,
     CallTargetsFrom,
     ContextScope,
-    LLMStateConfig,
     SynthesizeConfig,
     is_public_result_key,
 )
@@ -105,6 +104,7 @@ from .limits import (
     SYNTHESIZE_KEY_MAX_LENGTH,
     SYNTHESIZE_ORIGIN,
 )
+from .llm_state import LLMStateConfig
 from .parallel import InlineGraph, ParallelBranch, ParallelMap, ParallelStateConfig
 from .pass_models import (
     PROMPT_MAX_CHARS,

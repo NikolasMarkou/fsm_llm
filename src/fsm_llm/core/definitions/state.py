@@ -19,7 +19,6 @@ from .extraction import FieldExtractionConfig
 from .kinds import (
     CallStateConfig,
     ContextScope,
-    LLMStateConfig,
 )
 from .legacy import removed_state_field_problem
 from .limits import (
@@ -28,6 +27,7 @@ from .limits import (
     STATE_ORIGIN_MAX_LENGTH,
     STATE_TEXT_MAX_LENGTH,
 )
+from .llm_state import LLMStateConfig
 from .parallel import ParallelStateConfig
 from .role import ROLE_ID_MAX_LENGTH
 from .transition import Transition
