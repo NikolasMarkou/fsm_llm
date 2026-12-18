@@ -198,6 +198,10 @@ class LLMStateConfig(BaseModel):
     Fields:
       - ``tools``: OpenAI function schemas (``{"type": "function",
         "function": {"name", ...}}``), at least one, unique names.
+      - ``functions``: executable ids offered to the model as native tool calls (a tool, a
+        graph, an agent frame): the provider schema of each is built from its contract at run
+        time through the pipeline's resolver and tool source. Exactly one of ``tools``,
+        ``functions``, ``response_format_key`` and ``plain``.
       - ``tool_choice``: ``"auto"`` (sent when ``None``), ``"required"``,
         ``"none"``, or the name of one of ``tools`` (sent as a named-function
         choice). Only with ``tools``.
@@ -224,6 +228,14 @@ class LLMStateConfig(BaseModel):
 
     tools: list[dict[str, Any]] | None = Field(
         default=None, min_length=1, description="OpenAI function schemas"
+    )
+    functions: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "Executable ids offered to the model as native tool calls; the provider schema of "
+            "each is built from its contract at run time (plan 2026-12-18 D-007)"
+        ),
     )
     tool_choice: str | None = Field(
         default=None,
@@ -263,9 +275,19 @@ class LLMStateConfig(BaseModel):
     def _validate_llm(self) -> LLMStateConfig:
         """Exactly one turn kind; declared, unique tools; owned keys well placed."""
         if self.plain:
-            if self.tools is not None or self.response_format_key is not None:
+            if (
+                self.tools is not None
+                or self.response_format_key is not None
+                or self.functions is not None
+            ):
                 raise ValueError(
                     "a plain llm state declares no tools and no response_format_key"
+                )
+        elif self.functions is not None:
+            if self.tools is not None or self.response_format_key is not None:
+                raise ValueError(
+                    "an llm state declares either non-empty tools, a functions list or a "
+                    "response_format_key, exactly one"
                 )
         elif (self.tools is None) == (self.response_format_key is None):
             raise ValueError(
@@ -290,11 +312,12 @@ class LLMStateConfig(BaseModel):
         if duplicates:
             raise ValueError(f"llm tools declare {duplicates} more than once")
         if self.tool_choice is not None:
-            if self.tools is None:
+            if self.tools is None and self.functions is None:
                 raise ValueError("llm tool_choice requires tools")
             if (
                 self.tool_choice not in COMPLETION_TOOL_CHOICE_KEYWORDS
                 and self.tool_choice not in names
+                and self.tool_choice not in (self.functions or ())
             ):
                 raise ValueError(
                     f"llm tool_choice {self.tool_choice!r} is neither one of "

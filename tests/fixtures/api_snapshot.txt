@@ -370,6 +370,7 @@ fsm_llm.LLMInterface class(ABC)
 fsm_llm.LLMResponseError class(FSMError)
 fsm_llm.LLMStateConfig class(BaseModel)
   field tools: list[dict[str, Any]] | None = None
+  field functions: list[str] | None = None
   field tool_choice: str | None = None
   field response_format_key: str | None = None
   field instructions: str | None = None

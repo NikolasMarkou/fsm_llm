@@ -77,6 +77,13 @@ class LLMExecutor(AsyncExtractExecutor):
         # call, and the label names the role. With none it is `pipeline.llm_interface` itself, no
         # section and no label, so a definition with no role sends the same bytes.
         role = pipeline.role_for(instance, state)
+        tools_arg = (
+            None
+            if state.llm.functions is None
+            else _function_schemas(
+                state.llm.functions, *pipeline.scope_for(conversation_id)
+            )
+        )
         with role_scope(pipeline.role_label(instance, state)):
             response: DataExtractionResponse = await acall(
                 self,
@@ -86,6 +93,7 @@ class LLMExecutor(AsyncExtractExecutor):
                 state.llm,
                 conversation_id,
                 role=role,
+                functions_tools=tools_arg,
             )
         instance.last_extraction_response = response
         return response
@@ -97,10 +105,13 @@ class LLMExecutor(AsyncExtractExecutor):
         config: LLMStateConfig,
         conversation_id: str,
         role: Role | None = None,
+        functions_tools: list[dict[str, Any]] | None = None,
     ) -> DataExtractionResponse:
         """``run_sync`` over ``aturn``, the one body."""
         return run_sync(
-            LLMExecutor.aturn(llm_interface, instance, config, conversation_id, role)
+            LLMExecutor.aturn(
+                llm_interface, instance, config, conversation_id, role, functions_tools
+            )
         )
 
     @staticmethod
@@ -110,6 +121,7 @@ class LLMExecutor(AsyncExtractExecutor):
         config: LLMStateConfig,
         conversation_id: str,
         role: Role | None = None,
+        functions_tools: list[dict[str, Any]] | None = None,
     ) -> DataExtractionResponse:
         """Pass-1 work of an llm state: one ``complete`` call.
 
@@ -158,7 +170,7 @@ class LLMExecutor(AsyncExtractExecutor):
         # tool call plus its result passed that), do NOT send it, and do NOT
         # persist the transcript to "fix" this (the session format is
         # unchanged). See D-029, D-039.
-        if config.tools is not None and not any(
+        if (config.tools is not None or config.functions is not None) and not any(
             message.get("role") == "user" for message in transcript
         ):
             raise LLMResponseError(
@@ -195,7 +207,7 @@ class LLMExecutor(AsyncExtractExecutor):
         try:
             request = CompletionRequest(
                 messages=messages,
-                tools=config.tools,
+                tools=functions_tools if config.functions is not None else config.tools,
                 tool_choice=tool_choice,
                 response_format=response_format,
                 max_tokens=config.max_tokens,
@@ -234,6 +246,106 @@ class LLMExecutor(AsyncExtractExecutor):
             },
             confidence=1.0,
         )
+
+
+def _tool_definition(name: str, tools: Any, resolver: Any) -> Any:
+    """The ``ToolDefinition`` of *name* on the tool source or the resolver's mount, or ``None``."""
+    if tools is not None and name in tools:
+        return tools.get(name)
+    mounted = getattr(resolver, "mounted_tools", None) if resolver is not None else None
+    if mounted is not None and name in mounted:
+        return mounted.get(name)
+    return None
+
+
+def _contract_schema(
+    name: str, inputs: Any, optional_inputs: Any = ()
+) -> dict[str, Any]:
+    """A provider tool schema whose parameters are the string inputs of an executable contract.
+
+    A graph, an agent or a pattern declares names, not types, so every parameter is a string; the
+    required ones are the declared inputs, the optional ones are ``optional_inputs`` when the
+    caller has them (a ``ResolvedPrimitive``). Never raises.
+    """
+    required = list(inputs)
+    properties: dict[str, Any] = {
+        parameter: {"type": "string"} for parameter in (*required, *optional_inputs)
+    }
+    parameters: dict[str, Any] = {"type": "object", "properties": properties}
+    if required:
+        parameters["required"] = required
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": f"Call the executable {name}.",
+            "parameters": parameters,
+        },
+    }
+
+
+def _tool_schema(name: str, definition: Any) -> dict[str, Any]:
+    """The provider tool schema of a ``ToolDefinition`` (its parameter schema, verbatim)."""
+    from fsm_llm.tools.schema import (
+        tool_parameters_schema,
+    )  # lazy: loads the tool layer
+
+    schema = tool_parameters_schema(definition)
+    parameters: dict[str, Any] = {
+        "type": "object",
+        "properties": schema.get("properties", {}),
+    }
+    if schema.get("required"):
+        parameters["required"] = schema["required"]
+    if "$defs" in schema:
+        parameters["$defs"] = schema["$defs"]
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": getattr(definition, "description", ""),
+            "parameters": parameters,
+        },
+    }
+
+
+def _function_schemas(
+    names: list[str], resolver: Any, tools: Any
+) -> list[dict[str, Any]]:
+    """The provider tool schemas of the executable ids *names* (plan 2026-12-18 D-007).
+
+    Each name resolves to a primitive (a tool: its parameter schema is used) or a frame (a graph,
+    an agent, a pattern: its declared inputs become string parameters). Fail closed: a name that
+    resolves to neither, or to both a tool and an executable, raises ``LLMResponseError``. The
+    resolver and tool source are the pipeline's for the conversation (``MessagePipeline.scope_for``).
+    """
+    from fsm_llm.core.names import NameCollisionError
+    from fsm_llm.engine.kinds.primitives import resolve_primitive
+
+    schemas: list[dict[str, Any]] = []
+    for name in names:
+        try:
+            primitive = resolve_primitive(resolver, tools, name)
+        except NameCollisionError as error:
+            raise LLMResponseError(
+                f"llm functions names {name!r}, which is both a tool and an executable"
+            ) from error
+        if primitive is not None:
+            definition = _tool_definition(name, tools, resolver)
+            schemas.append(
+                _tool_schema(name, definition)
+                if definition is not None
+                else _contract_schema(name, primitive.inputs, primitive.optional_inputs)
+            )
+            continue
+        target = resolver.resolve_target(name) if resolver is not None else None
+        if target is not None:
+            schemas.append(_contract_schema(name, target.inputs))
+            continue
+        raise LLMResponseError(
+            f"llm functions names {name!r}, which resolves to no tool and no executable"
+        )
+    return schemas
 
 
 def _role_section(role: Role | None) -> str | None:

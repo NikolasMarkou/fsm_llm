@@ -1039,6 +1039,13 @@ _REFUSED_FIELDS: dict[
         "an llm state sets purpose",
         lambda d: d["states"]["ask"].__setitem__("llm", {"purpose": "compile"}),
     ),
+    ("LLMStateConfig", "functions"): (
+        "llm-setting",
+        "an llm state sets functions",
+        lambda d: d["states"]["ask"].__setitem__(
+            "llm", {"functions": ["some.executable"]}
+        ),
+    ),
     ("ClassificationExtractionConfig", "model"): (
         "model-setting",
         "sets model",

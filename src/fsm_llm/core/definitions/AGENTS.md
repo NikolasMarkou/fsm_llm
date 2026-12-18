@@ -103,7 +103,7 @@ State kind is decided by which config field is set; none set is `conversation`.
 
 | Field on `State` | Kind | Config model | Default `result_key` |
 | --- | --- | --- | --- |
-| `llm` | `llm` | `LLMStateConfig`: exactly one of `tools`, `response_format_key`, `plain` | `DEFAULT_COMPLETION_RESULT_KEY` from `fsm_llm.constants` |
+| `llm` | `llm` | `LLMStateConfig`: exactly one of `tools`, `functions`, `response_format_key`, `plain` | `DEFAULT_COMPLETION_RESULT_KEY` from `fsm_llm.constants` |
 | `call` | `call` | `CallStateConfig`: exactly one of `target`, `choose`, `eval`; `on_failure` required | `call_result` |
 | `parallel` | `parallel` | `ParallelStateConfig`: `branches` (1 to 64) xor `map`; `join`, `aggregate`, `max_concurrency` 1 to 32 (default 4) | `parallel_result` |
 | `wait` | `wait` | `WaitStateConfig`: `notice` xor `notices` (up to 16), `mode`, optional timeout | `wait_result` |
