@@ -132,6 +132,11 @@ class TestFunctionSchemas:
         with pytest.raises(LLMResponseError, match="no tool and no executable"):
             _function_schemas(["nope"], None, _registry())
 
+    def test_a_dotted_id_is_refused(self):
+        """A provider function name allows no dot; a dotted executable id is not offerable yet."""
+        with pytest.raises(LLMResponseError, match="not a provider function name"):
+            _function_schemas(["reasoning.solve"], None, _registry())
+
 
 def test_the_request_offers_the_tool_schema_and_runs():
     llm = _ScriptedLLM(tool_call_reply(("add", {"a": 1, "b": 2})))

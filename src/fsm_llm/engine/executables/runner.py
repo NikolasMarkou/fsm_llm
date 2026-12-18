@@ -12,8 +12,9 @@ worker thread (a sync caller), tracked in a table under the leaf lock, that ``cl
 cancels and joins. The rules of spawned runs and of ``call_done`` are in ``runner_children.py``;
 the parts a ``Runner`` is composed of are listed in ``runner_table.py``.
 
-Interface contract (D-006, D-034; each method is ``run_sync`` over its ``a`` twin; the full rules
-are in ``docs/executables.md``):
+Interface contract (D-006, D-034; a method that does work is ``run_sync`` over its ``a`` twin,
+except ``close``/``aclose``, which are separate bodies, and the sync-only ``list_waiting``,
+``take_result`` and ``drop_runs``; the full rules are in ``docs/executables.md``):
 
 - ``Runner(registry, *, context, max_live=DEFAULT_MAX_LIVE_RUNS, team=False)``: *context* runs every
   leg and holds an event log that stores values (``ValueError``; a path becomes ONE owned

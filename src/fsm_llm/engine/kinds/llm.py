@@ -321,9 +321,18 @@ def _function_schemas(
     """
     from fsm_llm.core.names import NameCollisionError
     from fsm_llm.engine.kinds.primitives import resolve_primitive
+    from fsm_llm.tools.models import _TOOL_NAME_PATTERN
 
     schemas: list[dict[str, Any]] = []
     for name in names:
+        if not _TOOL_NAME_PATTERN.fullmatch(name):
+            # a provider function name is letters, digits, '_' and '-' only (up to 64): a
+            # dotted or slashed executable id cannot be offered as a tool call yet, and an
+            # invalid request is refused here rather than sent
+            raise LLMResponseError(
+                f"llm functions names {name!r}, which is not a provider function name "
+                "(letters, digits, '_' and '-' only, up to 64 characters)"
+            )
         try:
             primitive = resolve_primitive(resolver, tools, name)
         except NameCollisionError as error:
