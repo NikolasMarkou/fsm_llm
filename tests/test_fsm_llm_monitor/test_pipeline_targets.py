@@ -400,9 +400,12 @@ class TestModelOriginRows:
         assert registry.resolve_target("pl-a") is None
         assert registry.resolve_target("pl-b") is None
 
-    def test_the_generic_launch_of_a_pipeline_runs_no_operator_tool(
+    def test_the_generic_launch_of_a_pipeline_is_refused_and_runs_no_operator_tool(
         self, tmp_path, tools, tools_dir, monkeypatch
     ):
+        # Before plan 6790f902 step 5 this launched and the first step ended
+        # `failed/unknown_target` with an empty reply, because the preset is no frame in the
+        # shared registry. The cause is the same; the launch now refuses it, by name (D-005).
         lib = tmp_path / "lib"
         _save_preset(lib, _preset("research", "react"), tools)
         (lib / "fsms").mkdir()
@@ -415,13 +418,34 @@ class TestModelOriginRows:
 
         monkeypatch.setattr(pipeline, "pipeline_targets", never)
         monkeypatch.setattr(Agent, "run", never)
-        inst = manager.launch_fsm(library_name="pl", model="mock-model")
-        conversation_id, _ = manager.start_conversation(inst.instance_id, _context())
-        manager.send_message(inst.instance_id, conversation_id, "go")
-        record = inst.api.get_data(conversation_id)["step_0_result"]
-        assert record["status"] == "failed"  # the preset is no frame there
+        with pytest.raises(ValueError) as refused:
+            manager.launch_fsm(library_name="pl", model="mock-model")
+        text = str(refused.value)
+        assert "'research'" in text and "'pl-research'" in text
+        assert "needs operator tools: run it from the Builder's Steps mode" in text
         assert _calls(tools_dir, "lookup") == _calls(tools_dir, "send_mail") == 0
-        assert inst.api.get_current_state(conversation_id) in {"failed", "research"}
+
+    def test_an_unknown_target_is_refused_at_launch_naming_state_and_target(
+        self, tmp_path
+    ):
+        lib = tmp_path / "lib"
+        (lib / "fsms").mkdir(parents=True)
+        fsm = _fsm(("one", "reasoning.analytical"), ("two", "no-such-target"))
+        (lib / "fsms" / "gone.json").write_text(json.dumps(fsm), encoding="utf-8")
+        manager, _ = _serve(lib)
+        with pytest.raises(ValueError) as refused:
+            manager.launch_fsm(library_name="gone", model="mock-model")
+        text = str(refused.value)
+        assert "'two'" in text and "'no-such-target'" in text
+        assert "'one'" not in text and "Steps mode" not in text
+
+    def test_a_resolvable_target_still_launches(self, tmp_path):
+        lib = tmp_path / "lib"
+        (lib / "fsms").mkdir(parents=True)
+        fsm = _fsm(("one", "reasoning.analytical"))
+        (lib / "fsms" / "ok.json").write_text(json.dumps(fsm), encoding="utf-8")
+        manager, _ = _serve(lib)
+        inst = manager.launch_fsm(library_name="ok", model="mock-model")
         manager.end_instance(inst.instance_id)
 
 

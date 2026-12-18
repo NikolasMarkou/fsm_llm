@@ -601,14 +601,14 @@ class TestFriendlierTexts:
         assert _clean_detail(text) == "bad\n  msg\nnext line"
 
 
-def _kind_fsm(kind: str) -> dict:
+def _kind_fsm(kind: str, target: str = "react") -> dict:
     """An FSM whose first state is of a kind the monitor has no executor for."""
     key = "synthesis_result" if kind == "synthesize" else "call_result"
     check = {"var": f"{key}.status"}
     spec = (
         {"synthesize": {"goal": "g", "return_keys": ["k"], "on_failure": "failed"}}
         if kind == "synthesize"
-        else {"call": {"target": "react", "on_failure": "failed"}}
+        else {"call": {"target": target, "on_failure": "failed"}}
     )
 
     def edge(target, priority, logic):
@@ -660,13 +660,25 @@ class TestSynthesizeAndCallStatesAreRefusedClearly:
 
     def test_a_saved_fsm_with_a_call_state_launches_from_its_library(self, client):
         # `synthesize` (D-035) and, since plan b437dce8 step 31, `call` run under `--library`;
-        # without a registry both stay refused (the row above, on the bare client).
-        saved = _save(client, "caller", _kind_fsm("call"))
+        # without a registry both stay refused (the row above, on the bare client). The target
+        # must resolve to a frame: `react` is a pattern that needs tools, so since plan 6790f902
+        # step 5 (D-005) its launch is refused by name (next row) instead of failing at run time.
+        saved = _save(client, "caller", _kind_fsm("call", "reasoning.analytical"))
         assert saved.status_code == 200
         resp = client.post(
             "/api/fsm/launch", json={"library_name": "caller", "model": "m"}
         )
         assert resp.status_code == 200, resp.text
+
+    def test_a_call_state_whose_target_is_no_frame_is_refused_at_launch(self, client):
+        # Before step 5 this launched and the first step ended `failed/unknown_target`.
+        assert _save(client, "caller", _kind_fsm("call")).status_code == 200
+        resp = client.post(
+            "/api/fsm/launch", json={"library_name": "caller", "model": "m"}
+        )
+        assert resp.status_code == 400
+        assert "'work'" in resp.text and "'react'" in resp.text
+        assert get_manager().list_instances(None) == []
 
 
 class TestCliFlag:

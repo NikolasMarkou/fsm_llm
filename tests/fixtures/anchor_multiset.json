@@ -3314,6 +3314,11 @@
       "delta": 1,
       "reason": "plan 6790f902 D-003: anchor on the Steps routes of monitor.server.routes_fsm",
       "token": "plan-2026-12-17T131134-6790f902/D-003"
+    },
+    {
+      "delta": 1,
+      "reason": "plan 6790f902 D-005: anchor on the unresolved-target refusal of monitor _build_api",
+      "token": "plan-2026-12-17T131134-6790f902/D-005"
     }
   ]
 }

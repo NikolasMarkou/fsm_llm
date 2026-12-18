@@ -33,6 +33,7 @@ from ..exceptions import (
     LibraryNotConfiguredError,
     MonitorCapacityError,
 )
+from ..pipeline import unresolved_targets
 from .examples import load_preset_json
 from .handlers import register_monitor_handlers
 from .managed import ManagedFSM, PipelineRun, _new_instance_id
@@ -141,6 +142,27 @@ def _synthesis_of(
     )
 
 
+def _unresolved_refusal(fsm_data: dict[str, Any], registry: Any) -> str | None:
+    """The 400 text for the ``call`` targets *registry* answers with no frame, or ``None``.
+
+    Without it the launch succeeds and the first step ends ``failed/unknown_target`` with an empty
+    reply (plan 6790f902 D-005). A tool preset of a Steps pipeline is such a target: it resolves to
+    no frame outside a Run, so the text sends the user to the Steps mode.
+    """
+    found = unresolved_targets(fsm_data, registry)
+    if not found:
+        return None
+    return "; ".join(
+        f"the call state '{state_id}' targets '{target}', which "
+        + (
+            "needs operator tools: run it from the Builder's Steps mode"
+            if registry.non_frame_kind(target) is not None
+            else "does not resolve to an executable this monitor can run"
+        )
+        for state_id, target in found
+    )
+
+
 def _build_api(
     fsm_data: dict[str, Any],
     model: str,
@@ -167,6 +189,14 @@ def _build_api(
         except MissingExecutorError as e:
             if "targets" not in options and e.kind == "call" and registry is not None:
                 options["targets"] = registry()
+                # DECISION plan-2026-12-17T131134-6790f902/D-005
+                # An unresolved `call` target is refused HERE, by name, not left to end the first
+                # step `failed/unknown_target` with an empty reply. Only the operator-registry
+                # path is judged: a synthesis registry (a `synthesize` host) resolves its own
+                # targets, so do NOT judge it and do NOT move this check ahead of the attach.
+                refusal = _unresolved_refusal(fsm_data, options["targets"])
+                if refusal is not None:
+                    raise ValueError(refusal) from e
                 continue
             raise ValueError(_refusal(e, fsm_data)) from e
 

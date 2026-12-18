@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** The monitor refuses to launch an FSM whose `call` target does not resolve. Old form: a launch of such an FSM (`POST /api/fsm/launch`, a preset, raw JSON or a library name, with `--library` or `--executables`) succeeded and the first step ended `failed/unknown_target` with an empty reply, with no warning at launch. New form: the launch is a 400 that names the state and the target, for example `the call state 'two' targets 'no-such-target', which does not resolve to an executable this monitor can run`; a target that is a tool preset of a Steps pipeline says `needs operator tools: run it from the Builder's Steps mode`. A `synthesize` host with a synthesis registry is not judged, and the text of a monitor with no executable registry is unchanged. Register the target (`--executables`, `--library`) or fix its id.
+
 ### Fixed
 
 - **BREAKING:** A refused `Workflow.step` or `Workflow.parallel` call leaves the flow unchanged. Old form: both registered their `step_<id>` tools before they checked the id and the other arguments, so a second function step or parallel part with a taken id raised `NameCollisionError`, a call refused for any other reason (a taken or bad id, a bad second part, `after=5`) left tools behind, a corrected retry could then collide with them, and the function of a refused step could run through `call(id, "step_<id>")`. New form: a taken step or part id raises `WorkflowDefinitionError` (catch that instead of `NameCollisionError`), and a call that raises adds no step and no tool. A host tool in `api(tools=)` that takes a `step_<id>` name is still a `NameCollisionError`.
