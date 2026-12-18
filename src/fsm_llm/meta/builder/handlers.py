@@ -1,4 +1,4 @@
-"""The core ``API`` of the meta-builder agent and its four handlers (``HandlersMixin``).
+"""The core ``API`` of the meta-builder agent and its two handlers (``HandlersMixin``).
 
 ``_create_api`` builds the ``API`` over the meta FSM and registers: ``build`` entry
 (``_write_build_request``) and the critical ``build_reply`` judge (``_judge_build_reply``).

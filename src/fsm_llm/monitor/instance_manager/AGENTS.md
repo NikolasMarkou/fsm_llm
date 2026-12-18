@@ -174,7 +174,7 @@ Attachments and properties:
 ## Working here
 
 - Put a method in the mixin that owns its topic; if it calls a method another mixin or the shell defines, declare that method in `surface.py`.
-- Mixins, helpers and `surface.py` must not import `manager.py`, and no module here may import `fsm_llm.monitor.server` (contracts `monitor-instance-manager-mixins-do-not-import-the-shell` and `monitor-instance-manager-imports-no-server` in `.importlinter`; a new module must be added to both source lists). `pipeline.py` and `registry.py` are in neither list today. Check with `make lint-imports`.
+- Mixins, helpers and `surface.py` must not import `manager.py`, and no module here may import `fsm_llm.monitor.server` (contracts `monitor-instance-manager-mixins-do-not-import-the-shell` and `monitor-instance-manager-imports-no-server` in `.importlinter`; every module of this package except `manager.py` must be in both source lists, `pipeline.py` and `registry.py` included). `tests/test_fsm_llm_monitor/test_instance_manager_contracts.py` holds the coverage; check with `make lint-imports`.
 - Import private names from their defining module. A test patch aims at the module that performs the lookup, for example `fsm_llm.monitor.instance_manager.lifecycle.logger` or `...agent.create_agent`, never the package.
 - Moving `examples.py` to another depth requires changing `parents[4]`; a wrong depth is silent (no presets). `TestFindExamplesDir` in `tests/test_fsm_llm_monitor/test_instance_manager.py` pins it.
 - Keep both classes of `managed.py` and their base in one module.

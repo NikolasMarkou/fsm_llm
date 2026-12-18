@@ -1,12 +1,12 @@
 """The state kinds: which kinds of state exist and the rules each kind owns.
 
-A state is one of six kinds: ``conversation`` (the default: field, bulk and classification
+A state is one of five kinds: ``conversation`` (the default: field, bulk and classification
 extraction, then a reply), ``llm`` (Pass 1 is one model completion over a consumer-owned
-transcript), ``synthesize`` (an executor outside core obtains a compiled procedure and the
-engine runs it as a child; an engine without that executor refuses the state), ``call``
-(the engine runs one target and merges its outputs), ``parallel`` (the engine applies several
-tools at once and joins them in one record) and ``wait`` (the run waits for a notice from
-outside and records it; an engine without an executor of the kind refuses the state). The
+transcript), ``call`` (the engine runs one target and merges its outputs), ``parallel`` (the
+engine applies several tools at once and joins them in one record) and ``wait`` (the run waits
+for a notice from outside and records it; an engine without an executor of the kind refuses the
+state). ``synthesize`` is no kind: it is a derived form, expanded before validation into a
+``call`` of the executable ``synthesis.compile`` and the states that run it. The
 rules of a kind live in its spec,
 once: the loader, the analyses, the dry-run gate and the engine read the spec and never
 test ``state.llm`` or ``state.synthesize`` themselves (an AST test bans it).

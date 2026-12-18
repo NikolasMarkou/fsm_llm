@@ -98,6 +98,19 @@ class TestRegistryShape:
         with pytest.raises(KeyError, match="nope"):
             sk.get_kind("nope")
 
+    def test_the_module_docstring_names_the_same_kinds_as_the_registry(self, subtests):
+        """The docstring names the registry kinds and says `synthesize` is a derived form.
+
+        The registry held five kinds after `synthesize` became a derived form, but the docstring
+        still counted six; this pins the two together so the next kind is a visible edit.
+        """
+        doc = sk.__doc__ or ""
+        assert "six kinds" not in doc
+        assert "``synthesize`` is no kind" in doc
+        for spec in sk.KINDS:
+            with subtests.test(kind=spec.name):
+                assert f"``{spec.name}``" in doc
+
 
 class TestKindOf:
     def test_a_plain_state_is_conversation(self):

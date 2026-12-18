@@ -28,10 +28,12 @@ The mode of a request:
 
 Refused here: a code-backed ``pattern`` (it has no frame to push and nothing
 runs it from a call state: ``failed/push_failed`` with a WARNING naming the target and its
-kind) and a state that wears a ROLE when its target is a tool (a primitive has no frame to
-carry the role: ``failed/push_failed``). A role on a call to a FRAME is served: the frame is
-pushed with the ambient role (``engine/api/role_frames.py``), which ``settle`` derives again from
-the parent's own state; the record never carries it.
+kind). A role on a call to a FRAME is served: the frame is pushed with the ambient role
+(``engine/api/role_frames.py``), which ``settle`` derives again from the parent's own state; the
+record never carries it. A role on a call to a TOOL is served by ``settle`` too
+(``engine/api/primitive_run.py``): it narrows the name by the role's ``tools`` and adds its
+``approval``, and gives no persona, instructions, model or ``max_seconds`` (a tool makes no model
+call and carries its own timeout).
 
 The executor makes no model call, holds no stack and imports neither ``engine.api``,
 ``engine.turn`` nor ``engine.fsm``: a record written in Pass 1 rolls back with the turn like
