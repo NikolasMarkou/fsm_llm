@@ -48,6 +48,27 @@ def lifecycle_reason(lifecycle: str, min_lifecycle: str) -> str | None:
     return None
 
 
+def _call_targets(state: Any) -> tuple[str, ...] | None:
+    """The executable ids a loaded ``call`` state names, or ``None``.
+
+    ``None`` when the state holds no ``call`` config (never reached here: ``kind_of`` names a
+    ``call`` state only when it does) or evaluates a graph (``call.eval``: no listed target
+    judges it, so it stays refused). The names are a ``target`` alone, or every entry of a
+    ``choose`` (its closed list and its fallback).
+    """
+    config = getattr(state, "call", None)
+    if config is None or config.eval is not None:
+        return None
+    names: list[str] = []
+    if config.target is not None:
+        names.append(config.target)
+    if config.choose is not None:
+        names.extend(config.choose.targets)
+        if config.choose.fallback is not None:
+            names.append(config.choose.fallback)
+    return tuple(names) or None
+
+
 def admission(
     definition: FSMDefinition,
     *,
@@ -61,14 +82,28 @@ def admission(
 ) -> str | None:
     """The reason code a procedure may not be served, else ``None``.
 
-    Checked in this order: a state of a kind a procedure may not hold (``llm``, ``call``), a
-    ``lifecycle`` below ``min_lifecycle``, a record that never passed G6b when
+    Checked in this order: a state of a kind a procedure may not hold (``llm``, ``parallel``,
+    ``wait``, and a ``call`` that names no target or names one outside ``policy.allowed_executables``),
+    a ``lifecycle`` below ``min_lifecycle``, a record that never passed G6b when
     ``policy.require_simulation`` (``gates_passed`` is the record's list; ``None`` means no
     record yet, which a compile with that policy already simulated), a failed ``verify_stored``
     under ``inputs`` and ``return_keys``, and a procedure the policy needs approved with
     ``approved`` false. Never raises.
     """
-    if any(not kind_of(s).supported_in_procedure for s in definition.states.values()):
+    # DECISION plan-2026-12-18T133000-7c41e9d2/R-004
+    # A compile may name an executable the policy lists (G5 `call-state`), so a stored procedure
+    # may hold a `call` to one: `supported_in_procedure` stays False for `call` (it is kind-level),
+    # and the policy decides here per state. Do NOT open `llm`, `parallel` or `wait` this way.
+    for state in definition.states.values():
+        spec = kind_of(state)
+        if spec.supported_in_procedure:
+            continue
+        if spec.name == "call":
+            targets = _call_targets(state)
+            if targets is not None and all(
+                name in policy.allowed_executables for name in targets
+            ):
+                continue
         return Reason.COMPLETION_UNSUPPORTED.value
     refused = lifecycle_reason(lifecycle, min_lifecycle)
     if refused is not None:

@@ -320,7 +320,7 @@ def verify_stored(
         compiles again. Returns the report of ``run_gates``; never raises.
     """
     stored = (
-        definition.model_dump(exclude_defaults=True)
+        definition.model_dump(mode="json", exclude_defaults=True)
         if isinstance(definition, BaseModel)
         else definition
     )
