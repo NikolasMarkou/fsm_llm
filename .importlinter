@@ -437,11 +437,12 @@ forbidden_modules =
     fsm_llm.engine.executables
     fsm_llm.engine.context
 
-# The support modules that every pattern reads (`outcome`, the
-# outcome rule and the run helpers; `recording`, the writer of a tool step; `settings`, the validated settings
-# of a run; `agent_context` and `agent_hitl`, the mixins of `Agent`) import no pattern module (a pattern imports them; the reverse would be a cycle) and
-# no transport (`mcp`, `remote`): they read their sibling support modules (`constants`,
-# `definitions`, `exceptions`, `run_guards`, `summarization`, `tools`) and the layers below `agents`.
+# The agents modules that import no pattern module (a pattern imports them; the reverse would be
+# a cycle) and no transport (`mcp`, `remote`): the mixins and helpers of `Agent` (`agent_context`,
+# `agent_hitl`), the run-support modules a pattern reads (`outcome`, `recording`, `settings`,
+# `run_guards`, `summarization`, `aggregation`, `memory_persistence`, `untrusted_reply`,
+# `agent_verdict` is EXCLUDED: it reads `pattern_graph`), and the shared leaves (`definitions`,
+# `exceptions`, `tools`). `constants` is a package, covered by the layers contract.
 # The meta-builder sits a layer above (`fsm_llm.meta`), so the layers contract keeps them off it.
 [importlinter:contract:agents-support-modules-import-no-pattern]
 name = the run-support modules of fsm_llm.agents import no agent pattern or transport module
@@ -449,9 +450,17 @@ type = forbidden
 source_modules =
     fsm_llm.agents.agent_context
     fsm_llm.agents.agent_hitl
+    fsm_llm.agents.aggregation
+    fsm_llm.agents.definitions
+    fsm_llm.agents.exceptions
+    fsm_llm.agents.memory_persistence
     fsm_llm.agents.outcome
     fsm_llm.agents.recording
+    fsm_llm.agents.run_guards
     fsm_llm.agents.settings
+    fsm_llm.agents.summarization
+    fsm_llm.agents.tools
+    fsm_llm.agents.untrusted_reply
 forbidden_modules =
     fsm_llm.agents.agent
     fsm_llm.agents.agent_skills
