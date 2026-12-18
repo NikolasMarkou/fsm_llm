@@ -23,7 +23,8 @@ flowchart TD
     C --> D["FSMDefinition before-validator _read_older_shape"]
     D --> E["legacy.read_older_definition: completion to llm, only for an explicit version below 5.0"]
     E --> F["synthesize_form.expand_synthesize_states: a synthesize state becomes 4 states"]
-    F --> G["State validators: _refuse_removed_fields, extraction rules, state_kinds.state_problem, arrival_state_problem"]
+    F --> F2["retry_form.expand_retry_states: a retry state becomes the call, a gate and (with a backoff) a deadline wait"]
+    F2 --> G["State validators: _refuse_removed_fields, extraction rules, state_kinds.state_problem, arrival_state_problem"]
     G --> H["validate_fsm_structure: initial state, ids, targets, terminal, reachability"]
     H --> I["_check_kind_rules, arrival_problem, transcript_return_problem, role_problem"]
     I --> J["schema.newer_fields: one WARNING per object"]
@@ -60,7 +61,8 @@ Module import order (low to high): `limits`, `schema`, `errors`, `transition`, `
 | `kinds.py` | `ContextScope`, `SynthesizeConfig`, `CallTargetsFrom`, `CallChoose`, `CallApplication`, `CallStateConfig`, `SpawnInboxEntry`, `checked_public_names`, `is_public_result_key`, `check_result_key`, `check_record_keys`, `transcript_return_problem`, `RESERVED_KEY_NAMES` | The `llm` config moved to `llm_state.py` (plan 2026-12-18) and the `parallel` models to `parallel.py`; `fsm.py` is now the closest to the cap |
 | `llm_state.py` | `LLMStateConfig` (the `llm` state form: `tools` xor `functions` xor `extract` xor `response_format_key` xor `plain`, plus `say`, `max_tokens`, `purpose` and the role fields) | Split out of `kinds.py` for headroom; `checked_public_names` checks the `extract` keys, `check_result_key` the result key; `kinds.py` never imports it back |
 | `parallel.py` | `ParallelStateConfig`, `ParallelBranch`, `ParallelMap`, `InlineGraph` | Branches extend `CallApplication`; `kinds.py` imports nothing from here |
-| `wait.py` | `WaitStateConfig` | `notice` xor `notices`; `timeout_seconds` and `on_timeout` go together |
+| `wait.py` | `WaitStateConfig` | `notice` xor `notices` (or neither for a pure deadline); `timeout_seconds` and `on_timeout` go together |
+| `retry_form.py` | `RetryConfig`, `holds_retry`, `expand_retry_states` | A `retry` state becomes the wrapped `call`, a silent `S__gate` and (with a backoff) a deadline-only `S__backoff` wait; lazy, imported only when such a state exists |
 | `call_eval.py` | `CallEval`, `eval_problem` | Third alternative of a call state beside `target` and `choose` |
 | `call_chain.py` | `ChainStep`, `call_chain`, `edge`, `status_in`, `silent_state`, `DONE`, `FAILED` | Builds raw dicts of a linear graph of `call` states; validates nothing; not exported by `__init__` |
 | `arrival.py` | `StateResult`, `arrival_state_problem`, `arrival_problem`, `VisitCounts`, `visit_overlay`, `checked_visits`, `definition_counts_visits`, `definition_reads_visits` | The two `definition_*` answers share one memo keyed by object id (256 entries, cleared when full) |
@@ -109,6 +111,7 @@ State kind is decided by which config field is set; none set is `conversation`.
 | `parallel` | `parallel` | `ParallelStateConfig`: `branches` (1 to 64) xor `map`; `join`, `aggregate`, `max_concurrency` 1 to 32 (default 4) | `parallel_result` |
 | `wait` | `wait` | `WaitStateConfig`: `notice` xor `notices` (up to 16), `mode`, optional timeout | `wait_result` |
 | `synthesize` (raw dict only) | expanded to `S`, `S__run`, `S__count` (`call`) and `S__done` (`conversation`: `clear` plus the author's transitions) | `SynthesizeConfig` | `synthesis_result` |
+| `retry` (raw dict only) | expanded to the wrapped `call` state, a silent `S__gate` and (with `backoff_seconds`) a deadline-only `S__backoff` wait | `RetryConfig` | the wrapped call's `result_key` |
 
 Other optional `State` fields: `role` (a name in `FSMDefinition.roles`), `set`, `clear`, `say`, `result` (`StateResult`, terminal only), `origin`.
 
@@ -148,6 +151,7 @@ Other optional `State` fields: `role` (a name in `FSMDefinition.roles`), `set`, 
 - `fsm_llm.constants` (key policy, caps, reserved names, JsonLogic allow-list, `MAX_EXPAND_*`), `fsm_llm.logging` (`fsm.py` only), `fsm_llm.text` (`capped_line`, `shown`).
 - `fsm_llm.core.state_kinds` (`kind_of`, `get_kind`, `state_problem`, `definition_problem`, `KINDS`), `fsm_llm.core.kind_call` (default result keys, `EdgeRule`, `check_result_edges`), `fsm_llm.core.codes` (`Status`, `Reason`, `Purpose`, `Lifecycle`, `SUSPENSION_REASONS`), `fsm_llm.core.results.Identity` (`executable_instance`), `fsm_llm.core.expressions.evaluate_logic` (`expand.py` only).
 - `core.transition_evaluator.TransitionEvaluator` is imported inside functions (`fsm.py`, `synthesize_form.py`): circular at import time.
+- `retry_form` imports `kinds` and `limits` eagerly but is itself imported lazily (inside `fsm.py` and `loaders.py` only when a `retry` state exists).
 - External: `pydantic` v2 and `pydantic_core`. Nothing from `engine`, `llm`, `tools`, `policy`, `agents` or `synthesis`.
 
 ## Failure modes

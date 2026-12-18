@@ -57,6 +57,11 @@ DEFAULT_SYNTHESIZE_MAX_STEPS = 40
 SYNTHESIZE_GOAL_MAX_LENGTH = 2000
 SYNTHESIZE_KEY_MAX_LENGTH = 100
 
+#: The ``retry`` derived form (gospel 2.6): the default attempt bound and the ``origin`` of the
+#: states it is expanded into.
+DEFAULT_RETRY_MAX_ATTEMPTS = 3
+RETRY_ORIGIN = "retry"
+
 #: ``ParallelStateConfig`` default and hard cap of ``max_concurrency``, and the most branches
 #: one ``parallel`` state runs (a ``map`` over a model-extracted list is otherwise an unbounded
 #: number of tool runs); here, not in ``constants.py`` (pinned).

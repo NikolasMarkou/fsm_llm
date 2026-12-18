@@ -450,9 +450,12 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         if not isinstance(state, dict):
             add("bad-shape", sid, f"state {_q(sid)} is not an object")
             continue
-        # `synthesize` is no field of a loaded state (a derived form) and has its own code below
+        # `synthesize` and `retry` are no fields of a loaded state (derived forms) and have their
+        # own codes below
         unknown = sorted(
-            str(k) for k in state if k not in State.model_fields and k != "synthesize"
+            str(k)
+            for k in state
+            if k not in State.model_fields and k not in ("synthesize", "retry")
         )
         if unknown:
             add("unknown-key", sid, f"unknown state keys: {_q(', '.join(unknown))}")

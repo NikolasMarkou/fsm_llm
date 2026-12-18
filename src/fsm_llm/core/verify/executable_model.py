@@ -115,10 +115,12 @@ def refused_key_kinds(
 
 
 def unwritable_forms() -> tuple[str, ...]:
-    """The fields of a RAW state a model may not write, by presence: the ``synthesize`` form,
-    then the config field of every kind whose spec is not ``model_writable``."""
+    """The fields of a RAW state a model may not write, by presence: the derived forms
+    (``synthesize``, ``retry``), then the config field of every kind whose spec is not
+    ``model_writable``."""
     return (
         "synthesize",
+        "retry",
         *(s.config_field for s in KINDS if s.config_field and not s.model_writable),
     )
 

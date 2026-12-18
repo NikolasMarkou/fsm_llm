@@ -346,6 +346,11 @@ class State(BaseModel):
                 "synthesize is a derived form, expanded into call states when the "
                 "FSM definition is loaded: build an FSMDefinition from the raw states"
             )
+        if isinstance(data, dict) and data.get("retry") is not None:
+            raise ValueError(
+                "retry is a derived form, expanded into call states when the "
+                "FSM definition is loaded: build an FSMDefinition from the raw states"
+            )
         return data
 
     @model_validator(mode="after")

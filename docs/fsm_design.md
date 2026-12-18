@@ -572,6 +572,36 @@ How it runs:
 - A set cancel token of the API's run context (`API(context=...)`) ends a waiting record `aborted/cancelled` at its next delivery attempt, so the `on_failure` edge fires. The one exception is a leg of a resumable run (an executable run with an event log, a `Runner` leg): there the token only STOPS the leg and writes no final record, so the wait is still waiting for the next leg and a notice still takes it ([Executables](./executables.md#a-resumable-run)).
 - The inbox lives in the `API` that holds the conversation. With an event log it is durable: `notify` writes the event `notice/send` (fsynced) before the notice can be taken, the state that takes it writes `notice/deliver` after its record, and `api.resume(conversation_id)` puts every notice that was sent and not delivered back in the inbox. Delivery is at least once: a crash between the record and `notice/deliver` gives the notice back, so a later visit of a wait for the same name can take it again (a `correlation_key` tells such a duplicate apart). `fork` and `restore_session` start with an empty inbox: a notice is addressed to one conversation. An executable run that stops at a wait returns `running/awaiting_notice` with its handle when its run context has an event log that stores values, else `aborted/awaiting_notice` ([Executables](./executables.md)). The `Runner` keeps such runs and wakes them: `runner.notify(handle, ...)` for one run, `runner.publish(notice, ...)` for every run that waits for it, and `runner.load()` finds them again after a restart ([The Runner](./executables.md#the-runner)).
 
+## Retrying a call (`retry`)
+
+A state may wrap a `call` with a policy that tries it several times before giving up (gospel 2.6). The field is a derived form: it is expanded into ordinary call, conversation and wait states before anything is validated, so the runtime has no special path.
+
+```json
+"charge": {
+  "id": "charge", "description": "Charge the card", "purpose": "Try the charge, with backoff",
+  "retry": {
+    "call": {"target": "charge_card", "inputs": {"amount": {"var": "total"}},
+             "returns": {"charge_id": "value.id"}, "on_failure": "declined"},
+    "max_attempts": 3,
+    "backoff_seconds": 30
+  },
+  "transitions": [
+    {"target_state": "paid", "description": "Charged", "priority": 1,
+     "conditions": [{"description": "ok", "requires_context_keys": ["call_result"],
+                     "logic": {"==": [{"var": "call_result.status"}, "ok"]}}]},
+    {"target_state": "declined", "description": "Gave up", "priority": 2,
+     "conditions": [{"description": "failed or aborted", "requires_context_keys": ["call_result"],
+                     "logic": {"in": [{"var": "call_result.status"}, ["failed", "aborted"]]}}]}
+  ]
+}
+```
+
+- `call` is exactly the `call` config of a `call` state (see above), minus a `spawn`. `max_attempts` is how many times the call runs before a failure is the author's (an int of 1 or more, default 3). `backoff_seconds` (a number above 0 and at most 30 days, or absent) waits that long between two attempts.
+- The form builds the call state you wrote (its record under the call's `result_key`, default `call_result`), a silent `<id>__gate`, and, with a backoff, a deadline-only `<id>__backoff` wait. The call's `on_failure` and every transition of yours that targeted the original `on_failure` are rerouted to the gate (or to the backoff wait, which then reaches the gate), so a failure is retried before it reaches your failure state. The gate's retry edge reads `visits.<id> < max_attempts` and goes back to the call state, which applies the call again on every visit; when the attempts are spent the gate takes your declared `on_failure`.
+- A backoff SUSPENDS the run (like any wait: `suspended` is `awaiting_notice`). There is no timer: the deadline is checked when the run is touched, exactly as for a `wait` timeout, and a host that wants it seen in time calls `Runner.expire()`. A retry with no `backoff_seconds` does not suspend: the gate retries immediately.
+- A `retry` state declares no other form, no extraction and no role, and may not be terminal (its `on_failure` must be a transition target). A model never writes it: G5 and V7 refuse the field by presence, as they refuse `synthesize`.
+- The identities change: a `retry` state has no `fsm_id` of its own, the expanded definition does.
+
 ## Roles per Phase (`roles`, `role`)
 
 A definition may carry a table `roles` and any state may wear one entry of it with `role` (definition version 4.4). A role says who speaks in that phase: a `persona` and `instructions` (operator text), a `model`, and for a `call` state the `tools`, the `approval` and a `max_seconds` budget. It is a property of a phase and not a state kind, so the graph stays the control flow and each phase wears its role. The design record, with the tiers and the limits, is [Agents in an FSM](./agents_in_fsm.md).

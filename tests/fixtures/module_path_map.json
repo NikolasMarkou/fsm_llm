@@ -979,6 +979,7 @@
     "fsm_llm.core.definitions.llm_state",
     "fsm_llm.core.definitions.parallel",
     "fsm_llm.core.definitions.patch",
+    "fsm_llm.core.definitions.retry_form",
     "fsm_llm.core.definitions.role",
     "fsm_llm.core.definitions.synthesize_form",
     "fsm_llm.core.definitions.wait",

@@ -233,6 +233,14 @@ class FSMDefinition(BaseModel):
             from .synthesize_form import expand_synthesize_states
 
             data = expand_synthesize_states(data)
+        states = data.get("states")
+        if isinstance(states, dict) and any(
+            isinstance(state, dict) and "retry" in state for state in states.values()
+        ):
+            # the derived form: a retry state is the wrapped call, a backoff and a visit gate
+            from .retry_form import expand_retry_states
+
+            data = expand_retry_states(data)
         return data
 
     @model_validator(mode="after")

@@ -39,9 +39,10 @@ def expand_if_template(
     data: dict[str, Any], options: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
     """The step between read and check: *data* itself when it holds no ``template`` key and no
-    ``synthesize`` state, else its expansion (``core.definitions.expand``, loaded only for a
-    template: a plain key check decides; then ``core.definitions.synthesize_form``). Raises a
-    ``ValueError`` (``ExpansionError`` for a template)."""
+    derived-form state, else its expansion (``core.definitions.expand``, loaded only for a
+    template: a plain key check decides; then ``core.definitions.synthesize_form`` and
+    ``core.definitions.retry_form``). Raises a ``ValueError`` (``ExpansionError`` for a
+    template)."""
     if "template" in data:
         from fsm_llm.core.definitions.expand import expand_document
 
@@ -51,13 +52,22 @@ def expand_if_template(
 
 def _expand_forms(data: dict[str, Any]) -> dict[str, Any]:
     states = data.get("states")
-    if not isinstance(states, dict) or not any(
+    if not isinstance(states, dict):
+        return data
+    if any(
         isinstance(state, dict) and "synthesize" in state for state in states.values()
     ):
-        return data
-    from fsm_llm.core.definitions.synthesize_form import expand_synthesize_states
+        from fsm_llm.core.definitions.synthesize_form import expand_synthesize_states
 
-    return expand_synthesize_states(data)
+        data = expand_synthesize_states(data)
+        states = data.get("states")
+    if isinstance(states, dict) and any(
+        isinstance(state, dict) and "retry" in state for state in states.values()
+    ):
+        from fsm_llm.core.definitions.retry_form import expand_retry_states
+
+        data = expand_retry_states(data)
+    return data
 
 
 def load_fsm_from_file(
