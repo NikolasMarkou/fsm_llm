@@ -379,6 +379,7 @@ fsm_llm.LLMStateConfig class(BaseModel)
   field plain: bool = False
   field max_tokens: int | None = None
   field purpose: Purpose | None = None
+  field say: bool = False
 fsm_llm.LLMUsage class(LLMCallCounts)
   field calls: int = 0
   field errors: int = 0

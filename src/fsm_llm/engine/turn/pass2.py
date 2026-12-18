@@ -31,6 +31,23 @@ from .records import _is_silent, _response_temperature
 from .surface import _PipelineSurface
 
 
+def _llm_say_text(instance: FSMInstance, state: State) -> str | None:
+    """The reply an ``llm`` state with ``say`` speaks: the ``final`` text of its own record.
+
+    ``None`` for any other kind, for ``llm.say`` false, and for a record that is not a ``final``
+    with a non-empty ``text`` (a turn that left the state, or a call that has not run yet, speaks
+    nothing here). The record is read from the state's OWN ``result_key``. Never raises.
+    """
+    config = state.llm
+    if config is None or not config.say:
+        return None
+    record = instance.context.data.get(config.result_key)
+    if not isinstance(record, dict) or record.get("kind") != "final":
+        return None
+    text = record.get("text")
+    return text if isinstance(text, str) and text else None
+
+
 class Pass2Mixin(_PipelineSurface):
     """Pass 2: the reply generation and its request builder."""
 
@@ -67,12 +84,16 @@ class Pass2Mixin(_PipelineSurface):
 
         current_state = self.get_state(instance, conversation_id)
 
-        if current_state.say is not None:
-            # A static reply (`say`): one chunk, no model call. Stored like a streamed reply:
-            # an abandoned stream keeps it, a stream that errors does not (the rule below).
+        say_text = current_state.say
+        if say_text is None:
+            say_text = _llm_say_text(instance, current_state)
+        if say_text is not None:
+            # A static reply (`say`) or an `llm` state's own `say`: one chunk, no model call.
+            # Stored like a streamed reply: an abandoned stream keeps it, a stream that errors
+            # does not (the rule below).
             persist_say = True
             try:
-                yield current_state.say
+                yield say_text
             except GeneratorExit:
                 raise
             except BaseException:
@@ -80,7 +101,7 @@ class Pass2Mixin(_PipelineSurface):
                 raise
             finally:
                 if persist_say:
-                    self._say_reply(instance, current_state.say)
+                    self._say_reply(instance, say_text)
             return
 
         if _is_silent(current_state):
@@ -217,6 +238,10 @@ class Pass2Mixin(_PipelineSurface):
             log.debug("Static initial reply (say): no model call")
             return self._say_reply(instance, current_state.say)
 
+        if (llm_say := _llm_say_text(instance, current_state)) is not None:
+            log.debug("llm state say: no model call")
+            return self._say_reply(instance, llm_say)
+
         if _is_silent(current_state):
             # D-037 (see `_execute_response_generation_pass`): a silent initial
             # state makes no LLM call, appends nothing and returns no text. A
@@ -275,6 +300,12 @@ class Pass2Mixin(_PipelineSurface):
         if current_state.say is not None:
             log.debug("Static reply (say): no model call")
             return self._say_reply(instance, current_state.say)
+
+        if (llm_say := _llm_say_text(instance, current_state)) is not None:
+            # An `llm` state with `say`: the reply to the user is its own call text (5.0), no
+            # second model call. `_say_reply` records it and appends it to the history.
+            log.debug("llm state say: no model call")
+            return self._say_reply(instance, llm_say)
 
         if _is_silent(current_state):
             # DECISION plan-2026-09-30T062855-07ad3f8c/D-037

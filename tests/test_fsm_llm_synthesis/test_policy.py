@@ -1046,6 +1046,11 @@ _REFUSED_FIELDS: dict[
             "llm", {"functions": ["some.executable"]}
         ),
     ),
+    ("LLMStateConfig", "say"): (
+        "llm-setting",
+        "an llm state sets say",
+        lambda d: d["states"]["ask"].__setitem__("llm", {"say": True}),
+    ),
     ("ClassificationExtractionConfig", "model"): (
         "model-setting",
         "sets model",

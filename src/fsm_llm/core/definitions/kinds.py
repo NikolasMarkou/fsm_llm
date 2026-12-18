@@ -220,6 +220,10 @@ class LLMStateConfig(BaseModel):
         interface's own).
       - ``purpose`` (5.0): the ``Purpose`` label the event log writes for the call (a label
         only, it never reaches a request).
+      - ``say`` (5.0): the reply to the user is this state's OWN call text. Pass 2 of a turn
+        that ends (stays) on the state speaks the record's ``final`` text with no model call,
+        exactly as a state-level ``say`` does; a record that is not a ``final`` with text leaves
+        Pass 2 as it was. A model never writes it.
 
     Frozen; unknown fields are refused.
     """
@@ -269,6 +273,13 @@ class LLMStateConfig(BaseModel):
     )
     purpose: Purpose | None = Field(
         default=None, description="Event-log label of the call (never a request field)"
+    )
+    say: bool = Field(
+        default=False,
+        description=(
+            "The reply to the user is this state's own call text: Pass 2 speaks the "
+            "``final`` text of the record instead of making a model call (5.0)"
+        ),
     )
 
     @model_validator(mode="after")
