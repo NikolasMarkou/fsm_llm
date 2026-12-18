@@ -3733,3 +3733,88 @@ class TestBuilderSteps:
         assert "'steps':" in app and "steps.onAction(el)" in app
         assert not re.search(r"\bon(click|change|input)\s*=", js + html)
         assert "outerHTML" not in js and "document.write" not in js
+
+
+class TestBuilderRun:
+    """Plan 6790f902 step 7: the Run panel of the Steps editor (`pages/builder_steps_run.js`)."""
+
+    def test_run_waits_for_a_saved_form_and_its_own_fields_do_not_unsave_it(
+        self, probe
+    ):
+        out = probe("builder_run")
+        assert out["unsaved"]["run_disabled"] is True
+        assert "Save first" in out["unsaved"]["hint"]
+        assert out["unsaved"]["cancel_disabled"] is True
+        assert out["unsaved_posts"] == 0
+        # typing in the request box after a Save leaves the form saved and Run enabled
+        assert out["saved"] == {"run_disabled": False, "hint": "", "dirty": False}
+
+    def test_run_posts_one_request_with_only_the_fields_that_were_filled(self, probe):
+        out = probe("builder_run")
+        assert out["no_request"]["posts"] == 0
+        assert "request" in out["no_request"]["status"]
+        assert out["started"]["posts"] == 1  # a second click while it started
+        assert out["started"]["body"] == {
+            "name": "pipe",
+            "request": "go on",
+            "seconds": 30,
+        }  # a blank model and a blank token limit are left to the server
+        assert out["started"]["stored"] == "inst-1"
+        assert out["started"]["run_disabled"] is True
+
+    def test_status_rows_render_escaped_with_the_answer_in_a_details(self, probe):
+        out = probe("builder_run")
+        view = out["running"]["view"]
+        assert "<img" not in view and "&lt;img src=x onerror=alert(1)&gt;" in view
+        assert view.count("<details") == 1 and "<pre" in view
+        assert "badge-running" in view and "badge-pending" in view
+        assert out["running"]["cancel_disabled"] is False
+        assert out["polling"] is True
+
+    def test_cancel_posts_once_and_the_button_disables(self, probe):
+        out = probe("builder_run")
+        assert out["cancel_btn"] is True
+        assert out["cancel"]["posts"] == 1
+        assert (
+            "CANCELLED" in out["cancel"]["view"]
+            and "badge-aborted" in (out["cancel"]["view"])
+        )
+        assert out["cancel"]["cancel_disabled"] is True
+        assert out["cancel"]["run_disabled"] is False
+
+    def test_a_poll_stops_when_the_run_reaches_a_terminal_status(self, probe):
+        out = probe("builder_run")["stopped"]
+        assert out["extra_gets"] == 0 and out["stored"] == "inst-1"
+
+    def test_a_reply_for_an_older_run_paints_nothing(self, probe):
+        out = probe("builder_run")["stale"]
+        assert out["has_old"] is False and "second" in out["view"]
+
+    def test_a_404_clears_the_stored_run(self, probe):
+        out = probe("builder_run")["gone"]
+        assert out["stored"] is None and out["view"] == ""
+        assert "gone" in out["status"]
+
+    def test_leaving_the_builder_stops_the_poll_and_coming_back_resumes_it(self, probe):
+        out = probe("builder_run")["leave"]
+        assert out["quiet"] == 0 and out["resumed"] >= 2
+
+    def test_a_run_works_with_no_session_storage(self, probe):
+        out = probe("builder_run")["no_storage"]
+        assert out == {"posts": 1, "view": True}
+
+    def test_the_run_panel_wires_every_id_and_action_through_the_rules(self):
+        run_js = (_STATIC / "pages" / "builder_steps_run.js").read_text(
+            encoding="utf-8"
+        )
+        steps_js = (_STATIC / "pages" / "builder_steps.js").read_text(encoding="utf-8")
+        html = (_STATIC.parent / "templates" / "index.html").read_text(encoding="utf-8")
+        ids = set(re.findall(r"""\$\('([a-z][\w-]*)'\)""", run_js))
+        assert ids and [i for i in ids if f'id="{i}"' not in html] == []
+        assert {"run", "cancel"} <= set(re.findall(r"case '([\w-]+)':", steps_js))
+        assert 'data-steps="run"' in html and 'data-steps="cancel"' in html
+        assert not re.search(r"\bon(click|change|input)\s*=", run_js + html)
+        assert "outerHTML" not in run_js and "localStorage" not in run_js
+        # every value of the status reaches the page through esc(); the one id string goes into a URL encoded
+        assert "encodeURIComponent(id)" in run_js
+        assert len(steps_js.splitlines()) <= 400 and len(run_js.splitlines()) <= 400

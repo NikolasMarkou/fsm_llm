@@ -677,20 +677,23 @@ td.cell-truncate {
 }
 
 .badge-ended,
-.badge-cancelled {
+.badge-cancelled,
+.badge-aborted {
     color: var(--text-dim);
     border: 1px solid rgba(139, 143, 163, 0.3);
     background: rgba(139, 143, 163, 0.08);
 }
 
 .badge-pending,
-.badge-waiting {
+.badge-waiting,
+.badge-stopped {
     color: var(--warning);
     border: 1px solid rgba(var(--warning-rgb), 0.3);
     background: rgba(var(--warning-rgb), 0.08);
 }
 
-.badge-completed {
+.badge-completed,
+.badge-ok {
     color: var(--primary-bright);
     border: 1px solid rgba(var(--primary-bright-rgb), 0.3);
     background: rgba(var(--primary-bright-rgb), 0.08);
@@ -3365,5 +3368,10 @@ pre { white-space: pre-wrap; }
 .steps-flagged { color: var(--warning); }
 .steps-open { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0; }
 .steps-status { margin: var(--space-2) 0 0; overflow-wrap: anywhere; }
+.steps-run { margin-top: var(--space-4); }
+.steps-run-head { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-3) 0 var(--space-2); }
+.steps-run-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.steps-run-table th, .steps-run-table td { text-align: left; vertical-align: top; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); }
+.steps-answer { margin: var(--space-1) 0; overflow-wrap: anywhere; }
 .steps-card button:focus-visible, .steps-card select:focus-visible { box-shadow: var(--shadow-focus); outline: none; }
 

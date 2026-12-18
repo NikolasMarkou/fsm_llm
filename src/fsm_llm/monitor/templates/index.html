@@ -314,6 +314,21 @@
                 <div id="steps-open" class="steps-open" hidden></div>
                 <div id="steps-status" class="form-status steps-status" role="status"></div>
                 <div id="steps-warnings" class="steps-warnings"></div>
+                <div class="steps-run" id="steps-run">
+                    <div class="panel-title">Run</div>
+                    <div class="form-hint">Runs the saved pipeline in the background and shows each step as it finishes. It needs a model and costs model calls; leave the page and come back, the run goes on.</div>
+                    <div class="form-row"><label for="steps-run-request">Request:</label><textarea id="steps-run-request" class="form-textarea flex-1" rows="3" maxlength="20000" aria-label="Request" placeholder="What the pipeline should work on"></textarea></div>
+                    <div class="form-row"><label for="steps-run-model">Model:</label><input type="text" id="steps-run-model" class="flex-1" maxlength="200" autocomplete="off" spellcheck="false" placeholder="blank: the server's LLM_MODEL"></div>
+                    <div class="form-row"><label for="steps-run-seconds">Seconds per step:</label><input type="number" id="steps-run-seconds" min="1" step="1" placeholder="server default"></div>
+                    <div class="form-row"><label for="steps-run-tokens">Max tokens:</label><input type="number" id="steps-run-tokens" min="1" step="1" placeholder="server default"></div>
+                    <div class="btn-row">
+                        <button class="btn btn-sm btn-primary" type="button" id="steps-run-btn" data-action="steps" data-steps="run" disabled>Run</button>
+                        <button class="btn btn-sm" type="button" id="steps-cancel-btn" data-action="steps" data-steps="cancel" disabled>Cancel</button>
+                    </div>
+                    <div id="steps-run-hint" class="form-hint"></div>
+                    <div id="steps-run-status" class="form-status steps-status" role="status"></div>
+                    <div id="steps-run-view" class="steps-run-view"></div>
+                </div>
             </div>
             <div class="grid-2 builder-top-grid">
                 <div class="panel builder-config-panel">

@@ -285,7 +285,7 @@ document.addEventListener('input', (e) => {
     else if (el.id === 'ctrl-search') control.onCtrlSearchInput();
     else if (el.id === 'log-filter') logs.onLogSearchInput();
     else if (el.id.startsWith('knowledge-')) knowledge.onInput(el);   // the editor and a new document's name
-    else if (el.id.startsWith('steps-')) steps.onInput();             // a Steps form field: unsaved
+    else if (el.id.startsWith('steps-')) steps.onInput(el);            // a Steps form field: unsaved (the Run panel's own fields are not)
 });
 
 document.addEventListener('change', (e) => {

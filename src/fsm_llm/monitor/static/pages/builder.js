@@ -934,6 +934,7 @@ design.setHost({
 /** The Builder page was shown: fill the Open saved and Resume lists. */
 export function onShowBuilder() {
     design.loadStartLists();
+    steps.onPageShow();   // a Steps run on show polls again
 }
 
 /** Chat (the default, unchanged) or Steps (builder_steps.js): the page keeps both, one is shown (style.css hides the other's panels). */

@@ -5,6 +5,7 @@
 
 import { fetchJson, postJson, listLibrary } from '../services/api.js';
 import { $, esc, fillSelect, findingsHtml, showStatus } from '../utils/dom.js';
+import * as run from './builder_steps_run.js';
 
 // The server's PIPELINE_MAX_CARDS: it refuses more, this only says so before the request.
 const MAX_CARDS = 20;
@@ -23,6 +24,8 @@ let _catGate = 0;       // the same for the catalog load
 let _listGate = 0;      // and for the library list of Open
 
 export const isDirty = () => _dirty;
+const _name = () => ($('steps-name')?.value || '').trim();
+run.setHost({ name: _name, dirty: () => _dirty, busy: () => _pending !== null });
 const _agent = id => (_catalog?.agents || []).find(a => a.id === id);
 
 /** The tool rows of card `c`: the operator's tools in catalog order, then any name the card holds that the monitor no longer offers. */
@@ -129,6 +132,7 @@ function _newCard() {
 function _busyUi() {
     const save = $('steps-save-btn');
     if (save) save.disabled = _pending !== null;
+    run.refresh();
 }
 
 function _warnings(list) {
@@ -148,6 +152,7 @@ export async function onShow() {
         if (!_cards.length) _cards = [_newCard()];
         if (note) { note.hidden = true; note.textContent = ''; }
         _render();
+        run.resume();
     } catch (e) {
         if (token !== _catGate) return;
         _catalog = null;
@@ -175,6 +180,7 @@ async function _save() {
         if (typeof reply?.name === 'string') $('steps-name').value = reply.name;
         showStatus('steps-status', `Saved ${reply?.name ?? body.name}`, 'success');
         _warnings(reply?.warnings);
+        run.attachStored(_name());
     } catch (e) {
         if (token !== _gate) return;
         showStatus('steps-status', e.message, 'error');   // the 400 or 409 text names the step and the name
@@ -203,6 +209,7 @@ async function _open(name) {
         _toggleOpen(false);
         _render();
         showStatus('steps-status', `Opened ${reply?.name ?? name}`, 'success');
+        run.attachStored(_name());
     } catch (e) {
         if (token !== _gate) return;
         // a 400 is an FSM the Steps compiler did not write: the text says why, the hint says where to read it
@@ -238,6 +245,7 @@ function _edit(change) {
     change();
     _dirty = true;
     _render();
+    run.refresh();
 }
 
 function _move(i, by) {
@@ -262,14 +270,20 @@ export function onAction(el) {
         case 'save': _save(); break;
         case 'open-toggle': _toggleOpen(); break;
         case 'open': _open(ds.name); break;
+        case 'run': run.start(); break;
+        case 'cancel': run.cancel(); break;
         default: break;
     }
 }
 
 /** Typing in the form: it differs from what was saved. */
-export function onInput() {
+export function onInput(el) {
+    if (String(el?.id).startsWith('steps-run-')) return;   // the Run panel's own fields are not the pipeline
     _dirty = true;
+    run.refresh();
 }
+
+export const onPageShow = run.onPageShow;
 
 /** A card's agent changed: repaint it, since the tool choice appears only for an agent that takes tools. */
 export function onChange(el) {
