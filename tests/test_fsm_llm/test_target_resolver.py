@@ -235,6 +235,34 @@ class TestAnApiNeedsAResolverForACallState:
         api = API(_call_definition(), llm_interface=_llm(), targets=registry)
         assert api.fsm_manager._pipeline.target_resolver is registry
 
+    def test_tools_are_mounted_into_the_registry(self):
+        from fsm_llm.tools import ToolRegistry
+
+        registry = ExecutableRegistry()
+        tools = ToolRegistry()
+        tools.register_function(lambda: "ok", name="ping", description="ping")
+        api = API(
+            _call_definition(), llm_interface=_llm(), targets=registry, tools=tools
+        )
+        # one namespace (plan 2026-12-18 D-008): the registry carries the tools
+        assert registry.mounted_tools is tools
+        assert api._targets is registry
+        assert api._tools is tools
+
+    def test_a_tool_the_registry_cannot_mount_is_kept_beside_it(self):
+        from fsm_llm.tools import ToolRegistry
+
+        registry = ExecutableRegistry()
+        tools = ToolRegistry()
+        # a leading underscore is not a valid executable id: unmountable, so the resolver keeps
+        # its tool source beside it, exactly as before
+        tools.register_function(lambda: "ok", name="_hidden", description="d")
+        api = API(
+            _call_definition(), llm_interface=_llm(), targets=registry, tools=tools
+        )
+        assert registry.mounted_tools is None
+        assert api._tools is tools
+
     def test_a_definition_with_no_call_state_needs_none(self):
         api = API.from_definition(_child(), llm_interface=_llm())
         assert api._targets is None
