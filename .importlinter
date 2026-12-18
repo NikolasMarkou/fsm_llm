@@ -403,9 +403,11 @@ type = forbidden
 source_modules =
     fsm_llm.engine.api
     fsm_llm.engine.classification
+    fsm_llm.engine.events
     fsm_llm.engine.fsm
     fsm_llm.engine.intent_router
     fsm_llm.engine.kinds
+    fsm_llm.engine.roles
     fsm_llm.engine.session
     fsm_llm.engine.turn
 forbidden_modules =

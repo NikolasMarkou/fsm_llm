@@ -419,3 +419,44 @@ class TestTheLayersContract:
         assert sources == KERNEL
         assert forbidden == (_on_disk() - KERNEL) | ENTRY
         assert not sources & forbidden
+
+
+#: The engine modules a whole-engine contract must name: every module and subpackage of
+#: `src/fsm_llm/engine` except the package `__init__`, the isolated `okf_bridge`, the run context
+#: `context` and `executables/` (which sit above the engine peers in the running story). A new
+#: engine module or subpackage must join these lists.
+_ENGINE_MODULES_SKIP = {
+    "__init__.py",
+    "okf_bridge.py",
+    "context.py",
+    "executables",
+}
+
+
+def _engine_modules_on_disk() -> set[str]:
+    names = set()
+    for path in (SRC / "engine").iterdir():
+        if path.is_dir() and (path / "__init__.py").exists():
+            if path.name not in _ENGINE_MODULES_SKIP:
+                names.add(f"fsm_llm.engine.{path.name}")
+        elif (
+            path.is_file()
+            and path.suffix == ".py"
+            and path.name not in _ENGINE_MODULES_SKIP
+        ):
+            names.add(f"fsm_llm.engine.{path.stem}")
+    return names
+
+
+class TestEngineModuleListsAreComplete:
+    """`engine-imports-no-okf-bridge` names engine modules by hand: a new one could import the
+    bridge unseen. `events.py` and `roles.py` were missing before this check."""
+
+    def test_every_engine_module_is_in_the_no_okf_bridge_contract(self) -> None:
+        sources = set(
+            _contracts()["engine-imports-no-okf-bridge"]["fields"]["source_modules"]
+        )
+        on_disk = _engine_modules_on_disk()
+        assert on_disk, "no engine modules found"
+        assert on_disk <= sources, sorted(on_disk - sources)
+        assert sources <= on_disk, sorted(sources - on_disk)
