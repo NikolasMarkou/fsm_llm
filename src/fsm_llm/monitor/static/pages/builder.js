@@ -8,6 +8,7 @@ import { renderGraph } from '../utils/graph.js';
 import { state } from '../services/state.js';
 import { addTypingIndicator, removeTypingIndicator, showConversationInDrawer } from './conversations.js';
 import * as design from './builder_design.js';
+import * as steps from './builder_steps.js';
 
 // Forward references
 let _showPage, _refreshInstances;
@@ -933,4 +934,18 @@ design.setHost({
 /** The Builder page was shown: fill the Open saved and Resume lists. */
 export function onShowBuilder() {
     design.loadStartLists();
+}
+
+/** Chat (the default, unchanged) or Steps (builder_steps.js): the page keeps both, one is shown (style.css hides the other's panels). */
+export function setBuilderMode(mode) {
+    const inSteps = mode === 'steps';
+    $('page-builder')?.classList.toggle('builder-mode-steps', inSteps);
+    const form = $('builder-steps');
+    if (form) form.hidden = !inSteps;
+    for (const name of ['chat', 'steps']) {
+        const btn = $(`builder-mode-${name}`);
+        btn?.classList.toggle('btn-primary', (name === 'steps') === inSteps);
+        btn?.setAttribute('aria-pressed', String((name === 'steps') === inSteps));
+    }
+    if (inSteps) steps.onShow();
 }

@@ -3344,3 +3344,26 @@ pre { white-space: pre-wrap; }
 }
 .settings-conn#set-roles { flex-wrap: wrap; }
 .role-usage { color: var(--text-dim); }
+
+/* === BUILDER STEPS (plan 6790f902) === */
+.builder-modebar { display: flex; gap: var(--space-2); margin-bottom: var(--space-3); }
+#page-builder.builder-mode-steps > :not(.page-header):not(.builder-modebar):not(#builder-steps) { display: none !important; }
+.steps-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-alt);
+    padding: var(--space-3);
+    margin: var(--space-3) 0;
+}
+.steps-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.steps-id { width: 160px; }
+.steps-agent { flex: 1; min-width: 200px; }
+.steps-move { display: flex; gap: var(--space-1); margin-left: auto; }
+.steps-tools { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-2); }
+.steps-tool { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); }
+.steps-tool-name { font-family: var(--font-mono); }
+.steps-flagged { color: var(--warning); }
+.steps-open { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0; }
+.steps-status { margin: var(--space-2) 0 0; overflow-wrap: anywhere; }
+.steps-card button:focus-visible, .steps-card select:focus-visible { box-shadow: var(--shadow-focus); outline: none; }
+

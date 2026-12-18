@@ -22,6 +22,7 @@ import * as runs from './pages/runs.js';
 import * as settings from './pages/settings.js';
 import * as builder from './pages/builder.js';
 import * as design from './pages/builder_design.js';
+import * as steps from './pages/builder_steps.js';
 import * as knowledge from './pages/knowledge.js';
 
 // === NAVIGATION ===
@@ -224,6 +225,8 @@ const ACTIONS = {
     'launch-builder-result': () => builder.launchBuilderResult(),
     'save-builder-library':  () => builder.saveBuilderToLibrary(),
     'design':                (el) => design.onAction(el),
+    'builder-mode':          (el) => builder.setBuilderMode(el.dataset.mode),
+    'steps':                 (el) => steps.onAction(el),
 
     // Knowledge (OKF bundles and Agent Skills): one action, routed by data-k
     'knowledge':         (el) => knowledge.onAction(el),
@@ -282,6 +285,7 @@ document.addEventListener('input', (e) => {
     else if (el.id === 'ctrl-search') control.onCtrlSearchInput();
     else if (el.id === 'log-filter') logs.onLogSearchInput();
     else if (el.id.startsWith('knowledge-')) knowledge.onInput(el);   // the editor and a new document's name
+    else if (el.id.startsWith('steps-')) steps.onInput();             // a Steps form field: unsaved
 });
 
 document.addEventListener('change', (e) => {
@@ -291,6 +295,7 @@ document.addEventListener('change', (e) => {
     else if (el.id === 'launch-agent-type') launch.onAgentTypeChange();
     else if (el.id === 'launch-fsm-source') launch.toggleLaunchFSMSource();
     else if (el.id === 'knowledge-okf-type') knowledge.search();
+    else if (el.id.startsWith('steps-agent-')) steps.onChange(el);   // a card's agent: its tool choice appears or goes
 });
 
 // === KEYBOARD SHORTCUTS ===

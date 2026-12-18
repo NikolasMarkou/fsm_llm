@@ -3613,3 +3613,123 @@ class TestBuilderTryInputsAndAgentBase:
     @pytest.mark.parametrize("key", ["neither", "notText", "empty", "nullBody"])
     def test_a_document_that_names_no_pattern_is_react(self, probe, key):
         assert probe("builder_try_and_base")["agents"][key]["posted"] == ["react"]
+
+
+class TestBuilderSteps:
+    """Plan 6790f902 step 6: the Steps editor of the Builder (`pages/builder_steps.js`)."""
+
+    def test_the_mode_switch_shows_one_side_and_chat_is_the_default(self, probe):
+        out = probe("builder_steps")["mode"]
+        assert out["steps_shown"] is False and out["class"] is True
+        assert (out["pressed"], out["chat_pressed"]) == ("true", "false")
+        assert out["one_card"] and out["select_default"] == "react"
+        assert out["groups"] == [
+            "With tools",
+            "Decompose and reason",
+            "Reasoning",
+            "Other",
+        ]
+        chat = probe("builder_steps")["chat"]
+        assert chat == {"hidden": True, "class": False, "pressed": "true"}
+        html = (_STATIC.parent / "templates" / "index.html").read_text(encoding="utf-8")
+        assert re.search(
+            r'id="builder-mode-chat"[^>]*aria-pressed="true"', html
+        ) and re.search(r'id="builder-steps"[^>]*\shidden', html)
+
+    def test_add_remove_and_reorder_change_the_order_of_the_payload(self, probe):
+        out = probe("builder_steps")
+        assert out["edited"]["ids"] == ["c", "b", "step3"]
+        assert out["edited"]["third_card_gone"]  # a removed card leaves no field
+        body = out["saved"]["body"]
+        assert [c["id"] for c in body["cards"]] == ["c", "b", "z"]
+
+    def test_save_posts_the_exact_card_list_once(self, probe):
+        out = probe("builder_steps")["saved"]
+        assert out["posts"] == 1  # a second click while the first is in flight
+        assert out["body"] == {
+            "name": "pipe",  # trimmed
+            "description": "three steps",
+            "cards": [
+                {"id": "c", "agent": "adapt", "task": "task c <script>", "tools": []},
+                {
+                    "id": "b",
+                    "agent": "orchestrator",
+                    "task": "task b",
+                    "tools": ["memo"],
+                },
+                {"id": "z", "agent": "react", "task": "z task", "tools": ["lookup"]},
+            ],
+        }
+        assert out["btn_after"] is False and "Saved pipe" in out["status"]
+        assert "&lt;i&gt;1&lt;/i&gt;" in out["warnings"]
+
+    def test_a_flagged_tool_is_disabled_and_never_sent(self, probe):
+        out = probe("builder_steps")
+        assert out["flagged"] == {
+            "disabled": True,
+            "note": True,
+            "others_enabled": True,
+            "desc_escaped": True,
+        }
+        # the probe forced the flagged box on: the payload of the third card still holds only `lookup`
+        assert out["saved"]["body"]["cards"][2]["tools"] == ["lookup"]
+        # a tool box under an agent that takes no tools is not sent either
+        assert out["saved"]["body"]["cards"][0]["tools"] == []
+
+    def test_a_refusal_is_shown_escaped_next_to_the_form(self, probe):
+        out = probe("builder_steps")
+        assert (
+            "step b: the tool memo is not offered &lt;b&gt;x&lt;/b&gt;"
+            in (out["refused"]["status"])
+        )
+        assert out["refused"]["kept"] == "c"  # what was typed stays
+        assert "cannot be replaced from Steps" in out["conflict"]
+        assert out["no_name"]["posts"] == 0 and "name" in out["no_name"]["status"]
+
+    def test_a_stale_save_or_open_reply_paints_nothing(self, probe):
+        out = probe("builder_steps")
+        stale_save = out["stale_save"]
+        assert stale_save["saved_text"] is False
+        assert (stale_save["id0"], stale_save["name"]) == ("f1", "fast")
+        assert stale_save["btn"] is False  # the newer request owns the button
+        assert (out["stale_open"]["id0"], out["stale_open"]["name"]) == (
+            "f1",
+            "fast",
+        )  # the slow Open, begun first, ended last and painted nothing
+
+    def test_open_fills_the_cards_and_keeps_a_tool_the_monitor_lost_visible(
+        self, probe
+    ):
+        out = probe("builder_steps")["open"]
+        assert out["task"] == "fast <task>" and out["task_not_in_html"]
+        assert out["cards"] == 1 and out["gone_row"]
+        assert (out["lookup"], out["memo"], out["gone"]) == (True, False, True)
+
+    def test_a_non_pipeline_shows_its_refusal_and_the_hint_to_use_chat(self, probe):
+        out = probe("builder_steps")["open_refused"]
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in out["status"]
+        assert "open it in Chat" in out["status"]
+        assert out["id0"] == "f1"  # the form is as it was
+
+    def test_the_saved_list_is_escaped_and_the_cap_and_a_dropped_agent_are_said(
+        self, probe
+    ):
+        out = probe("builder_steps")
+        assert "<script>" not in out["list"]["html"]
+        assert 'data-name="a&quot;&gt;&lt;script&gt;' in out["list"]["html"]
+        assert out["list_hidden"] is True
+        assert out["cap"]["cards"] == 20 and "at most 20 steps" in out["cap"]["status"]
+        assert out["dropped"]["groups"][-1] == "Not offered by this monitor"
+
+    def test_the_markup_wires_every_action_and_value_through_the_rules(self):
+        js = (_STATIC / "pages" / "builder_steps.js").read_text(encoding="utf-8")
+        html = (_STATIC.parent / "templates" / "index.html").read_text(encoding="utf-8")
+        app = (_STATIC / "app.js").read_text(encoding="utf-8")
+        ids = set(re.findall(r"""\$\('([a-z][\w-]*)'\)""", js))
+        assert ids and [i for i in ids if f'id="{i}"' not in html] == []
+        emitted = set(re.findall(r'data-steps="([\w-]+)"', js + html))
+        handled = set(re.findall(r"case '([\w-]+)':", js))
+        assert emitted and sorted(emitted - handled) == []
+        assert "'steps':" in app and "steps.onAction(el)" in app
+        assert not re.search(r"\bon(click|change|input)\s*=", js + html)
+        assert "outerHTML" not in js and "document.write" not in js

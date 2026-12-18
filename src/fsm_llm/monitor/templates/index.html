@@ -295,6 +295,26 @@
         <!-- ===== BUILDER (Meta-Agent) ===== -->
         <div id="page-builder" class="page">
             <div class="page-header">Builder</div>
+            <div class="builder-modebar" role="group" aria-label="Builder mode">
+                <button class="btn btn-sm btn-primary" type="button" id="builder-mode-chat" data-action="builder-mode" data-mode="chat" aria-pressed="true">Chat</button>
+                <button class="btn btn-sm" type="button" id="builder-mode-steps" data-action="builder-mode" data-mode="steps" aria-pressed="false">Steps</button>
+            </div>
+            <div class="panel builder-steps" id="builder-steps" hidden>
+                <div class="panel-title">Steps pipeline</div>
+                <div class="form-hint">Each step runs one agent on its own task. A step gets the request and the answer of every earlier step. Saving writes an ordinary FSM to the library; no model is needed.</div>
+                <div class="unavailable-notice" id="steps-unavailable" role="status" hidden></div>
+                <div class="form-row"><label for="steps-name">Name:</label><input type="text" id="steps-name" class="flex-1" maxlength="64" autocomplete="off" spellcheck="false" placeholder="saved in the library under this name"></div>
+                <div class="form-row"><label for="steps-description">Description:</label><input type="text" id="steps-description" class="flex-1" maxlength="500" autocomplete="off"></div>
+                <div id="steps-cards"></div>
+                <div class="btn-row">
+                    <button class="btn btn-sm" type="button" data-action="steps" data-steps="add">Add step</button>
+                    <button class="btn btn-sm btn-primary" type="button" id="steps-save-btn" data-action="steps" data-steps="save">Save to library</button>
+                    <button class="btn btn-sm" type="button" data-action="steps" data-steps="open-toggle">Open saved...</button>
+                </div>
+                <div id="steps-open" class="steps-open" hidden></div>
+                <div id="steps-status" class="form-status steps-status" role="status"></div>
+                <div id="steps-warnings" class="steps-warnings"></div>
+            </div>
             <div class="grid-2 builder-top-grid">
                 <div class="panel builder-config-panel">
                     <div class="panel-title">New Artifact</div>
@@ -311,12 +331,7 @@
                 <div class="panel builder-help-panel">
                     <div class="panel-title">How It Works</div>
                     <div class="builder-help">
-                        <p>The Builder uses an AI assistant to help you interactively create:</p>
-                        <ul>
-                            <li><strong>FSMs</strong> &mdash; Stateful conversation flows</li>
-                            <li><strong>Workflows</strong> &mdash; Steps that run existing executables, one after another</li>
-                            <li><strong>Agents</strong> &mdash; A task prompt over a built-in agent pattern (no tools)</li>
-                        </ul>
+                        <p>The <strong>Chat</strong> mode of the Builder uses an AI assistant to help you interactively create an <strong>FSM</strong> (a stateful conversation flow). The <strong>Steps</strong> mode builds, with no model, a pipeline in which each step runs an agent.</p>
                         <p>Click <strong>Start Building</strong>, then chat with the assistant: it asks what it needs and builds a first version when you say so. After that you keep talking: describe a change, undo or redo, check the draft, try it with a few messages, then save it to the library. <strong>Open saved</strong> brings a saved artifact back for editing, or reopens a design session you kept with <strong>Save session</strong> (its versions and undo come back).</p>
                     </div>
                 </div>
