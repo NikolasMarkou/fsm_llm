@@ -322,6 +322,12 @@ class LLMStateConfig(BaseModel):
         duplicates = sorted({name for name in names if names.count(name) > 1})
         if duplicates:
             raise ValueError(f"llm tools declare {duplicates} more than once")
+        if self.functions is not None:
+            repeated = sorted(
+                {name for name in self.functions if self.functions.count(name) > 1}
+            )
+            if repeated:
+                raise ValueError(f"llm functions name {repeated} more than once")
         if self.tool_choice is not None:
             if self.tools is None and self.functions is None:
                 raise ValueError("llm tool_choice requires tools")

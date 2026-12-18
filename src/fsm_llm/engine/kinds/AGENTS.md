@@ -105,7 +105,7 @@ Seams used by `engine/api/`, `engine/executables/` and agents:
 
 `ConversationExecutor` (`kind = "conversation"`): `extract`, `after_transition` and their `a` twins with the base signatures. `extract` ignores its `state` argument and reads the state from `services.get_state(instance, conversation_id)`. It returns the response and does not commit it (the turn commits `extracted_data`); `after_transition` does commit (context update, provenance, CONTEXT_UPDATE handlers) and may mutate `extraction_response`.
 
-Members of `_PipelineServices` read by the conversation package: `get_state`, `fsm_resolver`, `llm_for`, `role_for`, `role_label`, `_apply_context_scope`, `_build_classifier_context`, `_get_classifier`, `execute_handlers`, `data_extraction_prompt_builder`, `field_extraction_prompt_builder`. The call executor also reads `scope_for` and `fsm_resolver` (for the role table), the parallel executor `scope_for`; the llm executor reads `role_label` and `llm_for`.
+Members of `_PipelineServices` read by the conversation package: `get_state`, `fsm_resolver`, `llm_for`, `role_for`, `role_label`, `_apply_context_scope`, `_build_classifier_context`, `_get_classifier`, `execute_handlers`, `data_extraction_prompt_builder`, `field_extraction_prompt_builder`. The call executor also reads `scope_for` and `fsm_resolver` (for the role table), the parallel executor `scope_for`; the llm executor reads `role_for`, `role_label` and `llm_for`, and `scope_for` when the state names `functions`.
 
 ## Data shapes
 

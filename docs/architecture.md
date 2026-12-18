@@ -164,8 +164,8 @@ This is how the agents, the reasoning engine and any program that drives an FSM 
 ### LLM States (tool calling and structured output)
 
 ```
-State with "llm": {tools | response_format_key, tool_choice, instructions,
-                          messages_key, result_key}
+State with "llm": {tools | functions | response_format_key | plain, tool_choice,
+                          instructions, messages_key, result_key, max_tokens, say}
   Pass 1 → one LLMInterface.complete() over [system(instructions)] + context[messages_key]
          → context[result_key] = {kind: calls | final | malformed, text, calls: [{id, name, arguments}],
                                  status, state, reason?, value?}   # the uniform form record

@@ -208,7 +208,7 @@ Runner:
 ## Working here
 
 - Read the `# DECISION plan-.../D-NNN` comments next to the code before editing it. They state what not to do.
-- Each module docstring is its interface contract. Update it in the same change as the behavior. Check docstrings against the code: the `runner.py` docstring says each method is `run_sync` over its `a` twin, which is not true of `close`, `list_waiting`, `take_result` or `drop_runs`.
+- Each module docstring is its interface contract. Update it in the same change as the behavior. (`runner.py` had drifted: it claimed every method is `run_sync` over its `a` twin, which is not true of `close`, `list_waiting`, `take_result` or `drop_runs`; fixed.)
 - Where a method has an `a` twin and does work, new async logic goes in the `a` method and the sync name stays a `run_sync` wrapper (`close` is the exception). Offload log reads and writes from async code with `aoffload`.
 - New code-backed executable: subclass `CodeBackedExecutable`, implement `execute`, register it through `EXECUTABLE_SOURCES` from the owning package. Do not import that package here.
 - New document kind: register an adapter factory in `EXECUTABLE_KINDS` (one distinct function per name).

@@ -86,6 +86,10 @@ class TestFunctionsLoad:
         definition = FSMDefinition(**_fsm("add"))
         assert definition.states["call_model"].llm.functions == ["add"]
 
+    def test_a_duplicate_functions_name_is_refused(self):
+        with pytest.raises(ValidationError, match="more than once"):
+            FSMDefinition(**_fsm("add", "add"))
+
     def test_functions_and_tools_together_are_refused(self):
         fsm = _fsm("add")
         fsm["states"]["call_model"]["llm"]["tools"] = [
