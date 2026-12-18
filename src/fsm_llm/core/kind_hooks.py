@@ -91,6 +91,10 @@ def _no_read_keys(state: Any) -> tuple[str, ...]:
     return ()
 
 
+def _no_say_text(state: Any, data: Any) -> str | None:
+    return None
+
+
 def _no_state_problem(state: Any) -> str | None:
     return None
 

@@ -1,10 +1,10 @@
 """The ``llm`` kind's hooks: the lint of its raw state, its result-key and declared-tool
-readers and its state check.
+readers, its state check and its ``say`` text.
 
 A leaf core module beside ``kind_call``: standard library only, never logs, imports nothing
 from ``fsm_llm``. ``state_kinds`` builds the ``LLM`` spec from these hooks; the contract of
 each (``lint_raw``, ``raw_result_key``, ``declared_tools``, ``raw_declared_tools``,
-``check_state``) is in its module docstring.
+``check_state``, ``say_text``) is in its module docstring.
 """
 
 from __future__ import annotations
@@ -75,3 +75,23 @@ def _llm_check_state(state: Any) -> str | None:
     if not getattr(state, "transitions", None):
         return "an llm state needs a transition (a terminal state runs no turn)"
     return None
+
+
+def _llm_say_text(state: Any, data: Any) -> str | None:
+    """The reply text an ``llm`` state with ``say`` speaks, else ``None``.
+
+    ``state.llm.say`` true and the record under ``state.llm.result_key`` a ``final`` with a
+    non-empty ``text``: that text. ``None`` for any other state, a ``say`` false, a record that
+    is not such a ``final`` or a ``result_key`` with no value. Read by ``Pass2Mixin`` through
+    ``KindSpec.say_text``, so the turn never reads ``state.llm``. Never raises.
+    """
+    config = getattr(state, "llm", None)
+    if config is None or not getattr(config, "say", False):
+        return None
+    if not isinstance(data, dict):
+        return None
+    record = data.get(getattr(config, "result_key", None))
+    if not isinstance(record, dict) or record.get("kind") != "final":
+        return None
+    text = record.get("text")
+    return text if isinstance(text, str) and text else None

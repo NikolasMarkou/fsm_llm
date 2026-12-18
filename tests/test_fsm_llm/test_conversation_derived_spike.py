@@ -847,20 +847,24 @@ class TestTheWireBytes:
 
 
 class TestRolesAndChecks:
-    def test_the_tier_a_role_is_refused_on_an_llm_and_a_wait_state(self) -> None:
-        """B8: a role on a conversation state loads; the expansion has no state that can wear
-        it (`llm` and `wait` take no role)."""
+    def test_the_tier_a_role_is_refused_only_on_a_wait_state(self) -> None:
+        """B8: a role on a conversation state loads; the expansion's `llm` state now takes one
+        too (persona, instructions, model; plan 2026-12-18 D-006), while its `wait` state still
+        cannot wear a role."""
         role = {"writer": {"persona": "A careful writer", "model": "fast"}}
         native = _native_greet()
         native["roles"] = role
         native["states"]["greet"]["role"] = "writer"
         FSMDefinition(**native)
-        for state_id, kind in (("greet_say", "llm"), ("greet_wait", "wait")):
-            derived = _derived_greet()
-            derived["roles"] = role
-            derived["states"][state_id]["role"] = "writer"
-            with pytest.raises(ValueError, match=f"a {kind} state cannot wear a role"):
-                FSMDefinition(**derived)
+        derived = _derived_greet()
+        derived["roles"] = role
+        derived["states"]["greet_say"]["role"] = "writer"
+        FSMDefinition(**derived)  # an `llm` state takes the role
+        refused = _derived_greet()
+        refused["roles"] = role
+        refused["states"]["greet_wait"]["role"] = "writer"
+        with pytest.raises(ValueError, match="a wait state cannot wear a role"):
+            FSMDefinition(**refused)
 
     def test_check_fsm_accepts_the_expansion(self) -> None:
         """Not a blocker: the hollow and silent state rules are static and run on the document."""

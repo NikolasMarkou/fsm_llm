@@ -18,7 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **BREAKING:** `API(targets=, tools=)` mounts the tools into the resolver when it can hold them (an `ExecutableRegistry`, through `mount_tools`): the registry a `call` state reads and a run's `RunContext.registry` become one object, so a name resolves and runs through one source, and a `tools=` argument is no longer needed beside a mounted registry. A tool set the resolver cannot mount (a name that cannot be an executable id, a name that is both a tool and an executable) is not mounted: the resolver is returned unchanged and the tool source stays beside it exactly as before, with one WARNING.
 - **BREAKING:** The monitor refuses to launch an FSM whose `call` target does not resolve. Old form: a launch of such an FSM (`POST /api/fsm/launch`, a preset, raw JSON or a library name, with `--library` or `--executables`) succeeded and the first step ended `failed/unknown_target` with an empty reply, with no warning at launch. New form: the launch is a 400 that names the state and the target, for example `the call state 'two' targets 'no-such-target', which does not resolve to an executable this monitor can run`; a target that is a tool preset of a Steps pipeline says `needs operator tools: run it from the Builder's Steps mode`. A `synthesize` host with a synthesis registry is not judged, and the text of a monitor with no executable registry is unchanged. Register the target (`--executables`, `--library`) or fix its id.
 
 ### Fixed

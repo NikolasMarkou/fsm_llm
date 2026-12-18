@@ -23,29 +23,13 @@ from fsm_llm.core.definitions import (
     Role,
     State,
 )
+from fsm_llm.core.state_kinds import kind_of
 from fsm_llm.llm.purpose import role_scope
 from fsm_llm.logging import logger
 from fsm_llm.runtime import allm_call
 
 from .records import _is_silent, _response_temperature
 from .surface import _PipelineSurface
-
-
-def _llm_say_text(instance: FSMInstance, state: State) -> str | None:
-    """The reply an ``llm`` state with ``say`` speaks: the ``final`` text of its own record.
-
-    ``None`` for any other kind, for ``llm.say`` false, and for a record that is not a ``final``
-    with a non-empty ``text`` (a turn that left the state, or a call that has not run yet, speaks
-    nothing here). The record is read from the state's OWN ``result_key``. Never raises.
-    """
-    config = state.llm
-    if config is None or not config.say:
-        return None
-    record = instance.context.data.get(config.result_key)
-    if not isinstance(record, dict) or record.get("kind") != "final":
-        return None
-    text = record.get("text")
-    return text if isinstance(text, str) and text else None
 
 
 class Pass2Mixin(_PipelineSurface):
@@ -86,7 +70,9 @@ class Pass2Mixin(_PipelineSurface):
 
         say_text = current_state.say
         if say_text is None:
-            say_text = _llm_say_text(instance, current_state)
+            say_text = kind_of(current_state).say_text(
+                current_state, instance.context.data
+            )
         if say_text is not None:
             # A static reply (`say`) or an `llm` state's own `say`: one chunk, no model call.
             # Stored like a streamed reply: an abandoned stream keeps it, a stream that errors
@@ -238,7 +224,11 @@ class Pass2Mixin(_PipelineSurface):
             log.debug("Static initial reply (say): no model call")
             return self._say_reply(instance, current_state.say)
 
-        if (llm_say := _llm_say_text(instance, current_state)) is not None:
+        if (
+            llm_say := kind_of(current_state).say_text(
+                current_state, instance.context.data
+            )
+        ) is not None:
             log.debug("llm state say: no model call")
             return self._say_reply(instance, llm_say)
 
@@ -301,7 +291,11 @@ class Pass2Mixin(_PipelineSurface):
             log.debug("Static reply (say): no model call")
             return self._say_reply(instance, current_state.say)
 
-        if (llm_say := _llm_say_text(instance, current_state)) is not None:
+        if (
+            llm_say := kind_of(current_state).say_text(
+                current_state, instance.context.data
+            )
+        ) is not None:
             # An `llm` state with `say`: the reply to the user is its own call text (5.0), no
             # second model call. `_say_reply` records it and appends it to the history.
             log.debug("llm state say: no model call")

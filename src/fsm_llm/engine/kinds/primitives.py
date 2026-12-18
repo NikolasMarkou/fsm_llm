@@ -94,7 +94,6 @@ from fsm_llm.engine.kinds.targets import (
     TargetResolver,
     is_primitive_resolver,
 )
-from fsm_llm.logging import logger
 
 __all__ = [
     "PRIMITIVE_KIND",
@@ -107,7 +106,6 @@ __all__ = [
     "describe_tool",
     "frame_targets",
     "mount_problems",
-    "mount_tools_into",
     "narrow_scope",
     "needs_approval",
     "primitive_input_problem",
@@ -396,36 +394,6 @@ def targets_with_tools(
     if targets is not None or tools is None:
         return targets
     resolver: TargetResolver = ToolTargets(tools)
-    return resolver
-
-
-def mount_tools_into(
-    resolver: TargetResolver | None, tools: ToolSource | None
-) -> TargetResolver | None:
-    """Mount *tools* into *resolver* when it can hold them, and return the resolver.
-
-    The one-namespace step (plan 2026-12-18 D-008): a resolver that owns tools (an
-    ``ExecutableRegistry``, through ``mount_tools``) then CARRIES them, so the resolver a ``call``
-    state reads and a run's ``RunContext.registry`` are one object and a name resolves and runs
-    through one source. *tools* ``None`` returns *resolver*; a resolver with no ``mount_tools``
-    (a plain ``TargetResolver``) is returned unchanged and keeps its tool source beside it, as
-    before. A tool set the resolver cannot mount (a name that cannot be an executable id, a name
-    that is both a tool and an executable) is NOT mounted: the resolver is returned unchanged and
-    the tool source stays beside it, exactly as before, with one WARNING. Never mounts ``None``.
-    """
-    if tools is None or resolver is None:
-        return resolver
-    mount = getattr(resolver, "mount_tools", None)
-    if not callable(mount):
-        return resolver
-    try:
-        mount(tools)
-    except (NameCollisionError, ValueError) as error:
-        logger.warning(
-            f"tools are not mounted into the resolver (kept beside it): "
-            f"{type(error).__name__}: {error}"
-        )
-        return resolver
     return resolver
 
 

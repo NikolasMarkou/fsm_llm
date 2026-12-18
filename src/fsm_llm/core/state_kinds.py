@@ -119,6 +119,10 @@ Interface contract:
     ``model``, ``tools``, ``approval``, ``max_seconds``. ``llm``: ``persona``, ``instructions``,
     ``model`` (a ``<role>`` section of its one call and the connection that serves it).
     ``synthesize``, ``parallel`` and ``wait``: none.
+  - ``say_text``: the reply text a state of the kind speaks with NO model call when it has one
+    of its own, else ``None``; ``Pass2Mixin`` reads it (through ``kind_of``) at its three
+    `say` sites, so the turn never reads a kind's config field. Only ``llm`` sets it (the
+    ``final`` text of the record an ``llm`` state with ``say`` wrote).
 
 - ``RawLintServices``: the facts the raw lint needs and this leaf may not import: the reply
   kinds of a completion, the default result key of an ``llm`` state and the reader of
@@ -182,6 +186,7 @@ from fsm_llm.core.kind_hooks import (
     _no_raw_result_key,
     _no_read_keys,
     _no_result_key,
+    _no_say_text,
     _no_state_problem,
     _on_failure_check,
     _result_key_of,
@@ -193,6 +198,7 @@ from fsm_llm.core.kind_llm import (
     _llm_lint_raw,
     _llm_raw_declared_tools,
     _llm_raw_result_key,
+    _llm_say_text,
 )
 from fsm_llm.core.state_kinds_forms import (
     RawLintServices,
@@ -452,6 +458,7 @@ class KindSpec:
     requires_targets: bool = False
     read_keys: Callable[[Any], tuple[str, ...]] = _no_read_keys
     role_fields: tuple[str, ...] = ()
+    say_text: Callable[[Any, Any], str | None] = _no_say_text
 
     def sample_results(
         self, state: Any
@@ -500,6 +507,9 @@ LLM = KindSpec(
     # a `<role>` section of the one call, and its model serves the call. `tools` is NOT taken:
     # there is no `functions` list to intersect yet, so a role's tools would have no consumer.
     role_fields=("persona", "instructions", "model"),
+    # The reply to the user is the state's own `final` text when `llm.say` is set (plan
+    # 2026-12-18 D-010); `Pass2Mixin` asks the spec, never `state.llm`.
+    say_text=_llm_say_text,
 )
 
 # Plan baa37f40 D-015 (roadmap E3.1): the `call` kind. The engine writes its result key

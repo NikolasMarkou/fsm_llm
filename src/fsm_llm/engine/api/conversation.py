@@ -49,7 +49,6 @@ from fsm_llm.engine.kinds.primitives import (
     ToolSource,
     check_approver,
     check_tools,
-    mount_tools_into,
     targets_with_tools,
     tools_for,
 )
@@ -290,13 +289,7 @@ class API(
         self._executors = check_executors(executors)
         _require_state_executors(self.fsm_definition, self._executors)
         explicit_tools = check_tools(adopt_context_tools(context, tools))
-        # One namespace (plan 2026-12-18 D-008): a resolver that can hold tools mounts them, so
-        # the resolver a `call` state reads and the run context's registry are one object; a
-        # plain resolver keeps its tool source beside it.
-        mounted = mount_tools_into(check_targets(targets), explicit_tools)
-        self._targets = (
-            mounted if mounted is not None else targets_with_tools(None, explicit_tools)
-        )
+        self._targets = targets_with_tools(check_targets(targets), explicit_tools)
         _require_target_resolver(self.fsm_definition, self._targets)
         self._roles = check_roles(roles)
         # the one tool source: `tools=`, else the catalog's registry (two different ones refuse)
