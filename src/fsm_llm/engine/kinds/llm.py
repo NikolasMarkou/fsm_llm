@@ -269,12 +269,21 @@ class LLMExecutor(AsyncExtractExecutor):
 
 
 def _tool_definition(name: str, tools: Any, resolver: Any) -> Any:
-    """The ``ToolDefinition`` of *name* on the tool source or the resolver's mount, or ``None``."""
-    if tools is not None and name in tools:
-        return tools.get(name)
+    """The ``ToolDefinition`` of *name* on the tool source or the resolver's mount, or ``None``.
+
+    A source that cannot answer (``in`` or ``get`` raises, a lazy source) is read as holding no
+    definition: ``_function_schemas`` then builds the schema from the resolved primitive's
+    contract, never raises a raw error out of the executor.
+    """
     mounted = getattr(resolver, "mounted_tools", None) if resolver is not None else None
-    if mounted is not None and name in mounted:
-        return mounted.get(name)
+    for source in (tools, mounted):
+        if source is None:
+            continue
+        try:
+            if name in source:
+                return source.get(name)
+        except Exception:  # unreadable: no definition, the primitive's contract is used
+            return None
     return None
 
 
