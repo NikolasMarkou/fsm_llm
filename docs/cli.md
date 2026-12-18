@@ -184,8 +184,8 @@ naming it; a flagged tool is refused at Save and at Run. The agent "decompose an
 `orchestrator` whose workers are `reasoning_react` agents on the run's one model interface.
 
 Each run is bounded, and every bound is named: seconds per step (the clock of each step's agent;
-default 120, at most 3600), max tokens (the reply limit of the run's one model interface; default
-4096, at most 100000), 10 iterations per agent step, at most 2000 engine steps
+default 1800, at most 7200), max tokens (the reply limit of the run's one model interface; default
+4000, at most 100000), 10 iterations per agent step, at most 2000 engine steps
 (`PIPELINE_MAX_STEPS` in `monitor/constants.py`, a source constant), and a wall clock of seconds per
 step times the number of steps plus 120 seconds, past which the run ends `stopped`. The dwell rule is
 off. Raise the first two from the Run panel or the `seconds` and `max_tokens` request fields; the

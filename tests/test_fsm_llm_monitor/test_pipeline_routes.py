@@ -362,6 +362,17 @@ class TestRun:
         _join(resp.json()["instance_id"])
         assert seen["max_tokens"] == 555 and seen["model"] == "m"
 
+    def test_the_defaults_and_caps_are_the_documented_bounds(self):
+        """Seconds per step 1800 (at most 7200) and 4000 tokens: an agent step runs far past
+        the 120 s a plain agent launch allows, which is the point of a background run."""
+        from fsm_llm.monitor.definitions import RunPipelineRequest
+
+        request = RunPipelineRequest(name="p", request="x")
+        assert (request.seconds, request.max_tokens) == (1800.0, 4000)
+        RunPipelineRequest(name="p", request="x", seconds=7200)
+        with pytest.raises(ValueError):
+            RunPipelineRequest(name="p", request="x", seconds=7201)
+
     def test_a_cancel_stops_it_before_the_next_step(self, client, model):
         client.post("/api/pipeline", json=_body())
         model.hold()

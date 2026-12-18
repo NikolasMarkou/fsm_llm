@@ -137,8 +137,8 @@ The rule that keeps those tools away from a model:
 
 Every bound is named here and set from the Run panel (or the request fields `seconds` and `max_tokens`):
 
-- Seconds per step: the clock of each step's agent. Default 120, at most 3600.
-- Max tokens: the reply limit of the run's one model interface. Default 4096, at most 100000.
+- Seconds per step: the clock of each step's agent. Default 1800, at most 7200.
+- Max tokens: the reply limit of the run's one model interface. Default 4000, at most 100000.
 - Agent iterations: 10 per agent step (fixed, not a request field).
 - Steps: at most 2000 engine steps for the run (`PIPELINE_MAX_STEPS` in `constants.py`, a source constant: raise it there).
 - The wall clock of the whole run: seconds per step times the number of cards, plus 120 seconds (`PIPELINE_SLACK_SECONDS`). A run past it ends `stopped` with the budget named.

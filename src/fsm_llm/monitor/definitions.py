@@ -65,8 +65,11 @@ from .constants import (
     MIN_BUFFER_SIZE,
     MIN_REFRESH_INTERVAL,
     MIN_TEMPERATURE,
+    PIPELINE_DEFAULT_MAX_TOKENS,
+    PIPELINE_DEFAULT_STEP_SECONDS,
     PIPELINE_MAX_CARDS,
     PIPELINE_MAX_DESCRIPTION_CHARS,
+    PIPELINE_MAX_STEP_SECONDS,
     PIPELINE_MAX_TASK_CHARS,
 )
 
@@ -428,13 +431,13 @@ class RunPipelineRequest(BaseModel):
     request: str = Field(..., min_length=1, max_length=MAX_TASK_LENGTH)
     model: str | None = None  # None or blank: env LLM_MODEL, else HTTP 400
     seconds: float = Field(
-        default=DEFAULT_AGENT_TIMEOUT_SECONDS,
+        default=PIPELINE_DEFAULT_STEP_SECONDS,
         gt=0,
-        le=MAX_AGENT_TIMEOUT_SECONDS,
+        le=PIPELINE_MAX_STEP_SECONDS,
         allow_inf_nan=False,
     )
     max_tokens: int = Field(
-        default=DEFAULT_BUILDER_MAX_TOKENS, ge=1, le=MAX_BUILDER_TOKENS
+        default=PIPELINE_DEFAULT_MAX_TOKENS, ge=1, le=MAX_BUILDER_TOKENS
     )
 
 

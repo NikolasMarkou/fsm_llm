@@ -129,6 +129,11 @@ PIPELINE_MAX_DESCRIPTION_CHARS = 500  # the description of a saved pipeline
 PIPELINE_MAX_CARDS = (
     20  # steps of one saved pipeline (a request holds at most this many)
 )
+PIPELINE_DEFAULT_STEP_SECONDS = (
+    1800.0  # the clock of one step's agent when the page sends none
+)
+PIPELINE_MAX_STEP_SECONDS = 7200.0  # the most a caller may give one step
+PIPELINE_DEFAULT_MAX_TOKENS = 4000  # the reply limit of the run's one interface
 PIPELINE_MAX_STEPS = 2000  # engine steps of one run (a step is one turn of a frame)
 PIPELINE_SLACK_SECONDS = (
     120.0  # the wall clock of a run beyond seconds-per-step times steps
