@@ -24,8 +24,9 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
      ``failed/run_lost`` and NO branch is run again. The outcome of that run is unknown.
   3. Every branch is derived again from the PARENT's own definition and context
      (``branch_plan``), never from the record. A state-level problem ends the state with its
-     reason. A flagged tool in ANY branch, or an approver with a policy (it may gate any call),
-     ends it ``failed/approval_required`` before anything runs: the form never asks. A branch
+     reason. A flagged ``aggregate`` tool, or an approver with a policy beside an aggregate (it
+     has no fixed call to ask about), ends it ``failed/approval_required`` before anything runs. Every other runnable tool branch is judged by ``review`` (the one
+     approval gate, ``_judge_branches``): a denied or undecidable branch is its own entry. A branch
      that cannot run is its own ``failed`` entry and the others run.
   4. The run's cancel token set before the start ends the state ``failed/cancelled`` with no
      marker.
@@ -73,6 +74,7 @@ Interface contract (``api`` is an ``API``, ``root_id`` its root conversation id)
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -105,8 +107,14 @@ from fsm_llm.runtime import to_jsonable
 from .events import event_scope
 from .frames import approver_of
 from .parallel_spawn import is_run_fan_out, settle_runs
-from .primitive_approval import cancelled, holds_run
-from .primitive_run import STARTED, failure_reason, returned
+from .primitive_approval import BranchDerivation, cancelled, holds_run, review
+from .primitive_run import (
+    APPROVAL_AWAITED,
+    AWAITING,
+    STARTED,
+    failure_reason,
+    returned,
+)
 from .settle_site import SettleSite
 
 if TYPE_CHECKING:
@@ -206,9 +214,19 @@ async def settle_parallel(
     )
     if isinstance(plan, Reason):
         return site.fail(plan)
-    named = [b.target for b in (*plan.branches, plan.aggregate) if b is not None]
-    if _needs_approval(approver_of(api, top.conversation_id, named), plan):
-        return site.fail(Reason.APPROVAL_REQUIRED)  # the form never asks
+    if plan.aggregate is not None and _needs_approval(
+        approver_of(api, top.conversation_id, [plan.aggregate.target]),
+        Plan(plan.source, [], plan.aggregate),
+    ):
+        return site.fail(
+            Reason.APPROVAL_REQUIRED
+        )  # the aggregate has no fixed call to ask about
+    judged = await _judge_branches(api, root_id, top, state, config, record, data, plan)
+    if judged is None:
+        return False  # the world moved on during an ask, or an answer is pending
+    if isinstance(judged, Reason):
+        return site.fail(judged)
+    plan, gated = judged
     # no marker: nothing started; a held leg leaves the state as it is (D-049)
     if cancelled(api):
         return False if holds_run(api) else site.fail(Reason.CANCELLED)
@@ -216,8 +234,12 @@ async def settle_parallel(
     from fsm_llm.tools import ToolCall  # lazy: `import fsm_llm` loads no tool layer
 
     calls: list[Callable[[], Any]] = [
-        partial(plan.source.execute, ToolCall(tool_name=b.target, parameters=b.inputs))
-        for b in plan.branches
+        partial(
+            plan.source.execute,
+            ToolCall(tool_name=b.target, parameters=b.inputs),
+            **({"gated": True} if i in gated else {}),
+        )
+        for i, b in enumerate(plan.branches)
         if b.target is not None and b.inputs is not None and b.reason is None
     ]
     join = JoinTally(config.needed(len(calls)) if config.stops_early else None)
@@ -263,6 +285,72 @@ async def settle_parallel(
         aggregate, aggregated = ran
     merged, final = conclude(state.id, config, entries, aggregate, aggregated)
     return site.write_final(final, merged)
+
+
+async def _judge_branches(
+    api: _ApiSurface,
+    root_id: str,
+    top: FSMStackFrame,
+    state: State,
+    config: ParallelStateConfig,
+    record: Mapping[str, Any],
+    data: Mapping[str, Any],
+    plan: Plan,
+) -> tuple[Plan, set[int]] | Reason | None:
+    """Ask the approver about each runnable branch, one after another, through the one gate
+    (``primitive_approval.review``): a branch the approver denies, or that nobody can decide, is
+    its own ``failed`` entry and the others run. Returns the plan with those entries and the
+    indexes of the branches an approver granted (they run with ``gated=True``); a reason when the
+    whole state ends (a set cancel token); ``None`` when nothing may be written: the conversation
+    moved on during an ask, or an answer is PENDING (the record waits with ``awaiting: "approval"``
+    and no marker, and the next entry asks again, as for a ``call`` state)."""
+    scope = api.fsm_manager._scope_for(top.conversation_id)
+
+    def derive_for(index: int) -> Callable[[Mapping[str, Any]], tuple[Any, Any]]:
+        def derive(fresh: Mapping[str, Any]) -> tuple[Any, Any]:
+            again = branch_plan(
+                config, fresh, *scope, conversation_id=top.conversation_id
+            )
+            if isinstance(again, Reason) or index >= len(again.branches):
+                return None, None
+            one = again.branches[index]
+            return (one.target, one.inputs) if one.reason is None else (None, None)
+
+        return derive
+
+    branches = list(plan.branches)
+    gated: set[int] = set()
+    for index, branch in enumerate(branches):
+        if branch.reason is not None or branch.target is None or branch.inputs is None:
+            continue
+        assert branch.primitive is not None
+        verdict = await review(
+            api,
+            root_id,
+            top,
+            state,
+            BranchDerivation(config.result_key, derive_for(index)),
+            record,
+            data,
+            branch.target,
+            needs_approval(plan.source, branch.target, branch.primitive),
+            branch.inputs,
+        )
+        if verdict.stale:
+            return None
+        if verdict.awaiting:
+            if record.get(AWAITING) != APPROVAL_AWAITED:
+                SettleSite(api, root_id, top, state.id, config.result_key).write_marker(
+                    record, **{AWAITING: APPROVAL_AWAITED}
+                )
+            return None
+        if verdict.reason is Reason.CANCELLED:
+            return verdict.reason
+        if verdict.reason is not None:
+            branches[index] = replace(branch, inputs=None, reason=verdict.reason)
+        elif verdict.gated:
+            gated.add(index)
+    return Plan(plan.source, branches, plan.aggregate), gated
 
 
 async def run_aggregate(

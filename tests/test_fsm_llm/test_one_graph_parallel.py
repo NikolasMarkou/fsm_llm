@@ -298,14 +298,50 @@ class TestTheWholeStateRefused:
         assert _record(api, frame)["reason"] == "unknown_target"
         assert api.fsm_manager.get_conversation_state(frame) == "apology"
 
-    async def test_a_flagged_tool_in_any_branch_refuses_the_whole_state(self):
+    async def test_a_flagged_branch_with_no_approver_is_its_own_failed_entry(self):
         api, cid, frame = await _api(_branches(_SEARCH, _MAIL))
         await api.aadvance(cid)
-        assert _record(api, frame)["reason"] == "approval_required"
-        assert CALLS == []
-        assert "started" not in _record(api, frame)
+        record = _record(api, frame)
+        assert record["reason"] == "branch_failed"
+        assert CALLS == [
+            "search:x"
+        ]  # the unflagged branch ran, the flagged one did not
+        assert [e["reason"] for e in _entries(api, frame)] == [
+            None,
+            "approval_required",
+        ]
 
-    async def test_an_approver_with_a_policy_refuses_the_state_and_asks_nobody(self):
+
+class TestEachBranchIsAskedLikeACall:
+    async def test_a_granted_flagged_branch_runs_and_a_denied_one_is_its_own_entry(
+        self,
+    ):
+        asked: list[ApprovalRequest] = []
+        hitl = HumanInTheLoop(
+            approval_callback=lambda request: (
+                asked.append(request)
+                or (
+                    request.tool_name == "mail"
+                    and request.parameters == {"query": "ok"}
+                )
+            )
+        )
+        config = _branches(
+            _SEARCH, ("mail", {"query": "ok"}), ("mail", {"query": "no"})
+        )
+        api, cid, frame = await _api(config, approver=hitl)
+        await api.aadvance(cid)
+        assert sorted(CALLS) == ["mail:ok", "search:x"]
+        assert [r.tool_name for r in asked] == ["mail", "mail"]
+        assert [e["reason"] for e in _entries(api, frame)] == [
+            None,
+            None,
+            "approval_denied",
+        ]
+
+    async def test_a_policy_is_asked_about_every_branch_and_gates_an_unflagged_tool(
+        self,
+    ):
         asked: list[ApprovalRequest] = []
         hitl = HumanInTheLoop(
             approval_policy=lambda call, context: True,
@@ -313,9 +349,25 @@ class TestTheWholeStateRefused:
         )
         api, cid, frame = await _api(approver=hitl)
         await api.aadvance(cid)
-        assert asked == [] and CALLS == []
-        assert _record(api, frame)["reason"] == "approval_required"
+        assert len(asked) == 3 and sorted(CALLS) == ["search:a", "search:b", "search:c"]
+        assert _record(api, frame)["status"] == "ok"
 
+    async def test_a_pending_answer_runs_nothing_and_the_next_entry_asks_again(self):
+        from fsm_llm.core.codes import Reason
+
+        answers: list[Any] = [Reason.AWAITING_APPROVAL, True]
+        hitl = HumanInTheLoop(approval_callback=lambda request: answers.pop(0))
+        api, cid, frame = await _api(_branches(_MAIL), approver=hitl)
+        await api.aadvance(cid)
+        record = _record(api, frame)
+        assert CALLS == [] and record["status"] == "running"
+        assert record["awaiting"] == "approval" and "started" not in record
+        assert api.get_suspension(cid) == Reason.AWAITING_APPROVAL
+        await api.aadvance(cid)
+        assert CALLS == ["mail:m"] and _record(api, frame)["status"] == "ok"
+
+
+class TestACancelledRunEndsTheState:
     async def test_a_cancelled_token_ends_the_state_with_no_marker_and_no_call(self):
         token = CancelToken()
         api, cid, frame = await _api(context_run=RunContext(cancel=token))
@@ -809,7 +861,7 @@ class TestApprovalIsJudgedOnTheToolThatRuns:
         return resolver, explicit
 
     @pytest.mark.parametrize("flagged_in", ["tools", "mount"])
-    async def test_a_flag_on_either_side_refuses_the_state_and_runs_nothing(
+    async def test_a_flag_on_either_side_refuses_the_branch_and_runs_nothing(
         self, flagged_in
     ):
         resolver, explicit = self._split(flagged_in=flagged_in)
@@ -823,5 +875,6 @@ class TestApprovalIsJudgedOnTheToolThatRuns:
         frame = api.conversation_stacks[cid][0].conversation_id
         await api.aadvance(cid)
         record = _record(api, frame)
-        assert (record["status"], record["reason"]) == ("failed", "approval_required")
+        assert (record["status"], record["reason"]) == ("failed", "branch_failed")
+        assert [e["reason"] for e in _entries(api, frame)] == ["approval_required"] * 1
         assert CALLS == []

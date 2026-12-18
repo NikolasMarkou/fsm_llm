@@ -950,8 +950,9 @@ class TestExamplesProbe:
             for name, definition in _clean_examples()
         }
         assert (
-            len(rows) == 16
-        )  # 17 before research_write_send was deleted (plan 984b4c50)
+            len(rows) == 17
+        )  # 17 before research_write_send was deleted (plan 984b4c50),
+        # then 16, then 17 again when examples/agents/agent_per_state was added
         assert {n: r for n, r in rows.items() if r} == _PROBE
 
     def test_the_evaluator_agrees_the_low_priority_edge_never_wins(self, subtests):

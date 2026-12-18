@@ -36,12 +36,15 @@ from fsm_llm.core.definitions import (
 from fsm_llm.core.definitions.kinds import RESERVED_KEY_NAMES
 from fsm_llm.core.verify.executable_model import (
     MODEL_SETTING_KEYS,
+    arrival_key_problems,
+    call_setting_refusals,
     declared_names,
     document_refusals,
     expression_reads,
     refused_key_kinds,
     setting_refusals,
     state_claim_refusals,
+    unwritable_forms,
 )
 from fsm_llm.core.verify.key_positions import (
     Position,
@@ -125,7 +128,8 @@ class SynthesisPolicy:
         (0 would pass every simulation).
         ``trust_after_successes`` is ``None`` or an ``int`` from 1.
         ``allowed_tools`` is a collection of non-blank names (a bare string is
-        refused); it is stored as a ``frozenset``. ``require_approval`` is a
+        refused); it is stored as a ``frozenset``. ``allowed_executables`` is the same for the
+        executable ids a ``call`` state of a compile may name (default: none). ``require_approval`` is a
         ``bool``. ``allow_classification`` (a ``bool``, default False) puts the
         classification paragraph in the compile prompt (``prompts.system_prompt``
         reads it, G5 does not): set it only when the interface that runs the
@@ -151,6 +155,7 @@ class SynthesisPolicy:
     reuse_min_score: float = 0.8
     trust_after_successes: int | None = None
     allowed_tools: frozenset[str] = frozenset()
+    allowed_executables: frozenset[str] = frozenset()
     require_approval: bool = False
     require_simulation: bool = False
     allow_classification: bool = False
@@ -194,6 +199,19 @@ class SynthesisPolicy:
         if not all(name.strip() for name in tools):
             raise refuse("allowed_tools", "a collection of non-blank names")
         put("allowed_tools", tools)
+        try:
+            executables = frozenset(
+                checked_key_names(
+                    self.allowed_executables, argument="allowed_executables"
+                )
+            )
+        except ValueError:
+            raise refuse(
+                "allowed_executables", "a collection of executable ids"
+            ) from None
+        if not all(name.strip() for name in executables):
+            raise refuse("allowed_executables", "a collection of non-blank names")
+        put("allowed_executables", executables)
         for flag in ("require_approval", "require_simulation", "allow_classification"):
             if not isinstance(getattr(self, flag), bool):
                 raise refuse(flag, "a bool")
@@ -379,7 +397,10 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
         classification entry's ``model`` or ``prompt_config``), ``regex-pattern``,
         ``completion-tool-not-allowed``, ``nested-synthesize``, ``origin-set`` (a state ``origin``), ``template-set`` (a top-level ``template`` key or any key of the expander's syntax: ``$``, ``$each``, ``$key``, ``$value``), ``handler-only-key`` (a ``set`` or
         ``clear`` key the document lists in ``handler_only_keys``), ``call-state`` (a state
-        that names a ``call`` target: the policy has no executables allow-list) or ``bad-shape``
+        that names a ``call`` target ``allowed_executables`` does not list, or a ``parallel`` or ``wait``
+        state), ``call-setting`` (a call that sets ``eval``, ``preserve_history``, ``spawn``, ``inbox``,
+        ``as`` or ``handle_key``), ``call-key`` (a context key or call parameter of a call state V7
+        refuses) or ``bad-shape``
         (a part that is not the object or list it must be); ``[]`` means the
         compile passes. Raw versus loaded: a lax load coerces only the
         priority, so only that is type-checked; every other rule reads a
@@ -450,18 +471,38 @@ def check_policy(data: object, policy: SynthesisPolicy) -> list[PolicyFinding]:
                 )
         if "synthesize" in state:
             add("nested-synthesize", sid, "a compile may not write a synthesize state")
-        # DECISION plan-2026-11-28T050702-8525c797/D-003: a compile may not write a `call` state
-        # (or any state of a kind that names a target). The policy has no allow-list of
-        # executables, so there is nothing to judge a target against, and the host's resolver
-        # serves any registered id. Do NOT pass a call state "because its target looks harmless"
-        # and do NOT add the check to the resolver (no origin there); a new policy field is the
-        # larger decision D-003 declined. V7 judges the targets of a model-origin envelope.
-        if declared_names(state, "raw_declared_targets"):
+        # DECISION plan-2026-11-28T050702-8525c797/D-003 [SUPERSEDED by the review of
+        # docs/2026_one_graph.md, 2026-12-18: a compile may call an executable the policy lists]
+        # A compile may name an executable only through a `call` state, and only one the policy
+        # lists (`allowed_executables`, empty by default): V7 judges the same rule on an envelope
+        # (`executable_model`, which also owns the predicates below). Do NOT admit `parallel`,
+        # `wait` or a `call` that evaluates, spawns, hands over history or reads its inputs as a
+        # string: they stay refused by presence, as in V7. Do NOT add the check to the resolver (no
+        # origin there): the host's resolver serves any registered id.
+        unwritable = [f for f in unwritable_forms() if f != "synthesize" and f in state]
+        names = declared_names(state, "raw_declared_targets")
+        if unwritable or any(
+            n is None or n not in policy.allowed_executables for n in names
+        ):
+            # one finding per state, and it names no model text
             add(
                 "call-state",
                 sid,
-                f"state {_q(sid)} names an executable to call: a compile may not write one",
+                f"state {_q(sid)} names an executable to call that the policy does not "
+                "allow, or is a state a compile may not write",
             )
+        for key in call_setting_refusals(state):
+            add(
+                "call-setting",
+                sid,
+                f"state {_q(sid)} sets call {key}: a compile may not",
+                key,
+            )
+        if isinstance(state.get("call"), dict):
+            for problem in arrival_key_problems(
+                f"state {_q(sid)}", state, frozenset(listed_handler_only)
+            ):
+                add("call-key", sid, capped_line(problem, 200), problem)
         if "transitions" in state and not isinstance(state["transitions"], list):
             add("bad-shape", sid, f"transitions of {_q(sid)} is not a list")
         if len(items_of(state.get("transitions"))) > policy.max_transitions_per_state:

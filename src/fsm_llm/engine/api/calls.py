@@ -251,7 +251,8 @@ async def _round(
     if waiting_only:  # the record of a waiting top only: never a pop or a push
         state = _settled_state(top, peek[0])
         kind = kind_of(state).name if state is not None else None
-        # a fan-out of runs waits like a wait state; a parallel of tools is never applied here
+        # a fan-out of runs waits like a wait state; a parallel of tools is applied here only while
+        # its approver's answer is pending (it is asked again)
         if kind == "wait" or (
             kind == "parallel" and suspension_of(api, top.conversation_id) is not None
         ):

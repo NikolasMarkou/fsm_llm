@@ -60,8 +60,8 @@ Refused targets:
   agents. ``non_frame_kind(resolver, target_id)`` names such a kind.
 - ``RoleBinding(name, role)`` and ``role_binding(state, table)``: the role a ``call`` state
   wears. A FRAME target serves it as the ambient role of the pushed frame
-  (``engine.roles.ambient_role``, ``docs/agents_in_fsm.md``); a tool (primitive) does not, so such
-  a call is refused (``failed/push_failed``). ``tighter(own, other)``: the smaller of two optional
+  (``engine.roles.ambient_role``, ``docs/agents_in_fsm.md``); a tool (primitive) takes its ``tools`` as a bound
+  on the name and its ``approval`` as an extra approver (``primitive_run``). ``tighter(own, other)``: the smaller of two optional
   limits (``None`` is no limit), the one rule by which a role narrows a budget and never widens it.
 """
 

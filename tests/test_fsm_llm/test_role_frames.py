@@ -925,10 +925,52 @@ class TestRestoreReadsTheRoleAgain:
 
 # --------------------------------------------------------------------------------------
 class TestWhatStaysRefused:
-    def test_a_role_on_a_call_to_a_tool_ends_push_failed(self) -> None:
+    def test_a_role_on_a_call_to_a_tool_applies_it_and_narrows_nothing_by_default(
+        self,
+    ) -> None:
+        api, _ = _api(_role_parent(child="note", role={"persona": "p"}), {})
+        cid, _ = api.start_conversation({"topic": "why"})
+        api.advance(cid)
+        record = api.fsm_manager.copy_raw_context_data(
+            api.conversation_stacks[cid][0].conversation_id
+        )["call_result"]
+        assert (record["status"], record["reason"]) == ("ok", None)
+        assert CALLS == [("note", "why")] and api.get_stack_depth(cid) == 1
+
+    def test_the_tools_of_a_role_bound_a_call_to_a_tool(self) -> None:
+        api, _ = _api(_role_parent(child="note", role={"tools": ["ping"]}), {})
+        cid, _ = api.start_conversation({"topic": "why"})
+        api.advance(cid)
+        record = api.fsm_manager.copy_raw_context_data(
+            api.conversation_stacks[cid][0].conversation_id
+        )["call_result"]
+        assert (record["status"], record["reason"]) == (
+            "failed",
+            Reason.UNKNOWN_TARGET.value,
+        )
+        assert CALLS == []
+
+    def test_the_approval_of_a_role_is_asked_about_a_call_to_a_tool(self) -> None:
+        ask = _Ask(True)
         api, _ = _api(
-            _role_parent(child="note", role={"persona": "p"}),
+            _role_parent(child="mail", role={"tools": ["mail"], "approval": "human"}),
             {},
+            approvals={"human": ask.hitl},
+        )
+        cid, _ = api.start_conversation({"topic": "why"})
+        api.advance(cid)
+        record = api.fsm_manager.copy_raw_context_data(
+            api.conversation_stacks[cid][0].conversation_id
+        )["call_result"]
+        assert record["status"] == "ok" and CALLS == [("mail", "why")]
+        assert [a.tool_name for a in ask.asks] == ["mail"]
+
+    def test_a_denial_by_the_approval_of_a_role_runs_no_tool(self) -> None:
+        ask = _Ask(False)
+        api, _ = _api(
+            _role_parent(child="mail", role={"tools": ["mail"], "approval": "human"}),
+            {},
+            approvals={"human": ask.hitl},
         )
         cid, _ = api.start_conversation({"topic": "why"})
         api.advance(cid)
@@ -937,9 +979,9 @@ class TestWhatStaysRefused:
         )["call_result"]
         assert (record["status"], record["reason"]) == (
             "failed",
-            Reason.PUSH_FAILED.value,
+            Reason.APPROVAL_DENIED.value,
         )
-        assert CALLS == [] and api.get_stack_depth(cid) == 1
+        assert CALLS == []
 
     def test_a_spawn_from_inside_a_role_frame_ends_push_failed(self) -> None:
         """A spawned run is a root of its own and would shed the narrowing and the approvers of

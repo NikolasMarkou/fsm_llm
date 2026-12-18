@@ -60,7 +60,7 @@ from typing import TYPE_CHECKING, Any
 from fsm_llm.aio import aoffload
 from fsm_llm.constants import has_internal_prefix
 from fsm_llm.core.codes import Reason, Status
-from fsm_llm.core.definitions import CallStateConfig, State
+from fsm_llm.core.definitions import CallStateConfig, FSMError, State
 from fsm_llm.engine.kinds.call_inputs import call_inputs
 from fsm_llm.engine.kinds.call_records import (
     MAX_PRIMITIVE_RETURN_CHARS,
@@ -69,6 +69,7 @@ from fsm_llm.engine.kinds.call_records import (
     final_record,
     is_running_in_mode,
 )
+from fsm_llm.engine.kinds.parallel import PARALLEL_MODE
 from fsm_llm.engine.kinds.primitives import (
     needs_approval,
     primitive_input_problem,
@@ -81,6 +82,7 @@ from fsm_llm.runtime import to_jsonable
 
 from .events import event_scope
 from .primitive_approval import review
+from .role_frames import ambient_for_call
 from .settle_site import SettleSite
 
 if TYPE_CHECKING:
@@ -106,15 +108,18 @@ STARTED = "started"
 #: The key a ``running`` record carries, with the value ``"approval"``, while its approver's
 #: answer is pending (D-033): a hint for ``suspension_of``, never an answer.
 AWAITING = "awaiting"
-_APPROVAL = "approval"
+APPROVAL_AWAITED = "approval"
 
 
 def awaits_approval(record: Any, state_id: str) -> bool:
-    """Whether *record* is the state's own ``running`` primitive record whose approver answered
-    pending: ``awaiting: "approval"`` and no ``started`` marker. Never raises."""
+    """Whether *record* is the state's own ``running`` primitive or parallel record whose approver
+    answered pending: ``awaiting: "approval"`` and no ``started`` marker. Never raises."""
     return (
-        is_running_in_mode(record, state_id, TARGET_MODE_PRIMITIVE)
-        and record.get(AWAITING) == _APPROVAL
+        (
+            is_running_in_mode(record, state_id, TARGET_MODE_PRIMITIVE)
+            or is_running_in_mode(record, state_id, PARALLEL_MODE)
+        )
+        and record.get(AWAITING) == APPROVAL_AWAITED
         and record.get(STARTED) is None
     )
 
@@ -166,11 +171,30 @@ async def settle_primitive(
 
     if record.get(STARTED) is not None:
         return end(Reason.RUN_LOST)  # started, never ended: never run twice
-    if state.role is not None:
-        # a role on a call to a tool is refused (a role is carried by a frame only)
-        return end(Reason.PUSH_FAILED)
     if target is None or primitive is None:
         return end(Reason.UNKNOWN_TARGET)
+    # a role on a call to a tool narrows and asks, as it does for a frame: its `tools` bound the
+    # names the call may apply and its `approval` is asked in addition to the API's. It has no
+    # persona, instructions or model to give (a tool makes no model call), and `max_seconds`
+    # bounds a frame, not a tool (the tool's own timeout is the bound).
+    approvers: tuple[Any, ...] = ()
+    if state.role is not None:
+        try:
+            ambient = ambient_for_call(
+                api, top.conversation_id, top.fsm_definition, state
+            )
+        except (FSMError, ValueError) as error:
+            logger.warning(
+                f"State {state.id!r} wears a role its tool call cannot take: "
+                f"{type(error).__name__}: {error}"
+            )
+            return end(Reason.PUSH_FAILED)
+        if ambient is not None:
+            if ambient.tools is not None and target not in ambient.tools:
+                return end(
+                    Reason.UNKNOWN_TARGET
+                )  # off the role's list: no such tool here
+            approvers = ambient.approvers
     source = tool_source(resolver, tools)
     if source is None:
         return end(Reason.UNKNOWN_TARGET)
@@ -181,14 +205,14 @@ async def settle_primitive(
     # approval is decided here and nowhere else (primitive_approval.py): after it, no await
     verdict = await review(
         api, root_id, top, state, config, record, data, target,
-        needs_approval(source, target, primitive), inputs,
+        needs_approval(source, target, primitive), inputs, extra=approvers,
     )  # fmt: skip
     if verdict.stale:
         return False  # the world moved on during an ask: write nothing, run nothing
     # pending (D-033): no marker, nothing runs, and the next entry asks again
     if verdict.awaiting:
-        if record.get(AWAITING) != _APPROVAL:
-            site.write_marker(record, **{AWAITING: _APPROVAL})
+        if record.get(AWAITING) != APPROVAL_AWAITED:
+            site.write_marker(record, **{AWAITING: APPROVAL_AWAITED})
         return False
     if verdict.reason is not None:
         return end(verdict.reason)

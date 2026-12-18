@@ -378,8 +378,8 @@ class CallExecutor(RecordExecutor):
         """The decision of a call whose target is a TOOL: a refusal, or the ``running`` request of
         ``mode: primitive`` that ``settle`` applies after the commit (Pass 1 runs nothing).
 
-        Refused here, with the FINAL record: a role on the state or ``preserve_history`` on it
-        (``push_failed``), no source to run
+        Refused here, with the FINAL record: ``preserve_history`` or ``spawn`` on it
+        (``push_failed``; a role is served by ``settle``: it narrows and asks), no source to run
         the tool on (``unknown_target``), and an input that is missing or does not fit the tool's
         parameter schema (``inputs_missing``). Approval is NOT decided here: a tool that requires it
         writes the same request, and ``settle`` asks the host's approver before the tool starts
@@ -393,8 +393,6 @@ class CallExecutor(RecordExecutor):
             )
 
         _record_resolve(target, primitive, binding)
-        if binding is not None:
-            return refused(Reason.PUSH_FAILED)
         if config.preserve_history:
             # a tool has no conversation history to give; the loader cannot know the target is
             # a tool (resolution is at run time), so the refusal is here, never a silent drop

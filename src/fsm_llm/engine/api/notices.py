@@ -537,7 +537,7 @@ def _waiting(api: _ApiSurface, conversation_id: str) -> tuple[Reason, Any, Any] 
     kind = kind_of(state).name
     if kind == "wait" and is_running_in_mode(record, state.id, WAIT_MODE):
         return Reason.AWAITING_NOTICE, config, data
-    if kind == "call" and awaits_approval(record, state.id):
+    if kind in ("call", "parallel") and awaits_approval(record, state.id):
         return Reason.AWAITING_APPROVAL, config, data
     if kind == "parallel" and (join := waiting_join(record, state.id)) is not None:
         return Reason.AWAITING_NOTICE, join, data

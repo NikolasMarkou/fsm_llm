@@ -1517,3 +1517,76 @@ class TestCompletionKeyNames:
     )
     def test_a_reserved_or_secret_name_is_refused(self, field, name, code):
         assert code in _codes(self._with(**{field: name}))
+
+
+class TestACompileMayCallAnExecutableThePolicyLists:
+    """The review of 2026-12-18 reopened D-003 of plan 8525c797: ``allowed_executables`` admits a
+    ``call`` state, with the rule V7 applies to an envelope. Nothing else a call can carry."""
+
+    def _doc(self, call: dict[str, Any]) -> dict[str, Any]:
+        d = _good()
+        d["states"]["ask"]["call"] = call
+        return d
+
+    def _call_codes(self, call: dict[str, Any], *executables: str) -> list[str]:
+        policy = SynthesisPolicy(allowed_executables=frozenset(executables))
+        return [
+            c
+            for c in _codes(self._doc(call), policy)
+            if c in {"call-state", "call-setting", "call-key"}
+        ]
+
+    def test_a_listed_target_passes(self):
+        assert (
+            self._call_codes({"target": "helper", "on_failure": "done"}, "helper") == []
+        )
+
+    def test_an_unlisted_target_is_refused_by_the_default_policy_too(self):
+        assert self._call_codes({"target": "helper"}) == ["call-state"]
+        assert self._call_codes({"target": "other"}, "helper") == ["call-state"]
+
+    def test_every_target_of_a_choose_must_be_listed(self):
+        call = {"choose": {"key": "k", "targets": ["a", "b"], "fallback": "a"}}
+        assert self._call_codes(call, "a", "b") == []
+        assert self._call_codes(call, "a") == ["call-state"]
+
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            {"eval": {"graph": {"var": "g"}, "allow": []}},
+            {"preserve_history": True},
+            {"spawn": True},
+            {"inbox": []},
+            {"as": "peer", "spawn": True},
+            {"handle_key": "h", "spawn": True},
+        ],
+    )
+    def test_a_setting_no_model_may_write_is_refused_beside_a_listed_target(
+        self, extra
+    ):
+        call = {"target": "helper", **extra}
+        codes = self._call_codes(call, "helper")
+        assert "call-setting" in codes or "call-state" in codes
+
+    def test_a_secret_looking_input_parameter_is_refused(self):
+        call = {"target": "helper", "inputs": {"api_key": {"var": "x"}}}
+        assert "call-key" in self._call_codes(call, "helper")
+
+    def test_a_return_key_that_is_internal_is_refused(self):
+        call = {"target": "helper", "returns": {"_secret": "answer"}}
+        assert "call-key" in self._call_codes(call, "helper")
+
+    def test_a_parallel_state_is_refused_even_when_its_target_is_listed(self):
+        d = _good()
+        d["states"]["ask"]["parallel"] = {
+            "branches": [{"target": "helper"}],
+            "on_failure": "done",
+        }
+        policy = SynthesisPolicy(allowed_executables=frozenset({"helper"}))
+        assert "call-state" in _codes(d, policy)
+
+    def test_the_list_is_validated_like_the_tool_list(self):
+        with pytest.raises(SynthesisError):
+            SynthesisPolicy(allowed_executables="helper")  # type: ignore[arg-type]
+        with pytest.raises(SynthesisError):
+            SynthesisPolicy(allowed_executables=frozenset({" "}))

@@ -448,7 +448,7 @@ The string is read as `{"var": "tool_input"}` reads it (a dotted path reads a ne
 - The final record is `{status, state, reason, target, template_identity, instance_identity, value}`: `instance_identity` is always null for a tool and `value` is present only for a non-null result.
 - A tool that raises ends `failed/unexpected_error` (its message never reaches the record). A tool that outlasts its own `timeout_seconds` ends `failed/tool_timeout`: the status is `failed` so that the `on_failure` edge fires, and the reason says the OUTCOME IS UNKNOWN (the tool may still run and its side effect may still land). `max_steps` and `max_seconds` of the call do not apply to a tool.
 - A started tool never runs twice. A record that carries `started` and no final end (a cancel while the tool ran, a crash, a snapshot taken mid-run and restored) ends `failed/run_lost` at the next entry, and nothing is re-run.
-- A role on a call state that names a tool ends `failed/push_failed` (a tool has no frame to carry the role; a frame target runs under it as its ambient role, see Roles).
+- A role on a call state that names a tool narrows and asks: its `tools` bound the name (a name off the list ends `failed/unknown_target`) and its `approval` is asked in addition to the API's approver. A tool makes no model call, so the persona, instructions and model of the role give nothing, and `max_seconds` bounds a frame, not a tool. A frame target runs under the role as its ambient role (see Roles).
 
 
 The call state is described further in [executables.md](./executables.md).

@@ -234,7 +234,7 @@ _V7_NAMED_POSITIONS = frozenset(
 )
 
 
-def _arrival_key_problems(
+def arrival_key_problems(
     where: str, state: Mapping[str, Any], handler_only: frozenset[str]
 ) -> list[str]:
     """V7: the context keys a RAW state names (``key_positions``) that a model may not use and
@@ -315,6 +315,26 @@ _STATE_LINES = {
 }
 
 
+#: The keys of a ``call`` state a model never writes, whatever the target (plan b437dce8 steps 9
+#: and 11, plan 8525c797 D-003): the graph a call evaluates, the caller's history, and the run a
+#: spawn starts with its inbox, roster name and handle key. G5 and V7 read this one tuple.
+CALL_SETTING_KEYS = ("eval", "preserve_history", "spawn", "inbox", "as", "handle_key")
+
+_CALL_SETTING_LINES = {
+    "eval": "a model may not evaluate a graph",
+    "preserve_history": "a model may not hand over history",
+    **dict.fromkeys(
+        ("spawn", "inbox", "as", "handle_key"), "a model may not start a run of its own"
+    ),
+}
+
+
+def call_setting_refusals(state: Mapping[str, Any]) -> list[str]:
+    """The ``CALL_SETTING_KEYS`` a RAW ``call`` state sets, in that order (by presence)."""
+    call = state.get("call")
+    return [key for key in CALL_SETTING_KEYS if isinstance(call, dict) and key in call]
+
+
 def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
     """V7: the persona, roles, model settings, regex patterns, synthesize, parallel and wait
     states, `origin` and the `set` and `clear` keys of a body."""
@@ -326,7 +346,7 @@ def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
             continue
         where = f"state {_shown(sid)}"
         problems += [f"{where} {_STATE_LINES[c]}" for c in state_claim_refusals(state)]
-        problems += _arrival_key_problems(where, state, handler_only)
+        problems += arrival_key_problems(where, state, handler_only)
         problems += [
             f"{where}: key {_shown(name)} is handler-only: a model may not use it"
             for name in dict.fromkeys(form_written_keys(state))
@@ -344,25 +364,12 @@ def _body_setting_problems(fsm: Mapping[str, Any]) -> list[str]:
             for form in unwritable_forms()
             if form in state
         ]
-        # plan b437dce8 step 9: a call target of a model document is judged by the allow-list, but
-        # the caller's history is a setting nothing judges: refused by presence
-        call = state.get("call")
-        if isinstance(call, dict) and "eval" in call:
-            problems.append(
-                f"{where}: call sets eval: a model may not evaluate a graph"
-            )
-        if isinstance(call, dict) and "preserve_history" in call:
-            problems.append(
-                f"{where}: call sets preserve_history: a model may not hand over history"
-            )
-        # plan b437dce8 step 11: a spawn starts a run that outlives the turn, and its inbox, roster
-        # name and handle key are settings of that run: none is a model's to write
-        for spawn_field in ("spawn", "inbox", "as", "handle_key"):
-            if isinstance(call, dict) and spawn_field in call:
-                problems.append(
-                    f"{where}: call sets {spawn_field}: a model may not start a "
-                    "run of its own"
-                )
+        # a call target of a model document is judged by the allow-list; the settings of the call
+        # nothing judges are refused by presence (`call_setting_refusals`, shared with G5)
+        problems += [
+            f"{where}: call sets {key}: {_CALL_SETTING_LINES[key]}"
+            for key in call_setting_refusals(state)
+        ]
         for code, key in setting_refusals(state):
             problems.append(
                 f"{where}: a classification entry sets {key}: a model may not"

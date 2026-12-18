@@ -81,7 +81,7 @@ if TYPE_CHECKING:
     from .stack import FSMStackFrame
     from .surface import _ApiSurface
 
-__all__ = ["ApprovalGrant", "Review", "call_digest", "review"]
+__all__ = ["ApprovalGrant", "BranchDerivation", "Review", "call_digest", "review"]
 
 
 def call_digest(
@@ -156,6 +156,29 @@ class Review:
     @staticmethod
     def pending() -> Review:
         return Review(awaiting=True)
+
+
+@dataclass(frozen=True)
+class BranchDerivation:
+    """What ``review`` re-derives a call from when it is ONE branch of a ``parallel`` state.
+
+    ``result_key`` is the key of the state's record; ``derive(data)`` answers the ``(target,
+    inputs)`` branch number *index* resolves to over *data*, ``(None, None)`` when it resolves to
+    no runnable branch. The branch is derived from the parent's own definition and context, never
+    from the record, exactly as a ``call`` state is.
+    """
+
+    result_key: str
+    derive: Callable[[Mapping[str, Any]], tuple[str | None, dict[str, Any] | None]]
+
+
+def _derive(
+    config: CallStateConfig | BranchDerivation, data: Mapping[str, Any]
+) -> tuple[str | None, dict[str, Any] | None]:
+    """The ``(target, inputs)`` of the call *config* describes over *data*."""
+    if isinstance(config, BranchDerivation):
+        return config.derive(data)
+    return chosen_target(config, data), call_inputs(config, data, copy_values=True)
 
 
 class _Refused(Exception):
@@ -264,7 +287,7 @@ def _fresh(
     root_id: str,
     top: FSMStackFrame,
     state: State,
-    config: CallStateConfig,
+    config: CallStateConfig | BranchDerivation,
     record: Mapping[str, Any],
 ) -> dict[str, Any] | None:
     """The raw context of the frame when nothing moved during the ask, else ``None``."""
@@ -304,17 +327,24 @@ async def review(
     root_id: str,
     top: FSMStackFrame,
     state: State,
-    config: CallStateConfig,
+    config: CallStateConfig | BranchDerivation,
     record: Mapping[str, Any],
     data: Mapping[str, Any],
     target: str,
     flagged: bool,
     inputs: dict[str, Any],
+    *,
+    extra: tuple[Any, ...] = (),
 ) -> Review:
-    """Judge one primitive call before it starts (see the module docstring)."""
+    """Judge one primitive call before it starts (see the module docstring). *extra* are the
+    approvers a role on the call state itself names (a tool is no frame, so no ambient role of
+    its own carries them): asked after the others, each object once."""
     if ungrantable(api, top.conversation_id, target, flagged):
         return Review.refuse(Reason.APPROVAL_REQUIRED)
     approvers = approvers_of(api, top.conversation_id, target)
+    approvers += tuple(
+        one for one in extra if not any(one is seen for seen in approvers)
+    )
     if not approvers:
         if flagged:
             return Review.refuse(Reason.APPROVAL_REQUIRED)  # nobody to ask: fail closed
@@ -350,7 +380,7 @@ async def _review_one(
     root_id: str,
     top: FSMStackFrame,
     state: State,
-    config: CallStateConfig,
+    config: CallStateConfig | BranchDerivation,
     record: Mapping[str, Any],
     data: Mapping[str, Any],
     target: str,
@@ -380,8 +410,8 @@ async def _review_one(
         return Review.refuse(refusal)
     if answer is None:
         # the policy gated nothing: the call runs as an ungated one, on what it derives to now
-        again = call_inputs(config, fresh, copy_values=True)
-        same = again is not None and chosen_target(config, fresh) == target
+        now, again = _derive(config, fresh)
+        same = again is not None and now == target
         return Review.run(again) if same and again is not None else Review.moved_on()
     # nobody was asked: the token was set after the policy gated the call
     if answer is Reason.CANCELLED:
@@ -394,8 +424,7 @@ async def _review_one(
     if cancelled(api):
         return _stopped(api)  # a cancel that landed during the ask
     grant = ApprovalGrant(digest)
-    again = call_inputs(config, fresh, copy_values=True)
-    now = chosen_target(config, fresh)
+    now, again = _derive(config, fresh)
     try:
         spent = (
             again is not None
