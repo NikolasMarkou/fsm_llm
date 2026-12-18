@@ -2,8 +2,8 @@
 CLI entry point for fsm_llm.monitor.
 
 Usage:
-    python -m fsm_llm.monitor [--host HOST] [--port PORT] [--api-key KEY] [--otel] [--roles FILE] [--env-file PATH]
-    fsm-llm-monitor [--host HOST] [--port PORT] [--api-key KEY] [--otel] [--roles FILE] [--env-file PATH]
+    python -m fsm_llm.monitor [--host HOST] [--port PORT] [--api-key KEY] [--otel] [--roles FILE] [--tools DIR] [--env-file PATH]
+    fsm-llm-monitor [--host HOST] [--port PORT] [--api-key KEY] [--otel] [--roles FILE] [--tools DIR] [--env-file PATH]
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from .constants import DEFAULT_TRUSTED_HOSTS
 if TYPE_CHECKING:
     from fsm_llm.engine.executables import ExecutableRegistry
     from fsm_llm.engine.roles import RoleCatalog
+    from fsm_llm.tools import ToolRegistry
 
     from .instance_manager import InstanceManager
 
@@ -147,6 +148,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "given by the NAME of an environment variable and never inline; tools are stubs and "
         "approvals none). Without it a role that names a connection is refused at launch",
     )
+    parser.add_argument(
+        "--tools",
+        metavar="DIR",
+        default=None,
+        help="Offer the tools of the Python files in DIR to the steps of the Builder's Steps mode "
+        "(a PYTHON_TOOLS list or @tool functions per file). The files are EXECUTED at startup: "
+        "name a folder you trust. A tool that needs approval is listed and never runs",
+    )
     add_env_file(parser)
     return parser
 
@@ -178,11 +187,12 @@ def _exit_if_about(args: argparse.Namespace) -> None:
 
 def _preflight(
     args: argparse.Namespace,
-) -> tuple[ExecutableRegistry | None, RoleCatalog | None]:
+) -> tuple[ExecutableRegistry | None, RoleCatalog | None, ToolRegistry | None]:
     """Read and check what the flags name, before the server is imported.
 
-    Returns the registry of ``--executables`` and ``--library`` and the catalog of ``--roles``
-    (``None`` without the flags). A refusal is one stderr line and exit 1.
+    Returns the registry of ``--executables`` and ``--library``, the catalog of ``--roles`` and
+    the tools of ``--tools`` (``None`` without the flags). A refusal is one stderr line and exit 1;
+    a tool file that does not load is one stderr warning line and is skipped.
     """
     # The dashboard starts without a model; a launch request resolves one then
     # (the request, then LLM_MODEL, else HTTP 400: there is no default model).
@@ -232,7 +242,21 @@ def _preflight(
         except ValueError as e:
             report_error("fsm-llm-monitor", f"error: --roles: {e}")
             sys.exit(CLI_EXIT_FAILURE)
-    return registry, roles_catalog
+
+    # The operator's tool files are EXECUTED here, before the server starts, and only from this flag
+    # (plan 6790f902 D-003): a directory that is missing or is a file is one line and exit 1.
+    tools = None
+    if args.tools:
+        from .pipeline import load_tools
+
+        try:
+            tools, failed = load_tools(args.tools)
+        except (FileNotFoundError, ValueError) as e:
+            report_error("fsm-llm-monitor", f"error: {e}")
+            sys.exit(CLI_EXIT_FAILURE)
+        for file, message in failed:
+            report_error("fsm-llm-monitor", f"warning: --tools: {file}: {message}")
+    return registry, roles_catalog, tools
 
 
 def _configure(args: argparse.Namespace) -> None:
@@ -264,6 +288,7 @@ def _attach(
     args: argparse.Namespace,
     registry: ExecutableRegistry | None,
     roles_catalog: RoleCatalog | None,
+    tools: ToolRegistry | None,
 ) -> None:
     """Give the configured manager what the flags name."""
     if args.otel:
@@ -282,6 +307,7 @@ def _attach(
         executables=registry,
         library=args.library or None,
         roles=roles_catalog,
+        tools=tools,
         okf=args.okf or None,
         skills=args.skills or None,
     )
@@ -318,7 +344,7 @@ def main_cli() -> None:
     """Main CLI entry point for fsm_llm.monitor."""
     args = _build_parser().parse_args()
     _exit_if_about(args)
-    registry, roles_catalog = _preflight(args)
+    registry, roles_catalog, tools = _preflight(args)
 
     try:
         import uvicorn  # noqa: F401
@@ -343,7 +369,7 @@ def main_cli() -> None:
     enable_library_logging()
 
     _configure(args)
-    _attach(get_manager(), args, registry, roles_catalog)
+    _attach(get_manager(), args, registry, roles_catalog, tools)
     _serve(args, app)
 
 

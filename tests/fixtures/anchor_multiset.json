@@ -3304,6 +3304,11 @@
       "delta": 1,
       "reason": "plan d2ba974a D-013: new anchor on security.shapes._is_output_credential",
       "token": "plan-2026-12-16T173330-d2ba974a/D-013"
+    },
+    {
+      "delta": 2,
+      "reason": "plan 6790f902 D-003: two anchors on monitor.pipeline (check_preset, pipeline_targets)",
+      "token": "plan-2026-12-17T131134-6790f902/D-003"
     }
   ]
 }

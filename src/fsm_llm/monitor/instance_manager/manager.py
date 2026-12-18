@@ -18,6 +18,7 @@ from fsm_llm.engine.executables import ExecutableRegistry
 from fsm_llm.llm.usage import add_usage
 from fsm_llm.logging import logger
 from fsm_llm.runtime import EventLog
+from fsm_llm.tools import ToolRegistry
 
 from ..collector import EventCollector
 from ..constants import MAX_RETIRED_ROLE_CATALOGS
@@ -91,6 +92,9 @@ class InstanceManager(
         self._skills_root: Path | None = None
         # The role catalog given by `--roles FILE` or `attach_roles` (a launch passes it to its API)
         self._roles: RoleCatalog | None = None
+        # The operator's tools given by `--tools DIR` (plan 6790f902 D-003): only `__main__` attaches
+        # them, and a Steps run is the one place a model reaches them (`monitor.pipeline`)
+        self._tools: ToolRegistry | None = None
         # The catalogs `attach_roles` replaced, by id (strong references, so an id stays unique),
         # at most MAX_RETIRED_ROLE_CATALOGS: read live by `_usage_total` like the current one, so
         # a catalog that is attached again or still held by an instance is counted once (a meter
@@ -288,6 +292,23 @@ class InstanceManager(
         )
 
     @property
+    def tools(self) -> ToolRegistry | None:
+        """The operator's tools attached with ``attach_tools``, else None (a tool step is refused)."""
+        with self._lock:
+            return self._tools
+
+    def attach_tools(self, registry: ToolRegistry) -> None:
+        """Offer *registry* to the pipelines this manager runs (``TypeError`` for anything but a
+        ``ToolRegistry``). ``fsm-llm-monitor --tools DIR`` is the one caller: a request, a document
+        or a model reply never names a tool source."""
+        if not isinstance(registry, ToolRegistry):
+            raise TypeError(
+                f"attach_tools takes a ToolRegistry, not {type(registry).__name__}"
+            )
+        with self._lock:
+            self._tools = registry
+
+    @property
     def okf_root(self) -> Path | None:
         """The OKF root attached with ``attach_okf``, else None (the OKF routes answer 404)."""
         with self._lock:
@@ -397,6 +418,7 @@ class InstanceManager(
         executables: ExecutableRegistry | None = None,
         library: str | Path | None = None,
         roles: RoleCatalog | None = None,
+        tools: ToolRegistry | None = None,
         okf: str | Path | None = None,
         skills: str | Path | None = None,
     ) -> None:
@@ -414,6 +436,8 @@ class InstanceManager(
             self.attach_library(library)
         if roles is not None:
             self.attach_roles(roles)
+        if tools is not None:
+            self.attach_tools(tools)
         if okf is not None:
             self.attach_okf(okf)
         if skills is not None:
@@ -424,7 +448,7 @@ class InstanceManager(
         lifespan serves in place of a closed manager (D-055).
 
         Contract: no arguments; returns a new, open manager with this one's config,
-        event log, library, role catalog, knowledge roots, dashboard config and the
+        event log, library, role catalog, operator tools, knowledge roots, dashboard config and the
         registry given to ``attach_executables``. A registry this manager built for
         itself is NOT carried: attached is what lets an FSM with a ``call`` state
         launch, so the successor builds its own again on first use. Instances and
@@ -438,6 +462,7 @@ class InstanceManager(
             executables=registry,
             library=self.library,
             roles=self.roles,
+            tools=self.tools,
             okf=self.okf_root,
             skills=self.skills_root,
         )

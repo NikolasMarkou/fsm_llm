@@ -1703,6 +1703,7 @@ _OLD_MEMBERS = frozenset(
         "attach_okf",
         "attach_roles",
         "attach_skills",
+        "attach_tools",
         "cancel_agent",
         "close",
         "closed",
@@ -1738,6 +1739,7 @@ _OLD_MEMBERS = frozenset(
         "send_message",
         "skills_root",
         "start_conversation",
+        "tools",
     }
 )
 
